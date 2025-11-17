@@ -1,0 +1,200 @@
+# CRUD Endpoint Decorators
+
+FastAPI の CRUD エンドポイントを **0コード（または最小限のコード）** で実装できるデコレータ群です。
+
+## 🎯 概要
+
+これらのデコレータは、データ取得、バリデーション、レスポンス整形などの定型処理を自動化し、開発効率を大幅に向上させます。
+
+### 主な特徴
+
+- ✅ **ボイラープレートコードの削減**: 従来の1/5以下のコード量
+- ✅ **一貫性のある実装**: 全エンドポイントで統一されたパターン
+- ✅ **柔軟性**: Optional Result Pattern で必要な時だけカスタマイズ可能
+- ✅ **エラーハンドリング**: 404, 400 などの HTTP エラーを自動処理
+- ✅ **repom 統合**: BaseRepository と完全統合
+
+## 📚 デコレータ一覧
+
+| デコレータ | 用途 | ドキュメント |
+|-----------|------|-------------|
+| `list_endpoint` | リスト取得（ページネーション、フィルタ、ソート） | [詳細](./list_endpoint.md) |
+| `read_endpoint` | 単一アイテム取得 | [詳細](./read_endpoint.md) |
+| `create_endpoint` | 新規作成 | [詳細](./create_endpoint.md) |
+| `update_endpoint` | 更新 | [詳細](./update_endpoint.md) |
+| `delete_endpoint` | 削除 | [詳細](./delete_endpoint.md) |
+
+## 🚀 クイックスタート
+
+### 最小限の実装例
+
+```python
+from fastapi import APIRouter, Depends
+from fast_domain.decorators import list_endpoint, read_endpoint, create_endpoint
+from fast_domain.dependencies import ListResponse, ItemResponse, CreateResponse
+
+router = APIRouter()
+
+# リスト取得（0コード）
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository)
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+):
+    pass
+
+# 単一アイテム取得（0コード）
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository)
+def read_task(task_id: int):
+    pass
+
+# 作成（0コード）
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    pass
+```
+
+**各エンドポイント約5行のみ！**
+
+## 🔄 Optional Result Pattern
+
+全てのデコレータは「Optional Result Pattern」をサポートしています。
+
+### パターン 1: パラメータなし（80%のケース）
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository)
+def read_task(task_id: int):
+    pass  # デコレータが全ての処理を実行
+```
+
+### パターン 2: パラメータあり（20%のケース）
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository)
+def read_task(task_id: int, _item_result: dict = None):
+    # カスタム処理
+    _item_result["item"]["extra_field"] = "custom_value"
+    return _item_result
+```
+
+### 結果パラメータ名
+
+| デコレータ | パラメータ名 | 型 |
+|-----------|-------------|-----|
+| `list_endpoint` | `_list_result` | `dict` |
+| `read_endpoint` | `_item_result` | `dict` |
+| `create_endpoint` | `_created_result` | `dict` |
+| `update_endpoint` | `_updated_result` | `dict` |
+| `delete_endpoint` | `_deleted_result` | `dict` |
+
+### 重要な注意事項
+
+これらのパラメータは **FastAPIのシグネチャから隠されています**：
+- ✅ Pydanticバリデーションエラー（先頭アンダースコア）を回避
+- ✅ デコレータが実行時に注入
+- ✅ IDEの警告は無視しても安全
+
+## 🛠️ 技術的背景
+
+### Signature Modification Pattern
+
+デコレータは `wrapper.__signature__` を変更して、結果パラメータをFastAPIのパラメータ検査から隠します。
+
+#### 問題
+
+FastAPI で PUT/PATCH エンドポイントを実装する際：
+
+1. FastAPI は `inspect.signature()` でパラメータを解析
+2. PUT/PATCH では、デフォルト値を持つパラメータをボディフィールドと解釈
+3. Pydantic は先頭アンダースコアのフィールド名を拒否
+
+```python
+# これはエラーになる
+@router.put("/tasks/{task_id}")
+def update_task(task_id: int, payload: TaskUpdate, _result: dict = None):
+    pass
+# NameError: Fields must not use names with leading underscores
+```
+
+#### 解決策
+
+```python
+def _hide_parameter_from_signature(func, param_name, wrapper=None):
+    sig = inspect.signature(func)
+    new_params = [p for n, p in sig.parameters.items() if n != param_name]
+    if wrapper:
+        wrapper.__signature__ = sig.replace(parameters=new_params)
+    return sig
+```
+
+**仕組み:**
+1. オリジナルのシグネチャを保存
+2. 結果パラメータを除外した新しいシグネチャを作成
+3. ラッパー関数のシグネチャを上書き
+4. デコレータが実行時に結果パラメータを kwargs 経由で注入
+
+詳細: [Signature Modification Pattern](../signature_modification_pattern.md)
+
+## 📖 詳細ドキュメント
+
+各デコレータの詳細な使用方法については、個別のドキュメントを参照してください：
+
+- **[list_endpoint](./list_endpoint.md)** - リスト取得の詳細（ページネーション、フィルタ、ソート）
+- **[read_endpoint](./read_endpoint.md)** - 単一アイテム取得の詳細（カスタムルックアップフィールド）
+- **[create_endpoint](./create_endpoint.md)** - 作成の詳細（ユニーク制約、バリデーション）
+- **[update_endpoint](./update_endpoint.md)** - 更新の詳細（配列フィールド、部分更新）
+- **[delete_endpoint](./delete_endpoint.md)** - 削除の詳細（カスタムクリーンアップ）
+
+## 🎓 ベストプラクティス
+
+### 1. 単純なケースは `pass` を使う
+
+```python
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository)
+def read_tasks(pagination: dict = Depends(pagination_params)):
+    pass  # デコレータが全て処理
+```
+
+### 2. カスタム処理が必要な場合のみ結果パラメータを使う
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository)
+def read_task(task_id: int, _item_result: dict = None):
+    # 特殊な処理のみ記述
+    _item_result["item"]["computed"] = calculate(...)
+    return _item_result
+```
+
+### 3. pre_save_validatorは複雑な検証のみに使用
+
+単純な検証はPydanticスキーマで行い、複雑な検証（データベースクエリが必要など）のみ `pre_save_validator` を使用します。
+
+### 4. Response Modelを常に指定
+
+```python
+@router.get("/tasks", response_model=ListResponse)  # 必須
+@list_endpoint(TaskRepository)
+def read_tasks(...):
+    pass
+```
+
+これにより、OpenAPI仕様が正確になり、クライアントコード生成が適切に行われます。
+
+## 🔗 関連ドキュメント
+
+- **[Validator Mixin Pattern](../patterns.md)**: Pydantic バリデーションの共有パターン
+- **[Signature Modification Pattern](../signature_modification_pattern.md)**: 技術的詳細
+- **[repom README](../../../submod/repom/README.md)**: BaseRepository と BaseModel の詳細
+
+---
+
+**最終更新**: 2025-11-17  
+**バージョン**: 1.0

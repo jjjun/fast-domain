@@ -1,0 +1,411 @@
+# create_endpoint - 作成デコレータ
+
+作成エンドポイント用デコレータ。データ保存、ユニーク制約違反の処理、カスタムバリデーションを自動化します。
+
+## 📋 パラメータ
+
+| パラメータ | 型 | デフォルト | 説明 |
+|-----------|-----|-----------|------|
+| `repository_class` | `type` | 必須 | リポジトリクラス |
+| `unique_fields` | `List[str]` | `None` | ユニーク制約フィールド（エラーメッセージ改善用） |
+| `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
+
+## 🚀 基本的な使用例
+
+### シンプルな実装（0コード）
+
+```python
+from fastapi import APIRouter
+from fast_domain.decorators import create_endpoint
+from fast_domain.dependencies import CreateResponse
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
+### ユニークフィールド指定
+
+IntegrityErrorが発生した際、より明確なエラーメッセージを返します：
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title"])
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
+**エラーメッセージの比較:**
+
+| 設定 | エラーメッセージ |
+|-----|----------------|
+| `unique_fields=["title"]` | `"Task with this title already exists"` |
+| `unique_fields` なし | `"Duplicate task detected"` |
+
+## 🔄 カスタム後処理（Optional Result Pattern）
+
+エンドポイント関数で `_created_result` パラメータを受け取ることで、作成後の処理を追加できます：
+
+### 通知の送信
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(
+    payload: TaskCreate,
+    _created_result: dict = None,
+):
+    """タスクを作成して通知を送信"""
+    task = _created_result["_model"]
+    
+    # 通知を送信
+    send_notification(
+        title="New Task Created",
+        message=f"Task '{task.title}' has been created"
+    )
+    
+    return _created_result
+```
+
+### 追加情報の付与
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(
+    payload: TaskCreate,
+    _created_result: dict = None,
+):
+    """タスクを作成（追加情報付き）"""
+    task = _created_result["_model"]
+    
+    # 追加情報を付与
+    _created_result["item"]["created_by_name"] = get_current_user_name()
+    _created_result["item"]["initial_status"] = "pending"
+    
+    return _created_result
+```
+
+## 📤 結果の構造
+
+### デフォルトの結果
+
+```python
+{
+    "item": {
+        "id": 1,
+        "title": "New Task",
+        "status": "pending",
+        "description": "Task description",
+        "created_at": "2025-11-17T10:00:00",
+        ...
+    }
+}
+```
+
+### カスタム処理後の結果
+
+```python
+{
+    "item": {
+        "id": 1,
+        "title": "New Task",
+        "status": "pending",
+        # カスタムフィールド
+        "created_by_name": "John Doe",
+        "initial_status": "pending",
+        ...
+    }
+}
+```
+
+## 🛡️ バリデーション
+
+### pre_save_validator の使用
+
+保存前にカスタムバリデーションを実行します。
+
+#### 基本的な使用
+
+```python
+from fastapi import HTTPException
+
+def validate_task_name(payload: TaskCreate, repo: TaskRepository):
+    """名前の重複をチェック"""
+    existing = repo.get_by("name", payload.name, single=True)
+    if existing:
+        raise HTTPException(
+            status_code=400,
+            detail="Task with this name already exists"
+        )
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, pre_save_validator=validate_task_name)
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
+#### 複雑なバリデーション
+
+```python
+def validate_task_creation(payload: TaskCreate, repo: TaskRepository):
+    """複雑なバリデーション"""
+    # 1. タイトルの重複チェック
+    if repo.get_by("title", payload.title, single=True):
+        raise HTTPException(status_code=400, detail="Title already exists")
+    
+    # 2. 親タスクの存在チェック
+    if payload.parent_id:
+        parent = repo.get_by("id", payload.parent_id, single=True)
+        if not parent:
+            raise HTTPException(status_code=400, detail="Parent task not found")
+        if parent.status == "completed":
+            raise HTTPException(status_code=400, detail="Cannot add subtask to completed task")
+    
+    # 3. タグの検証
+    if payload.tags:
+        valid_tags = get_valid_tags()
+        invalid_tags = [tag for tag in payload.tags if tag not in valid_tags]
+        if invalid_tags:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid tags: {', '.join(invalid_tags)}"
+            )
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, pre_save_validator=validate_task_creation)
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
+## 🚨 エラーハンドリング
+
+### 自動的に処理されるエラー
+
+#### 400 Bad Request - IntegrityError
+
+ユニーク制約違反が発生した場合：
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title", "key"])
+def create_task(payload: TaskCreate):
+    pass
+
+# 重複が発生した場合:
+# HTTPException(status_code=400, detail="Task with this title or key already exists")
+```
+
+#### 400 Bad Request - ペイロードなし
+
+ペイロードが提供されていない場合：
+
+```python
+# FastAPIが自動的にバリデーションエラーを返す
+POST /tasks
+Content-Type: application/json
+{}  # 必須フィールドがない
+```
+
+#### 400 Bad Request - カスタムバリデーションエラー
+
+`pre_save_validator` で発生したエラー：
+
+```python
+def validate_task(payload, repo):
+    if not payload.title.strip():
+        raise HTTPException(status_code=400, detail="Title cannot be empty")
+
+@create_endpoint(TaskRepository, pre_save_validator=validate_task)
+def create_task(payload: TaskCreate):
+    pass
+```
+
+## 💡 ベストプラクティス
+
+### 1. Pydanticスキーマで基本バリデーション
+
+```python
+from pydantic import BaseModel, field_validator
+
+class TaskCreate(BaseModel):
+    title: str
+    description: str
+    status: TaskStatus = TaskStatus.PENDING
+    
+    # ✅ 基本的なバリデーションはここで
+    @field_validator('title')
+    def validate_title(cls, v):
+        if not v or not v.strip():
+            raise ValueError('Title cannot be empty')
+        if len(v) > 200:
+            raise ValueError('Title too long')
+        return v.strip()
+    
+    @field_validator('description')
+    def validate_description(cls, v):
+        if v and len(v) > 1000:
+            raise ValueError('Description too long')
+        return v
+```
+
+### 2. pre_save_validatorは複雑な検証のみ
+
+```python
+# ❌ 悪い例: 単純な検証を pre_save_validator で実行
+def validate_title(payload, repo):
+    if not payload.title.strip():
+        raise HTTPException(status_code=400, detail="Title cannot be empty")
+
+# ✅ 良い例: データベースクエリが必要な検証のみ
+def validate_unique_title(payload, repo):
+    existing = repo.get_by("title", payload.title, single=True)
+    if existing:
+        raise HTTPException(status_code=400, detail="Title already exists")
+```
+
+### 3. unique_fieldsを明示的に指定
+
+```python
+# ✅ 良い例: ユニークフィールドを明示
+@create_endpoint(TaskRepository, unique_fields=["title", "key"])
+
+# ❌ 悪い例: 指定なし（エラーメッセージが不明確）
+@create_endpoint(TaskRepository)
+```
+
+### 4. レスポンスモデルを必ず指定
+
+```python
+# ✅ 必須: OpenAPI仕様が正確になる
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    pass
+```
+
+### 5. 適切なHTTPステータスコード
+
+```python
+def validate_task(payload, repo):
+    # ✅ 400: クライアントエラー（バリデーションエラー）
+    if not is_valid(payload):
+        raise HTTPException(status_code=400, detail="Invalid data")
+    
+    # ✅ 409: リソース競合（重複など）
+    if exists(payload):
+        raise HTTPException(status_code=409, detail="Resource already exists")
+    
+    # ✅ 403: 権限エラー
+    if not has_permission():
+        raise HTTPException(status_code=403, detail="Permission denied")
+```
+
+## 🎯 実装例
+
+### 基本的な実装
+
+```python
+from fastapi import APIRouter
+from fast_domain.decorators import create_endpoint
+from fast_domain.dependencies import CreateResponse
+from src.repositories.task_repository import TaskRepository
+from src.schemas.task import TaskCreate
+
+router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+@router.post("", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title"])
+def create_task(payload: TaskCreate):
+    """
+    タスクを作成
+    
+    - **title**: タスクのタイトル（必須、ユニーク）
+    - **description**: タスクの説明
+    - **status**: ステータス（デフォルト: pending）
+    - **tags**: タグのリスト
+    """
+    pass
+```
+
+### バリデーション付き実装
+
+```python
+from fastapi import HTTPException
+
+def validate_task_creation(payload: TaskCreate, repo: TaskRepository):
+    """作成前のバリデーション"""
+    # タイトルの重複チェック
+    if repo.get_by("title", payload.title, single=True):
+        raise HTTPException(
+            status_code=400,
+            detail="Task with this title already exists"
+        )
+    
+    # 親タスクの検証
+    if payload.parent_id:
+        parent = repo.get_by("id", payload.parent_id, single=True)
+        if not parent:
+            raise HTTPException(
+                status_code=400,
+                detail="Parent task not found"
+            )
+
+@router.post("", response_model=CreateResponse)
+@create_endpoint(
+    TaskRepository,
+    unique_fields=["title"],
+    pre_save_validator=validate_task_creation
+)
+def create_task(payload: TaskCreate):
+    """タスクを作成（バリデーション付き）"""
+    pass
+```
+
+### カスタム処理付き実装
+
+```python
+@router.post("", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title"])
+def create_task(
+    payload: TaskCreate,
+    _created_result: dict = None,
+):
+    """タスクを作成（通知とログ付き）"""
+    task = _created_result["_model"]
+    
+    # 1. 通知を送信
+    send_notification(
+        title="New Task",
+        message=f"Task '{task.title}' has been created",
+        recipients=get_team_members()
+    )
+    
+    # 2. アクティビティログを記録
+    log_activity(
+        action="task_created",
+        task_id=task.id,
+        user_id=get_current_user_id()
+    )
+    
+    # 3. 追加情報を付与
+    _created_result["item"]["created_by_name"] = get_current_user_name()
+    
+    return _created_result
+```
+
+## 🔗 関連ドキュメント
+
+- [README](./README.md) - デコレータ概要とOptional Result Pattern
+- [update_endpoint](./update_endpoint.md) - 更新
+- [delete_endpoint](./delete_endpoint.md) - 削除
+
+---
+
+**最終更新**: 2025-11-17  
+**バージョン**: 1.0

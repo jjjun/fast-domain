@@ -30,8 +30,25 @@ server = "fast_domain.run:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = [
+  "submod",
+  "data",
+  ".git",
+  ".tox",
+  "dist",
+  "build",
+  "*.egg",
+  "htmlcov",
+]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
-addopts = "-v --tb=short"
+addopts = [
+  "-v",
+  "--tb=short",
+  "--cov=src/fast_domain",
+  "--cov-report=term-missing",
+  "--cov-report=html",
+]
+markers = ["run_benchmark: Run the benchmark"]

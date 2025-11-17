@@ -1,0 +1,520 @@
+# update_endpoint - 更新デコレータ
+
+更新エンドポイント用デコレータ。レコード検索、フィールド更新、配列フィールド処理、カスタムバリデーションを自動化します。
+
+## 📋 パラメータ
+
+| パラメータ | 型 | デフォルト | 説明 |
+|-----------|-----|-----------|------|
+| `repository_class` | `type` | 必須 | リポジトリクラス |
+| `lookup_field` | `str` | `"id"` | 検索に使用するフィールド名 |
+| `array_fields` | `Iterable[str]` | `None` | 配列として扱うフィールド（完全置換） |
+| `exclude_fields` | `Iterable[str]` | `None` | 更新から除外するフィールド |
+| `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
+
+## 🚀 基本的な使用例
+
+### シンプルな実装（0コード）
+
+```python
+from fastapi import APIRouter
+from fast_domain.decorators import update_endpoint
+from fast_domain.dependencies import UpdateResponse
+
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.patch("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, lookup_field="id")
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+):
+    """タスクを更新"""
+    pass
+```
+
+### カスタムルックアップフィールド
+
+```python
+@router.put("/tasks/by-key/{key}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, lookup_field="key")
+def update_task_by_key(
+    key: str,
+    payload: TaskUpdate,
+):
+    """キーでタスクを更新"""
+    pass
+```
+
+## 📦 配列フィールドの処理
+
+配列フィールドは、**部分更新ではなく完全置換**されます。
+
+### 配列フィールドの指定
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    lookup_field="id",
+    array_fields=["tags", "assignees", "attachments"]
+)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+):
+    """タスクを更新（配列フィールドは完全置換）"""
+    pass
+```
+
+### 配列フィールドの動作
+
+```python
+# 既存データ
+{
+    "id": 1,
+    "title": "Task 1",
+    "tags": ["urgent", "backend", "api"]
+}
+
+# 更新リクエスト
+PATCH /tasks/1
+{
+    "tags": ["urgent", "frontend"]
+}
+
+# array_fields=["tags"] の場合
+# → 結果: ["urgent", "frontend"]（完全置換）
+
+# array_fields 未指定の場合
+# → 結果: ["urgent", "backend", "api"]（変更なし）
+```
+
+## 🔄 カスタム後処理（Optional Result Pattern）
+
+エンドポイント関数で `_updated_result` パラメータを受け取ることで、更新後の処理を追加できます：
+
+### 追加情報の付与
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+    _updated_result: dict = None,
+):
+    """タスクを更新（更新者情報付き）"""
+    # 更新者情報を追加
+    _updated_result["item"]["updated_by"] = get_current_user_name()
+    _updated_result["item"]["updated_at_display"] = format_date(
+        _updated_result["item"]["updated_at"]
+    )
+    
+    return _updated_result
+```
+
+### 変更履歴の記録
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+    _updated_result: dict = None,
+):
+    """タスクを更新（変更履歴付き）"""
+    # 変更履歴を記録
+    log_change_history(
+        task_id=task_id,
+        changes=payload.model_dump(exclude_unset=True),
+        user_id=get_current_user_id()
+    )
+    
+    return _updated_result
+```
+
+## 📤 結果の構造
+
+### デフォルトの結果
+
+```python
+{
+    "item": {
+        "id": 1,
+        "title": "Updated Task",
+        "status": "in_progress",
+        "description": "Updated description",
+        "updated_at": "2025-11-17T10:30:00",
+        ...
+    }
+}
+```
+
+### カスタム処理後の結果
+
+```python
+{
+    "item": {
+        "id": 1,
+        "title": "Updated Task",
+        "status": "in_progress",
+        # カスタムフィールド
+        "updated_by": "John Doe",
+        "updated_at_display": "2025年11月17日 10:30",
+        ...
+    }
+}
+```
+
+## 🛡️ バリデーション
+
+### pre_save_validator の使用
+
+保存前にカスタムバリデーションを実行します。
+
+#### 基本的な使用
+
+```python
+from fastapi import HTTPException
+
+def validate_task_update(model, model_update, repo):
+    """更新内容のバリデーション"""
+    if model_update.status == "completed" and not model.description:
+        raise HTTPException(
+            status_code=400,
+            detail="Description is required for completed tasks"
+        )
+
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, pre_save_validator=validate_task_update)
+def update_task(task_id: int, payload: TaskUpdate):
+    """タスクを更新"""
+    pass
+```
+
+#### 名前の重複チェック
+
+```python
+def validate_unique_name(model, model_update, repo):
+    """名前が変更された場合のユニーク性をチェック"""
+    if model_update.name and model_update.name != model.name:
+        existing = repo.get_by("name", model_update.name, single=True)
+        if existing and existing.id != model.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Task with this name already exists"
+            )
+
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    pre_save_validator=validate_unique_name
+)
+def update_task(task_id: int, payload: TaskUpdate):
+    """タスクを更新"""
+    pass
+```
+
+#### 複雑なバリデーション
+
+```python
+def validate_task_update_complex(model, model_update, repo):
+    """複雑なバリデーション"""
+    # 1. ステータス遷移の検証
+    valid_transitions = {
+        "pending": ["in_progress", "cancelled"],
+        "in_progress": ["completed", "pending"],
+        "completed": [],  # 完了済みは変更不可
+        "cancelled": ["pending"]
+    }
+    
+    if model_update.status:
+        current_status = model.status
+        new_status = model_update.status
+        
+        if new_status not in valid_transitions.get(current_status, []):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot change status from {current_status} to {new_status}"
+            )
+    
+    # 2. 親タスクの検証
+    if model_update.parent_id is not None:
+        if model_update.parent_id == model.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Task cannot be its own parent"
+            )
+        
+        parent = repo.get_by("id", model_update.parent_id, single=True)
+        if not parent:
+            raise HTTPException(
+                status_code=400,
+                detail="Parent task not found"
+            )
+
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    array_fields=["tags"],
+    pre_save_validator=validate_task_update_complex
+)
+def update_task(task_id: int, payload: TaskUpdate):
+    """タスクを更新"""
+    pass
+```
+
+## 🚨 エラーハンドリング
+
+### 自動的に処理されるエラー
+
+#### 404 Not Found
+
+レコードが見つからない場合：
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+
+# レコードが存在しない場合:
+# HTTPException(status_code=404, detail="Task not found")
+```
+
+#### 400 Bad Request
+
+ペイロードが提供されていない場合：
+
+```python
+PUT /tasks/1
+Content-Type: application/json
+{}  # 空のペイロード
+# FastAPIが自動的にバリデーションエラーを返す
+```
+
+#### 400 Bad Request - カスタムバリデーションエラー
+
+```python
+def validate_task(model, model_update, repo):
+    if model_update.status == "completed" and not model.description:
+        raise HTTPException(status_code=400, detail="Description required")
+
+@update_endpoint(TaskRepository, pre_save_validator=validate_task)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+## 🔧 技術的詳細
+
+### Signature Modification Pattern
+
+このデコレータは `wrapper.__signature__` を変更して、`_updated_result` パラメータをFastAPIのパラメータ検査から隠します。
+
+**理由:**
+1. FastAPIは `inspect.signature()` でエンドポイント関数を解析
+2. PUT/PATCHリクエストでは、デフォルト値を持つパラメータがボディフィールドと解釈される
+3. Pydanticは先頭アンダースコアのフィールド名を拒否（`NameError`）
+
+**解決策:**
+- `wrapper.__signature__` から `_updated_result` を除外
+- FastAPIは変更後のシグネチャを参照
+- デコレータは実行時に `_updated_result` を kwargs 経由で注入
+
+詳細: [Signature Modification Pattern](../signature_modification_pattern.md)
+
+## 💡 ベストプラクティス
+
+### 1. PUT vs PATCH
+
+```python
+# ✅ 両方のメソッドに対応
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.patch("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+### 2. 配列フィールドを必ず指定
+
+```python
+# ❌ 悪い例: 配列フィールドを指定していない
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+# → tags が更新されない
+
+# ✅ 良い例: 配列フィールドを明示
+@update_endpoint(TaskRepository, array_fields=["tags", "assignees"])
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+### 3. Pydanticスキーマで部分更新を許可
+
+```python
+from pydantic import BaseModel
+from typing import Optional
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    status: Optional[TaskStatus] = None
+    tags: Optional[List[str]] = None
+    
+    # 全てのフィールドをOptionalにする
+```
+
+### 4. pre_save_validatorは複雑な検証のみ
+
+```python
+# ❌ 悪い例: 単純な検証を pre_save_validator で実行
+def validate_title(model, model_update, repo):
+    if model_update.title and not model_update.title.strip():
+        raise HTTPException(status_code=400, detail="Title cannot be empty")
+
+# ✅ 良い例: Pydantic スキーマで検証
+class TaskUpdate(BaseModel):
+    title: Optional[str] = None
+    
+    @field_validator('title')
+    def validate_title(cls, v):
+        if v is not None and not v.strip():
+            raise ValueError('Title cannot be empty')
+        return v
+
+# ✅ 良い例: データベース検証は pre_save_validator で実行
+def validate_unique_name(model, model_update, repo):
+    if model_update.name and model_update.name != model.name:
+        existing = repo.get_by("name", model_update.name, single=True)
+        if existing and existing.id != model.id:
+            raise HTTPException(status_code=400, detail="Name already exists")
+```
+
+### 5. レスポンスモデルを必ず指定
+
+```python
+# ✅ 必須: OpenAPI仕様が正確になる
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+## 🎯 実装例
+
+### 基本的な実装
+
+```python
+from fastapi import APIRouter
+from fast_domain.decorators import update_endpoint
+from fast_domain.dependencies import UpdateResponse
+from src.repositories.task_repository import TaskRepository
+from src.schemas.task import TaskUpdate
+
+router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+@router.put("/{task_id}", response_model=UpdateResponse)
+@router.patch("/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    lookup_field="id",
+    array_fields=["tags", "assignees"]
+)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+):
+    """
+    タスクを更新
+    
+    - **task_id**: タスクID
+    - **title**: タスクのタイトル
+    - **description**: タスクの説明
+    - **status**: ステータス
+    - **tags**: タグのリスト（完全置換）
+    - **assignees**: 担当者のリスト（完全置換）
+    """
+    pass
+```
+
+### バリデーション付き実装
+
+```python
+def validate_task_update(model, model_update, repo):
+    """更新内容のバリデーション"""
+    # ステータス遷移の検証
+    if model_update.status == "completed":
+        if not model.description or not model.description.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Description is required for completed tasks"
+            )
+        if not model.assignees:
+            raise HTTPException(
+                status_code=400,
+                detail="At least one assignee is required for completed tasks"
+            )
+
+@router.put("/{task_id}", response_model=UpdateResponse)
+@router.patch("/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    lookup_field="id",
+    array_fields=["tags", "assignees"],
+    pre_save_validator=validate_task_update
+)
+def update_task(task_id: int, payload: TaskUpdate):
+    """タスクを更新（バリデーション付き）"""
+    pass
+```
+
+### カスタム処理付き実装
+
+```python
+@router.put("/{task_id}", response_model=UpdateResponse)
+@router.patch("/{task_id}", response_model=UpdateResponse)
+@update_endpoint(
+    TaskRepository,
+    array_fields=["tags"]
+)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+    _updated_result: dict = None,
+):
+    """タスクを更新（履歴とログ付き）"""
+    # 1. 変更履歴を記録
+    changes = payload.model_dump(exclude_unset=True)
+    log_change_history(
+        task_id=task_id,
+        changes=changes,
+        user_id=get_current_user_id()
+    )
+    
+    # 2. 通知を送信（ステータス変更時のみ）
+    if "status" in changes:
+        send_status_change_notification(
+            task_id=task_id,
+            old_status=_updated_result["item"]["status"],
+            new_status=changes["status"]
+        )
+    
+    # 3. 追加情報を付与
+    _updated_result["item"]["updated_by"] = get_current_user_name()
+    
+    return _updated_result
+```
+
+## 🔗 関連ドキュメント
+
+- [README](./README.md) - デコレータ概要とOptional Result Pattern
+- [create_endpoint](./create_endpoint.md) - 作成
+- [delete_endpoint](./delete_endpoint.md) - 削除
+
+---
+
+**最終更新**: 2025-11-17  
+**バージョン**: 1.0
