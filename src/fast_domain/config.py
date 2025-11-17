@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List, Set
 
 try:
     from _.ConfigHook import get_config_from_hook, Config
@@ -18,6 +18,12 @@ class FastDomainConfig(Config):
     # 例: 'src.routes', 'src.api', ['src.routes', 'myapp.api']
     # 指定されたパッケージ配下の .py ファイルから router を自動的に読み込む
     router_paths: str | list[str] | None = field(default=None)
+
+    # モデル自動インポート設定
+    _model_locations: Optional[List[str]] = field(default=None, init=False, repr=False)
+    _model_excluded_dirs: Optional[Set[str]] = field(default=None, init=False, repr=False)
+    _allowed_package_prefixes: Set[str] = field(default_factory=lambda: {'fast_domain.'}, init=False, repr=False)
+    _model_import_strict: bool = field(default=False, init=False, repr=False)
 
     _server_port: int = field(default=8110)
 
@@ -104,6 +110,42 @@ class FastDomainConfig(Config):
     def upload_general_path(self, value: Optional[str]):
         self._upload_general_path = value
 
+    @property
+    def model_locations(self) -> Optional[List[str]]:
+        """モデルをインポートするパッケージ名のリスト"""
+        return self._model_locations
+
+    @model_locations.setter
+    def model_locations(self, value: Optional[List[str]]):
+        self._model_locations = value
+
+    @property
+    def model_excluded_dirs(self) -> Optional[Set[str]]:
+        """モデル検索時に除外するディレクトリ名のセット"""
+        return self._model_excluded_dirs
+
+    @model_excluded_dirs.setter
+    def model_excluded_dirs(self, value: Optional[Set[str]]):
+        self._model_excluded_dirs = value
+
+    @property
+    def allowed_package_prefixes(self) -> Set[str]:
+        """インポートを許可するパッケージのプレフィックスのセット（セキュリティ対策）"""
+        return self._allowed_package_prefixes
+
+    @allowed_package_prefixes.setter
+    def allowed_package_prefixes(self, value: Set[str]):
+        self._allowed_package_prefixes = value
+
+    @property
+    def model_import_strict(self) -> bool:
+        """モデルインポート失敗時に例外を送出するか（デフォルト: False = 警告のみ）"""
+        return self._model_import_strict
+
+    @model_import_strict.setter
+    def model_import_strict(self, value: bool):
+        self._model_import_strict = value
+
     def get_router_paths(self) -> list[str]:
         """設定されているすべてのルーターパスをリストで取得
 
@@ -153,10 +195,10 @@ config = get_config_from_hook(config)
 config.init()
 
 # モデルをロード(ルーター読み込み前に必要)
-# set_models_hook が設定されている場合は、そのフックを呼び出す
-if hasattr(config, 'set_models_hook') and config.set_models_hook:
-    from fast_domain.config_hook import load_hook_function
-
-    load_models_func = load_hook_function(config.set_models_hook)
-    if load_models_func:
-        load_models_func()
+# repom の utility.load_models を使用
+try:
+    from repom.utility import load_models
+    load_models()
+except ImportError:
+    # repom がインストールされていない場合は何もしない
+    pass
