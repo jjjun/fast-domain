@@ -50,14 +50,23 @@ Fast Domain プロジェクトの問題管理。
 
 ## 📊 完了済み Issue
 
-<!-- 完了時にここに追加 -->
+### [#001: テスト環境の改善](completed/001_test_environment_improvements.md)
+- **完了日**: 2025-11-17
+- **概要**: SQLAlchemy警告解消、config fixture実装、pytest-cov導入
+- **成果**: Phase 1-2完了、テスト27/27成功、カバレッジ51%
 
-*まだありません*
+### [#003: repom設定をfast-domainに統合](completed/003_integrate_repom_config_with_fast_domain.md)
+- **完了日**: 2025-11-17
+- **概要**: CONFIG_HOOKでrepomとfast-domainの設定を統合、`data/repom/`と`data/fast_domain/`に分離
+- **成果**: config.pyリファクタリング、全27テスト成功、データ構造統一
 
 ---
 
 ## 🚧 作業中 Issue
 
-<!-- 作業開始時にここに追加 -->
-
-*まだありません*
+### [#002: CRUDテストとファクトリの導入](active/002_crud_tests_and_factories.md)
+- **作成日**: 2025-11-17
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: db_test fixtureを使用した実際のDB操作テスト、factory-boy導入
+- **実施タイミング**: architecture_vision実現時

@@ -54,6 +54,11 @@ __pycache__/
 .benchmarks/
 .venv/
 
+# pytest-cov coverage reports
+htmlcov/
+.coverage
+.coverage.*
+
 # sphinx
 _build/*
 _static/*
@@ -63,8 +68,12 @@ _templates/*
 *.sqlite3
 .env.local
 data/*
+!data/.gitkeep
 *.drawio.*
 *.txt
+
+# submodule配下のdataは除外（CONFIG_HOOK導入により不要）
+submod/repom/data/
 
 # ==========
 # local

@@ -1,9 +1,91 @@
 import os
+import sys
 import pytest
+from pathlib import Path
+from repom.testing import create_test_fixtures
 
 
 def pytest_configure(config):
+    """pytest設定を実行前に適用"""
+    # プロジェクトのルートディレクトリとsrcディレクトリをPythonパスに追加
+    root = Path(__file__).resolve().parents[1]
+    src_path = root / 'src'
+    sys.path.insert(0, str(src_path))
+
+    # 環境変数を設定
     os.environ['EXEC_ENV'] = 'test'
     # CONFIG_HOOK を空文字列にすると py-mine の設定フックが無効化される
     # つまりは、このパッケージ単体で動かしたい場合には、CONFIG_HOOK を空にする
     os.environ['CONFIG_HOOK'] = ''
+
+
+# repom のテスティングフィクスチャを使用
+# Transaction Rollback パターンで高速かつ分離されたテスト環境を提供
+db_engine, db_test = create_test_fixtures()
+
+
+@pytest.fixture(autouse=True, scope="function")
+def reset_sqlalchemy_state():
+    """各テスト後にSQLAlchemy状態を完全にリセット
+
+    Note: これはfast-domain固有の要件。
+    repomのcreate_test_fixtures()は基本的なTransaction Rollbackを提供するが、
+    同じモデルを複数回インポートするテスト設計の場合は、
+    追加でクラスレジストリのクリアが必要。
+
+    警告の原因:
+    - テスト実行順序によって同じモデル（User, Product）が複数回登録される
+    - metadata.clear()だけではクラスレジストリまでクリアされない
+
+    この対応により、SAWarning: "declarative base already contains a class"
+    という警告が解消される。
+    """
+    yield
+    try:
+        from repom.base_model import BaseModel
+        # メタデータをクリア
+        BaseModel.metadata.clear()
+        # クラスレジストリもクリア（SQLAlchemy 2.0対応）
+        if hasattr(BaseModel.registry, '_class_registry'):
+            BaseModel.registry._class_registry.clear()
+    except ImportError:
+        pass
+
+
+@pytest.fixture
+def test_config():
+    """テスト用config設定（自動復元）
+
+    このfixtureを使うことで、configの手動復元（try-finally）が不要になる。
+    テスト実行後、自動的に元の設定に戻される。
+
+    Usage:
+        def test_something(test_config):
+            test_config.model_locations = ['tests.fixtures.test_models']
+            # ... テスト実行 ...
+            # 自動的に元の設定に戻される
+
+    Returns:
+        FastDomainConfig: fast_domain.config.config インスタンス
+    """
+    from fast_domain.config import config
+
+    # 現在の設定を保存
+    original = {
+        'model_locations': config.model_locations,
+        'model_excluded_dirs': config.model_excluded_dirs,
+        'allowed_package_prefixes': config.allowed_package_prefixes,
+        'model_import_strict': config.model_import_strict,
+    }
+
+    # テスト用デフォルト設定を適用
+    config.model_locations = ['tests.fixtures.test_models']
+    config.model_excluded_dirs = {'__pycache__', '.git'}
+    config.allowed_package_prefixes = {'tests.', 'fast_domain.'}
+    config.model_import_strict = False
+
+    yield config
+
+    # テスト後に自動復元
+    for key, value in original.items():
+        setattr(config, key, value)

@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Optional, List, Set
 
 try:
-    from _.ConfigHook import get_config_from_hook, Config
+    from _.ConfigHook import Config
 except ImportError:
-    from fast_domain.config_hook import get_config_from_hook, Config
+    from fast_domain.config_hook import Config, get_config_from_hook
 
 
 @dataclass
@@ -185,11 +185,67 @@ class FastDomainConfig(Config):
             self.router_paths.append(path)
 
 
+def apply_model_settings(config: dataclass) -> None:
+    """モデル関連の共通設定を適用（fast-domain & repom共通）
+
+    この関数はfast-domainとrepomで共通して使用するモデル設定を適用します。
+    将来的にドメインモデルを実装する際の準備として、model_locationsを設定しています。
+
+    Args:
+        config: FastDomainConfig または MineDbConfig インスタンス
+    """
+    # モデル検索パス（将来のドメインモデル実装用）
+    if hasattr(config, 'model_locations'):
+        config.model_locations = ['src.models']
+
+    # インポート許可パッケージ
+    if hasattr(config, 'allowed_package_prefixes'):
+        config.allowed_package_prefixes = {'src.', 'repom.', 'fast_domain.'}
+
+    # 除外ディレクトリ
+    if hasattr(config, 'model_excluded_dirs'):
+        config.model_excluded_dirs = {'base', 'mixin', '__pycache__'}
+
+
+def hook_config(config: dataclass) -> dataclass:
+    """設定フック関数 - fast-domain及びrepomの設定を統合管理
+
+    このフックはfast-domainのルートディレクトリをroot_pathに設定することで、
+    repomを含む全ての設定パスをfast-domain配下に統一します。
+
+    結果:
+    - repomのDB: /data/repom/db.*.sqlite3
+    - repomのバックアップ: /data/repom/backups/
+    - fast-domainのアップロード: /data/fast_domain/uploads/
+
+    Args:
+        config: FastDomainConfig または MineDbConfig インスタンス
+
+    Returns:
+        設定変更後のconfigインスタンス
+    """
+    # fast-domainのルートディレクトリ（config.pyから3階層上）
+    root_path = Path(__file__).parent.parent.parent
+
+    config.root_path = str(root_path)
+
+    apply_model_settings(config)
+
+    # 初期化（data_pathなどが自動的にroot_path配下に設定される）
+    config.init()
+
+    return config
+
+
+# FastDomainConfigのインスタンス化と初期化
 config = FastDomainConfig()
 
 config.root_path = str(Path(__file__).parent.parent.parent)
 
-# hook
+# モデル関連の共通設定を適用
+apply_model_settings(config)
+
+# 環境変数からのフック適用
 config = get_config_from_hook(config)
 
 config.init()
