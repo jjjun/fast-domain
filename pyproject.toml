@@ -10,7 +10,7 @@ packages = [{ include = "fast_domain", from = "src" }]
 python = "^3.12"
 fastapi = "^0.115.6"
 uvicorn = "^0.34.0"
-# repom = { path = "../repom", develop = true }
+repom = { path = "./submod/repom", develop = true }
 python-multipart = "^0.0.20"
 python-dotenv = "^1.0.0"
 
