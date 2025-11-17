@@ -246,7 +246,7 @@ def read_endpoint(
     def decorator(func: Callable):
         # Get original signature before hiding parameter
         original_sig = inspect.signature(func)
-        
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             # Fetch the model using first parameter as lookup value
@@ -291,7 +291,7 @@ def create_endpoint(
     def decorator(func: Callable):
         # Get original signature before hiding parameter
         original_sig = inspect.signature(func)
-        
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             # Extract the Pydantic model from kwargs
@@ -367,7 +367,7 @@ def update_endpoint(
     def decorator(func: Callable):
         # Get original signature before hiding parameter
         original_sig = inspect.signature(func)
-        
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             param_names = list(original_sig.parameters.keys())
@@ -430,7 +430,7 @@ def delete_endpoint(
     def decorator(func: Callable):
         # Get original signature before hiding parameter
         original_sig = inspect.signature(func)
-        
+
         @wraps(func)
         def wrapper(*args, **kwargs):
             # Fetch the model using first parameter as lookup value

@@ -86,24 +86,24 @@ class TestListEndpoint:
     def test_basic_list_without_result_param(self, mock_repository):
         """Test list endpoint without optional result parameter"""
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @list_endpoint(mock_repo_class)
         def endpoint(pagination: dict, order_params: dict, filter_params: TaskFilterParams):
             pass
-        
+
         # Mock find_and_serialize
         with patch('fast_domain.decorators.find_and_serialize') as mock_find:
             mock_find.return_value = {
                 "items": [{"id": 1, "title": "Task 1"}],
                 "total": 1
             }
-            
+
             result = endpoint(
                 pagination={"offset": 0, "limit": 10},
                 order_params={"order_by": None},
                 filter_params=TaskFilterParams()
             )
-            
+
             assert result["items"] == [{"id": 1, "title": "Task 1"}]
             assert result["total"] == 1
             mock_find.assert_called_once()
@@ -111,7 +111,7 @@ class TestListEndpoint:
     def test_list_with_result_param_modification(self, mock_repository):
         """Test list endpoint with optional result parameter for modification"""
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @list_endpoint(mock_repo_class)
         def endpoint(
             pagination: dict,
@@ -122,39 +122,39 @@ class TestListEndpoint:
             # Modify result
             _list_result["custom_field"] = "custom_value"
             return _list_result
-        
+
         with patch('fast_domain.decorators.find_and_serialize') as mock_find:
             mock_find.return_value = {
                 "items": [{"id": 1, "title": "Task 1"}],
                 "total": 1
             }
-            
+
             result = endpoint(
                 pagination={"offset": 0, "limit": 10},
                 order_params={"order_by": None},
                 filter_params=TaskFilterParams()
             )
-            
+
             assert result["custom_field"] == "custom_value"
 
     def test_list_with_default_order_by(self, mock_repository):
         """Test list endpoint with default_order_by parameter"""
         mock_repository.parse_order_by = Mock(return_value="created_at:desc")
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @list_endpoint(mock_repo_class, default_order_by="created_at:desc")
         def endpoint(pagination: dict, order_params: dict, filter_params: TaskFilterParams):
             pass
-        
+
         with patch('fast_domain.decorators.find_and_serialize') as mock_find:
             mock_find.return_value = {"items": [], "total": 0}
-            
+
             endpoint(
                 pagination={"offset": 0, "limit": 10},
                 order_params={"order_by": None},
                 filter_params=TaskFilterParams()
             )
-            
+
             # Verify parse_order_by was called
             mock_repository.parse_order_by.assert_called_once()
 
@@ -169,13 +169,13 @@ class TestReadEndpoint:
         """Test read endpoint without optional result parameter"""
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @read_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int):
             pass
-        
+
         result = endpoint(task_id=1)
-        
+
         assert result["item"]["id"] == 1
         assert result["item"]["title"] == "Test Task"
         assert "_model" not in result  # Should be removed by decorator
@@ -185,28 +185,28 @@ class TestReadEndpoint:
         """Test read endpoint with optional result parameter for modification"""
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @read_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int, _item_result: dict = None):
             _item_result["item"]["extra_field"] = "extra_value"
             return _item_result
-        
+
         result = endpoint(task_id=1)
-        
+
         assert result["item"]["extra_field"] == "extra_value"
 
     def test_read_not_found(self, mock_repository):
         """Test read endpoint when model is not found"""
         mock_repository.get_by = Mock(return_value=None)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @read_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int):
             pass
-        
+
         with pytest.raises(HTTPException) as exc_info:
             endpoint(task_id=999)
-        
+
         assert exc_info.value.status_code == 404
         assert "Task not found" in exc_info.value.detail
 
@@ -214,13 +214,13 @@ class TestReadEndpoint:
         """Test read endpoint with custom lookup field"""
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @read_endpoint(mock_repo_class, lookup_field="key")
         def endpoint(key: str):
             pass
-        
+
         result = endpoint(key="task-key-123")
-        
+
         assert result["item"]["id"] == 1
         mock_repository.get_by.assert_called_once_with("key", "task-key-123", single=True)
 
@@ -235,14 +235,14 @@ class TestCreateEndpoint:
         """Test create endpoint without optional result parameter"""
         mock_repository.dict_save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @create_endpoint(mock_repo_class)
         def endpoint(payload: TaskCreate):
             pass
-        
+
         payload = TaskCreate(title="New Task", description="Description")
         result = endpoint(payload=payload)
-        
+
         assert result["item"]["id"] == 1
         assert result["item"]["title"] == "Test Task"
         assert "_model" not in result  # Should be removed by decorator
@@ -252,31 +252,31 @@ class TestCreateEndpoint:
         """Test create endpoint with optional result parameter for modification"""
         mock_repository.dict_save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @create_endpoint(mock_repo_class)
         def endpoint(payload: TaskCreate, _created_result: dict = None):
             _created_result["item"]["created_by"] = "test_user"
             return _created_result
-        
+
         payload = TaskCreate(title="New Task")
         result = endpoint(payload=payload)
-        
+
         assert result["item"]["created_by"] == "test_user"
 
     def test_create_with_unique_constraint_violation(self, mock_repository):
         """Test create endpoint with unique constraint violation"""
         mock_repository.dict_save = Mock(side_effect=IntegrityError("", "", ""))
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @create_endpoint(mock_repo_class, unique_fields=["title"])
         def endpoint(payload: TaskCreate):
             pass
-        
+
         payload = TaskCreate(title="Duplicate Task")
-        
+
         with pytest.raises(HTTPException) as exc_info:
             endpoint(payload=payload)
-        
+
         assert exc_info.value.status_code == 400
         assert "Task with this title already exists" in exc_info.value.detail
 
@@ -284,28 +284,28 @@ class TestCreateEndpoint:
         """Test create endpoint with pre_save_validator"""
         mock_repository.dict_save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         validator_called = []
-        
+
         def validator(payload, repo):
             validator_called.append(True)
             if payload.title == "Invalid":
                 raise HTTPException(status_code=400, detail="Invalid title")
-        
+
         @create_endpoint(mock_repo_class, pre_save_validator=validator)
         def endpoint(payload: TaskCreate):
             pass
-        
+
         # Valid payload
         payload = TaskCreate(title="Valid Task")
         result = endpoint(payload=payload)
         assert len(validator_called) == 1
         assert result["item"]["id"] == 1
-        
+
         # Invalid payload
         with pytest.raises(HTTPException) as exc_info:
             endpoint(payload=TaskCreate(title="Invalid"))
-        
+
         assert exc_info.value.status_code == 400
         assert "Invalid title" in exc_info.value.detail
 
@@ -321,15 +321,15 @@ class TestUpdateEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @update_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int, payload: TaskUpdate):
             pass
-        
+
         with patch('fast_domain.decorators.update_model_fields'):
             payload = TaskUpdate(title="Updated Task")
             result = endpoint(task_id=1, payload=payload)
-            
+
             assert result["item"]["id"] == 1
             assert "_model" not in result
             mock_repository.save.assert_called_once()
@@ -339,30 +339,30 @@ class TestUpdateEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @update_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int, payload: TaskUpdate, _updated_result: dict = None):
             _updated_result["item"]["updated_by"] = "test_user"
             return _updated_result
-        
+
         with patch('fast_domain.decorators.update_model_fields'):
             payload = TaskUpdate(title="Updated Task")
             result = endpoint(task_id=1, payload=payload)
-            
+
             assert result["item"]["updated_by"] == "test_user"
 
     def test_update_not_found(self, mock_repository):
         """Test update endpoint when model is not found"""
         mock_repository.get_by = Mock(return_value=None)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @update_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int, payload: TaskUpdate):
             pass
-        
+
         with pytest.raises(HTTPException) as exc_info:
             endpoint(task_id=999, payload=TaskUpdate(title="Updated"))
-        
+
         assert exc_info.value.status_code == 404
 
     def test_update_with_array_fields(self, mock_repository, mock_model):
@@ -370,15 +370,15 @@ class TestUpdateEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @update_endpoint(mock_repo_class, array_fields=["tags"])
         def endpoint(task_id: int, payload: TaskUpdate):
             pass
-        
+
         with patch('fast_domain.decorators.update_model_fields') as mock_update:
             payload = TaskUpdate(tags=["tag1", "tag2"])
             endpoint(task_id=1, payload=payload)
-            
+
             # Verify array_fields was passed to update_model_fields
             mock_update.assert_called_once()
             call_kwargs = mock_update.call_args[1]
@@ -389,28 +389,28 @@ class TestUpdateEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         validator_called = []
-        
+
         def validator(model, model_update, repo):
             validator_called.append(True)
             if model_update.title == "Invalid":
                 raise HTTPException(status_code=400, detail="Invalid update")
-        
+
         @update_endpoint(mock_repo_class, pre_save_validator=validator)
         def endpoint(task_id: int, payload: TaskUpdate):
             pass
-        
+
         with patch('fast_domain.decorators.update_model_fields'):
             # Valid payload
             payload = TaskUpdate(title="Valid")
             result = endpoint(task_id=1, payload=payload)
             assert len(validator_called) == 1
-            
+
             # Invalid payload
             with pytest.raises(HTTPException) as exc_info:
                 endpoint(task_id=1, payload=TaskUpdate(title="Invalid"))
-            
+
             assert exc_info.value.status_code == 400
 
 
@@ -425,13 +425,13 @@ class TestDeleteEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.remove = Mock()
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @delete_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int):
             pass
-        
+
         result = endpoint(task_id=1)
-        
+
         assert result["item"]["id"] == 1
         assert result["success"] is True
         assert "Task deleted successfully" in result["message"]
@@ -443,28 +443,28 @@ class TestDeleteEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.remove = Mock()
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @delete_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int, _deleted_result: dict = None):
             _deleted_result["deleted_by"] = "test_user"
             return _deleted_result
-        
+
         result = endpoint(task_id=1)
-        
+
         assert result["deleted_by"] == "test_user"
 
     def test_delete_not_found(self, mock_repository):
         """Test delete endpoint when model is not found"""
         mock_repository.get_by = Mock(return_value=None)
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @delete_endpoint(mock_repo_class, lookup_field="id")
         def endpoint(task_id: int):
             pass
-        
+
         with pytest.raises(HTTPException) as exc_info:
             endpoint(task_id=999)
-        
+
         assert exc_info.value.status_code == 404
 
     def test_delete_with_custom_lookup_field(self, mock_repository, mock_model):
@@ -472,13 +472,13 @@ class TestDeleteEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.remove = Mock()
         mock_repo_class = Mock(return_value=mock_repository)
-        
+
         @delete_endpoint(mock_repo_class, lookup_field="key")
         def endpoint(key: str):
             pass
-        
+
         result = endpoint(key="task-key-123")
-        
+
         assert result["item"]["id"] == 1
         mock_repository.get_by.assert_called_once_with("key", "task-key-123", single=True)
 
@@ -493,16 +493,16 @@ class TestHelperFunctions:
         """Test that _hide_parameter_from_signature correctly modifies signature"""
         from fast_domain.decorators import _hide_parameter_from_signature
         import inspect
-        
+
         def test_func(a: int, b: str, _hidden: dict = None):
             pass
-        
+
         original_sig = inspect.signature(test_func)
         assert "_hidden" in original_sig.parameters
-        
+
         # Hide the parameter
         _hide_parameter_from_signature(test_func, "_hidden")
-        
+
         new_sig = inspect.signature(test_func)
         assert "_hidden" not in new_sig.parameters
         assert "a" in new_sig.parameters
@@ -512,17 +512,17 @@ class TestHelperFunctions:
         """Test _call_with_optional_result when function doesn't have result param"""
         from fast_domain.decorators import _call_with_optional_result
         import inspect
-        
+
         def test_func():
             pass
-        
+
         sig = inspect.signature(test_func)
         result = {"item": {"id": 1}, "_model": "model_instance"}
-        
+
         final_result = _call_with_optional_result(
             test_func, sig, "_result", result, (), {}, remove_model=True
         )
-        
+
         assert final_result["item"]["id"] == 1
         assert "_model" not in final_result
 
@@ -530,17 +530,17 @@ class TestHelperFunctions:
         """Test _call_with_optional_result when function has result param"""
         from fast_domain.decorators import _call_with_optional_result
         import inspect
-        
+
         def test_func(_result: dict = None):
             _result["custom"] = "value"
             return _result
-        
+
         sig = inspect.signature(test_func)
         result = {"item": {"id": 1}}
-        
+
         final_result = _call_with_optional_result(
             test_func, sig, "_result", result, (), {}, remove_model=False
         )
-        
+
         assert final_result["custom"] == "value"
         assert final_result["item"]["id"] == 1

@@ -1,7 +1,7 @@
 """Shared FastAPI dependency utilities used across mine-server projects.
 
 Note: CRUD decorators have been moved to src/api/decorators.py in mine-py project.
-This module now only contains utility functions and response models.
+This module now only contains utility functions. Response models are in schemas.py.
 """
 
 from __future__ import annotations
@@ -11,31 +11,14 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 from fastapi import Query
 from pydantic import BaseModel
 
-
-# --- Response Models ---
-
-
-class ListResponse(BaseModel):
-    items: List[Any]
-    total: int | None = None
-
-
-class ItemResponse(BaseModel):
-    item: Any
-
-
-class CreateResponse(BaseModel):
-    item: Any
-
-
-class UpdateResponse(BaseModel):
-    item: Any
-
-
-class DeleteResponse(BaseModel):
-    item: Any
-    success: bool
-    message: str
+# Import response models from schemas
+from fast_domain.schemas import (
+    ListResponse,
+    ItemResponse,
+    CreateResponse,
+    UpdateResponse,
+    DeleteResponse,
+)
 
 
 def update_model_fields(
