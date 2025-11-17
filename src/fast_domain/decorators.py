@@ -1,0 +1,467 @@
+"""CRUD endpoint decorators for mine-py FastAPI routes.
+
+These decorators reduce boilerplate code in route definitions by handling
+common patterns like data fetching, validation, and response formatting.
+
+Dependencies:
+- mine_db.BaseRepository: For database operations (dict_save, get_by, remove, save)
+- mine_server.dependencies: For find_and_serialize and update_model_fields utilities
+"""
+
+from __future__ import annotations
+
+import inspect
+from functools import wraps
+from typing import Any, Callable, Dict, Iterable, List
+
+from fastapi import HTTPException
+from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
+
+# Import utilities from mine_server
+from fast_domain.dependencies import (
+    find_and_serialize,
+    update_model_fields,
+)
+
+
+# --- Helper Functions ---
+
+
+def _hide_parameter_from_signature(
+    func: Callable,
+    param_name: str,
+    wrapper: Callable | None = None
+) -> inspect.Signature:
+    """Hide a parameter from function signature for FastAPI inspection.
+
+    This is used to inject internal parameters (like _list_result, _item_result, etc.)
+    without exposing them to FastAPI's parameter detection, which would cause
+    Pydantic validation errors for names starting with underscores.
+
+    Both func and wrapper signatures are modified to ensure compatibility with
+    FastAPI's parameter inspection (which follows __wrapped__) and IDE tools
+    (which may inspect wrapper directly).
+
+    See: submod/mine_server/docs/note/signature_modification_pattern.md
+
+    Args:
+        func: The original function to modify
+        param_name: The parameter name to hide (e.g., '_item_result')
+        wrapper: Optional wrapper function to also modify (for safety/IDE support)
+
+    Returns:
+        Original signature object (for checking parameter existence)
+    """
+    sig = inspect.signature(func)
+    new_params = [
+        param for name, param in sig.parameters.items()
+        if name != param_name
+    ]
+    new_sig = sig.replace(parameters=new_params)
+
+    # Modify func signature (for FastAPI via __wrapped__)
+    func.__signature__ = new_sig
+
+    # Also modify wrapper signature (safety + IDE compatibility)
+    if wrapper is not None:
+        wrapper.__signature__ = new_sig
+
+    return sig  # Return original signature for parameter checking
+
+
+def _call_with_optional_result(
+    func: Callable,
+    sig: inspect.Signature,
+    result_param_name: str,
+    result: dict,
+    args: tuple,
+    kwargs: dict,
+    remove_model: bool = True,
+) -> dict:
+    """Execute function with optional result parameter injection.
+
+    This implements the "optional post-processing pattern" where endpoint functions
+    can optionally receive a result dictionary to perform custom processing.
+
+    Pattern 1 (80% - No parameter):
+        Function doesn't have result_param → Return default result (optionally with _model removed)
+
+    Pattern 2 (20% - With parameter):
+        Function has result_param → Inject result, call function, return custom result
+        If function returns None (just 'pass'), use default result
+
+    Args:
+        func: The endpoint function to call
+        sig: Original function signature (before hiding parameter)
+        result_param_name: Name of result parameter to check/inject (e.g., '_created_result')
+        result: Result dict (may contain 'item' and optionally '_model')
+        args: Positional arguments to pass to func
+        kwargs: Keyword arguments to pass to func
+        remove_model: If True, remove '_model' from result before returning (default: True)
+
+    Returns:
+        Final result dict
+    """
+    if result_param_name in sig.parameters:
+        # Function accepts result parameter → Give it a chance to post-process
+        kwargs[result_param_name] = result
+        custom_result = func(*args, **kwargs)
+        if custom_result is not None:
+            # Remove _model from custom result if requested
+            if remove_model:
+                custom_result.pop('_model', None)
+            return custom_result
+
+    # Return default result (optionally remove internal _model reference)
+    if remove_model:
+        result.pop('_model', None)
+    return result
+
+
+def _fetch_model_by_lookup(
+    repository_class: type,
+    lookup_field: str,
+    kwargs: dict,
+    sig: inspect.Signature,
+) -> tuple[Any, Any]:
+    """Fetch a model using repository lookup by first parameter value.
+
+    This is a common pattern in read/update/delete endpoints where the first
+    parameter is the lookup value (e.g., item_id, key, script_id).
+
+    Args:
+        repository_class: Repository class to instantiate
+        lookup_field: Field name to use for lookup (e.g., "id", "key")
+        kwargs: Keyword arguments containing the lookup value
+        sig: Function signature to extract parameter name
+
+    Returns:
+        Tuple of (repository instance, fetched model)
+
+    Raises:
+        HTTPException: 400 if lookup value not provided, 404 if model not found
+    """
+    # Extract the first parameter as lookup value
+    param_names = list(sig.parameters.keys())
+    lookup_value = kwargs.get(param_names[0]) if param_names else None
+
+    if lookup_value is None:
+        raise HTTPException(status_code=400, detail="Lookup value not provided")
+
+    # Fetch the record using repository
+    repo = repository_class()
+    model = repo.get_by(lookup_field, lookup_value, single=True)
+
+    if not model:
+        raise HTTPException(status_code=404, detail=f"{repo.model.__name__} not found")
+
+    return repo, model
+
+
+def list_endpoint(
+    repository_class: type,
+    query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    include_count: bool = False,
+    default_order_by: str | None = None,
+):
+    """List retrieval endpoint decorator with automatic pagination, filtering, and sorting.
+
+    Args:
+        repository_class: Repository class (e.g., AniWikiTvGroupRepository)
+        query_modifier: Optional function to modify query params
+        include_count: If True, include total count in response
+        default_order_by: Default sort order (e.g., "created_at:desc")
+
+    Optional Result Pattern:
+        Add `_list_result: dict = None` parameter to customize response.
+        See: /docs/api/decorators.md#list_endpoint
+
+    Example:
+        @router.get("/items", response_model=ListResponse)
+        @list_endpoint(ItemRepository, default_order_by="created_at:desc")
+        def read_items(pagination: dict = Depends(...), ...):
+            pass
+    """
+    def decorator(func: Callable):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Extract the required parameters from FastAPI's dependency injection
+            pagination = kwargs.get('pagination')
+            order_params = kwargs.get('order_params')
+            filter_params = kwargs.get('filter_params')
+
+            # Apply default_order_by if specified and order_by is not set
+            if default_order_by and not order_params.get('order_by'):
+                repo = repository_class()
+                try:
+                    # Use repository's parse_order_by method for consistent validation
+                    order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
+                except ValueError as e:
+                    # If parsing fails, log warning but continue without default ordering
+                    # This prevents startup failures due to configuration issues
+                    import logging
+                    logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
+
+            # Call the original find_and_serialize function
+            result = find_and_serialize(
+                repository_class,
+                filter_params,
+                pagination,
+                order_params,
+                record_modifier=None,
+                query_modifier=query_modifier,
+                include_count=include_count,
+            )
+
+            # Get function signature for optional result injection
+            sig = inspect.signature(func)
+            return _call_with_optional_result(
+                func, sig, '_list_result', result, args, kwargs, remove_model=False
+            )
+        return wrapper
+    return decorator
+
+
+def read_endpoint(
+    repository_class: type,
+    lookup_field: str = "id",
+):
+    """Single item retrieval endpoint decorator with automatic fetching and 404 handling.
+
+    Args:
+        repository_class: Repository class (e.g., VoiceScriptRepository)
+        lookup_field: Field name to use for lookup (default: "id")
+
+    Optional Result Pattern:
+        Add `_item_result: dict = None` parameter to customize response.
+        See: /docs/api/decorators.md#read_endpoint
+
+    Example:
+        @router.get("/items/{item_id}", response_model=ItemResponse)
+        @read_endpoint(ItemRepository, lookup_field="id")
+        def read_item(item_id: int):
+            pass
+    """
+    def decorator(func: Callable):
+        # Get original signature before hiding parameter
+        original_sig = inspect.signature(func)
+        
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Fetch the model using first parameter as lookup value
+            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+
+            # Create result with model data
+            result = {
+                "item": model.to_dict(),
+                "_model": model  # Keep reference to original model for post-processing
+            }
+
+            return _call_with_optional_result(func, original_sig, '_item_result', result, args, kwargs)
+
+        # Hide _item_result from FastAPI's parameter inspection
+        _hide_parameter_from_signature(func, '_item_result', wrapper)
+        return wrapper
+    return decorator
+
+
+def create_endpoint(
+    repository_class: type,
+    unique_fields: List[str] | None = None,
+    pre_save_validator: Callable[[Any, Any], None] | None = None,
+):
+    """Create endpoint decorator with automatic saving and validation.
+
+    Args:
+        repository_class: Repository class (e.g., VoiceScriptRepository)
+        unique_fields: List of unique constraint fields for better error messages
+        pre_save_validator: Optional validation function(payload, repo) called before save
+
+    Optional Result Pattern:
+        Add `_created_result: dict = None` parameter to customize response.
+        See: /docs/api/decorators.md#create_endpoint
+
+    Example:
+        @router.post("/items", response_model=ItemResponse)
+        @create_endpoint(ItemRepository, unique_fields=["title"])
+        def create_item(payload: ItemCreate):
+            pass
+    """
+    def decorator(func: Callable):
+        # Get original signature before hiding parameter
+        original_sig = inspect.signature(func)
+        
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Extract the Pydantic model from kwargs
+            # The first parameter should be the create payload
+            param_names = list(original_sig.parameters.keys())
+            payload = kwargs.get(param_names[0]) if param_names else None
+
+            if payload is None:
+                raise HTTPException(status_code=400, detail="Payload is required")
+
+            repo = repository_class()
+
+            # Run custom validation if provided
+            if pre_save_validator:
+                pre_save_validator(payload, repo)
+
+            try:
+                # Save the model
+                item = repo.dict_save(payload.model_dump())
+                result = {
+                    "item": item.to_dict(),
+                    "_model": item  # Keep reference for post-processing
+                }
+
+                return _call_with_optional_result(func, original_sig, '_created_result', result, args, kwargs)
+
+            except IntegrityError as e:
+                # Handle unique constraint violations
+                if unique_fields:
+                    field_name = unique_fields[0]
+                    detail = f"{repo.model.__name__} with this {field_name} already exists"
+                else:
+                    detail = f"Duplicate {repo.model.__name__.lower()} detected"
+
+                raise HTTPException(status_code=400, detail=detail)
+
+        # Hide _created_result from FastAPI's parameter inspection
+        _hide_parameter_from_signature(func, '_created_result', wrapper)
+        return wrapper
+    return decorator
+
+
+def update_endpoint(
+    repository_class: type,
+    lookup_field: str = "id",
+    array_fields: Iterable[str] | None = None,
+    exclude_fields: Iterable[str] | None = None,
+    pre_save_validator: Callable[[Any, BaseModel, Any], None] | None = None,
+):
+    """Update endpoint decorator with automatic fetching, updating, and validation.
+
+    Args:
+        repository_class: Repository class (e.g., AniWikiTvGroupRepository)
+        lookup_field: Field name to use for lookup (default: "id")
+        array_fields: List fields to replace entirely (not merge)
+        exclude_fields: Fields to exclude from update
+        pre_save_validator: Optional validation function(model, model_update, repo)
+
+    Optional Result Pattern:
+        Add `_updated_result: dict = None` parameter to customize response.
+        See: /docs/api/decorators.md#update_endpoint
+
+    Technical Note:
+        Uses signature modification to hide `_updated_result` from FastAPI inspection.
+        See: /docs/api/decorators.md#技術的注意事項signature-modification
+
+    Example:
+        @router.put("/items/{item_id}", response_model=UpdateResponse)
+        @update_endpoint(ItemRepository, array_fields=["tags"])
+        def update_item(item_id: int, payload: ItemUpdate):
+            pass
+    """
+    def decorator(func: Callable):
+        # Get original signature before hiding parameter
+        original_sig = inspect.signature(func)
+        
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            param_names = list(original_sig.parameters.keys())
+
+            # Fetch the model using first parameter as lookup value
+            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+
+            # Find the update object (should be a BaseModel instance)
+            model_update = None
+            for param_name in param_names[1:]:
+                param_value = kwargs.get(param_name)
+                if param_value is not None and isinstance(param_value, BaseModel):
+                    model_update = param_value
+                    break
+
+            if model_update is None:
+                raise HTTPException(status_code=400, detail="Update data not provided")
+
+            # Update the model fields
+            update_model_fields(model, model_update, array_fields=array_fields, exclude_fields=exclude_fields)
+
+            # Run pre-save validation if provided
+            if pre_save_validator:
+                pre_save_validator(model, model_update, repo)
+
+            # Save the updated model
+            repo.save(model)
+
+            # Prepare the result
+            result = {"item": model.to_dict()}
+
+            return _call_with_optional_result(func, original_sig, '_updated_result', result, args, kwargs)
+
+        # Hide _updated_result from FastAPI's parameter inspection
+        _hide_parameter_from_signature(func, '_updated_result', wrapper)
+        return wrapper
+    return decorator
+
+
+def delete_endpoint(
+    repository_class: type,
+    lookup_field: str = "id",
+):
+    """Delete endpoint decorator with automatic fetching, deletion, and response generation.
+
+    Args:
+        repository_class: Repository class (e.g., AssetItemRepository)
+        lookup_field: Field name to use for lookup (default: "id")
+
+    Optional Result Pattern:
+        Add `_deleted_result: dict = None` parameter to customize response.
+        See: /docs/api/decorators.md#delete_endpoint
+
+    Example:
+        @router.delete("/items/{item_id}", response_model=DeleteResponse)
+        @delete_endpoint(ItemRepository, lookup_field="id")
+        def delete_item(item_id: int):
+            pass
+    """
+    def decorator(func: Callable):
+        # Get original signature before hiding parameter
+        original_sig = inspect.signature(func)
+        
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Fetch the model using first parameter as lookup value
+            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+
+            # Serialize before deletion (for response)
+            serialized = model.to_dict()
+
+            # Delete the model
+            repo.remove(model)
+
+            # Prepare the result
+            result = {
+                "item": serialized,  # Single object (consistent with other CRUD decorators)
+                "_model": model,  # Keep reference for post-processing
+                "success": True,
+                "message": f"{repo.model.__name__} deleted successfully"
+            }
+
+            return _call_with_optional_result(func, original_sig, '_deleted_result', result, args, kwargs)
+
+        # Hide _deleted_result from FastAPI's parameter inspection
+        _hide_parameter_from_signature(func, '_deleted_result', wrapper)
+        return wrapper
+    return decorator
+
+
+__all__ = [
+    "list_endpoint",
+    "read_endpoint",
+    "create_endpoint",
+    "update_endpoint",
+    "delete_endpoint",
+]
