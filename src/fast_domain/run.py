@@ -16,10 +16,14 @@ def main() -> None:
     # プロジェクトルートを取得
     project_root = Path(default_config.root_path)
 
-    # 監視対象ディレクトリの絶対パス
-    reload_dirs = [
-        str(project_root / "src" / "fast_domain"),
+    # 監視対象ディレクトリの候補
+    reload_dir_candidates = [
+        project_root / "src" / "fast_domain",  # fast-domain単体実行時
+        project_root / "src",  # 親プロジェクトのsrcディレクトリ全体（ルーティング、モデルを含む）
     ]
+
+    # 存在するディレクトリのみを監視対象にする
+    reload_dirs = [str(d) for d in reload_dir_candidates if d.exists() and d.is_dir()]
 
     if is_dev:
         # 開発モード: ホットリロード有効
@@ -28,7 +32,7 @@ def main() -> None:
             host="0.0.0.0",
             port=default_config.server_port,
             reload=True,
-            reload_dirs=reload_dirs,  # 絶対パスで監視対象を指定
+            reload_dirs=reload_dirs if reload_dirs else None,  # 空の場合はNone
         )
     else:
         # 本番モード: 通常起動
@@ -40,7 +44,7 @@ def main() -> None:
             host="0.0.0.0",
             port=default_config.server_port,
             reload=True,
-            reload_dirs=reload_dirs,  # 絶対パスで監視対象を指定
+            reload_dirs=reload_dirs if reload_dirs else None,  # 空の場合はNone
         )
 
 
