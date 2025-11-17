@@ -9,14 +9,23 @@
     //   "command": "fastapi dev ${workspaceFolder}/mine_task/Server/Run.py --port 8110"
     // },
     {
-      "label": "api_server",
+      "label": "🚀api_server",
       "type": "shell",
       "command": "poetry run server"
     },
     {
-      "label": "Pytest/all",
+      "label": "🧪Pytest/all",
       "type": "shell",
       "command": "poetry run pytest",
+      "group": {
+        "kind": "test",
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "🔄merge repom",
+      "type": "shell",
+      "command": "git submodule update --remote submod/repom; git add submod/repom; git commit -m'update repom'",
       "group": {
         "kind": "test",
       },
