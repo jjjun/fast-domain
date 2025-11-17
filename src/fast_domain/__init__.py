@@ -1,0 +1,119 @@
+"""Fast Domain - Modular FastAPI development framework.
+
+ドメイン単位でルーティングを管理し、簡単にサービスとして公開できる
+FastAPIフレームワーク。
+"""
+from __future__ import annotations
+
+import logging
+from importlib import import_module
+from typing import Callable, Iterable
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRouter
+
+from fast_domain.shared import include_shared_routes
+from fast_domain.config import config as default_config
+
+logger = logging.getLogger(__name__)
+
+
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+
+
+def configure_middleware(app: FastAPI) -> None:
+    """Attach shared middleware to the FastAPI application."""
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=DEFAULT_CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+        allow_headers=["*"],
+        expose_headers=["*"],
+    )
+
+
+def include_routers(app: FastAPI, routers: Iterable[APIRouter]) -> None:
+    """Register a sequence of routers with the FastAPI application."""
+    for router in routers:
+        app.include_router(router)
+
+
+def create_app(
+    *,
+    routers: Iterable[APIRouter] | None = None,
+    include_shared: bool = True,
+    shared_routers: Iterable[APIRouter] | None = None,
+    docs_url: str | None = "/docs",
+    redoc_url: str | None = "/redoc",
+    openapi_url: str | None = "/openapi.json",
+) -> FastAPI:
+    """Application factory used by uvicorn entry points."""
+    app = FastAPI(docs_url=docs_url, redoc_url=redoc_url, openapi_url=openapi_url)
+
+    configure_middleware(app)
+
+    # Windows環境でのRange Request時のConnectionResetErrorを抑制
+    @app.exception_handler(ConnectionResetError)
+    async def suppress_connection_reset_error(request, exc):
+        """Range Request後のクライアント切断によるConnectionResetErrorを抑制
+
+        ブラウザやメディアプレーヤーがRange Requestでファイルを取得後、
+        即座に接続を切断することがあり、その際にWindows環境で
+        ConnectionResetError (WinError 10054) が発生する。
+        ファイル転送自体は成功しているため、この例外は無視して良い。
+        """
+        logger.debug(f"ConnectionResetError suppressed for {request.url.path}")
+        return None
+
+    if include_shared:
+        include_shared_routes(app, routers=shared_routers)
+
+    if routers is not None:
+        include_routers(app, routers)
+
+    @app.get("/")
+    async def read_root():
+        return {"status": "ok"}
+
+    return app
+
+
+def load_routers() -> tuple[APIRouter, ...] | None:
+    """Load project routers from configured router_paths.
+
+    Uses fast_domain.routes.discover_routers() which reads from config.router_paths.
+    """
+    try:
+        from fast_domain.routes import discover_routers
+
+        routers = discover_routers()
+        return routers if routers else None
+    except Exception as e:
+        logger.warning(f"Failed to load routers: {e}")
+        return None
+
+
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str):
+    """Lazy initialization of the app instance."""
+    global _app
+    if name == "app":
+        if _app is None:
+            _app = create_app(routers=load_routers())
+        return _app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = [
+    "create_app",
+    "app",
+    "configure_middleware",
+    "include_routers",
+]

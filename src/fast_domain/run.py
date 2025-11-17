@@ -1,0 +1,48 @@
+"""Development entry point for running the FastAPI application with uvicorn."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import uvicorn
+
+from fast_domain.config import config as default_config
+
+
+def main() -> None:
+    """Launch the uvicorn development server."""
+    # 開発環境かどうかを判定
+    is_dev = os.getenv("EXEC_ENV", "dev") == "dev"
+
+    # プロジェクトルートを取得
+    project_root = Path(default_config.root_path)
+
+    # 監視対象ディレクトリの絶対パス
+    reload_dirs = [
+        str(project_root / "src" / "fast_domain"),
+    ]
+
+    if is_dev:
+        # 開発モード: ホットリロード有効
+        uvicorn.run(
+            "fast_domain:app",  # 文字列でインポートパス指定
+            host="0.0.0.0",
+            port=default_config.server_port,
+            reload=True,
+            reload_dirs=reload_dirs,  # 絶対パスで監視対象を指定
+        )
+    else:
+        # 本番モード: 通常起動
+        from fast_domain import app
+        # uvicorn.run(app, host="0.0.0.0", port=default_config.server_port)
+        # note. 開発中のみ、本番環境でも開発の設定を使う
+        uvicorn.run(
+            "fast_domain:app",  # 文字列でインポートパス指定
+            host="0.0.0.0",
+            port=default_config.server_port,
+            reload=True,
+            reload_dirs=reload_dirs,  # 絶対パスで監視対象を指定
+        )
+
+
+if __name__ == "__main__":
+    main()

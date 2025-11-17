@@ -1,0 +1,214 @@
+"""Shared FastAPI dependency utilities used across mine-server projects.
+
+Note: CRUD decorators have been moved to src/api/decorators.py in mine-py project.
+This module now only contains utility functions and response models.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Iterable, List, Mapping
+
+from fastapi import Query
+from pydantic import BaseModel
+
+
+# --- Response Models ---
+
+
+class ListResponse(BaseModel):
+    items: List[Any]
+    total: int | None = None
+
+
+class ItemResponse(BaseModel):
+    item: Any
+
+
+class CreateResponse(BaseModel):
+    item: Any
+
+
+class UpdateResponse(BaseModel):
+    item: Any
+
+
+class DeleteResponse(BaseModel):
+    item: Any
+    success: bool
+    message: str
+
+
+def update_model_fields(
+    model: Any,
+    update: BaseModel,
+    array_fields: Iterable[str] | None = None,
+    exclude_fields: Iterable[str] | None = None,
+) -> None:
+    """Update a SQLAlchemy model instance from a Pydantic update object."""
+
+    update_data = update.model_dump(exclude_unset=True)
+    array_fields = set(array_fields or [])
+    exclude_fields = set(exclude_fields or [])
+
+    for field, value in update_data.items():
+        if field in exclude_fields:
+            continue
+
+        if field in array_fields and value is not None:
+            setattr(model, field, value)
+        else:
+            setattr(model, field, value)
+
+
+def pagination_params(
+    offset: int = Query(0, ge=0, description="取得するデータの開始位置"),
+    limit: int = Query(10, ge=1, description="取得するデータの件数"),
+) -> Dict[str, int]:
+    """Return validated pagination parameters."""
+
+    return {"offset": offset, "limit": limit}
+
+
+def order_by_params(
+    order_by: str = Query(None, description="ソート条件 (侁E id:asc, created_at:desc)"),
+) -> Dict[str, str | None]:
+    """Parse and return an ``order_by`` query parameter."""
+
+    return {"order_by": order_by}
+
+
+def extract_params(local_vars: Mapping[str, Any], exclude_keys: Iterable[str] | None = None) -> Dict[str, Any]:
+    """Extract dependency parameters from the surrounding local scope."""
+
+    default_exclude_keys = {"self", "cls", "params"}
+    if exclude_keys is None:
+        exclude_keys = set()
+    else:
+        exclude_keys = set(exclude_keys)
+    exclude_keys |= default_exclude_keys
+
+    params = dict(local_vars)
+    pagination = params.pop("pagination", {})
+    params.update(pagination)
+
+    for key in list(params.keys()):
+        if key in exclude_keys:
+            del params[key]
+
+    return params
+
+
+def serialize_records(
+    records: Iterable[Any],
+    total: int | None = None,
+    record_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+) -> Dict[str, Any]:
+    """Serialize SQLAlchemy result rows to dictionaries."""
+
+    if not records:
+        return {"total": 0, "items": []}
+
+    items: List[Dict[str, Any]] = []
+    for record in records:
+        if hasattr(record, "to_dict"):
+            data = record.to_dict()
+        else:
+            data = dict(record)
+
+        if record_modifier is not None:
+            record_modifier(data, record)
+
+        items.append(data)
+
+    return {"total": total, "items": items}
+
+
+def find_and_serialize(
+    repository_class: type,
+    filter_params: Any,
+    pagination: Dict[str, int],
+    order_params: Dict[str, str | None],
+    record_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    total: int | None = None,
+    include_count: bool = False,
+) -> Dict[str, Any]:
+    """Execute a repository find operation and serialize the results.
+
+    This is a convenience helper to reduce boilerplate in API route handlers that
+    follow the common pattern of:
+    1. Instantiate a repository
+    2. Merge pagination and order parameters
+    3. Call repo.find() with filter params
+    4. Serialize and return results
+
+    Args:
+        repository_class: The repository class to instantiate (e.g., VoiceScriptLineLogRepository)
+        filter_params: Filter parameters to pass to the repository's find method
+        pagination: Dictionary with 'offset' and 'limit' keys from pagination_params dependency
+        order_params: Dictionary with 'order_by' key from order_by_params dependency
+        record_modifier: Optional function to modify each record's dictionary before returning
+        query_modifier: Optional function to modify query_params (pagination, order_params) before query execution
+        total: Optional total count to include in response (if not provided, will be None)
+        include_count: If True, automatically calls repo.count_by_params() to get total count
+
+    Returns:
+        Dictionary with 'items' and 'total' keys suitable for ListResponse
+
+    Example:
+        @router.get("/voice_script_line_logs", response_model=ListResponse)
+        def read_voice_script_line_logs(
+            pagination: dict = Depends(pagination_params),
+            order_params: dict = Depends(order_by_params),
+            filter_params: VoiceScriptLineLogFilterParams = Depends(voice_script_line_log_filter_params),
+        ):
+            return find_and_serialize(
+                VoiceScriptLineLogRepository,
+                filter_params,
+                pagination,
+                order_params,
+            )
+
+        # With automatic count
+        @router.get("/ani_video/items", response_model=ListResponse)
+        def read_ani_video_items(
+            pagination: dict = Depends(pagination_params),
+            order_params: dict = Depends(order_by_params),
+            filter_params: AniVideoItemFilterParams = Depends(),
+        ):
+            return find_and_serialize(
+                AniVideoItemRepository,
+                filter_params,
+                pagination,
+                order_params,
+                include_count=True,
+            )
+    """
+    repo = repository_class()
+    query_params = {**pagination, **order_params}
+
+    # Apply query modifier before executing the query
+    if query_modifier is not None:
+        query_modifier(query_params, repo)
+
+    # Automatically get count if requested and not provided
+    if include_count and total is None:
+        total = repo.count_by_params(filter_params)
+
+    records = repo.find(filter_params, **query_params)
+    return serialize_records(records, total, record_modifier)
+
+
+__all__ = [
+    "ListResponse",
+    "ItemResponse",
+    "CreateResponse",
+    "UpdateResponse",
+    "DeleteResponse",
+    "update_model_fields",
+    "pagination_params",
+    "order_by_params",
+    "extract_params",
+    "serialize_records",
+    "find_and_serialize",
+]
