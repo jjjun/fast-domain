@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Optional, List, Set
 
 try:
-    from _.ConfigHook import Config
+    from _.ConfigHook import Config, get_config_from_hook
 except ImportError:
     from fast_domain.config_hook import Config, get_config_from_hook
 
