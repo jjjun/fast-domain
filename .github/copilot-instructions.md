@@ -1,0 +1,118 @@
+# GitHub Copilot Instructions for fast-domain
+
+## プロジェクト概要
+
+fast-domain は **repom** を基盤としたCRUDアプリケーションフレームワークです。デコレータベースのシンプルなAPIで、高速にドメインモデルのCRUD操作を実装できます。
+
+## 重要なドキュメント
+
+### 必読資料
+
+1. **[Testing Guide](/docs/guides/testing_guide.md)** ⭐ 最重要
+   - テスト戦略（Unit Tests vs Integration Tests）
+   - Fixtures ガイド（db_test, test_config）
+   - Factory ガイド（factory-boy の使い方）
+   - ベストプラクティス（Mock vs 実DB）
+
+2. **[Decorators Guide](/docs/guides/decorators/README.md)**
+   - デコレータの概要と使い方
+   - Optional Result Pattern
+   - Signature Modification Pattern
+
+3. **[Architecture Vision](/docs/guides/architecture_vision.md)**
+   - プロジェクトの設計思想
+   - 将来の拡張計画
+
+### デコレータ個別資料
+
+- [list_endpoint](/docs/guides/decorators/list_endpoint.md) - リスト取得
+- [read_endpoint](/docs/guides/decorators/read_endpoint.md) - 単一取得
+- [create_endpoint](/docs/guides/decorators/create_endpoint.md) - 作成
+- [update_endpoint](/docs/guides/decorators/update_endpoint.md) - 更新
+- [delete_endpoint](/docs/guides/decorators/delete_endpoint.md) - 削除
+
+## コーディングガイドライン
+
+### テストコードを書くとき
+
+**必ず `/docs/guides/testing_guide.md` を参照してください。**
+
+重要なポイント:
+- Mock を使うべきか実DB を使うべきか判断する
+- Transaction Rollback パターンを理解する
+- factory-boy の build() と build_batch() の使い分け
+- db_test と test_config の違いを理解する
+
+### デコレータを使うとき
+
+**必ず `/docs/guides/decorators/README.md` を参照してください。**
+
+重要なポイント:
+- Optional Result Pattern を理解する
+- Signature Modification Pattern を理解する
+- 各デコレータの個別ドキュメントを確認する
+
+## プロジェクト構造
+
+```
+fast-domain/
+├── src/fast_domain/          # 本体コード
+│   ├── decorators.py         # CRUDデコレータ
+│   ├── routes.py             # ルーティング
+│   └── config.py             # 設定管理
+├── tests/                    # テストコード
+│   ├── unit_tests/           # 単体テスト（Mock）
+│   ├── integration_tests/    # 統合テスト（実DB）
+│   ├── factories.py          # factory-boy
+│   └── conftest.py           # pytest fixtures
+├── docs/                     # ドキュメント
+│   ├── guides/               # ガイド
+│   └── issue/                # Issue管理
+└── submod/repom/             # repom submodule
+```
+
+## 依存関係
+
+- **repom**: BaseModel, Repository, Transaction Rollback
+- **FastAPI**: Web フレームワーク
+- **SQLAlchemy**: ORM
+- **pytest**: テストフレームワーク
+- **factory-boy**: テストデータ生成
+
+## よくある質問
+
+### Q: テストを書くときはどうすればいい？
+
+**A:** `/docs/guides/testing_guide.md` を必ず読んでください。Mock と実DB の使い分けが重要です。
+
+### Q: デコレータの使い方がわからない
+
+**A:** `/docs/guides/decorators/README.md` を読んでください。各デコレータの個別ドキュメントもあります。
+
+### Q: repom との関係は？
+
+**A:** fast-domain は repom を基盤としています。repom の BaseModel と Repository を使います。
+
+### Q: テストが失敗する
+
+**A:** Transaction Rollback が正しく動作しているか確認してください。詳細は `/docs/guides/testing_guide.md` を参照。
+
+## 開発の流れ
+
+1. **要件確認** → `/docs/guides/` を確認
+2. **テスト設計** → `/docs/guides/testing_guide.md` を参照
+3. **実装** → デコレータを使う場合は `/docs/guides/decorators/` を参照
+4. **テスト実行** → `poetry run pytest`
+5. **カバレッジ確認** → `htmlcov/index.html`
+
+## 注意事項
+
+- **必ず testing_guide.md を読んでからテストを書く**
+- **必ず decorators/ を読んでからデコレータを使う**
+- repom への依存を理解する
+- Transaction Rollback パターンを理解する
+- Optional Result Pattern を理解する
+
+---
+
+**最終更新:** 2025-11-18

@@ -2,6 +2,8 @@
 
 ## ステータス
 - **作成日**: 2025-11-17
+- **完了日**: 2025-11-18
+- **状態**: ✅ 完了
 - **優先度**: 中
 - **複雑度**: 中
 - **種類**: テスト拡張・品質改善
@@ -275,13 +277,62 @@ poetry run pytest tests/ -v
 
 ## 進捗管理
 
-- [ ] タスク 1-1: test_model_crud.py 作成
-- [ ] タスク 1-2: CRUDテスト検証
-- [ ] タスク 2-1: factory-boy インストール
-- [ ] タスク 2-2: factories.py 実装
-- [ ] タスク 2-3: ファクトリテスト追加
-- [ ] タスク 2-4: 全テスト検証
+- [x] タスク 1-1: test_model_crud.py 作成
+- [x] タスク 1-2: CRUDテスト検証
+- [x] タスク 2-1: factory-boy インストール
+- [x] タスク 2-2: factories.py 実装
+- [x] タスク 2-3: ファクトリテスト追加
+- [x] タスク 2-4: 全テスト検証
 
-**最終更新:** 2025-11-17  
+## 完了結果
+
+### 実装内容
+
+1. **factory-boy 導入**
+   - pyproject.toml に追加
+   - 3つの依存関係をインストール（factory-boy, faker, tzdata）
+
+2. **tests/factories.py 作成**
+   - TaskFactory: デコレータテスト用
+   - UserFactory: User モデル用
+   - ProductFactory: Product モデル用
+   - 各ファクトリで build() と build_batch() をサポート
+
+3. **tests/integration_tests/test_crud_with_real_db.py 作成**
+   - TestUserCRUD: User の CRUD 操作テスト（4テスト）
+   - TestProductCRUD: Product の CRUD 操作テスト（4テスト）
+   - TestTransactionIsolation: Transaction Rollback 検証（3テスト）
+   - TestFactoryIntegration: factory-boy 統合テスト（4テスト）
+   - TestComplexScenarios: 複雑なシナリオテスト（2テスト）
+   - **合計: 17テスト**
+
+### テスト結果
+
+```
+================================== 67 passed in 1.75s ==================================
+```
+
+- **テスト総数**: 67テスト（50 → 67、+17テスト）
+- **成功率**: 100%
+- **カバレッジ**: 65%
+  - decorators.py: 95%
+  - schemas.py: 100%
+  - config.py: 92%
+
+### 完了基準の達成状況
+
+#### タスク 1 完了基準
+- ✅ 最低3つのCRUDテストが追加されている → **17テスト追加**
+- ✅ db_test fixtureが実際に使用されている → **全17テストで使用**
+- ✅ Transaction Rollbackが正しく機能している → **TestTransactionIsolation で検証済み**
+- ✅ 全テスト成功（新規3テスト追加） → **67テスト全成功**
+
+#### タスク 2 完了基準
+- ✅ factory-boyが導入されている（pyproject.toml） → **完了**
+- ✅ 最低2つのファクトリが実装されている → **3つ実装（Task, User, Product）**
+- ✅ ファクトリを使用したテストが最低2つ追加されている → **4テスト追加**
+- ✅ 全テスト成功（合計32テスト以上） → **67テスト成功**
+
+**最終更新:** 2025-11-18  
 **担当:** AI + jjjun  
-**実施タイミング:** architecture_vision実現時、または実際のドメインモデル実装時
+**状態:** ✅ 完了
