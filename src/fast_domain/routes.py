@@ -9,6 +9,7 @@ CONFIG_HOOK 経由で router_paths を設定することで、
 from __future__ import annotations
 
 import importlib
+import logging
 import pkgutil
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from types import ModuleType
 from typing import Any
 
 from fastapi import APIRouter
+
+logger = logging.getLogger(__name__)
 
 RouterTuple = tuple[APIRouter, ...]
 
@@ -62,17 +65,32 @@ def discover_routers() -> RouterTuple:
 
 
 def _iter_configured_route_modules() -> Iterator[ModuleType]:
-    """Yield imported modules from configured router_paths."""
+    """Yield imported modules from configured router_paths.
+
+    設定されたルーターパスからモジュールをインポートします。
+    エラーが発生した場合は詳細なログを出力し、処理を継続します。
+    """
     try:
         from fast_domain.config import config
 
         router_paths = config.get_router_paths()
         if not router_paths:
+            logger.warning("No router paths configured in config.router_paths")
             return
+
+        logger.info(f"Discovering routers from {len(router_paths)} path(s): {router_paths}")
+
+        total_modules = 0
+        total_routers = 0
+        failed_packages = []
+        failed_modules = []
 
         for package_name in router_paths:
             try:
+                logger.debug(f"Processing package: {package_name}")
                 routes_package = importlib.import_module(package_name)
+                logger.debug(f"✓ Successfully imported package: {package_name}")
+
                 package_prefix = f"{routes_package.__name__}."
                 module_names = sorted(
                     name
@@ -80,13 +98,88 @@ def _iter_configured_route_modules() -> Iterator[ModuleType]:
                         routes_package.__path__, prefix=package_prefix
                     )
                 )
+
+                if not module_names:
+                    logger.warning(f"No modules found in package '{package_name}'")
+                    continue
+
+                logger.debug(f"Found {len(module_names)} module(s) in '{package_name}': {module_names}")
+
                 for module_name in module_names:
-                    yield importlib.import_module(module_name)
-            except ImportError:
-                # パッケージが存在しない場合はスキップ
+                    try:
+                        logger.debug(f"Importing module: {module_name}")
+                        module = importlib.import_module(module_name)
+                        total_modules += 1
+
+                        # ルーター数をカウント（デバッグ用）
+                        router_count = 0
+                        if hasattr(module, "ROUTERS"):
+                            routers = getattr(module, "ROUTERS")
+                            if isinstance(routers, tuple):
+                                router_count = len(routers)
+                            else:
+                                router_count = 1
+                        elif hasattr(module, "router"):
+                            router = getattr(module, "router")
+                            if isinstance(router, APIRouter):
+                                router_count = 1
+
+                        total_routers += router_count
+
+                        if router_count > 0:
+                            logger.info(f"✓ Successfully imported '{module_name}' ({router_count} router(s))")
+                        else:
+                            logger.debug(f"Imported '{module_name}' but no routers found")
+
+                        yield module
+
+                    except ImportError as e:
+                        logger.error(
+                            f"✗ Failed to import module '{module_name}': {type(e).__name__}: {e}",
+                            exc_info=True
+                        )
+                        failed_modules.append(module_name)
+                        continue
+                    except Exception as e:
+                        logger.error(
+                            f"✗ Unexpected error importing module '{module_name}': {type(e).__name__}: {e}",
+                            exc_info=True
+                        )
+                        failed_modules.append(module_name)
+                        continue
+
+            except ImportError as e:
+                logger.error(
+                    f"✗ Failed to import package '{package_name}': {type(e).__name__}: {e}",
+                    exc_info=True
+                )
+                failed_packages.append(package_name)
                 continue
-    except Exception:
-        # config が利用できない場合はスキップ
+            except Exception as e:
+                logger.error(
+                    f"✗ Unexpected error processing package '{package_name}': {type(e).__name__}: {e}",
+                    exc_info=True
+                )
+                failed_packages.append(package_name)
+                continue
+
+        # 最終結果をログ出力
+        logger.info(
+            f"Router discovery completed: {total_modules} module(s) imported, "
+            f"{total_routers} router(s) found"
+        )
+
+        if failed_packages:
+            logger.warning(f"Failed to import {len(failed_packages)} package(s): {failed_packages}")
+
+        if failed_modules:
+            logger.warning(f"Failed to import {len(failed_modules)} module(s): {failed_modules}")
+
+    except Exception as e:
+        logger.error(
+            f"Unexpected error in _iter_configured_route_modules: {type(e).__name__}: {e}",
+            exc_info=True
+        )
         pass
 
 

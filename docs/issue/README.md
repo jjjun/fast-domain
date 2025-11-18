@@ -55,6 +55,16 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: SQLAlchemy警告解消、config fixture実装、pytest-cov導入
 - **成果**: Phase 1-2完了、テスト27/27成功、カバレッジ51%
 
+### [#002: CRUDテストとファクトリの導入](completed/002_crud_tests_and_factories.md)
+- **完了日**: 2025-11-18
+- **概要**: db_test fixtureを使用した実際のDB操作テスト、factory-boy導入
+- **成果**: 17の統合テスト追加、全67テスト成功、カバレッジ65%
+
+### [#004: ルーター読み込みのエラーハンドリング改善](completed/004_router_discovery_error_handling.md)
+- **完了日**: 2025-11-18
+- **概要**: discover_routers() のエラーログ整備、logging モジュール導入
+- **成果**: logging_config.py作成、詳細なエラーログ実装、全72テスト成功
+
 ### [#003: repom設定をfast-domainに統合](completed/003_integrate_repom_config_with_fast_domain.md)
 - **完了日**: 2025-11-17
 - **概要**: CONFIG_HOOKでrepomとfast-domainの設定を統合、`data/repom/`と`data/fast_domain/`に分離
@@ -64,9 +74,10 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 作業中 Issue
 
-### [#002: CRUDテストとファクトリの導入](active/002_crud_tests_and_factories.md)
-- **作成日**: 2025-11-17
-- **優先度**: 中
+### [#005: discover_routers() でルーティングファイルが読み込まれない問題](active/005_router_discovery_failures.md)
+- **作成日**: 2025-11-18
+- **優先度**: 高
 - **複雑度**: 中
-- **概要**: db_test fixtureを使用した実際のDB操作テスト、factory-boy導入
-- **実施タイミング**: architecture_vision実現時
+- **概要**: 本番環境でルーティングファイルの読み込み失敗、原因調査と修正
+- **状態**: Issue #004 完了待ち
+- **ブロッカー**: Issue #004（エラーハンドリング改善）
