@@ -6,18 +6,15 @@ from pathlib import Path
 import uvicorn
 
 from fast_domain.config import config as default_config
-from fast_domain.logging_config import setup_logging
 
 
 def main() -> None:
-    """Launch the uvicorn development server."""
-    # ロギング設定を初期化
-    setup_logging(
-        log_file_path=default_config.log_file_path,
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),  # 環境変数でログレベル制御
-        console=True,  # コンソール出力も有効
-    )
+    """Launch the uvicorn development server.
 
+    Note:
+        ログ設定は get_logger() のハイブリッドアプローチで自動的に行われます。
+        アプリケーション側で logging.basicConfig() を呼ぶ場合、その設定が優先されます。
+    """
     # 開発環境かどうかを判定
     is_dev = os.getenv("EXEC_ENV", "dev") == "dev"
 

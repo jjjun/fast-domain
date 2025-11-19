@@ -9,7 +9,6 @@ CONFIG_HOOK 経由で router_paths を設定することで、
 from __future__ import annotations
 
 import importlib
-import logging
 import pkgutil
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -18,7 +17,9 @@ from typing import Any
 
 from fastapi import APIRouter
 
-logger = logging.getLogger(__name__)
+from fast_domain.logging import get_logger
+
+logger = get_logger(__name__)
 
 RouterTuple = tuple[APIRouter, ...]
 

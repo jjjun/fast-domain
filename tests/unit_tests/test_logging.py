@@ -1,93 +1,61 @@
-"""Tests for logging configuration."""
+"""Tests for hybrid logging configuration."""
 import logging
-import tempfile
-from pathlib import Path
-
-from fast_domain.logging_config import setup_logging, get_logger
+from fast_domain.logging import get_logger
 
 
-class TestLoggingConfig:
-    """Test logging configuration setup."""
+class TestHybridLogging:
+    """Test hybrid logging approach (repom pattern)."""
 
-    def test_setup_logging_with_file(self):
-        """ログファイルへの出力が正しく設定される"""
-        with tempfile.NamedTemporaryFile(suffix='.log', delete=False) as f:
-            log_file_path = f.name
+    def teardown_method(self):
+        """各テスト後にグローバル状態をクリア"""
+        # fast_domain のロガーをクリア
+        fast_domain_logger = logging.getLogger('fast_domain')
+        for handler in fast_domain_logger.handlers[:]:
+            handler.close()
+            fast_domain_logger.removeHandler(handler)
 
-        try:
-            setup_logging(log_file_path=log_file_path, level=logging.INFO)
+        # グローバル初期化フラグをリセット
+        import fast_domain.logging as logging_module
+        logging_module._logger_initialized = False
 
-            # ロガーを取得してログを出力
-            logger = get_logger(__name__)
-            test_message = "Test log message"
-            logger.info(test_message)
-
-            # ハンドラをクリアしてファイルを解放
-            logging.getLogger().handlers.clear()
-
-            # ファイルに書き込まれたことを確認
-            log_content = Path(log_file_path).read_text(encoding='utf-8')
-            assert test_message in log_content
-            assert "INFO" in log_content
-        finally:
-            # クリーンアップ
-            Path(log_file_path).unlink(missing_ok=True)
-
-    def test_setup_logging_without_file(self):
-        """ファイル出力なしでも正常に動作する"""
-        setup_logging(log_file_path=None, level=logging.INFO, console=False)
-
-        logger = get_logger(__name__)
-        # エラーが発生しないことを確認
-        logger.info("Test without file")
-
-        # クリーンアップ
-        logging.getLogger().handlers.clear()
-
-    def test_setup_logging_creates_log_directory(self):
-        """ログディレクトリが自動的に作成される"""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            log_file_path = Path(tmpdir) / "subdir" / "logs" / "test.log"
-
-            # ディレクトリが存在しない状態で setup_logging を呼ぶ
-            setup_logging(log_file_path=str(log_file_path), level=logging.INFO)
-
-            # ディレクトリが作成されることを確認
-            assert log_file_path.parent.exists()
-
-            # ログが書き込めることを確認
-            logger = get_logger(__name__)
-            logger.info("Test message")
-
-            # ハンドラをクリアしてファイルを解放
-            logging.getLogger().handlers.clear()
-
-            assert log_file_path.exists()
-
-    def test_get_logger_returns_logger(self):
+    def test_get_logger_returns_correct_logger(self):
         """get_logger が正しい Logger を返す"""
-        logger = get_logger("test_logger")
+        logger = get_logger("test_module")
         assert isinstance(logger, logging.Logger)
-        assert logger.name == "test_logger"
+        assert logger.name == "fast_domain.test_module"
 
-    def test_logging_level_control(self):
-        """ログレベルが正しく制御される"""
-        with tempfile.NamedTemporaryFile(suffix='.log', delete=False) as f:
-            log_file_path = f.name
+    def test_get_logger_with_existing_handlers_does_not_add_more(self):
+        """既存のハンドラーがある場合、追加のハンドラーを設定しない"""
+        # アプリケーション側でログ設定（事前にハンドラーを追加）
+        fast_domain_logger = logging.getLogger('fast_domain')
+        app_handler = logging.StreamHandler()
+        fast_domain_logger.addHandler(app_handler)
 
-        try:
-            # INFO レベルで設定
-            setup_logging(log_file_path=log_file_path, level=logging.INFO)
+        # get_logger() を呼ぶ
+        logger = get_logger(__name__)
 
-            logger = get_logger(__name__)
-            logger.debug("Debug message")  # 出力されない
-            logger.info("Info message")     # 出力される
+        # ハンドラーは1つのまま（追加されない）
+        assert len(fast_domain_logger.handlers) == 1
+        assert fast_domain_logger.handlers[0] is app_handler
 
-            # ハンドラをクリアしてファイルを解放
-            logging.getLogger().handlers.clear()
+    def test_multiple_get_logger_calls_same_logger(self):
+        """get_logger を複数回呼んでも同じロガーインスタンスが返される"""
+        logger1 = get_logger("module1")
+        logger2 = get_logger("module1")
 
-            log_content = Path(log_file_path).read_text(encoding='utf-8')
-            assert "Debug message" not in log_content
-            assert "Info message" in log_content
-        finally:
-            Path(log_file_path).unlink(missing_ok=True)
+        # 同じインスタンス
+        assert logger1 is logger2
+        assert logger1.name == "fast_domain.module1"
+
+    def test_get_logger_namespace_isolation(self):
+        """get_logger が fast_domain 名前空間を使用する"""
+        logger1 = get_logger("test1")
+        logger2 = get_logger("test2")
+
+        # 異なる名前空間
+        assert logger1.name == "fast_domain.test1"
+        assert logger2.name == "fast_domain.test2"
+
+        # fast_domain のサブロガー
+        assert logger1.parent.name == "fast_domain"
+        assert logger2.parent.name == "fast_domain"
