@@ -4,6 +4,9 @@ import pytest
 from pathlib import Path
 from repom.testing import create_test_fixtures
 
+# 環境変数を設定
+os.environ['EXEC_ENV'] = 'test'
+
 
 def pytest_configure(config):
     """pytest設定を実行前に適用"""
@@ -11,12 +14,6 @@ def pytest_configure(config):
     root = Path(__file__).resolve().parents[1]
     src_path = root / 'src'
     sys.path.insert(0, str(src_path))
-
-    # 環境変数を設定
-    os.environ['EXEC_ENV'] = 'test'
-    # CONFIG_HOOK を空文字列にすると py-mine の設定フックが無効化される
-    # つまりは、このパッケージ単体で動かしたい場合には、CONFIG_HOOK を空にする
-    os.environ['CONFIG_HOOK'] = ''
 
 
 # repom のテスティングフィクスチャを使用
