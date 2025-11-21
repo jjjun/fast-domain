@@ -6,6 +6,7 @@ FastAPIフレームワーク。
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from importlib import import_module
 from typing import Callable, Iterable
 
@@ -51,9 +52,15 @@ def create_app(
     docs_url: str | None = "/docs",
     redoc_url: str | None = "/redoc",
     openapi_url: str | None = "/openapi.json",
+    lifespan: Callable | None = None,
 ) -> FastAPI:
     """Application factory used by uvicorn entry points."""
-    app = FastAPI(docs_url=docs_url, redoc_url=redoc_url, openapi_url=openapi_url)
+    app = FastAPI(
+        docs_url=docs_url,
+        redoc_url=redoc_url,
+        openapi_url=openapi_url,
+        lifespan=lifespan,
+    )
 
     configure_middleware(app)
 
@@ -98,6 +105,85 @@ def load_routers() -> tuple[APIRouter, ...] | None:
         return None
 
 
+def load_lifecycle_hooks() -> Callable | None:
+    """Load and combine lifecycle hooks from configured lifecycle_hooks.
+    
+    Returns:
+        Combined lifespan function if configured, None otherwise.
+        
+    Raises:
+        ImportError: モジュールまたは関数が見つからない場合
+        ValueError: lifecycle_hook の形式が不正な場合
+    """
+    from fast_domain.config import config
+    
+    if not config.lifecycle_hooks:
+        return None
+    
+    lifecycle_funcs = []
+    for hook in config.lifecycle_hooks:
+        try:
+            # 'module:function' 形式をパース
+            if ':' not in hook:
+                raise ValueError(
+                    f"Invalid lifecycle_hook format: '{hook}'. "
+                    f"Expected 'module:function'"
+                )
+            
+            module_path, func_name = hook.split(':', 1)
+            module = import_module(module_path)
+            lifecycle_func = getattr(module, func_name)
+            
+            lifecycle_funcs.append(lifecycle_func)
+            logger.info(f"Loaded lifecycle hook: {hook}")
+        except Exception as e:
+            logger.error(
+                f"Failed to load lifecycle hook '{hook}': {e}",
+                exc_info=True
+            )
+            raise  # 起動を中断
+    
+    # 複数の lifecycle を統合
+    return _combine_lifecycle_hooks(lifecycle_funcs)
+
+
+def _combine_lifecycle_hooks(
+    lifecycle_funcs: list[Callable]
+) -> Callable:
+    """Combine multiple lifecycle functions into one.
+    
+    Args:
+        lifecycle_funcs: List of lifecycle functions to combine.
+        
+    Returns:
+        Combined lifecycle function.
+        
+    Note:
+        - Startup: Execute in array order
+        - Shutdown: Execute in reverse order (LIFO)
+    """
+    @asynccontextmanager
+    async def combined_lifespan(app: FastAPI):
+        """Combined lifecycle manager."""
+        contexts = []
+        
+        # Startup: 順番通りに実行
+        for lifecycle_func in lifecycle_funcs:
+            ctx = lifecycle_func(app)
+            await ctx.__aenter__()
+            contexts.append(ctx)
+            logger.debug(f"Lifecycle startup: {lifecycle_func.__name__}")
+        
+        yield
+        
+        # Shutdown: 逆順で実行（LIFO）
+        for ctx in reversed(contexts):
+            await ctx.__aexit__(None, None, None)
+            logger.debug("Lifecycle shutdown completed")
+    
+    return combined_lifespan
+
+
 _app: FastAPI | None = None
 
 
@@ -106,7 +192,8 @@ def __getattr__(name: str):
     global _app
     if name == "app":
         if _app is None:
-            _app = create_app(routers=load_routers())
+            lifespan_func = load_lifecycle_hooks()
+            _app = create_app(routers=load_routers(), lifespan=lifespan_func)
         return _app
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

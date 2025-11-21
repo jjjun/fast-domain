@@ -19,6 +19,11 @@ class FastDomainConfig(Config):
     # 指定されたパッケージ配下の .py ファイルから router を自動的に読み込む
     router_paths: str | list[str] | None = field(default=None)
 
+    # アプリケーションライフサイクルフックのインポートパス（'module:function' 形式）
+    # 例: ['src.db.lifespan:database_lifespan', 'src.workers.arq_helper:redis_lifespan']
+    # 配列の順序で起動処理を実行、終了処理は逆順（LIFO）で実行
+    lifecycle_hooks: list[str] = field(default_factory=list)
+
     # モデル自動インポート設定
     _model_locations: Optional[List[str]] = field(default=None, init=False, repr=False)
     _model_excluded_dirs: Optional[Set[str]] = field(default=None, init=False, repr=False)
