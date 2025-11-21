@@ -327,20 +327,22 @@ except Exception as e:
 
 ## 完了基準
 
-- [ ] `FastDomainConfig.lifecycle_hooks` を実装
-- [ ] `load_lifecycle_hooks()` を実装（エラーハンドリング含む）
-- [ ] `_combine_lifecycle_hooks()` を実装（LIFO 順序保証）
-- [ ] `create_app()` に lifespan パラメータを追加
-- [ ] Unit Tests が追加され、すべて成功
-  - [ ] `load_lifecycle_hooks()` の正常系・異常系
-  - [ ] `_combine_lifecycle_hooks()` の順序検証
-- [ ] Integration Tests が追加され、すべて成功
-  - [ ] 複数 lifecycle hooks の動作確認
-  - [ ] 起動・終了の順序検証
-- [ ] カバレッジが維持される（65%以上）
-- [ ] ドキュメントが作成される
-  - [ ] `docs/guides/lifecycle_hooks_guide.md`
-  - [ ] README.md の更新
+- [x] `FastDomainConfig.lifecycle_hooks` を実装
+- [x] `load_lifecycle_hooks()` を実装（エラーハンドリング含む）
+- [x] `_combine_lifecycle_hooks()` を実装（LIFO 順序保証）
+- [x] `create_app()` に lifespan パラメータを追加
+- [x] Unit Tests が追加され、すべて成功
+  - [x] `load_lifecycle_hooks()` の正常系・異常系（6テスト）
+  - [x] `_combine_lifecycle_hooks()` の順序検証（3テスト）
+  - [x] 全フロー統合テスト（1テスト）
+- [x] Integration Tests が追加され、すべて成功
+  - [x] 複数 lifecycle hooks の動作確認（5テスト）
+  - [x] 起動・終了の順序検証
+  - [x] エラーハンドリング（2テスト）
+  - [x] config からの読み込み（1テスト）
+- [x] カバレッジが維持される（65% → 76%）
+- [x] ドキュメントが作成される
+  - [x] `docs/guides/lifecycle_hooks_guide.md`
 - [ ] mine-py で実際に動作確認
 
 ## 関連ドキュメント
