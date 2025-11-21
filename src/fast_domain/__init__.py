@@ -107,19 +107,19 @@ def load_routers() -> tuple[APIRouter, ...] | None:
 
 def load_lifecycle_hooks() -> Callable | None:
     """Load and combine lifecycle hooks from configured lifecycle_hooks.
-    
+
     Returns:
         Combined lifespan function if configured, None otherwise.
-        
+
     Raises:
         ImportError: モジュールまたは関数が見つからない場合
         ValueError: lifecycle_hook の形式が不正な場合
     """
     from fast_domain.config import config
-    
+
     if not config.lifecycle_hooks:
         return None
-    
+
     lifecycle_funcs = []
     for hook in config.lifecycle_hooks:
         try:
@@ -129,11 +129,11 @@ def load_lifecycle_hooks() -> Callable | None:
                     f"Invalid lifecycle_hook format: '{hook}'. "
                     f"Expected 'module:function'"
                 )
-            
+
             module_path, func_name = hook.split(':', 1)
             module = import_module(module_path)
             lifecycle_func = getattr(module, func_name)
-            
+
             lifecycle_funcs.append(lifecycle_func)
             logger.info(f"Loaded lifecycle hook: {hook}")
         except Exception as e:
@@ -142,7 +142,7 @@ def load_lifecycle_hooks() -> Callable | None:
                 exc_info=True
             )
             raise  # 起動を中断
-    
+
     # 複数の lifecycle を統合
     return _combine_lifecycle_hooks(lifecycle_funcs)
 
@@ -151,13 +151,13 @@ def _combine_lifecycle_hooks(
     lifecycle_funcs: list[Callable]
 ) -> Callable:
     """Combine multiple lifecycle functions into one.
-    
+
     Args:
         lifecycle_funcs: List of lifecycle functions to combine.
-        
+
     Returns:
         Combined lifecycle function.
-        
+
     Note:
         - Startup: Execute in array order
         - Shutdown: Execute in reverse order (LIFO)
@@ -166,21 +166,21 @@ def _combine_lifecycle_hooks(
     async def combined_lifespan(app: FastAPI):
         """Combined lifecycle manager."""
         contexts = []
-        
+
         # Startup: 順番通りに実行
         for lifecycle_func in lifecycle_funcs:
             ctx = lifecycle_func(app)
             await ctx.__aenter__()
             contexts.append(ctx)
             logger.debug(f"Lifecycle startup: {lifecycle_func.__name__}")
-        
+
         yield
-        
+
         # Shutdown: 逆順で実行（LIFO）
         for ctx in reversed(contexts):
             await ctx.__aexit__(None, None, None)
             logger.debug("Lifecycle shutdown completed")
-    
+
     return combined_lifespan
 
 
