@@ -74,10 +74,13 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 作業中 Issue
 
-### [#005: discover_routers() でルーティングファイルが読み込まれない問題](active/005_router_discovery_failures.md)
-- **作成日**: 2025-11-18
-- **優先度**: 高
+### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
+- **作成日**: 2025-11-21
+- **優先度**: 中
 - **複雑度**: 中
-- **概要**: 本番環境でルーティングファイルの読み込み失敗、原因調査と修正
-- **状態**: Issue #004 完了待ち
-- **ブロッカー**: Issue #004（エラーハンドリング改善）
+- **概要**: 親プロジェクトから lifecycle hooks を設定可能にする
+- **状態**: 仕様確定、実装準備
+- **主な機能**:
+  - `FastDomainConfig.lifecycle_hooks` で複数の lifecycle 関数を設定
+  - 起動時: 配列の順序で実行、終了時: 逆順（LIFO）
+  - エラー時は起動中断
