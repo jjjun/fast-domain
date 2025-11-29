@@ -136,6 +136,42 @@ def test_user_creation(db_test):
 - Transaction Rollback により、テスト終了後にデータは残らない
 - `db_test.commit()` を呼ばないと変更が反映されない
 
+### FastAPI で `db_test` を共有する
+
+FastAPI のエンドポイントで `Depends(get_db_session)` を使っている場合、
+通常はリクエストごとに新しいセッションが生成されます。テストでは
+同じ `db_test` セッションを共有するため、 `fast_domain.testing` の
+ヘルパを利用してください。
+
+```python
+from fast_domain import create_app
+from fast_domain.testing import create_test_client
+from repom.session import get_db_session
+
+def test_api(db_test):
+    app = create_app(routers=[my_router])
+    client = create_test_client(app, db_test)  # get_db_session が db_test に置き換わる
+
+    response = client.get("/items/1")
+    assert response.status_code == 200
+```
+
+複数の依存を上書きしたい場合や、カスタムのセッション依存を使う場合は
+`session_dependency` を指定してください。
+
+```python
+client = create_test_client(app, db_test, session_dependency=get_custom_session)
+```
+
+pytest フィクスチャを使って簡潔に書くこともできます。
+
+```python
+def test_api(test_client_factory):
+    app = create_app(routers=[my_router])
+    client = test_client_factory(app)
+    assert client.get("/items/1").status_code == 200
+```
+
 ### 2. `test_config` (fast-domain 提供)
 
 **提供元:** `tests/conftest.py`

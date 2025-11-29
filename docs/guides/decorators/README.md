@@ -13,6 +13,7 @@ FastAPI の CRUD エンドポイントを **0コード（または最小限の�
 - ✅ **柔軟性**: Optional Result Pattern で必要な時だけカスタマイズ可能
 - ✅ **エラーハンドリング**: 404, 400 などの HTTP エラーを自動処理
 - ✅ **repom 統合**: BaseRepository と完全統合
+- ✅ **リクエストスコープの session 対応**: FastAPI の `Depends(get_db_session)` で注入されたセッションをそのままリポジトリに渡すため、テストの dependency override も効く
 
 ## 📚 デコレータ一覧
 

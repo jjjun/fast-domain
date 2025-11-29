@@ -158,6 +158,32 @@ class TestListEndpoint:
             # Verify parse_order_by was called
             mock_repository.parse_order_by.assert_called_once()
 
+    def test_list_uses_request_session(self, mock_repository):
+        """Ensure list_endpoint passes through the injected session"""
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = object()
+
+        @list_endpoint(mock_repo_class)
+        def endpoint(
+            pagination: dict,
+            order_params: dict,
+            filter_params: TaskFilterParams,
+            session=None,
+        ):
+            pass
+
+        with patch('fast_domain.decorators.find_and_serialize') as mock_find:
+            mock_find.return_value = {"items": [], "total": 0}
+
+            endpoint(
+                pagination={"offset": 0, "limit": 10},
+                order_params={"order_by": None},
+                filter_params=TaskFilterParams(),
+                session=session,
+            )
+
+            assert mock_find.call_args.kwargs["session"] is session
+
 
 # --- read_endpoint Tests ---
 
@@ -223,6 +249,20 @@ class TestReadEndpoint:
 
         assert result["item"]["id"] == 1
         mock_repository.get_by.assert_called_once_with("key", "task-key-123", single=True)
+
+    def test_read_uses_request_session(self, mock_repository, mock_model):
+        """Ensure read_endpoint instantiates repository with provided session"""
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = object()
+
+        @read_endpoint(mock_repo_class, lookup_field="id")
+        def endpoint(task_id: int, session=None):
+            pass
+
+        endpoint(task_id=1, session=session)
+
+        mock_repo_class.assert_called_once_with(session=session)
 
 
 # --- create_endpoint Tests ---
@@ -308,6 +348,21 @@ class TestCreateEndpoint:
 
         assert exc_info.value.status_code == 400
         assert "Invalid title" in exc_info.value.detail
+
+    def test_create_uses_request_session(self, mock_repository, mock_model):
+        """Ensure create_endpoint instantiates repository with provided session"""
+        mock_repository.dict_save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = object()
+
+        @create_endpoint(mock_repo_class)
+        def endpoint(payload: TaskCreate, session=None):
+            pass
+
+        payload = TaskCreate(title="New Task")
+        endpoint(payload=payload, session=session)
+
+        mock_repo_class.assert_called_once_with(session=session)
 
 
 # --- update_endpoint Tests ---
@@ -413,6 +468,23 @@ class TestUpdateEndpoint:
 
             assert exc_info.value.status_code == 400
 
+    def test_update_uses_request_session(self, mock_repository, mock_model):
+        """Ensure update_endpoint instantiates repository with provided session"""
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = object()
+
+        @update_endpoint(mock_repo_class)
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+        with patch('fast_domain.decorators.update_model_fields'):
+            payload = TaskUpdate(title="Updated")
+            endpoint(task_id=1, payload=payload, session=session)
+
+        mock_repo_class.assert_called_once_with(session=session)
+
 
 # --- delete_endpoint Tests ---
 
@@ -481,6 +553,21 @@ class TestDeleteEndpoint:
 
         assert result["item"]["id"] == 1
         mock_repository.get_by.assert_called_once_with("key", "task-key-123", single=True)
+
+    def test_delete_uses_request_session(self, mock_repository, mock_model):
+        """Ensure delete_endpoint instantiates repository with provided session"""
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.remove = Mock()
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = object()
+
+        @delete_endpoint(mock_repo_class)
+        def endpoint(task_id: int, session=None):
+            pass
+
+        endpoint(task_id=1, session=session)
+
+        mock_repo_class.assert_called_once_with(session=session)
 
 
 # --- Helper Function Tests ---

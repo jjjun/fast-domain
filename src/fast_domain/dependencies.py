@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 
 from fastapi import Query
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 # Import response models from schemas
 from fast_domain.schemas import (
@@ -115,6 +116,7 @@ def find_and_serialize(
     query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
     total: int | None = None,
     include_count: bool = False,
+    session: Session | None = None,
 ) -> Dict[str, Any]:
     """Execute a repository find operation and serialize the results.
 
@@ -134,6 +136,7 @@ def find_and_serialize(
         query_modifier: Optional function to modify query_params (pagination, order_params) before query execution
         total: Optional total count to include in response (if not provided, will be None)
         include_count: If True, automatically calls repo.count_by_params() to get total count
+        session: Optional SQLAlchemy session to use (e.g., request-scoped or test override)
 
     Returns:
         Dictionary with 'items' and 'total' keys suitable for ListResponse
@@ -167,7 +170,7 @@ def find_and_serialize(
                 include_count=True,
             )
     """
-    repo = repository_class()
+    repo = repository_class(session=session) if session is not None else repository_class()
     query_params = {**pagination, **order_params}
 
     # Apply query modifier before executing the query

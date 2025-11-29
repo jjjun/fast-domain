@@ -124,6 +124,7 @@ def _fetch_model_by_lookup(
     lookup_field: str,
     kwargs: dict,
     sig: inspect.Signature,
+    session: Any | None,
 ) -> tuple[Any, Any]:
     """Fetch a model using repository lookup by first parameter value.
 
@@ -150,7 +151,7 @@ def _fetch_model_by_lookup(
         raise HTTPException(status_code=400, detail="Lookup value not provided")
 
     # Fetch the record using repository
-    repo = repository_class()
+    repo = repository_class(session=session) if session is not None else repository_class()
     model = repo.get_by(lookup_field, lookup_value, single=True)
 
     if not model:
@@ -190,10 +191,11 @@ def list_endpoint(
             pagination = kwargs.get('pagination')
             order_params = kwargs.get('order_params')
             filter_params = kwargs.get('filter_params')
+            session = kwargs.get('session')
 
             # Apply default_order_by if specified and order_by is not set
             if default_order_by and not order_params.get('order_by'):
-                repo = repository_class()
+                repo = repository_class(session=session) if session is not None else repository_class()
                 try:
                     # Use repository's parse_order_by method for consistent validation
                     order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
@@ -212,6 +214,7 @@ def list_endpoint(
                 record_modifier=None,
                 query_modifier=query_modifier,
                 include_count=include_count,
+                session=session,
             )
 
             # Get function signature for optional result injection
@@ -249,8 +252,11 @@ def read_endpoint(
 
         @wraps(func)
         def wrapper(*args, **kwargs):
+            session = kwargs.get('session')
             # Fetch the model using first parameter as lookup value
-            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+            repo, model = _fetch_model_by_lookup(
+                repository_class, lookup_field, kwargs, original_sig, session
+            )
 
             # Create result with model data
             result = {
@@ -294,6 +300,7 @@ def create_endpoint(
 
         @wraps(func)
         def wrapper(*args, **kwargs):
+            session = kwargs.get('session')
             # Extract the Pydantic model from kwargs
             # The first parameter should be the create payload
             param_names = list(original_sig.parameters.keys())
@@ -302,7 +309,7 @@ def create_endpoint(
             if payload is None:
                 raise HTTPException(status_code=400, detail="Payload is required")
 
-            repo = repository_class()
+            repo = repository_class(session=session) if session is not None else repository_class()
 
             # Run custom validation if provided
             if pre_save_validator:
@@ -370,10 +377,13 @@ def update_endpoint(
 
         @wraps(func)
         def wrapper(*args, **kwargs):
+            session = kwargs.get('session')
             param_names = list(original_sig.parameters.keys())
 
             # Fetch the model using first parameter as lookup value
-            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+            repo, model = _fetch_model_by_lookup(
+                repository_class, lookup_field, kwargs, original_sig, session
+            )
 
             # Find the update object (should be a BaseModel instance)
             model_update = None
@@ -433,8 +443,11 @@ def delete_endpoint(
 
         @wraps(func)
         def wrapper(*args, **kwargs):
+            session = kwargs.get('session')
             # Fetch the model using first parameter as lookup value
-            repo, model = _fetch_model_by_lookup(repository_class, lookup_field, kwargs, original_sig)
+            repo, model = _fetch_model_by_lookup(
+                repository_class, lookup_field, kwargs, original_sig, session
+            )
 
             # Serialize before deletion (for response)
             serialized = model.to_dict()
