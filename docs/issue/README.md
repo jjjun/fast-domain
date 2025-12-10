@@ -79,8 +79,20 @@ Fast Domain プロジェクトの問題管理。
 - **優先度**: 中
 - **複雑度**: 中
 - **概要**: 親プロジェクトから lifecycle hooks を設定可能にする
-- **状態**: 仕様確定、実装準備
+- **状態**: 実装完了（mine-py での検証待ち）
 - **主な機能**:
   - `FastDomainConfig.lifecycle_hooks` で複数の lifecycle 関数を設定
   - 起動時: 配列の順序で実行、終了時: 逆順（LIFO）
   - エラー時は起動中断
+- **成果**: Phase 1-3完了、全89テスト成功、カバレッジ76%
+
+### [#007: update_endpoint に array_fields パラメータを追加](active/007_update_endpoint_array_fields.md)
+- **作成日**: 2025-12-09
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: 配列フィールドの更新処理を標準化
+- **状態**: 提案段階
+- **主な機能**:
+  - `@update_endpoint(repository, array_fields=["field1", "field2"])` でゼロコード実装
+  - 配列フィールドの特殊処理を自動化
+  - 後方互換性を維持

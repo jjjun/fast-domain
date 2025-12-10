@@ -60,6 +60,9 @@ def create_app(
         redoc_url=redoc_url,
         openapi_url=openapi_url,
         lifespan=lifespan,
+        swagger_ui_parameters={
+            "docExpansion": "none",  # デフォルトで全て閉じる
+        },
     )
 
     configure_middleware(app)
