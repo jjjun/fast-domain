@@ -44,6 +44,20 @@ def include_routers(app: FastAPI, routers: Iterable[APIRouter]) -> None:
         app.include_router(router)
 
 
+def include_auth_routes(app: FastAPI) -> None:
+    """Register authentication routes if auth is enabled."""
+    try:
+        from fast_domain.config import config
+        if config.enable_auth:
+            from fast_domain.auth.routes import router as auth_router
+            app.include_router(auth_router)
+            logger.info("Authentication routes enabled")
+    except ImportError as e:
+        logger.debug(f"Auth module not available: {e}")
+    except Exception as e:
+        logger.warning(f"Failed to load auth routes: {e}")
+
+
 def create_app(
     *,
     routers: Iterable[APIRouter] | None = None,
@@ -85,6 +99,9 @@ def create_app(
 
     if routers is not None:
         include_routers(app, routers)
+
+    # Include authentication routes if enabled
+    include_auth_routes(app)
 
     @app.get("/")
     async def read_root():

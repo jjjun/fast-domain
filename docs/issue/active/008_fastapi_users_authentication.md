@@ -1,0 +1,270 @@
+# Issue #008: ユーザ管理と認証機能の実装（FastAPI Users統合）
+
+## ステータス
+- **作成日**: 2025-12-14
+- **優先度**: 高
+- **複雑度**: 高
+- **状態**: Phase 1 実装中
+
+## 問題説明
+
+現在、fast-domainには認証・認可の仕組みがありません。mine-pyなど親プロジェクトでユーザ管理やアクセス制御が必要になった場合、独自に実装する必要があります。
+
+## 期待される動作
+
+FastAPI Usersを使用した包括的なユーザ管理機能を、fast-domainにオプトイン形式で統合します。
+
+**主な要件:**
+1. `config.enable_auth = True` で認証機能を有効化
+2. JWT認証（Cookie認証もオプションでサポート）
+3. ロールベースアクセス制御（RBAC）: admin, user, guest
+4. `@require_role` デコレータでエンドポイント制限
+5. 既存コードへの影響なし（オプトイン設計）
+
+## 実装計画
+
+### Phase 1: 基本認証（FastAPI Users統合）
+
+**目標**: ユーザ登録、ログイン、JWT認証の基本機能
+
+**作業内容:**
+
+1. **auth/ モジュール作成**
+   ```
+   src/fast_domain/auth/
+     ├── __init__.py
+     ├── config.py           # 認証設定
+     ├── models.py           # User モデル
+     ├── schemas.py          # User スキーマ
+     ├── manager.py          # UserManager
+     ├── dependencies.py     # get_current_user など
+     └── routes.py           # /auth エンドポイント
+   ```
+
+2. **config.py への設定追加**
+   ```python
+   # ユーザ管理・認証設定
+   enable_auth: bool = field(default=False)
+   auth_secret_key: str | None = field(default=None)
+   auth_algorithm: str = field(default="HS256")
+   auth_access_token_expire_minutes: int = field(default=30)
+   auth_backend: str = field(default="jwt")
+   
+   # ロール設定
+   enable_rbac: bool = field(default=True)
+   default_user_role: str = field(default="user")
+   
+   # ユーザ登録設定
+   allow_user_registration: bool = field(default=True)
+   require_email_verification: bool = field(default=False)
+   ```
+
+3. **User モデル定義**
+   ```python
+   class User(BaseModel):
+       email: str
+       hashed_password: str
+       is_active: bool = True
+       is_superuser: bool = False
+       is_verified: bool = False
+       role: str = "user"  # "admin", "user", "guest"
+   ```
+
+4. **FastAPI Users 統合**
+   - `fastapi-users[sqlalchemy]` 依存関係追加
+   - UserManager, authentication backend 設定
+   - JWT token strategy 実装
+
+5. **認証エンドポイント**
+   - POST `/auth/register` - ユーザ登録
+   - POST `/auth/login` - ログイン（JWT取得）
+   - GET `/auth/me` - 現在のユーザ情報
+   - POST `/auth/logout` - ログアウト
+   - PATCH `/auth/me` - ユーザ情報更新
+
+**完了基準:**
+- [ ] auth/ モジュールが作成され、必要なファイルが揃っている
+- [ ] config.py に認証関連の設定が追加されている
+- [ ] User モデルが定義され、マイグレーション可能
+- [ ] FastAPI Users が正しく統合されている
+- [ ] 認証エンドポイント（register, login, me）が動作する
+- [ ] JWT認証が正しく機能する
+- [ ] ユニットテストが実装されている
+- [ ] 統合テストが実装されている
+- [ ] すべてのテストが成功する
+- [ ] カバレッジを維持（76%以上）
+
+### Phase 2: ロールベースアクセス制御（RBAC）
+
+**目標**: ロールによるエンドポイント制限
+
+**作業内容:**
+
+1. **Role enum 定義**
+   ```python
+   class UserRole(str, Enum):
+       ADMIN = "admin"
+       USER = "user"
+       GUEST = "guest"
+   ```
+
+2. **@require_role デコレータ実装**
+   ```python
+   @require_role("admin")
+   @list_endpoint(UserRepository)
+   def list_users():
+       pass
+   ```
+
+3. **@require_auth デコレータ実装**（ロール不問、認証のみ）
+
+4. **依存関数の拡張**
+   - `get_current_active_user`: is_active チェック
+   - `get_current_verified_user`: is_verified チェック
+   - `get_current_superuser`: is_superuser チェック
+
+**完了基準:**
+- [ ] UserRole enum が定義されている
+- [ ] @require_role デコレータが実装されている
+- [ ] @require_auth デコレータが実装されている
+- [ ] ロール制限が正しく機能する（403エラー）
+- [ ] ユニットテストが実装されている
+- [ ] 統合テストが実装されている
+- [ ] すべてのテストが成功する
+
+### Phase 3: 既存デコレータとの統合
+
+**目標**: CRUD デコレータにロール制限を組み込む
+
+**作業内容:**
+
+1. **CRUD デコレータに required_role パラメータ追加**
+   ```python
+   @list_endpoint(UserRepository, required_role="admin")
+   def list_users():
+       pass
+   ```
+
+2. **デコレータ内部での自動認証チェック**
+
+3. **後方互換性の維持**（required_role=None の場合は認証なし）
+
+**完了基準:**
+- [ ] すべてのCRUDデコレータに required_role パラメータが追加されている
+- [ ] 認証チェックが正しく機能する
+- [ ] 後方互換性が維持されている
+- [ ] ユニットテストが実装されている
+- [ ] 統合テストが実装されている
+- [ ] すべてのテストが成功する
+- [ ] ドキュメントが更新されている
+
+## 使用例
+
+### 1. 認証の有効化
+
+```python
+# mine-py の config_hook.py
+import os
+
+def hook_config(config):
+    config.enable_auth = True
+    config.auth_secret_key = os.getenv("SECRET_KEY", "your-secret-key-here")
+    config.allow_user_registration = True
+    return config
+```
+
+### 2. ロール制限付きエンドポイント
+
+```python
+# mine-py の routes/admin.py
+from fast_domain.auth.decorators import require_role
+from fast_domain.decorators import list_endpoint, delete_endpoint
+
+@require_role("admin")
+@list_endpoint(UserRepository)
+def list_users():
+    pass  # 管理者のみアクセス可能
+
+@require_role("admin")
+@delete_endpoint(UserRepository)
+def delete_user(user_id: int):
+    pass
+```
+
+### 3. 現在のユーザ取得
+
+```python
+from fast_domain.auth.dependencies import get_current_user
+from fast_domain.auth.models import User
+
+@router.post("/items")
+async def create_item(
+    payload: ItemCreate,
+    current_user: User = Depends(get_current_user)
+):
+    # current_user.role でロール確認
+    # current_user.email でメール取得
+    return {"created_by": current_user.email}
+```
+
+### 4. Phase 3 での統合例
+
+```python
+# Phase 3 実装後
+from fast_domain.decorators import list_endpoint, create_endpoint
+
+@list_endpoint(ItemRepository, required_role="user")  # user以上
+def list_items():
+    pass
+
+@create_endpoint(ItemRepository, required_role="admin")  # adminのみ
+def create_item(payload: ItemCreate):
+    pass
+```
+
+## 技術スタック
+
+- **FastAPI Users**: 認証フレームワーク
+- **SQLAlchemy**: ORM（repom経由）
+- **PyJWT**: JWT生成・検証
+- **passlib + bcrypt**: パスワードハッシング
+
+## 依存関係
+
+```toml
+# pyproject.toml
+[tool.poetry.dependencies]
+fastapi-users = {extras = ["sqlalchemy"], version = "^13.0.0"}
+python-jose = {extras = ["cryptography"], version = "^3.3.0"}
+passlib = {extras = ["bcrypt"], version = "^1.7.4"}
+```
+
+## セキュリティ考慮事項
+
+1. **SECRET_KEY**: 環境変数から読み込み、ハードコード禁止
+2. **パスワード**: bcrypt でハッシング、平文保存禁止
+3. **JWT有効期限**: デフォルト30分、設定可能
+4. **メール検証**: オプションで有効化可能（require_email_verification）
+5. **HTTPS**: 本番環境では必須（ドキュメントで明記）
+
+## 制約事項
+
+- Phase 1では基本的な認証のみ（OAuth2, LDAP は対象外）
+- ロールは文字列ベース（複雑なパーミッション管理は将来対応）
+- メール送信機能は含まない（別途実装が必要）
+
+## 関連ドキュメント
+
+- [FastAPI Users Documentation](https://fastapi-users.github.io/fastapi-users/)
+- [Testing Guide](../../guides/testing_guide.md)
+- [Decorators Guide](../../guides/decorators/README.md)
+
+## マイルストーン
+
+- **Phase 1 完了予定**: 2025-12-15
+- **Phase 2 完了予定**: 2025-12-16
+- **Phase 3 完了予定**: 2025-12-17
+
+---
+
+**次のステップ**: Phase 1 の実装を開始

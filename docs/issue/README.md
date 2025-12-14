@@ -96,3 +96,16 @@ Fast Domain プロジェクトの問題管理。
   - `@update_endpoint(repository, array_fields=["field1", "field2"])` でゼロコード実装
   - 配列フィールドの特殊処理を自動化
   - 後方互換性を維持
+
+### [#008: ユーザ管理と認証機能の実装](active/008_fastapi_users_authentication.md)
+- **作成日**: 2025-12-14
+- **優先度**: 高
+- **複雑度**: 高
+- **概要**: FastAPI Users を使用したユーザ管理とロールベースアクセス制御（RBAC）
+- **状態**: Phase 1 実装中
+- **主な機能**:
+  - FastAPI Users 統合（JWT認証）
+  - ロール: admin, user, guest
+  - `@require_role` デコレータでエンドポイント制限
+  - `config.enable_auth` でオン/オフ切替
+- **実装Phase**: Phase 1（基本認証） → Phase 2（RBAC） → Phase 3（既存デコレータ統合）

@@ -1,0 +1,142 @@
+"""FastAPI Users manager configuration.
+
+ユーザ管理のコアロジック（作成時の処理、検証など）を定義。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+from fastapi import Depends, Request
+from fastapi_users import BaseUserManager, IntegerIDMixin
+from fastapi_users.db import SQLAlchemyUserDatabase
+
+from fast_domain.auth.models import User, UserRole
+
+logger = logging.getLogger(__name__)
+
+
+class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
+    """ユーザ管理クラス
+
+    FastAPI Usersのユーザ管理機能を実装。
+    ユーザ作成時の処理、パスワードリセット時の処理などをカスタマイズ可能。
+    """
+
+    reset_password_token_secret: str
+    verification_token_secret: str
+
+    def __init__(
+        self,
+        user_db: SQLAlchemyUserDatabase,
+        reset_password_token_secret: str,
+        verification_token_secret: str,
+    ):
+        super().__init__(user_db)
+        self.reset_password_token_secret = reset_password_token_secret
+        self.verification_token_secret = verification_token_secret
+
+    async def on_after_register(self, user: User, request: Optional[Request] = None):
+        """ユーザ登録後の処理
+
+        Args:
+            user: 登録されたユーザ
+            request: HTTPリクエスト（オプション）
+        """
+        logger.info(f"User {user.id} ({user.email}) has registered with role '{user.role}'")
+
+    async def on_after_forgot_password(
+        self, user: User, token: str, request: Optional[Request] = None
+    ):
+        """パスワードリセット要求後の処理
+
+        Args:
+            user: ユーザ
+            token: リセットトークン
+            request: HTTPリクエスト（オプション）
+        """
+        logger.info(f"User {user.id} has requested password reset")
+
+    async def on_after_request_verify(
+        self, user: User, token: str, request: Optional[Request] = None
+    ):
+        """メール検証要求後の処理
+
+        Args:
+            user: ユーザ
+            token: 検証トークン
+            request: HTTPリクエスト（オプション）
+        """
+        logger.info(f"User {user.id} has requested email verification")
+
+    async def create(
+        self,
+        user_create,
+        safe: bool = False,
+        request: Optional[Request] = None,
+    ) -> User:
+        """ユーザ作成処理をオーバーライド
+
+        デフォルトロールの適用を行う。
+
+        Args:
+            user_create: ユーザ作成スキーマ
+            safe: セーフモード（スーパーユーザフラグを無視）
+            request: HTTPリクエスト（オプション）
+
+        Returns:
+            作成されたユーザ
+        """
+        # ロールが指定されていない場合、config からデフォルトロールを適用
+        if not user_create.role:
+            try:
+                from fast_domain.config import config
+                user_create.role = config.default_user_role
+            except ImportError:
+                user_create.role = UserRole.USER.value
+
+        return await super().create(user_create, safe=safe, request=request)
+
+
+async def get_user_db(session=Depends(lambda: None)):
+    """ユーザデータベース依存関数
+
+    repomのセッション管理と統合するため、
+    実際のセッションは親プロジェクトで提供する必要があります。
+
+    Args:
+        session: SQLAlchemyセッション
+
+    Yields:
+        SQLAlchemyUserDatabase インスタンス
+    """
+    if session is None:
+        raise RuntimeError(
+            "Database session not provided. "
+            "Please configure auth session dependency in your project."
+        )
+
+    yield SQLAlchemyUserDatabase(session, User)
+
+
+async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db)):
+    """ユーザマネージャー依存関数
+
+    Args:
+        user_db: ユーザデータベース
+
+    Yields:
+        UserManager インスタンス
+    """
+    try:
+        from fast_domain.config import config
+        secret = config.auth_secret_key or "CHANGE_THIS_SECRET_KEY"
+    except ImportError:
+        secret = "CHANGE_THIS_SECRET_KEY"
+
+    yield UserManager(
+        user_db,
+        reset_password_token_secret=secret,
+        verification_token_secret=secret,
+    )

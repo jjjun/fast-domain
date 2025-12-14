@@ -24,6 +24,21 @@ class FastDomainConfig(Config):
     # 配列の順序で起動処理を実行、終了処理は逆順（LIFO）で実行
     lifecycle_hooks: list[str] = field(default_factory=list)
 
+    # ユーザ管理・認証設定
+    enable_auth: bool = field(default=False)  # 認証機能を有効化
+    auth_secret_key: str | None = field(default=None)  # JWT署名キー（環境変数推奨）
+    auth_algorithm: str = field(default="HS256")  # JWT署名アルゴリズム
+    auth_access_token_expire_minutes: int = field(default=30)  # アクセストークン有効期限
+    auth_backend: str = field(default="jwt")  # 認証バックエンド: "jwt" or "cookie" or "both"
+
+    # ロールベースアクセス制御（RBAC）
+    enable_rbac: bool = field(default=True)  # 認証有効時のロール機能
+    default_user_role: str = field(default="user")  # 新規ユーザーのデフォルトロール
+
+    # ユーザ登録設定
+    allow_user_registration: bool = field(default=True)  # ユーザ登録を許可
+    require_email_verification: bool = field(default=False)  # メール検証を必須化
+
     # モデル自動インポート設定
     _model_locations: Optional[List[str]] = field(default=None, init=False, repr=False)
     _model_excluded_dirs: Optional[Set[str]] = field(default=None, init=False, repr=False)
