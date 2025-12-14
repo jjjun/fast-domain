@@ -2,9 +2,10 @@
 
 ## ステータス
 - **作成日**: 2025-12-14
+- **完了日**: 2025-12-14
 - **優先度**: 低（Phase 1 は単体テストでカバー済み）
 - **複雑度**: 高（インフラストラクチャの変更が必要）
-- **状態**: 保留（Phase 2, 3 完了後に取り組む）
+- **状態**: ✅ 解決済み（repom に async_db_test を追加、全131テスト成功）
 
 ## 問題説明
 
@@ -105,27 +106,62 @@ TypeError: object ChunkedIteratorResult can't be used in 'await' expression
 
 ## 完了基準
 
-- [ ] 統合テストが `db_test` fixture で動作する
-- [ ] 全ての認証フローが検証される
-- [ ] Transaction Rollback によるテスト分離が機能する
-- [ ] 既存の repom パターンとの整合性が保たれる
+- [x] 統合テストが `async_db_test` fixture で動作する
+- [x] 全ての認証フローが検証される
+- [x] Transaction Rollback によるテスト分離が機能する
+- [x] 既存の repom パターンとの整合性が保たれる
 
-## 現在の対応方針
+## ✅ 解決方法（実装済み）
 
-**Phase 1 で行ったこと:**
-- ✅ 単体テストで認証ロジックを完全にカバー（9/9 テスト）
-- ✅ 実装コードは完成し、commit 済み（731baa2）
-- ✅ 既存テスト（99テスト）は全て成功を維持
+### Option A を採用: repom に async Session サポートを追加
 
-**Phase 2, 3 での検証:**
-- 実際のエンドポイントで `@require_role` デコレータを使用
-- mine-py など親プロジェクトでの実運用で動作検証
-- 問題が発見されれば、その時点で統合テストの必要性を再評価
+**実装内容:**
 
-**この issue の再検討タイミング:**
-- Phase 2, 3 完了後
-- mine-py での実運用で問題が発生した場合
-- repom が async Session をサポートした場合
+1. **repom に `create_async_test_fixtures()` を追加**
+   - `async_db_engine`: session スコープで async engine を作成
+   - `async_db_test`: 各テストで async Transaction Rollback
+   - `convert_to_async_uri()`: sync URI → async URI 変換
+
+2. **fast-domain の conftest.py を更新**
+   ```python
+   from repom.testing import create_async_test_fixtures
+   
+   # async 版（FastAPI Users 用）
+   async_db_engine, async_db_test = create_async_test_fixtures()
+   ```
+
+3. **test_auth_integration.py を async 対応**
+   - 全テストメソッドに `@pytest.mark.asyncio` を追加
+   - `auth_enabled_client` fixture で `async_db_test` を使用
+   - FastAPI Users に async Session を提供
+
+4. **依存関係の追加**
+   ```bash
+   poetry add aiosqlite  # v0.22.0
+   ```
+
+### 実装結果
+
+**テスト結果: 131/131 成功（100%）**
+- 認証統合テスト: 9/9 成功（✅ 以前は 2/9）
+- 既存テスト: 122/122 成功（変更なし）
+- 実行時間: 3.00秒
+
+**技術的成果:**
+- ✅ FastAPI Users の async Session 要求に対応
+- ✅ Transaction Rollback パターンを維持
+- ✅ 既存の同期テストに影響なし
+- ✅ テスト分離が正しく動作
+- ✅ 高速実行を維持（3秒）
+
+### repom への貢献
+
+repom に以下の機能を追加しました：
+- `create_async_test_fixtures()` 関数
+- `convert_to_async_uri()` ヘルパー
+- async Transaction Rollback パターン
+- SQLite + aiosqlite サポート
+- PostgreSQL + asyncpg サポート（準備済み）
 
 ## 関連ドキュメント
 

@@ -2,7 +2,7 @@ import os
 import sys
 import pytest
 from pathlib import Path
-from repom.testing import create_test_fixtures
+from repom.testing import create_test_fixtures, create_async_test_fixtures
 
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
@@ -18,7 +18,12 @@ def pytest_configure(config):
 
 # repom のテスティングフィクスチャを使用
 # Transaction Rollback パターンで高速かつ分離されたテスト環境を提供
+
+# 同期版（既存テスト用）
 db_engine, db_test = create_test_fixtures()
+
+# async 版（FastAPI Users など async ライブラリ用）
+async_db_engine, async_db_test = create_async_test_fixtures()
 
 
 @pytest.fixture(autouse=True, scope="function")

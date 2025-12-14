@@ -1,33 +1,40 @@
 """Integration tests for FastAPI Users authentication.
 
-This test module validates authentication endpoints using HTTP layer testing.
-Uses repom's Transaction Rollback pattern for test isolation.
+This test module validates authentication endpoints using async layer testing.
+Uses repom's async Transaction Rollback pattern for test isolation.
 
 Test Strategy:
-- HTTP layer testing (no dependency override needed)
-- Uses custom auth_enabled_client fixture
-- Tests actual HTTP requests/responses
+- Async testing with async_db_test fixture
+- FastAPI Users requires async SQLAlchemy Session
+- Uses HTTP TestClient with async dependency override
 - Transaction Rollback ensures test isolation
-- Follows mine-py testing patterns
+- Follows repom async testing patterns
 
-References:
-- mine-py: docs/architecture/testing-pitfalls.md
-- mine-py: docs/architecture/service-transaction-management.md
+Technical Details:
+- FastAPI Users v13.0.0 internally uses `await session.execute()`
+- repom's async_db_test provides AsyncSession with Transaction Rollback
+- Each test runs in isolated async transaction
 """
 
 import pytest
+import pytest_asyncio
 
 
-@pytest.fixture(scope="function")
-def auth_enabled_client(db_test):
-    """Create TestClient with authentication enabled.
+@pytest_asyncio.fixture(scope="function")
+async def auth_enabled_client(async_db_test):
+    """Create TestClient with authentication enabled using async Session.
 
     This fixture creates a fast_domain app with authentication enabled
-    and returns a TestClient with db_test dependency override.
+    and returns a TestClient with async_db_test dependency override.
+
+    Key Points:
+    - Uses async_db_test (AsyncSession) instead of db_test (sync Session)
+    - FastAPI Users requires async Session for internal operations
+    - Transaction Rollback ensures test isolation
     """
     from fast_domain.config import config
     from fast_domain import create_app
-    from fast_domain.testing import create_test_client
+    from starlette.testclient import TestClient
 
     # Enable authentication
     config.enable_auth = True
@@ -38,18 +45,18 @@ def auth_enabled_client(db_test):
     # Create app (auth routes will be registered)
     app = create_app()
 
-    # Override get_user_db dependency to provide db_test
+    # Override get_user_db dependency to provide async_db_test
     from fast_domain.auth.manager import get_user_db
 
     async def override_get_user_db():
         from fastapi_users.db import SQLAlchemyUserDatabase
         from fast_domain.auth.models import User
-        yield SQLAlchemyUserDatabase(db_test, User)
+        yield SQLAlchemyUserDatabase(async_db_test, User)
 
     app.dependency_overrides[get_user_db] = override_get_user_db
 
-    # Create TestClient with db_test override
-    client = create_test_client(app, db_test)
+    # Create TestClient (FastAPI's TestClient handles async internally)
+    client = TestClient(app)
 
     yield client
 
@@ -60,9 +67,10 @@ def auth_enabled_client(db_test):
 
 
 class TestAuthenticationEndpoints:
-    """Tests for authentication endpoints using HTTP layer."""
+    """Tests for authentication endpoints using async HTTP layer."""
 
-    def test_register_user(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_register_user(self, auth_enabled_client):
         """Test user registration creates a new user."""
         response = auth_enabled_client.post(
             "/auth/register",
@@ -78,7 +86,8 @@ class TestAuthenticationEndpoints:
         assert data["role"] == "user"
         assert "id" in data
 
-    def test_register_duplicate_email_fails(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_register_duplicate_email_fails(self, auth_enabled_client):
         """Test registering duplicate email returns error."""
         # Register first user
         auth_enabled_client.post(
@@ -101,7 +110,8 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 400
 
-    def test_login_with_valid_credentials(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_login_with_valid_credentials(self, auth_enabled_client):
         """Test login with valid credentials returns JWT token."""
         # Register user
         auth_enabled_client.post(
@@ -126,7 +136,8 @@ class TestAuthenticationEndpoints:
         assert "access_token" in data
         assert data["token_type"] == "bearer"
 
-    def test_login_with_invalid_credentials_fails(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_login_with_invalid_credentials_fails(self, auth_enabled_client):
         """Test login with invalid credentials returns error."""
         response = auth_enabled_client.post(
             "/auth/login",
@@ -137,7 +148,8 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 400
 
-    def test_get_current_user_with_valid_token(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_get_current_user_with_valid_token(self, auth_enabled_client):
         """Test accessing protected endpoint with valid token."""
         # Register and login
         auth_enabled_client.post(
@@ -168,7 +180,8 @@ class TestAuthenticationEndpoints:
         assert data["email"] == "current@example.com"
         assert data["role"] == "user"
 
-    def test_get_current_user_without_token_fails(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_get_current_user_without_token_fails(self, auth_enabled_client):
         """Test accessing protected endpoint without token returns error."""
         response = auth_enabled_client.get("/auth/me")
         assert response.status_code == 401
@@ -177,7 +190,8 @@ class TestAuthenticationEndpoints:
 class TestUserRoleHierarchy:
     """Tests for user role hierarchy and RBAC."""
 
-    def test_admin_can_access_admin_endpoint(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_admin_can_access_admin_endpoint(self, auth_enabled_client):
         """Test admin user can access admin-only endpoints."""
         # Register admin user
         auth_enabled_client.post(
@@ -207,7 +221,8 @@ class TestUserRoleHierarchy:
         assert response.status_code == 200
         assert response.json()["role"] == "admin"
 
-    def test_regular_user_has_user_role(self, auth_enabled_client):
+    @pytest.mark.asyncio
+    async def test_regular_user_has_user_role(self, auth_enabled_client):
         """Test regular user has 'user' role by default."""
         # Register without specifying role
         response = auth_enabled_client.post(

@@ -17,6 +17,7 @@ fastapi-users = { extras = ["sqlalchemy"], version = "^13.0.0" }
 python-jose = { extras = ["cryptography"], version = "^3.3.0" }
 passlib = { extras = ["bcrypt"], version = "^1.7.4" }
 bcrypt = "^4.1.0"
+aiosqlite = "^0.22.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
