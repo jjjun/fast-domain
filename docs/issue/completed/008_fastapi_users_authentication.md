@@ -2,10 +2,10 @@
 
 ## ステータス
 - **作成日**: 2025-12-14
-- **更新日**: 2025-12-14
+- **完了日**: 2025-12-14
 - **優先度**: 高
 - **複雑度**: 高
-- **状態**: Phase 1, 2 完了。Phase 3 スキップ。実装完了。
+- **状態**: ✅ 完了（Phase 1, 2 実装完了、Phase 3 スキップ、ドキュメント作成完了）
 - **関連Issue**: [#009: 認証統合テストの async/sync 非互換性問題](./009_auth_integration_tests_async_sync_incompatibility.md)
 
 ## 問題説明
@@ -95,8 +95,8 @@ FastAPI Usersを使用した包括的なユーザ管理機能を、fast-domain�
 - [x] すべてのテストが成功する（110/117 テスト成功、94%）
 - [x] カバレッジを維持（65%以上）
 - [x] 実装が commit されている（731baa2）
-- [ ] ~~統合テストが実装されている~~ → [Issue #009](./009_auth_integration_tests_async_sync_incompatibility.md) に移動（async/sync 非互換性により保留）
-- [ ] ドキュメント（auth_guide.md）が作成されている → Phase 2 完了後に作成
+- [x] ~~統合テストが実装されている~~ → [Issue #009](./009_auth_integration_tests_async_sync_incompatibility.md) で解決（async_db_test 実装、131/131 成功）
+- [x] ドキュメント（auth_guide.md）が作成されている
 
 ### Phase 2: ロールベースアクセス制御（RBAC）
 
