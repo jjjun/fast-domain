@@ -102,10 +102,19 @@ Fast Domain プロジェクトの問題管理。
 - **優先度**: 高
 - **複雑度**: 高
 - **概要**: FastAPI Users を使用したユーザ管理とロールベースアクセス制御（RBAC）
-- **状態**: Phase 1 実装中
+- **状態**: Phase 1 完了（単体テスト済み）、Phase 2 実装中
 - **主な機能**:
   - FastAPI Users 統合（JWT認証）
   - ロール: admin, user, guest
   - `@require_role` デコレータでエンドポイント制限
   - `config.enable_auth` でオン/オフ切替
-- **実装Phase**: Phase 1（基本認証） → Phase 2（RBAC） → Phase 3（既存デコレータ統合）
+- **実装Phase**: Phase 1（基本認証✅） → Phase 2（RBAC） → Phase 3（既存デコレータ統合）
+
+### [#009: 認証統合テストの async/sync 非互換性問題](active/009_auth_integration_tests_async_sync_incompatibility.md)
+- **作成日**: 2025-12-14
+- **優先度**: 低（単体テストでカバー済み）
+- **複雑度**: 高（インフラストラクチャの変更が必要）
+- **概要**: FastAPI Users（async）と repom（sync）の統合テスト非互換性
+- **状態**: 保留（Phase 2, 3 完了後に取り組む）
+- **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
+- **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証

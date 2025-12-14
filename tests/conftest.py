@@ -86,3 +86,27 @@ def test_config():
     # テスト後に自動復元
     for key, value in original.items():
         setattr(config, key, value)
+
+
+@pytest.fixture
+def api_client(db_test):
+    """API統合テスト用のTestClient
+
+    fast_domain アプリケーションの TestClient を提供。
+    db_test が自動的に override されます。
+
+    Usage:
+        def test_endpoint(api_client):
+            response = api_client.get("/some/endpoint")
+            assert response.status_code == 200
+    """
+    from fast_domain import app
+    from fast_domain.testing import create_test_client
+
+    # create_test_client を使って db_test override した TestClient を作成
+    client = create_test_client(app, db_test)
+    yield client
+
+    # クリーンアップ（dependency overrides を削除）
+    if hasattr(app, 'dependency_overrides'):
+        app.dependency_overrides.clear()

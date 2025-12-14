@@ -19,7 +19,16 @@ Usage:
         pass
 """
 
-from fast_domain.auth.models import User
-from fast_domain.auth.schemas import UserRead, UserCreate, UserUpdate
+from fast_domain.auth.decorators import require_auth, require_role
+from fast_domain.auth.models import User, UserRole
+from fast_domain.auth.schemas import UserCreate, UserRead, UserUpdate
 
-__all__ = ["User", "UserRead", "UserCreate", "UserUpdate"]
+__all__ = [
+    "User",
+    "UserRole",
+    "UserRead",
+    "UserCreate",
+    "UserUpdate",
+    "require_role",
+    "require_auth",
+]
