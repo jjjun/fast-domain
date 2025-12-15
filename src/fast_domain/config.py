@@ -26,6 +26,7 @@ class FastDomainConfig(Config):
 
     # ユーザ管理・認証設定
     enable_auth: bool = field(default=False)  # 認証機能を有効化
+    auth_user_model_location: str = field(default="fast_domain.auth")  # Userモデルの場所（親プロジェクトで変更可能）
     auth_secret_key: str | None = field(default=None)  # JWT署名キー（環境変数推奨）
     auth_algorithm: str = field(default="HS256")  # JWT署名アルゴリズム
     auth_access_token_expire_minutes: int = field(default=30)  # アクセストークン有効期限
@@ -211,12 +212,21 @@ def apply_model_settings(config: dataclass) -> None:
     この関数はfast-domainとrepomで共通して使用するモデル設定を適用します。
     将来的にドメインモデルを実装する際の準備として、model_locationsを設定しています。
 
+    認証機能が有効な場合、auth_user_model_location も model_locations に追加されます。
+
     Args:
         config: FastDomainConfig または MineDbConfig インスタンス
     """
     # モデル検索パス（将来のドメインモデル実装用）
     if hasattr(config, 'model_locations'):
-        config.model_locations = ['src.models']
+        model_locations = ['src.models']
+        
+        # 認証が有効な場合、Userモデルを読み込む
+        if hasattr(config, 'enable_auth') and config.enable_auth:
+            if hasattr(config, 'auth_user_model_location'):
+                model_locations.append(config.auth_user_model_location)
+        
+        config.model_locations = model_locations
 
     # インポート許可パッケージ
     if hasattr(config, 'allowed_package_prefixes'):
@@ -275,6 +285,13 @@ config.init()
 try:
     from repom.utility import load_models
     load_models()
+    
+    # 認証が有効な場合、Userモデルを確実に読み込む
+    # Note: load_models() は __init__.py を自動的にインポートしないため、
+    # 明示的にインポートしてUser モデルをSQLAlchemy に登録する
+    if config.enable_auth:
+        import importlib
+        importlib.import_module(config.auth_user_model_location)
 except ImportError:
     # repom がインストールされていない場合は何もしない
     pass
