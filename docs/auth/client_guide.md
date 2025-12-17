@@ -842,8 +842,8 @@ next-app/
 
 ## 関連ドキュメント
 
-- **[認証ガイド（サーバー側）](/docs/guides/auth_guide.md)** - fast-domain の認証機能
-- **[デフォルトユーザー作成](/docs/guides/default_user_creation.md)** - 開発用ユーザー
+- **[認証ガイド（サーバー側）](/docs/auth/README.md)** - fast-domain の認証機能
+- **[デフォルトユーザー作成](/docs/auth/default_user_creation.md)** - 開発用ユーザー
 - **[Next.js Documentation](https://nextjs.org/docs)** - Next.js 公式ドキュメント
 - **[FastAPI Users](https://fastapi-users.github.io/fastapi-users/)** - FastAPI Users ドキュメント
 

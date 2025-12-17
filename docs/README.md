@@ -7,6 +7,11 @@ Fast Domain プロジェクトのドキュメント構造です。
 ```
 docs/
 ├── README.md           # このファイル
+├── auth/               🔐 認証・ユーザー管理
+│   ├── README.md       # 認証ガイド（サーバー側）
+│   ├── client_guide.md # クライアント実装ガイド
+│   ├── default_user_creation.md
+│   └── implementation_check.md
 ├── guides/             📘 使い方ガイド
 ├── ideas/              💡 機能提案・アイデア
 ├── research/           🔬 技術調査
@@ -18,6 +23,14 @@ docs/
 ```
 
 ## 📖 各ディレクトリの役割
+
+### auth/ - 認証・ユーザー管理 🔐
+認証機能とユーザー管理に関するドキュメント。
+
+- **README.md**: サーバー側認証ガイド（FastAPI Users統合）
+- **client_guide.md**: クライアント側実装ガイド（Next.js + TypeScript）
+- **default_user_creation.md**: デフォルトユーザー自動作成
+- **implementation_check.md**: 実装とドキュメントの整合性チェック
 
 ### guides/ - 使い方ガイド
 機能の使い方を説明する実用的なマニュアル。

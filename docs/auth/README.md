@@ -127,7 +127,7 @@ config.auth_default_user_role = "admin"
 
 **⚠️ 本番環境では必ず無効化してください！**
 
-詳細は **[デフォルトユーザー作成ガイド](/docs/guides/default_user_creation.md)** を参照してください。
+詳細は **[デフォルトユーザー作成ガイド](/docs/auth/default_user_creation.md)** を参照してください。
 
 ## カスタムUserモデルの使用
 
