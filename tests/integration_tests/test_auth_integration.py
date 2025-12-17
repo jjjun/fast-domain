@@ -72,7 +72,7 @@ class TestAuthenticationEndpoints:
     @pytest.mark.asyncio
     async def test_register_user(self, auth_enabled_client, test_user):
         """Test user registration creates a new user.
-        
+
         Note: test_user fixture is loaded for demonstration,
         but this test creates a new user via API.
         """
@@ -89,7 +89,7 @@ class TestAuthenticationEndpoints:
         assert data["email"] == "newuser@example.com"
         assert data["role"] == "user"
         assert "id" in data
-        
+
         # Verify test_user fixture also exists (but with different email)
         assert test_user.email == "test@test.com"
 
