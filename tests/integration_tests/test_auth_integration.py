@@ -70,8 +70,12 @@ class TestAuthenticationEndpoints:
     """Tests for authentication endpoints using async HTTP layer."""
 
     @pytest.mark.asyncio
-    async def test_register_user(self, auth_enabled_client):
-        """Test user registration creates a new user."""
+    async def test_register_user(self, auth_enabled_client, test_user):
+        """Test user registration creates a new user.
+        
+        Note: test_user fixture is loaded for demonstration,
+        but this test creates a new user via API.
+        """
         response = auth_enabled_client.post(
             "/auth/register",
             json={
@@ -85,25 +89,18 @@ class TestAuthenticationEndpoints:
         assert data["email"] == "newuser@example.com"
         assert data["role"] == "user"
         assert "id" in data
+        
+        # Verify test_user fixture also exists (but with different email)
+        assert test_user.email == "test@test.com"
 
     @pytest.mark.asyncio
-    async def test_register_duplicate_email_fails(self, auth_enabled_client):
+    async def test_register_duplicate_email_fails(self, auth_enabled_client, test_user):
         """Test registering duplicate email returns error."""
-        # Register first user
-        auth_enabled_client.post(
-            "/auth/register",
-            json={
-                "email": "duplicate@example.com",
-                "password": "Password1!",
-                "role": "user"
-            }
-        )
-
-        # Try to register again with same email
+        # Try to register with same email as test_user
         response = auth_enabled_client.post(
             "/auth/register",
             json={
-                "email": "duplicate@example.com",
+                "email": test_user.email,  # "test@test.com"
                 "password": "Password2!",
                 "role": "user"
             }
@@ -111,24 +108,14 @@ class TestAuthenticationEndpoints:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_login_with_valid_credentials(self, auth_enabled_client):
+    async def test_login_with_valid_credentials(self, auth_enabled_client, test_user):
         """Test login with valid credentials returns JWT token."""
-        # Register user
-        auth_enabled_client.post(
-            "/auth/register",
-            json={
-                "email": "login@example.com",
-                "password": "LoginPassword123!",
-                "role": "user"
-            }
-        )
-
-        # Login
+        # Login with test_user
         response = auth_enabled_client.post(
             "/auth/login",
             data={
-                "username": "login@example.com",
-                "password": "LoginPassword123!"
+                "username": test_user.email,  # "test@test.com"
+                "password": "testpass123"
             }
         )
         assert response.status_code == 200
@@ -149,23 +136,14 @@ class TestAuthenticationEndpoints:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
-    async def test_get_current_user_with_valid_token(self, auth_enabled_client):
+    async def test_get_current_user_with_valid_token(self, auth_enabled_client, test_user):
         """Test accessing protected endpoint with valid token."""
-        # Register and login
-        auth_enabled_client.post(
-            "/auth/register",
-            json={
-                "email": "current@example.com",
-                "password": "CurrentPassword123!",
-                "role": "user"
-            }
-        )
-
+        # Login with test_user
         login_response = auth_enabled_client.post(
             "/auth/login",
             data={
-                "username": "current@example.com",
-                "password": "CurrentPassword123!"
+                "username": test_user.email,
+                "password": "testpass123"
             }
         )
         token = login_response.json()["access_token"]
@@ -177,8 +155,8 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 200
         data = response.json()
-        assert data["email"] == "current@example.com"
-        assert data["role"] == "user"
+        assert data["email"] == test_user.email
+        assert data["role"] == test_user.role
 
     @pytest.mark.asyncio
     async def test_get_current_user_without_token_fails(self, auth_enabled_client):
@@ -191,24 +169,14 @@ class TestUserRoleHierarchy:
     """Tests for user role hierarchy and RBAC."""
 
     @pytest.mark.asyncio
-    async def test_admin_can_access_admin_endpoint(self, auth_enabled_client):
+    async def test_admin_can_access_admin_endpoint(self, auth_enabled_client, admin_user):
         """Test admin user can access admin-only endpoints."""
-        # Register admin user
-        auth_enabled_client.post(
-            "/auth/register",
-            json={
-                "email": "admin@example.com",
-                "password": "AdminPassword123!",
-                "role": "admin"
-            }
-        )
-
-        # Login as admin
+        # Login as admin_user
         login_response = auth_enabled_client.post(
             "/auth/login",
             data={
-                "username": "admin@example.com",
-                "password": "AdminPassword123!"
+                "username": admin_user.email,
+                "password": "adminpass123"
             }
         )
         token = login_response.json()["access_token"]

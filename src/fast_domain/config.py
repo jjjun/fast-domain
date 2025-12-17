@@ -40,6 +40,12 @@ class FastDomainConfig(Config):
     allow_user_registration: bool = field(default=True)  # ユーザ登録を許可
     require_email_verification: bool = field(default=False)  # メール検証を必須化
 
+    # 初期ユーザー作成設定（開発環境用）
+    auth_create_default_user: bool = field(default=False)  # 起動時にデフォルトユーザーを作成
+    auth_default_user_email: str = field(default="admin@localhost")  # デフォルトユーザーのメールアドレス
+    auth_default_user_password: str = field(default="admin123")  # デフォルトユーザーのパスワード
+    auth_default_user_role: str = field(default="admin")  # デフォルトユーザーのロール
+
     # モデル自動インポート設定
     _model_locations: Optional[List[str]] = field(default=None, init=False, repr=False)
     _model_excluded_dirs: Optional[Set[str]] = field(default=None, init=False, repr=False)
@@ -220,12 +226,12 @@ def apply_model_settings(config: dataclass) -> None:
     # モデル検索パス（将来のドメインモデル実装用）
     if hasattr(config, 'model_locations'):
         model_locations = ['src.models']
-        
+
         # 認証が有効な場合、Userモデルを読み込む
         if hasattr(config, 'enable_auth') and config.enable_auth:
             if hasattr(config, 'auth_user_model_location'):
                 model_locations.append(config.auth_user_model_location)
-        
+
         config.model_locations = model_locations
 
     # インポート許可パッケージ
@@ -261,6 +267,13 @@ def hook_config(config: dataclass) -> dataclass:
 
     apply_model_settings(config)
 
+    # 認証が有効で、初期ユーザー作成が有効な場合、Lifecycle Hook を自動登録
+    if hasattr(config, 'enable_auth') and config.enable_auth:
+        if hasattr(config, 'auth_create_default_user') and config.auth_create_default_user:
+            default_user_hook = 'fast_domain.auth.lifespan:create_default_user_lifespan'
+            if default_user_hook not in config.lifecycle_hooks:
+                config.lifecycle_hooks.append(default_user_hook)
+
     # 初期化（data_pathなどが自動的にroot_path配下に設定される）
     config.init()
 
@@ -285,7 +298,7 @@ config.init()
 try:
     from repom.utility import load_models
     load_models()
-    
+
     # 認証が有効な場合、Userモデルを確実に読み込む
     # Note: load_models() は __init__.py を自動的にインポートしないため、
     # 明示的にインポートしてUser モデルをSQLAlchemy に登録する

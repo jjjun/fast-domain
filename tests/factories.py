@@ -67,11 +67,18 @@ class TaskFactory(BaseFactory):
 
 
 class UserFactory(BaseFactory):
-    """Factory for User model.
+    """Factory for User model (supports both dict and auth User model).
 
     Usage:
-        user = UserFactory.build()
-        user_dict = UserFactory.build(name="John Doe")
+        # Dictionary version (for legacy tests)
+        user_dict = UserFactory.build()
+
+        # Auth User model version (with password hashing)
+        user = UserFactory.with_password("password123")
+        user = UserFactory.with_password("password123", email="test@example.com")
+
+        # Multiple users
+        users = UserFactory.build_batch_with_password(5, "password123")
     """
 
     class Meta:
@@ -79,7 +86,7 @@ class UserFactory(BaseFactory):
 
     @classmethod
     def build(cls, **kwargs):
-        """Build a user dict with generated data."""
+        """Build a user dict with generated data (legacy method)."""
         # Simple counter for ID generation
         if not hasattr(cls, '_id_counter'):
             cls._id_counter = 0
@@ -93,8 +100,64 @@ class UserFactory(BaseFactory):
 
     @classmethod
     def build_batch(cls, size, **kwargs):
-        """Build multiple user dicts."""
+        """Build multiple user dicts (legacy method)."""
         return [cls.build(**kwargs) for _ in range(size)]
+
+    @classmethod
+    def with_password(cls, password: str, **kwargs):
+        """Build an auth User model with hashed password.
+
+        Args:
+            password: Plain password to be hashed
+            **kwargs: Additional User attributes (email, role, etc.)
+
+        Returns:
+            User model instance (not saved to DB)
+
+        Example:
+            user = UserFactory.with_password("testpass123", email="test@test.com")
+            user = UserFactory.with_password("admin123", role="admin", is_superuser=True)
+        """
+        from fast_domain.auth.models import User
+        from passlib.context import CryptContext
+
+        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+        # デフォルト値
+        defaults = {
+            'email': kwargs.get('email', fake.email()),
+            'hashed_password': pwd_context.hash(password),
+            'role': kwargs.get('role', 'user'),
+            'is_active': kwargs.get('is_active', True),
+            'is_verified': kwargs.get('is_verified', True),
+            'is_superuser': kwargs.get('is_superuser', False),
+        }
+
+        # kwargs でオーバーライド
+        defaults.update(kwargs)
+        # hashed_password は password から作るので削除
+        if 'hashed_password' in kwargs:
+            del defaults['hashed_password']
+        defaults['hashed_password'] = pwd_context.hash(password)
+
+        return User(**defaults)
+
+    @classmethod
+    def build_batch_with_password(cls, size: int, password: str, **kwargs):
+        """Build multiple auth User models with the same password.
+
+        Args:
+            size: Number of users to create
+            password: Plain password for all users
+            **kwargs: Common attributes for all users
+
+        Returns:
+            List of User model instances
+
+        Example:
+            users = UserFactory.build_batch_with_password(5, "testpass123")
+        """
+        return [cls.with_password(password, **kwargs) for _ in range(size)]
 
 
 class ProductFactory(BaseFactory):

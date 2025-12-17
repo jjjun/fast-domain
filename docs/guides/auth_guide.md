@@ -13,9 +13,20 @@ fast-domain は FastAPI Users を統合した認証システムを提供しま�
 from fast_domain.config import config
 
 config.enable_auth = True
-config.secret_key = "your-secret-key-here"  # 本番環境では環境変数から読み込む
+config.auth_secret_key = "your-secret-key-here"  # 本番環境では環境変数から読み込む
 config.db_uri = "sqlite:///./data/fast_domain/fast_domain.db"
+
+# オプション: カスタムUserモデルを使用する場合
+# config.auth_user_model_location = "my_project.auth"  # デフォルト: "fast_domain.auth"
+
+# オプション: 開発環境で自動的にデフォルトユーザーを作成
+# config.auth_create_default_user = True  # デフォルト: False
+# config.auth_default_user_email = "admin@localhost"
+# config.auth_default_user_password = "admin123"
+# config.auth_default_user_role = "admin"
 ```
+
+**重要:** `enable_auth = True` にすると、`auth_user_model_location` で指定したパッケージから User モデルが自動的に読み込まれます。デフォルトでは `fast_domain.auth` が使用されます。
 
 ### 2. ユーザー登録
 
@@ -101,6 +112,67 @@ def list_tasks():
     pass
 ```
 
+## デフォルトユーザーの自動作成（開発環境向け）
+
+開発環境では、アプリケーション起動時に管理者ユーザーを自動作成できます。
+
+```python
+# config_hook.py
+config.enable_auth = True
+config.auth_create_default_user = True  # デフォルトユーザー作成を有効化
+config.auth_default_user_email = "admin@localhost"
+config.auth_default_user_password = "admin123"
+config.auth_default_user_role = "admin"
+```
+
+**⚠️ 本番環境では必ず無効化してください！**
+
+詳細は **[デフォルトユーザー作成ガイド](/docs/guides/default_user_creation.md)** を参照してください。
+
+## カスタムUserモデルの使用
+
+fast-domain のデフォルト User モデルを使わず、親プロジェクト独自の User モデルを使用できます。
+
+### カスタムUserモデルの作成
+
+```python
+# my_project/auth/models.py
+from fast_domain.auth.models import User as BaseUser
+
+class CustomUser(BaseUser):
+    """プロジェクト固有のUserモデル"""
+    __tablename__ = "custom_users"
+    
+    # 追加フィールド
+    department: str = Column(String(100), nullable=True)
+    employee_id: str = Column(String(50), unique=True, nullable=True)
+    
+    def __repr__(self):
+        return f"<CustomUser {self.email} ({self.department})>"
+```
+
+### config での設定
+
+```python
+# my_project/config_hook.py
+def hook_config(config):
+    # 認証を有効化
+    config.enable_auth = True
+    config.auth_secret_key = os.getenv("SECRET_KEY")
+    
+    # カスタムUserモデルの場所を指定
+    config.auth_user_model_location = "my_project.auth"
+    
+    return config
+```
+
+### 注意事項
+
+- カスタムUserモデルは `fast_domain.auth.models.User` を継承する必要があります
+- FastAPI Users の `SQLAlchemyBaseUserTable` を正しく実装してください
+- `__tablename__` を変更してテーブル名の競合を避けてください
+- マイグレーションツール（Alembic等）でテーブルを作成してください
+
 ## 現在のユーザー情報へのアクセス
 
 エンドポイント内で現在のユーザー情報を取得できます。
@@ -145,7 +217,10 @@ FastAPI Users はデフォルトで bcrypt によるパスワードハッシュ�
 # テスト・開発環境では認証を無効化できる
 config.enable_auth = False
 
-# この場合、@require_role と @require_auth は何もチェックしない
+# この場合:
+# - @require_role と @require_auth は何もチェックしない
+# - User モデルは読み込まれない（メモリ節約）
+# - 認証エンドポイント (/auth/*) も登録されない
 ```
 
 ## エンドポイント一覧

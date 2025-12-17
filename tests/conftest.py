@@ -1,6 +1,7 @@
 import os
 import sys
 import pytest
+import pytest_asyncio
 from pathlib import Path
 from repom.testing import create_test_fixtures, create_async_test_fixtures
 
@@ -115,3 +116,62 @@ def api_client(db_test):
     # クリーンアップ（dependency overrides を削除）
     if hasattr(app, 'dependency_overrides'):
         app.dependency_overrides.clear()
+
+
+# --- Authentication Test Fixtures ---
+
+
+@pytest_asyncio.fixture
+async def test_user(async_db_test):
+    """テスト用標準ユーザー
+
+    Email: test@test.com
+    Password: testpass123
+    Role: user
+
+    Usage:
+        async def test_something(test_user):
+            assert test_user.email == "test@test.com"
+            # パスワード: "testpass123" でログイン可能
+    """
+    from tests.factories import UserFactory
+
+    user = UserFactory.with_password(
+        password="testpass123",
+        email="test@test.com",
+        role="user",
+        is_superuser=False,
+    )
+    async_db_test.add(user)
+    await async_db_test.commit()
+    await async_db_test.refresh(user)
+
+    return user
+
+
+@pytest_asyncio.fixture
+async def admin_user(async_db_test):
+    """テスト用管理者ユーザー
+
+    Email: admin@test.com
+    Password: adminpass123
+    Role: admin
+
+    Usage:
+        async def test_admin_feature(admin_user):
+            assert admin_user.role == "admin"
+            # パスワード: "adminpass123" でログイン可能
+    """
+    from tests.factories import UserFactory
+
+    user = UserFactory.with_password(
+        password="adminpass123",
+        email="admin@test.com",
+        role="admin",
+        is_superuser=True,
+    )
+    async_db_test.add(user)
+    await async_db_test.commit()
+    await async_db_test.refresh(user)
+
+    return user
