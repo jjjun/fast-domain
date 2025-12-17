@@ -232,7 +232,7 @@ print(f"lifecycle_hooks: {config.lifecycle_hooks}")
 
 ## 関連ドキュメント
 
-- **[認証ガイド](/docs/auth/README.md)** - 認証機能全般
+- **[認証ガイド](/docs/guides/auth/README.md)** - 認証機能全般
 - **[テストガイド](/docs/guides/testing_guide.md)** - テスト用 fixtures
 - **[Lifecycle Hooks](/docs/guides/lifecycle_hooks.md)** - Lifecycle Hook の詳細
 

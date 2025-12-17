@@ -14,57 +14,57 @@
 
 | 機能 | 実装ファイル | ドキュメント | 状態 |
 |------|-------------|-------------|------|
-| User モデル | `src/fast_domain/auth/models.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
-| UserRole Enum | `src/fast_domain/auth/models.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
-| User スキーマ | `src/fast_domain/auth/schemas.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
-| JWT Backend | `src/fast_domain/auth/backend.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
-| UserManager | `src/fast_domain/auth/manager.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
-| 認証ルート | `src/fast_domain/auth/routes.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
+| User モデル | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
+| UserRole Enum | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
+| User スキーマ | `src/fast_domain/auth/schemas.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
+| JWT Backend | `src/fast_domain/auth/backend.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
+| UserManager | `src/fast_domain/auth/manager.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
+| 認証ルート | `src/fast_domain/auth/routes.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
 
 ### 2. ロールベースアクセス制御（RBAC）
 
 | 機能 | 実装ファイル | ドキュメント | 状態 |
 |------|-------------|-------------|------|
-| @require_role | `src/fast_domain/auth/decorators.py` | [README.md](/docs/auth/README.md#ロールベースアクセス制御rbac) | ✅ 一致 |
-| @require_auth | `src/fast_domain/auth/decorators.py` | [README.md](/docs/auth/README.md#require_auth-デコレータ) | ✅ 一致 |
-| ロール階層 | `src/fast_domain/auth/models.py` | [README.md](/docs/auth/README.md#ロール階層) | ✅ 一致 |
-| has_role() メソッド | `src/fast_domain/auth/models.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
+| @require_role | `src/fast_domain/auth/decorators.py` | [README.md](/docs/guides/auth/README.md#ロールベースアクセス制御rbac) | ✅ 一致 |
+| @require_auth | `src/fast_domain/auth/decorators.py` | [README.md](/docs/guides/auth/README.md#require_auth-デコレータ) | ✅ 一致 |
+| ロール階層 | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md#ロール階層) | ✅ 一致 |
+| has_role() メソッド | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
 
 ### 3. 設定オプション
 
 | 設定項目 | config.py | ドキュメント | デフォルト値 | 状態 |
 |---------|-----------|-------------|-------------|------|
-| enable_auth | `config.py:29` | [README.md](/docs/auth/README.md#基本設定) | False | ✅ 一致 |
-| auth_user_model_location | `config.py:30` | [README.md](/docs/auth/README.md#カスタムuserモデルの使用) | "fast_domain.auth" | ✅ 一致 |
-| auth_secret_key | `config.py:31` | [README.md](/docs/auth/README.md#基本設定) | None | ✅ 一致 |
-| auth_algorithm | `config.py:32` | [README.md](/docs/auth/README.md) | "HS256" | ✅ 一致 |
-| auth_access_token_expire_minutes | `config.py:33` | [README.md](/docs/auth/README.md) | 30 | ✅ 一致 |
-| auth_backend | `config.py:34` | [README.md](/docs/auth/README.md) | "jwt" | ✅ 一致 |
-| enable_rbac | `config.py:37` | [README.md](/docs/auth/README.md) | True | ✅ 一致 |
-| default_user_role | `config.py:38` | [README.md](/docs/auth/README.md) | "user" | ✅ 一致 |
-| allow_user_registration | `config.py:41` | [README.md](/docs/auth/README.md) | True | ✅ 一致 |
-| require_email_verification | `config.py:42` | [README.md](/docs/auth/README.md) | False | ✅ 一致 |
+| enable_auth | `config.py:29` | [README.md](/docs/guides/auth/README.md#基本設定) | False | ✅ 一致 |
+| auth_user_model_location | `config.py:30` | [README.md](/docs/guides/auth/README.md#カスタムuserモデルの使用) | "fast_domain.auth" | ✅ 一致 |
+| auth_secret_key | `config.py:31` | [README.md](/docs/guides/auth/README.md#基本設定) | None | ✅ 一致 |
+| auth_algorithm | `config.py:32` | [README.md](/docs/guides/auth/README.md) | "HS256" | ✅ 一致 |
+| auth_access_token_expire_minutes | `config.py:33` | [README.md](/docs/guides/auth/README.md) | 30 | ✅ 一致 |
+| auth_backend | `config.py:34` | [README.md](/docs/guides/auth/README.md) | "jwt" | ✅ 一致 |
+| enable_rbac | `config.py:37` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
+| default_user_role | `config.py:38` | [README.md](/docs/guides/auth/README.md) | "user" | ✅ 一致 |
+| allow_user_registration | `config.py:41` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
+| require_email_verification | `config.py:42` | [README.md](/docs/guides/auth/README.md) | False | ✅ 一致 |
 
 ### 4. デフォルトユーザー作成
 
 | 機能 | 実装ファイル | ドキュメント | 状態 |
 |------|-------------|-------------|------|
-| Lifecycle Hook | `src/fast_domain/auth/lifespan.py` | [default_user_creation.md](/docs/auth/default_user_creation.md) | ✅ 一致 |
-| auth_create_default_user | `config.py:45` | [default_user_creation.md](/docs/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_email | `config.py:46` | [default_user_creation.md](/docs/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_password | `config.py:47` | [default_user_creation.md](/docs/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_role | `config.py:48` | [default_user_creation.md](/docs/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| 自動登録機能 | `config.py:281-285` | [default_user_creation.md](/docs/auth/default_user_creation.md#lifecycle-hook-の自動登録) | ✅ 一致 |
-| bcrypt ハッシュ化 | `lifespan.py:48` | [default_user_creation.md](/docs/auth/default_user_creation.md#動作確認) | ✅ 一致 |
+| Lifecycle Hook | `src/fast_domain/auth/lifespan.py` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md) | ✅ 一致 |
+| auth_create_default_user | `config.py:45` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| auth_default_user_email | `config.py:46` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| auth_default_user_password | `config.py:47` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| auth_default_user_role | `config.py:48` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| 自動登録機能 | `config.py:281-285` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#lifecycle-hook-の自動登録) | ✅ 一致 |
+| bcrypt ハッシュ化 | `lifespan.py:48` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#動作確認) | ✅ 一致 |
 
 ### 5. エンドポイント
 
 | エンドポイント | 実装 | ドキュメント | 状態 |
 |---------------|------|-------------|------|
-| POST /auth/register | `routes.py` | [README.md](/docs/auth/README.md#2-ユーザー登録) | ✅ 一致 |
-| POST /auth/login | `routes.py` | [README.md](/docs/auth/README.md#3-ログイン) | ✅ 一致 |
-| GET /auth/me | `routes.py` | [README.md](/docs/auth/README.md#現在のユーザー情報へのアクセス) | ✅ 一致 |
-| POST /auth/logout | `routes.py` | [README.md](/docs/auth/README.md) | ✅ 一致 |
+| POST /auth/register | `routes.py` | [README.md](/docs/guides/auth/README.md#2-ユーザー登録) | ✅ 一致 |
+| POST /auth/login | `routes.py` | [README.md](/docs/guides/auth/README.md#3-ログイン) | ✅ 一致 |
+| GET /auth/me | `routes.py` | [README.md](/docs/guides/auth/README.md#現在のユーザー情報へのアクセス) | ✅ 一致 |
+| POST /auth/logout | `routes.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
 
 ### 6. テスト実装
 
@@ -99,7 +99,7 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         # 実装あり
 ```
 
-**ドキュメント:** [README.md - User モデル](/docs/auth/README.md#user-モデル)
+**ドキュメント:** [README.md - User モデル](/docs/guides/auth/README.md#user-モデル)
 
 **チェック結果:**
 - ✅ `role` フィールドが実装されている
@@ -117,7 +117,7 @@ class UserRole(str, Enum):
     GUEST = "guest"
 ```
 
-**ドキュメント:** [README.md - ロール階層](/docs/auth/README.md#ロール階層)
+**ドキュメント:** [README.md - ロール階層](/docs/guides/auth/README.md#ロール階層)
 
 **チェック結果:**
 - ✅ 3つのロール（admin, user, guest）が定義されている
@@ -135,7 +135,7 @@ def require_role(
     # 実装あり
 ```
 
-**ドキュメント:** [README.md - @require_role](/docs/auth/README.md#require_role-デコレータ)
+**ドキュメント:** [README.md - @require_role](/docs/guides/auth/README.md#require_role-デコレータ)
 
 **チェック結果:**
 - ✅ 実装されている
@@ -153,7 +153,7 @@ def require_auth(
     # 実装あり
 ```
 
-**ドキュメント:** [README.md - @require_auth](/docs/auth/README.md#require_auth-デコレータ)
+**ドキュメント:** [README.md - @require_auth](/docs/guides/auth/README.md#require_auth-デコレータ)
 
 **チェック結果:**
 - ✅ 実装されている
@@ -173,7 +173,7 @@ async def create_default_user_lifespan(app: FastAPI):
     # - ユーザー作成
 ```
 
-**ドキュメント:** [default_user_creation.md](/docs/auth/default_user_creation.md)
+**ドキュメント:** [default_user_creation.md](/docs/guides/auth/default_user_creation.md)
 
 **チェック結果:**
 - ✅ Lifecycle Hook が実装されている
@@ -195,7 +195,7 @@ if hasattr(config, 'enable_auth') and config.enable_auth:
             config.lifecycle_hooks.append(default_user_hook)
 ```
 
-**ドキュメント:** [default_user_creation.md - Lifecycle Hook の自動登録](/docs/auth/default_user_creation.md#lifecycle-hook-の自動登録)
+**ドキュメント:** [default_user_creation.md - Lifecycle Hook の自動登録](/docs/guides/auth/default_user_creation.md#lifecycle-hook-の自動登録)
 
 **チェック結果:**
 - ✅ `hook_config()` で自動登録される
@@ -219,7 +219,7 @@ if hasattr(config, 'enable_auth') and config.enable_auth:
 
 **実装状況:** ✅ 完了
 
-[client_guide.md](/docs/auth/client_guide.md) が作成され、以下の内容を含んでいます：
+[client_guide.md](/docs/guides/auth/client_guide.md) が作成され、以下の内容を含んでいます：
 - Next.js + TypeScript の実装パターン
 - API Routes プロキシ（推奨パターン）
 - HTTPOnly Cookie の使用
@@ -254,9 +254,9 @@ if hasattr(config, 'enable_auth') and config.enable_auth:
 - ✅ ロールベースアクセス制御
 
 **ドキュメント化済み:**
-- ✅ セキュリティベストプラクティス ([README.md](/docs/auth/README.md))
-- ✅ クライアント側セキュリティ ([client_guide.md](/docs/auth/client_guide.md))
-- ✅ デフォルトユーザーの警告 ([default_user_creation.md](/docs/auth/default_user_creation.md))
+- ✅ セキュリティベストプラクティス ([README.md](/docs/guides/auth/README.md))
+- ✅ クライアント側セキュリティ ([client_guide.md](/docs/guides/auth/client_guide.md))
+- ✅ デフォルトユーザーの警告 ([default_user_creation.md](/docs/guides/auth/default_user_creation.md))
 
 ---
 
@@ -298,9 +298,9 @@ if hasattr(config, 'enable_auth') and config.enable_auth:
 
 ## 📚 関連ドキュメント
 
-- **[認証ガイド（サーバー側）](/docs/auth/README.md)** - メインガイド
-- **[認証ガイド（クライアント側）](/docs/auth/client_guide.md)** - Next.js 実装
-- **[デフォルトユーザー作成](/docs/auth/default_user_creation.md)** - 開発用ユーザー
+- **[認証ガイド（サーバー側）](/docs/guides/auth/README.md)** - メインガイド
+- **[認証ガイド（クライアント側）](/docs/guides/auth/client_guide.md)** - Next.js 実装
+- **[デフォルトユーザー作成](/docs/guides/auth/default_user_creation.md)** - 開発用ユーザー
 - **[テストガイド](/docs/guides/testing_guide.md)** - テスト実装
 - **[Architecture Vision](/docs/guides/architecture_vision.md)** - 設計思想
 
