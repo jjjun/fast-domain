@@ -47,8 +47,8 @@ class FastDomainConfig(Config):
     auth_default_user_role: str = field(default="admin")  # デフォルトユーザーのロール
 
     # モデル自動インポート設定
-    _model_locations: Optional[List[str]] = field(default=None, init=False, repr=False)
-    _model_excluded_dirs: Optional[Set[str]] = field(default=None, init=False, repr=False)
+    _model_locations: List[str] = field(default_factory=lambda: [], init=False, repr=False)
+    _model_excluded_dirs: Set[str] = field(default_factory=lambda: {}, init=False, repr=False)
     _allowed_package_prefixes: Set[str] = field(default_factory=lambda: {'fast_domain.'}, init=False, repr=False)
     _model_import_strict: bool = field(default=False, init=False, repr=False)
 
