@@ -5,8 +5,8 @@ FastAPI Users統合によるユーザ管理とロールベースアクセス制�
 Usage:
     # config_hook.py
     def hook_config(config):
-        config.enable_auth = True
-        config.auth_secret_key = os.getenv("SECRET_KEY")
+        config.auth.enable = True
+        config.auth.secret_key = os.getenv("SECRET_KEY")
         return config
 
     # routes/admin.py

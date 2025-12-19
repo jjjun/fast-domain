@@ -48,7 +48,7 @@ def include_auth_routes(app: FastAPI) -> None:
     """Register authentication routes if auth is enabled."""
     try:
         from fast_domain.config import config
-        if config.enable_auth:
+        if config.auth.enable:
             from fast_domain.auth.routes import router as auth_router
             app.include_router(auth_router)
             logger.info("Authentication routes enabled")

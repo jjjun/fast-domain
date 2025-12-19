@@ -31,9 +31,9 @@ class TestRequireRole:
     @pytest.mark.asyncio
     async def test_allows_access_with_sufficient_role(self):
         """必要なロールを持つユーザはアクセスできる"""
-        # config.enable_auth = True を前提
+        # config.auth.enable = True を前提
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = True
+            mock_config.auth.enable = True
 
             @require_role("user")
             async def protected_endpoint():
@@ -46,9 +46,9 @@ class TestRequireRole:
 
     @pytest.mark.asyncio
     async def test_skips_check_when_auth_disabled(self):
-        """config.enable_auth = False の場合、チェックをスキップする"""
+        """config.auth.enable = False の場合、チェックをスキップする"""
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = False
+            mock_config.auth.enable = False
 
             @require_role("admin")
             async def protected_endpoint():
@@ -61,7 +61,7 @@ class TestRequireRole:
     async def test_decorator_accepts_string_role(self):
         """文字列でロールを指定できる"""
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = False
+            mock_config.auth.enable = False
 
             @require_role("admin")
             async def admin_endpoint():
@@ -74,7 +74,7 @@ class TestRequireRole:
     async def test_decorator_accepts_enum_role(self):
         """UserRole enumでロールを指定できる"""
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = False
+            mock_config.auth.enable = False
 
             @require_role(UserRole.ADMIN)
             async def admin_endpoint():
@@ -102,7 +102,7 @@ class TestRequireAuth:
     async def test_allows_access_for_authenticated_user(self):
         """認証済みユーザはアクセスできる"""
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = True
+            mock_config.auth.enable = True
 
             @require_auth()
             async def protected_endpoint():
@@ -114,9 +114,9 @@ class TestRequireAuth:
 
     @pytest.mark.asyncio
     async def test_skips_check_when_auth_disabled(self):
-        """config.enable_auth = False の場合、チェックをスキップする"""
+        """config.auth.enable = False の場合、チェックをスキップする"""
         with patch("fast_domain.auth.decorators.config") as mock_config:
-            mock_config.enable_auth = False
+            mock_config.auth.enable = False
 
             @require_auth()
             async def protected_endpoint():

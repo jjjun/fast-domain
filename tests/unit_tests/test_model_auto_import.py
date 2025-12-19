@@ -19,7 +19,7 @@ def test_config_has_model_properties():
 
     # デフォルト値を確認
     assert config.model_locations == []
-    assert config.model_excluded_dirs == {}
+    assert config.model_excluded_dirs == set()
     assert config.allowed_package_prefixes == {'fast_domain.'}
     assert config.model_import_strict is False
 

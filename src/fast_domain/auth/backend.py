@@ -30,9 +30,9 @@ def get_jwt_strategy() -> JWTStrategy:
     """
     try:
         from fast_domain.config import config
-        secret = config.auth_secret_key or "CHANGE_THIS_SECRET_KEY"
-        algorithm = config.auth_algorithm
-        lifetime_seconds = config.auth_access_token_expire_minutes * 60
+        secret = config.auth.secret_key or "CHANGE_THIS_SECRET_KEY"
+        algorithm = config.auth.algorithm
+        lifetime_seconds = config.auth.access_token_expire_minutes * 60
     except ImportError:
         secret = "CHANGE_THIS_SECRET_KEY"
         algorithm = "HS256"
@@ -41,7 +41,7 @@ def get_jwt_strategy() -> JWTStrategy:
     if secret == "CHANGE_THIS_SECRET_KEY":
         logger.warning(
             "Using default secret key for JWT. "
-            "Please set config.auth_secret_key in production!"
+            "Please set config.auth.secret_key in production!"
         )
 
     return JWTStrategy(secret=secret, lifetime_seconds=lifetime_seconds, algorithm=algorithm)

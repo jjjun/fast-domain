@@ -11,6 +11,50 @@ except ImportError:
 
 
 @dataclass
+class AuthConfig:
+    """認証関連の設定を集約
+
+    Attributes:
+        enable: 認証機能を有効化
+        user_model_location: Userモデルの場所（親プロジェクトで変更可能）
+        secret_key: JWT署名キー（環境変数推奨）
+        algorithm: JWT署名アルゴリズム
+        access_token_expire_minutes: アクセストークン有効期限（分）
+        backend: 認証バックエンド（"jwt", "cookie", "both"）
+        enable_rbac: ロールベースアクセス制御を有効化
+        default_user_role: 新規ユーザーのデフォルトロール
+        allow_user_registration: ユーザー登録を許可
+        require_email_verification: メール検証を必須化
+        default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
+        default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
+        default_admin_role: 初期管理者のロール（create-admin コマンド用）
+    """
+
+    # 基本設定
+    enable: bool = field(default=False)
+    user_model_location: str = field(default="fast_domain.auth")
+
+    # JWT設定
+    secret_key: str | None = field(default=None)
+    algorithm: str = field(default="HS256")
+    access_token_expire_minutes: int = field(default=30)
+    backend: str = field(default="jwt")  # "jwt" or "cookie" or "both"
+
+    # RBAC設定
+    enable_rbac: bool = field(default=True)
+    default_user_role: str = field(default="user")
+
+    # ユーザー登録設定
+    allow_user_registration: bool = field(default=True)
+    require_email_verification: bool = field(default=False)
+
+    # 初期管理者ユーザー設定（create-admin コマンド用）
+    default_admin_email: str = field(default="admin@localhost")
+    default_admin_password: str = field(default="admin123")
+    default_admin_role: str = field(default="admin")
+
+
+@dataclass
 class FastDomainConfig(Config):
     package_name: str = field(default="fast_domain", init=False)
 
@@ -24,31 +68,12 @@ class FastDomainConfig(Config):
     # 配列の順序で起動処理を実行、終了処理は逆順（LIFO）で実行
     lifecycle_hooks: list[str] = field(default_factory=list)
 
-    # ユーザ管理・認証設定
-    enable_auth: bool = field(default=False)  # 認証機能を有効化
-    auth_user_model_location: str = field(default="fast_domain.auth")  # Userモデルの場所（親プロジェクトで変更可能）
-    auth_secret_key: str | None = field(default=None)  # JWT署名キー（環境変数推奨）
-    auth_algorithm: str = field(default="HS256")  # JWT署名アルゴリズム
-    auth_access_token_expire_minutes: int = field(default=30)  # アクセストークン有効期限
-    auth_backend: str = field(default="jwt")  # 認証バックエンド: "jwt" or "cookie" or "both"
-
-    # ロールベースアクセス制御（RBAC）
-    enable_rbac: bool = field(default=True)  # 認証有効時のロール機能
-    default_user_role: str = field(default="user")  # 新規ユーザーのデフォルトロール
-
-    # ユーザ登録設定
-    allow_user_registration: bool = field(default=True)  # ユーザ登録を許可
-    require_email_verification: bool = field(default=False)  # メール検証を必須化
-
-    # 初期ユーザー作成設定（開発環境用）
-    auth_create_default_user: bool = field(default=False)  # 起動時にデフォルトユーザーを作成
-    auth_default_user_email: str = field(default="admin@localhost")  # デフォルトユーザーのメールアドレス
-    auth_default_user_password: str = field(default="admin123")  # デフォルトユーザーのパスワード
-    auth_default_user_role: str = field(default="admin")  # デフォルトユーザーのロール
+    # 認証設定（AuthConfig に集約）
+    auth: AuthConfig = field(default_factory=AuthConfig)
 
     # モデル自動インポート設定
     _model_locations: List[str] = field(default_factory=lambda: [], init=False, repr=False)
-    _model_excluded_dirs: Set[str] = field(default_factory=lambda: {}, init=False, repr=False)
+    _model_excluded_dirs: Set[str] = field(default_factory=lambda: set(), init=False, repr=False)
     _allowed_package_prefixes: Set[str] = field(default_factory=lambda: {'fast_domain.'}, init=False, repr=False)
     _model_import_strict: bool = field(default=False, init=False, repr=False)
 
@@ -218,29 +243,23 @@ def apply_model_settings(config: dataclass) -> None:
     この関数はfast-domainとrepomで共通して使用するモデル設定を適用します。
     将来的にドメインモデルを実装する際の準備として、model_locationsを設定しています。
 
-    認証機能が有効な場合、auth_user_model_location も model_locations に追加されます。
-
     Args:
         config: FastDomainConfig または MineDbConfig インスタンス
     """
     # モデル検索パス（将来のドメインモデル実装用）
     if hasattr(config, 'model_locations'):
-        model_locations = ['src.models']
-
-        # 認証が有効な場合、Userモデルを読み込む
-        if hasattr(config, 'enable_auth') and config.enable_auth:
-            if hasattr(config, 'auth_user_model_location'):
-                model_locations.append(config.auth_user_model_location)
-
-        config.model_locations = model_locations
+        config.model_locations.extend([
+            'src.models',
+            'fast_domain.auth'
+        ])
 
     # インポート許可パッケージ
     if hasattr(config, 'allowed_package_prefixes'):
-        config.allowed_package_prefixes = {'src.', 'repom.', 'fast_domain.'}
+        config.allowed_package_prefixes.update({'src.', 'repom.', 'fast_domain.'})
 
     # 除外ディレクトリ
     if hasattr(config, 'model_excluded_dirs'):
-        config.model_excluded_dirs = {'base', 'mixin', '__pycache__'}
+        config.model_excluded_dirs.update({'base', 'mixin', '__pycache__'})
 
 
 def hook_config(config: dataclass) -> dataclass:
@@ -253,6 +272,10 @@ def hook_config(config: dataclass) -> dataclass:
     - repomのDB: /data/repom/db.*.sqlite3
     - repomのバックアップ: /data/repom/backups/
     - fast-domainのアップロード: /data/fast_domain/uploads/
+
+    認証モデルの登録:
+    - fast_domain.auth を無条件で model_locations に追加
+    - これによりrepom側でもUserモデルが認識され、テーブル作成・マイグレーションが可能
 
     Args:
         config: FastDomainConfig または MineDbConfig インスタンス
@@ -267,16 +290,6 @@ def hook_config(config: dataclass) -> dataclass:
 
     apply_model_settings(config)
 
-    # 認証が有効で、初期ユーザー作成が有効な場合、Lifecycle Hook を自動登録
-    if hasattr(config, 'enable_auth') and config.enable_auth:
-        if hasattr(config, 'auth_create_default_user') and config.auth_create_default_user:
-            default_user_hook = 'fast_domain.auth.lifespan:create_default_user_lifespan'
-            if default_user_hook not in config.lifecycle_hooks:
-                config.lifecycle_hooks.append(default_user_hook)
-
-    # 初期化（data_pathなどが自動的にroot_path配下に設定される）
-    config.init()
-
     return config
 
 
@@ -285,12 +298,10 @@ config = FastDomainConfig()
 
 config.root_path = str(Path(__file__).parent.parent.parent)
 
-# モデル関連の共通設定を適用
-apply_model_settings(config)
-
 # 環境変数からのフック適用
 config = get_config_from_hook(config)
 
+# 初期化（data_pathなどが自動的にroot_path配下に設定される）
 config.init()
 
 # モデルをロード(ルーター読み込み前に必要)
@@ -298,13 +309,6 @@ config.init()
 try:
     from repom.utility import load_models
     load_models()
-
-    # 認証が有効な場合、Userモデルを確実に読み込む
-    # Note: load_models() は __init__.py を自動的にインポートしないため、
-    # 明示的にインポートしてUser モデルをSQLAlchemy に登録する
-    if config.enable_auth:
-        import importlib
-        importlib.import_module(config.auth_user_model_location)
 except ImportError:
     # repom がインストールされていない場合は何もしない
     pass

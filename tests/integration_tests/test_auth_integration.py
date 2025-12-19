@@ -37,10 +37,10 @@ async def auth_enabled_client(async_db_test):
     from starlette.testclient import TestClient
 
     # Enable authentication
-    config.enable_auth = True
-    config.auth_secret_key = "test-secret-key-for-testing-only"
-    config.auth_algorithm = "HS256"
-    config.auth_access_token_expire_minutes = 30
+    config.auth.enable = True
+    config.auth.secret_key = "test-secret-key-for-testing-only"
+    config.auth.algorithm = "HS256"
+    config.auth.access_token_expire_minutes = 30
 
     # Create app (auth routes will be registered)
     app = create_app()
@@ -61,7 +61,7 @@ async def auth_enabled_client(async_db_test):
     yield client
 
     # Cleanup
-    config.enable_auth = False
+    config.auth.enable = False
     if hasattr(app, 'dependency_overrides'):
         app.dependency_overrides.clear()
 

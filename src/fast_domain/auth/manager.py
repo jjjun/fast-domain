@@ -92,7 +92,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if not user_create.role:
             try:
                 from fast_domain.config import config
-                user_create.role = config.default_user_role
+                user_create.role = config.auth.default_user_role
             except ImportError:
                 user_create.role = UserRole.USER.value
 
@@ -131,7 +131,7 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
     """
     try:
         from fast_domain.config import config
-        secret = config.auth_secret_key or "CHANGE_THIS_SECRET_KEY"
+        secret = config.auth.secret_key or "CHANGE_THIS_SECRET_KEY"
     except ImportError:
         secret = "CHANGE_THIS_SECRET_KEY"
 

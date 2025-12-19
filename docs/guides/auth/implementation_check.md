@@ -2,9 +2,10 @@
 
 このドキュメントは、fast-domain の認証機能の実装状況とドキュメントの整合性を確認するためのチェックリストです。
 
-**最終チェック日:** 2025-12-17  
+**最終チェック日:** 2025-12-19  
 **実装バージョン:** 0.1.0  
-**FastAPI Users バージョン:** 13.0.0
+**FastAPI Users バージョン:** 13.0.0  
+**Phase 2 完了:** create-admin コマンド実装、AuthConfig 構造変更
 
 ---
 
@@ -30,32 +31,33 @@
 | ロール階層 | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md#ロール階層) | ✅ 一致 |
 | has_role() メソッド | `src/fast_domain/auth/models.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
 
-### 3. 設定オプション
+### 3. 設定オプション（AuthConfig）
 
 | 設定項目 | config.py | ドキュメント | デフォルト値 | 状態 |
 |---------|-----------|-------------|-------------|------|
-| enable_auth | `config.py:29` | [README.md](/docs/guides/auth/README.md#基本設定) | False | ✅ 一致 |
-| auth_user_model_location | `config.py:30` | [README.md](/docs/guides/auth/README.md#カスタムuserモデルの使用) | "fast_domain.auth" | ✅ 一致 |
-| auth_secret_key | `config.py:31` | [README.md](/docs/guides/auth/README.md#基本設定) | None | ✅ 一致 |
-| auth_algorithm | `config.py:32` | [README.md](/docs/guides/auth/README.md) | "HS256" | ✅ 一致 |
-| auth_access_token_expire_minutes | `config.py:33` | [README.md](/docs/guides/auth/README.md) | 30 | ✅ 一致 |
-| auth_backend | `config.py:34` | [README.md](/docs/guides/auth/README.md) | "jwt" | ✅ 一致 |
-| enable_rbac | `config.py:37` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
-| default_user_role | `config.py:38` | [README.md](/docs/guides/auth/README.md) | "user" | ✅ 一致 |
-| allow_user_registration | `config.py:41` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
-| require_email_verification | `config.py:42` | [README.md](/docs/guides/auth/README.md) | False | ✅ 一致 |
+| auth.enable | `config.py:29` | [README.md](/docs/guides/auth/README.md#基本設定) | False | ✅ 一致 |
+| auth.user_model_location | `config.py:30` | [README.md](/docs/guides/auth/README.md#カスタムuserモデルの使用) | "fast_domain.auth" | ✅ 一致 |
+| auth.secret_key | `config.py:33` | [README.md](/docs/guides/auth/README.md#基本設定) | None | ✅ 一致 |
+| auth.algorithm | `config.py:34` | [README.md](/docs/guides/auth/README.md) | "HS256" | ✅ 一致 |
+| auth.access_token_expire_minutes | `config.py:35` | [README.md](/docs/guides/auth/README.md) | 30 | ✅ 一致 |
+| auth.backend | `config.py:36` | [README.md](/docs/guides/auth/README.md) | "jwt" | ✅ 一致 |
+| auth.enable_rbac | `config.py:39` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
+| auth.default_user_role | `config.py:40` | [README.md](/docs/guides/auth/README.md) | "user" | ✅ 一致 |
+| auth.allow_user_registration | `config.py:43` | [README.md](/docs/guides/auth/README.md) | True | ✅ 一致 |
+| auth.require_email_verification | `config.py:44` | [README.md](/docs/guides/auth/README.md) | False | ✅ 一致 |
 
-### 4. デフォルトユーザー作成
+### 4. 初期管理者ユーザー作成（create-admin コマンド）
 
 | 機能 | 実装ファイル | ドキュメント | 状態 |
 |------|-------------|-------------|------|
-| Lifecycle Hook | `src/fast_domain/auth/lifespan.py` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md) | ✅ 一致 |
-| auth_create_default_user | `config.py:45` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_email | `config.py:46` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_password | `config.py:47` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| auth_default_user_role | `config.py:48` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
-| 自動登録機能 | `config.py:281-285` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#lifecycle-hook-の自動登録) | ✅ 一致 |
-| bcrypt ハッシュ化 | `lifespan.py:48` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#動作確認) | ✅ 一致 |
+| create-admin コマンド | `pyproject.toml` (Poetry Scripts) | [default_user_creation.md](/docs/guides/auth/default_user_creation.md) | ✅ 実装済み |
+| create_admin_user() | `src/fast_domain/scripts/create_user.py` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#基本的な使い方) | ✅ 実装済み |
+| create_admin_user_sync() | `src/fast_domain/scripts/create_user.py` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#基本的な使い方) | ✅ 実装済み |
+| auth.default_admin_email | `config.py:47` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| auth.default_admin_password | `config.py:48` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| auth.default_admin_role | `config.py:49` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#設定パラメータ) | ✅ 一致 |
+| bcrypt ハッシュ化 | `create_user.py:49` | [default_user_creation.md](/docs/guides/auth/default_user_creation.md#エラーハンドリング) | ✅ 一致 |
+| Integration Tests | `tests/integration_tests/test_create_admin_command.py` | - | ✅ 10テスト実装済み |
 
 ### 5. エンドポイント
 
@@ -71,13 +73,14 @@
 | テストカテゴリ | ファイル | カバー内容 | 状態 |
 |---------------|---------|-----------|------|
 | 認証統合テスト | `tests/integration_tests/test_auth_integration.py` | 登録・ログイン・認証 | ✅ 9テスト |
+| create-admin統合テスト | `tests/integration_tests/test_create_admin_command.py` | create_admin_user() 関数 | ✅ 10テスト |
 | デコレータ単体テスト | `tests/unit_tests/test_auth_decorators.py` | @require_role, @require_auth | ✅ 15テスト |
 | モデル単体テスト | `tests/unit_tests/test_auth_models.py` | User, UserRole, has_role() | ✅ 10テスト |
 | UserFactory | `tests/factories.py` | with_password(), build_batch_with_password() | ✅ 実装済み |
 | test_user fixture | `tests/conftest.py` | test@test.com / testpass123 | ✅ 実装済み |
 | admin_user fixture | `tests/conftest.py` | admin@test.com / adminpass123 | ✅ 実装済み |
 
-**テスト総数:** 34テスト（認証関連のみ）  
+**テスト総数:** 44テスト（認証関連のみ）  
 **テスト成功率:** 100%
 
 ---

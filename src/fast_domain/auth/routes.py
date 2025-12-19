@@ -24,7 +24,7 @@ def create_auth_router() -> APIRouter:
     # Register endpoint (POST /auth/register)
     try:
         from fast_domain.config import config
-        if config.allow_user_registration:
+        if config.auth.allow_user_registration:
             auth_router.include_router(
                 fastapi_users.get_register_router(UserRead, UserCreate),
             )

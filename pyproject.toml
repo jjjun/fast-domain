@@ -33,6 +33,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.scripts]
 server = "fast_domain.run:main"
+create-admin = "fast_domain.scripts.create_user:create_admin_user_sync"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,24 +9,42 @@ fast-domain は FastAPI Users を統合した認証システムを提供しま�
 ### 1. 認証の有効化
 
 ```python
-# config.py または環境変数
+# config_hook.py
 from fast_domain.config import config
 
-config.enable_auth = True
-config.auth_secret_key = "your-secret-key-here"  # 本番環境では環境変数から読み込む
-config.db_uri = "sqlite:///./data/fast_domain/fast_domain.db"
+# 認証機能を有効化
+config.auth.enable = True
+config.auth.secret_key = "your-secret-key-here"  # 本番環境では環境変数から読み込む
 
 # オプション: カスタムUserモデルを使用する場合
-# config.auth_user_model_location = "my_project.auth"  # デフォルト: "fast_domain.auth"
+# config.auth.user_model_location = "my_project.auth"  # デフォルト: "fast_domain.auth"
 
-# オプション: 開発環境で自動的にデフォルトユーザーを作成
-# config.auth_create_default_user = True  # デフォルト: False
-# config.auth_default_user_email = "admin@localhost"
-# config.auth_default_user_password = "admin123"
-# config.auth_default_user_role = "admin"
+# オプション: create-admin コマンド用のデフォルト値
+# config.auth.default_admin_email = "admin@localhost"
+# config.auth.default_admin_password = "admin123"
+# config.auth.default_admin_role = "admin"
 ```
 
-**重要:** `enable_auth = True` にすると、`auth_user_model_location` で指定したパッケージから User モデルが自動的に読み込まれます。デフォルトでは `fast_domain.auth` が使用されます。
+**重要:** `config.auth.enable = True` にすると、`config.auth.user_model_location` で指定したパッケージから User モデルが自動的に読み込まれます。デフォルトでは `fast_domain.auth` が使用されます。
+
+### 初期管理者ユーザーの作成
+
+認証を有効化した後、最初の管理者ユーザーを作成します：
+
+```bash
+# Poetry Scripts を使用（推奨）
+poetry run create-admin
+
+# または、config の値を指定して作成
+poetry run python -c "from fast_domain.scripts.create_user import create_admin_user_sync; create_admin_user_sync()"
+```
+
+デフォルトでは以下の管理者が作成されます：
+- **メール**: `admin@localhost`
+- **パスワード**: `admin123`
+- **ロール**: `admin`
+
+これらの値は `config.auth.default_admin_*` で変更できます。
 
 ### 2. ユーザー登録
 

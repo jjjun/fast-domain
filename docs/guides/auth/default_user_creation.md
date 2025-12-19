@@ -1,143 +1,189 @@
-# デフォルトユーザー自動作成ガイド
+# 初期管理者ユーザー作成ガイド
 
-fast-domain では、開発環境で便利なデフォルトユーザーの自動作成機能を提供します。
+fast-domain では、認証機能を有効化した後に初期管理者ユーザーを作成するための CLI コマンドを提供します。
 
 ## 概要
 
-アプリケーション起動時に、管理者用のデフォルトユーザーを自動作成できます。これにより：
+`create-admin` コマンドを使用して、管理者ユーザーを簡単に作成できます。これにより：
 
 - 開発環境でのログインテストが容易になる
 - 手動でユーザーを作成する手間が省ける
 - チーム開発で共通のテストユーザーを使用できる
+- 本番環境でも安全に初期管理者を作成できる
 
-**⚠️ 本番環境では無効化してください！**
+## 基本的な使い方
 
-## 基本設定
+### 1. 認証機能を有効化
 
-`config_hook.py` で以下の設定を行います：
+`config_hook.py` で認証を有効化します：
 
 ```python
 from fast_domain.config import config
 
 # 認証機能を有効化
-config.enable_auth = True
-
-# デフォルトユーザー作成を有効化
-config.auth_create_default_user = True
-
-# デフォルトユーザーの設定（オプション）
-config.auth_default_user_email = "admin@localhost"
-config.auth_default_user_password = "admin123"
-config.auth_default_user_role = "admin"
+config.auth.enable = True
+config.auth.secret_key = "your-secret-key-here"
 ```
 
-## Lifecycle Hook の自動登録
-
-`auth_create_default_user = True` に設定すると、以下の Lifecycle Hook が自動的に登録されます：
-
-```
-fast_domain.auth.lifespan:create_default_user_lifespan
-```
-
-この Hook は：
-1. アプリケーション起動時に実行される
-2. 指定されたメールアドレスでユーザーが存在しない場合のみ作成
-3. パスワードは bcrypt でハッシュ化される
-4. エラーが発生してもアプリは起動する（警告のみ）
-
-## 設定パラメータ
-
-### auth_create_default_user
-
-- **型**: `bool`
-- **デフォルト**: `False`
-- **説明**: 起動時にデフォルトユーザーを作成するかどうか
-
-```python
-config.auth_create_default_user = True
-```
-
-### auth_default_user_email
-
-- **型**: `str`
-- **デフォルト**: `"admin@localhost"`
-- **説明**: デフォルトユーザーのメールアドレス
-
-```python
-config.auth_default_user_email = "dev@example.com"
-```
-
-### auth_default_user_password
-
-- **型**: `str`
-- **デフォルト**: `"admin123"`
-- **説明**: デフォルトユーザーのパスワード（平文で指定、自動的にハッシュ化される）
-
-```python
-config.auth_default_user_password = "mysecurepassword"
-```
-
-### auth_default_user_role
-
-- **型**: `str`
-- **デフォルト**: `"admin"`
-- **説明**: デフォルトユーザーのロール（`"admin"`, `"user"`, `"guest"`）
-
-```python
-config.auth_default_user_role = "admin"
-```
-
-## 動作確認
-
-アプリケーションを起動すると、以下のメッセージが表示されます：
+### 2. create-admin コマンドを実行
 
 ```bash
-# 初回起動時（ユーザー作成）
-✅ Default user created: admin@localhost (role: admin)
+# デフォルト値で作成
+poetry run create-admin
 
-# 2回目以降（既存ユーザー）
-ℹ️  Default user already exists: admin@localhost
+# カスタム値で作成（対話的に入力）
+poetry run create-admin
+# Email: custom@example.com
+# Password: custom-password
+# Role (admin/user) [admin]: admin
 ```
 
-## ログイン方法
-
-作成されたデフォルトユーザーでログインできます：
+### 3. 作成されたユーザーでログイン
 
 ```bash
-# cURLでログイン
 curl -X POST http://localhost:8110/auth/login \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=admin@localhost&password=admin123"
-
-# レスポンス
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "bearer"
-}
 ```
+
+## 設定パラメータ
+
+`config_hook.py` で以下の設定を変更できます：
+
+### default_admin_email
+
+- **型**: `str`
+- **デフォルト**: `"admin@localhost"`
+- **説明**: `create-admin` コマンドで使用されるデフォルトのメールアドレス
+
+```python
+config.auth.default_admin_email = "dev@example.com"
+```
+
+### default_admin_password
+
+- **型**: `str`
+- **デフォルト**: `"admin123"`
+- **説明**: `create-admin` コマンドで使用されるデフォルトのパスワード（平文で指定、自動的にハッシュ化される）
+
+```python
+config.auth.default_admin_password = "mysecurepassword"
+```
+
+### default_admin_role
+
+- **型**: `str`
+- **デフォルト**: `"admin"`
+- **説明**: `create-admin` コマンドで使用されるデフォルトのロール（`"admin"`, `"user"`, `"guest"`）
+
+```python
+config.auth.default_admin_role = "admin"
+```
+
+## コマンドオプション
+
+`create-admin` コマンドは、以下の方法で実行できます：
+
+### 方法1: 対話的に入力（推奨）
+
+```bash
+poetry run create-admin
+```
+
+メール、パスワード、ロールを対話的に入力できます。
+
+### 方法2: config の値を使用
+
+`config_hook.py` で設定した値が自動的に使用されます：
+
+```python
+# config_hook.py
+config.auth.default_admin_email = "admin@localhost"
+config.auth.default_admin_password = "admin123"
+config.auth.default_admin_role = "admin"
+```
+
+### 方法3: プログラムから呼び出し
+
+```python
+from fast_domain.scripts.create_user import create_admin_user
+from repom.db import get_session
+
+session = get_session()
+try:
+    create_admin_user(
+        email="custom@example.com",
+        password="custom-password",
+        role="admin",
+        is_superuser=True,
+        session=session,
+    )
+    session.commit()
+finally:
+    session.close()
+```
+
+## エラーハンドリング
+
+`create-admin` コマンドは以下のエラーを検出します：
+
+### 重複メールアドレス
+
+```bash
+poetry run create-admin
+# Error: User with email 'admin@localhost' already exists.
+```
+
+既存のユーザーと重複する場合はエラーになります。
+
+### 認証機能が無効
+
+```bash
+poetry run create-admin
+# Error: Authentication is disabled. Enable auth in config first.
+```
+
+`config.auth.enable = True` を設定してください。
+
+### シークレットキーが未設定
+
+```bash
+poetry run create-admin
+# Error: auth.secret_key is not set in config.
+```
+
+`config.auth.secret_key` を設定してください。
 
 ## テストでの利用
 
-テストコードでも同じユーザーを使用できます：
+テストコードでは、`create_admin_user()` 関数を直接呼び出すことができます：
 
 ```python
 import pytest
+from fast_domain.scripts.create_user import create_admin_user
 
-@pytest.mark.asyncio
-async def test_login_with_default_user(auth_enabled_client):
-    """デフォルトユーザーでログインできることを確認"""
-    from fast_domain.config import config
+def test_create_admin_in_test(db_test, test_config):
+    """テスト内で管理者ユーザーを作成"""
+    test_config.auth.enable = True
+    test_config.auth.secret_key = "test-secret-key"
     
-    response = auth_enabled_client.post(
-        "/auth/login",
-        data={
-            "username": config.auth_default_user_email,
-            "password": config.auth_default_user_password,
-        }
+    # テスト用のセッションを渡す（Transaction Rollback で自動クリーンアップ）
+    create_admin_user(
+        email="test-admin@example.com",
+        password="testpass123",
+        role="admin",
+        is_superuser=True,
+        session=db_test,  # ← 重要: テスト用セッションを渡す
     )
-    assert response.status_code == 200
-    assert "access_token" in response.json()
+    
+    # 検証
+    from fast_domain.auth.models import User
+    user = db_test.query(User).filter(User.email == "test-admin@example.com").first()
+    assert user is not None
+    assert user.role == "admin"
 ```
+
+**重要**: テストで `create_admin_user()` を呼ぶ場合は、必ず `session=db_test` を渡してください。これにより、Transaction Rollback が正しく動作します。
 
 ## pytest fixtures との併用
 
