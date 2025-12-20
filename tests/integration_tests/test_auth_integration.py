@@ -33,7 +33,7 @@ async def auth_enabled_client(async_db_test):
     - Transaction Rollback ensures test isolation
     """
     from fast_domain.config import config
-    from fast_domain import create_app
+    from fast_domain import create_app, load_routers
     from starlette.testclient import TestClient
 
     # Enable authentication
@@ -42,8 +42,8 @@ async def auth_enabled_client(async_db_test):
     config.auth.algorithm = "HS256"
     config.auth.access_token_expire_minutes = 30
 
-    # Create app (auth routes will be registered)
-    app = create_app()
+    # Create app with routers (auth routes will be included via get_router_paths())
+    app = create_app(routers=load_routers())
 
     # Override get_user_db dependency to provide async_db_test
     from fast_domain.auth.manager import get_user_db

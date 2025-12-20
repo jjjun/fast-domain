@@ -137,17 +137,30 @@ class FastDomainConfig(Config):
     def get_router_paths(self) -> list[str]:
         """設定されているすべてのルーターパスをリストで取得
 
+        認証機能が有効（auth.enable=True）の場合、
+        'fast_domain.auth'を自動的に追加します。
+
         Returns:
             ルーターパス（Pythonパッケージ名）のリスト
         """
-        if not self.router_paths:
-            return []
+        paths = []
 
-        if isinstance(self.router_paths, str):
-            if ',' in self.router_paths:
-                return [s.strip() for s in self.router_paths.split(',') if s.strip()]
-            return [self.router_paths]
-        return list(self.router_paths)
+        if self.router_paths:
+            if isinstance(self.router_paths, str):
+                if ',' in self.router_paths:
+                    paths = [s.strip() for s in self.router_paths.split(',') if s.strip()]
+                else:
+                    paths = [self.router_paths]
+            else:
+                paths = list(self.router_paths)
+
+        # 認証機能が有効な場合、Auth routerを自動追加
+        if self.auth.enable:
+            auth_router = "fast_domain.auth"
+            if auth_router not in paths:
+                paths.append(auth_router)
+
+        return paths
 
     def add_router_path(self, path: str) -> None:
         """ルーターパスを追加
