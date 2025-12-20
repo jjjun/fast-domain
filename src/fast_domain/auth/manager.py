@@ -6,14 +6,16 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import AsyncGenerator, Optional
 
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
 from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.password import PasswordHelper
 from passlib.context import CryptContext
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from repom.async_session import get_async_db_session
 from fast_domain.auth.models import User, UserRole
 
 logger = logging.getLogger(__name__)
@@ -121,24 +123,32 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         return await super().create(user_create, safe=safe, request=request)
 
 
-async def get_user_db(session=Depends(lambda: None)):
+async def get_user_db(
+    session: AsyncSession = Depends(get_async_db_session)
+) -> AsyncGenerator[SQLAlchemyUserDatabase, None]:
     """ユーザデータベース依存関数
 
-    repomのセッション管理と統合するため、
-    実際のセッションは親プロジェクトで提供する必要があります。
+    デフォルトで repom の非同期セッション (get_async_db_session) を使用します。
+    repom が自動的にトランザクション管理（commit/rollback/close）を行います。
+
+    カスタムセッションが必要な場合は app.dependency_overrides で上書き可能です。
 
     Args:
-        session: SQLAlchemyセッション
+        session: AsyncSession (デフォルト: repom の get_async_db_session)
 
     Yields:
-        SQLAlchemyUserDatabase インスタンス
-    """
-    if session is None:
-        raise RuntimeError(
-            "Database session not provided. "
-            "Please configure auth session dependency in your project."
-        )
+        SQLAlchemyUserDatabase: FastAPI Users のユーザーデータベース
 
+    Example (カスタマイズ):
+        >>> from fast_domain.auth.manager import get_user_db
+        >>> 
+        >>> async def my_custom_get_user_db():
+        >>>     # カスタムセッション実装
+        >>>     async for session in my_session_factory():
+        >>>         yield SQLAlchemyUserDatabase(session, User)
+        >>> 
+        >>> app.dependency_overrides[get_user_db] = my_custom_get_user_db
+    """
     yield SQLAlchemyUserDatabase(session, User)
 
 

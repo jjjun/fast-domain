@@ -20,11 +20,16 @@ def pytest_configure(config):
 # repom のテスティングフィクスチャを使用
 # Transaction Rollback パターンで高速かつ分離されたテスト環境を提供
 
+def load_test_models():
+    """テスト用モデルをロード（User, Product）"""
+    from tests.fixtures.test_models.user import User
+    from tests.fixtures.test_models.product import Product
+
 # 同期版（既存テスト用）
-db_engine, db_test = create_test_fixtures()
+db_engine, db_test = create_test_fixtures(model_loader=load_test_models)
 
 # async 版（FastAPI Users など async ライブラリ用）
-async_db_engine, async_db_test = create_async_test_fixtures()
+async_db_engine, async_db_test = create_async_test_fixtures(model_loader=load_test_models)
 
 
 @pytest.fixture(autouse=True, scope="function")
