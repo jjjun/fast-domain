@@ -25,6 +25,7 @@ def load_test_models():
     from tests.fixtures.test_models.user import User
     from tests.fixtures.test_models.product import Product
 
+
 # 同期版（既存テスト用）
 db_engine, db_test = create_test_fixtures(model_loader=load_test_models)
 
