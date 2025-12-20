@@ -168,14 +168,15 @@ class TestCreateAdminUser:
 
         # 検証
         from fast_domain.auth.models import User
+        from fast_domain.config import config
         user = db_test.query(User).filter(User.email == "hash-test@example.com").first()
 
         assert user is not None
         assert user.hashed_password != plain_password  # プレーンテキストではない
-        assert user.hashed_password.startswith("$2b$")  # bcrypt ハッシュ
+        assert user.hashed_password.startswith("$argon2")  # argon2 ハッシュ（デフォルト）
 
-        # パスワード検証
-        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+        # パスワード検証（config の scheme を使用）
+        pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
         assert pwd_context.verify(plain_password, user.hashed_password)
 
 

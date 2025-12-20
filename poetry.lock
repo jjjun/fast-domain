@@ -993,6 +993,7 @@ files = [
 ]
 
 [package.dependencies]
+argon2-cffi = {version = ">=18.2.0", optional = true, markers = "extra == \"argon2\""}
 bcrypt = {version = ">=3.1.0", optional = true, markers = "extra == \"bcrypt\""}
 
 [package.extras]
@@ -1386,6 +1387,11 @@ pydantic = "^2.11.3"
 python-dotenv = "^1.0.1"
 sqlalchemy = "^2.0.36"
 
+[package.extras]
+async = ["aiosqlite (>=0.20.0,<0.21.0)"]
+async-all = ["aiosqlite (>=0.20.0,<0.21.0)", "asyncpg (>=0.30.0,<0.31.0)"]
+postgres-async = ["asyncpg (>=0.30.0,<0.31.0)"]
+
 [package.source]
 type = "directory"
 url = "submod/repom"
@@ -1620,4 +1626,4 @@ standard = ["colorama (>=0.4) ; sys_platform == \"win32\"", "httptools (>=0.6.3)
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "b0abda33fd778f054b414705656c49daa3af10ac3a6ed359c4f7638925579f03"
+content-hash = "d26847b32110a9779a128043db7806a7b58c07a76277386d8731c8baeb64df8e"

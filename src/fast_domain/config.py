@@ -53,6 +53,9 @@ class AuthConfig:
     default_admin_password: str = field(default="admin123")
     default_admin_role: str = field(default="admin")
 
+    # パスワードハッシュ化アルゴリズム
+    password_hash_scheme: str = field(default="argon2")  # "argon2" or "bcrypt"
+
 
 @dataclass
 class FastDomainConfig(Config):

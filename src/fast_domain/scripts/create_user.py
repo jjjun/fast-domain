@@ -44,8 +44,8 @@ def create_admin_user(
             "Set config.auth.enable = True in your config_hook."
         )
 
-    # パスワードハッシュ化
-    pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+    # パスワードハッシュ化（config から scheme を読み取り）
+    pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
     hashed_password = pwd_context.hash(password)
 
     # DB Session 取得（repom の get_session を使用）
