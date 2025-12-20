@@ -31,8 +31,6 @@ def _relative_to_data_root(path: str, data_root: str) -> Path:
 
 _DEFAULT_DATA_ROOT = Path(default_config.data_path)
 _RELATIVE_UPLOAD_DIR = _relative_to_data_root(default_config.upload_path, default_config.data_path)
-_RELATIVE_ANI_VIDEO_DIR = _relative_to_data_root(default_config.upload_ani_video_path, default_config.data_path)
-_RELATIVE_ANI_WIKI_DIR = _relative_to_data_root(default_config.upload_ani_wiki_path, default_config.data_path)
 _RELATIVE_GENERAL_DIR = _relative_to_data_root(default_config.upload_general_path, default_config.data_path)
 
 
@@ -42,8 +40,6 @@ class FileUploadConfig:
 
     _data_root: Path = Path(default_config.data_path)
     BASE_UPLOAD_DIR: Path = Path(default_config.upload_path)
-    ANI_VIDEO_DIR: Path = Path(default_config.upload_ani_video_path)
-    ANI_WIKI_DIR: Path = Path(default_config.upload_ani_wiki_path)
     GENERAL_DIR: Path = Path(default_config.upload_general_path)
 
     # ファイル制限設定
@@ -72,17 +68,12 @@ class FileUploadConfig:
         カテゴリに応じたディレクトリパスを取得
 
         Args:
-            category: カテゴリ名（例: "ani_video", "ani_wiki", "general"）
+            category: カテゴリ名（例: "general"）
 
         Returns:
             カテゴリディレクトリのパス
         """
-        if category.startswith("ani_video"):
-            return Path(cls.ANI_VIDEO_DIR)
-        elif category.startswith("ani_wiki"):
-            return Path(cls.ANI_WIKI_DIR)
-        else:
-            return Path(cls.GENERAL_DIR)
+        return Path(cls.GENERAL_DIR)
 
 
 def set_data_root(data_root: Union[str, Path]) -> None:
@@ -91,14 +82,10 @@ def set_data_root(data_root: Union[str, Path]) -> None:
     data_root_path = Path(data_root)
     FileUploadConfig._data_root = data_root_path
     FileUploadConfig.BASE_UPLOAD_DIR = data_root_path / _RELATIVE_UPLOAD_DIR
-    FileUploadConfig.ANI_VIDEO_DIR = data_root_path / _RELATIVE_ANI_VIDEO_DIR
-    FileUploadConfig.ANI_WIKI_DIR = data_root_path / _RELATIVE_ANI_WIKI_DIR
     FileUploadConfig.GENERAL_DIR = data_root_path / _RELATIVE_GENERAL_DIR
 
     for directory in (
         FileUploadConfig.BASE_UPLOAD_DIR,
-        FileUploadConfig.ANI_VIDEO_DIR,
-        FileUploadConfig.ANI_WIKI_DIR,
         FileUploadConfig.GENERAL_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)

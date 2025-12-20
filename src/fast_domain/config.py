@@ -72,16 +72,14 @@ class FastDomainConfig(Config):
     auth: AuthConfig = field(default_factory=AuthConfig)
 
     # モデル自動インポート設定
-    _model_locations: List[str] = field(default_factory=lambda: [], init=False, repr=False)
-    _model_excluded_dirs: Set[str] = field(default_factory=lambda: set(), init=False, repr=False)
-    _allowed_package_prefixes: Set[str] = field(default_factory=lambda: {'fast_domain.'}, init=False, repr=False)
-    _model_import_strict: bool = field(default=False, init=False, repr=False)
+    model_locations: List[str] = field(default_factory=list, init=False, repr=False)
+    model_excluded_dirs: Set[str] = field(default_factory=set, init=False, repr=False)
+    allowed_package_prefixes: Set[str] = field(default_factory=lambda: {'fast_domain.'}, init=False, repr=False)
+    model_import_strict: bool = field(default=False, init=False, repr=False)
 
     _server_port: int = field(default=8110)
 
     _upload_path: str = field(default=None, init=False, repr=False)
-    _upload_ani_video_path: str = field(default=None, init=False, repr=False)
-    _upload_ani_wiki_path: str = field(default=None, init=False, repr=False)
     _upload_general_path: str = field(default=None, init=False, repr=False)
 
     def init(self) -> None:
@@ -89,8 +87,6 @@ class FastDomainConfig(Config):
         if self.auto_create_dirs:
             self._ensure_path_exists([
                 self.upload_path,
-                self.upload_ani_video_path,
-                self.upload_ani_wiki_path,
                 self.upload_general_path,
             ])
 
@@ -127,30 +123,6 @@ class FastDomainConfig(Config):
         self._upload_path = value
 
     @property
-    def upload_ani_video_path(self) -> Optional[str]:
-        """アニメ動画アップロードファイルの保存先ディレクトリ"""
-        return self._get_or_default(
-            '_upload_ani_video_path',
-            str(Path(self.upload_path) / "ani_video") if self.upload_path else None,
-        )
-
-    @upload_ani_video_path.setter
-    def upload_ani_video_path(self, value: Optional[str]):
-        self._upload_ani_video_path = value
-
-    @property
-    def upload_ani_wiki_path(self) -> Optional[str]:
-        """アニメWikiアップロードファイルの保存先ディレクトリ"""
-        return self._get_or_default(
-            '_upload_ani_wiki_path',
-            str(Path(self.upload_path) / "ani_wiki") if self.upload_path else None,
-        )
-
-    @upload_ani_wiki_path.setter
-    def upload_ani_wiki_path(self, value: Optional[str]):
-        self._upload_ani_wiki_path = value
-
-    @property
     def upload_general_path(self) -> Optional[str]:
         """一般アップロードファイルの保存先ディレクトリ"""
         return self._get_or_default(
@@ -161,42 +133,6 @@ class FastDomainConfig(Config):
     @upload_general_path.setter
     def upload_general_path(self, value: Optional[str]):
         self._upload_general_path = value
-
-    @property
-    def model_locations(self) -> Optional[List[str]]:
-        """モデルをインポートするパッケージ名のリスト"""
-        return self._model_locations
-
-    @model_locations.setter
-    def model_locations(self, value: Optional[List[str]]):
-        self._model_locations = value
-
-    @property
-    def model_excluded_dirs(self) -> Optional[Set[str]]:
-        """モデル検索時に除外するディレクトリ名のセット"""
-        return self._model_excluded_dirs
-
-    @model_excluded_dirs.setter
-    def model_excluded_dirs(self, value: Optional[Set[str]]):
-        self._model_excluded_dirs = value
-
-    @property
-    def allowed_package_prefixes(self) -> Set[str]:
-        """インポートを許可するパッケージのプレフィックスのセット（セキュリティ対策）"""
-        return self._allowed_package_prefixes
-
-    @allowed_package_prefixes.setter
-    def allowed_package_prefixes(self, value: Set[str]):
-        self._allowed_package_prefixes = value
-
-    @property
-    def model_import_strict(self) -> bool:
-        """モデルインポート失敗時に例外を送出するか（デフォルト: False = 警告のみ）"""
-        return self._model_import_strict
-
-    @model_import_strict.setter
-    def model_import_strict(self, value: bool):
-        self._model_import_strict = value
 
     def get_router_paths(self) -> list[str]:
         """設定されているすべてのルーターパスをリストで取得

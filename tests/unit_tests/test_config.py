@@ -66,8 +66,6 @@ def test_upload_paths():
 
     assert config.upload_path is not None
     assert "uploads" in config.upload_path
-    assert "ani_video" in config.upload_ani_video_path
-    assert "ani_wiki" in config.upload_ani_wiki_path
     assert "general" in config.upload_general_path
 
 
