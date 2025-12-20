@@ -11,10 +11,31 @@ from typing import Optional
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
 from fastapi_users.db import SQLAlchemyUserDatabase
+from fastapi_users.password import PasswordHelper
+from passlib.context import CryptContext
 
 from fast_domain.auth.models import User, UserRole
 
 logger = logging.getLogger(__name__)
+
+
+def get_password_helper() -> PasswordHelper:
+    """パスワードヘルパーの取得
+    
+    config.auth.password_hash_scheme に基づいてパスワードハッシュアルゴリズムを設定。
+    デフォルトは argon2（bcrypt 4.x の警告を回避）。
+    
+    Returns:
+        PasswordHelper インスタンス
+    """
+    try:
+        from fast_domain.config import config
+        scheme = config.auth.password_hash_scheme
+    except (ImportError, AttributeError):
+        scheme = "argon2"  # デフォルトは argon2
+    
+    pwd_context = CryptContext(schemes=[scheme], deprecated="auto")
+    return PasswordHelper(pwd_context)
 
 
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
@@ -32,8 +53,9 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         user_db: SQLAlchemyUserDatabase,
         reset_password_token_secret: str,
         verification_token_secret: str,
+        password_helper: Optional[PasswordHelper] = None,
     ):
-        super().__init__(user_db)
+        super().__init__(user_db, password_helper)
         self.reset_password_token_secret = reset_password_token_secret
         self.verification_token_secret = verification_token_secret
 
@@ -135,8 +157,12 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
     except ImportError:
         secret = "CHANGE_THIS_SECRET_KEY"
 
+    # カスタムパスワードヘルパーを使用（config から scheme を読み取り）
+    password_helper = get_password_helper()
+
     yield UserManager(
         user_db,
         reset_password_token_secret=secret,
         verification_token_secret=secret,
+        password_helper=password_helper,
     )

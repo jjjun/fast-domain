@@ -35,10 +35,10 @@ class TestBcryptWarning:
         # Check if warning was logged
         # Note: This may fail if passlib fixes the issue in future versions
         warning_messages = [record.message for record in caplog.records if record.levelname == "WARNING"]
-        
+
         # The warning appears in passlib logger
         has_bcrypt_warning = any("bcrypt" in msg.lower() for msg in warning_messages)
-        
+
         # Document that warning appears (or was fixed)
         if has_bcrypt_warning:
             pytest.skip("bcrypt warning still present (expected with passlib 1.7.4 + bcrypt 4.x)")
@@ -52,16 +52,16 @@ class TestArgon2Hashing:
     def test_argon2_hash_and_verify(self):
         """Test that Argon2 correctly hashes and verifies passwords."""
         pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
-        
+
         password = "SecurePassword123!"
         hashed = pwd_context.hash(password)
 
         # Argon2 hashes start with $argon2
         assert hashed.startswith("$argon2")
-        
+
         # Verify correct password
         assert pwd_context.verify(password, hashed)
-        
+
         # Verify wrong password fails
         assert not pwd_context.verify("WrongPassword", hashed)
 
@@ -118,14 +118,14 @@ class TestConfigBasedHashing:
         # Test with argon2
         auth_config = AuthConfig(password_hash_scheme="argon2")
         pwd_context = CryptContext(schemes=[auth_config.password_hash_scheme], deprecated="auto")
-        
+
         hashed = pwd_context.hash("test")
         assert hashed.startswith("$argon2")
 
         # Test with bcrypt
         auth_config = AuthConfig(password_hash_scheme="bcrypt")
         pwd_context = CryptContext(schemes=[auth_config.password_hash_scheme], deprecated="auto")
-        
+
         hashed = pwd_context.hash("test")
         assert hashed.startswith("$2b$")
 

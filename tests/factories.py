@@ -120,8 +120,10 @@ class UserFactory(BaseFactory):
         """
         from fast_domain.auth.models import User
         from passlib.context import CryptContext
+        from fast_domain.config import config
 
-        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+        # Use the same password hashing scheme as the app
+        pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
 
         # デフォルト値
         defaults = {
