@@ -21,10 +21,10 @@ logger = logging.getLogger(__name__)
 
 def get_password_helper() -> PasswordHelper:
     """パスワードヘルパーの取得
-    
+
     config.auth.password_hash_scheme に基づいてパスワードハッシュアルゴリズムを設定。
     デフォルトは argon2（bcrypt 4.x の警告を回避）。
-    
+
     Returns:
         PasswordHelper インスタンス
     """
@@ -33,7 +33,7 @@ def get_password_helper() -> PasswordHelper:
         scheme = config.auth.password_hash_scheme
     except (ImportError, AttributeError):
         scheme = "argon2"  # デフォルトは argon2
-    
+
     pwd_context = CryptContext(schemes=[scheme], deprecated="auto")
     return PasswordHelper(pwd_context)
 
