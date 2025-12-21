@@ -13,16 +13,23 @@ from fastapi import APIRouter
 
 
 def test_discover_routers_empty():
-    """Test discover_routers with no configured paths."""
+    """Test discover_routers with no configured paths.
+    
+    Note: auth.enable=True の場合、fast_domain.auth が自動追加されるため、
+    auth も無効化する必要があります。
+    """
     from fast_domain.config import config
 
     original_paths = config.router_paths
+    original_auth_enable = config.auth.enable
     try:
         config.router_paths = None
+        config.auth.enable = False  # 認証ルーターの自動追加を防ぐ
         routers = discover_routers()
         assert routers == ()
     finally:
         config.router_paths = original_paths
+        config.auth.enable = original_auth_enable
 
 
 def test_iter_router_attributes_with_router():
