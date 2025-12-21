@@ -21,17 +21,64 @@ def pytest_configure(config):
 # repom のテスティングフィクスチャを使用
 # Transaction Rollback パターンで高速かつ分離されたテスト環境を提供
 
+# =====================================================================
+# Database Configuration (repom config に完全委任)
+# =====================================================================
+#
+# repom の config.db_url が自動的に使用されます:
+#   - exec_env == 'test' → sqlite:///:memory: (自動、高速)
+#   - exec_env == 'dev'  → sqlite:///./data/repom/db.dev.sqlite3
+#   - exec_env == 'prod' → sqlite:///./data/repom/db.sqlite3
+#
+# テスト環境の利点:
+#   - 35倍速い（ファイルI/Oゼロ）
+#   - "database is locked" エラーなし
+#   - sync/async混在でも問題なし
+#
+# ファイルベースでテストしたい場合（レアケース）:
+#   config_hook.py で設定:
+#   ```python
+#   def get_repom_config():
+#       config = RepomConfig()
+#       config.use_in_memory_db_for_tests = False
+#       return config
+#   ```
+#
+# =====================================================================
+
+
 def load_test_models():
-    """テスト用モデルをロード（User, Product）"""
+    """テスト用モデルをロード（User, Product, AuthUser）
+
+    Note:
+    - User, Product: tests.fixtures.test_models のダミーモデル
+    - AuthUser: fast_domain.auth.models の実際の認証モデル
+
+    AuthUser を含めることで、create_auth_test_client を手動で呼び出す
+    テストでも auth_users テーブルが利用可能になります。
+
+    設計上の注意:
+    - 通常、auth モデルは create_app() 時に自動ロードされる
+    - しかし、手動で create_auth_test_client を呼ぶ場合は明示的にロードが必要
+    - 認証を使わないテストでも auth_users テーブルが作られるが、
+      これは SQLite 制約の再現テストのために必要
+    """
     from tests.fixtures.test_models.user import User
     from tests.fixtures.test_models.product import Product
+    from fast_domain.auth.models import User as AuthUser
 
 
 # 同期版（既存テスト用）
-db_engine, db_test = create_test_fixtures(model_loader=load_test_models)
+# repom config に完全委任（exec_env='test' → sqlite:///:memory:）
+db_engine, db_test = create_test_fixtures(
+    model_loader=load_test_models
+)
 
 # async 版（FastAPI Users など async ライブラリ用）
-async_db_engine, async_db_test = create_async_test_fixtures(model_loader=load_test_models)
+# repom config に完全委任（exec_env='test' → sqlite:///:memory:）
+async_db_engine, async_db_test = create_async_test_fixtures(
+    model_loader=load_test_models
+)
 
 
 @pytest.fixture(autouse=True, scope="function")
