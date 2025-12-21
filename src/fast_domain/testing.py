@@ -348,7 +348,7 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
 
     # Create app and manually include auth routes
     app = FastAPI()
-    
+
     # create_auth_router() は既に prefix="/auth" を設定しているので
     # ここでは prefix を指定しない
     from fast_domain.auth.routes import create_auth_router

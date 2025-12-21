@@ -96,7 +96,7 @@ class TestAuthenticationEndpoints:
     @pytest.mark.asyncio
     async def test_get_current_user_with_valid_token(self, auth_api_client, test_user):
         """Test accessing protected endpoint with valid token.
-        
+
         Uses helper functions for cleaner test code.
         """
         # Login with test_user

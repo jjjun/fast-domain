@@ -190,10 +190,10 @@ async def admin_user(async_db_test):
 @pytest.fixture
 def auth_client_factory(async_db_test):
     """認証付きTestClient factory
-    
+
     testing.pyのauth_client_factoryをconftest.pyで再エクスポート。
     これにより全テストでauth_client_factoryが使用可能になる。
-    
+
     Usage:
         def test_with_auth(auth_client_factory):
             from fast_domain import create_app, load_routers
@@ -228,10 +228,10 @@ def auth_client_factory(async_db_test):
 @pytest.fixture
 def auth_api_client(auth_client_factory):
     """認証付きデフォルトアプリクライアント
-    
+
     fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
     最も使用頻度の高いauth testing用fixture。
-    
+
     Usage:
         def test_register(auth_api_client):
             response = auth_api_client.post(
@@ -239,11 +239,11 @@ def auth_api_client(auth_client_factory):
                 json={"email": "test@example.com", "password": "pass123"}
             )
             assert response.status_code == 201
-        
+
         def test_protected_endpoint(auth_api_client):
             from fast_domain.testing import create_test_user_with_role
             auth_data = create_test_user_with_role(auth_api_client)
-            
+
             from fast_domain.testing import authenticated_request
             response = authenticated_request(
                 auth_api_client,
@@ -261,7 +261,7 @@ def auth_api_client(auth_client_factory):
 
     # Create app and manually include auth routes
     app = FastAPI()
-    
+
     # create_auth_router() は既に prefix="/auth" を設定しているので
     # ここでは prefix を指定しない
     from fast_domain.auth.routes import create_auth_router
