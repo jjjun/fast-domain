@@ -523,8 +523,15 @@ def create_test_user_with_role(
         user_data["role"] = role
 
     # Login to get token
+    try:
+        from fast_domain.config import config
+        login_endpoint = config.auth.login_endpoint
+    except ImportError:
+        # config が使えない場合はデフォルト値を使用
+        login_endpoint = "/auth/login"
+
     login_response = client.post(
-        "/auth/jwt/login",
+        login_endpoint,
         data={  # Note: OAuth2 expects form data, not JSON
             "username": email,
             "password": password,

@@ -28,6 +28,7 @@ class AuthConfig:
         default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
         default_admin_role: 初期管理者のロール（create-admin コマンド用）
+        base_path: 認証エンドポイントのベースパス（例: "/auth"）
     """
 
     # 基本設定
@@ -55,6 +56,34 @@ class AuthConfig:
 
     # パスワードハッシュ化アルゴリズム
     password_hash_scheme: str = field(default="argon2")  # "argon2" or "bcrypt"
+
+    # エンドポイントパス設定
+    base_path: str = field(default="/auth")
+
+    @property
+    def register_endpoint(self) -> str:
+        """ユーザー登録エンドポイント"""
+        return f"{self.base_path}/register"
+
+    @property
+    def login_endpoint(self) -> str:
+        """ログインエンドポイント"""
+        return f"{self.base_path}/login"
+
+    @property
+    def logout_endpoint(self) -> str:
+        """ログアウトエンドポイント"""
+        return f"{self.base_path}/logout"
+
+    @property
+    def me_endpoint(self) -> str:
+        """現在のユーザー情報エンドポイント"""
+        return f"{self.base_path}/me"
+
+    @property
+    def token_url(self) -> str:
+        """BearerTransport用の相対パス（先頭の / を除く）"""
+        return f"{self.base_path.lstrip('/')}/login"
 
 
 @dataclass

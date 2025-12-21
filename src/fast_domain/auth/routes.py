@@ -19,17 +19,19 @@ def create_auth_router() -> APIRouter:
     Returns:
         認証エンドポイントを含むAPIRouter
     """
-    auth_router = APIRouter(prefix="/auth", tags=["Authentication"])
-
-    # Register endpoint (POST /auth/register)
     try:
         from fast_domain.config import config
-        if config.auth.allow_user_registration:
-            auth_router.include_router(
-                fastapi_users.get_register_router(UserRead, UserCreate),
-            )
+        base_path = config.auth.base_path
+        allow_registration = config.auth.allow_user_registration
     except ImportError:
-        # config が使えない場合はデフォルトで登録を許可
+        # config が使えない場合はデフォルト値を使用
+        base_path = "/auth"
+        allow_registration = True
+
+    auth_router = APIRouter(prefix=base_path, tags=["Authentication"])
+
+    # Register endpoint (POST /auth/register)
+    if allow_registration:
         auth_router.include_router(
             fastapi_users.get_register_router(UserRead, UserCreate),
         )

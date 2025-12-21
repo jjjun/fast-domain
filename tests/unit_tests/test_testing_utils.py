@@ -270,7 +270,7 @@ class TestAuthHelpers:
         )
 
         login_response = auth_api_client.post(
-            "/auth/jwt/login",
+            "/auth/login",
             data={
                 "username": "test@example.com",
                 "password": "testpass123"
@@ -284,7 +284,7 @@ class TestAuthHelpers:
             response = authenticated_request(
                 auth_api_client,
                 "GET",
-                "/auth/users/me",
+                "/auth/me",
                 token
             )
 

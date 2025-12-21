@@ -47,8 +47,24 @@ def get_jwt_strategy() -> JWTStrategy:
     return JWTStrategy(secret=secret, lifetime_seconds=lifetime_seconds, algorithm=algorithm)
 
 
+def get_bearer_transport() -> BearerTransport:
+    """Bearer token transport の取得
+
+    Returns:
+        BearerTransport インスタンス
+    """
+    try:
+        from fast_domain.config import config
+        token_url = config.auth.token_url
+    except ImportError:
+        # config が使えない場合はデフォルト値を使用
+        token_url = "auth/login"
+
+    return BearerTransport(tokenUrl=token_url)
+
+
 # Bearer token transport (Authorization: Bearer <token>)
-bearer_transport = BearerTransport(tokenUrl="auth/login")
+bearer_transport = get_bearer_transport()
 
 # JWT authentication backend
 auth_backend = AuthenticationBackend(
