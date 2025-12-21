@@ -1,9 +1,10 @@
 # Issue: Integrate Authenticated Test Client into testing.py
 
 **作成日**: 2025-12-21  
-**状態**: Active  
+**完了日**: 2025-12-21  
+**状態**: Completed  
 **優先度**: Medium  
-**担当**: TBD
+**担当**: Completed
 
 ## 📋 背景・目的
 
