@@ -14,6 +14,17 @@ Technical Details:
 - FastAPI Users v13.0.0 requires async SQLAlchemy Session (handled by fixture)
 - Each test runs in isolated async transaction
 - All auth configuration is managed by testing.py
+
+Endpoint Path Testing:
+- These tests use the default auth endpoint path (/auth)
+- Custom base_path configurations (e.g., /api/v1/auth) are NOT tested
+- FastAPI Users' router generation happens at import time, making it difficult
+  to test different path configurations without complex mocking
+- If you customize config.auth.base_path:
+  * Config properties (login_endpoint, etc.) will return correct paths
+  * However, actual endpoint behavior with custom paths is not guaranteed by tests
+  * Manual testing is recommended after changing base_path
+- See: tests/unit_tests/test_config.py for config property tests
 """
 
 import pytest
