@@ -5,6 +5,8 @@
 1. [概要](#概要)
 2. [テストの階層構造](#テストの階層構造)
 3. [Fixtures ガイド](#fixtures-ガイド)
+   - [基本的な Fixtures](#基本的な-fixtures)
+   - [認証テスト用 Fixtures](#認証テスト用-fixtures)
 4. [Factory ガイド](#factory-ガイド)
 5. [ベストプラクティス](#ベストプラクティス)
 6. [サンプルコード](#サンプルコード)
@@ -105,7 +107,11 @@ def test_user_crud_operations(db_test):
 
 ## Fixtures ガイド
 
-### 1. `db_test` (repom 提供)
+fast-domain のテストでは、用途に応じて複数の fixtures を使い分けます。
+
+### 基本的な Fixtures
+
+#### 1. `db_test` (repom 提供)
 
 **提供元:** `repom.utility.create_test_fixtures()`
 
@@ -172,7 +178,7 @@ def test_api(test_client_factory):
     assert client.get("/items/1").status_code == 200
 ```
 
-### 2. `test_config` (fast-domain 提供)
+#### 2. `test_config` (fast-domain 提供)
 
 **提供元:** `tests/conftest.py`
 
@@ -198,7 +204,7 @@ def test_model_auto_import(test_config):
 - テスト終了後に自動的に復元される
 - グローバルな config 状態を変更するため、並列実行には注意
 
-### 3. `session` (repom 提供)
+#### 3. `session` (repom 提供)
 
 **提供元:** `repom.utility.create_test_fixtures()`
 
@@ -216,7 +222,7 @@ def test_with_session(session):
     result = session.query(User).all()
 ```
 
-### 4. `mock_repository` (fast-domain 提供)
+#### 4. `mock_repository` (fast-domain 提供)
 
 **提供元:** `tests/conftest.py`
 
@@ -239,6 +245,158 @@ def test_decorator_logic(mock_repository):
     
     result = create_item(mock_repository, {"name": "test"})
     assert result["id"] == 1
+```
+
+### 5. 認証テスト用 Fixtures
+
+fast-domain は認証機能を持つテストのための専用 fixtures を提供しています。
+
+#### `auth_client_factory` (fast-domain 提供)
+
+**提供元:** `tests/conftest.py` / `src/fast_domain/testing.py`
+
+**用途:** 複数の認証付きTestClientを作成する必要がある場合
+
+**特徴:**
+- 認証機能を有効化したTestClientを作成
+- 非同期DBセッション（`async_db_test`）を使用
+- FastAPI Users との統合
+- dependency overrides の自動管理
+
+**使用例:**
+```python
+def test_multiple_auth_clients(auth_client_factory):
+    """複数の認証クライアントを使うテスト"""
+    from fastapi import FastAPI
+    from fast_domain.auth.routes import create_auth_router
+    
+    # カスタムアプリ用の認証クライアント
+    app = FastAPI()
+    auth_router = create_auth_router()
+    app.include_router(auth_router)
+    
+    client = auth_client_factory(app)
+    
+    response = client.post(
+        "/auth/register",
+        json={"email": "test@example.com", "password": "secure123"}
+    )
+    assert response.status_code == 201
+```
+
+#### `auth_api_client` (fast-domain 提供)
+
+**提供元:** `tests/conftest.py` / `src/fast_domain/testing.py`
+
+**用途:** 最も一般的な認証テストケース
+
+**特徴:**
+- デフォルトの認証アプリ用TestClient
+- すぐに使える（設定不要）
+- 認証エンドポイント（`/auth/*`）が利用可能
+
+**使用例:**
+```python
+def test_user_registration(auth_api_client):
+    """ユーザー登録テスト"""
+    response = auth_api_client.post(
+        "/auth/register",
+        json={
+            "email": "newuser@example.com",
+            "password": "SecurePass123!"
+        }
+    )
+    assert response.status_code == 201
+    assert "id" in response.json()
+
+def test_protected_endpoint(auth_api_client):
+    """認証が必要なエンドポイントのテスト"""
+    from fast_domain.testing import (
+        create_test_user_with_role,
+        authenticated_request
+    )
+    
+    # ユーザー作成とトークン取得
+    auth_data = create_test_user_with_role(
+        auth_api_client,
+        email="user@example.com",
+        password="password123",
+        role="user"
+    )
+    
+    # 認証付きリクエスト
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/auth/me",
+        auth_data["access_token"]
+    )
+    assert response.status_code == 200
+    assert response.json()["email"] == "user@example.com"
+```
+
+#### 認証テスト用ヘルパー関数
+
+fast-domain は認証テストを簡単にするヘルパー関数を提供しています：
+
+**`get_auth_headers(token: str)`**
+```python
+from fast_domain.testing import get_auth_headers
+
+headers = get_auth_headers("eyJ...")
+# → {"Authorization": "Bearer eyJ..."}
+```
+
+**`create_test_user_with_role(client, email, password, role)`**
+```python
+from fast_domain.testing import create_test_user_with_role
+
+auth_data = create_test_user_with_role(
+    auth_api_client,
+    email="admin@example.com",
+    password="adminpass",
+    role="admin"
+)
+# → {"access_token": "...", "token_type": "bearer"}
+```
+
+**`authenticated_request(client, method, url, token, **kwargs)`**
+```python
+from fast_domain.testing import authenticated_request
+
+response = authenticated_request(
+    auth_api_client,
+    "GET",
+    "/auth/me",
+    auth_data["access_token"]
+)
+```
+
+**完全な使用例:**
+```python
+def test_admin_access(auth_api_client):
+    """管理者権限のテスト"""
+    from fast_domain.testing import (
+        create_test_user_with_role,
+        authenticated_request
+    )
+    
+    # 管理者ユーザー作成
+    admin_data = create_test_user_with_role(
+        auth_api_client,
+        email="admin@test.com",
+        password="adminpass123",
+        role="admin"
+    )
+    
+    # 管理者用エンドポイントにアクセス
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/admin/users",  # 管理者のみアクセス可能
+        admin_data["access_token"]
+    )
+    assert response.status_code == 200
 ```
 
 ---

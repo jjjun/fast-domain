@@ -249,8 +249,14 @@ config.enable_auth = False
 POST   /auth/register      # ユーザー登録
 POST   /auth/login         # ログイン（JWT トークン取得）
 POST   /auth/logout        # ログアウト
-GET    /auth/users/me      # 現在のユーザー情報
+GET    /auth/me            # 現在のユーザー情報
+PATCH  /auth/me            # 現在のユーザー情報の更新
+GET    /auth/{id}          # 特定ユーザーの情報（管理者のみ）
+PATCH  /auth/{id}          # 特定ユーザーの情報更新（管理者のみ）
+DELETE /auth/{id}          # 特定ユーザーの削除（管理者のみ）
 ```
+
+**Note:** FastAPI Users の仕様により、ログインエンドポイントは `/auth/login` です（`/auth/jwt/login` ではありません）。
 
 ## トラブルシューティング
 
@@ -265,16 +271,34 @@ GET    /auth/users/me      # 現在のユーザー情報
 - ロールが不足 → 必要なロール（admin, user, guest）を確認
 - ロール階層を理解 → admin は user と guest のエンドポイントにもアクセス可能
 
-### テスト時の認証スキップ
+### 認証テストの作成
 
+fast-domain は認証機能のテストを簡単にする fixtures とヘルパー関数を提供しています。
+
+詳細は **[Testing Guide - 認証テスト用 Fixtures](/docs/guides/testing_guide.md#認証テスト用-fixtures)** を参照してください。
+
+**簡単な例:**
 ```python
-# conftest.py
-@pytest.fixture(autouse=True)
-def disable_auth():
-    original = config.enable_auth
-    config.enable_auth = False
-    yield
-    config.enable_auth = original
+def test_user_login(auth_api_client):
+    """ユーザーログインのテスト"""
+    from fast_domain.testing import create_test_user_with_role, authenticated_request
+    
+    # ユーザー作成とログイン
+    auth_data = create_test_user_with_role(
+        auth_api_client,
+        email="test@example.com",
+        password="password123",
+        role="user"
+    )
+    
+    # 認証付きリクエスト
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/auth/me",
+        auth_data["access_token"]
+    )
+    assert response.status_code == 200
 ```
 
 ---
