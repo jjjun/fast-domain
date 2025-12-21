@@ -46,6 +46,8 @@ curl -X POST http://localhost:8110/auth/login \
   -d "username=admin@localhost&password=admin123"
 ```
 
+**Note:** ログインエンドポイントのパスは `config.auth.base_path` で変更できます（デフォルト: `/auth`）。カスタマイズしている場合は適宜置き換えてください。
+
 ## 設定パラメータ
 
 `config_hook.py` で以下の設定を変更できます：

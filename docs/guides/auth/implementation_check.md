@@ -68,6 +68,17 @@
 | GET /auth/me | `routes.py` | [README.md](/docs/guides/auth/README.md#現在のユーザー情報へのアクセス) | ✅ 一致 |
 | POST /auth/logout | `routes.py` | [README.md](/docs/guides/auth/README.md) | ✅ 一致 |
 
+**エンドポイントパス設定（Phase 3）:**
+
+| 設定項目 | config.py | 説明 | デフォルト値 | 状態 |
+|---------|-----------|------|-------------|------|
+| auth.base_path | `config.py:51` | 認証エンドポイントのベースパス | "/auth" | ✅ 実装済み |
+| auth.register_endpoint | `config.py:54` | ユーザー登録エンドポイント（property） | "/auth/register" | ✅ 実装済み |
+| auth.login_endpoint | `config.py:59` | ログインエンドポイント（property） | "/auth/login" | ✅ 実装済み |
+| auth.logout_endpoint | `config.py:64` | ログアウトエンドポイント（property） | "/auth/logout" | ✅ 実装済み |
+| auth.me_endpoint | `config.py:69` | ユーザー情報エンドポイント（property） | "/auth/me" | ✅ 実装済み |
+| auth.token_url | `config.py:74` | BearerTransport用パス（property） | "auth/login" | ✅ 実装済み |
+
 ### 6. テスト実装
 
 | テストカテゴリ | ファイル | カバー内容 | 状態 |

@@ -49,6 +49,20 @@ fast-domain API サーバを Next.js + TypeScript のクライアントアプリ
 6. **API Routes がトークンを Bearer に変換**
 7. **fast-domain がデータを返す**
 
+### エンドポイントパスについて
+
+fast-domain の認証エンドポイントは `config.auth.base_path` で設定できます：
+
+```python
+# デフォルト
+config.auth.base_path = "/auth"  # → /auth/login, /auth/register, /auth/me
+
+# カスタマイズ
+config.auth.base_path = "/api/v1/auth"  # → /api/v1/auth/login, etc.
+```
+
+**このガイドでは** デフォルトの `/auth` を使用しています。カスタマイズしている場合は、すべての `/auth` を置き換えてください。
+
 ## 実装パターン
 
 ### パターン1: API Routes プロキシ（推奨）⭐

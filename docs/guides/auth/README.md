@@ -258,6 +258,34 @@ DELETE /auth/{id}          # 特定ユーザーの削除（管理者のみ）
 
 **Note:** FastAPI Users の仕様により、ログインエンドポイントは `/auth/login` です（`/auth/jwt/login` ではありません）。
 
+### エンドポイントパスのカスタマイズ
+
+エンドポイントのベースパスは `config.auth.base_path` で変更できます：
+
+```python
+# config_hook.py
+from fast_domain.config import config
+
+# デフォルト: "/auth"
+config.auth.base_path = "/auth"
+
+# カスタマイズ例: "/api/v1/auth"
+config.auth.base_path = "/api/v1/auth"
+```
+
+`base_path` を変更すると、すべての認証エンドポイントが自動的に変更されます：
+
+```python
+# config.auth.base_path = "/api/v1/auth" の場合
+config.auth.register_endpoint   # → "/api/v1/auth/register"
+config.auth.login_endpoint      # → "/api/v1/auth/login"
+config.auth.logout_endpoint     # → "/api/v1/auth/logout"
+config.auth.me_endpoint         # → "/api/v1/auth/me"
+config.auth.token_url           # → "api/v1/auth/login" (BearerTransport用)
+```
+
+**推奨:** 特別な理由がない限り、デフォルトの `/auth` を使用することを推奨します（FastAPI Users のベストプラクティス）。
+
 ## トラブルシューティング
 
 ### 401 Unauthorized エラー
