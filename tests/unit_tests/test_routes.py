@@ -14,7 +14,7 @@ from fastapi import APIRouter
 
 def test_discover_routers_empty():
     """Test discover_routers with no configured paths.
-    
+
     Note: auth.enable=True の場合、fast_domain.auth が自動追加されるため、
     auth も無効化する必要があります。
     """
