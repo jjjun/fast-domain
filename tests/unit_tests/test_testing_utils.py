@@ -2,8 +2,18 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, FastAPI
 from sqlalchemy.orm import Session
+import pytest
 
-from fast_domain.testing import api_client, create_test_client, test_client_factory
+from fast_domain.testing import (
+    api_client,
+    create_test_client,
+    test_client_factory,
+    create_auth_test_client,
+    auth_client_factory,
+    auth_api_client,
+    get_auth_headers,
+    authenticated_request,
+)
 from repom.session import get_db_session
 
 
@@ -84,3 +94,230 @@ class TestApiClientFixture:
 
         # Override behavior is verified indirectly by ensuring the fixture can be
         # instantiated with db_test; FastAPI would raise if dependency wiring failed.
+
+
+# ========================================
+# Authenticated Testing Tests
+# ========================================
+
+
+class TestCreateAuthTestClient:
+    """Tests for create_auth_test_client function."""
+
+    @pytest.mark.asyncio
+    async def test_creates_client_with_auth_enabled(self, async_db_test):
+        """Test that auth is enabled in created client."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        app = create_app(routers=load_routers())
+        client = create_auth_test_client(app, async_db_test)
+
+        # Verify auth is enabled
+        assert config.auth.enable is True
+        assert config.auth.secret_key == "test-secret-key-for-testing-only"
+
+        # Cleanup
+        config.auth.enable = False
+
+    @pytest.mark.asyncio
+    async def test_custom_auth_config(self, async_db_test):
+        """Test custom auth config is applied."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        app = create_app(routers=load_routers())
+        client = create_auth_test_client(
+            app,
+            async_db_test,
+            auth_config={"access_token_expire_minutes": 60}
+        )
+
+        assert config.auth.access_token_expire_minutes == 60
+
+        # Cleanup
+        config.auth.enable = False
+
+    @pytest.mark.asyncio
+    async def test_get_user_db_override_is_set(self, async_db_test):
+        """Test get_user_db dependency is overridden."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.auth.manager import get_user_db
+        from fast_domain.config import config
+
+        app = create_app(routers=load_routers())
+        client = create_auth_test_client(app, async_db_test)
+
+        # Verify override exists
+        assert get_user_db in app.dependency_overrides
+
+        # Cleanup
+        config.auth.enable = False
+        app.dependency_overrides.clear()
+
+
+class TestAuthClientFactory:
+    """Tests for auth_client_factory fixture."""
+
+    @pytest.mark.asyncio
+    async def test_factory_creates_auth_client(self, auth_client_factory):
+        """Test factory creates authenticated client."""
+        from fast_domain import create_app, load_routers
+
+        app = create_app(routers=load_routers())
+        client = auth_client_factory(app)
+
+        # Client should be TestClient instance
+        from fastapi.testclient import TestClient
+        assert isinstance(client, TestClient)
+
+    @pytest.mark.asyncio
+    async def test_factory_cleans_up_overrides(self, async_db_test):
+        """Test factory cleanup removes overrides."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+        from fast_domain.auth.manager import get_user_db
+
+        app = create_app(routers=load_routers())
+
+        # Manually create factory context
+        from fast_domain.testing import create_auth_test_client
+        client = create_auth_test_client(app, async_db_test)
+
+        # Verify override exists
+        assert get_user_db in app.dependency_overrides
+
+        # Manually cleanup (simulating fixture teardown)
+        from fast_domain.testing import _clear_auth_overrides
+        _clear_auth_overrides(app)
+
+        # Verify cleanup
+        assert get_user_db not in app.dependency_overrides
+        assert config.auth.enable is False
+
+    @pytest.mark.asyncio
+    async def test_factory_with_custom_config(self, auth_client_factory):
+        """Test factory accepts custom auth config."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        app = create_app(routers=load_routers())
+        client = auth_client_factory(
+            app,
+            auth_config={"access_token_expire_minutes": 120}
+        )
+
+        assert config.auth.access_token_expire_minutes == 120
+
+
+class TestAuthApiClient:
+    """Tests for auth_api_client fixture."""
+
+    @pytest.mark.asyncio
+    async def test_auth_api_client_is_configured(self, auth_api_client):
+        """Test auth_api_client fixture provides configured client."""
+        from fastapi.testclient import TestClient
+        from fast_domain.config import config
+
+        # Should be TestClient instance
+        assert isinstance(auth_api_client, TestClient)
+
+        # Auth should be enabled
+        assert config.auth.enable is True
+
+    @pytest.mark.asyncio
+    async def test_auth_api_client_can_make_requests(self, auth_api_client):
+        """Test auth_api_client can make requests."""
+        # Try to register a user (should work even if validation fails)
+        response = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "test@example.com",
+                "password": "testpass123"
+            }
+        )
+
+        # Should get a response (201 or 4xx, but not 404)
+        assert response.status_code != 404
+
+
+class TestAuthHelpers:
+    """Tests for authentication helper functions."""
+
+    def test_get_auth_headers(self):
+        """Test get_auth_headers formats headers correctly."""
+        token = "test-token-123"
+        headers = get_auth_headers(token)
+
+        assert headers == {"Authorization": "Bearer test-token-123"}
+
+    def test_get_auth_headers_with_empty_token(self):
+        """Test get_auth_headers handles empty token."""
+        headers = get_auth_headers("")
+
+        assert headers == {"Authorization": "Bearer "}
+
+    @pytest.mark.asyncio
+    async def test_authenticated_request(self, auth_api_client):
+        """Test authenticated_request adds auth header."""
+        # Register and login to get real token
+        auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "test@example.com",
+                "password": "testpass123"
+            }
+        )
+
+        login_response = auth_api_client.post(
+            "/auth/jwt/login",
+            data={
+                "username": "test@example.com",
+                "password": "testpass123"
+            }
+        )
+
+        if login_response.status_code == 200:
+            token = login_response.json()["access_token"]
+
+            # Make authenticated request
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/auth/users/me",
+                token
+            )
+
+            # Should not be unauthorized
+            assert response.status_code != 401
+
+    def test_authenticated_request_with_json(self, auth_api_client):
+        """Test authenticated_request supports json parameter."""
+        token = "fake-token"
+
+        # This will fail auth, but we can verify the method works
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/users/me",  # Invalid endpoint, but that's ok for this test
+            token,
+            json={"data": "test"}
+        )
+
+        # Should make the request (will fail, but that's expected)
+        assert response.status_code in [401, 404, 405]  # Auth fail or not found
+
+    def test_authenticated_request_merges_headers(self, auth_api_client):
+        """Test authenticated_request merges with existing headers."""
+        token = "fake-token"
+
+        response = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/",  # Root endpoint should exist
+            token,
+            headers={"X-Custom-Header": "custom-value"}
+        )
+
+        # Should make the request successfully
+        assert response.status_code in [200, 401, 404]

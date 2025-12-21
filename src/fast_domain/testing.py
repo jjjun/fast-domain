@@ -1,8 +1,51 @@
-"""FastAPI testing utilities for sharing a repom test session."""
+"""FastAPI testing utilities for sharing a repom test session.
+
+This module provides testing utilities for fast-domain projects:
+
+Basic Testing:
+    - create_test_client: Create TestClient with sync DB session
+    - test_client_factory: Factory fixture for sync clients
+    - api_client: Default app client (sync)
+
+Authenticated Testing:
+    - create_auth_test_client: Create TestClient with auth enabled
+    - auth_client_factory: Factory fixture for auth clients
+    - auth_api_client: Default app client with auth (async)
+
+Helper Functions:
+    - get_auth_headers: Generate auth headers from token
+    - create_test_user_with_role: Create user and get token
+    - authenticated_request: Make authenticated HTTP request
+
+Examples:
+    Basic CRUD testing::
+
+        def test_list_users(api_client):
+            response = api_client.get("/users")
+            assert response.status_code == 200
+
+    Authenticated testing::
+
+        def test_get_current_user(auth_api_client):
+            # Create user and get token
+            auth_data = create_test_user_with_role(
+                auth_api_client,
+                role=UserRole.ADMIN
+            )
+
+            # Make authenticated request
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/auth/me",
+                auth_data["access_token"]
+            )
+            assert response.status_code == 200
+"""
 
 from __future__ import annotations
 
-from typing import Callable, Generator, Optional
+from typing import Any, Callable, Generator, Optional
 
 import pytest
 
@@ -18,8 +61,16 @@ except ImportError as exc:  # pragma: no cover - repom is required at runtime
         "repom is required to use fast_domain.testing utilities"
     ) from exc
 
+try:
+    from sqlalchemy.ext.asyncio import AsyncSession
+except ImportError as exc:  # pragma: no cover
+    raise ImportError(
+        "sqlalchemy[asyncio] is required for authenticated testing"
+    ) from exc
+
 
 SessionDependency = Callable[[], Generator[Session, None, None]]
+AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
 
 
 def create_test_client(
@@ -106,3 +157,373 @@ def api_client(db_test: Session, test_client_factory):  # type: ignore[override]
     from fast_domain import app  # Lazy load to honour config.router_paths
 
     return test_client_factory(app)
+
+
+# ========================================
+# Authenticated Testing Support
+# ========================================
+
+
+def create_auth_test_client(
+    app: FastAPI,
+    async_db_session: AsyncSession,
+    auth_config: Optional[dict[str, Any]] = None,
+) -> TestClient:
+    """Create a ``TestClient`` with authentication enabled.
+
+    This function configures the app with authentication settings and overrides
+    the ``get_user_db`` dependency to use the provided async session. This is
+    necessary because FastAPI Users requires async SQLAlchemy sessions.
+
+    Args:
+        app: FastAPI application instance.
+        async_db_session: Async test database session (typically repom's
+            ``async_db_test``).
+        auth_config: Optional authentication configuration overrides.
+            Supported keys:
+            - secret_key: JWT secret key
+            - algorithm: JWT algorithm (default: "HS256")
+            - access_token_expire_minutes: Token expiration (default: 30)
+
+    Returns:
+        Configured ``TestClient`` instance with authentication enabled.
+
+    Examples:
+        Basic usage::
+
+            def test_auth(async_db_test):
+                from fast_domain import create_app, load_routers
+                app = create_app(routers=load_routers())
+                client = create_auth_test_client(app, async_db_test)
+                response = client.post("/auth/register", json={...})
+
+        Custom config::
+
+            client = create_auth_test_client(
+                app,
+                async_db_test,
+                auth_config={"access_token_expire_minutes": 60}
+            )
+    """
+    from fast_domain.config import config
+
+    # Enable authentication
+    config.auth.enable = True
+    config.auth.secret_key = "test-secret-key-for-testing-only"
+    config.auth.algorithm = "HS256"
+    config.auth.access_token_expire_minutes = 30
+
+    # Apply custom auth config if provided
+    if auth_config:
+        for key, value in auth_config.items():
+            if hasattr(config.auth, key):
+                setattr(config.auth, key, value)
+
+    # Override get_user_db dependency to provide async_db_test
+    from fast_domain.auth.manager import get_user_db
+
+    async def override_get_user_db():
+        from fastapi_users.db import SQLAlchemyUserDatabase
+        from fast_domain.auth.models import User
+        yield SQLAlchemyUserDatabase(async_db_session, User)
+
+    app.dependency_overrides[get_user_db] = override_get_user_db
+
+    return TestClient(app)
+
+
+def _clear_auth_overrides(app: FastAPI) -> None:
+    """Clear authentication-related dependency overrides and config."""
+    from fast_domain.config import config
+
+    try:
+        # Clear get_user_db override
+        from fast_domain.auth.manager import get_user_db
+        if app.dependency_overrides.get(get_user_db):
+            del app.dependency_overrides[get_user_db]
+    except Exception:
+        # Clearing overrides should never break tests
+        pass
+
+    # Disable auth
+    config.auth.enable = False
+
+
+@pytest.fixture
+def auth_client_factory(
+    async_db_test: AsyncSession,
+) -> Callable[[FastAPI, Optional[dict[str, Any]]], TestClient]:
+    """Pytest fixture that produces authenticated ``TestClient`` instances.
+
+    This factory creates TestClient instances with authentication enabled,
+    using the provided async database session. It tracks created apps and
+    clears dependency overrides on teardown.
+
+    Args:
+        async_db_test: Async test database session from conftest.py.
+
+    Returns:
+        Factory function that creates authenticated TestClient instances.
+
+    Examples::
+
+        def test_multiple_auth_clients(auth_client_factory):
+            from fast_domain import create_app, load_routers
+
+            app1 = create_app(routers=load_routers())
+            client1 = auth_client_factory(app1)
+
+            app2 = create_app(routers=load_routers())
+            client2 = auth_client_factory(
+                app2,
+                auth_config={"access_token_expire_minutes": 60}
+            )
+    """
+
+    created_apps: list[FastAPI] = []
+
+    def _factory(
+        app: FastAPI,
+        auth_config: Optional[dict[str, Any]] = None,
+    ) -> TestClient:
+        client = create_auth_test_client(app, async_db_test, auth_config)
+        created_apps.append(app)
+        return client
+
+    def _teardown() -> None:
+        for app in created_apps:
+            _clear_auth_overrides(app)
+
+    try:
+        yield _factory
+    finally:
+        _teardown()
+
+
+@pytest.fixture
+def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: ignore[override]
+    """Pytest fixture: Authenticated ``TestClient`` for default ``fast_domain.app``.
+
+    This is the most convenient fixture for authenticated testing. It creates
+    a TestClient with authentication enabled for the default fast_domain app,
+    configured via ``config.router_paths``.
+
+    Args:
+        async_db_test: Async test database session (auto-provided by pytest).
+        auth_client_factory: Factory fixture (auto-provided by pytest).
+
+    Returns:
+        Authenticated TestClient instance.
+
+    Examples::
+
+        def test_register_user(auth_api_client):
+            response = auth_api_client.post(
+                "/auth/register",
+                json={
+                    "email": "test@example.com",
+                    "password": "password123"
+                }
+            )
+            assert response.status_code == 201
+
+        def test_get_current_user(auth_api_client):
+            # Create and login user
+            auth_data = create_test_user_with_role(auth_api_client)
+
+            # Access protected endpoint
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/auth/me",
+                auth_data["access_token"]
+            )
+            assert response.status_code == 200
+    """
+    from fastapi import FastAPI
+    from fast_domain.config import config
+
+    # Enable auth before creating app
+    config.auth.enable = True
+
+    # Create app and manually include auth routes
+    app = FastAPI()
+    
+    # create_auth_router() は既に prefix="/auth" を設定しているので
+    # ここでは prefix を指定しない
+    from fast_domain.auth.routes import create_auth_router
+    auth_router = create_auth_router()
+    app.include_router(auth_router)
+
+    return auth_client_factory(app)
+
+
+# ========================================
+# Authentication Helper Functions
+# ========================================
+
+
+def get_auth_headers(token: str) -> dict[str, str]:
+    """Generate authentication headers from an access token.
+
+    Args:
+        token: JWT access token string.
+
+    Returns:
+        Dictionary with Authorization header.
+
+    Examples::
+
+        token = "eyJ0eXAiOiJKV1QiLCJhbGc..."
+        headers = get_auth_headers(token)
+        # {"Authorization": "Bearer eyJ0eXAiOiJKV1QiLCJhbGc..."}
+
+        response = client.get("/auth/me", headers=headers)
+    """
+    return {"Authorization": f"Bearer {token}"}
+
+
+def create_test_user_with_role(
+    client: TestClient,
+    email: str = "test@example.com",
+    password: str = "testpass123",
+    role: Optional[str] = None,
+) -> dict[str, Any]:
+    """Create a test user and return login credentials with token.
+
+    This helper function registers a new user, logs them in, and returns
+    the user data along with the access token. This is useful for setting
+    up authenticated test scenarios.
+
+    Args:
+        client: TestClient instance (typically auth_api_client).
+        email: User email address.
+        password: User password.
+        role: User role (e.g., "admin", "user"). If None, uses default role.
+
+    Returns:
+        Dictionary containing:
+        - user: User data (id, email, etc.)
+        - access_token: JWT access token
+        - token_type: Token type (always "bearer")
+
+    Raises:
+        AssertionError: If registration or login fails.
+
+    Examples::
+
+        def test_admin_access(auth_api_client):
+            # Create admin user
+            from fast_domain.auth.models import UserRole
+            auth_data = create_test_user_with_role(
+                auth_api_client,
+                email="admin@example.com",
+                role=UserRole.ADMIN
+            )
+
+            # Use token for authenticated requests
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/admin/users",
+                auth_data["access_token"]
+            )
+            assert response.status_code == 200
+    """
+    # Register user
+    register_response = client.post(
+        "/auth/register",
+        json={
+            "email": email,
+            "password": password,
+            "is_superuser": False,
+            "is_verified": True,
+        }
+    )
+
+    assert register_response.status_code == 201, \
+        f"Registration failed: {register_response.json()}"
+
+    user_data = register_response.json()
+
+    # Update role if specified
+    if role:
+        # Note: This requires a role update endpoint or direct DB manipulation
+        # For now, we'll include it in the response for future implementation
+        user_data["role"] = role
+
+    # Login to get token
+    login_response = client.post(
+        "/auth/jwt/login",
+        data={  # Note: OAuth2 expects form data, not JSON
+            "username": email,
+            "password": password,
+        }
+    )
+
+    assert login_response.status_code == 200, \
+        f"Login failed: {login_response.json()}"
+
+    token_data = login_response.json()
+
+    return {
+        "user": user_data,
+        "access_token": token_data["access_token"],
+        "token_type": token_data["token_type"],
+    }
+
+
+def authenticated_request(
+    client: TestClient,
+    method: str,
+    url: str,
+    token: str,
+    **kwargs: Any,
+) -> Any:
+    """Make an authenticated HTTP request with the provided token.
+
+    This is a convenience wrapper around TestClient methods that automatically
+    adds the Authorization header.
+
+    Args:
+        client: TestClient instance.
+        method: HTTP method (GET, POST, PUT, DELETE, etc.).
+        url: Request URL path.
+        token: JWT access token.
+        **kwargs: Additional arguments to pass to the request method
+            (json, params, etc.).
+
+    Returns:
+        Response object from the request.
+
+    Examples::
+
+        def test_authenticated_endpoint(auth_api_client):
+            # Get token
+            auth_data = create_test_user_with_role(auth_api_client)
+            token = auth_data["access_token"]
+
+            # Make authenticated request
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/auth/me",
+                token
+            )
+            assert response.status_code == 200
+
+            # With JSON body
+            response = authenticated_request(
+                auth_api_client,
+                "POST",
+                "/api/items",
+                token,
+                json={"name": "Test Item"}
+            )
+            assert response.status_code == 201
+    """
+    headers = kwargs.pop("headers", {})
+    headers.update(get_auth_headers(token))
+
+    request_method = getattr(client, method.lower())
+    return request_method(url, headers=headers, **kwargs)

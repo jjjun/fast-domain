@@ -3,6 +3,7 @@ import sys
 import pytest
 import pytest_asyncio
 from pathlib import Path
+from typing import Callable, Any, Optional
 from repom.testing import create_test_fixtures, create_async_test_fixtures
 
 # 環境変数を設定
@@ -181,3 +182,92 @@ async def admin_user(async_db_test):
     await async_db_test.refresh(user)
 
     return user
+
+
+# --- Authenticated Client Fixtures ---
+
+
+@pytest.fixture
+def auth_client_factory(async_db_test):
+    """認証付きTestClient factory
+    
+    testing.pyのauth_client_factoryをconftest.pyで再エクスポート。
+    これにより全テストでauth_client_factoryが使用可能になる。
+    
+    Usage:
+        def test_with_auth(auth_client_factory):
+            from fast_domain import create_app, load_routers
+            app = create_app(routers=load_routers())
+            client = auth_client_factory(app)
+            response = client.post("/auth/register", json={...})
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from fast_domain.testing import create_auth_test_client, _clear_auth_overrides
+
+    created_apps: list[FastAPI] = []
+
+    def _factory(
+        app: FastAPI,
+        auth_config: Optional[dict[str, Any]] = None,
+    ) -> TestClient:
+        client = create_auth_test_client(app, async_db_test, auth_config)
+        created_apps.append(app)
+        return client
+
+    def _teardown() -> None:
+        for app in created_apps:
+            _clear_auth_overrides(app)
+
+    try:
+        yield _factory
+    finally:
+        _teardown()
+
+
+@pytest.fixture
+def auth_api_client(auth_client_factory):
+    """認証付きデフォルトアプリクライアント
+    
+    fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
+    最も使用頻度の高いauth testing用fixture。
+    
+    Usage:
+        def test_register(auth_api_client):
+            response = auth_api_client.post(
+                "/auth/register",
+                json={"email": "test@example.com", "password": "pass123"}
+            )
+            assert response.status_code == 201
+        
+        def test_protected_endpoint(auth_api_client):
+            from fast_domain.testing import create_test_user_with_role
+            auth_data = create_test_user_with_role(auth_api_client)
+            
+            from fast_domain.testing import authenticated_request
+            response = authenticated_request(
+                auth_api_client,
+                "GET",
+                "/auth/users/me",
+                auth_data["access_token"]
+            )
+            assert response.status_code == 200
+    """
+    from fastapi import FastAPI
+    from fast_domain.config import config
+
+    # Enable auth before creating app
+    config.auth.enable = True
+
+    # Create app and manually include auth routes
+    app = FastAPI()
+    
+    # create_auth_router() は既に prefix="/auth" を設定しているので
+    # ここでは prefix を指定しない
+    from fast_domain.auth.routes import create_auth_router
+    auth_router = create_auth_router()
+    app.include_router(auth_router)
+
+    return auth_client_factory(app)
+
+    return auth_client_factory(app)
