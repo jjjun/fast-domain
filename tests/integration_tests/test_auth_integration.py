@@ -174,7 +174,7 @@ class TestAuthDisabled:
 
     def test_auth_routes_not_available_when_disabled(self, api_client):
         """Test auth routes return 401 when authentication is disabled.
-        
+
         Note: When config.auth.enable = False, auth routes are still loaded
         but authentication is disabled. This results in 401 Unauthorized
         (not 404) because the endpoint exists but requires authentication.
