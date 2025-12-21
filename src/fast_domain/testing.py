@@ -168,12 +168,18 @@ def create_auth_test_client(
     app: FastAPI,
     async_db_session: AsyncSession,
     auth_config: Optional[dict[str, Any]] = None,
+    sync_db_session: Optional[Any] = None,
 ) -> TestClient:
     """Create a ``TestClient`` with authentication enabled.
 
     This function configures the app with authentication settings and overrides
     the ``get_user_db`` dependency to use the provided async session. This is
     necessary because FastAPI Users requires async SQLAlchemy sessions.
+
+    For sync/async mixed environments (e.g., using repom's sync session for
+    business logic and async session for authentication), you can provide both
+    sessions to ensure they share the same transaction and avoid "database is
+    locked" errors in SQLite.
 
     Args:
         app: FastAPI application instance.
@@ -184,17 +190,35 @@ def create_auth_test_client(
             - secret_key: JWT secret key
             - algorithm: JWT algorithm (default: "HS256")
             - access_token_expire_minutes: Token expiration (default: 30)
+        sync_db_session: Optional sync database session (typically repom's
+            ``db_test``). If provided, overrides ``get_db_session`` to use
+            this session, ensuring sync and async operations share the same
+            transaction context. This is essential for SQLite and prevents
+            "database is locked" errors.
 
     Returns:
         Configured ``TestClient`` instance with authentication enabled.
 
     Examples:
-        Basic usage::
+        Basic usage (async only)::
 
             def test_auth(async_db_test):
                 from fast_domain import create_app, load_routers
                 app = create_app(routers=load_routers())
                 client = create_auth_test_client(app, async_db_test)
+                response = client.post("/auth/register", json={...})
+
+        Sync/async mixed environment::
+
+            def test_auth_mixed(async_db_test, db_test):
+                from fast_domain import create_app, load_routers
+                app = create_app(routers=load_routers())
+                client = create_auth_test_client(
+                    app,
+                    async_db_test,
+                    sync_db_session=db_test  # Share transaction
+                )
+                # Now both sync and async operations work together
                 response = client.post("/auth/register", json={...})
 
         Custom config::
@@ -229,6 +253,21 @@ def create_auth_test_client(
 
     app.dependency_overrides[get_user_db] = override_get_user_db
 
+    # Override get_db_session if sync_db_session is provided
+    # This is essential for sync/async mixed environments (e.g., SQLite)
+    # to avoid "database is locked" errors
+    if sync_db_session is not None:
+        try:
+            from repom.session import get_db_session
+
+            def override_get_db_session():
+                yield sync_db_session
+
+            app.dependency_overrides[get_db_session] = override_get_db_session
+        except ImportError:
+            # repom is not installed; skip sync session override
+            pass
+
     return TestClient(app)
 
 
@@ -245,6 +284,15 @@ def _clear_auth_overrides(app: FastAPI) -> None:
         # Clearing overrides should never break tests
         pass
 
+    # Clear get_db_session override if it was set
+    try:
+        from repom.session import get_db_session
+        if app.dependency_overrides.get(get_db_session):
+            del app.dependency_overrides[get_db_session]
+    except (ImportError, Exception):
+        # repom not installed or other error; safe to ignore
+        pass
+
     # Disable auth
     config.auth.enable = False
 
@@ -252,32 +300,46 @@ def _clear_auth_overrides(app: FastAPI) -> None:
 @pytest.fixture
 def auth_client_factory(
     async_db_test: AsyncSession,
-) -> Callable[[FastAPI, Optional[dict[str, Any]]], TestClient]:
+    db_test: Optional[Any] = None,
+) -> Callable[[FastAPI, Optional[dict[str, Any]], Optional[Any]], TestClient]:
     """Pytest fixture that produces authenticated ``TestClient`` instances.
 
     This factory creates TestClient instances with authentication enabled,
-    using the provided async database session. It tracks created apps and
-    clears dependency overrides on teardown.
+    using the provided async database session. Optionally, a sync database
+    session can be used for sync/async mixed environments. It tracks created
+    apps and clears dependency overrides on teardown.
 
     Args:
         async_db_test: Async test database session from conftest.py.
+        db_test: Optional sync test database session from conftest.py.
+                 If provided, will be used as the default sync_db_session.
 
     Returns:
         Factory function that creates authenticated TestClient instances.
 
-    Examples::
+    Examples:
+        Basic usage::
 
-        def test_multiple_auth_clients(auth_client_factory):
-            from fast_domain import create_app, load_routers
+            def test_multiple_auth_clients(auth_client_factory):
+                from fast_domain import create_app, load_routers
 
-            app1 = create_app(routers=load_routers())
-            client1 = auth_client_factory(app1)
+                app1 = create_app(routers=load_routers())
+                client1 = auth_client_factory(app1)
 
-            app2 = create_app(routers=load_routers())
-            client2 = auth_client_factory(
-                app2,
-                auth_config={"access_token_expire_minutes": 60}
-            )
+                app2 = create_app(routers=load_routers())
+                client2 = auth_client_factory(
+                    app2,
+                    auth_config={"access_token_expire_minutes": 60}
+                )
+
+        Sync/async mixed environment::
+
+            def test_with_mixed_sessions(auth_client_factory):
+                from fast_domain import create_app, load_routers
+
+                app = create_app(routers=load_routers())
+                # db_test is automatically used if available
+                client = auth_client_factory(app)
     """
 
     created_apps: list[FastAPI] = []
@@ -285,8 +347,16 @@ def auth_client_factory(
     def _factory(
         app: FastAPI,
         auth_config: Optional[dict[str, Any]] = None,
+        sync_db_session: Optional[Any] = None,
     ) -> TestClient:
-        client = create_auth_test_client(app, async_db_test, auth_config)
+        # Use provided sync_db_session, or fall back to db_test from fixture
+        session_to_use = sync_db_session if sync_db_session is not None else db_test
+        client = create_auth_test_client(
+            app,
+            async_db_test,
+            auth_config,
+            sync_db_session=session_to_use
+        )
         created_apps.append(app)
         return client
 

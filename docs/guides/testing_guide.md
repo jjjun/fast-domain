@@ -399,6 +399,68 @@ def test_admin_access(auth_api_client):
     assert response.status_code == 200
 ```
 
+#### Sync/Async混在環境での使用
+
+**問題:** SQLiteでsync/asyncの両方のsessionを使用すると "database is locked" エラーが発生する
+
+**解決策:** `sync_db_session`パラメータを使用して、両sessionが同じトランザクションを共有
+
+```python
+def test_mixed_session_example(auth_api_client, db_test, sample_data):
+    """Sync/async混在環境のテスト例
+    
+    - sample_data: sync session (db_test) で作成
+    - auth_api_client: async session を使用
+    - 両方のsessionが同じトランザクションを共有するため問題なし
+    """
+    from fast_domain.testing import create_test_user_with_role, authenticated_request
+    
+    # sample_data は db_test (sync) で既に作成済み
+    assert sample_data.id is not None
+    
+    # 認証処理は async session を使用
+    auth_data = create_test_user_with_role(
+        auth_api_client,
+        email="user@example.com",
+        password="password123",
+        role="user"
+    )
+    
+    # エンドポイント内部で sync session (get_db_session) が使われる場合でも、
+    # auth_client_factory が db_test をオーバーライドしているため、
+    # すべてのセッションが同じトランザクションを共有
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        f"/data/{sample_data.id}",
+        auth_data["access_token"]
+    )
+    assert response.status_code == 200
+```
+
+**カスタムsync sessionの使用:**
+```python
+def test_custom_sync_session(auth_client_factory, async_db_test, db_test):
+    """カスタムsync sessionを指定する例"""
+    from fastapi import FastAPI
+    from fast_domain.auth.routes import create_auth_router
+    
+    app = FastAPI()
+    auth_router = create_auth_router()
+    app.include_router(auth_router)
+    
+    # 明示的にsync sessionを指定
+    client = auth_client_factory(
+        app,
+        sync_db_session=db_test  # 明示的に指定
+    )
+    
+    response = client.post("/auth/register", json={...})
+    assert response.status_code == 201
+```
+
+**Note:** `auth_client_factory` と `auth_api_client` は、`db_test` が利用可能な場合、自動的にそれを使用します。ほとんどのケースでは明示的な指定は不要です。
+
 ---
 
 ## Factory ガイド

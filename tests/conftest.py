@@ -188,12 +188,15 @@ async def admin_user(async_db_test):
 
 
 @pytest.fixture
-def auth_client_factory(async_db_test):
+def auth_client_factory(async_db_test, db_test):
     """認証付きTestClient factory
-
+    
     testing.pyのauth_client_factoryをconftest.pyで再エクスポート。
     これにより全テストでauth_client_factoryが使用可能になる。
-
+    
+    sync/async混在環境をサポート: db_testを自動的に使用して、
+    "database is locked"エラーを防止。
+    
     Usage:
         def test_with_auth(auth_client_factory):
             from fast_domain import create_app, load_routers
@@ -210,9 +213,16 @@ def auth_client_factory(async_db_test):
     def _factory(
         app: FastAPI,
         auth_config: Optional[dict[str, Any]] = None,
+        sync_db_session: Optional[Any] = None,
     ) -> TestClient:
-        client = create_auth_test_client(app, async_db_test, auth_config)
-        created_apps.append(app)
+        # Use provided sync_db_session, or fall back to db_test
+        session_to_use = sync_db_session if sync_db_session is not None else db_test
+        client = create_auth_test_client(
+            app,
+            async_db_test,
+            auth_config,
+            sync_db_session=session_to_use
+        )
         return client
 
     def _teardown() -> None:
