@@ -604,3 +604,124 @@ def authenticated_request(
 
     request_method = getattr(client, method.lower())
     return request_method(url, headers=headers, **kwargs)
+
+
+# =============================================================================
+# Database Test User Creation Helpers
+# =============================================================================
+
+
+async def create_db_test_users(
+    session: AsyncSession,
+    count: int = 3,
+    role: str = "user",
+    password: str = "password123",
+    email_prefix: str = "user",
+    email_domain: str = "test.com",
+) -> list:
+    """Repository から参照可能なテストユーザーを作成
+
+    この関数で作成されたユーザーは、Repository の db_test セッションから
+    正しく参照できます。
+
+    `create_test_user_with_role()` は API リクエスト経由でユーザーを作成するため、
+    別のセッションで処理され、Repository からは参照できません。
+    Repository から User を参照する必要がある場合は、この関数を使用してください。
+
+    Args:
+        session: 非同期DBセッション（async_db_test）
+        count: 作成するユーザー数（デフォルト: 3）
+        role: ユーザーロール（デフォルト: "user"）
+        password: パスワード（デフォルト: "password123"）
+        email_prefix: メールアドレスのプレフィックス（デフォルト: "user"）
+        email_domain: メールアドレスのドメイン（デフォルト: "test.com"）
+
+    Returns:
+        作成されたユーザーのリスト（User モデルのインスタンス）
+
+    Raises:
+        ImportError: fast_domain.auth が利用できない場合
+
+    Examples:
+        基本的な使用方法::
+
+            @pytest_asyncio.fixture
+            async def test_users(async_db_test):
+                '''Repository から参照可能な3人のテストユーザー'''
+                return await create_db_test_users(async_db_test)
+
+            @pytest.mark.asyncio
+            async def test_user_relationship(test_users, db_test):
+                '''User との関連をテスト'''
+                from your_project.repositories import UserStatusRepository
+
+                repo = UserStatusRepository(db_test)
+                statuses = repo.find_with_user()
+
+                # ✅ user が正しく取得できる
+                for status in statuses:
+                    assert status.user is not None
+                    assert status.user.email.endswith("@test.com")
+
+        カスタマイズ例::
+
+            @pytest_asyncio.fixture
+            async def admin_users(async_db_test):
+                '''管理者ユーザー'''
+                return await create_db_test_users(
+                    async_db_test,
+                    count=2,
+                    role="admin",
+                    email_prefix="admin"
+                )
+
+            @pytest_asyncio.fixture
+            async def many_users(async_db_test):
+                '''大量のユーザー'''
+                return await create_db_test_users(
+                    async_db_test,
+                    count=100,
+                    email_prefix="bulk_user"
+                )
+
+    Note:
+        - API エンドポイントのテストには `create_test_user_with_role()` を使用
+        - Repository から User 参照が必要な場合にこの関数を使用
+        - 詳細は docs/guides/testing_guide.md を参照
+
+    See Also:
+        - create_test_user_with_role: API テスト用のユーザー作成
+        - authenticated_request: 認証付きリクエストの実行
+    """
+    try:
+        from fast_domain.auth.models import User
+        from fast_domain.auth.manager import get_password_helper
+    except ImportError as exc:
+        raise ImportError(
+            "fast_domain.auth is required to use create_db_test_users(). "
+            "Make sure authentication is enabled in your project."
+        ) from exc
+
+    password_helper = get_password_helper()
+    users = []
+
+    for i in range(1, count + 1):
+        user = User(
+            email=f"{email_prefix}{i}@{email_domain}",
+            hashed_password=password_helper.hash(password),
+            is_active=True,
+            is_superuser=False,
+            is_verified=True,
+            role=role,
+        )
+        session.add(user)
+        users.append(user)
+
+    # DBに保存
+    await session.commit()
+
+    # オブジェクトをリフレッシュして、IDなどを取得
+    for user in users:
+        await session.refresh(user)
+
+    return users
