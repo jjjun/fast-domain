@@ -6,7 +6,7 @@ Repository から User を参照するテストケースを検証。
 import pytest
 import pytest_asyncio
 
-from fast_domain.testing import create_db_test_users
+from fast_domain.testing import create_db_test_users, create_db_test_users_sync
 
 
 class TestCreateDbTestUsers:
@@ -215,3 +215,88 @@ class TestMultipleTestUsersFixtures:
         assert len(users) == 3
         for user in users:
             assert user.email.startswith("user")
+
+
+class TestCreateDbTestUsersSync:
+    """create_db_test_users_sync() のテスト（同期版）"""
+
+    def test_create_default_users(self, db_test):
+        """デフォルトパラメータでユーザーを作成（sync）"""
+        users = create_db_test_users_sync(db_test)
+
+        # 3人のユーザーが作成される
+        assert len(users) == 3
+
+        # 各ユーザーの検証
+        for i, user in enumerate(users, start=1):
+            assert user.id is not None
+            assert user.email == f"user{i}@test.com"
+            assert user.role == "user"
+            assert user.is_active is True
+            assert user.is_superuser is False
+            assert user.is_verified is True
+            assert user.hashed_password is not None
+
+    def test_create_custom_count(self, db_test):
+        """カスタムユーザー数で作成（sync）"""
+        users = create_db_test_users_sync(db_test, count=5)
+
+        assert len(users) == 5
+        for user in users:
+            assert user.id is not None
+            assert user.email.endswith("@test.com")
+
+    def test_create_admin_users(self, db_test):
+        """管理者ユーザーを作成（sync）"""
+        users = create_db_test_users_sync(
+            db_test,
+            count=2,
+            role="admin",
+            email_prefix="admin",
+        )
+
+        assert len(users) == 2
+        for i, user in enumerate(users, start=1):
+            assert user.email == f"admin{i}@test.com"
+            assert user.role == "admin"
+
+    def test_create_custom_domain(self, db_test):
+        """カスタムドメインで作成（sync）"""
+        users = create_db_test_users_sync(
+            db_test,
+            count=2,
+            email_domain="example.com",
+        )
+
+        assert len(users) == 2
+        for user in users:
+            assert user.email.endswith("@example.com")
+
+    def test_password_is_hashed(self, db_test):
+        """パスワードがハッシュ化されている（sync）"""
+        users = create_db_test_users_sync(
+            db_test,
+            count=1,
+            password="mypassword123",
+        )
+
+        user = users[0]
+        # ハッシュ化されているので、プレーンテキストとは異なる
+        assert user.hashed_password != "mypassword123"
+        # argon2 または bcrypt のハッシュ形式
+        assert len(user.hashed_password) > 50
+
+    def test_users_accessible_from_same_session(self, db_test):
+        """同じセッションからユーザーが参照できる（sync）"""
+        from fast_domain.auth.models import User
+
+        # ユーザーを作成
+        users = create_db_test_users_sync(db_test, count=3)
+
+        # 同じセッションで query
+        all_users = db_test.query(User).all()
+
+        # ✅ 同じセッションなので参照できる
+        assert len(all_users) == 3
+        for user in all_users:
+            assert user.email.endswith("@test.com")

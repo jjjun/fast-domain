@@ -725,3 +725,110 @@ async def create_db_test_users(
         await session.refresh(user)
 
     return users
+
+
+def create_db_test_users_sync(
+    session: Session,
+    count: int = 3,
+    role: str = "user",
+    password: str = "password123",
+    email_prefix: str = "user",
+    email_domain: str = "test.com",
+) -> list:
+    """Repository から参照可能なテストユーザーを作成（同期版）
+
+    auth_client_factory と組み合わせて使用する場合はこの関数を使用してください。
+    sync session でユーザーを作成するため、auth_client_factory の
+    ビジネスロジック用セッション (db_test) と同一トランザクション内で動作します。
+
+    Args:
+        session: 同期DBセッション（db_test）
+        count: 作成するユーザー数（デフォルト: 3）
+        role: ユーザーロール（デフォルト: "user"）
+        password: パスワード（デフォルト: "password123"）
+        email_prefix: メールアドレスのプレフィックス（デフォルト: "user"）
+        email_domain: メールアドレスのドメイン（デフォルト: "test.com"）
+
+    Returns:
+        作成されたユーザーのリスト（User モデルのインスタンス）
+
+    Raises:
+        ImportError: fast_domain.auth が利用できない場合
+
+    Examples:
+        基本的な使用方法（auth_client_factory と互換）::
+
+            @pytest.fixture
+            def test_users(db_test):
+                '''auth_client_factory と互換性のあるテストユーザー'''
+                return create_db_test_users_sync(db_test, count=3)
+
+            def test_user_relationship(auth_api_client, test_users, sample_video):
+                '''Sync session で全データを作成'''
+                response = auth_api_client.get(
+                    f"/videos/{sample_video.id}/user_statuses"
+                )
+                assert response.status_code == 200  # ✅ 正常動作
+
+        カスタマイズ例::
+
+            @pytest.fixture
+            def admin_users(db_test):
+                '''管理者ユーザー（sync）'''
+                return create_db_test_users_sync(
+                    db_test,
+                    count=2,
+                    role="admin",
+                    email_prefix="admin"
+                )
+
+            @pytest.fixture
+            def many_users(db_test):
+                '''大量のユーザー（sync）'''
+                return create_db_test_users_sync(
+                    db_test,
+                    count=100,
+                    email_prefix="bulk_user"
+                )
+
+    Note:
+        - **auth_client_factory と組み合わせる場合はこの関数を使用**
+        - auth_client_factory_async と組み合わせる場合は create_db_test_users() を使用
+        - 詳細は docs/guides/testing_guide.md の「セッション使い分けガイド」を参照
+
+    See Also:
+        - create_db_test_users: Async 版（auth_client_factory_async 用）
+        - create_test_user_with_role: API テスト用のユーザー作成
+    """
+    try:
+        from fast_domain.auth.models import User
+        from fast_domain.auth.manager import get_password_helper
+    except ImportError as exc:
+        raise ImportError(
+            "fast_domain.auth is required to use create_db_test_users_sync(). "
+            "Make sure authentication is enabled in your project."
+        ) from exc
+
+    password_helper = get_password_helper()
+    users = []
+
+    for i in range(1, count + 1):
+        user = User(
+            email=f"{email_prefix}{i}@{email_domain}",
+            hashed_password=password_helper.hash(password),
+            is_active=True,
+            is_superuser=False,
+            is_verified=True,
+            role=role,
+        )
+        session.add(user)
+        users.append(user)
+
+    # DBに保存（同期版）
+    session.commit()
+
+    # オブジェクトをリフレッシュして、IDなどを取得
+    for user in users:
+        session.refresh(user)
+
+    return users

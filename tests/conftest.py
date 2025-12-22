@@ -327,4 +327,116 @@ def auth_api_client(auth_client_factory):
 
     return auth_client_factory(app)
 
-    return auth_client_factory(app)
+
+@pytest.fixture
+def auth_client_factory_async(async_db_test):
+    """認証付きTestClient factory（Async専用）
+
+    create_db_test_users() と組み合わせて使用する場合に使用します。
+    ビジネスロジックも async_db_test を使用するため、
+    同一トランザクション内で全データを管理できます。
+
+    制限事項:
+        - **Sync Repository は使用できません**（async のみ）
+        - get_db_session は override されません
+        - パフォーマンスが若干低下する可能性があります
+
+    Usage:
+        基本的な使用方法::
+
+            @pytest_asyncio.fixture
+            async def test_users(async_db_test):
+                '''Async session でユーザーを作成'''
+                return await create_db_test_users(async_db_test)
+
+            @pytest.fixture
+            def auth_api_client_async(auth_client_factory_async, test_app):
+                return auth_client_factory_async(test_app)
+
+            def test_api(auth_api_client_async, test_users):
+                # ✅ 全て async_db_test で統一
+                response = auth_api_client_async.get("/users")
+                assert response.status_code == 200
+
+        Sync Repository が必要な場合::
+
+            # ❌ これは動作しません
+            def test_with_sync_repo(auth_api_client_async):
+                repo = UserRepository(db_test)  # ← db_test は使えない
+
+            # ✅ 代わりに auth_client_factory + create_db_test_users_sync() を使用
+            def test_with_sync_repo(auth_api_client):
+                repo = UserRepository(db_test)  # ← 正常動作
+
+    Note:
+        - auth_client_factory (既存) + create_db_test_users_sync(): Sync Repository 用
+        - auth_client_factory_async (新規) + create_db_test_users(): Async Repository 用
+        - 詳細は docs/guides/testing_guide.md を参照
+
+    See Also:
+        - auth_client_factory: Sync Repository 用のファクトリ
+        - create_db_test_users: Async 版ユーザー作成
+        - create_db_test_users_sync: Sync 版ユーザー作成
+    """
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from fast_domain.testing import create_auth_test_client, _clear_auth_overrides
+
+    created_apps: list[FastAPI] = []
+
+    def _factory(
+        app: FastAPI,
+        auth_config: Optional[dict[str, Any]] = None,
+    ) -> TestClient:
+        # ビジネスロジックも async_db_test を使う
+        # sync_db_session=None → repom の get_db_session は使わない
+        client = create_auth_test_client(
+            app,
+            async_db_test,
+            auth_config,
+            sync_db_session=None  # 重要: sync を使わない
+        )
+        created_apps.append(app)
+        return client
+
+    def _teardown() -> None:
+        for app in created_apps:
+            _clear_auth_overrides(app)
+
+    try:
+        yield _factory
+    finally:
+        _teardown()
+
+
+@pytest.fixture
+def auth_api_client_async(auth_client_factory_async):
+    """認証付きデフォルトアプリクライアント（Async専用）
+
+    create_db_test_users() と組み合わせて使用するための async 専用クライアント。
+
+    Usage:
+        @pytest_asyncio.fixture
+        async def test_users(async_db_test):
+            return await create_db_test_users(async_db_test)
+
+        def test_api(auth_api_client_async, test_users):
+            response = auth_api_client_async.get("/users")
+            assert response.status_code == 200
+    """
+    from fastapi import FastAPI
+    from fast_domain.config import config
+
+    # Enable auth before creating app
+    config.auth.enable = True
+
+    # Create app and manually include auth routes
+    app = FastAPI()
+
+    # create_auth_router() は既に prefix="/auth" を設定しているので
+    # ここでは prefix を指定しない
+    from fast_domain.auth.routes import create_auth_router
+    auth_router = create_auth_router()
+    app.include_router(auth_router)
+
+    return auth_client_factory_async(app)
