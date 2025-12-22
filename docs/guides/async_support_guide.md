@@ -1,0 +1,558 @@
+# Async Support Guide
+
+**目的**: fast-domain の非同期サポートを理解し、repom の AsyncBaseRepository と統合する
+
+**対象読者**: FastAPI で非同期エンドポイントを実装する開発者
+
+---
+
+## 📚 目次
+
+1. [はじめに](#はじめに)
+2. [基本的な使い方](#基本的な使い方)
+3. [デコレータの非同期対応](#デコレータの非同期対応)
+4. [find_and_serialize の非同期版](#find_and_serialize-の非同期版)
+5. [repom AsyncBaseRepository との統合](#repom-asyncbaserepository-との統合)
+6. [ベストプラクティス](#ベストプラクティス)
+7. [トラブルシューティング](#トラブルシューティング)
+
+---
+
+## はじめに
+
+### fast-domain の非同期サポート
+
+fast-domain v2.0 から、全ての CRUD デコレータが**同期・非同期を自動判定**するようになりました。
+
+**主な特徴:**
+- ✅ 単一のデコレータで同期・非同期両対応
+- ✅ 既存の同期コードは変更不要（破壊的変更なし）
+- ✅ 関数を `async def` にするだけで非同期版が使える
+- ✅ repom の `AsyncBaseRepository` と完全統合
+
+### 対応デコレータ
+
+| デコレータ | 同期版 | 非同期版 |
+|-----------|--------|---------|
+| `list_endpoint` | ✅ | ✅ |
+| `read_endpoint` | ✅ | ✅ |
+| `create_endpoint` | ✅ | ✅ |
+| `update_endpoint` | ✅ | ✅ |
+| `delete_endpoint` | ✅ | ✅ |
+
+---
+
+## 基本的な使い方
+
+### 同期版（既存コード）
+
+```python
+from fastapi import APIRouter, Depends
+from fast_domain.decorators import create_endpoint
+from fast_domain.dependencies import CreateResponse
+from your_project.repositories import TaskRepository  # BaseRepository
+
+router = APIRouter()
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):  # 普通の def
+    pass
+```
+
+### 非同期版（async def にするだけ）
+
+```python
+from fastapi import APIRouter, Depends
+from fast_domain.decorators import create_endpoint
+from fast_domain.dependencies import CreateResponse
+from your_project.repositories import TaskRepository  # AsyncBaseRepository
+
+router = APIRouter()
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+async def create_task(payload: TaskCreate):  # async def
+    pass
+```
+
+**変更点は `async def` だけ！**
+
+---
+
+## デコレータの非同期対応
+
+### ランタイム判定の仕組み
+
+デコレータは `inspect.iscoroutinefunction()` で関数の型を判定し、適切なラッパーを返します：
+
+```python
+def create_endpoint(repository_class, ...):
+    def decorator(func):
+        if inspect.iscoroutinefunction(func):
+            # 関数が async def → 非同期版
+            @wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                repo = repository_class(session=kwargs['session'])
+                item = await repo.dict_save(...)  # await
+                return result
+            return async_wrapper
+        else:
+            # 関数が普通の def → 同期版
+            @wraps(func)
+            def sync_wrapper(*args, **kwargs):
+                repo = repository_class(session=kwargs['session'])
+                item = repo.dict_save(...)  # 同期呼び出し
+                return result
+            return sync_wrapper
+    return decorator
+```
+
+### 全デコレータ共通の動作
+
+| 操作 | 同期版 | 非同期版 |
+|------|--------|---------|
+| リポジトリメソッド | `repo.find()` | `await repo.find()` |
+| 保存 | `repo.dict_save()` | `await repo.dict_save()` |
+| 更新 | `repo.save()` | `await repo.save()` |
+| 削除 | `repo.remove()` | `await repo.remove()` |
+| 取得 | `repo.get_by()` | `await repo.get_by()` |
+
+### 各デコレータの使用例
+
+#### list_endpoint
+
+```python
+# 同期版
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository, default_order_by="created_at:desc")
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    pass
+
+# 非同期版
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository, default_order_by="created_at:desc")
+async def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    pass
+```
+
+#### create_endpoint
+
+```python
+# 同期版
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title"])
+def create_task(payload: TaskCreate):
+    pass
+
+# 非同期版
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository, unique_fields=["title"])
+async def create_task(payload: TaskCreate):
+    pass
+```
+
+#### update_endpoint
+
+```python
+# 同期版
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, array_fields=["tags"])
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+
+# 非同期版
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, array_fields=["tags"])
+async def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+---
+
+## find_and_serialize の非同期版
+
+### async_find_and_serialize
+
+`find_and_serialize` に加えて、`async_find_and_serialize` が追加されました。
+
+#### 同期版
+
+```python
+from fast_domain.dependencies import find_and_serialize
+
+@router.get("/tasks", response_model=ListResponse)
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    return find_and_serialize(
+        TaskRepository,
+        filter_params,
+        pagination,
+        order_params,
+        include_count=True,
+    )
+```
+
+#### 非同期版
+
+```python
+from fast_domain.dependencies import async_find_and_serialize
+
+@router.get("/tasks", response_model=ListResponse)
+async def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    return await async_find_and_serialize(
+        TaskRepository,
+        filter_params,
+        pagination,
+        order_params,
+        include_count=True,
+    )
+```
+
+### 関数の比較
+
+| 項目 | find_and_serialize | async_find_and_serialize |
+|------|-------------------|-------------------------|
+| 定義 | `def` | `async def` |
+| 呼び出し | `find_and_serialize(...)` | `await async_find_and_serialize(...)` |
+| Repository | `BaseRepository` | `AsyncBaseRepository` |
+| count | `repo.count_by_params()` | `await repo.count_by_params()` |
+| find | `repo.find()` | `await repo.find()` |
+
+---
+
+## repom AsyncBaseRepository との統合
+
+### AsyncBaseRepository の基本
+
+repom v2.0 から `AsyncBaseRepository` が追加されました。
+
+詳細は [repom Async Repository Guide](../../submod/repom/docs/guides/async_repository_guide.md) を参照してください。
+
+### リポジトリの定義
+
+#### 同期版
+
+```python
+from repom.base_repository import BaseRepository
+from your_project.models import Task
+
+class TaskRepository(BaseRepository[Task]):
+    pass
+```
+
+#### 非同期版
+
+```python
+from repom.async_base_repository import AsyncBaseRepository
+from your_project.models import Task
+
+class TaskRepository(AsyncBaseRepository[Task]):
+    pass
+```
+
+### Session の取得
+
+#### 同期版
+
+```python
+from fastapi import Depends
+from repom.session import get_db_session
+from sqlalchemy.orm import Session
+
+@router.get("/tasks")
+def read_tasks(session: Session = Depends(get_db_session)):
+    repo = TaskRepository(session)
+    tasks = repo.find()  # 同期
+    return tasks
+```
+
+#### 非同期版
+
+```python
+from fastapi import Depends
+from repom.async_session import get_async_db_session
+from sqlalchemy.ext.asyncio import AsyncSession
+
+@router.get("/tasks")
+async def read_tasks(session: AsyncSession = Depends(get_async_db_session)):
+    repo = TaskRepository(session)
+    tasks = await repo.find()  # await
+    return tasks
+```
+
+### FastAPI Users との統合
+
+FastAPI Users v13 は完全に非同期なので、`AsyncBaseRepository` を使います。
+
+```python
+from fastapi_users.db import SQLAlchemyUserDatabase
+from sqlalchemy.ext.asyncio import AsyncSession
+
+async def get_user_db(session: AsyncSession = Depends(get_async_db_session)):
+    yield SQLAlchemyUserDatabase(session, User)
+
+# 認証が有効な fast-domain では自動的に非同期を使用
+from fast_domain.testing import create_db_test_users
+
+async def setup_test_users(async_db_test: AsyncSession):
+    users = await create_db_test_users(async_db_test, count=5)
+    return users
+```
+
+---
+
+## ベストプラクティス
+
+### ✅ DO: 関数の型で判断
+
+```python
+# Good: async def なら AsyncBaseRepository を使う
+@router.post("/tasks")
+@create_endpoint(TaskRepository)  # AsyncBaseRepository
+async def create_task(payload: TaskCreate):
+    pass
+
+# Good: 普通の def なら BaseRepository を使う
+@router.post("/tasks")
+@create_endpoint(TaskRepository)  # BaseRepository
+def create_task(payload: TaskCreate):
+    pass
+```
+
+### ✅ DO: Session 型と Repository 型を一致させる
+
+```python
+# Good: AsyncSession + AsyncBaseRepository
+async def endpoint(session: AsyncSession = Depends(get_async_db_session)):
+    repo = TaskRepository(session)  # AsyncBaseRepository
+    await repo.find()
+
+# Good: Session + BaseRepository
+def endpoint(session: Session = Depends(get_db_session)):
+    repo = TaskRepository(session)  # BaseRepository
+    repo.find()
+```
+
+### ❌ DON'T: Session 型と Repository 型を混在させない
+
+```python
+# Bad: AsyncSession + BaseRepository (実行時エラー)
+async def endpoint(session: AsyncSession = Depends(get_async_db_session)):
+    repo = TaskRepository(session)  # BaseRepository (同期版)
+    repo.find()  # エラー: async session では動作しない
+
+# Bad: Session + AsyncBaseRepository (実行時エラー)
+def endpoint(session: Session = Depends(get_db_session)):
+    repo = TaskRepository(session)  # AsyncBaseRepository (非同期版)
+    await repo.find()  # エラー: async def の外で await できない
+```
+
+### ✅ DO: デコレータは自動判定に任せる
+
+```python
+# Good: デコレータは同じまま、関数の型だけ変える
+@router.post("/tasks")
+@create_endpoint(TaskRepository)  # 同じデコレータ
+async def create_task(payload: TaskCreate):  # async def に変更
+    pass
+```
+
+### ✅ DO: 段階的な移行
+
+既存の同期コードを非同期に移行する場合、エンドポイントごとに段階的に移行できます：
+
+```python
+# Step 1: 既存の同期エンドポイント
+@router.get("/tasks")
+@list_endpoint(TaskRepository)  # BaseRepository
+def read_tasks(...):
+    pass
+
+# Step 2: 新しいエンドポイントから非同期に
+@router.post("/tasks")
+@create_endpoint(TaskRepository)  # AsyncBaseRepository
+async def create_task(...):
+    pass
+
+# Step 3: 徐々に既存エンドポイントも移行
+@router.get("/tasks")
+@list_endpoint(TaskRepository)  # AsyncBaseRepository に変更
+async def read_tasks(...):  # async def に変更
+    pass
+```
+
+### ✅ DO: テストコードも統一
+
+```python
+# Good: 同期テスト
+def test_create_task(db_test, api_client):
+    response = api_client.post("/tasks", json={"title": "Test"})
+    assert response.status_code == 201
+
+# Good: 非同期テスト
+async def test_create_task(async_db_test, async_api_client):
+    response = await async_api_client.post("/tasks", json={"title": "Test"})
+    assert response.status_code == 201
+```
+
+---
+
+## トラブルシューティング
+
+### 問題 1: `coroutine object is not subscriptable`
+
+**症状:**
+```python
+TypeError: 'coroutine' object is not subscriptable
+```
+
+**原因:** 同期関数で非同期リポジトリメソッドを呼んでいる
+
+**解決策:** 関数を `async def` に変更
+
+```python
+# Before
+@router.get("/tasks")
+@list_endpoint(TaskRepository)  # AsyncBaseRepository
+def read_tasks(...):  # 普通の def
+    pass
+
+# After
+@router.get("/tasks")
+@list_endpoint(TaskRepository)  # AsyncBaseRepository
+async def read_tasks(...):  # async def
+    pass
+```
+
+### 問題 2: `SyntaxError: 'await' outside async function`
+
+**症状:**
+```python
+SyntaxError: 'await' outside async function
+```
+
+**原因:** 普通の関数内で `await` を使っている
+
+**解決策:** 関数を `async def` に変更
+
+```python
+# Before
+def endpoint():
+    result = await repo.find()  # エラー
+
+# After
+async def endpoint():
+    result = await repo.find()  # OK
+```
+
+### 問題 3: `database is locked`
+
+**症状:**
+```
+sqlite3.OperationalError: database is locked
+```
+
+**原因:** 同期・非同期のセッションを混在させている
+
+**解決策:** テストで同じセッション型を使う
+
+```python
+# Bad: 混在させている
+async def test_task(async_db_test, db_test):
+    await create_task(async_db_test)  # async
+    task = get_task(db_test)  # sync - エラー
+
+# Good: 統一している
+async def test_task(async_db_test):
+    await create_task(async_db_test)  # async
+    task = await get_task(async_db_test)  # async
+```
+
+### 問題 4: `RuntimeWarning: coroutine was never awaited`
+
+**症状:**
+```
+RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+```
+
+**原因:** Mock を使ったテストで `await` を忘れている
+
+**解決策:** Mock の戻り値に `await` を追加
+
+```python
+# Before
+mock_repo.find.return_value = [task1, task2]
+result = await endpoint()  # エラー
+
+# After
+mock_repo.find = AsyncMock(return_value=[task1, task2])
+result = await endpoint()  # OK
+```
+
+### 問題 5: Repository と Session の型が一致しない
+
+**症状:**
+```python
+AttributeError: 'AsyncSession' object has no attribute 'query'
+```
+
+**原因:** `AsyncSession` で `BaseRepository`（同期版）を使っている
+
+**解決策:** Repository を `AsyncBaseRepository` に変更
+
+```python
+# Before
+class TaskRepository(BaseRepository[Task]):  # 同期版
+    pass
+
+# After
+class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
+    pass
+```
+
+---
+
+## まとめ
+
+### キーポイント
+
+1. **単一のデコレータ**: `@create_endpoint` などは同期・非同期両対応
+2. **関数の型で判定**: `async def` かどうかで自動判定
+3. **Repository の統一**: `async def` なら `AsyncBaseRepository`、普通の `def` なら `BaseRepository`
+4. **Session の統一**: `AsyncSession` と `Session` を混在させない
+5. **段階的移行**: エンドポイントごとに移行可能
+
+### チェックリスト
+
+- [ ] 関数を `async def` に変更した？
+- [ ] Repository を `AsyncBaseRepository` に変更した？
+- [ ] Session を `AsyncSession` に変更した？
+- [ ] `await` を忘れていない？
+- [ ] テストも非同期に統一した？
+
+### 関連ドキュメント
+
+- **[Decorators Guide](./decorators/README.md)**: デコレータの基本
+- **[repom Async Repository Guide](../../submod/repom/docs/guides/async_repository_guide.md)**: AsyncBaseRepository の詳細
+- **[Technical: Async Support](../technical/async_support_technical.md)**: 技術的な実装詳細
+
+---
+
+**最終更新**: 2025-12-22  
+**バージョン**: 1.0

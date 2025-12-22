@@ -45,6 +45,37 @@ def create_task(payload: TaskCreate):
 | `unique_fields=["title"]` | `"Task with this title already exists"` |
 | `unique_fields` なし | `"Duplicate task detected"` |
 
+## ⚡ 非同期サポート
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)  # BaseRepository
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
+### 非同期版
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)  # AsyncBaseRepository
+async def create_task(payload: TaskCreate):  # async def に変更するだけ
+    """タスクを作成"""
+    pass
+```
+
+**変更点:**
+- `def` → `async def`
+- `BaseRepository` → `AsyncBaseRepository`
+- デコレータは同じまま
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
 エンドポイント関数で `_created_result` パラメータを受け取ることで、作成後の処理を追加できます：

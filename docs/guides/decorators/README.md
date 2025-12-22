@@ -60,6 +60,48 @@ def create_task(payload: TaskCreate):
 
 **各エンドポイント約5行のみ！**
 
+## 🔄 非同期サポート（Async Support）
+
+**全てのデコレータは同期・非同期を自動判定します。**
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版（既存コード）
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)  # BaseRepository
+def create_task(payload: TaskCreate):
+    pass
+```
+
+### 非同期版（async def にするだけ）
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)  # AsyncBaseRepository
+async def create_task(payload: TaskCreate):  # ← async def
+    pass
+```
+
+### 判定の仕組み
+
+デコレータは `inspect.iscoroutinefunction()` で関数の型を判定し、適切なラッパーを返します：
+
+- `async def` → 非同期版（`await repo.dict_save(...)`）
+- 普通の `def` → 同期版（`repo.dict_save(...)`）
+
+### 使い分けガイド
+
+| 項目 | 同期版 | 非同期版 |
+|------|--------|---------|
+| 関数定義 | `def` | `async def` |
+| Repository | `BaseRepository` | `AsyncBaseRepository` |
+| Session | `Session` | `AsyncSession` |
+| 用途 | 既存コード、シンプルなAPI | 高並行性、I/Oバウンド |
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 🔄 Optional Result Pattern
 
 全てのデコレータは「Optional Result Pattern」をサポートしています。
@@ -191,11 +233,12 @@ def read_tasks(...):
 
 ## 🔗 関連ドキュメント
 
+- **[Async Support Guide](../async_support_guide.md)**: 非同期サポートの詳細
 - **[Validator Mixin Pattern](../patterns.md)**: Pydantic バリデーションの共有パターン
 - **[Signature Modification Pattern](../signature_modification_pattern.md)**: 技術的詳細
 - **[repom README](../../../submod/repom/README.md)**: BaseRepository と BaseModel の詳細
 
 ---
 
-**最終更新**: 2025-11-17  
-**バージョン**: 1.0
+**最終更新**: 2025-12-22  
+**バージョン**: 2.0 (非同期サポート追加)

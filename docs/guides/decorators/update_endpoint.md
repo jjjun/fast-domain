@@ -45,6 +45,43 @@ def update_task_by_key(
     pass
 ```
 
+## ⚡ 非同期サポート
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+):
+    """タスクを更新"""
+    pass
+```
+
+### 非同期版
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
+async def update_task(  # async def に変更するだけ
+    task_id: int,
+    payload: TaskUpdate,
+):
+    """タスクを更新"""
+    pass
+```
+
+**変更点:**
+- `def` → `async def`
+- `BaseRepository` → `AsyncBaseRepository`
+- デコレータは同じまま
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 📦 配列フィールドの処理
 
 配列フィールドは、**部分更新ではなく完全置換**されます。

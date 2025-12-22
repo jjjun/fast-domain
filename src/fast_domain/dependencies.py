@@ -117,8 +117,9 @@ def find_and_serialize(
     total: int | None = None,
     include_count: bool = False,
     session: Session | None = None,
+    is_async: bool = False,
 ) -> Dict[str, Any]:
-    """Execute a repository find operation and serialize the results.
+    """Execute a repository find operation and serialize the results (sync version).
 
     This is a convenience helper to reduce boilerplate in API route handlers that
     follow the common pattern of:
@@ -137,6 +138,7 @@ def find_and_serialize(
         total: Optional total count to include in response (if not provided, will be None)
         include_count: If True, automatically calls repo.count_by_params() to get total count
         session: Optional SQLAlchemy session to use (e.g., request-scoped or test override)
+        is_async: Deprecated parameter (ignored). Use async_find_and_serialize for async operations.
 
     Returns:
         Dictionary with 'items' and 'total' keys suitable for ListResponse
@@ -185,6 +187,64 @@ def find_and_serialize(
     return serialize_records(records, total, record_modifier)
 
 
+async def async_find_and_serialize(
+    repository_class: type,
+    filter_params: Any,
+    pagination: Dict[str, int],
+    order_params: Dict[str, str | None],
+    record_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    total: int | None = None,
+    include_count: bool = False,
+    session: Session | None = None,
+) -> Dict[str, Any]:
+    """Execute a repository find operation and serialize the results (async version).
+
+    Same as find_and_serialize but uses await for async repository methods.
+
+    Args:
+        repository_class: The async repository class to instantiate
+        filter_params: Filter parameters to pass to the repository's find method
+        pagination: Dictionary with 'offset' and 'limit' keys from pagination_params dependency
+        order_params: Dictionary with 'order_by' key from order_by_params dependency
+        record_modifier: Optional function to modify each record's dictionary before returning
+        query_modifier: Optional function to modify query_params before query execution
+        total: Optional total count to include in response
+        include_count: If True, automatically calls repo.count_by_params() to get total count
+        session: Optional AsyncSession to use
+
+    Returns:
+        Dictionary with 'items' and 'total' keys suitable for ListResponse
+
+    Example:
+        @router.get("/voice_script_line_logs", response_model=ListResponse)
+        async def read_voice_script_line_logs(
+            pagination: dict = Depends(pagination_params),
+            order_params: dict = Depends(order_by_params),
+            filter_params: VoiceScriptLineLogFilterParams = Depends(voice_script_line_log_filter_params),
+        ):
+            return await async_find_and_serialize(
+                VoiceScriptLineLogRepository,
+                filter_params,
+                pagination,
+                order_params,
+            )
+    """
+    repo = repository_class(session=session) if session is not None else repository_class()
+    query_params = {**pagination, **order_params}
+
+    # Apply query modifier before executing the query
+    if query_modifier is not None:
+        query_modifier(query_params, repo)
+
+    # Automatically get count if requested and not provided
+    if include_count and total is None:
+        total = await repo.count_by_params(filter_params)
+
+    records = await repo.find(filter_params, **query_params)
+    return serialize_records(records, total, record_modifier)
+
+
 __all__ = [
     "ListResponse",
     "ItemResponse",
@@ -197,4 +257,5 @@ __all__ = [
     "extract_params",
     "serialize_records",
     "find_and_serialize",
+    "async_find_and_serialize",
 ]

@@ -45,6 +45,37 @@ def delete_task_by_slug(slug: str):
     pass
 ```
 
+## ⚡ 非同期サポート
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版
+
+```python
+@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@delete_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
+def delete_task(task_id: int):
+    """タスクを削除"""
+    pass
+```
+
+### 非同期版
+
+```python
+@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@delete_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
+async def delete_task(task_id: int):  # async def に変更するだけ
+    """タスクを削除"""
+    pass
+```
+
+**変更点:**
+- `def` → `async def`
+- `BaseRepository` → `AsyncBaseRepository`
+- デコレータは同じまま
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
 エンドポイント関数で `_deleted_result` パラメータを受け取ることで、削除後の処理を追加できます：

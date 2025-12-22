@@ -45,6 +45,37 @@ def read_task_by_slug(slug: str):
     pass
 ```
 
+## ⚡ 非同期サポート
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
+def read_task(task_id: int):
+    """タスクを取得"""
+    pass
+```
+
+### 非同期版
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
+async def read_task(task_id: int):  # async def に変更するだけ
+    """タスクを取得"""
+    pass
+```
+
+**変更点:**
+- `def` → `async def`
+- `BaseRepository` → `AsyncBaseRepository`
+- デコレータは同じまま
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
 エンドポイント関数で `_item_result` パラメータを受け取ることで、結果を加工できます：

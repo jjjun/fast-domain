@@ -47,6 +47,43 @@ def read_tasks(
     pass
 ```
 
+## ⚡ 非同期サポート
+
+関数を `async def` にするだけで、自動的に非同期版が使われます。
+
+### 同期版
+
+```python
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository)  # BaseRepository
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    pass
+```
+
+### 非同期版
+
+```python
+@router.get("/tasks", response_model=ListResponse)
+@list_endpoint(TaskRepository)  # AsyncBaseRepository
+async def read_tasks(  # async def に変更するだけ
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(order_by_params),
+    filter_params: TaskFilterParams = Depends(),
+):
+    pass
+```
+
+**変更点:**
+- `def` → `async def`
+- `BaseRepository` → `AsyncBaseRepository`
+- デコレータは同じまま
+
+詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
+
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
 エンドポイント関数で `_list_result` パラメータを受け取ることで、結果を加工できます：
