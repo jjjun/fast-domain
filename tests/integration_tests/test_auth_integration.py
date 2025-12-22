@@ -194,3 +194,126 @@ class TestAuthDisabled:
         response = api_client.get("/auth/me")
         # Auth routes exist but authentication is disabled → 401
         assert response.status_code == 401
+
+
+class TestExplicitSchemas:
+    """Tests for explicit authentication schemas (LoginRequest, TokenResponse, etc.)."""
+
+    @pytest.mark.asyncio
+    async def test_login_returns_token_response_schema(self, auth_api_client, test_user):
+        """Test login endpoint returns TokenResponse schema."""
+        response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            }
+        )
+        assert response.status_code == 200
+
+        # TokenResponse スキーマを検証
+        data = response.json()
+        assert "access_token" in data
+        assert "token_type" in data
+        assert data["token_type"] == "bearer"
+        assert isinstance(data["access_token"], str)
+        assert len(data["access_token"]) > 0
+
+    @pytest.mark.asyncio
+    async def test_logout_returns_logout_response_schema(self, auth_api_client, test_user):
+        """Test logout endpoint returns LogoutResponse schema."""
+        # まずログイン
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            }
+        )
+        token = login_response.json()["access_token"]
+
+        # ログアウト
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/logout",
+            token,
+        )
+
+        # FastAPI Users のログアウトは 204 No Content を返す
+        assert response.status_code == 204
+
+        # 204 の場合はレスポンスボディなし
+        # LogoutResponse スキーマは将来的にカスタムエンドポイントで実装予定
+
+    @pytest.mark.asyncio
+    async def test_me_returns_me_response_schema(self, auth_api_client, test_user):
+        """Test /auth/me endpoint returns MeResponse schema."""
+        # まずログイン
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            }
+        )
+        token = login_response.json()["access_token"]
+
+        # 現在のユーザー情報を取得
+        response = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/auth/me",
+            token,
+        )
+        assert response.status_code == 200
+
+        # MeResponse スキーマを検証
+        data = response.json()
+        assert "id" in data
+        assert "email" in data
+        assert "role" in data
+        assert "is_active" in data
+        assert "is_superuser" in data
+        assert "is_verified" in data
+
+        # データ型を検証
+        assert isinstance(data["id"], int)
+        assert isinstance(data["email"], str)
+        assert isinstance(data["role"], str)
+        assert isinstance(data["is_active"], bool)
+        assert isinstance(data["is_superuser"], bool)
+        assert isinstance(data["is_verified"], bool)
+
+        # 実際の値を検証
+        assert data["email"] == test_user.email
+        assert data["role"] == test_user.role
+
+    @pytest.mark.asyncio
+    async def test_login_with_invalid_credentials_returns_error_response(self, auth_api_client):
+        """Test login with invalid credentials returns ErrorResponse schema."""
+        response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": "nonexistent@example.com",
+                "password": "WrongPassword123!",
+            }
+        )
+
+        # FastAPI Users は無効な認証情報に対して 400 Bad Request を返す
+        assert response.status_code == 400
+        data = response.json()
+        assert "detail" in data
+        assert isinstance(data["detail"], str)
+        assert len(data["detail"]) > 0
+
+    @pytest.mark.asyncio
+    async def test_me_without_token_returns_error_response(self, auth_api_client):
+        """Test /auth/me without token returns ErrorResponse schema."""
+        response = auth_api_client.get("/auth/me")
+
+        # ErrorResponse スキーマを検証（401 Unauthorized）
+        assert response.status_code == 401
+        data = response.json()
+        assert "detail" in data
+        assert isinstance(data["detail"], str)
