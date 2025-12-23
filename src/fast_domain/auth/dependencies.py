@@ -14,6 +14,7 @@ from fast_domain.auth.backend import (
     current_superuser,
     current_user,
     current_verified_user,
+    fastapi_users,
 )
 from fast_domain.auth.models import User, UserRole
 
@@ -23,6 +24,9 @@ get_current_user = current_user
 get_current_active_user = current_active_user
 get_current_verified_user = current_verified_user
 get_current_superuser = current_superuser
+
+# Optional authentication (認証任意)
+current_user_optional = fastapi_users.current_user(optional=True)
 
 
 def get_current_user_with_role(required_role: str | UserRole):
@@ -85,4 +89,41 @@ def require_user(user: User = Depends(get_current_active_user)) -> User:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User role or higher required",
         )
+    return user
+
+
+async def get_optional_user(
+    user: Optional[User] = Depends(current_user_optional),
+) -> Optional[User]:
+    """認証トークンがあればユーザーを取得、なければ None を返す
+
+    未ログイン状態でもエラーを出さずに API を呼び出せるようにする。
+    認証は任意（Optional）で、トークンがない場合や無効な場合は None を返す。
+
+    FastAPI Users の optional=True 機能を使用しているため、
+    トークンエラー時に HTTPException を投げずに None を返す。
+
+    Args:
+        user: FastAPI Users が取得したユーザー（None の場合あり）
+
+    Returns:
+        ログイン中のユーザー、または None
+
+    Examples:
+        >>> from fast_domain.auth import get_optional_user
+        >>>
+        >>> @router.get("/items")
+        >>> def list_items(current_user: Optional[User] = Depends(get_optional_user)):
+        >>>     if current_user:
+        >>>         # ログイン済み：パーソナライズされた結果
+        >>>         return get_items_for_user(current_user.id)
+        >>>     else:
+        >>>         # 未ログイン：デフォルトの結果
+        >>>         return get_public_items()
+
+    Note:
+        - get_current_active_user との違い：
+          - get_current_active_user: 認証必須、エラー時に 401
+          - get_optional_user: 認証任意、エラー時に None
+    """
     return user

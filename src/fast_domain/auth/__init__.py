@@ -20,6 +20,10 @@ Usage:
 """
 
 from fast_domain.auth.decorators import require_auth, require_role
+from fast_domain.auth.dependencies import (
+    get_current_active_user,
+    get_optional_user,
+)
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.schemas import UserCreate, UserRead, UserUpdate
 
@@ -31,4 +35,6 @@ __all__ = [
     "UserUpdate",
     "require_role",
     "require_auth",
+    "get_current_active_user",
+    "get_optional_user",
 ]

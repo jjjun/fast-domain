@@ -208,6 +208,123 @@ def list_my_tasks(current_user: User = Depends(get_current_active_user)):
     return {"user_id": current_user.id, "email": current_user.email}
 ```
 
+## Optional Authentication（認証任意）
+
+多くの API では、未ログイン状態でもアクセス可能だが、ログイン中はパーソナライズされた情報を返したいケースがあります。`get_optional_user` を使用すると、認証を任意にできます。
+
+### 基本的な使い方
+
+```python
+from fast_domain.auth import get_optional_user, User
+from typing import Optional
+from fastapi import Depends, APIRouter
+
+router = APIRouter()
+
+@router.get("/items")
+def list_items(current_user: Optional[User] = Depends(get_optional_user)):
+    """認証は任意で、ログイン状態に応じて結果を変える"""
+    if current_user:
+        # ログイン済み：パーソナライズされた結果
+        return {
+            "items": get_items_for_user(current_user.id),
+            "favorites": get_user_favorites(current_user.id)
+        }
+    else:
+        # 未ログイン：デフォルトの結果
+        return {"items": get_public_items()}
+```
+
+### 実用例
+
+#### 例1: 商品一覧API
+
+```python
+@router.get("/products")
+def list_products(current_user: Optional[User] = Depends(get_optional_user)):
+    """商品一覧を返す。ログイン中はお気に入り状態も含む"""
+    products = get_all_products()
+    
+    if current_user:
+        # ログイン中：お気に入り情報を追加
+        favorites = get_user_favorites(current_user.id)
+        for product in products:
+            product["is_favorite"] = product["id"] in favorites
+    
+    return {"products": products}
+```
+
+#### 例2: 記事一覧API
+
+```python
+@router.get("/articles")
+def list_articles(current_user: Optional[User] = Depends(get_optional_user)):
+    """記事一覧を返す。ログイン中は「いいね」状態も含む"""
+    articles = get_public_articles()
+    
+    if current_user:
+        # ログイン中：「いいね」情報を追加
+        liked_articles = get_user_likes(current_user.id)
+        for article in articles:
+            article["is_liked"] = article["id"] in liked_articles
+    
+    return {"articles": articles}
+```
+
+### get_current_active_user との違い
+
+| 依存関数 | 認証なし時 | 認証エラー時 | is_active=False | 戻り値 | ユースケース |
+|---------|-----------|-------------|-----------------|--------|------------|
+| `get_current_active_user` | 401 エラー | 401 エラー | 401 エラー | `User` | 認証必須のエンドポイント |
+| `get_optional_user` | `None` 返却 | `None` 返却 | `None` 返却 | `Optional[User]` | 認証任意のエンドポイント |
+
+**重要な違い:**
+- `get_current_active_user`: トークンがない、または無効な場合に **HTTPException を投げる（401）**
+- `get_optional_user`: トークンがない、または無効な場合に **None を返す（エラーなし）**
+
+### デコレータとの組み合わせ（制限事項）
+
+現在、`@list_endpoint` などの fast-domain デコレータは `get_optional_user` を直接サポートしていません。Optional 認証が必要な場合は、手動でエンドポイントを実装してください：
+
+```python
+from fast_domain.auth import get_optional_user
+from typing import Optional
+
+# ❌ デコレータとの組み合わせは未対応
+# @list_endpoint では current_user パラメータを直接使用できません
+
+# ✅ 代わりに手動実装を推奨
+@router.get("/items")
+def list_items(
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user)
+):
+    repo = ItemRepository(db)
+    if current_user:
+        return repo.find_all_for_user(current_user.id)
+    return repo.find_all_public()
+```
+
+### 技術的詳細
+
+`get_optional_user` は FastAPI Users の `current_user(optional=True)` 機能を使用しています：
+
+```python
+# fast_domain/auth/dependencies.py
+current_user_optional = fastapi_users.current_user(optional=True)
+
+async def get_optional_user(
+    user: Optional[User] = Depends(current_user_optional)
+) -> Optional[User]:
+    return user
+```
+
+この実装により：
+- トークンがない場合：`None` を返す（エラーなし）
+- トークンが無効な場合：`None` を返す（エラーなし）
+- トークンが有効な場合：`User` オブジェクトを返す
+- 非アクティブユーザー：`None` を返す（optional=True のため）
+
 ## セキュリティのベストプラクティス
 
 ### 1. Secret Key の管理
