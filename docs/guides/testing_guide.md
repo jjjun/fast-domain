@@ -465,261 +465,90 @@ def test_custom_sync_session(auth_client_factory, async_db_test, db_test):
 
 ## ⚠️ セッション管理の注意事項
 
-### `create_test_user_with_role()` の制限
+### ヘルパー関数の使い分け
 
-`create_test_user_with_role()` は **API リクエスト経由** でユーザーを作成します。
-そのため、以下の制限があります：
+| ヘルパー関数 | 作成方法 | Repository参照 | 用途 |
+|-------------|---------|---------------|------|
+| `create_test_user_with_role()` | API経由 | ❌ 不可 | 認証トークン取得 |
+| `create_db_test_users()` | 直接DB (async) | ✅ 可能 | Async Repository |
+| `create_db_test_users_sync()` | 直接DB (sync) | ✅ 可能 | Sync Repository |
 
-**制限事項:**
-- ✅ **API エンドポイントのテスト**: 問題なし（トークン取得が目的）
-- ✅ **認証が必要なエンドポイント**: 問題なし（Authorization ヘッダーが必要）
-- ❌ **Repository から User を参照**: 不可能（セッションが異なる）
-- ❌ **User との関連モデル**: `user` が None になる
-- ❌ **Eager loading (`joinedload(Model.user)`）**: 動作しない
+### 制限事項と理由
 
-**理由:**
+`create_test_user_with_role()` は API 経由でユーザーを作成するため、以下の制限があります：
 
-API リクエストは専用のセッションで処理されるため、テストの `db_test` セッションからは「ユーザーが存在しない」ように見えます。
+- Repository から User を参照できない
+- 関連モデルで `user` が None になる  
+- Eager loading (`joinedload(Model.user)`) が動作しない
 
-```python
-# create_test_user_with_role() の内部動作
-def create_test_user_with_role(client, email, password, role):
-    # API リクエスト（別セッション）
-    register_response = client.post("/auth/register", json={...})
-    login_response = client.post("/auth/login", data={...})
-    return login_response.json()
-```
-
-### ❌ 動作しない例
-
-```python
-def test_user_relationship_wrong(auth_api_client, db_test):
-    """❌ この方法は動作しません"""
-    from fast_domain.testing import create_test_user_with_role
-    
-    # API経由でユーザーを作成
-    auth_data = create_test_user_with_role(
-        auth_api_client,
-        email="user1@example.com",
-        password="password123",
-        role="user"
-    )
-    
-    # Repository から参照を試みる
-    from your_project.repositories import UserStatusRepository
-    repo = UserStatusRepository(db_test)
-    
-    # ❌ user が None になる！
-    statuses = repo.find_with_user()
-    for status in statuses:
-        print(status.user)  # None！
-        print(status.user.email)  # AttributeError!
-```
-
-**エラー例:**
-```
-AttributeError: 'NoneType' object has no attribute 'email'
-```
-
-**デバッグ結果:**
-```python
-# Repository から見ると...
-print(f"Users in database: {len(repo.find_all())}")  # 0
-# API セッションとは別なので、ユーザーが見えない
-```
-
-### ✅ 正しい実装方法：`create_db_test_users()`
-
-Repository から User を参照する必要がある場合は、**`create_db_test_users()`** を使用してください。
-
-**`create_db_test_users(session, count=3, role="user", password="password123")`**
-
-この関数で作成されたユーザーは、Repository の `db_test` セッションから正しく参照できます。
-
-```python
-import pytest
-import pytest_asyncio
-from fast_domain.testing import create_db_test_users
-
-@pytest_asyncio.fixture
-async def test_users(async_db_test):
-    """Repository から参照可能なテストユーザー
-    
-    この方法で作成されたユーザーは、Repository の db_test セッションから
-    正しく参照できます。
-    """
-    return await create_db_test_users(async_db_test, count=3)
-
-
-@pytest.mark.asyncio
-async def test_user_relationship_correct(test_users, db_test):
-    """✅ この方法は正しく動作します"""
-    from your_project.repositories import UserStatusRepository
-    
-    # Repository から参照
-    repo = UserStatusRepository(db_test)
-    statuses = repo.find_with_user()
-    
-    # ✅ user が正しく取得できる
-    for status in statuses:
-        assert status.user is not None
-        print(f"User: {status.user.email}")  # 正しく表示される
-        assert status.user.email.endswith("@test.com")
-```
-
-### カスタマイズ例
-
-プロジェクトのニーズに応じてカスタマイズできます：
-
-```python
-@pytest_asyncio.fixture
-async def admin_user(async_db_test):
-    """管理者ユーザー（1人）"""
-    users = await create_db_test_users(
-        async_db_test,
-        count=1,
-        role="admin",
-        email_prefix="admin"
-    )
-    return users[0]  # 1人だけなのでリストから取り出す
-
-
-@pytest_asyncio.fixture
-async def many_users(async_db_test):
-    """大量のユーザー"""
-    return await create_db_test_users(
-        async_db_test,
-        count=100,
-        email_prefix="bulk_user"
-    )
-
-
-@pytest_asyncio.fixture
-async def users_with_statuses(async_db_test, test_users, sample_video):
-    """視聴状態を持つユーザー（カスタム関連データ）"""
-    from your_project.models import VideoUserStatus
-    
-    statuses = []
-    for i, user in enumerate(test_users):
-        status = VideoUserStatus(
-            user_id=user.id,
-            video_id=sample_video.id,
-            status=["watching", "completed", "dropped"][i],
-            rating=[None, 10, 7][i]
-        )
-        async_db_test.add(status)
-        statuses.append(status)
-    
-    await async_db_test.commit()
-    
-    # オブジェクトをリフレッシュ
-    for status in statuses:
-        await async_db_test.refresh(status)
-    
-    return statuses
-```
-
-### 📊 使い分けガイド
-
-| テストシナリオ | 使用するもの | 理由 |
-|--------------|------------|------|
-| API エンドポイントのテスト | `create_test_user_with_role()` | トークン取得が目的 |
-| 認証が必要なエンドポイント | `create_test_user_with_role()` | Authorization ヘッダーが必要 |
-| Repository から User を参照 | `create_db_test_users()` | セッションを共有 |
-| User との関連モデルのテスト | `create_db_test_users()` | Eager loading が必要 |
-| SNS機能（ユーザー情報表示） | `create_db_test_users()` | user.email などを表示 |
-| 複数ユーザーのシナリオ | `create_db_test_users()` | カスタマイズ可能 |
+**理由:** API リクエストは別セッションで処理されるため、テストの `db_test` セッションからはユーザーが見えません。
 
 ### 判断フロー
 
 ```
-テストで User データが必要？
-  ↓
-  Yes → Repository から参照する？
-         ↓
-         Yes → create_db_test_users() を使用 ✅
-         ↓
-         No → API だけで完結？
-              ↓
-              Yes → create_test_user_with_role() を使用 ✅
+トークンが必要？
+├─ Yes → create_test_user_with_role() ✅
+└─ No → Repository で User 参照？
+    ├─ Yes → Async Repository?
+    │   ├─ Yes → create_db_test_users() ✅
+    │   └─ No  → create_db_test_users_sync() ✅
+    └─ No → create_test_user_with_role() ✅
 ```
 
-### 実例比較
+### 基本的な使い方
 
-#### ❌ 動作しない実装（mine-py の実際の問題）
-
+**API テスト（トークン取得）:**
 ```python
-# tests/domains/anime/test_ani_video_user_status_api.py
-def test_list_user_statuses_wrong(auth_api_client, multiple_users_with_statuses):
-    """特定アニメに対する全ユーザーの視聴状態を取得"""
-    # multiple_users_with_statuses が create_test_user_with_role() を使用
-    response = auth_api_client.get("/ani/video/items/1/user_statuses")
-    
-    # ❌ user が None なのでエラー
-    for item in response.json()["items"]:
-        print(item["user"]["email"])  # AttributeError: 'NoneType' object has no attribute 'email'
+from fast_domain.testing import create_test_user_with_role, authenticated_request
+
+def test_api(auth_api_client):
+    auth_data = create_test_user_with_role(
+        auth_api_client, 
+        email="user@test.com", 
+        password="pass123", 
+        role="user"
+    )
+    response = authenticated_request(
+        auth_api_client, 
+        "GET", 
+        "/auth/me", 
+        auth_data["access_token"]
+    )
+    assert response.status_code == 200
 ```
 
-**デバッグ出力:**
-```
-[DEBUG] Users in database: 0  # ← Repository から見えない
-[DEBUG] Results: 3 items
-  [0] id=1, user_id=1, user=None  # ← user が None
-  [1] id=2, user_id=2, user=None
-  [2] id=3, user_id=3, user=None
-```
-
-#### ✅ 正しい実装
-
+**Repository テスト（User参照 - Async）:**
 ```python
-# tests/conftest.py
+from fast_domain.testing import create_db_test_users
+import pytest_asyncio
+
 @pytest_asyncio.fixture
-async def test_users_for_status(async_db_test):
-    """視聴状態テスト用ユーザー"""
+async def test_users(async_db_test):
     return await create_db_test_users(async_db_test, count=3)
 
-
-@pytest_asyncio.fixture
-async def multiple_users_with_statuses(async_db_test, test_users_for_status, sample_video):
-    """複数ユーザーの視聴状態"""
-    from your_project.models import VideoUserStatus
-    
-    statuses = []
-    for user in test_users_for_status:
-        status = VideoUserStatus(
-            user_id=user.id,
-            video_id=sample_video.id,
-            status="watching"
-        )
-        async_db_test.add(status)
-        statuses.append(status)
-    
-    await async_db_test.commit()
-    return statuses
-
-
-# tests/domains/anime/test_ani_video_user_status_api.py
-def test_list_user_statuses_correct(auth_api_client, multiple_users_with_statuses):
-    """特定アニメに対する全ユーザーの視聴状態を取得"""
-    response = auth_api_client.get("/ani/video/items/1/user_statuses")
-    
-    # ✅ 正しく動作
-    assert response.status_code == 200
-    for item in response.json()["items"]:
-        assert "user" in item
-        assert item["user"] is not None
-        assert "email" in item["user"]
-        assert item["user"]["email"].endswith("@test.com")
+@pytest.mark.asyncio
+async def test_repository(test_users, async_db_test):
+    repo = UserRepository(async_db_test)
+    users = await repo.find_all()
+    assert len(users) == 3
+    assert all(user.email.endswith("@test.com") for user in users)
 ```
 
-### まとめ
+**Repository テスト（User参照 - Sync）:**
+```python
+from fast_domain.testing import create_db_test_users_sync
 
-- **API テスト**: `create_test_user_with_role()` を使用（トークン取得）
-- **Repository テスト**: `create_db_test_users()` を使用（User 参照）
-- **セッション管理**: 同じセッション内で作成されたデータのみ参照可能
-- **制限を理解**: それぞれのヘルパーの役割を理解して使い分ける
+@pytest.fixture
+def test_users(db_test):
+    return create_db_test_users_sync(db_test, count=3)
 
-詳細は `src/fast_domain/testing.py` のドキュメントを参照してください。
+def test_repository_sync(test_users, db_test):
+    repo = UserRepository(db_test)
+    users = repo.find_all()
+    assert len(users) == 3
+```
+
+詳細は `src/fast_domain/testing.py` の docstring を参照してください。
 
 ---
 
@@ -1415,38 +1244,7 @@ poetry install  # repom も自動的にインストールされる
 
 ### Q2: テスト後にDBはクリーンになる？
 
-**A:** はい。`db_test` を使うテストは自動的にロールバックされます。
-
-**仕組み:**
-```python
-# conftest.py
-@pytest.fixture
-def db_test(session):
-    """Transaction Rollback fixture"""
-    transaction = session.begin_nested()
-    yield session
-    transaction.rollback()  # 自動的にロールバック
-```
-
-**検証:**
-```python
-def test_rollback_verification(db_test):
-    """ロールバックの検証"""
-    from tests.fixtures.test_models.user import User
-    
-    # テスト開始時は空
-    assert db_test.query(User).count() == 0
-    
-    # データを追加
-    user = User(name="Test", email="test@example.com")
-    db_test.add(user)
-    db_test.commit()
-    
-    # テスト内では存在
-    assert db_test.query(User).count() == 1
-    
-    # 次のテストでは自動的に0に戻る
-```
+**A:** はい。`db_test` を使うテストは Transaction Rollback により自動的にロールバックされます。テスト間でデータが残ることはありません。詳細は repom の Transaction Rollback パターンを参照してください。
 
 ### Q3: Mock と実DB、どちらを使うべき？
 
@@ -1466,16 +1264,9 @@ def test_rollback_verification(db_test):
 
 ### Q4: factory-boy の build() と create() の違いは？
 
-**A:** fast-domain では `build()` のみを実装しています。
+**A:** fast-domain では `build()` のみ実装。辞書を返すので、DB保存には手動で `db_test.add()` を使用してください。
 
-**理由:**
-- fast-domain の Factory は辞書を返す
-- `create()` は通常 DB保存を行うが、実装していない
-- DB保存が必要な場合は手動で `db_test.add()` を使う
-
-**パターン:**
 ```python
-# build() を使ったパターン
 user_data = UserFactory.build()
 user = User(**user_data)
 db_test.add(user)
@@ -1484,22 +1275,7 @@ db_test.commit()
 
 ### Q5: test_config fixture は何をするの？
 
-**A:** fast-domain の設定を一時的に変更します。
-
-**動作:**
-1. テスト開始前に元の設定を保存
-2. テスト用設定を適用（`model_locations` など）
-3. テスト終了後に元の設定を復元
-
-**使用例:**
-```python
-def test_with_config(test_config):
-    """test_config の使用例"""
-    # 自動的に設定が変更されている
-    assert test_config.model_locations == ["tests/fixtures/test_models"]
-    
-    # テスト終了後、元の設定に戻る
-```
+**A:** fast-domain の設定を一時的に変更し、テスト終了後に自動的に復元します。`model_locations` などのテスト用設定が自動適用されます。
 
 ### Q6: pytest のマーカーは使える？
 
@@ -1522,28 +1298,7 @@ def test_performance():
 
 ### Q7: カバレッジレポートはどこで見る？
 
-**A:** `htmlcov/index.html` で確認できます。
-
-```bash
-# テスト実行（カバレッジ付き）
-poetry run pytest
-
-# カバレッジレポートを開く
-# Windows
-start htmlcov/index.html
-
-# macOS
-open htmlcov/index.html
-
-# Linux
-xdg-open htmlcov/index.html
-```
-
-**現在のカバレッジ:**
-- 全体: 65%
-- decorators.py: 95%
-- schemas.py: 100%
-- config.py: 92%
+**A:** `htmlcov/index.html` で確認できます。`poetry run pytest` 実行後、ブラウザで開いてください。
 
 ### Q8: テストを並列実行できる？
 
