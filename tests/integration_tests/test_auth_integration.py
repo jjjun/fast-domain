@@ -242,7 +242,7 @@ class TestExplicitSchemas:
 
         # 統一ログアウトエンドポイントは 200 OK + LogoutResponse を返す
         assert response.status_code == 200
-        
+
         # LogoutResponse スキーマを確認
         data = response.json()
         assert "success" in data

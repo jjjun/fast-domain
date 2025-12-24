@@ -440,3 +440,38 @@ def auth_api_client_async(auth_client_factory_async):
     app.include_router(auth_router)
 
     return auth_client_factory_async(app)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def dual_auth_config():
+    """Bearer + Cookie 両方を有効化した認証設定（セッション全体で1回）
+    
+    この fixture は autouse=True により、全テスト実行前に自動的に実行されます。
+    認証バックエンドはモジュールインポート時に生成されるため、
+    pytest セッション開始時に設定することで、以降のテストで有効になります。
+    
+    Usage:
+        def test_cookie_auth(auth_api_client, dual_auth_config):
+            # Cookie 認証が有効な状態でテスト
+            response = auth_api_client.post("/auth/login", ...)
+            assert "access_token" in response.cookies
+    
+    Note:
+        - scope="session" により、全テスト実行前に1度だけ設定される
+        - autouse=True により、明示的に指定しなくても自動実行される
+        - Bearer と Cookie の両方が有効になる（実際のアプリケーションと同じ）
+    """
+    from fast_domain.config import config
+    
+    # 両方を有効化（実際のアプリケーションと同じ設定）
+    config.auth.enable = True
+    config.auth.enable_bearer = True
+    config.auth.enable_cookie = True
+    
+    # Cookie 設定（テスト用）
+    config.auth.cookie_name = "access_token"
+    config.auth.cookie_secure = False  # HTTP でテスト可能に
+    config.auth.cookie_httponly = True
+    config.auth.cookie_samesite = "lax"
+    
+    return config
