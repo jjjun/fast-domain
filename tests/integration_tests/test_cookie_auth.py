@@ -3,7 +3,8 @@
 This module tests the unified login endpoint that supports both Bearer and Cookie authentication.
 
 Test Strategy:
-- dual_auth_config fixture (autouse=True in conftest.py) enables both Bearer and Cookie at session start
+- fast-domain v0.2.0+ enables both Bearer and Cookie by default (no config needed)
+- dual_auth_config fixture (autouse=True) customizes Cookie settings for testing
 - Bearer and Cookie authentication work simultaneously (real-world scenario)
 - Clients can choose which authentication method to use
 - Cookie authentication provides httpOnly, secure, and samesite flags
@@ -11,11 +12,11 @@ Test Strategy:
 Technical Details:
 - Unified endpoint: POST /auth/login (single endpoint for all clients)
 - Response: Always returns Bearer token in body
-- Cookie: Set when config.auth.enable_cookie = True
+- Cookie: Set automatically (config.auth.enable_cookie = True by default)
 - Protected endpoints: Accept both Bearer (Authorization header) and Cookie
 - Both backends are generated at application startup (not runtime)
 
-Note: All tests automatically use dual_auth_config (autouse=True), so you don't need to explicitly depend on it.
+Note: All tests automatically use dual_auth_config (autouse=True) for Cookie test settings.
 """
 
 import pytest
@@ -92,7 +93,7 @@ class TestCookieAuthenticationEnabled:
         data = response.json()
         assert "access_token" in data
 
-        # Cookie should be set (because dual_auth_config enables it)
+        # Cookie should be set (enabled by default in v0.2.0+)
         assert "access_token" in response.cookies
         cookie_value = response.cookies.get("access_token")
         assert cookie_value is not None
@@ -101,7 +102,7 @@ class TestCookieAuthenticationEnabled:
     @pytest.mark.asyncio
     async def test_protected_endpoint_with_cookie(self, auth_api_client):
         """Protected endpoint accepts Cookie authentication.
-        
+
         Note: This test requires Cookie backend to be initialized at import time.
         Run this test file in isolation to verify Cookie functionality:
             poetry run pytest tests/integration_tests/test_cookie_auth.py::TestCookieAuthenticationEnabled::test_protected_endpoint_with_cookie -v
@@ -184,9 +185,9 @@ class TestBearerAndCookieTogether:
     @pytest.mark.asyncio
     async def test_bearer_takes_priority_over_cookie(self, auth_api_client):
         """When both Bearer and Cookie are present, Bearer takes priority.
-        
+
         This is the default behavior of FastAPI Users with multiple backends.
-        
+
         Note: This test requires Cookie backend to be initialized at import time.
         Run this test file in isolation to verify:
             poetry run pytest tests/integration_tests/test_cookie_auth.py::TestBearerAndCookieTogether::test_bearer_takes_priority_over_cookie -v
@@ -233,4 +234,3 @@ class TestCookieSecuritySettings:
         cookie_value = login_response.cookies.get("access_token")
         assert cookie_value is not None
         assert len(cookie_value) > 0
-

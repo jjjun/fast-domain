@@ -42,8 +42,9 @@ class AuthConfig:
     backend: str = field(default="jwt")  # "jwt" or "cookie" or "both"
 
     # Transport設定（認証方法）
+    # デフォルトで両方有効（APIクライアントとブラウザの両方に対応）
     enable_bearer: bool = field(default=True)   # Bearer認証（Authorizationヘッダー）
-    enable_cookie: bool = field(default=False)  # Cookie認証
+    enable_cookie: bool = field(default=True)   # Cookie認証（ブラウザ向け）
 
     # Cookie設定
     cookie_name: str = field(default="access_token")

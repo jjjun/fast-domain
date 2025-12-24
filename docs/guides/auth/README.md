@@ -84,23 +84,29 @@ headers = {"Authorization": f"Bearer {token}"}
 
 fast-domain は Bearer トークン認証に加えて、Cookie ベースの認証をサポートします。これはブラウザベースのクライアント（SPA、Web アプリ）で特に有用です。
 
-### Cookie 認証の有効化
+### Cookie 認証の設定
+
+**デフォルトで有効:** fast-domain は Bearer と Cookie 認証の両方をデフォルトで有効にしています。設定不要でブラウザと API クライアントの両方に対応できます。
 
 ```python
 # config_hook.py
 from fast_domain.config import config
 
-# Cookie 認証を有効化
-config.auth.enable_cookie = True
+# デフォルト設定（変更不要）
+config.auth.enable_bearer = True  # API クライアント向け（デフォルト: True）
+config.auth.enable_cookie = True  # ブラウザ向け（デフォルト: True）
+
+# オプション: Cookie を無効化したい場合（モバイルアプリ専用 API など）
+# config.auth.enable_cookie = False
 
 # オプション: Cookie 設定のカスタマイズ
-config.auth.cookie_name = "fast_domain_auth"  # デフォルト: "fastapiusersauth"
+config.auth.cookie_name = "access_token"      # デフォルト: "access_token"
 config.auth.cookie_secure = True              # HTTPS のみ（本番環境推奨）
 config.auth.cookie_httponly = True            # JavaScript からアクセス不可（XSS 対策）
 config.auth.cookie_samesite = "lax"           # CSRF 対策（"lax" or "strict"）
 ```
 
-**重要:** Cookie 認証を有効化すると、アプリケーション起動時に Cookie backend が生成されます。設定変更後は **必ずアプリケーションを再起動** してください。
+**重要:** 認証バックエンドはアプリケーション起動時に生成されます。設定変更後は **必ずアプリケーションを再起動** してください。
 
 ### 統一ログインエンドポイント
 
@@ -140,24 +146,31 @@ const meResponse = await fetch("http://localhost:8000/auth/me", {
 
 ### Bearer と Cookie の併用
 
-両方を有効化すると、クライアントが柔軟に認証方式を選択できます：
+**デフォルトで両方有効:** fast-domain はデフォルトで Bearer と Cookie の両方を有効にしています。クライアントが柔軟に認証方式を選択できます：
 
 ```python
-# config_hook.py
+# config_hook.py（デフォルト設定）
 config.auth.enable_bearer = True   # デフォルト: True
-config.auth.enable_cookie = True   # デフォルト: False
+config.auth.enable_cookie = True   # デフォルト: True（変更しました）
 ```
 
 **優先順位:** Bearer トークンが Cookie より優先されます（FastAPI Users の仕様）。
 
-#### 使い分けの例
+#### 認証方式の選択
 
-| クライアントタイプ | 推奨認証方式 | 理由 |
-|------------------|------------|------|
-| モバイルアプリ | Bearer トークン | Cookie サポートが限定的 |
-| SPA (React, Vue) | Cookie | ブラウザの自動管理、XSS 対策 |
-| サーバーサイド API | Bearer トークン | ステートレス、マイクロサービス向け |
-| デスクトップアプリ | Bearer トークン | Cookie ストアがない |
+**デフォルトで両方使える:** fast-domain は両方の認証方式をデフォルトで有効にしているため、クライアントが自由に選択できます。
+
+| クライアントタイプ | 自動的に使われる認証方式 | 備考 |
+|------------------|---------------------|------|
+| モバイルアプリ | Bearer トークン | Cookie サポートなし |
+| SPA (React, Vue) | Cookie（自動送信） | Bearer も使用可能 |
+| サーバーサイド API | Bearer トークン | Authorization ヘッダー |
+| デスクトップアプリ | Bearer トークン | Cookie ストアなし |
+
+**無効化が必要なケース:**
+- モバイルアプリ専用 API：`config.auth.enable_cookie = False`
+- CSRF リスクを避けたい：`config.auth.enable_cookie = False`
+- マイクロサービス間通信：Bearer のみで十分
 
 ### Cookie 認証のセキュリティ設定
 
