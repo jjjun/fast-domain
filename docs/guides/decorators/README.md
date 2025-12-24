@@ -102,6 +102,21 @@ async def create_task(payload: TaskCreate):  # ← async def
 
 詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
 
+### 非同期関数での注意点
+
+Optional Result Pattern を非同期関数で使用する場合、結果パラメータは **通常の dict** として渡されます：
+
+```python
+@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@read_endpoint(TaskRepository)
+async def read_task(task_id: int, _item_result: dict = None):
+    # _item_result は dict として渡される（coroutine ではない）
+    _item_result["item"]["extra_field"] = "custom_value"
+    return _item_result
+```
+
+デコレータが内部で `await _call_with_optional_result_async()` を使用するため、ユーザー関数には通常の dict が渡されます。
+
 ## 🔄 Optional Result Pattern
 
 全てのデコレータは「Optional Result Pattern」をサポートしています。

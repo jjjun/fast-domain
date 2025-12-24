@@ -120,6 +120,47 @@ def _call_with_optional_result(
     return result
 
 
+async def _call_with_optional_result_async(
+    func: Callable,
+    sig: inspect.Signature,
+    result_param_name: str,
+    result: dict,
+    args: tuple,
+    kwargs: dict,
+    remove_model: bool = True,
+) -> dict:
+    """Execute async function with optional result parameter injection.
+
+    Async version of _call_with_optional_result for async endpoint functions.
+
+    Args:
+        func: The async endpoint function to call
+        sig: Original function signature (before hiding parameter)
+        result_param_name: Name of result parameter to check/inject (e.g., '_created_result')
+        result: Result dict (may contain 'item' and optionally '_model')
+        args: Positional arguments to pass to func
+        kwargs: Keyword arguments to pass to func
+        remove_model: If True, remove '_model' from result before returning (default: True)
+
+    Returns:
+        Final result dict
+    """
+    if result_param_name in sig.parameters:
+        # Function accepts result parameter → Give it a chance to post-process
+        kwargs[result_param_name] = result
+        custom_result = await func(*args, **kwargs)
+        if custom_result is not None:
+            # Remove _model from custom result if requested
+            if remove_model:
+                custom_result.pop('_model', None)
+            return custom_result
+
+    # Return default result (optionally remove internal _model reference)
+    if remove_model:
+        result.pop('_model', None)
+    return result
+
+
 async def _fetch_model_by_lookup_async(
     repository_class: type,
     lookup_field: str,
@@ -244,7 +285,7 @@ def list_endpoint(
                 )
 
                 sig = inspect.signature(func)
-                return _call_with_optional_result(
+                return await _call_with_optional_result_async(
                     func, sig, '_list_result', result, args, kwargs, remove_model=False
                 )
             return async_wrapper
@@ -329,7 +370,7 @@ def read_endpoint(
                     "_model": model
                 }
 
-                return _call_with_optional_result(func, original_sig, '_item_result', result, args, kwargs)
+                return await _call_with_optional_result_async(func, original_sig, '_item_result', result, args, kwargs)
 
             _hide_parameter_from_signature(func, '_item_result', async_wrapper)
             return async_wrapper
@@ -410,7 +451,7 @@ def create_endpoint(
                         "_model": item
                     }
 
-                    return _call_with_optional_result(func, original_sig, '_created_result', result, args, kwargs)
+                    return await _call_with_optional_result_async(func, original_sig, '_created_result', result, args, kwargs)
 
                 except IntegrityError as e:
                     if unique_fields:
@@ -529,7 +570,7 @@ def update_endpoint(
 
                 result = {"item": model.to_dict()}
 
-                return _call_with_optional_result(func, original_sig, '_updated_result', result, args, kwargs)
+                return await _call_with_optional_result_async(func, original_sig, '_updated_result', result, args, kwargs)
 
             _hide_parameter_from_signature(func, '_updated_result', async_wrapper)
             return async_wrapper
@@ -621,7 +662,7 @@ def delete_endpoint(
                     "message": f"{repo.model.__name__} deleted successfully"
                 }
 
-                return _call_with_optional_result(func, original_sig, '_deleted_result', result, args, kwargs)
+                return await _call_with_optional_result_async(func, original_sig, '_deleted_result', result, args, kwargs)
 
             _hide_parameter_from_signature(func, '_deleted_result', async_wrapper)
             return async_wrapper
