@@ -470,4 +470,3 @@ def dual_auth_config():
     # Note: enable_bearer と enable_cookie はデフォルトで True なので設定不要
 
     return config
-
