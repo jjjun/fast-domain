@@ -41,6 +41,16 @@ class AuthConfig:
     access_token_expire_minutes: int = field(default=30)
     backend: str = field(default="jwt")  # "jwt" or "cookie" or "both"
 
+    # Transport設定（認証方法）
+    enable_bearer: bool = field(default=True)   # Bearer認証（Authorizationヘッダー）
+    enable_cookie: bool = field(default=False)  # Cookie認証
+
+    # Cookie設定
+    cookie_name: str = field(default="access_token")
+    cookie_secure: bool = field(default=False)  # 本番環境では True（HTTPS必須）
+    cookie_httponly: bool = field(default=True)  # XSS対策
+    cookie_samesite: str = field(default="lax")  # CSRF対策（"lax", "strict", "none"）
+
     # RBAC設定
     enable_rbac: bool = field(default=True)
     default_user_role: str = field(default="user")

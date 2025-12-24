@@ -80,6 +80,119 @@ token = response.json()["access_token"]
 headers = {"Authorization": f"Bearer {token}"}
 ```
 
+## Cookie Authentication（ブラウザ向け認証）
+
+fast-domain は Bearer トークン認証に加えて、Cookie ベースの認証をサポートします。これはブラウザベースのクライアント（SPA、Web アプリ）で特に有用です。
+
+### Cookie 認証の有効化
+
+```python
+# config_hook.py
+from fast_domain.config import config
+
+# Cookie 認証を有効化
+config.auth.enable_cookie = True
+
+# オプション: Cookie 設定のカスタマイズ
+config.auth.cookie_name = "fast_domain_auth"  # デフォルト: "fastapiusersauth"
+config.auth.cookie_secure = True              # HTTPS のみ（本番環境推奨）
+config.auth.cookie_httponly = True            # JavaScript からアクセス不可（XSS 対策）
+config.auth.cookie_samesite = "lax"           # CSRF 対策（"lax" or "strict"）
+```
+
+**重要:** Cookie 認証を有効化すると、アプリケーション起動時に Cookie backend が生成されます。設定変更後は **必ずアプリケーションを再起動** してください。
+
+### 統一ログインエンドポイント
+
+fast-domain は Bearer トークンと Cookie 認証を **単一のログインエンドポイント** で処理します：
+
+```python
+# POST /auth/login
+# - レスポンスボディに Bearer トークンを返す
+# - enable_cookie=True の場合、Set-Cookie ヘッダーも設定
+```
+
+#### ブラウザからの利用例
+
+```javascript
+// JavaScript (fetch API)
+const response = await fetch("http://localhost:8000/auth/login", {
+    method: "POST",
+    headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams({
+        username: "user@example.com",
+        password: "securepassword123"
+    }),
+    credentials: "include"  // Cookie を有効化
+});
+
+const data = await response.json();
+// data.access_token: Bearer トークン（API クライアント用）
+// Set-Cookie ヘッダー: Cookie（ブラウザが自動保存）
+
+// 以降のリクエストでは Cookie が自動送信される
+const meResponse = await fetch("http://localhost:8000/auth/me", {
+    credentials: "include"  // Cookie を送信
+});
+```
+
+### Bearer と Cookie の併用
+
+両方を有効化すると、クライアントが柔軟に認証方式を選択できます：
+
+```python
+# config_hook.py
+config.auth.enable_bearer = True   # デフォルト: True
+config.auth.enable_cookie = True   # デフォルト: False
+```
+
+**優先順位:** Bearer トークンが Cookie より優先されます（FastAPI Users の仕様）。
+
+#### 使い分けの例
+
+| クライアントタイプ | 推奨認証方式 | 理由 |
+|------------------|------------|------|
+| モバイルアプリ | Bearer トークン | Cookie サポートが限定的 |
+| SPA (React, Vue) | Cookie | ブラウザの自動管理、XSS 対策 |
+| サーバーサイド API | Bearer トークン | ステートレス、マイクロサービス向け |
+| デスクトップアプリ | Bearer トークン | Cookie ストアがない |
+
+### Cookie 認証のセキュリティ設定
+
+Cookie 認証を使用する場合、以下のセキュリティ設定を必ず行ってください：
+
+```python
+# config_hook.py - 本番環境の推奨設定
+config.auth.cookie_secure = True      # HTTPS のみで送信（必須）
+config.auth.cookie_httponly = True    # JavaScript からアクセス不可（XSS 対策）
+config.auth.cookie_samesite = "lax"   # CSRF 対策（"strict" も可）
+config.auth.cookie_max_age = 1800     # 30分で自動失効（デフォルト: 3600）
+```
+
+**開発環境での注意:**
+- `cookie_secure = True` は HTTPS が必要です
+- HTTP でテストする場合は `cookie_secure = False` に設定
+- 本番環境では **必ず** `cookie_secure = True` にしてください
+
+### ログアウト
+
+```python
+# POST /auth/logout
+# - enable_cookie=True の場合、Cookie をクリア
+# - enable_bearer=True でも動作（トークン無効化はクライアント側で実施）
+```
+
+```javascript
+// JavaScript
+await fetch("http://localhost:8000/auth/logout", {
+    method: "POST",
+    credentials: "include"  // Cookie を送信
+});
+// Cookie が削除され、次回アクセス時は 401 Unauthorized
+```
+
 ## ロールベースアクセス制御（RBAC）
 
 ### ロール階層

@@ -1,18 +1,20 @@
 """Authentication backend configuration.
 
 JWT認証バックエンドの設定と依存関数を提供。
+Bearer トークンと Cookie の両方をサポート。
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import Depends
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import (
     AuthenticationBackend,
     BearerTransport,
+    CookieTransport,
     JWTStrategy,
 )
 
@@ -63,20 +65,109 @@ def get_bearer_transport() -> BearerTransport:
     return BearerTransport(tokenUrl=token_url)
 
 
-# Bearer token transport (Authorization: Bearer <token>)
-bearer_transport = get_bearer_transport()
+def get_cookie_transport() -> CookieTransport:
+    """Cookie transport の取得
 
-# JWT authentication backend
-auth_backend = AuthenticationBackend(
-    name="jwt",
-    transport=bearer_transport,
-    get_strategy=get_jwt_strategy,
-)
+    Returns:
+        CookieTransport インスタンス
+    """
+    try:
+        from fast_domain.config import config
+
+        transport = CookieTransport(
+            cookie_name=config.auth.cookie_name,
+            cookie_max_age=config.auth.access_token_expire_minutes * 60,
+            cookie_secure=config.auth.cookie_secure,
+            cookie_httponly=config.auth.cookie_httponly,
+            cookie_samesite=config.auth.cookie_samesite,
+        )
+
+        logger.info(
+            f"Cookie transport configured: "
+            f"name={config.auth.cookie_name}, "
+            f"secure={config.auth.cookie_secure}, "
+            f"httponly={config.auth.cookie_httponly}, "
+            f"samesite={config.auth.cookie_samesite}"
+        )
+
+        return transport
+
+    except ImportError:
+        # Fallback: config が使えない場合
+        logger.warning("Config not available, using default cookie settings")
+        return CookieTransport(
+            cookie_name="access_token",
+            cookie_max_age=30 * 60,
+            cookie_secure=False,
+            cookie_httponly=True,
+            cookie_samesite="lax",
+        )
+
+
+def get_auth_backends() -> List[AuthenticationBackend]:
+    """認証バックエンドを動的に構築
+
+    config.auth.enable_bearer と config.auth.enable_cookie に基づいて
+    必要なバックエンドのみを生成する。
+
+    Returns:
+        有効な認証バックエンドのリスト
+    """
+    backends = []
+
+    try:
+        from fast_domain.config import config
+        enable_bearer = config.auth.enable_bearer
+        enable_cookie = config.auth.enable_cookie
+    except (ImportError, AttributeError):
+        # Fallback: Bearerのみ
+        enable_bearer = True
+        enable_cookie = False
+
+    # Bearer認証バックエンド
+    if enable_bearer:
+        bearer_backend = AuthenticationBackend(
+            name="jwt-bearer",
+            transport=get_bearer_transport(),
+            get_strategy=get_jwt_strategy,
+        )
+        backends.append(bearer_backend)
+        logger.info("Bearer authentication backend enabled")
+
+    # Cookie認証バックエンド
+    if enable_cookie:
+        cookie_backend = AuthenticationBackend(
+            name="jwt-cookie",
+            transport=get_cookie_transport(),
+            get_strategy=get_jwt_strategy,
+        )
+        backends.append(cookie_backend)
+        logger.info("Cookie authentication backend enabled")
+
+    if not backends:
+        logger.warning(
+            "No authentication backends enabled! "
+            "Enabling Bearer as fallback."
+        )
+        # 最低1つは有効にする（fallback）
+        backends.append(
+            AuthenticationBackend(
+                name="jwt-bearer",
+                transport=get_bearer_transport(),
+                get_strategy=get_jwt_strategy,
+            )
+        )
+
+    return backends
+
+
+# 動的にバックエンドを生成
+auth_backends = get_auth_backends()
 
 # FastAPI Users instance
 fastapi_users = FastAPIUsers[User, int](
     get_user_manager,
-    [auth_backend],
+    auth_backends,
 )
 
 # Dependency: 現在のユーザを取得（認証必須）

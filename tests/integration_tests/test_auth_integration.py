@@ -240,11 +240,15 @@ class TestExplicitSchemas:
             token,
         )
 
-        # FastAPI Users のログアウトは 204 No Content を返す
-        assert response.status_code == 204
-
-        # 204 の場合はレスポンスボディなし
-        # LogoutResponse スキーマは将来的にカスタムエンドポイントで実装予定
+        # 統一ログアウトエンドポイントは 200 OK + LogoutResponse を返す
+        assert response.status_code == 200
+        
+        # LogoutResponse スキーマを確認
+        data = response.json()
+        assert "success" in data
+        assert data["success"] is True
+        assert "message" in data
+        assert data["message"] == "Successfully logged out"
 
     @pytest.mark.asyncio
     async def test_me_returns_me_response_schema(self, auth_api_client, test_user):
