@@ -155,6 +155,88 @@ class TestCreateAuthTestClient:
         config.auth.enable = False
         app.dependency_overrides.clear()
 
+    @pytest.mark.asyncio
+    async def test_get_async_db_session_override_is_set(self, async_db_test):
+        """Test get_async_db_session dependency is overridden."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        try:
+            from repom.async_session import get_async_db_session
+        except ImportError:
+            pytest.skip("repom not installed")
+
+        app = create_app(routers=load_routers())
+        client = create_auth_test_client(app, async_db_test)
+
+        # Verify override exists
+        assert get_async_db_session in app.dependency_overrides
+
+        # Cleanup
+        config.auth.enable = False
+        app.dependency_overrides.clear()
+
+    @pytest.mark.asyncio
+    async def test_sync_db_session_override_when_provided(self, async_db_test, db_test):
+        """Test get_db_session override is set when sync_db_session is provided."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        try:
+            from repom.session import get_db_session
+        except ImportError:
+            pytest.skip("repom not installed")
+
+        app = create_app(routers=load_routers())
+        client = create_auth_test_client(app, async_db_test, sync_db_session=db_test)
+
+        # Verify override exists
+        assert get_db_session in app.dependency_overrides
+
+        # Cleanup
+        config.auth.enable = False
+        app.dependency_overrides.clear()
+
+    @pytest.mark.asyncio
+    async def test_async_endpoint_uses_test_session(self, async_db_test):
+        """Test async endpoint using get_async_db_session receives test session."""
+        from fastapi import APIRouter, Depends
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from fast_domain import create_app
+        from fast_domain.config import config
+
+        try:
+            from repom.async_session import get_async_db_session
+        except ImportError:
+            pytest.skip("repom not installed")
+
+        # Create test router with async endpoint
+        test_router = APIRouter()
+
+        @test_router.get("/async-session-id")
+        async def read_async_session(
+            session: AsyncSession = Depends(get_async_db_session)
+        ) -> dict[str, int]:
+            return {"session_id": id(session)}
+
+        # Create app with test router
+        app = create_app(routers=[])
+        app.include_router(test_router)
+
+        # Create auth test client
+        client = create_auth_test_client(app, async_db_test)
+
+        # Make request
+        response = client.get("/async-session-id")
+
+        # Verify session ID matches
+        assert response.status_code == 200
+        assert response.json()["session_id"] == id(async_db_test)
+
+        # Cleanup
+        config.auth.enable = False
+        app.dependency_overrides.clear()
+
 
 class TestAuthClientFactory:
     """Tests for auth_client_factory fixture."""
@@ -193,6 +275,34 @@ class TestAuthClientFactory:
 
         # Verify cleanup
         assert get_user_db not in app.dependency_overrides
+        assert config.auth.enable is False
+
+    @pytest.mark.asyncio
+    async def test_factory_cleans_up_async_session_override(self, async_db_test):
+        """Test factory cleanup removes async session override."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.config import config
+
+        try:
+            from repom.async_session import get_async_db_session
+        except ImportError:
+            pytest.skip("repom not installed")
+
+        app = create_app(routers=load_routers())
+
+        # Manually create factory context
+        from fast_domain.testing import create_auth_test_client
+        client = create_auth_test_client(app, async_db_test)
+
+        # Verify override exists
+        assert get_async_db_session in app.dependency_overrides
+
+        # Manually cleanup (simulating fixture teardown)
+        from fast_domain.testing import _clear_auth_overrides
+        _clear_auth_overrides(app)
+
+        # Verify cleanup
+        assert get_async_db_session not in app.dependency_overrides
         assert config.auth.enable is False
 
     @pytest.mark.asyncio

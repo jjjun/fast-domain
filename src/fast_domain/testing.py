@@ -173,18 +173,19 @@ def create_auth_test_client(
     """Create a ``TestClient`` with authentication enabled.
 
     This function configures the app with authentication settings and overrides
-    the ``get_user_db`` dependency to use the provided async session. This is
-    necessary because FastAPI Users requires async SQLAlchemy sessions.
+    database session dependencies:
+    - ``get_user_db``: For FastAPI Users authentication (uses async_db_session)
+    - ``get_async_db_session``: For async business logic endpoints
+    - ``get_db_session``: For sync business logic endpoints (if sync_db_session provided)
 
-    For sync/async mixed environments (e.g., using repom's sync session for
-    business logic and async session for authentication), you can provide both
-    sessions to ensure they share the same transaction and avoid "database is
-    locked" errors in SQLite.
+    This ensures that both authentication and business logic endpoints use the
+    same test database session, which is essential for transaction isolation
+    and avoiding "database is locked" errors in SQLite.
 
     Args:
         app: FastAPI application instance.
         async_db_session: Async test database session (typically repom's
-            ``async_db_test``).
+            ``async_db_test``). Used for authentication and async endpoints.
         auth_config: Optional authentication configuration overrides.
             Supported keys:
             - secret_key: JWT secret key
@@ -228,6 +229,22 @@ def create_auth_test_client(
                 async_db_test,
                 auth_config={"access_token_expire_minutes": 60}
             )
+
+        Async business logic endpoint::
+
+            # Your endpoint using get_async_db_session
+            @router.get("/items")
+            async def list_items(
+                session: AsyncSession = Depends(get_async_db_session)
+            ):
+                result = await session.execute(select(Item))
+                return result.scalars().all()
+
+            # Test automatically uses the same async_db_test
+            def test_list_items(async_db_test):
+                client = create_auth_test_client(app, async_db_test)
+                response = client.get("/items")
+                assert response.status_code == 200
     """
     from fast_domain.config import config
 
@@ -252,6 +269,20 @@ def create_auth_test_client(
         yield SQLAlchemyUserDatabase(async_db_session, User)
 
     app.dependency_overrides[get_user_db] = override_get_user_db
+
+    # Override get_async_db_session for async business logic endpoints
+    # Note: async_db_session is always provided (required parameter)
+    # so we always override get_async_db_session
+    try:
+        from repom.async_session import get_async_db_session
+
+        async def override_get_async_db_session():
+            yield async_db_session
+
+        app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    except ImportError:
+        # repom is not installed; skip async session override
+        pass
 
     # Override get_db_session if sync_db_session is provided
     # This is essential for sync/async mixed environments (e.g., SQLite)
@@ -282,6 +313,15 @@ def _clear_auth_overrides(app: FastAPI) -> None:
             del app.dependency_overrides[get_user_db]
     except Exception:
         # Clearing overrides should never break tests
+        pass
+
+    # Clear get_async_db_session override if it was set
+    try:
+        from repom.async_session import get_async_db_session
+        if app.dependency_overrides.get(get_async_db_session):
+            del app.dependency_overrides[get_async_db_session]
+    except (ImportError, Exception):
+        # repom not installed or other error; safe to ignore
         pass
 
     # Clear get_db_session override if it was set
