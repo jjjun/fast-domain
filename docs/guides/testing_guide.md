@@ -1,34 +1,22 @@
-# Fast Domain Testing Guide
+# Fast Domain Testing Guide - 基本編
 
-## 📋 目次
-
-1. [概要](#概要)
-2. [テストの階層構造](#テストの階層構造)
-3. [Fixtures ガイド](#fixtures-ガイド)
-   - [基本的な Fixtures](#基本的な-fixtures)
-   - [認証テスト用 Fixtures](#認証テスト用-fixtures)
-4. [Factory ガイド](#factory-ガイド)
-5. [ベストプラクティス](#ベストプラクティス)
-6. [サンプルコード](#サンプルコード)
-7. [よくある質問](#よくある質問)
+> 📘 **このドキュメントは**: fast-domain のテストにおける Fixtures、Factory、ベストプラクティスを解説します  
+> 📖 **関連ドキュメント**: [クイックスタート](testing_quickstart.md) ← 先にこちらを読んでください | [上級編](testing_advanced.md) ← Async/Sync 管理はこちら
 
 ---
 
-## 概要
+## 📋 目次
 
-fast-domain は **repom** を基盤としたCRUDアプリケーションフレームワークです。テスト戦略も repom の機能を活用しています。
-
-### テスト方針
-
-- **Unit Tests**: Mock を使用した高速なロジックテスト
-- **Integration Tests**: 実DBを使用した統合テスト（Transaction Rollback）
-- **Test Data Management**: factory-boy による柔軟なテストデータ生成
-
-### 依存関係
-
-- **repom**: Transaction Rollback パターン、BaseModel、Repository
-- **factory-boy**: テストデータファクトリ
-- **pytest**: テストフレームワーク
+1. [テストの階層構造](#テストの階層構造)
+2. [Fixtures ガイド](#fixtures-ガイド)
+   - [基本的な Fixtures](#基本的な-fixtures)
+   - [認証テスト用 Fixtures](#認証テスト用-fixtures)
+   - [セッション管理の注意事項](#セッション管理の注意事項)
+3. [Factory ガイド](#factory-ガイド)
+4. [ベストプラクティス](#ベストプラクティス)
+5. [サンプルコード](#サンプルコード)
+6. [よくある質問](#よくある質問)
+7. [関連ドキュメント](#関連ドキュメント)
 
 ---
 
@@ -550,286 +538,7 @@ def test_repository_sync(test_users, db_test):
 
 詳細は `src/fast_domain/testing.py` の docstring を参照してください。
 
----
-
-## 📊 Async/Sync セッション使い分けガイド
-
-### 概要
-
-fast-domain は async/sync の両方のテストパターンをサポートしています。
-**どのヘルパー関数とフィクスチャを組み合わせるか**を正しく選択することが重要です。
-
-### 🎯 選択マトリックス
-
-| Repository タイプ | ユーザー作成 | クライアントファクトリ | セッション |
-|------------------|------------|---------------------|----------|
-| **Sync Repository** | `create_db_test_users_sync()` | `auth_client_factory` | `db_test` (sync) |
-| **Async Repository** | `create_db_test_users()` | `auth_client_factory_async` | `async_db_test` (async) |
-
-### ✅ Sync Repository パターン（推奨）
-
-**いつ使う:**
-- 既存プロジェクトで Sync Repository を使用
-- SQLAlchemy の同期APIを使用
-- パフォーマンスが重要
-
-**実装例:**
-
-```python
-# tests/conftest.py
-
-@pytest.fixture
-def test_users(db_test):
-    """Sync session でユーザーを作成"""
-    from fast_domain.testing import create_db_test_users_sync
-    return create_db_test_users_sync(db_test, count=3)
-
-@pytest.fixture
-def sample_video(db_test, test_users):
-    """Sync session で動画を作成"""
-    video = AniVideoItemModel(title="Test Anime")
-    db_test.add(video)
-    db_test.commit()
-    db_test.refresh(video)
-    return video
-
-# tests/test_api.py
-
-def test_list_user_statuses(auth_api_client, test_users, sample_video):
-    """✅ すべて db_test (sync) で統一 → 正常動作"""
-    response = auth_api_client.get(
-        f"/ani/video/items/{sample_video.id}/user_statuses"
-    )
-    assert response.status_code == 200  # ✅ 成功！
-    
-    data = response.json()
-    assert len(data["items"]) > 0
-    for item in data["items"]:
-        assert item["user"] is not None
-        assert item["user"]["email"].endswith("@test.com")
-```
-
-**利点:**
-- ✅ Sync Repository と完全互換
-- ✅ パフォーマンスが良い
-- ✅ 既存コードを変更する必要がない
-
-### ✅ Async Repository パターン
-
-**いつ使う:**
-- 新規プロジェクトで Async Repository を使用
-- FastAPI の async/await を全面的に活用
-- Async SQLAlchemy を使用
-
-**実装例:**
-
-```python
-# tests/conftest.py
-
-@pytest_asyncio.fixture
-async def test_users(async_db_test):
-    """Async session でユーザーを作成"""
-    from fast_domain.testing import create_db_test_users
-    return await create_db_test_users(async_db_test, count=3)
-
-@pytest_asyncio.fixture
-async def sample_video(async_db_test):
-    """Async session で動画を作成"""
-    video = AniVideoItemModel(title="Test Anime")
-    async_db_test.add(video)
-    await async_db_test.commit()
-    await async_db_test.refresh(video)
-    return video
-
-@pytest.fixture
-def auth_api_client_async(auth_client_factory_async, test_app):
-    """Async 専用クライアント"""
-    return auth_client_factory_async(test_app)
-
-# tests/test_api.py
-
-@pytest.mark.asyncio
-async def test_list_user_statuses(auth_api_client_async, test_users, sample_video):
-    """✅ すべて async_db_test で統一 → 正常動作"""
-    response = auth_api_client_async.get(
-        f"/ani/video/items/{sample_video.id}/user_statuses"
-    )
-    assert response.status_code == 200  # ✅ 成功！
-```
-
-**利点:**
-- ✅ 完全な async/await 統合
-- ✅ モダンな FastAPI パターン
-- ✅ Async Repository と完全互換
-
-### ❌ 動作しない組み合わせ
-
-**パターン1: Async で作成 + Sync API**
-
-```python
-# ❌ これは動作しない
-@pytest_asyncio.fixture
-async def test_users(async_db_test):
-    return await create_db_test_users(async_db_test)  # async で作成
-
-def test_api(auth_api_client, test_users, sample_video):
-    # auth_api_client は db_test (sync) を使う
-    # test_users は async_db_test で作成
-    response = auth_api_client.get(f"/videos/{sample_video.id}")
-    # ❌ 404 Not Found - sample_video が見つからない！
-```
-
-**理由:** 異なるトランザクション = データが見えない
-
-**パターン2: Sync で作成 + Async API（逆パターン）**
-
-```python
-# ❌ これも動作しない
-@pytest.fixture
-def test_users(db_test):
-    return create_db_test_users_sync(db_test)  # sync で作成
-
-def test_api(auth_api_client_async, test_users):
-    # auth_api_client_async は async_db_test を使う
-    # test_users は db_test (sync) で作成
-    # ❌ 404 エラー
-```
-
-### 🔍 トラブルシューティング
-
-#### 問題1: 404 Not Found エラー
-
-**症状:**
-```python
-def test_api(auth_api_client, test_users, sample_video):
-    response = auth_api_client.get(f"/videos/{sample_video.id}")
-    assert response.status_code == 200
-    # AssertionError: assert 404 == 200
-```
-
-**原因:** セッション不整合
-
-**解決策:**
-
-```python
-# ✅ フィクスチャを sync に統一
-@pytest.fixture
-def test_users(db_test):
-    return create_db_test_users_sync(db_test)
-
-@pytest.fixture
-def sample_video(db_test):
-    video = VideoModel(...)
-    db_test.add(video)
-    db_test.commit()
-    db_test.refresh(video)
-    return video
-```
-
-#### 問題2: "database is locked" エラー
-
-**症状:**
-```
-sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked
-```
-
-**原因:** 同じテスト内で async と sync を混在
-
-**解決策:** どちらか一方に統一する
-
-```python
-# ✅ すべて sync に統一
-@pytest.fixture
-def all_data(db_test):
-    users = create_db_test_users_sync(db_test)
-    videos = [VideoModel(...) for _ in range(3)]
-    db_test.add_all(videos)
-    db_test.commit()
-    return {"users": users, "videos": videos}
-```
-
-#### 問題3: フィクスチャ名の混乱
-
-**症状:** どのフィクスチャを使うべきかわからない
-
-**解決策:** 命名規則を統一
-
-```python
-# ✅ 推奨される命名
-@pytest.fixture
-def test_users_sync(db_test):
-    """Sync 用（明示的）"""
-    return create_db_test_users_sync(db_test)
-
-@pytest_asyncio.fixture
-async def test_users_async(async_db_test):
-    """Async 用（明示的）"""
-    return await create_db_test_users(async_db_test)
-
-# または
-@pytest.fixture
-def test_users(db_test):
-    """デフォルトは sync"""
-    return create_db_test_users_sync(db_test)
-```
-
-### 📋 決定フローチャート
-
-```
-プロジェクトで Repository を使っていますか？
-├─ YES → Sync Repository ですか？
-│   ├─ YES → ✅ create_db_test_users_sync() + auth_client_factory
-│   └─ NO  → ✅ create_db_test_users() + auth_client_factory_async
-└─ NO  → API テストのみ？
-    └─ YES → ✅ create_test_user_with_role() + auth_api_client
-```
-
-### 📊 実装パターン比較
-
-| パターン | ユーザー作成 | データ作成 | クライアント | セッション統一 |
-|---------|------------|----------|------------|-------------|
-| **Sync** | `create_db_test_users_sync()` | `db_test.add()` | `auth_client_factory` | ✅ すべて sync |
-| **Async** | `create_db_test_users()` | `async_db_test.add()` | `auth_client_factory_async` | ✅ すべて async |
-| **API Only** | `create_test_user_with_role()` | - | `auth_api_client` | ✅ API 経由 |
-
-### 🎯 推奨される移行手順
-
-**既存プロジェクトの場合:**
-
-1. **現状確認**
-   ```bash
-   # Repository が sync か async か確認
-   grep -r "class.*Repository" your_project/
-   ```
-
-2. **フィクスチャ修正**
-   ```python
-   # Before
-   @pytest_asyncio.fixture
-   async def test_users(async_db_test):
-       return await create_db_test_users(async_db_test)
-   
-   # After（Sync Repository の場合）
-   @pytest.fixture
-   def test_users(db_test):
-       return create_db_test_users_sync(db_test)
-   ```
-
-3. **テスト実行**
-   ```bash
-   poetry run pytest tests/ -v
-   ```
-
-4. **段階的修正**
-   - 失敗したテストから順番に修正
-   - 1ファイルずつ確認
-
-### まとめ
-
-- **Sync Repository**: `create_db_test_users_sync()` + `auth_client_factory`
-- **Async Repository**: `create_db_test_users()` + `auth_client_factory_async`
-- **API テストのみ**: `create_test_user_with_role()` + `auth_api_client`
-- **混在は禁止**: 同じテスト内で async/sync を混ぜない
+> 💡 **Async/Sync セッション管理について**: より詳しい情報は [上級ガイド](testing_advanced.md) を参照してください。
 
 ---
 
@@ -1404,6 +1113,8 @@ poetry run pytest -n auto  # pytest-xdist が必要
 
 ## 関連ドキュメント
 
+- **[クイックスタート](testing_quickstart.md)** - 5分で始めるテスト入門
+- **[上級ガイド](testing_advanced.md)** - Async/Sync セッション管理と高度なパターン
 - [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback パターンの詳細
 - [Decorators Guide](./decorators/README.md) - デコレータの使い方
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/) - factory-boy の公式ドキュメント
@@ -1415,20 +1126,22 @@ poetry run pytest -n auto  # pytest-xdist が必要
 
 ### テスト戦略の全体像
 
-1. **Unit Tests（単体テスト）**
-   - Mock を使用
-   - デコレータのロジックを検証
-   - 高速実行
+**学習の流れ:**
 
-2. **Integration Tests（統合テスト）**
-   - 実DBを使用
-   - CRUD操作の動作を検証
-   - Transaction Rollback で分離
+1. **[クイックスタート](testing_quickstart.md)** - まずはここから（5分）
+   - 最初のテストを書く
+   - よく使う Fixtures を理解する
 
-3. **Test Data Management**
-   - factory-boy で柔軟なデータ生成
-   - build() でインメモリ生成
-   - build_batch() で一括生成
+2. **[基本ガイド](testing_guide.md)（このドキュメント）** - 中級者向け
+   - Fixtures の詳細
+   - Factory の使い方
+   - Mock vs 実DB の使い分け
+   - ベストプラクティス
+
+3. **[上級ガイド](testing_advanced.md)** - 上級者向け
+   - Async/Sync セッション管理
+   - 高度な Fixtures パターン
+   - パフォーマンス最適化
 
 ### 推奨フロー
 
@@ -1446,14 +1159,7 @@ Factory でテストデータ生成
 カバレッジ確認
 ```
 
-### テスト品質の指標
-
-- **テスト数**: 67テスト（単体50 + 統合17）
-- **カバレッジ**: 65%以上
-- **実行時間**: 2秒以内
-- **成功率**: 100%
-
 ---
 
-**最終更新:** 2025-11-18  
-**バージョン:** 1.0.0
+**最終更新:** 2025-12-24  
+**バージョン:** 1.1.0
