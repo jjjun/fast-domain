@@ -58,13 +58,13 @@ def mock_async_repository():
     repo = Mock()
     repo.model = Mock()
     repo.model.__name__ = "Task"
-    
+
     # Async methods
     repo.get_by = AsyncMock()
     repo.dict_save = AsyncMock()
     repo.save = AsyncMock()
     repo.remove = AsyncMock()
-    
+
     return repo
 
 
@@ -113,7 +113,7 @@ class TestListEndpointAsync:
 
             assert result["items"] == [{"id": 1, "title": "Task 1"}]
             assert result["total"] == 1
-            
+
             # Verify async_find_and_serialize was called
             mock_find.assert_called_once()
 
@@ -124,8 +124,8 @@ class TestListEndpointAsync:
 
         @list_endpoint(mock_repo_class)
         async def endpoint(
-            pagination: dict, 
-            order_params: dict, 
+            pagination: dict,
+            order_params: dict,
             filter_params: TaskFilterParams,
             _list_result: dict = None
         ):
@@ -215,7 +215,7 @@ class TestReadEndpointAsync:
 
         assert result["item"]["id"] == 1
         assert result["item"]["title"] == "Test Task"
-        
+
         # Verify async get_by was called
         mock_async_repository.get_by.assert_called_once_with("id", 1, single=True)
 
@@ -287,7 +287,7 @@ class TestCreateEndpointAsync:
 
         assert result["item"]["id"] == 1
         assert result["item"]["title"] == "Test Task"
-        
+
         # Verify async dict_save was called
         mock_async_repository.dict_save.assert_called_once()
 
@@ -378,7 +378,7 @@ class TestUpdateEndpointAsync:
             result = await endpoint(task_id=1, payload=payload)
 
             assert result["item"]["id"] == 1
-            
+
             # Verify async methods were called
             mock_async_repository.get_by.assert_called_once_with("id", 1, single=True)
             mock_async_repository.save.assert_called_once()
@@ -461,7 +461,7 @@ class TestDeleteEndpointAsync:
         result = await endpoint(task_id=1)
 
         assert result["message"] == "Task deleted successfully"
-        
+
         # Verify async methods were called
         mock_async_repository.get_by.assert_called_once_with("id", 1, single=True)
         mock_async_repository.remove.assert_called_once_with(mock_model)
