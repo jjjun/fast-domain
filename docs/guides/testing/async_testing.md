@@ -1,7 +1,7 @@
-# Fast Domain Testing Guide - 上級編
+# Fast Domain Testing Guide - 非同期テスト
 
 > 📘 **このドキュメントは**: Async/Sync セッション管理と高度なテストパターンを解説します  
-> 📖 **前のステップ**: [クイックスタート](testing_quickstart.md) → [基本ガイド](testing_guide.md)
+> 📖 **関連ドキュメント**: [README](README.md) | [基本的なテスト](basic_testing.md)
 
 ---
 
@@ -512,11 +512,11 @@ poetry run pytest -n 4     # 4プロセスで実行
 ---
 
 **関連ドキュメント:**
-- [クイックスタート](testing_quickstart.md) - 初めての方はこちら
-- [基本ガイド](testing_guide.md) - Fixtures、Factory の基本
-- [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback の詳細
+- [README](README.md) - 全体概要とナビゲーション
+- [基本的なテスト](basic_testing.md) - Fixtures、Factory の基本
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback の詳細
 
 ---
 
 **最終更新:** 2025-12-24  
-**バージョン:** 1.0.0
+**バージョン:** 2.0.0

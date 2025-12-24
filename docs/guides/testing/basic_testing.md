@@ -1,22 +1,96 @@
-# Fast Domain Testing Guide - 基本編
+# Fast Domain Testing Guide - 基本的なテスト
 
-> 📘 **このドキュメントは**: fast-domain のテストにおける Fixtures、Factory、ベストプラクティスを解説します  
-> 📖 **関連ドキュメント**: [クイックスタート](testing_quickstart.md) ← 先にこちらを読んでください | [上級編](testing_advanced.md) ← Async/Sync 管理はこちら
+> 📘 **このドキュメントは**: fast-domain でテストを書くための基本ガイドです  
+> 📖 **関連ドキュメント**: [README](README.md) | [非同期テスト](async_testing.md)
 
 ---
 
 ## 📋 目次
 
-1. [テストの階層構造](#テストの階層構造)
-2. [Fixtures ガイド](#fixtures-ガイド)
-   - [基本的な Fixtures](#基本的な-fixtures)
-   - [認証テスト用 Fixtures](#認証テスト用-fixtures)
-   - [セッション管理の注意事項](#セッション管理の注意事項)
-3. [Factory ガイド](#factory-ガイド)
-4. [ベストプラクティス](#ベストプラクティス)
-5. [サンプルコード](#サンプルコード)
-6. [よくある質問](#よくある質問)
-7. [関連ドキュメント](#関連ドキュメント)
+1. [概要](#概要)
+2. [最初のテスト](#最初のテスト)
+3. [テストの階層構造](#テストの階層構造)
+4. [Fixtures ガイド](#fixtures-ガイド)
+5. [Factory ガイド](#factory-ガイド)
+6. [ベストプラクティス](#ベストプラクティス)
+7. [サンプルコード](#サンプルコード)
+8. [よくある質問](#よくある質問)
+
+---
+
+## 概要
+
+fast-domain は **repom** を基盤としたCRUDアプリケーションフレームワークです。
+
+### テスト方針
+
+- **Unit Tests**: Mock を使用した高速なロジックテスト
+- **Integration Tests**: 実DBを使用した統合テスト（Transaction Rollback）
+- **Test Data Management**: factory-boy による柔軟なテストデータ生成
+
+### 依存関係
+
+- **repom**: Transaction Rollback パターン、BaseModel、Repository
+- **factory-boy**: テストデータファクトリ
+- **pytest**: テストフレームワーク
+
+---
+
+## 最初のテスト
+
+### Unit Test（Mock使用）
+
+```python
+# tests/unit_tests/test_decorators.py
+from unittest.mock import MagicMock
+import pytest
+
+@pytest.fixture
+def mock_repository():
+    """Mock repository for testing decorator logic"""
+    repo = MagicMock()
+    repo.create.return_value = {"id": 1, "name": "test"}
+    return repo
+
+def test_create_endpoint(mock_repository):
+    """デコレータのロジックをテスト（DB不要）"""
+    from fast_domain.decorators import create_endpoint
+    
+    @create_endpoint()
+    def create_user(data, repository=None):
+        return repository.create(data)
+    
+    result = create_user({"name": "test"}, repository=mock_repository)
+    assert result["id"] == 1
+```
+
+### Integration Test（実DB使用）
+
+```python
+# tests/integration_tests/test_crud.py
+def test_user_crud_operations(db_test):
+    """実DBを使ってCRUD操作をテスト"""
+    from tests.fixtures.test_models.user import User
+    
+    # Create
+    user = User(name="Test User", email="test@example.com")
+    db_test.add(user)
+    db_test.commit()
+    
+    # Read
+    found = db_test.query(User).filter_by(email="test@example.com").first()
+    assert found.name == "Test User"
+    
+    # Update
+    found.name = "Updated User"
+    db_test.commit()
+    assert found.name == "Updated User"
+    
+    # Delete
+    db_test.delete(found)
+    db_test.commit()
+    assert db_test.query(User).count() == 0
+```
 
 ---
 
@@ -26,13 +100,13 @@
 tests/
 ├── unit_tests/              # 単体テスト（Mock使用）
 │   ├── test_config.py       # 設定ロジック
-│   ├── test_decorators.py   # デコレータロジック（23テスト）
+│   ├── test_decorators.py   # デコレータロジック
 │   ├── test_routes.py       # ルーティング
 │   └── test_model_auto_import.py
 │
 ├── integration_tests/       # 統合テスト（実DB使用）
 │   ├── test_app.py          # FastAPI統合
-│   ├── test_crud_with_real_db.py  # CRUD動作（17テスト）
+│   ├── test_crud_with_real_db.py  # CRUD動作
 │   └── test_model_auto_import_integration.py
 │
 ├── fixtures/
@@ -50,7 +124,7 @@ tests/
 
 **特徴:**
 - Mock を使用してDB依存を排除
-- 高速実行（全23テストが0.5秒未満）
+- 高速実行
 - デコレータのロジック、エラーハンドリングを検証
 
 **典型的な例:**
@@ -130,7 +204,7 @@ def test_user_creation(db_test):
 - Transaction Rollback により、テスト終了後にデータは残らない
 - `db_test.commit()` を呼ばないと変更が反映されない
 
-### FastAPI で `db_test` を共有する
+#### FastAPI で `db_test` を共有する
 
 FastAPI のエンドポイントで `Depends(get_db_session)` を使っている場合、
 通常はリクエストごとに新しいセッションが生成されます。テストでは
@@ -192,25 +266,7 @@ def test_model_auto_import(test_config):
 - テスト終了後に自動的に復元される
 - グローバルな config 状態を変更するため、並列実行には注意
 
-#### 3. `session` (repom 提供)
-
-**提供元:** `repom.utility.create_test_fixtures()`
-
-**用途:** DB接続が必要なテスト
-
-**特徴:**
-- SQLAlchemy Session
-- `db_test` の基盤
-
-**使用例:**
-```python
-def test_with_session(session):
-    """session を直接使うテスト"""
-    # 通常は db_test を使うことを推奨
-    result = session.query(User).all()
-```
-
-#### 4. `mock_repository` (fast-domain 提供)
+#### 3. `mock_repository` (fast-domain 提供)
 
 **提供元:** `tests/conftest.py`
 
@@ -235,21 +291,13 @@ def test_decorator_logic(mock_repository):
     assert result["id"] == 1
 ```
 
-### 5. 認証テスト用 Fixtures
+### 認証テスト用 Fixtures
 
 fast-domain は認証機能を持つテストのための専用 fixtures を提供しています。
 
 #### `auth_client_factory` (fast-domain 提供)
 
-**提供元:** `tests/conftest.py` / `src/fast_domain/testing.py`
-
 **用途:** 複数の認証付きTestClientを作成する必要がある場合
-
-**特徴:**
-- 認証機能を有効化したTestClientを作成
-- 非同期DBセッション（`async_db_test`）を使用
-- FastAPI Users との統合
-- dependency overrides の自動管理
 
 **使用例:**
 ```python
@@ -258,7 +306,6 @@ def test_multiple_auth_clients(auth_client_factory):
     from fastapi import FastAPI
     from fast_domain.auth.routes import create_auth_router
     
-    # カスタムアプリ用の認証クライアント
     app = FastAPI()
     auth_router = create_auth_router()
     app.include_router(auth_router)
@@ -274,14 +321,7 @@ def test_multiple_auth_clients(auth_client_factory):
 
 #### `auth_api_client` (fast-domain 提供)
 
-**提供元:** `tests/conftest.py` / `src/fast_domain/testing.py`
-
 **用途:** 最も一般的な認証テストケース
-
-**特徴:**
-- デフォルトの認証アプリ用TestClient
-- すぐに使える（設定不要）
-- 認証エンドポイント（`/auth/*`）が利用可能
 
 **使用例:**
 ```python
@@ -325,8 +365,6 @@ def test_protected_endpoint(auth_api_client):
 
 #### 認証テスト用ヘルパー関数
 
-fast-domain は認証テストを簡単にするヘルパー関数を提供しています：
-
 **`get_auth_headers(token: str)`**
 ```python
 from fast_domain.testing import get_auth_headers
@@ -360,185 +398,7 @@ response = authenticated_request(
 )
 ```
 
-**完全な使用例:**
-```python
-def test_admin_access(auth_api_client):
-    """管理者権限のテスト"""
-    from fast_domain.testing import (
-        create_test_user_with_role,
-        authenticated_request
-    )
-    
-    # 管理者ユーザー作成
-    admin_data = create_test_user_with_role(
-        auth_api_client,
-        email="admin@test.com",
-        password="adminpass123",
-        role="admin"
-    )
-    
-    # 管理者用エンドポイントにアクセス
-    response = authenticated_request(
-        auth_api_client,
-        "GET",
-        "/admin/users",  # 管理者のみアクセス可能
-        admin_data["access_token"]
-    )
-    assert response.status_code == 200
-```
-
-#### Sync/Async混在環境での使用
-
-**問題:** SQLiteでsync/asyncの両方のsessionを使用すると "database is locked" エラーが発生する
-
-**解決策:** `sync_db_session`パラメータを使用して、両sessionが同じトランザクションを共有
-
-```python
-def test_mixed_session_example(auth_api_client, db_test, sample_data):
-    """Sync/async混在環境のテスト例
-    
-    - sample_data: sync session (db_test) で作成
-    - auth_api_client: async session を使用
-    - 両方のsessionが同じトランザクションを共有するため問題なし
-    """
-    from fast_domain.testing import create_test_user_with_role, authenticated_request
-    
-    # sample_data は db_test (sync) で既に作成済み
-    assert sample_data.id is not None
-    
-    # 認証処理は async session を使用
-    auth_data = create_test_user_with_role(
-        auth_api_client,
-        email="user@example.com",
-        password="password123",
-        role="user"
-    )
-    
-    # エンドポイント内部で sync session (get_db_session) が使われる場合でも、
-    # auth_client_factory が db_test をオーバーライドしているため、
-    # すべてのセッションが同じトランザクションを共有
-    response = authenticated_request(
-        auth_api_client,
-        "GET",
-        f"/data/{sample_data.id}",
-        auth_data["access_token"]
-    )
-    assert response.status_code == 200
-```
-
-**カスタムsync sessionの使用:**
-```python
-def test_custom_sync_session(auth_client_factory, async_db_test, db_test):
-    """カスタムsync sessionを指定する例"""
-    from fastapi import FastAPI
-    from fast_domain.auth.routes import create_auth_router
-    
-    app = FastAPI()
-    auth_router = create_auth_router()
-    app.include_router(auth_router)
-    
-    # 明示的にsync sessionを指定
-    client = auth_client_factory(
-        app,
-        sync_db_session=db_test  # 明示的に指定
-    )
-    
-    response = client.post("/auth/register", json={...})
-    assert response.status_code == 201
-```
-
-**Note:** `auth_client_factory` と `auth_api_client` は、`db_test` が利用可能な場合、自動的にそれを使用します。ほとんどのケースでは明示的な指定は不要です。
-
----
-
-## ⚠️ セッション管理の注意事項
-
-### ヘルパー関数の使い分け
-
-| ヘルパー関数 | 作成方法 | Repository参照 | 用途 |
-|-------------|---------|---------------|------|
-| `create_test_user_with_role()` | API経由 | ❌ 不可 | 認証トークン取得 |
-| `create_db_test_users()` | 直接DB (async) | ✅ 可能 | Async Repository |
-| `create_db_test_users_sync()` | 直接DB (sync) | ✅ 可能 | Sync Repository |
-
-### 制限事項と理由
-
-`create_test_user_with_role()` は API 経由でユーザーを作成するため、以下の制限があります：
-
-- Repository から User を参照できない
-- 関連モデルで `user` が None になる  
-- Eager loading (`joinedload(Model.user)`) が動作しない
-
-**理由:** API リクエストは別セッションで処理されるため、テストの `db_test` セッションからはユーザーが見えません。
-
-### 判断フロー
-
-```
-トークンが必要？
-├─ Yes → create_test_user_with_role() ✅
-└─ No → Repository で User 参照？
-    ├─ Yes → Async Repository?
-    │   ├─ Yes → create_db_test_users() ✅
-    │   └─ No  → create_db_test_users_sync() ✅
-    └─ No → create_test_user_with_role() ✅
-```
-
-### 基本的な使い方
-
-**API テスト（トークン取得）:**
-```python
-from fast_domain.testing import create_test_user_with_role, authenticated_request
-
-def test_api(auth_api_client):
-    auth_data = create_test_user_with_role(
-        auth_api_client, 
-        email="user@test.com", 
-        password="pass123", 
-        role="user"
-    )
-    response = authenticated_request(
-        auth_api_client, 
-        "GET", 
-        "/auth/me", 
-        auth_data["access_token"]
-    )
-    assert response.status_code == 200
-```
-
-**Repository テスト（User参照 - Async）:**
-```python
-from fast_domain.testing import create_db_test_users
-import pytest_asyncio
-
-@pytest_asyncio.fixture
-async def test_users(async_db_test):
-    return await create_db_test_users(async_db_test, count=3)
-
-@pytest.mark.asyncio
-async def test_repository(test_users, async_db_test):
-    repo = UserRepository(async_db_test)
-    users = await repo.find_all()
-    assert len(users) == 3
-    assert all(user.email.endswith("@test.com") for user in users)
-```
-
-**Repository テスト（User参照 - Sync）:**
-```python
-from fast_domain.testing import create_db_test_users_sync
-
-@pytest.fixture
-def test_users(db_test):
-    return create_db_test_users_sync(db_test, count=3)
-
-def test_repository_sync(test_users, db_test):
-    repo = UserRepository(db_test)
-    users = repo.find_all()
-    assert len(users) == 3
-```
-
-詳細は `src/fast_domain/testing.py` の docstring を参照してください。
-
-> 💡 **Async/Sync セッション管理について**: より詳しい情報は [上級ガイド](testing_advanced.md) を参照してください。
+> 💡 **Async/Sync セッション管理について**: Async Repository を使う場合や、セッション管理の詳細は [非同期テスト](async_testing.md) を参照してください。
 
 ---
 
@@ -657,7 +517,6 @@ def test_custom_factory_data():
 - ✅ エラーハンドリングのテスト
 - ✅ 外部依存（API、メール送信など）がある場合
 - ✅ 高速実行が必要な場合
-- ✅ Repository の動作を制御したい場合
 
 **例:**
 ```python
@@ -776,25 +635,6 @@ def test_bulk_with_factory(db_test):
     
     assert db_test.query(User).count() == 5
 ```
-
-### 5. Test Config の注意点
-
-**注意:** `test_config` は自動的に設定を変更する
-
-```python
-def test_with_config(test_config):
-    """test_config の動作を理解する"""
-    # test_config は自動的に設定済み
-    assert test_config.model_locations == ["tests/fixtures/test_models"]
-    
-    # 設定を参照するだけで、変更しない
-    # テスト終了後に自動的に元に戻る
-```
-
-**並列実行の注意:**
-- `test_config` はグローバルな config を変更
-- 並列実行では競合が発生する可能性
-- 現在は単一プロセスでの実行を推奨
 
 ---
 
@@ -925,12 +765,6 @@ def test_complex_scenario(db_test):
     # 検証
     assert db_test.query(User).count() == 3
     assert db_test.query(Product).count() == 5
-    
-    # フィルタリング
-    expensive_products = db_test.query(Product).filter(
-        Product.price > 500
-    ).all()
-    assert len(expensive_products) >= 0
 ```
 
 ---
@@ -953,7 +787,7 @@ poetry install  # repom も自動的にインストールされる
 
 ### Q2: テスト後にDBはクリーンになる？
 
-**A:** はい。`db_test` を使うテストは Transaction Rollback により自動的にロールバックされます。テスト間でデータが残ることはありません。詳細は repom の Transaction Rollback パターンを参照してください。
+**A:** はい。`db_test` を使うテストは Transaction Rollback により自動的にロールバックされます。テスト間でデータが残ることはありません。
 
 ### Q3: Mock と実DB、どちらを使うべき？
 
@@ -966,10 +800,6 @@ poetry install  # repom も自動的にインストールされる
 | CRUD操作の動作 | 実DB | 実際の動作を検証 |
 | Transaction | 実DB | DB機能が必要 |
 | 制約（UNIQUE等） | 実DB | DB機能が必要 |
-
-**推奨:**
-- デコレータのロジック → `test_decorators.py`（Mock）
-- CRUD操作の動作 → `test_crud_with_real_db.py`（実DB）
 
 ### Q4: factory-boy の build() と create() の違いは？
 
@@ -986,180 +816,43 @@ db_test.commit()
 
 **A:** fast-domain の設定を一時的に変更し、テスト終了後に自動的に復元します。`model_locations` などのテスト用設定が自動適用されます。
 
-### Q6: pytest のマーカーは使える？
+### Q6: カバレッジレポートはどこで見る？
 
-**A:** はい。pyproject.toml で設定されています。
+**A:** `htmlcov/index.html` を開いてください。
 
-```toml
-[tool.pytest.ini_options]
-markers = [
-    "run_benchmark: Run the benchmark"
-]
-```
-
-**使用例:**
-```python
-@pytest.mark.run_benchmark
-def test_performance():
-    """ベンチマークテスト"""
-    pass
-```
-
-### Q7: カバレッジレポートはどこで見る？
-
-**A:** `htmlcov/index.html` で確認できます。`poetry run pytest` 実行後、ブラウザで開いてください。
-
-### Q8: テストを並列実行できる？
-
-**A:** 可能ですが、`test_config` を使うテストは注意が必要です。
-
-**理由:**
-- `test_config` はグローバルな config を変更
-- 並列実行では競合が発生する可能性
-
-**推奨:**
 ```bash
-# 単一プロセスでの実行
-poetry run pytest
+# カバレッジ付きでテスト実行
+poetry run pytest --cov
 
-# 並列実行（注意）
-poetry run pytest -n auto  # pytest-xdist が必要
+# HTMLレポートを開く
+start htmlcov/index.html  # Windows
+open htmlcov/index.html   # macOS
+xdg-open htmlcov/index.html  # Linux
 ```
 
-### Q9: 新しいモデルのテストを追加するには？
+### Q7: 非同期テストはどう書く？
 
-**A:** 以下の手順で追加します。
+**A:** 詳細は [非同期テスト](async_testing.md) を参照してください。基本的には `@pytest.mark.asyncio` デコレータを使います。
 
-1. **テスト用モデルを作成:**
-   ```python
-   # tests/fixtures/test_models/article.py
-   from repom import BaseModel
-   from sqlalchemy import Column, Integer, String, Text
-   
-   class Article(BaseModel):
-       __tablename__ = "articles"
-       id = Column(Integer, primary_key=True)
-       title = Column(String(200), nullable=False)
-       content = Column(Text)
-   ```
+```python
+import pytest
 
-2. **Factory を追加:**
-   ```python
-   # tests/factories.py
-   class ArticleFactory(factory.Factory):
-       class Meta:
-           model = dict
-       
-       @classmethod
-       def build(cls, **kwargs):
-           if not hasattr(cls, '_id_counter'):
-               cls._id_counter = 0
-           cls._id_counter += 1
-           
-           return {
-               'id': kwargs.get('id', cls._id_counter),
-               'title': kwargs.get('title', fake.sentence()),
-               'content': kwargs.get('content', fake.text()),
-           }
-   ```
-
-3. **テストを追加:**
-   ```python
-   # tests/integration_tests/test_crud_with_real_db.py
-   class TestArticleCRUD:
-       def test_create_article(self, db_test):
-           from tests.fixtures.test_models.article import Article
-           from tests.factories import ArticleFactory
-           
-           article_data = ArticleFactory.build()
-           article = Article(**article_data)
-           db_test.add(article)
-           db_test.commit()
-           
-           assert article.id is not None
-   ```
-
-### Q10: テストの実行速度を改善するには？
-
-**A:** 以下の方法があります。
-
-1. **単体テストのみ実行:**
-   ```bash
-   poetry run pytest tests/unit_tests/ -v
-   ```
-
-2. **特定のテストファイルのみ:**
-   ```bash
-   poetry run pytest tests/unit_tests/test_decorators.py -v
-   ```
-
-3. **特定のテスト関数のみ:**
-   ```bash
-   poetry run pytest tests/unit_tests/test_decorators.py::test_create_endpoint -v
-   ```
-
-4. **カバレッジを無効化:**
-   ```bash
-   poetry run pytest --no-cov
-   ```
-
-5. **失敗時に即座に停止:**
-   ```bash
-   poetry run pytest -x  # 最初の失敗で停止
-   poetry run pytest --maxfail=3  # 3回失敗で停止
-   ```
+@pytest.mark.asyncio
+async def test_async_operation():
+    """非同期テスト"""
+    result = await some_async_function()
+    assert result is not None
+```
 
 ---
 
-## 関連ドキュメント
-
-- **[クイックスタート](testing_quickstart.md)** - 5分で始めるテスト入門
-- **[上級ガイド](testing_advanced.md)** - Async/Sync セッション管理と高度なパターン
-- [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback パターンの詳細
-- [Decorators Guide](./decorators/README.md) - デコレータの使い方
-- [factory-boy Documentation](https://factoryboy.readthedocs.io/) - factory-boy の公式ドキュメント
-- [pytest Documentation](https://docs.pytest.org/) - pytest の公式ドキュメント
-
----
-
-## まとめ
-
-### テスト戦略の全体像
-
-**学習の流れ:**
-
-1. **[クイックスタート](testing_quickstart.md)** - まずはここから（5分）
-   - 最初のテストを書く
-   - よく使う Fixtures を理解する
-
-2. **[基本ガイド](testing_guide.md)（このドキュメント）** - 中級者向け
-   - Fixtures の詳細
-   - Factory の使い方
-   - Mock vs 実DB の使い分け
-   - ベストプラクティス
-
-3. **[上級ガイド](testing_advanced.md)** - 上級者向け
-   - Async/Sync セッション管理
-   - 高度な Fixtures パターン
-   - パフォーマンス最適化
-
-### 推奨フロー
-
-```
-新機能追加
-    ↓
-デコレータのロジックテスト（Mock）
-    ↓
-CRUD操作の統合テスト（実DB）
-    ↓
-Factory でテストデータ生成
-    ↓
-全テスト実行
-    ↓
-カバレッジ確認
-```
+**関連ドキュメント:**
+- [README](README.md) - 全体概要とナビゲーション
+- [非同期テスト](async_testing.md) - Async/Sync セッション管理
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback の詳細
+- [Decorators Guide](../decorators/README.md) - デコレータの使い方
 
 ---
 
 **最終更新:** 2025-12-24  
-**バージョン:** 1.1.0
+**バージョン:** 2.0.0
