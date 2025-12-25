@@ -13,12 +13,14 @@ from contextlib import asynccontextmanager
 class TestLoadLifecycleHooks:
     """load_lifecycle_hooks() のテスト"""
 
+    @patch('fast_domain._auto_register_repom_lifecycle')
     @patch('fast_domain.config.config')
-    def test_load_lifecycle_hooks_empty(self, mock_config):
+    def test_load_lifecycle_hooks_empty(self, mock_config, mock_repom_register):
         """空の lifecycle_hooks の場合は None を返す"""
         from fast_domain import load_lifecycle_hooks
 
         mock_config.lifecycle_hooks = []
+        mock_repom_register.return_value = []  # repom not installed
 
         result = load_lifecycle_hooks()
 

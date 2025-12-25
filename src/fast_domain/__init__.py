@@ -108,11 +108,34 @@ def load_routers() -> tuple[APIRouter, ...] | None:
         return None
 
 
+def _auto_register_repom_lifecycle() -> list[Callable]:
+    """Auto-register repom's get_lifespan_manager() if available.
+
+    Returns:
+        List containing get_lifespan_manager if repom is installed, empty list otherwise.
+
+    Note:
+        This enables automatic AsyncEngine.dispose() on FastAPI shutdown,
+        which is essential for hot-reload support (e.g., Uvicorn --reload).
+    """
+    try:
+        from repom.database import get_lifespan_manager
+        logger.info("✅ Auto-registered repom lifecycle: get_lifespan_manager")
+        return [get_lifespan_manager]
+    except ImportError:
+        logger.debug("repom not installed, skipping auto-registration")
+        return []
+
+
 def load_lifecycle_hooks() -> Callable | None:
     """Load and combine lifecycle hooks from configured lifecycle_hooks.
 
+    Automatically includes:
+        - repom.database:get_lifespan_manager (if repom is installed)
+        - User-defined hooks from config.lifecycle_hooks
+
     Returns:
-        Combined lifespan function if configured, None otherwise.
+        Combined lifespan function if any hooks exist, None otherwise.
 
     Raises:
         ImportError: モジュールまたは関数が見つからない場合
@@ -120,10 +143,12 @@ def load_lifecycle_hooks() -> Callable | None:
     """
     from fast_domain.config import config
 
-    if not config.lifecycle_hooks:
-        return None
-
     lifecycle_funcs = []
+
+    # 1. Auto-register repom lifecycle (if available)
+    lifecycle_funcs.extend(_auto_register_repom_lifecycle())
+
+    # 2. Load user-defined lifecycle hooks
     for hook in config.lifecycle_hooks:
         try:
             # 'module:function' 形式をパース
@@ -146,7 +171,10 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise  # 起動を中断
 
-    # 複数の lifecycle を統合
+    # 3. Return combined lifecycle or None if empty
+    if not lifecycle_funcs:
+        return None
+
     return _combine_lifecycle_hooks(lifecycle_funcs)
 
 
@@ -164,6 +192,7 @@ def _combine_lifecycle_hooks(
     Note:
         - Startup: Execute in array order
         - Shutdown: Execute in reverse order (LIFO)
+        - Supports both functions that take app argument and those that don't
     """
     @asynccontextmanager
     async def combined_lifespan(app: FastAPI):
@@ -172,7 +201,13 @@ def _combine_lifecycle_hooks(
 
         # Startup: 順番通りに実行
         for lifecycle_func in lifecycle_funcs:
-            ctx = lifecycle_func(app)
+            # Check if function takes app argument
+            try:
+                ctx = lifecycle_func(app)
+            except TypeError:
+                # Function doesn't take app argument (e.g., repom's get_lifespan_manager)
+                ctx = lifecycle_func()
+
             await ctx.__aenter__()
             contexts.append(ctx)
             logger.debug(f"Lifecycle startup: {lifecycle_func.__name__}")
