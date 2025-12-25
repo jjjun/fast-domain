@@ -6,11 +6,14 @@ This module now only contains utility functions. Response models are in schemas.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, List, Mapping
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Type, get_args
 
 from fastapi import Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
+# Import db session utilities
+from repom.database import get_db_session, get_async_db_session
 
 # Import response models from schemas
 from fast_domain.schemas import (
@@ -20,6 +23,73 @@ from fast_domain.schemas import (
     UpdateResponse,
     DeleteResponse,
 )
+
+
+def get_model_from_repository_class(repository_class: type) -> Type:
+    """Extract model class from BaseRepository Generic type.
+
+    Supports both Pattern A (no __init__) and Pattern B (explicit __init__).
+
+    Args:
+        repository_class: Repository class (e.g., ItemRepository)
+
+    Returns:
+        Model class extracted from Generic[Model]
+
+    Example:
+        >>> class ItemRepository(BaseRepository[Item]):
+        ...     pass  # Pattern A
+        >>> model = get_model_from_repository_class(ItemRepository)
+        >>> # model = Item
+    """
+    if hasattr(repository_class, '__orig_bases__'):
+        for base in repository_class.__orig_bases__:
+            args = get_args(base)
+            if args:
+                return args[0]
+    raise TypeError(f"Could not extract model from {repository_class.__name__}")
+
+
+def is_pattern_a_repository(repository_class: type) -> bool:
+    """Check if repository uses Pattern A (no custom __init__).
+
+    Pattern A: __init__ is not overridden, uses Generic[Model] inference
+    Pattern B: __init__ is explicitly defined with session parameter
+
+    Args:
+        repository_class: Repository class to check
+
+    Returns:
+        True if Pattern A, False if Pattern B
+    """
+    # Pattern B の場合、__init__ がサブクラスで定義されている
+    # Pattern A の場合、__init__ は親クラス (BaseRepository) のものをそのまま使う
+    init_method = repository_class.__init__
+    # BaseRepository の __init__ と同じなら Pattern A
+    from repom.base_repository import BaseRepository
+    return init_method is BaseRepository.__init__
+
+
+def create_repository_instance(repository_class: type, session):
+    """Create repository instance supporting both Pattern A and B.
+
+    Pattern A: repository_class(model, session)
+    Pattern B: repository_class(session=session)
+
+    Args:
+        repository_class: Repository class
+        session: Database session
+
+    Returns:
+        Repository instance
+    """
+    if is_pattern_a_repository(repository_class):
+        # Pattern A: model を Generic から取得
+        model = get_model_from_repository_class(repository_class)
+        return repository_class(model, session)
+    else:
+        # Pattern B: session のみを渡す
+        return repository_class(session=session)
 
 
 def update_model_fields(
@@ -172,7 +242,11 @@ def find_and_serialize(
                 include_count=True,
             )
     """
-    repo = repository_class(session=session) if session is not None else repository_class()
+    if session is not None:
+        repo = create_repository_instance(repository_class, session)
+    else:
+        with get_db_session() as session:
+            repo = create_repository_instance(repository_class, session)
     query_params = {**pagination, **order_params}
 
     # Apply query modifier before executing the query
@@ -230,7 +304,13 @@ async def async_find_and_serialize(
                 order_params,
             )
     """
-    repo = repository_class(session=session) if session is not None else repository_class()
+    if session is not None:
+        repo = create_repository_instance(repository_class, session)
+    else:
+        # get_async_db_session() is an async generator, use async for
+        async for session in get_async_db_session():
+            repo = create_repository_instance(repository_class, session)
+            break  # Only need one session
     query_params = {**pagination, **order_params}
 
     # Apply query modifier before executing the query

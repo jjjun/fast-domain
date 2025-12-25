@@ -13,7 +13,18 @@ FastAPI の CRUD エンドポイントを **0コード（または最小限の�
 - ✅ **柔軟性**: Optional Result Pattern で必要な時だけカスタマイズ可能
 - ✅ **エラーハンドリング**: 404, 400 などの HTTP エラーを自動処理
 - ✅ **repom 統合**: BaseRepository と完全統合
+- ✅ **Repository Pattern A/B サポート**: Pattern A（推奨）と Pattern B（非推奨）の両方を自動検出
 - ✅ **リクエストスコープの session 対応**: FastAPI の `Depends(get_db_session)` で注入されたセッションをそのままリポジトリに渡すため、テストの dependency override も効く
+
+### Repository Pattern について
+
+fast-domain は repom の BaseRepository Pattern A/B の両方をサポートします：
+
+- **Pattern A（推奨）**: `__init__` を定義せず、Generic[Model] から model を自動推論
+- **Pattern B（非推奨）**: 明示的に `__init__` を定義して model を指定
+
+デコレータは自動的に Pattern を検出し、適切にインスタンス化します。  
+詳細は [Repository Pattern Guide](../repository_pattern_guide.md) を参照してください。
 
 ## 📚 デコレータ一覧
 

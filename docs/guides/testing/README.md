@@ -16,6 +16,7 @@
 - Fixtures の使い方（db_test, mock_repository, test_config）
 - Factory の使い方（factory-boy）
 - Mock vs 実DB の使い分け
+- Repository Pattern A/B のサポート
 - ベストプラクティス
 - サンプルコード
 - よくある質問
@@ -40,6 +41,21 @@
 - パフォーマンス最適化
 
 **読むべきタイミング**: async/await を使う Repository やエンドポイントをテストするとき
+
+---
+
+### 3. [Repository Pattern A/B Guide](../repository_pattern_guide.md) 📙
+
+**対象**: Repository を使うすべての開発者
+
+**内容**:
+- Pattern A（推奨）と Pattern B（非推奨）の違い
+- fast-domain の自動対応機能
+- 使用例とベストプラクティス
+- 移行ガイド
+- テストでの使い方
+
+**読むべきタイミング**: Repository を定義するとき、Pattern A/B について知りたいとき
 
 ---
 

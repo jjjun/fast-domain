@@ -18,11 +18,15 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
+# Import db session utilities
+from repom.database import get_db_session, get_async_db_session
+
 # Import utilities from mine_server
 from fast_domain.dependencies import (
     find_and_serialize,
     async_find_and_serialize,
     update_model_fields,
+    create_repository_instance,
 )
 
 
@@ -175,7 +179,13 @@ async def _fetch_model_by_lookup_async(
     if lookup_value is None:
         raise HTTPException(status_code=400, detail="Lookup value not provided")
 
-    repo = repository_class(session=session) if session is not None else repository_class()
+    if session is not None:
+        repo = create_repository_instance(repository_class, session)
+    else:
+        # get_async_db_session() is an async generator
+        async for session in get_async_db_session():
+            repo = create_repository_instance(repository_class, session)
+            break
     model = await repo.get_by(lookup_field, lookup_value, single=True)
 
     if not model:
@@ -214,7 +224,11 @@ def _fetch_model_by_lookup(
     if lookup_value is None:
         raise HTTPException(status_code=400, detail="Lookup value not provided")
 
-    repo = repository_class(session=session) if session is not None else repository_class()
+    if session is not None:
+        repo = create_repository_instance(repository_class, session)
+    else:
+        with get_db_session() as session:
+            repo = create_repository_instance(repository_class, session)
     model = repo.get_by(lookup_field, lookup_value, single=True)
 
     if not model:
@@ -266,7 +280,12 @@ def list_endpoint(
                 session = kwargs.get('session')
 
                 if default_order_by and not order_params.get('order_by'):
-                    repo = repository_class(session=session) if session is not None else repository_class()
+                    if session is not None:
+                        repo = create_repository_instance(repository_class, session)
+                    else:
+                        async for session in get_async_db_session():
+                            repo = create_repository_instance(repository_class, session)
+                            break
                     try:
                         order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
                     except ValueError as e:
@@ -299,7 +318,11 @@ def list_endpoint(
                 session = kwargs.get('session')
 
                 if default_order_by and not order_params.get('order_by'):
-                    repo = repository_class(session=session) if session is not None else repository_class()
+                    if session is not None:
+                        repo = create_repository_instance(repository_class, session)
+                    else:
+                        with get_db_session() as session:
+                            repo = create_repository_instance(repository_class, session)
                     try:
                         order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
                     except ValueError as e:
@@ -439,7 +462,12 @@ def create_endpoint(
                 if payload is None:
                     raise HTTPException(status_code=400, detail="Payload is required")
 
-                repo = repository_class(session=session) if session is not None else repository_class()
+                if session is not None:
+                    repo = create_repository_instance(repository_class, session)
+                else:
+                    async for session in get_async_db_session():
+                        repo = create_repository_instance(repository_class, session)
+                        break
 
                 if pre_save_validator:
                     pre_save_validator(payload, repo)
@@ -475,7 +503,11 @@ def create_endpoint(
                 if payload is None:
                     raise HTTPException(status_code=400, detail="Payload is required")
 
-                repo = repository_class(session=session) if session is not None else repository_class()
+                if session is not None:
+                    repo = create_repository_instance(repository_class, session)
+                else:
+                    with get_db_session() as session:
+                        repo = create_repository_instance(repository_class, session)
 
                 if pre_save_validator:
                     pre_save_validator(payload, repo)

@@ -1,7 +1,7 @@
 # Fast Domain Testing Guide - 基本的なテスト
 
 > 📘 **このドキュメントは**: fast-domain でテストを書くための基本ガイドです  
-> 📖 **関連ドキュメント**: [README](README.md) | [非同期テスト](async_testing.md)
+> 📖 **関連ドキュメント**: [README](README.md) | [非同期テスト](async_testing.md) | [Repository Pattern A/B](../repository_pattern_guide.md)
 
 ---
 
@@ -27,12 +27,22 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - **Unit Tests**: Mock を使用した高速なロジックテスト
 - **Integration Tests**: 実DBを使用した統合テスト（Transaction Rollback）
 - **Test Data Management**: factory-boy による柔軟なテストデータ生成
+- **Repository Pattern**: Pattern A（推奨）と Pattern B（非推奨）の両方をサポート
 
 ### 依存関係
 
 - **repom**: Transaction Rollback パターン、BaseModel、Repository
 - **factory-boy**: テストデータファクトリ
 - **pytest**: テストフレームワーク
+
+### Repository Pattern について
+
+fast-domain は repom の BaseRepository Pattern A/B の両方をサポートします。
+
+- **Pattern A（推奨）**: `__init__` なし、Generic から model を自動推論
+- **Pattern B（非推奨）**: 明示的に `__init__` を定義
+
+詳細は [Repository Pattern Guide](../repository_pattern_guide.md) を参照してください。
 
 ---
 

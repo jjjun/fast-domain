@@ -13,12 +13,14 @@ docs/
 │   │   ├── client_guide.md
 │   │   ├── default_user_creation.md
 │   │   └── implementation_check.md
-│   ├── decorators/
+│   ├── decorators/     🎨 CRUDデコレータ
+│   ├── testing/        🧪 テストガイド
+│   ├── repository_pattern_guide.md  # 🆕 Pattern A/B サポート
 │   ├── architecture_vision.md
 │   ├── fastapi_integration.md
 │   ├── lifecycle_hooks_guide.md
 │   ├── logging_guide.md
-│   └── testing_guide.md
+│   └── migration_repom_database.md
 ├── ideas/              💡 機能提案・アイデア
 ├── research/           🔬 技術調査
 ├── technical/          🔧 実装判断記録
@@ -32,6 +34,21 @@ docs/
 
 ### guides/ - 使い方ガイド
 機能の使い方を説明する実用的なマニュアル。
+
+**主要ガイド:**
+
+- **[repository_pattern_guide.md](guides/repository_pattern_guide.md)**: BaseRepository Pattern A/B サポート 🆕
+  - Pattern A（推奨）と Pattern B（非推奨）の違い
+  - fast-domain の自動対応機能と内部実装
+  - 使用例、ベストプラクティス、移行ガイド
+
+- **[decorators/](guides/decorators/)**: CRUDデコレータガイド 🎨
+  - list_endpoint, read_endpoint, create_endpoint など
+  - Pattern A/B 自動対応
+  
+- **[testing/](guides/testing/)**: テスト戦略とベストプラクティス 🧪
+  - Unit Tests / Integration Tests
+  - Repository Pattern A/B のテスト方法
 
 **命名**: `<feature_name>_guide.md`
 
