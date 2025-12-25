@@ -154,20 +154,26 @@ async with _db_manager.get_async_session() as session:
 
 ## 🎯 fast-domain での対応
 
-fast-domain では、以下の箇所を修正しました：
+fast-domain では、以下の **10箇所** を修正しました：
 
-### 修正箇所
+### 修正箇所（合計10箇所）
 
-1. **src/fast_domain/dependencies.py**
-   - `find_and_serialize()`: `with _db_manager.get_sync_session()`
+1. **src/fast_domain/dependencies.py** (3箇所)
+   - L15: `from repom.database import _db_manager` のインポート追加
+   - L248: `find_and_serialize()` - `with _db_manager.get_sync_session()`
+   - L311: `async_find_and_serialize()` - `async with _db_manager.get_async_session()`
 
-2. **src/fast_domain/decorators.py**
-   - `_fetch_model_by_lookup_async()`: `async with _db_manager.get_async_session()`
-   - `_fetch_model_by_lookup()`: `with _db_manager.get_sync_session()`
-   - `list_endpoint` (async): `async with _db_manager.get_async_session()`
-   - `list_endpoint` (sync): `with _db_manager.get_sync_session()`
-   - `create_endpoint` (async): `async with _db_manager.get_async_session()`
-   - `create_endpoint` (sync): `with _db_manager.get_sync_session()`
+2. **src/fast_domain/decorators.py** (6箇所)
+   - L21: `from repom.database import _db_manager` のインポート追加
+   - L186: `_fetch_model_by_lookup_async()` - `async with _db_manager.get_async_session()`
+   - L229: `_fetch_model_by_lookup()` - `with _db_manager.get_sync_session()`
+   - L285: `list_endpoint` (async) - default_order_by handler
+   - L322: `list_endpoint` (sync) - default_order_by handler
+   - L466: `create_endpoint` (async) - pre_save_validator handler
+   - L506: `create_endpoint` (sync) - pre_save_validator handler
+
+3. **src/fast_domain/scripts/create_user.py** (1箇所)
+   - L52-56: `create_admin_user()` - `with _db_manager.get_sync_session()`
 
 ### FastAPI Depends は影響なし
 
@@ -232,5 +238,7 @@ class DatabaseManager:
 
 ---
 
-**更新日**: 2025-12-25  
-**対応バージョン**: repom v2.0+, fast-domain v2.0+
+**作成日**: 2025-01-18  
+**最終更新**: 2025-01-18  
+**対応バージョン**: repom v2.0+, fast-domain v2.0+  
+**修正箇所**: 合計10箇所（dependencies.py x3, decorators.py x6, create_user.py x1）

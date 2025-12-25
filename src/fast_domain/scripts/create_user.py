@@ -48,12 +48,12 @@ def create_admin_user(
     pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
     hashed_password = pwd_context.hash(password)
 
-    # DB Session 取得（repom の get_db_session を使用）
-    from repom.database import get_db_session
+    # DB Session 取得（repom の _db_manager を使用）
+    from repom.database import _db_manager
 
     if session is None:
         # Context manager を使用して自動管理
-        with get_db_session() as session:
+        with _db_manager.get_sync_session() as session:
             _create_user_in_session(session, email, hashed_password, role, is_superuser)
             session.commit()
         return
