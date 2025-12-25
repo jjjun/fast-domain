@@ -281,14 +281,19 @@ def list_endpoint(
                 if default_order_by and not order_params.get('order_by'):
                     if session is not None:
                         repo = create_repository_instance(repository_class, session)
+                        try:
+                            order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
+                        except ValueError as e:
+                            import logging
+                            logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
                     else:
                         async with _db_manager.get_async_session() as session:
                             repo = create_repository_instance(repository_class, session)
-                    try:
-                        order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
-                    except ValueError as e:
-                        import logging
-                        logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
+                            try:
+                                order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
+                            except ValueError as e:
+                                import logging
+                                logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
 
                 result = await async_find_and_serialize(
                     repository_class,
@@ -318,14 +323,19 @@ def list_endpoint(
                 if default_order_by and not order_params.get('order_by'):
                     if session is not None:
                         repo = create_repository_instance(repository_class, session)
+                        try:
+                            order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
+                        except ValueError as e:
+                            import logging
+                            logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
                     else:
                         with _db_manager.get_sync_session() as session:
                             repo = create_repository_instance(repository_class, session)
-                    try:
-                        order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
-                    except ValueError as e:
-                        import logging
-                        logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
+                            try:
+                                order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
+                            except ValueError as e:
+                                import logging
+                                logging.warning(f"Invalid default_order_by '{default_order_by}' for {repository_class.__name__}: {e}")
 
                 result = find_and_serialize(
                     repository_class,
@@ -462,30 +472,51 @@ def create_endpoint(
 
                 if session is not None:
                     repo = create_repository_instance(repository_class, session)
+
+                    if pre_save_validator:
+                        pre_save_validator(payload, repo)
+
+                    try:
+                        item = await repo.dict_save(payload.model_dump())
+                        result = {
+                            "item": item.to_dict(),
+                            "_model": item
+                        }
+
+                        return await _call_with_optional_result_async(func, original_sig, '_created_result', result, args, kwargs)
+
+                    except IntegrityError as e:
+                        if unique_fields:
+                            field_name = unique_fields[0]
+                            detail = f"{repo.model.__name__} with this {field_name} already exists"
+                        else:
+                            detail = f"Duplicate {repo.model.__name__.lower()} detected"
+
+                        raise HTTPException(status_code=400, detail=detail)
                 else:
                     async with _db_manager.get_async_session() as session:
                         repo = create_repository_instance(repository_class, session)
 
-                if pre_save_validator:
-                    pre_save_validator(payload, repo)
+                        if pre_save_validator:
+                            pre_save_validator(payload, repo)
 
-                try:
-                    item = await repo.dict_save(payload.model_dump())
-                    result = {
-                        "item": item.to_dict(),
-                        "_model": item
-                    }
+                        try:
+                            item = await repo.dict_save(payload.model_dump())
+                            result = {
+                                "item": item.to_dict(),
+                                "_model": item
+                            }
 
-                    return await _call_with_optional_result_async(func, original_sig, '_created_result', result, args, kwargs)
+                            return await _call_with_optional_result_async(func, original_sig, '_created_result', result, args, kwargs)
 
-                except IntegrityError as e:
-                    if unique_fields:
-                        field_name = unique_fields[0]
-                        detail = f"{repo.model.__name__} with this {field_name} already exists"
-                    else:
-                        detail = f"Duplicate {repo.model.__name__.lower()} detected"
+                        except IntegrityError as e:
+                            if unique_fields:
+                                field_name = unique_fields[0]
+                                detail = f"{repo.model.__name__} with this {field_name} already exists"
+                            else:
+                                detail = f"Duplicate {repo.model.__name__.lower()} detected"
 
-                    raise HTTPException(status_code=400, detail=detail)
+                            raise HTTPException(status_code=400, detail=detail)
 
             _hide_parameter_from_signature(func, '_created_result', async_wrapper)
             return async_wrapper
@@ -502,30 +533,51 @@ def create_endpoint(
 
                 if session is not None:
                     repo = create_repository_instance(repository_class, session)
+
+                    if pre_save_validator:
+                        pre_save_validator(payload, repo)
+
+                    try:
+                        item = repo.dict_save(payload.model_dump())
+                        result = {
+                            "item": item.to_dict(),
+                            "_model": item
+                        }
+
+                        return _call_with_optional_result(func, original_sig, '_created_result', result, args, kwargs)
+
+                    except IntegrityError as e:
+                        if unique_fields:
+                            field_name = unique_fields[0]
+                            detail = f"{repo.model.__name__} with this {field_name} already exists"
+                        else:
+                            detail = f"Duplicate {repo.model.__name__.lower()} detected"
+
+                        raise HTTPException(status_code=400, detail=detail)
                 else:
                     with _db_manager.get_sync_session() as session:
                         repo = create_repository_instance(repository_class, session)
 
-                if pre_save_validator:
-                    pre_save_validator(payload, repo)
+                        if pre_save_validator:
+                            pre_save_validator(payload, repo)
 
-                try:
-                    item = repo.dict_save(payload.model_dump())
-                    result = {
-                        "item": item.to_dict(),
-                        "_model": item
-                    }
+                        try:
+                            item = repo.dict_save(payload.model_dump())
+                            result = {
+                                "item": item.to_dict(),
+                                "_model": item
+                            }
 
-                    return _call_with_optional_result(func, original_sig, '_created_result', result, args, kwargs)
+                            return _call_with_optional_result(func, original_sig, '_created_result', result, args, kwargs)
 
-                except IntegrityError as e:
-                    if unique_fields:
-                        field_name = unique_fields[0]
-                        detail = f"{repo.model.__name__} with this {field_name} already exists"
-                    else:
-                        detail = f"Duplicate {repo.model.__name__.lower()} detected"
+                        except IntegrityError as e:
+                            if unique_fields:
+                                field_name = unique_fields[0]
+                                detail = f"{repo.model.__name__} with this {field_name} already exists"
+                            else:
+                                detail = f"Duplicate {repo.model.__name__.lower()} detected"
 
-                    raise HTTPException(status_code=400, detail=detail)
+                            raise HTTPException(status_code=400, detail=detail)
 
             _hide_parameter_from_signature(func, '_created_result', sync_wrapper)
             return sync_wrapper
