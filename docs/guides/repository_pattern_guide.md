@@ -229,12 +229,20 @@ def create_repository_instance(repository_class: type, session):
 ### 4. Session 管理
 
 ```python
-# session=None の場合は get_db_session() を使用
+# session=None の場合は _db_manager を使用（with 文用）
+from repom.database import _db_manager
+
 if session is not None:
     repo = create_repository_instance(repository_class, session)
 else:
-    with get_db_session() as session:
+    # FastAPI Depends 以外で with 文を使う場合は _db_manager
+    with _db_manager.get_sync_session() as session:
         repo = create_repository_instance(repository_class, session)
+
+# 注: FastAPI Depends では get_db_session() をそのまま使用可能
+# @router.get("/items")
+# def list_items(session: Session = Depends(get_db_session)):
+#     ...
 ```
 
 ---

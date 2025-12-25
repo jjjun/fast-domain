@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
 # Import db session utilities
-from repom.database import get_db_session, get_async_db_session
+from repom.database import get_db_session, get_async_db_session, _db_manager
 
 # Import utilities from mine_server
 from fast_domain.dependencies import (
@@ -182,8 +182,8 @@ async def _fetch_model_by_lookup_async(
     if session is not None:
         repo = create_repository_instance(repository_class, session)
     else:
-        # get_async_db_session() is an async context manager
-        async with get_async_db_session() as session:
+        # Use _db_manager for async context manager
+        async with _db_manager.get_async_session() as session:
             repo = create_repository_instance(repository_class, session)
     model = await repo.get_by(lookup_field, lookup_value, single=True)
 
@@ -226,7 +226,7 @@ def _fetch_model_by_lookup(
     if session is not None:
         repo = create_repository_instance(repository_class, session)
     else:
-        with get_db_session() as session:
+        with _db_manager.get_sync_session() as session:
             repo = create_repository_instance(repository_class, session)
     model = repo.get_by(lookup_field, lookup_value, single=True)
 
@@ -282,7 +282,7 @@ def list_endpoint(
                     if session is not None:
                         repo = create_repository_instance(repository_class, session)
                     else:
-                        async with get_async_db_session() as session:
+                        async with _db_manager.get_async_session() as session:
                             repo = create_repository_instance(repository_class, session)
                     try:
                         order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
@@ -319,7 +319,7 @@ def list_endpoint(
                     if session is not None:
                         repo = create_repository_instance(repository_class, session)
                     else:
-                        with get_db_session() as session:
+                        with _db_manager.get_sync_session() as session:
                             repo = create_repository_instance(repository_class, session)
                     try:
                         order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
@@ -463,7 +463,7 @@ def create_endpoint(
                 if session is not None:
                     repo = create_repository_instance(repository_class, session)
                 else:
-                    async with get_async_db_session() as session:
+                    async with _db_manager.get_async_session() as session:
                         repo = create_repository_instance(repository_class, session)
 
                 if pre_save_validator:
@@ -503,7 +503,7 @@ def create_endpoint(
                 if session is not None:
                     repo = create_repository_instance(repository_class, session)
                 else:
-                    with get_db_session() as session:
+                    with _db_manager.get_sync_session() as session:
                         repo = create_repository_instance(repository_class, session)
 
                 if pre_save_validator:

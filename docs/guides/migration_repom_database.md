@@ -87,12 +87,12 @@ def create_admin_user(session=None):
 
 **After**:
 ```python
-from repom.database import get_db_session
+from repom.database import _db_manager
 
 def create_admin_user(session=None):
     if session is None:
-        # Context manager で自動管理
-        with get_db_session() as session:
+        # Context manager で自動管理（with 文では _db_manager を使用）
+        with _db_manager.get_sync_session() as session:
             _create_user_in_session(session, ...)
             session.commit()
         return
@@ -276,24 +276,52 @@ grep -r "from repom\.async_session import" .
 | `engine` (変数) | `get_sync_engine()` (関数) |
 | `async_engine` (変数) | `await get_async_engine()` (関数) |
 
-### Step 4: Context manager の確認
+### Step 4: Session 管理パターンの確認
 
-Context manager を使う場合、自動的に `close()` されます:
+**重要**: repom のセッション管理は用途によって使い分けます:
+
+#### FastAPI Depends パターン（推奨）
 
 ```python
-# ✅ 推奨: Context manager
-with get_db_session() as session:
+# ✅ FastAPI エンドポイントでは get_db_session() を Depends で使用
+from fastapi import Depends
+from sqlalchemy.orm import Session
+from repom.database import get_db_session
+
+@router.post("/items")
+def create_item(
+    data: ItemCreate,
+    session: Session = Depends(get_db_session)
+):
+    item = Item(**data.dict())
+    session.add(item)
+    session.commit()
+    return item
+```
+
+#### with 文パターン（CLI・スクリプト用）
+
+```python
+# ✅ CLI スクリプトでは _db_manager を使用
+from repom.database import _db_manager
+
+with _db_manager.get_sync_session() as session:
     session.add(obj)
     session.commit()
 # 自動的に close() される
 
-# ⚠️ 注意: 手動管理（テスト以外では非推奨）
-session = get_db_session()
-try:
+# または Transaction 付き
+with _db_manager.get_sync_transaction() as session:
     session.add(obj)
-    session.commit()
-finally:
-    session.close()  # 手動で close が必要
+    # 自動的に commit & close される
+```
+
+#### ❌ 避けるべきパターン
+
+```python
+# ❌ これは動作しません（repom v2.0 以降）
+with get_db_session() as session:  # TypeError: generator には context manager protocol がない
+    session.add(obj)
 ```
 
 ### Step 5: テストの実行

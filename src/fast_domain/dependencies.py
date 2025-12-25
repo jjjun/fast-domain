@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 # Import db session utilities
-from repom.database import get_db_session, get_async_db_session
+from repom.database import get_db_session, get_async_db_session, _db_manager
 
 # Import response models from schemas
 from fast_domain.schemas import (
@@ -245,7 +245,7 @@ def find_and_serialize(
     if session is not None:
         repo = create_repository_instance(repository_class, session)
     else:
-        with get_db_session() as session:
+        with _db_manager.get_sync_session() as session:
             repo = create_repository_instance(repository_class, session)
     query_params = {**pagination, **order_params}
 

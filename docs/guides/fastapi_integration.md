@@ -7,7 +7,7 @@
 ```python
 from fastapi import Depends
 from sqlalchemy.orm import Session
-from repom.session import get_db_session
+from repom.database import get_db_session
 
 @router.get("/items")
 def list_items(session: Session = Depends(get_db_session)):
@@ -20,7 +20,7 @@ def list_items(session: Session = Depends(get_db_session)):
 ```python
 from fast_domain import create_app
 from fast_domain.testing import create_test_client
-from repom.session import get_db_session
+from repom.database import get_db_session
 
 def test_list_items(db_test):
     app = create_app(routers=[item_router])
