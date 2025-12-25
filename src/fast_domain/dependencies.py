@@ -307,10 +307,9 @@ async def async_find_and_serialize(
     if session is not None:
         repo = create_repository_instance(repository_class, session)
     else:
-        # get_async_db_session() is an async generator, use async for
-        async for session in get_async_db_session():
+        # get_async_db_session() is an async context manager
+        async with get_async_db_session() as session:
             repo = create_repository_instance(repository_class, session)
-            break  # Only need one session
     query_params = {**pagination, **order_params}
 
     # Apply query modifier before executing the query

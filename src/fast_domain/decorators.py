@@ -182,10 +182,9 @@ async def _fetch_model_by_lookup_async(
     if session is not None:
         repo = create_repository_instance(repository_class, session)
     else:
-        # get_async_db_session() is an async generator
-        async for session in get_async_db_session():
+        # get_async_db_session() is an async context manager
+        async with get_async_db_session() as session:
             repo = create_repository_instance(repository_class, session)
-            break
     model = await repo.get_by(lookup_field, lookup_value, single=True)
 
     if not model:
@@ -283,9 +282,8 @@ def list_endpoint(
                     if session is not None:
                         repo = create_repository_instance(repository_class, session)
                     else:
-                        async for session in get_async_db_session():
+                        async with get_async_db_session() as session:
                             repo = create_repository_instance(repository_class, session)
-                            break
                     try:
                         order_params['order_by'] = repo.parse_order_by(repo.model, default_order_by)
                     except ValueError as e:
@@ -465,9 +463,8 @@ def create_endpoint(
                 if session is not None:
                     repo = create_repository_instance(repository_class, session)
                 else:
-                    async for session in get_async_db_session():
+                    async with get_async_db_session() as session:
                         repo = create_repository_instance(repository_class, session)
-                        break
 
                 if pre_save_validator:
                     pre_save_validator(payload, repo)
