@@ -15,7 +15,7 @@ from fastapi_users.password import PasswordHelper
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from repom.async_session import get_async_db_session
+from repom.database import get_async_db_session
 from fast_domain.auth.models import User, UserRole
 
 logger = logging.getLogger(__name__)

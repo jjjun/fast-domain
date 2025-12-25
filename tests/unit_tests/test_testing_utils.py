@@ -14,7 +14,7 @@ from fast_domain.testing import (
     get_auth_headers,
     authenticated_request,
 )
-from repom.session import get_db_session
+from repom.database import get_db_session
 
 
 router = APIRouter()

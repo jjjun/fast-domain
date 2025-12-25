@@ -55,7 +55,7 @@ from sqlalchemy.orm import Session
 
 
 try:  # noqa: SIM105 - import fallback is intentional
-    from repom.session import get_db_session as _default_get_db_session
+    from repom.database import get_db_session as _default_get_db_session
 except ImportError as exc:  # pragma: no cover - repom is required at runtime
     raise ImportError(
         "repom is required to use fast_domain.testing utilities"
@@ -274,7 +274,7 @@ def create_auth_test_client(
     # Note: async_db_session is always provided (required parameter)
     # so we always override get_async_db_session
     try:
-        from repom.async_session import get_async_db_session
+        from repom.database import get_async_db_session
 
         async def override_get_async_db_session():
             yield async_db_session
@@ -289,7 +289,7 @@ def create_auth_test_client(
     # to avoid "database is locked" errors
     if sync_db_session is not None:
         try:
-            from repom.session import get_db_session
+            from repom.database import get_db_session
 
             def override_get_db_session():
                 yield sync_db_session

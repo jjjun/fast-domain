@@ -13,7 +13,7 @@ from sqlalchemy import Boolean, Column, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 try:
-    from repom.db import Base as RepomBase
+    from repom.database import Base as RepomBase
 except ImportError:
     # テスト環境や repom がない場合のフォールバック
     from sqlalchemy.ext.declarative import declarative_base

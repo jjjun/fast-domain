@@ -48,52 +48,47 @@ def create_admin_user(
     pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
     hashed_password = pwd_context.hash(password)
 
-    # DB Session 取得（repom の get_session を使用）
-    from repom.db import get_session
+    # DB Session 取得（repom の get_db_session を使用）
+    from repom.database import get_db_session
+
     if session is None:
-        session = get_session()
-        should_close = True
+        # Context manager を使用して自動管理
+        with get_db_session() as session:
+            _create_user_in_session(session, email, hashed_password, role, is_superuser)
+            session.commit()
+        return
     else:
-        should_close = False
+        # 外部から渡された session を使用（commit は呼び出し元の責任）
+        _create_user_in_session(session, email, hashed_password, role, is_superuser)
 
-    try:
-        # 既存ユーザーチェック
-        existing_user = session.query(User).filter(User.email == email).first()
 
-        if existing_user:
-            raise ValueError(f"User with email '{email}' already exists.")
+def _create_user_in_session(session, email: str, hashed_password: str, role: str, is_superuser: bool):
+    """Helper function to create user in the given session."""
+    from fast_domain.auth.models import User
 
-        # ユーザー作成
-        new_user = User(
-            email=email,
-            hashed_password=hashed_password,
-            role=role,
-            is_active=True,
-            is_verified=True,
-            is_superuser=is_superuser,
-        )
+    # 既存ユーザーチェック
+    existing_user = session.query(User).filter(User.email == email).first()
 
-        session.add(new_user)
+    if existing_user:
+        raise ValueError(f"User with email '{email}' already exists.")
 
-        if should_close:
-            session.commit()
-            session.refresh(new_user)
-        else:
-            # テスト用: commit する（Transaction Rollback で自動的にロールバックされる）
-            session.commit()
+    # ユーザー作成
+    new_user = User(
+        email=email,
+        hashed_password=hashed_password,
+        role=role,
+        is_active=True,
+        is_verified=True,
+        is_superuser=is_superuser,
+    )
 
-        print(f"✅ Admin user created successfully!")
-        print(f"   Email: {email}")
-        print(f"   Role: {role}")
-        print(f"   Superuser: {is_superuser}")
+    session.add(new_user)
+    session.flush()  # Ensure the object is persisted in the session
 
-    except Exception as e:
-        if should_close:
-            session.rollback()
-        raise
-    finally:
-        if should_close:
-            session.close()
+    print(f"✅ Admin user created successfully!")
+    print(f"   Email: {email}")
+    print(f"   Role: {role}")
+    print(f"   Superuser: {is_superuser}")
 
 
 def create_admin_user_sync() -> None:
