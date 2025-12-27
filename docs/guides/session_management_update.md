@@ -175,6 +175,10 @@ fast-domain では、以下の **10箇所** を修正しました：
 3. **src/fast_domain/scripts/create_user.py** (1箇所)
    - L52-56: `create_admin_user()` - `with _db_manager.get_sync_session()`
 
+4. **src/fast_domain/endpoints/update.py / delete.py** (暗黙セッション修正)
+   - `session=None` の場合でも `_db_manager` でセッションを開いたまま保存/削除を実行
+   - `update_endpoint` / `delete_endpoint` が暗黙セッションでも動作するように回帰テストを追加
+
 ### FastAPI Depends は影響なし
 
 fast-domain のデコレータは FastAPI の `Depends(get_db_session)` を使用しているため、**ユーザーコードの変更は不要**です。

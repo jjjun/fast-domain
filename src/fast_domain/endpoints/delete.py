@@ -4,6 +4,8 @@ import inspect
 from functools import wraps
 from typing import Callable
 
+from repom.database import _db_manager
+
 from .base import (
     _call_with_optional_result,
     _call_with_optional_result_async,
@@ -26,9 +28,7 @@ def delete_endpoint(
 
         if inspect.iscoroutinefunction(func):
 
-            @wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                session = kwargs.get("session")
+            async def _execute_async(session, args, kwargs):
                 repo, model = await _fetch_model_by_lookup_async(
                     repository_class, lookup_field, kwargs, original_sig, session
                 )
@@ -48,12 +48,19 @@ def delete_endpoint(
                     func, original_sig, "_deleted_result", result, args, kwargs
                 )
 
+            @wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                session = kwargs.get("session")
+                if session is not None:
+                    return await _execute_async(session, args, kwargs)
+
+                async with _db_manager.get_async_session() as session_ctx:
+                    return await _execute_async(session_ctx, args, kwargs)
+
             _hide_parameter_from_signature(func, "_deleted_result", async_wrapper)
             return async_wrapper
 
-        @wraps(func)
-        def sync_wrapper(*args, **kwargs):
-            session = kwargs.get("session")
+        def _execute_sync(session, args, kwargs):
             repo, model = _fetch_model_by_lookup(
                 repository_class, lookup_field, kwargs, original_sig, session
             )
@@ -72,6 +79,15 @@ def delete_endpoint(
             return _call_with_optional_result(
                 func, original_sig, "_deleted_result", result, args, kwargs
             )
+
+        @wraps(func)
+        def sync_wrapper(*args, **kwargs):
+            session = kwargs.get("session")
+            if session is not None:
+                return _execute_sync(session, args, kwargs)
+
+            with _db_manager.get_sync_session() as session_ctx:
+                return _execute_sync(session_ctx, args, kwargs)
 
         _hide_parameter_from_signature(func, "_deleted_result", sync_wrapper)
         return sync_wrapper

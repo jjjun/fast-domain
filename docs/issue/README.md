@@ -70,6 +70,11 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: CONFIG_HOOKでrepomとfast-domainの設定を統合、`data/repom/`と`data/fast_domain/`に分離
 - **成果**: config.pyリファクタリング、全27テスト成功、データ構造統一
 
+### [#010: セッションライフサイクルが崩れる（暗黙セッション利用時の update/delete）](completed/010_session_lifecycle_broken_implicit_session.md)
+- **完了日**: 2025-12-27
+- **概要**: 暗黙セッション使用時に `update_endpoint` / `delete_endpoint` が閉じたセッションで保存・削除してしまう問題を修正
+- **成果**: ラッパー全体を `_db_manager` 管理のセッションで実行するよう変更し、同期/非同期の回帰統合テストを追加
+
 ---
 
 ## 🚧 作業中 Issue
