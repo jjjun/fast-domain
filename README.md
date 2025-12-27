@@ -153,3 +153,7 @@ config.server_port = 8200
 5. OpenAPI ドキュメントは `http://127.0.0.1:8110/docs` で確認できます。
 
 mine_server を終了したい場合は `Ctrl+C` で停止します。環境変数を外すことで既定の挙動に戻せます。
+
+## 開発者ガイド
+
+- [Repository Pattern A/B と依存性ヘルパーの使い方](docs/guides/repository_pattern_guide.md) — `src/fast_domain/dependencies.py` が提供するリポジトリ生成・ページネーション依存性の解説と実装例をまとめています。
