@@ -20,6 +20,7 @@ class TestLoadLifecycleHooks:
         from fast_domain import load_lifecycle_hooks
 
         mock_config.lifecycle_hooks = []
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
         mock_repom_register.return_value = []  # repom not installed
 
         result = load_lifecycle_hooks()
@@ -34,6 +35,7 @@ class TestLoadLifecycleHooks:
 
         # Mock の設定
         mock_config.lifecycle_hooks = ['test.module:test_func']
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
 
         mock_module = MagicMock()
         mock_func = MagicMock()
@@ -58,6 +60,7 @@ class TestLoadLifecycleHooks:
             'test.module1:func1',
             'test.module2:func2',
         ]
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
 
         mock_module1 = MagicMock()
         mock_func1 = MagicMock()
@@ -82,6 +85,7 @@ class TestLoadLifecycleHooks:
         from fast_domain import load_lifecycle_hooks
 
         mock_config.lifecycle_hooks = ['invalid_format_without_colon']
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
 
         with pytest.raises(ValueError) as exc_info:
             load_lifecycle_hooks()
@@ -96,6 +100,7 @@ class TestLoadLifecycleHooks:
         from fast_domain import load_lifecycle_hooks
 
         mock_config.lifecycle_hooks = ['nonexistent.module:func']
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
         mock_import.side_effect = ImportError("No module named 'nonexistent'")
 
         with pytest.raises(ImportError):
@@ -108,6 +113,7 @@ class TestLoadLifecycleHooks:
         from fast_domain import load_lifecycle_hooks
 
         mock_config.lifecycle_hooks = ['test.module:nonexistent_func']
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
 
         mock_module = MagicMock(spec=[])  # 空の spec で属性が存在しないことを示す
         mock_import.return_value = mock_module
@@ -226,6 +232,7 @@ class TestLifecycleHooksIntegration:
 
         # Mock の設定
         mock_config.lifecycle_hooks = ['test.module:test_lifespan']
+        mock_config.arq.enable = False  # Arq 自動登録を無効化
         mock_module = MagicMock()
         mock_module.test_lifespan = test_lifespan
         mock_import.return_value = mock_module
