@@ -1,7 +1,10 @@
-"""Shared FastAPI dependency utilities used across mine-server projects.
+"""Fast-domain's shared FastAPI dependencies for CRUD endpoints.
 
-Note: CRUD decorators have been moved to src/api/decorators.py in mine-py project.
-This module now only contains utility functions. Response models are in schemas.py.
+This module exposes pagination/order query helpers, shared response schemas, and
+repository utilities that our CRUD decorators rely on when wiring endpoints. It
+uses repom's session managers (``get_db_session``/``_db_manager``) to build
+repositories for both Pattern A/B implementations and to serialize results in a
+consistent shape for list/read/create/update/delete handlers.
 """
 
 from __future__ import annotations
