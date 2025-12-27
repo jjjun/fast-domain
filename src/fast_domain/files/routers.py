@@ -1,12 +1,25 @@
-"""Shared router that delivers files stored under the uploads directory."""
+"""Routers for file delivery and uploads."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from fast_domain.file_upload_service import FileUploadConfig
+from fast_domain.files import FileUploadConfig, file_upload_service
+from fast_domain.files.service import FileUploadService
 
 router = APIRouter()
+
+
+@router.post("/files/upload")
+async def upload_file(
+    file: UploadFile = File(...),
+    category: str = "general",
+    service: FileUploadService = Depends(lambda: file_upload_service),
+):
+    """Upload a single file and return metadata."""
+
+    result = await service.upload_file(file, category=category)
+    return result
 
 
 @router.get("/files/{file_path:path}")
@@ -17,6 +30,7 @@ async def serve_uploaded_file(file_path: str) -> FileResponse:
     storage_path は uploads/ プレフィックスを含まないため、
     直接 BASE_UPLOAD_DIR と結合して配信する。
     """
+
     # パストラバーサル対策
     safe_path = file_path.replace("..", "").lstrip("/").replace("\\", "/")
 
@@ -41,4 +55,7 @@ async def serve_uploaded_file(file_path: str) -> FileResponse:
     return FileResponse(full_path, headers=headers)
 
 
-__all__ = ["router", "serve_uploaded_file"]
+ROUTERS = (router,)
+
+
+__all__ = ["ROUTERS", "router", "serve_uploaded_file", "upload_file"]
