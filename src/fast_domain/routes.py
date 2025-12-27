@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter
 
@@ -33,6 +33,41 @@ class _RouterEntry:
     attribute_name: str | None
     declared_position: int
     discovery_index: int
+
+
+@dataclass(frozen=True)
+class RouterDiscoveryFailure:
+    """Structured information about a failed router import."""
+
+    target: str
+    target_type: Literal["package", "module"]
+    exception_type: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "target": self.target,
+            "target_type": self.target_type,
+            "exception_type": self.exception_type,
+            "message": self.message,
+        }
+
+
+class RouterDiscoveryError(RuntimeError):
+    """Raised when one or more router modules fail to import."""
+
+    def __init__(self, failures: Sequence[RouterDiscoveryFailure]):
+        self.failures = tuple(failures)
+        message = self._build_message()
+        super().__init__(message)
+
+    def _build_message(self) -> str:
+        details = "; ".join(
+            f"{failure.target_type} '{failure.target}' failed with "
+            f"{failure.exception_type}: {failure.message}"
+            for failure in self.failures
+        )
+        return f"Router discovery failed with {len(self.failures)} error(s): {details}"
 
 
 def discover_routers() -> RouterTuple:
@@ -69,119 +104,114 @@ def _iter_configured_route_modules() -> Iterator[ModuleType]:
     """Yield imported modules from configured router_paths.
 
     設定されたルーターパスからモジュールをインポートします。
-    エラーが発生した場合は詳細なログを出力し、処理を継続します。
+    エラーが発生した場合は詳細なログを出力し、起動時にまとめて例外を再送出します。
     """
-    try:
-        from fast_domain.config import config
+    from fast_domain.config import config
 
-        router_paths = config.get_router_paths()
-        if not router_paths:
-            logger.warning("No router paths configured in config.router_paths")
-            return
+    router_paths = config.get_router_paths()
+    if not router_paths:
+        logger.warning("No router paths configured in config.router_paths")
+        return
 
-        logger.info(f"Discovering routers from {len(router_paths)} path(s): {router_paths}")
+    logger.info(f"Discovering routers from {len(router_paths)} path(s): {router_paths}")
 
-        total_modules = 0
-        total_routers = 0
-        failed_packages = []
-        failed_modules = []
+    total_modules = 0
+    total_routers = 0
+    failures: list[RouterDiscoveryFailure] = []
 
-        for package_name in router_paths:
-            try:
-                logger.debug(f"Processing package: {package_name}")
-                routes_package = importlib.import_module(package_name)
-                logger.debug(f"✓ Successfully imported package: {package_name}")
+    for package_name in router_paths:
+        try:
+            logger.debug(f"Processing package: {package_name}")
+            routes_package = importlib.import_module(package_name)
+            logger.debug(f"✓ Successfully imported package: {package_name}")
 
-                package_prefix = f"{routes_package.__name__}."
-                module_names = sorted(
-                    name
-                    for _, name, _ in pkgutil.walk_packages(
-                        routes_package.__path__, prefix=package_prefix
-                    )
+            package_prefix = f"{routes_package.__name__}."
+            module_names = sorted(
+                name
+                for _, name, _ in pkgutil.walk_packages(
+                    routes_package.__path__, prefix=package_prefix
                 )
+            )
 
-                if not module_names:
-                    logger.warning(f"No modules found in package '{package_name}'")
+            if not module_names:
+                logger.warning(f"No modules found in package '{package_name}'")
+                continue
+
+            logger.debug(f"Found {len(module_names)} module(s) in '{package_name}': {module_names}")
+
+            for module_name in module_names:
+                try:
+                    logger.debug(f"Importing module: {module_name}")
+                    module = importlib.import_module(module_name)
+                    total_modules += 1
+
+                    # ルーター数をカウント（デバッグ用）
+                    router_count = 0
+                    if hasattr(module, "ROUTERS"):
+                        routers = getattr(module, "ROUTERS")
+                        if isinstance(routers, tuple):
+                            router_count = len(routers)
+                        else:
+                            router_count = 1
+                    elif hasattr(module, "router"):
+                        router = getattr(module, "router")
+                        if isinstance(router, APIRouter):
+                            router_count = 1
+
+                    total_routers += router_count
+
+                    if router_count > 0:
+                        logger.info(f"✓ Successfully imported '{module_name}' ({router_count} router(s))")
+                    else:
+                        logger.debug(f"Imported '{module_name}' but no routers found")
+
+                    yield module
+
+                except Exception as exc:  # noqa: BLE001 - re-raised after aggregation
+                    failure = RouterDiscoveryFailure(
+                        target=module_name,
+                        target_type="module",
+                        exception_type=type(exc).__name__,
+                        message=str(exc),
+                    )
+                    logger.error(
+                        f"✗ Failed to import module '{module_name}': {failure.exception_type}: {failure.message}",
+                        exc_info=True,
+                        extra={"router_discovery_failure": failure.to_dict()},
+                    )
+                    failures.append(failure)
                     continue
 
-                logger.debug(f"Found {len(module_names)} module(s) in '{package_name}': {module_names}")
+        except Exception as exc:  # noqa: BLE001 - re-raised after aggregation
+            failure = RouterDiscoveryFailure(
+                target=package_name,
+                target_type="package",
+                exception_type=type(exc).__name__,
+                message=str(exc),
+            )
+            logger.error(
+                f"✗ Failed to import package '{package_name}': {failure.exception_type}: {failure.message}",
+                exc_info=True,
+                extra={"router_discovery_failure": failure.to_dict()},
+            )
+            failures.append(failure)
+            continue
 
-                for module_name in module_names:
-                    try:
-                        logger.debug(f"Importing module: {module_name}")
-                        module = importlib.import_module(module_name)
-                        total_modules += 1
+    # 最終結果をログ出力
+    logger.info(
+        f"Router discovery completed: {total_modules} module(s) imported, "
+        f"{total_routers} router(s) found"
+    )
 
-                        # ルーター数をカウント（デバッグ用）
-                        router_count = 0
-                        if hasattr(module, "ROUTERS"):
-                            routers = getattr(module, "ROUTERS")
-                            if isinstance(routers, tuple):
-                                router_count = len(routers)
-                            else:
-                                router_count = 1
-                        elif hasattr(module, "router"):
-                            router = getattr(module, "router")
-                            if isinstance(router, APIRouter):
-                                router_count = 1
-
-                        total_routers += router_count
-
-                        if router_count > 0:
-                            logger.info(f"✓ Successfully imported '{module_name}' ({router_count} router(s))")
-                        else:
-                            logger.debug(f"Imported '{module_name}' but no routers found")
-
-                        yield module
-
-                    except ImportError as e:
-                        logger.error(
-                            f"✗ Failed to import module '{module_name}': {type(e).__name__}: {e}",
-                            exc_info=True
-                        )
-                        failed_modules.append(module_name)
-                        continue
-                    except Exception as e:
-                        logger.error(
-                            f"✗ Unexpected error importing module '{module_name}': {type(e).__name__}: {e}",
-                            exc_info=True
-                        )
-                        failed_modules.append(module_name)
-                        continue
-
-            except ImportError as e:
-                logger.error(
-                    f"✗ Failed to import package '{package_name}': {type(e).__name__}: {e}",
-                    exc_info=True
-                )
-                failed_packages.append(package_name)
-                continue
-            except Exception as e:
-                logger.error(
-                    f"✗ Unexpected error processing package '{package_name}': {type(e).__name__}: {e}",
-                    exc_info=True
-                )
-                failed_packages.append(package_name)
-                continue
-
-        # 最終結果をログ出力
-        logger.info(
-            f"Router discovery completed: {total_modules} module(s) imported, "
-            f"{total_routers} router(s) found"
-        )
-
-        if failed_packages:
-            logger.warning(f"Failed to import {len(failed_packages)} package(s): {failed_packages}")
-
-        if failed_modules:
-            logger.warning(f"Failed to import {len(failed_modules)} module(s): {failed_modules}")
-
-    except Exception as e:
+    if failures:
         logger.error(
-            f"Unexpected error in _iter_configured_route_modules: {type(e).__name__}: {e}",
-            exc_info=True
+            "Router discovery encountered import failures",
+            extra={
+                "router_discovery_failures": [failure.to_dict() for failure in failures],
+                "router_discovery_failure_count": len(failures),
+            },
         )
-        pass
+        raise RouterDiscoveryError(failures)
 
 
 def _iter_router_attributes(module: ModuleType) -> Iterator[tuple[str | None, APIRouter]]:
@@ -268,4 +298,4 @@ def _resolve_all_position(module: ModuleType, attribute_name: str | None) -> int
         return None
 
 
-__all__ = ["discover_routers"]
+__all__ = ["discover_routers", "RouterDiscoveryError", "RouterDiscoveryFailure"]
