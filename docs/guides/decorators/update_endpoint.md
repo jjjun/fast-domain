@@ -82,6 +82,11 @@ async def update_task(  # async def に変更するだけ
 
 詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
 
+## 🧩 セッション管理
+
+- FastAPI から `session` を受け取らない場合でも、デコレータが `_db_manager` からセッションを取得してラッパー全体を実行し、`save()` まで安全に完了します。
+- `session` を受け取る場合は、提供されたセッションがそのまま使用されるため、依存注入やテストの override とも整合します。
+
 ## 📦 配列フィールドの処理
 
 配列フィールドは、**部分更新ではなく完全置換**されます。

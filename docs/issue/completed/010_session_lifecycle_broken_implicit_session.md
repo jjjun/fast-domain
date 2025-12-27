@@ -2,8 +2,10 @@
 
 ## ステータス
 - **作成日**: 2025-12-27
+- **完了日**: 2025-12-27
 - **優先度**: 中（現状回避策あり）
 - **複雑度**: 中
+- **状態**: ✅ 完了（暗黙セッション経路でも update/delete が動作するよう修正し、回帰テストとドキュメントを更新）
 
 ## 問題説明
 
@@ -125,12 +127,23 @@ async def async_wrapper(*args, **kwargs):
 
 ## 完了基準
 
-- [ ] 修正方針を決定（A, B, or C）
-- [ ] 実装完了
-- [ ] 暗黙的セッションのテストケース追加
-- [ ] 既存のテストが全てパス
-- [ ] ドキュメント更新
-- [ ] 検証スクリプト (`test_session_lifecycle.py`) を統合テストに組み込み
+- [x] 修正方針を決定（A を採用）
+- [x] 実装完了
+- [x] 暗黙的セッションのテストケース追加
+- [x] 既存のテストが全てパス
+- [x] ドキュメント更新
+- [x] 検証スクリプト (`test_session_lifecycle.py`) を統合テストに組み込み
+
+## 解決方法（実装済み）
+
+- **採用した方針**: Option A（update/delete ラッパーを `_db_manager` の with/async with で囲む）
+- **修正内容**
+  - `update_endpoint` / `delete_endpoint` が `session=None` の場合、自前で `_db_manager` からセッションを取得してラッパー全体を実行し、`save()` / `remove()` 時に閉じたセッションを使わないように変更
+  - ラッパー内の重複コードを関数に分離し、同期/非同期の両方で一貫したバリデーションと更新ロジックを適用
+- **テスト**
+  - 新規統合テスト `tests/integration_tests/test_session_lifecycle_endpoints.py` を追加し、同期/非同期両方で暗黙セッションの update/delete が動作することを検証
+- **ドキュメント**
+  - `docs/guides/session_management_update.md` に暗黙セッション修正の追記（update/delete が自動でセッションを開くことを明記）
 
 ## 検証
 

@@ -76,6 +76,11 @@ async def delete_task(task_id: int):  # async def に変更するだけ
 
 詳細は [Async Support Guide](../async_support_guide.md) を参照してください。
 
+## 🧩 セッション管理
+
+- `session` 引数がない場合でも、デコレータが `_db_manager` からセッションを取得し、削除処理を `with` / `async with` ブロック内で完了します。
+- 依存注入で受け取ったセッションがある場合はそのセッションを使用するため、既存の override やテストパターンとも両立します。
+
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
 エンドポイント関数で `_deleted_result` パラメータを受け取ることで、削除後の処理を追加できます：
