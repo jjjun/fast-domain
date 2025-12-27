@@ -6,9 +6,9 @@ from typing import Iterable, Sequence
 from fastapi import FastAPI
 from fastapi.routing import APIRouter
 
-from .file_delivery import router as file_delivery_router
+from fast_domain.files.routers import router as file_router
 
-DEFAULT_SHARED_ROUTERS: Sequence[APIRouter] = (file_delivery_router,)
+DEFAULT_SHARED_ROUTERS: Sequence[APIRouter] = (file_router,)
 
 
 def include_shared_routes(
