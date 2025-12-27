@@ -132,6 +132,7 @@ def load_lifecycle_hooks() -> Callable | None:
 
     Automatically includes:
         - repom.database:get_lifespan_manager (if repom is installed)
+        - fast_domain.arq:arq_lifespan (if config.arq.enable=True)
         - User-defined hooks from config.lifecycle_hooks
 
     Returns:
@@ -148,7 +149,20 @@ def load_lifecycle_hooks() -> Callable | None:
     # 1. Auto-register repom lifecycle (if available)
     lifecycle_funcs.extend(_auto_register_repom_lifecycle())
 
-    # 2. Load user-defined lifecycle hooks
+    # 2. Auto-register arq lifecycle (if enabled)
+    if config.arq.enable:
+        try:
+            from fast_domain.arq.lifespan import arq_lifespan
+            lifecycle_funcs.append(arq_lifespan)
+            logger.info("✅ Auto-registered arq lifecycle: arq_lifespan")
+        except ImportError as e:
+            logger.error(
+                f"Failed to load arq_lifespan: {e}. "
+                f"Install arq with: pip install fast-domain[arq]"
+            )
+            raise
+
+    # 3. Load user-defined lifecycle hooks
     for hook in config.lifecycle_hooks:
         try:
             # 'module:function' 形式をパース
@@ -171,7 +185,7 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise  # 起動を中断
 
-    # 3. Return combined lifecycle or None if empty
+    # 4. Return combined lifecycle or None if empty
     if not lifecycle_funcs:
         return None
 

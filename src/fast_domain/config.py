@@ -11,6 +11,29 @@ except ImportError:
 
 
 @dataclass
+class ArqConfig:
+    """Arq Redis Pool 設定
+
+    Attributes:
+        enable: Arq 機能を有効化
+        redis_host: Redis サーバーのホスト
+        redis_port: Redis サーバーのポート
+        redis_database: Redis データベース番号
+        pool_min_size: 最小接続プール数（オプション）
+        pool_max_size: 最大接続プール数（オプション）
+        timeout: 接続タイムアウト（秒）
+    """
+
+    enable: bool = field(default=False)
+    redis_host: str = field(default="localhost")
+    redis_port: int = field(default=6379)
+    redis_database: int = field(default=0)
+    pool_min_size: int | None = field(default=None)
+    pool_max_size: int | None = field(default=None)
+    timeout: int = field(default=10)
+
+
+@dataclass
 class AuthConfig:
     """認証関連の設定を集約
 
@@ -113,6 +136,9 @@ class FastDomainConfig(Config):
 
     # 認証設定（AuthConfig に集約）
     auth: AuthConfig = field(default_factory=AuthConfig)
+
+    # Arq Redis Pool 設定（ArqConfig に集約）
+    arq: ArqConfig = field(default_factory=ArqConfig)
 
     # モデル自動インポート設定
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
