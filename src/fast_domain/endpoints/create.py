@@ -40,24 +40,15 @@ def create_endpoint(
                 if payload is None:
                     raise HTTPException(status_code=400, detail="Payload is required")
 
-                if session is not None:
-                    repo = create_repository_instance(repository_class, session)
+                async def _perform_create_async(repo, payload):
                     if pre_save_validator:
                         pre_save_validator(payload, repo)
                     try:
                         item = await repo.dict_save(payload.model_dump())
-                        result = {
+                        return {
                             "item": item.to_dict(),
                             "_model": item,
                         }
-                        return await _call_with_optional_result_async(
-                            func,
-                            original_sig,
-                            "_created_result",
-                            result,
-                            args,
-                            kwargs,
-                        )
                     except IntegrityError:
                         if unique_fields:
                             field_name = unique_fields[0]
@@ -66,31 +57,25 @@ def create_endpoint(
                             detail = f"Duplicate {repo.model.__name__.lower()} detected"
                         raise HTTPException(status_code=400, detail=detail)
 
-                async with _db_manager.get_async_session() as session_ctx:
-                    repo = create_repository_instance(repository_class, session_ctx)
-                    if pre_save_validator:
-                        pre_save_validator(payload, repo)
-                    try:
-                        item = await repo.dict_save(payload.model_dump())
-                        result = {
-                            "item": item.to_dict(),
-                            "_model": item,
-                        }
-                        return await _call_with_optional_result_async(
-                            func,
-                            original_sig,
-                            "_created_result",
-                            result,
-                            args,
-                            kwargs,
-                        )
-                    except IntegrityError:
-                        if unique_fields:
-                            field_name = unique_fields[0]
-                            detail = f"{repo.model.__name__} with this {field_name} already exists"
-                        else:
-                            detail = f"Duplicate {repo.model.__name__.lower()} detected"
-                        raise HTTPException(status_code=400, detail=detail)
+                async def _execute_async(session, args, kwargs):
+                    if session is not None:
+                        repo = create_repository_instance(repository_class, session)
+                        return await _perform_create_async(repo, payload)
+
+                    async with _db_manager.get_async_session() as session_ctx:
+                        repo = create_repository_instance(repository_class, session_ctx)
+                        return await _perform_create_async(repo, payload)
+
+                result = await _execute_async(session, args, kwargs)
+
+                return await _call_with_optional_result_async(
+                    func,
+                    original_sig,
+                    "_created_result",
+                    result,
+                    args,
+                    kwargs,
+                )
 
             _hide_parameter_from_signature(func, "_created_result", async_wrapper)
             return async_wrapper
@@ -104,19 +89,15 @@ def create_endpoint(
             if payload is None:
                 raise HTTPException(status_code=400, detail="Payload is required")
 
-            if session is not None:
-                repo = create_repository_instance(repository_class, session)
+            def _perform_create(repo, payload):
                 if pre_save_validator:
                     pre_save_validator(payload, repo)
                 try:
                     item = repo.dict_save(payload.model_dump())
-                    result = {
+                    return {
                         "item": item.to_dict(),
                         "_model": item,
                     }
-                    return _call_with_optional_result(
-                        func, original_sig, "_created_result", result, args, kwargs
-                    )
                 except IntegrityError:
                     if unique_fields:
                         field_name = unique_fields[0]
@@ -125,26 +106,20 @@ def create_endpoint(
                         detail = f"Duplicate {repo.model.__name__.lower()} detected"
                     raise HTTPException(status_code=400, detail=detail)
 
-            with _db_manager.get_sync_session() as session_ctx:
-                repo = create_repository_instance(repository_class, session_ctx)
-                if pre_save_validator:
-                    pre_save_validator(payload, repo)
-                try:
-                    item = repo.dict_save(payload.model_dump())
-                    result = {
-                        "item": item.to_dict(),
-                        "_model": item,
-                    }
-                    return _call_with_optional_result(
-                        func, original_sig, "_created_result", result, args, kwargs
-                    )
-                except IntegrityError:
-                    if unique_fields:
-                        field_name = unique_fields[0]
-                        detail = f"{repo.model.__name__} with this {field_name} already exists"
-                    else:
-                        detail = f"Duplicate {repo.model.__name__.lower()} detected"
-                    raise HTTPException(status_code=400, detail=detail)
+            def _execute_sync(session, args, kwargs):
+                if session is not None:
+                    repo = create_repository_instance(repository_class, session)
+                    return _perform_create(repo, payload)
+
+                with _db_manager.get_sync_session() as session_ctx:
+                    repo = create_repository_instance(repository_class, session_ctx)
+                    return _perform_create(repo, payload)
+
+            result = _execute_sync(session, args, kwargs)
+
+            return _call_with_optional_result(
+                func, original_sig, "_created_result", result, args, kwargs
+            )
 
         _hide_parameter_from_signature(func, "_created_result", sync_wrapper)
         return sync_wrapper
