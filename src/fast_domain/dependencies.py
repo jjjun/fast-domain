@@ -260,7 +260,7 @@ def find_and_serialize(
     if include_count and total is None:
         total = repo.count_by_params(filter_params)
 
-    records = repo.find(filter_params, **query_params)
+    records = repo.find(params=filter_params, **query_params)
     return serialize_records(records, total, record_modifier)
 
 
@@ -323,7 +323,7 @@ async def async_find_and_serialize(
     if include_count and total is None:
         total = await repo.count_by_params(filter_params)
 
-    records = await repo.find(filter_params, **query_params)
+    records = await repo.find(params=filter_params, **query_params)
     return serialize_records(records, total, record_modifier)
 
 

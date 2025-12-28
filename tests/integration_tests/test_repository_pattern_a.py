@@ -59,7 +59,7 @@ class TestFindAndSerializePatternA:
         # 修正前は get_db_session() が呼ばれないため、session=None でエラーになる
         result = find_and_serialize(
             TestItemRepositoryPatternA,
-            filter_params={},
+            filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
             session=None
@@ -74,7 +74,7 @@ class TestFindAndSerializePatternA:
         session = db_test
         result = find_and_serialize(
             TestItemRepositoryPatternA,
-            filter_params={},
+            filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
             session=session
@@ -87,7 +87,7 @@ class TestFindAndSerializePatternA:
         """Pattern B: session=None でも動作することを確認"""
         result = find_and_serialize(
             TestItemRepositoryPatternB,
-            filter_params={},
+            filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
             session=None
@@ -116,7 +116,6 @@ class TestListEndpointPatternA:
         def read_items(
             pagination: dict = Depends(pagination_params),
             order_params: dict = Depends(order_by_params),
-            filter_params: dict = Depends(lambda: {}),
         ):
             pass
 
@@ -141,7 +140,6 @@ class TestListEndpointPatternA:
         def read_items(
             pagination: dict = Depends(pagination_params),
             order_params: dict = Depends(order_by_params),
-            filter_params: dict = Depends(lambda: {}),
         ):
             pass
 
