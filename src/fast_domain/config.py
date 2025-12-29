@@ -126,12 +126,13 @@ class TaskConfig:
 
     Attributes:
         task_directory: タスクファイルが配置されているディレクトリ（相対パスまたは絶対パス）
-        recursive: サブディレクトリも再帰的に探索するか
+                       デフォルトは "tasks" (root_path/tasks)
+        recursive: サブディレクトリも再帰的に探索するか（デフォルト: True）
         namespace_name: 最上位の名前空間名（オプション）
     """
 
-    task_directory: str | None = field(default=None)
-    recursive: bool = field(default=False)
+    task_directory: str | None = field(default="tasks")
+    recursive: bool = field(default=True)
     namespace_name: str | None = field(default=None)
 
 
@@ -331,14 +332,6 @@ def hook_config(config: dataclass) -> dataclass:
 
 # FastDomainConfigのインスタンス化と初期化
 config = FastDomainConfig()
-
-# テスト環境用のデフォルト設定
-if not config.tasks.task_directory:
-    # fast-domain 自体のテスト用タスクディレクトリ
-    from pathlib import Path as _Path
-    _root = _Path(__file__).parent.parent.parent
-    config.tasks.task_directory = str(_root / "tests" / "fixtures" / "invoke_tasks")
-    config.tasks.recursive = False
 
 config.root_path = str(Path(__file__).parent.parent.parent)
 

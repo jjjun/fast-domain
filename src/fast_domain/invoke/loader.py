@@ -121,7 +121,8 @@ def load_tasks_from_directory(
 
     for py_file in sorted(directory.glob(pattern)):
         # __init__.py や _ で始まるファイルをスキップ
-        if py_file.name.startswith("_"):
+        # tasks.py もスキップ（エントリーポイントファイル）
+        if py_file.name.startswith("_") or py_file.name == "tasks.py":
             continue
 
         # モジュール名を生成
@@ -200,7 +201,9 @@ def load_tasks_from_directory(
                     logger.debug(f"No tasks found in {py_file.name}")
 
                 # sys.modules から削除（クリーンアップ）
-                del sys.modules[spec.name]
+                # モジュールが登録されていない場合は無視
+                if spec.name in sys.modules:
+                    del sys.modules[spec.name]
 
         except Exception as e:
             logger.error(f"Failed to load tasks from {py_file}: {e}", exc_info=True)
