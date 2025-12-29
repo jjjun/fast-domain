@@ -150,9 +150,11 @@ class TestListEndpointAsync:
 
     @pytest.mark.asyncio
     async def test_async_list_with_default_order_by(self, mock_async_repository):
-        """Test async list endpoint with default_order_by parameter"""
-        # Mock parse_order_by to return the default value
-        mock_async_repository.parse_order_by = Mock(return_value="created_at:desc")
+        """Test async list endpoint with default_order_by parameter
+
+        Note: default_order_by is now passed as a string directly to repom.
+        repom will handle parsing internally via set_find_option().
+        """
         mock_repo_class = Mock(return_value=mock_async_repository)
 
         @list_endpoint(mock_repo_class, default_order_by="created_at:desc")
@@ -168,7 +170,7 @@ class TestListEndpointAsync:
                 filter_params=TaskFilterParams()
             )
 
-            # Verify default order was applied
+            # Verify default order was applied as string (not parsed)
             call_args = mock_find.call_args
             assert call_args[0][3]["order_by"] == "created_at:desc"
 

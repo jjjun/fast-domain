@@ -138,8 +138,11 @@ class TestListEndpoint:
             assert result["custom_field"] == "custom_value"
 
     def test_list_with_default_order_by(self, mock_repository):
-        """Test list endpoint with default_order_by parameter"""
-        mock_repository.parse_order_by = Mock(return_value="created_at:desc")
+        """Test list endpoint with default_order_by parameter
+
+        Note: default_order_by is now passed as a string directly to repom.
+        repom will handle parsing internally via set_find_option().
+        """
         mock_repo_class = Mock(return_value=mock_repository)
 
         @list_endpoint(mock_repo_class, default_order_by="created_at:desc")
@@ -149,14 +152,16 @@ class TestListEndpoint:
         with patch('fast_domain.endpoints.list.find_and_serialize') as mock_find:
             mock_find.return_value = {"items": [], "total": 0}
 
+            # Start with empty order_params (no order_by)
+            order_params_input = {}
             endpoint(
                 pagination={"offset": 0, "limit": 10},
-                order_params={"order_by": None},
+                order_params=order_params_input,
                 filter_params=TaskFilterParams()
             )
 
-            # Verify parse_order_by was called
-            mock_repository.parse_order_by.assert_called_once()
+            # Verify default_order_by was applied to the order_params dict
+            assert order_params_input["order_by"] == "created_at:desc"
 
     def test_list_uses_request_session(self, mock_repository):
         """Ensure list_endpoint passes through the injected session"""

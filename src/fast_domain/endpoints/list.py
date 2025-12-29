@@ -21,44 +21,36 @@ def _apply_default_order_by_sync(
     repository_class: type,
     default_order_by: str | None,
     order_params: Dict[str, Any],
-    session: Any | None,
 ) -> None:
-    """Apply default order_by when missing (sync)."""
+    """Apply default order_by when missing (sync).
+
+    Note: Passes the order_by string directly to repom.
+    repom will parse it via parse_order_by() internally.
+    This avoids SQLAlchemy object boolean evaluation issues in repom.
+    """
     if not default_order_by or order_params.get("order_by"):
         return
 
-    repo = create_repository_instance(repository_class, session)
-    try:
-        order_params["order_by"] = repo.parse_order_by(repo.model, default_order_by)
-    except ValueError as exc:
-        logging.warning(
-            "Invalid default_order_by '%s' for %s: %s",
-            default_order_by,
-            repository_class.__name__,
-            exc,
-        )
+    # Pass string directly - repom will handle parsing
+    order_params["order_by"] = default_order_by
 
 
 async def _apply_default_order_by_async(
     repository_class: type,
     default_order_by: str | None,
     order_params: Dict[str, Any],
-    session: Any | None,
 ) -> None:
-    """Apply default order_by when missing (async)."""
+    """Apply default order_by when missing (async).
+
+    Note: Passes the order_by string directly to repom.
+    repom will parse it via parse_order_by() internally.
+    This avoids SQLAlchemy object boolean evaluation issues in repom.
+    """
     if not default_order_by or order_params.get("order_by"):
         return
 
-    repo = create_repository_instance(repository_class, session)
-    try:
-        order_params["order_by"] = repo.parse_order_by(repo.model, default_order_by)
-    except ValueError as exc:
-        logging.warning(
-            "Invalid default_order_by '%s' for %s: %s",
-            default_order_by,
-            repository_class.__name__,
-            exc,
-        )
+    # Pass string directly - repom will handle parsing
+    order_params["order_by"] = default_order_by
 
 
 def list_endpoint(
@@ -80,15 +72,9 @@ def list_endpoint(
                 session = kwargs.get("session")
 
                 if default_order_by and not order_params.get("order_by"):
-                    if session is not None:
-                        await _apply_default_order_by_async(
-                            repository_class, default_order_by, order_params, session
-                        )
-                    else:
-                        async with _db_manager.get_async_session() as session_ctx:
-                            await _apply_default_order_by_async(
-                                repository_class, default_order_by, order_params, session_ctx
-                            )
+                    await _apply_default_order_by_async(
+                        repository_class, default_order_by, order_params
+                    )
 
                 result = await async_find_and_serialize(
                     repository_class,
@@ -116,15 +102,9 @@ def list_endpoint(
             session = kwargs.get("session")
 
             if default_order_by and not order_params.get("order_by"):
-                if session is not None:
-                    _apply_default_order_by_sync(
-                        repository_class, default_order_by, order_params, session
-                    )
-                else:
-                    with _db_manager.get_sync_session() as session_ctx:
-                        _apply_default_order_by_sync(
-                            repository_class, default_order_by, order_params, session_ctx
-                        )
+                _apply_default_order_by_sync(
+                    repository_class, default_order_by, order_params
+                )
 
             result = find_and_serialize(
                 repository_class,
