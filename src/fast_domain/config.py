@@ -121,6 +121,21 @@ class AuthConfig:
 
 
 @dataclass
+class TaskConfig:
+    """Invoke タスク統合の設定
+
+    Attributes:
+        task_directory: タスクファイルが配置されているディレクトリ（相対パスまたは絶対パス）
+        recursive: サブディレクトリも再帰的に探索するか
+        namespace_name: 最上位の名前空間名（オプション）
+    """
+
+    task_directory: str | None = field(default=None)
+    recursive: bool = field(default=False)
+    namespace_name: str | None = field(default=None)
+
+
+@dataclass
 class FastDomainConfig(Config):
     package_name: str = field(default="fast_domain", init=False)
 
@@ -139,6 +154,9 @@ class FastDomainConfig(Config):
 
     # Arq Redis Pool 設定（ArqConfig に集約）
     arq: ArqConfig = field(default_factory=ArqConfig)
+
+    # Invoke タスク設定（TaskConfig に集約）
+    tasks: TaskConfig = field(default_factory=TaskConfig)
 
     # モデル自動インポート設定
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
@@ -313,6 +331,14 @@ def hook_config(config: dataclass) -> dataclass:
 
 # FastDomainConfigのインスタンス化と初期化
 config = FastDomainConfig()
+
+# テスト環境用のデフォルト設定
+if not config.tasks.task_directory:
+    # fast-domain 自体のテスト用タスクディレクトリ
+    from pathlib import Path as _Path
+    _root = _Path(__file__).parent.parent.parent
+    config.tasks.task_directory = str(_root / "tests" / "fixtures" / "invoke_tasks")
+    config.tasks.recursive = False
 
 config.root_path = str(Path(__file__).parent.parent.parent)
 

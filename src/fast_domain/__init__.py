@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRouter
 
 from fast_domain.shared import include_shared_routes
-from fast_domain.config import config as default_config
+from fast_domain.config import config
 
 logger = logging.getLogger(__name__)
 
