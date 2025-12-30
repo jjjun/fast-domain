@@ -22,8 +22,8 @@ def backup_database(c):
 - 開始時刻: `created_at`
 - 実行中フラグ: `is_running`
 - プロセスID: `pid`
-- 標準出力: `message`
-- エラー情報: `error_type`（エラー時のみ）
+- 標準出力/標準エラー: `message`（`enable_message_logging=True` の場合、成功・失敗を問わずタスク実行中の出力がそのまま保存されます）
+- エラー情報: `error_type`（エラー時のみ）、`option_json["traceback"]`（トレースバックはここに保存され、`message` は上書きされません）
 
 ### 2. オプション設定
 
@@ -32,6 +32,7 @@ def backup_database(c):
 @tracked_task(
     enable_message_logging=False,  # 標準出力を記録しない
     check_duplicate=True,           # 重複実行をチェック
+    block_without_psutil=True,      # psutil が無い場合の重複チェック動作
     task_name="custom_backup"       # カスタムタスク名
 )
 def backup(c):
@@ -61,7 +62,7 @@ class TaskLog:
 
 ### enable_message_logging
 
-標準出力をキャプチャして `message` フィールドに記録します。
+標準出力と標準エラーをキャプチャして `message` フィールドに記録します（デフォルトで有効）。例外が発生しても **標準出力・標準エラーの内容は `message` にそのまま残り、トレースバックは `option_json["traceback"]` に保存** されるため、実行ログとエラー詳細を分離したまま保持できます。
 
 ```python
 @task
@@ -84,7 +85,7 @@ def without_logging(c):
 
 ### check_duplicate
 
-既に実行中のタスクがあるかチェックします（psutil 使用）。
+既に実行中のタスクがあるかチェックします（psutil 使用）。重複チェックと TaskLog 作成は同一トランザクションで行われ、行ロックが利用可能なDBでは `SELECT ... FOR UPDATE` により直近レコードをロックします。
 
 ```python
 @task
@@ -105,6 +106,9 @@ $ poetry run invoke long-running-task
 $ poetry run invoke long-running-task
 # TaskAlreadyRunningError: Task 'long_running_task' is already running (PID: 12345)
 ```
+
+- psutil 利用可能: 直近の `is_running=True` レコードの PID を検証し、実際にプロセスが動いている場合はブロックします。
+- psutil 不在: `block_without_psutil=True`（デフォルト）の場合、直近の `is_running=True` レコードがあると **PID 検証なしで重複実行をブロック** します。強制的に実行したい場合は `block_without_psutil=False` を指定してください（警告を出しつつ実行します）。
 
 ### task_name
 
@@ -234,7 +238,8 @@ def failing_task(c):
 ```python
 task_log = TaskLog.query.filter_by(task_name="failing_task").first()
 print(task_log.error_type)  # "ValueError"
-print(task_log.message)     # 完全なトレースバック
+print(task_log.message)     # 例外発生までの標準出力/標準エラー
+print(task_log.option_json["traceback"])  # 完全なトレースバック
 print(task_log.has_error)   # True
 ```
 
@@ -322,13 +327,10 @@ def huge_output_task(c):
 
 各タスク実行で3回のDB書き込みが発生します：
 1. タスク開始時（レコード作成）
-2. タスク終了時（message 更新、正常時のみ）
+2. タスク終了時（`enable_message_logging=True` の場合に message を更新）またはエラー時（message・error_type・option_json["traceback"] を保存）
 3. finally 節（is_running 更新）
 
-エラー時は4回：
-1. タスク開始時
-2. 例外キャッチ時（error_type, message 更新）
-3. finally 節（is_running 更新）
+エラー時も同じ3回です（message はトレースバックで上書きされず、標準出力／標準エラーの内容が保持されます）。
 
 ## 高度な使い方
 
@@ -384,14 +386,10 @@ def deploy(c):
 
 ### psutil not installed
 
-```
-psutil not installed. Cannot check if task is really running.
-```
+psutil がインストールされていない環境で直近の TaskLog が `is_running=True` の場合、デフォルトでは重複実行をブロックします。
 
-**解決策:**
-```bash
-poetry add psutil
-```
+- **推奨:** `poetry add psutil` でインストールし、実際のプロセス状態を検証できるようにする。
+- **強制実行したい場合:** `@tracked_task(block_without_psutil=False)` を指定する（警告が出ますが実行されます）。
 
 ### DetachedInstanceError
 
