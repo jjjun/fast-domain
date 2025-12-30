@@ -1,10 +1,11 @@
 """Invoke タスク実行ログモデル"""
-from sqlalchemy import Integer, String, Text, Boolean
-from sqlalchemy.orm import mapped_column, Mapped
+
 from typing import Optional
-from sqlalchemy.types import JSON
+
 from repom.base_model_auto import BaseModelAuto
-from repom.utility import get_plural_tablename
+from sqlalchemy import Boolean, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import JSON
 
 
 class TaskLog(BaseModelAuto, use_created_at=True):
