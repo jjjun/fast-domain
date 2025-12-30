@@ -27,12 +27,7 @@ def my_error_callback(task_name, error_type, error_message, tb_message):
 
 
 @task
-@tracked_task(
-    on_init=my_init_callback,
-    on_cleanup=my_cleanup_callback,
-    on_done=my_done_callback,
-    on_error=my_error_callback,
-)
+@tracked_task()
 def simple_tracked(c):
     """シンプルな追跡タスク（標準出力を記録）"""
     print("Starting simple tracked task...")
