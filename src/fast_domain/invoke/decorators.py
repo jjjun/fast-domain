@@ -24,6 +24,20 @@ class TaskAlreadyRunningError(Exception):
     pass
 
 
+def _create_and_flush_task_log(session, task_name: str) -> TaskLog:
+    """TaskLog を作成して flush までを行うヘルパー"""
+    task_log = TaskLog(
+        task_name=task_name,
+        error_type="",
+        message="",
+        is_running=True,
+        pid=os.getpid(),
+    )
+    session.add(task_log)
+    session.flush()
+    return task_log
+
+
 def tracked_task(
     enable_message_logging: bool = True,
     check_duplicate: bool = True,
@@ -98,15 +112,7 @@ def tracked_task(
                                 )
 
                     # 新しい TaskLog レコードを作成
-                    task_log = TaskLog(
-                        task_name=_task_name,
-                        error_type="",
-                        message="",
-                        is_running=True,
-                        pid=os.getpid(),
-                    )
-                    session.add(task_log)
-                    session.flush()  # ID を取得するために flush
+                    task_log = _create_and_flush_task_log(session, _task_name)
                     task_log_id = task_log.id  # ID を保存
 
             except OperationalError:
@@ -116,15 +122,7 @@ def tracked_task(
 
                 # 再度実行
                 with _db_manager.get_sync_transaction() as session:
-                    task_log = TaskLog(
-                        task_name=_task_name,
-                        error_type="",
-                        message="",
-                        is_running=True,
-                        pid=os.getpid(),
-                    )
-                    session.add(task_log)
-                    session.flush()  # ID を取得するために flush
+                    task_log = _create_and_flush_task_log(session, _task_name)
                     task_log_id = task_log.id  # ID を保存
 
             # 初期化コールバック
