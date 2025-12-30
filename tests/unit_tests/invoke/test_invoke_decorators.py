@@ -1,6 +1,7 @@
 """Invoke トラッキングデコレータの単体テスト"""
 
 import os
+import sys
 from typing import Dict
 
 import pytest
@@ -29,6 +30,7 @@ def _get_latest_task_log(db_manager: DatabaseManager) -> Dict[str, object]:
             "message": log.message,
             "is_running": log.is_running,
             "pid": log.pid,
+            "option_json": log.option_json,
         }
 
 
@@ -154,3 +156,54 @@ def test_tracked_task_can_opt_out_of_psutil_block(monkeypatch: pytest.MonkeyPatc
     assert log["is_running"] is False
     assert log["pid"] == os.getpid()
     assert any("psutil not installed" in record.message for record in caplog.records)
+
+
+def test_tracked_task_logs_stdout_and_stderr_on_success(capsys: pytest.CaptureFixture[str]):
+    """標準出力と標準エラーを message にまとめて保存する"""
+    db_manager = DatabaseManager()
+    _reset_task_logs_table(db_manager)
+
+    @tracked_task(enable_message_logging=True, check_duplicate=False, task_name="capture-io")
+    def sample_task():
+        print("stdout line")
+        sys.stderr.write("stderr line\n")
+        return "done"
+
+    sample_task()
+
+    log = _get_latest_task_log(db_manager)
+    captured = log["message"]
+
+    assert log["error_type"] == ""
+    assert "stdout line" in captured
+    assert "stderr line" in captured
+    # 標準出力/エラーはコンソールにも流れる
+    out, err = capsys.readouterr()
+    assert "stdout line" in out
+    assert "stderr line" in err
+
+
+def test_tracked_task_records_output_and_traceback_on_error():
+    """例外時は出力を message に保持し、トレースバックは別フィールドに保存する"""
+    db_manager = DatabaseManager()
+    _reset_task_logs_table(db_manager)
+
+    @tracked_task(enable_message_logging=True, check_duplicate=False, task_name="error-io")
+    def sample_task():
+        print("before failure")
+        sys.stderr.write("stderr before failure\n")
+        raise ValueError("boom")
+
+    with pytest.raises(ValueError):
+        sample_task()
+
+    log = _get_latest_task_log(db_manager)
+    option_json = log["option_json"] or {}
+    traceback_message = option_json.get("traceback", "")
+
+    assert log["error_type"] == "ValueError"
+    assert "before failure" in log["message"]
+    assert "stderr before failure" in log["message"]
+    # message にはトレースバックを混ぜず、traceback フィールドに分離する
+    assert "ValueError" not in log["message"]
+    assert "ValueError: boom" in traceback_message

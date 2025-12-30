@@ -148,23 +148,28 @@ def tracked_task(
             if on_init:
                 on_init(task_log_id, _task_name)
 
-            # 標準出力キャプチャの準備
+            # 標準出力・標準エラーキャプチャの準備
             original_stdout = sys.stdout
+            original_stderr = sys.stderr
             buffer = io.StringIO()
 
             class Tee:
-                """標準出力を画面とバッファの両方に出力"""
+                """ストリームを画面とバッファの両方に出力"""
+
+                def __init__(self, original_stream):
+                    self.original_stream = original_stream
 
                 def write(self, data):
-                    original_stdout.write(data)
+                    self.original_stream.write(data)
                     buffer.write(data)
 
                 def flush(self):
-                    original_stdout.flush()
+                    self.original_stream.flush()
                     buffer.flush()
 
             if enable_message_logging:
-                sys.stdout = Tee()
+                sys.stdout = Tee(original_stdout)
+                sys.stderr = Tee(original_stderr)
 
             stored_exception = None
             result = None
@@ -173,7 +178,7 @@ def tracked_task(
                 # タスク実行
                 result = func(*args, **kwargs)
 
-                # 標準出力をメッセージに記録
+                # 標準出力 / 標準エラーをメッセージに記録
                 if enable_message_logging:
                     with _db_manager.get_sync_transaction() as session:
                         log = session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
@@ -187,12 +192,16 @@ def tracked_task(
                 # エラー情報を記録
                 error_type = type(e).__name__
                 tb_message = traceback.format_exc()
+                message_content = buffer.getvalue() if enable_message_logging else ""
 
                 with _db_manager.get_sync_transaction() as session:
                     log = session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
                     if log:
                         log.error_type = error_type
-                        log.message = tb_message
+                        log.message = message_content
+                        option_json = log.option_json or {}
+                        option_json["traceback"] = tb_message
+                        log.option_json = option_json
 
                 logger.error(f"Task '{_task_name}' failed: {error_type}")
 
@@ -206,9 +215,10 @@ def tracked_task(
                     )
 
             finally:
-                # 標準出力を元に戻す
+                # 標準出力/エラーを元に戻す
                 if enable_message_logging:
                     sys.stdout = original_stdout
+                    sys.stderr = original_stderr
 
                 # is_running を False に更新
                 with _db_manager.get_sync_transaction() as session:

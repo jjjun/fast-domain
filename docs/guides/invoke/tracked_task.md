@@ -22,7 +22,7 @@ def backup_database(c):
 - 開始時刻: `created_at`
 - 実行中フラグ: `is_running`
 - プロセスID: `pid`
-- 標準出力: `message`
+- 標準出力/標準エラー: `message`
 - エラー情報: `error_type`（エラー時のみ）
 
 ### 2. オプション設定
@@ -62,7 +62,7 @@ class TaskLog:
 
 ### enable_message_logging
 
-標準出力をキャプチャして `message` フィールドに記録します。
+標準出力と標準エラーをキャプチャして `message` フィールドに記録します（デフォルトで有効）。例外が発生しても **標準出力・標準エラーの内容は `message` に残り、トレースバックは `option_json["traceback"]` に保存** されるため、実行ログとエラー詳細を分離したまま保持できます。
 
 ```python
 @task
@@ -238,7 +238,8 @@ def failing_task(c):
 ```python
 task_log = TaskLog.query.filter_by(task_name="failing_task").first()
 print(task_log.error_type)  # "ValueError"
-print(task_log.message)     # 完全なトレースバック
+print(task_log.message)     # 例外発生までの標準出力/標準エラー
+print(task_log.option_json["traceback"])  # 完全なトレースバック
 print(task_log.has_error)   # True
 ```
 
