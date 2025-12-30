@@ -171,6 +171,26 @@ class TestLoadTasksFromDirectory:
         nested_ns = subdir_ns.collections['nested']
         assert 'nested-task' in nested_ns.tasks
 
+    def test_same_module_name_in_different_subdirectories(self):
+        """同名モジュールがサブディレクトリにあっても衝突しない"""
+        task_dir = Path(__file__).parent.parent.parent / "fixtures" / "invoke_tasks"
+
+        ns = load_tasks_from_directory(task_dir, recursive=True)
+
+        # ルートとサブディレクトリ両方の cleanup が存在する
+        assert 'cleanup' in ns.collections
+        assert 'subdir' in ns.collections
+
+        root_cleanup_ns = ns.collections['cleanup']
+        subdir_ns = ns.collections['subdir']
+
+        assert 'cleanup' in subdir_ns.collections
+        subdir_cleanup_ns = subdir_ns.collections['cleanup']
+
+        # それぞれのタスクが保持されている
+        assert 'old-files' in root_cleanup_ns.tasks
+        assert 'nested-clean' in subdir_cleanup_ns.tasks
+
     def test_load_tasks_non_recursive(self):
         """デフォルトではサブディレクトリは読み込まない"""
         task_dir = Path(__file__).parent.parent.parent / "fixtures" / "invoke_tasks"
