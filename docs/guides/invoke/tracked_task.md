@@ -22,8 +22,8 @@ def backup_database(c):
 - 開始時刻: `created_at`
 - 実行中フラグ: `is_running`
 - プロセスID: `pid`
-- 標準出力/標準エラー: `message`
-- エラー情報: `error_type`（エラー時のみ）
+- 標準出力/標準エラー: `message`（`enable_message_logging=True` の場合、成功・失敗を問わずタスク実行中の出力がそのまま保存されます）
+- エラー情報: `error_type`（エラー時のみ）、`option_json["traceback"]`（トレースバックはここに保存され、`message` は上書きされません）
 
 ### 2. オプション設定
 
@@ -62,7 +62,7 @@ class TaskLog:
 
 ### enable_message_logging
 
-標準出力と標準エラーをキャプチャして `message` フィールドに記録します（デフォルトで有効）。例外が発生しても **標準出力・標準エラーの内容は `message` に残り、トレースバックは `option_json["traceback"]` に保存** されるため、実行ログとエラー詳細を分離したまま保持できます。
+標準出力と標準エラーをキャプチャして `message` フィールドに記録します（デフォルトで有効）。例外が発生しても **標準出力・標準エラーの内容は `message` にそのまま残り、トレースバックは `option_json["traceback"]` に保存** されるため、実行ログとエラー詳細を分離したまま保持できます。
 
 ```python
 @task
@@ -327,13 +327,10 @@ def huge_output_task(c):
 
 各タスク実行で3回のDB書き込みが発生します：
 1. タスク開始時（レコード作成）
-2. タスク終了時（message 更新、正常時のみ）
+2. タスク終了時（`enable_message_logging=True` の場合に message を更新）またはエラー時（message・error_type・option_json["traceback"] を保存）
 3. finally 節（is_running 更新）
 
-エラー時は4回：
-1. タスク開始時
-2. 例外キャッチ時（error_type, message 更新）
-3. finally 節（is_running 更新）
+エラー時も同じ3回です（message はトレースバックで上書きされず、標準出力／標準エラーの内容が保持されます）。
 
 ## 高度な使い方
 

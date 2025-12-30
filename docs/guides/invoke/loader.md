@@ -89,6 +89,9 @@ tasks/
 
 タスク名: `{ディレクトリパス}.{ファイル名}.{関数名}`
 
+- サブディレクトリは OS のパス区切りに依存せず、常にドット（`.`）で連結されます。  
+  例: `tasks/api/auth/login.py` → `api.auth.login.<タスク名>`
+
 ## API リファレンス
 
 ### load_tasks_from_config()
