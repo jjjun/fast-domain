@@ -132,14 +132,16 @@ def load_tasks_from_directory(
         # サブディレクトリがある場合は namespace として使用
         sub_namespace = None
         if relative_path.parent != Path('.'):
-            # サブディレクトリのパスを namespace 名に変換
-            # 例: subdir/tasks.py -> subdir
-            sub_namespace = str(relative_path.parent).replace('\\', '.')
+            # サブディレクトリのパーツをドットで結合し、OS によらず同じ扱いにする
+            sub_namespace = '.'.join(relative_path.parent.parts)
+
+        relative_module_path = '.'.join(relative_path.with_suffix('').parts)
 
         try:
             # 動的インポート
+            spec_name = f"_invoke_tasks_{relative_module_path}"
             spec = importlib.util.spec_from_file_location(
-                f"_invoke_tasks_{module_name}",
+                spec_name,
                 py_file
             )
 
