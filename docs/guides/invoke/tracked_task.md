@@ -32,6 +32,7 @@ def backup_database(c):
 @tracked_task(
     enable_message_logging=False,  # 標準出力を記録しない
     check_duplicate=True,           # 重複実行をチェック
+    block_without_psutil=True,      # psutil が無い場合の重複チェック動作
     task_name="custom_backup"       # カスタムタスク名
 )
 def backup(c):
@@ -84,7 +85,7 @@ def without_logging(c):
 
 ### check_duplicate
 
-既に実行中のタスクがあるかチェックします（psutil 使用）。
+既に実行中のタスクがあるかチェックします（psutil 使用）。重複チェックと TaskLog 作成は同一トランザクションで行われ、行ロックが利用可能なDBでは `SELECT ... FOR UPDATE` により直近レコードをロックします。
 
 ```python
 @task
@@ -105,6 +106,9 @@ $ poetry run invoke long-running-task
 $ poetry run invoke long-running-task
 # TaskAlreadyRunningError: Task 'long_running_task' is already running (PID: 12345)
 ```
+
+- psutil 利用可能: 直近の `is_running=True` レコードの PID を検証し、実際にプロセスが動いている場合はブロックします。
+- psutil 不在: `block_without_psutil=True`（デフォルト）の場合、直近の `is_running=True` レコードがあると **PID 検証なしで重複実行をブロック** します。強制的に実行したい場合は `block_without_psutil=False` を指定してください（警告を出しつつ実行します）。
 
 ### task_name
 
@@ -384,14 +388,10 @@ def deploy(c):
 
 ### psutil not installed
 
-```
-psutil not installed. Cannot check if task is really running.
-```
+psutil がインストールされていない環境で直近の TaskLog が `is_running=True` の場合、デフォルトでは重複実行をブロックします。
 
-**解決策:**
-```bash
-poetry add psutil
-```
+- **推奨:** `poetry add psutil` でインストールし、実際のプロセス状態を検証できるようにする。
+- **強制実行したい場合:** `@tracked_task(block_without_psutil=False)` を指定する（警告が出ますが実行されます）。
 
 ### DetachedInstanceError
 

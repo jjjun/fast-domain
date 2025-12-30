@@ -6,7 +6,7 @@ from typing import Dict
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from fast_domain.invoke.decorators import tracked_task
+from fast_domain.invoke.decorators import TaskAlreadyRunningError, tracked_task
 from fast_domain.invoke.models import TaskLog
 from repom.database import DatabaseManager
 
@@ -30,6 +30,11 @@ def _get_latest_task_log(db_manager: DatabaseManager) -> Dict[str, object]:
             "is_running": log.is_running,
             "pid": log.pid,
         }
+
+
+def _get_task_logs_count(db_manager: DatabaseManager) -> int:
+    with db_manager.get_sync_transaction() as session:
+        return session.query(TaskLog).count()
 
 
 def test_tracked_task_creates_log_and_marks_completed():
@@ -82,3 +87,70 @@ def test_tracked_task_retries_after_operational_error(monkeypatch: pytest.Monkey
     assert log["message"] == ""
     assert log["is_running"] is False
     assert log["pid"] == os.getpid()
+
+
+def test_tracked_task_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
+    """psutil が無い場合は is_running=True の直近レコードでブロックする"""
+    db_manager = DatabaseManager()
+    _reset_task_logs_table(db_manager)
+
+    with db_manager.get_sync_transaction() as session:
+        session.add(
+            TaskLog(
+                task_name="blocked-task",
+                error_type="",
+                message="",
+                is_running=True,
+                pid=99999,
+            )
+        )
+
+    monkeypatch.setattr("fast_domain.invoke.decorators.psutil", None)
+
+    @tracked_task(task_name="blocked-task", enable_message_logging=False)
+    def sample_task():
+        return "done"
+
+    with pytest.raises(TaskAlreadyRunningError):
+        sample_task()
+
+    # ログは追加されていない
+    assert _get_task_logs_count(db_manager) == 1
+
+
+def test_tracked_task_can_opt_out_of_psutil_block(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
+    """block_without_psutil=False なら警告の上で実行を許可する"""
+    db_manager = DatabaseManager()
+    _reset_task_logs_table(db_manager)
+
+    with db_manager.get_sync_transaction() as session:
+        session.add(
+            TaskLog(
+                task_name="opt-out-task",
+                error_type="",
+                message="",
+                is_running=True,
+                pid=88888,
+            )
+        )
+
+    monkeypatch.setattr("fast_domain.invoke.decorators.psutil", None)
+
+    @tracked_task(
+        task_name="opt-out-task",
+        enable_message_logging=False,
+        block_without_psutil=False,
+    )
+    def sample_task():
+        return "done"
+
+    with caplog.at_level("WARNING"):
+        sample_task()
+
+    log = _get_latest_task_log(db_manager)
+
+    assert _get_task_logs_count(db_manager) == 2
+    assert log["task_name"] == "opt-out-task"
+    assert log["is_running"] is False
+    assert log["pid"] == os.getpid()
+    assert any("psutil not installed" in record.message for record in caplog.records)
