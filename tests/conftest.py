@@ -62,10 +62,15 @@ def load_test_models():
     - しかし、手動で create_auth_test_client を呼ぶ場合は明示的にロードが必要
     - 認証を使わないテストでも auth_users テーブルが作られるが、
       これは SQLite 制約の再現テストのために必要
+
+    テストファイル内で定義されたモデルについて:
+    - test_repository_pattern_a.py の TestItemModel のように、
+      テストファイル内で直接定義されたモデルはここでインポートしない
+    - それらはテスト実行時に自動的に登録される
     """
-    from tests.fixtures.test_models.user import User
-    from tests.fixtures.test_models.product import Product
-    from fast_domain.auth.models import User as AuthUser
+    from tests.fixtures.test_models.user import User  # noqa: F401
+    from tests.fixtures.test_models.product import Product  # noqa: F401
+    from fast_domain.auth.models import User as AuthUser  # noqa: F401
 
 
 # 同期版（既存テスト用）
