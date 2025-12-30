@@ -286,8 +286,9 @@ def apply_model_settings(config: dataclass) -> None:
     # モデル検索パス（将来のドメインモデル実装用）
     if hasattr(config, 'model_locations'):
         config.model_locations.extend([
-            'src.models',
-            'fast_domain.auth'
+            # 'src.models',
+            'fast_domain.auth',
+            'fast_domain.invoke',
         ])
 
     # インポート許可パッケージ

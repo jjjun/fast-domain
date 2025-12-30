@@ -24,27 +24,3 @@ def lock(c):
     print("Updating poetry.lock...")
     c.run("poetry lock --no-update", pty=False)
     print("poetry.lock updated!")
-
-
-@task
-def build(c):
-    """パッケージをビルド"""
-    print("Building package...")
-    c.run("poetry build", pty=False)
-    print("Build complete! Check dist/ directory")
-
-
-@task
-def publish(c, repository=None):
-    """パッケージを公開
-
-    Args:
-        repository: リポジトリ名（指定しない場合は PyPI）
-    """
-    cmd = "poetry publish"
-    if repository:
-        cmd += f" -r {repository}"
-
-    print(f"Publishing package: {cmd}")
-    c.run(cmd, pty=False)
-    print("Package published!")
