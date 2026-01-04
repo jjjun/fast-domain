@@ -4,10 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, List, Set
 
-try:
-    from _.ConfigHook import Config, get_config_from_hook
-except ImportError:
-    from fast_domain.config_hook import Config, get_config_from_hook
+
+from fast_domain._.config_hook import Config, get_config_from_hook
 
 
 @dataclass
@@ -125,12 +123,14 @@ class TaskConfig:
     """Invoke タスク統合の設定
 
     Attributes:
+        enable: Invoke タスク機能を有効化（ルーター自動登録）
         task_directory: タスクファイルが配置されているディレクトリ（相対パスまたは絶対パス）
                        デフォルトは "tasks" (root_path/tasks)
         recursive: サブディレクトリも再帰的に探索するか（デフォルト: True）
         namespace_name: 最上位の名前空間名（オプション）
     """
 
+    enable: bool = field(default=False)
     task_directory: str | None = field(default="tasks")
     recursive: bool = field(default=True)
     namespace_name: str | None = field(default=None)
@@ -228,6 +228,9 @@ class FastDomainConfig(Config):
         認証機能が有効（auth.enable=True）の場合、
         'fast_domain.auth'を自動的に追加します。
 
+        Invoke タスク機能が有効（tasks.enable=True）の場合、
+        'fast_domain.invoke'を自動的に追加します。
+
         Returns:
             ルーターパス（Pythonパッケージ名）のリスト
         """
@@ -247,6 +250,12 @@ class FastDomainConfig(Config):
             auth_router = "fast_domain.auth"
             if auth_router not in paths:
                 paths.append(auth_router)
+
+        # Invoke タスク機能が有効な場合、Invoke routerを自動追加
+        if self.tasks.enable:
+            invoke_router = "fast_domain.invoke"
+            if invoke_router not in paths:
+                paths.append(invoke_router)
 
         return paths
 

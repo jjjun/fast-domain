@@ -1,0 +1,165 @@
+"""TaskLogRepository の単体テスト"""
+
+import os
+
+import pytest
+
+from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.repository import TaskLogRepository
+from repom.database import DatabaseManager
+
+
+@pytest.fixture
+def db_manager():
+    """DatabaseManager フィクスチャ"""
+    return DatabaseManager()
+
+
+@pytest.fixture
+def setup_task_logs_table(db_manager):
+    """TaskLog テーブルをセットアップ"""
+    with db_manager.get_sync_transaction() as session:
+        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+    yield
+    with db_manager.get_sync_transaction() as session:
+        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+
+
+@pytest.fixture
+def sample_task_logs(db_manager, setup_task_logs_table):
+    """サンプルデータを作成"""
+    with db_manager.get_sync_transaction() as session:
+        logs = [
+            TaskLog(
+                task_name="task_a",
+                error_type="",
+                message="task_a completed",
+                is_running=False,
+                pid=1000,
+            ),
+            TaskLog(
+                task_name="task_a",
+                error_type="ValueError",
+                message="task_a failed",
+                is_running=False,
+                pid=1001,
+            ),
+            TaskLog(
+                task_name="task_b",
+                error_type="",
+                message="task_b in progress",
+                is_running=True,
+                pid=os.getpid(),
+            ),
+            TaskLog(
+                task_name="task_c",
+                error_type="RuntimeError",
+                message="task_c crashed",
+                is_running=False,
+                pid=1003,
+            ),
+        ]
+        for log in logs:
+            session.add(log)
+        session.flush()
+    return logs
+
+
+def test_find_by_task_name(db_manager, sample_task_logs):
+    """特定タスク名のログを取得"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find_by_task_name("task_a")
+
+        assert len(logs) >= 2
+        # セッション内でアクセス
+        assert all(log.task_name == "task_a" for log in logs)
+        # 降順（最新が先）
+        assert logs[0].id > logs[1].id
+
+
+def test_find_by_task_name_with_limit(db_manager, sample_task_logs):
+    """limit パラメータのテスト"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find_by_task_name("task_a", limit=1)
+
+        assert len(logs) == 1
+        assert logs[0].task_name == "task_a"
+
+
+def test_find_by_task_name_not_found(db_manager, sample_task_logs):
+    """存在しないタスク名で検索"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find_by_task_name("nonexistent")
+
+    assert len(logs) == 0
+
+
+def test_find_latest_by_task_name(db_manager, sample_task_logs):
+    """特定タスク名の最新ログを取得"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        log = repo.find_latest_by_task_name("task_a")
+
+        assert log is not None
+        assert log.task_name == "task_a"
+        assert log.error_type == "ValueError"  # 最新のログ
+
+
+def test_find_latest_by_task_name_not_found(db_manager, sample_task_logs):
+    """存在しないタスク名で最新ログを検索"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        log = repo.find_latest_by_task_name("nonexistent")
+
+    assert log is None
+
+
+def test_find_running_tasks(db_manager, sample_task_logs):
+    """実行中のタスクを取得"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find(filters=[TaskLog.is_running == True])
+
+        assert len(logs) == 1
+        # セッション内でアクセス
+        assert logs[0].task_name == "task_b"
+        assert logs[0].is_running is True
+
+
+def test_find_error_logs(db_manager, sample_task_logs):
+    """エラーログのみ取得"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find_error_logs()
+
+        assert len(logs) >= 1
+        # セッション内でアクセス
+        assert all(log.error_type is not None for log in logs)
+        # エラータイプを確認
+        error_types = {log.error_type for log in logs}
+        assert error_types == {"ValueError", "RuntimeError"}
+
+
+def test_find_error_logs_with_limit(db_manager, sample_task_logs):
+    """エラーログの limit テスト"""
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        logs = repo.find_error_logs(limit=1)
+
+        assert len(logs) == 1
+        assert logs[0].error_type != ""
+
+
+def test_repository_pattern_a(db_manager, setup_task_logs_table):
+    """Pattern B（__init__ あり）の動作確認"""
+    with db_manager.get_sync_transaction() as session:
+        # __init__ で model を指定
+        repo = TaskLogRepository(session=session)
+
+        # 基本的な find が動作するか確認
+        logs = repo.find()
+        assert isinstance(logs, list)
