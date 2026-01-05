@@ -25,8 +25,8 @@ class TaskLogFilterParams(FilterParams):
         None, description="エラーがあるログのみを取得（True の場合）"
     )
 
-    exclude_task_names: List[str] = Field(
-        default_factory=list, description="除外するタスク名のリスト"
+    exclude_task_names: Optional[List[str]] = Field(
+        default=[], description="除外するタスク名のリスト"
     )
 
 
