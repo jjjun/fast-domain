@@ -1,6 +1,7 @@
 """Task logging repository."""
 from typing import Optional, List
 
+from fastapi import Query
 from pydantic import Field
 from repom import BaseRepository
 from repom.repositories import FilterParams
@@ -24,8 +25,8 @@ class TaskLogFilterParams(FilterParams):
         None, description="エラーがあるログのみを取得（True の場合）"
     )
 
-    exclude_task_names: Optional[List[str]] = Field(
-        None, description="除外するタスク名のリスト"
+    exclude_task_names: List[str] = Field(
+        default_factory=list, description="除外するタスク名のリスト"
     )
 
 
