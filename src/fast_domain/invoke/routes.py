@@ -24,17 +24,21 @@ def create_task_router() -> APIRouter:
     def list_task_logs(
         pagination: dict = Depends(pagination_params),
         order_params: dict = Depends(order_by_params),
-        filter_params: TaskLogFilterParams = Depends(),
+        filter_params: TaskLogFilterParams = Depends(TaskLogFilterParams.as_query_depends()),
     ):
         """
         タスクログ一覧を取得
 
-        - **skip**: スキップ数（デフォルト: 0）
-        - **limit**: 取得件数（デフォルト: 100）
+        **ページネーション:**
+        - **offset**: 開始位置（デフォルト: 0）
+        - **limit**: 取得件数（デフォルト: 10）
         - **order_by**: ソート順（デフォルト: "id:desc"）
-        - **task_name**: タスク名フィルタ
-        - **is_running**: 実行中フラグフィルタ
-        - **error_type**: エラータイプフィルタ
+
+        **フィルタ:**
+        - **task_name**: タスク名で部分一致検索
+        - **is_running**: 実行中フラグ
+        - **error_only**: エラーログのみ
+        - **exclude_task_names**: 除外するタスク名リスト
         """
         pass
 

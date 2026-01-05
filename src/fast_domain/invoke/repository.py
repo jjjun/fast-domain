@@ -1,16 +1,18 @@
 """Task logging repository."""
 from typing import Optional, List
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from repom import BaseRepository
+from repom.repositories import FilterParams
 from sqlalchemy import and_
 
 from fast_domain.invoke.models import TaskLog
 
 
-class TaskLogFilterParams(BaseModel):
+class TaskLogFilterParams(FilterParams):
     """TaskLog フィルタパラメータ
 
+    FastAPI の Query パラメータとして使用し、クライアント側に型情報を提供
     list_endpoint デコレータが自動的にフィルタリングに使用
     """
 
