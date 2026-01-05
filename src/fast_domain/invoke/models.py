@@ -44,6 +44,7 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         Integer, nullable=False, info={"description": "プロセスID"}
     )
 
+    @BaseModelAuto.response_field(has_error=bool)
     def to_dict(self):
         """辞書形式に変換（has_error フィールドを追加）"""
         data = super().to_dict()

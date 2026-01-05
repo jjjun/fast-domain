@@ -1,15 +1,14 @@
 """Task logging endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 
 from fast_domain.decorators import list_endpoint, read_endpoint
 from fast_domain.dependencies import (
-    ItemResponse,
-    ListResponse,
     order_by_params,
     pagination_params,
 )
-from fast_domain.invoke.repository import TaskLogRepository
-from fast_domain.invoke.schemas import TaskLogFilterParams
+from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
+from fast_domain.invoke.schemas import TaskLogResponse
+from fast_domain.schemas import GenericItemResponse, GenericListResponse
 
 
 def create_task_router() -> APIRouter:
@@ -20,7 +19,7 @@ def create_task_router() -> APIRouter:
     # リスト取得（デコレータで0コード実装）
     # ==========================================
 
-    @router.get("", response_model=ListResponse)
+    @router.get("", response_model=GenericListResponse[TaskLogResponse])
     @list_endpoint(TaskLogRepository, default_order_by="id:desc", include_count=True)
     def list_task_logs(
         pagination: dict = Depends(pagination_params),
@@ -43,7 +42,7 @@ def create_task_router() -> APIRouter:
     # 単一取得（デコレータで0コード実装）
     # ==========================================
 
-    @router.get("/{log_id}", response_model=ItemResponse)
+    @router.get("/{log_id}", response_model=GenericItemResponse[TaskLogResponse])
     @read_endpoint(TaskLogRepository, lookup_field="id")
     def get_task_log(log_id: int):
         """

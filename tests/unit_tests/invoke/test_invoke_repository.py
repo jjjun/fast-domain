@@ -67,10 +67,13 @@ def sample_task_logs(db_manager, setup_task_logs_table):
 
 
 def test_find_by_task_name(db_manager, sample_task_logs):
-    """特定タスク名のログを取得"""
+    """特定タスク名のログを取得 (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find_by_task_name("task_a")
+        logs = repo.find(
+            filters=[TaskLog.task_name == "task_a"],
+            order_by=TaskLog.id.desc()
+        )
 
         assert len(logs) >= 2
         # セッション内でアクセス
@@ -80,29 +83,36 @@ def test_find_by_task_name(db_manager, sample_task_logs):
 
 
 def test_find_by_task_name_with_limit(db_manager, sample_task_logs):
-    """limit パラメータのテスト"""
+    """limit パラメータのテスト (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find_by_task_name("task_a", limit=1)
+        logs = repo.find(
+            filters=[TaskLog.task_name == "task_a"],
+            order_by=TaskLog.id.desc(),
+            limit=1
+        )
 
         assert len(logs) == 1
         assert logs[0].task_name == "task_a"
 
 
 def test_find_by_task_name_not_found(db_manager, sample_task_logs):
-    """存在しないタスク名で検索"""
+    """存在しないタスク名で検索 (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find_by_task_name("nonexistent")
+        logs = repo.find(filters=[TaskLog.task_name == "nonexistent"])
 
-    assert len(logs) == 0
+        assert len(logs) == 0
 
 
 def test_find_latest_by_task_name(db_manager, sample_task_logs):
-    """特定タスク名の最新ログを取得"""
+    """特定タスク名の最新ログを取得 (find_one() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        log = repo.find_latest_by_task_name("task_a")
+        log = repo.find_one(
+            filters=[TaskLog.task_name == "task_a"],
+            order_by=TaskLog.id.desc()
+        )
 
         assert log is not None
         assert log.task_name == "task_a"
@@ -110,12 +120,12 @@ def test_find_latest_by_task_name(db_manager, sample_task_logs):
 
 
 def test_find_latest_by_task_name_not_found(db_manager, sample_task_logs):
-    """存在しないタスク名で最新ログを検索"""
+    """存在しないタスク名で最新ログを検索 (find_one() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        log = repo.find_latest_by_task_name("nonexistent")
+        log = repo.find_one(filters=[TaskLog.task_name == "nonexistent"])
 
-    assert log is None
+        assert log is None
 
 
 def test_find_running_tasks(db_manager, sample_task_logs):
@@ -131,10 +141,13 @@ def test_find_running_tasks(db_manager, sample_task_logs):
 
 
 def test_find_error_logs(db_manager, sample_task_logs):
-    """エラーログのみ取得"""
+    """エラーログのみ取得 (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find_error_logs()
+        logs = repo.find(
+            filters=[TaskLog.error_type != ""],
+            order_by=TaskLog.id.desc()
+        )
 
         assert len(logs) >= 1
         # セッション内でアクセス
@@ -145,10 +158,14 @@ def test_find_error_logs(db_manager, sample_task_logs):
 
 
 def test_find_error_logs_with_limit(db_manager, sample_task_logs):
-    """エラーログの limit テスト"""
+    """エラーログの limit テスト (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find_error_logs(limit=1)
+        logs = repo.find(
+            filters=[TaskLog.error_type != ""],
+            order_by=TaskLog.id.desc(),
+            limit=1
+        )
 
         assert len(logs) == 1
         assert logs[0].error_type != ""
