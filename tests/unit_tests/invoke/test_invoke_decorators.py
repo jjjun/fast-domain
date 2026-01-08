@@ -44,7 +44,7 @@ def test_tracked_task_creates_log_and_marks_completed():
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
-    @tracked_task(enable_message_logging=False, check_duplicate=False, task_name="simple-task")
+    @tracked_task(enable_message_logging=False, check_duplicate=False)
     def sample_task():
         return "done"
 
@@ -52,7 +52,8 @@ def test_tracked_task_creates_log_and_marks_completed():
 
     log = _get_latest_task_log(db_manager)
 
-    assert log["task_name"] == "simple-task"
+    # タスク名は "test_invoke_decorators.sample_task" になる
+    assert log["task_name"] == "test_invoke_decorators.sample_task"
     assert log["error_type"] == ""
     assert log["message"] == ""
     assert log["is_running"] is False
@@ -75,16 +76,16 @@ def test_tracked_task_retries_after_operational_error(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(DatabaseManager, "get_sync_transaction", flaky_get_sync_transaction)
 
-    @tracked_task(enable_message_logging=False, check_duplicate=False, task_name="retry-task")
-    def sample_task():
+    @tracked_task(enable_message_logging=False, check_duplicate=False)
+    def retry_task():
         return "done"
 
-    sample_task()
+    retry_task()
 
     log = _get_latest_task_log(db_manager)
 
     assert call_count["value"] == 1
-    assert log["task_name"] == "retry-task"
+    assert log["task_name"] == "test_invoke_decorators.retry_task"
     assert log["error_type"] == ""
     assert log["message"] == ""
     assert log["is_running"] is False
@@ -99,7 +100,7 @@ def test_tracked_task_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     with db_manager.get_sync_transaction() as session:
         session.add(
             TaskLog(
-                task_name="blocked-task",
+                task_name="test_invoke_decorators.blocked_task",
                 error_type="",
                 message="",
                 is_running=True,
@@ -109,12 +110,12 @@ def test_tracked_task_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("fast_domain.invoke.decorators.psutil", None)
 
-    @tracked_task(task_name="blocked-task", enable_message_logging=False)
-    def sample_task():
+    @tracked_task(enable_message_logging=False)
+    def blocked_task():
         return "done"
 
     with pytest.raises(TaskAlreadyRunningError):
-        sample_task()
+        blocked_task()
 
     # ログは追加されていない
     assert _get_task_logs_count(db_manager) == 1
@@ -128,7 +129,7 @@ def test_tracked_task_can_opt_out_of_psutil_block(monkeypatch: pytest.MonkeyPatc
     with db_manager.get_sync_transaction() as session:
         session.add(
             TaskLog(
-                task_name="opt-out-task",
+                task_name="test_invoke_decorators.opt_out_task",
                 error_type="",
                 message="",
                 is_running=True,
@@ -139,20 +140,19 @@ def test_tracked_task_can_opt_out_of_psutil_block(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("fast_domain.invoke.decorators.psutil", None)
 
     @tracked_task(
-        task_name="opt-out-task",
         enable_message_logging=False,
         block_without_psutil=False,
     )
-    def sample_task():
+    def opt_out_task():
         return "done"
 
     with caplog.at_level("WARNING"):
-        sample_task()
+        opt_out_task()
 
     log = _get_latest_task_log(db_manager)
 
     assert _get_task_logs_count(db_manager) == 2
-    assert log["task_name"] == "opt-out-task"
+    assert log["task_name"] == "test_invoke_decorators.opt_out_task"
     assert log["is_running"] is False
     assert log["pid"] == os.getpid()
     assert any("psutil not installed" in record.message for record in caplog.records)
@@ -163,17 +163,18 @@ def test_tracked_task_logs_stdout_and_stderr_on_success(capsys: pytest.CaptureFi
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
-    @tracked_task(enable_message_logging=True, check_duplicate=False, task_name="capture-io")
-    def sample_task():
+    @tracked_task(enable_message_logging=True, check_duplicate=False)
+    def capture_io_task():
         print("stdout line")
         sys.stderr.write("stderr line\n")
         return "done"
 
-    sample_task()
+    capture_io_task()
 
     log = _get_latest_task_log(db_manager)
     captured = log["message"]
 
+    assert log["task_name"] == "test_invoke_decorators.capture_io_task"
     assert log["error_type"] == ""
     assert "stdout line" in captured
     assert "stderr line" in captured
@@ -188,19 +189,20 @@ def test_tracked_task_records_output_and_traceback_on_error():
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
-    @tracked_task(enable_message_logging=True, check_duplicate=False, task_name="error-io")
-    def sample_task():
+    @tracked_task(enable_message_logging=True, check_duplicate=False)
+    def error_io_task():
         print("before failure")
         sys.stderr.write("stderr before failure\n")
         raise ValueError("boom")
 
     with pytest.raises(ValueError):
-        sample_task()
+        error_io_task()
 
     log = _get_latest_task_log(db_manager)
     option_json = log["option_json"] or {}
     traceback_message = option_json.get("traceback", "")
 
+    assert log["task_name"] == "test_invoke_decorators.error_io_task"
     assert log["error_type"] == "ValueError"
     assert "before failure" in log["message"]
     assert "stderr before failure" in log["message"]

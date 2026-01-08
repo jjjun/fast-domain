@@ -4,7 +4,9 @@ import os
 import sys
 import traceback
 import logging
+import inspect
 from functools import wraps
+from pathlib import Path
 from typing import Optional, Callable
 from sqlalchemy.exc import OperationalError
 
@@ -57,10 +59,42 @@ def _get_latest_task_log(session, task_name: str) -> TaskLog | None:
     return query.first()
 
 
+def _get_caller_file_stem(frame_depth: int = 2) -> Optional[str]:
+    """呼び出し元のファイル名（拡張子なし）を取得
+
+    Args:
+        frame_depth: 遡るフレームの深さ（デフォルト: 2）
+
+    Returns:
+        ファイル名（拡張子なし）、取得できない場合は None
+    """
+    try:
+        frame = inspect.currentframe()
+        if frame is None:
+            return None
+
+        # frame_depth 分遡る
+        for _ in range(frame_depth):
+            if frame.f_back is None:
+                return None
+            frame = frame.f_back
+
+        # __file__ を取得
+        caller_file = frame.f_globals.get('__file__')
+        if caller_file is None:
+            return None
+
+        # ファイル名（拡張子なし）を返す
+        return Path(caller_file).stem
+
+    except Exception:
+        # 何らかのエラーが発生した場合は None を返す
+        return None
+
+
 def tracked_task(
     enable_message_logging: bool = True,
     check_duplicate: bool = True,
-    task_name: Optional[str] = None,
     block_without_psutil: bool = True,
     on_init: Optional[Callable] = None,
     on_cleanup: Optional[Callable] = None,
@@ -69,16 +103,20 @@ def tracked_task(
 ):
     """Invoke タスクの実行状態を DB に記録するデコレータ
 
+    タスク名は自動的に「ファイル名.関数名」形式で生成されます。
+    ファイル名が取得できない場合は関数名のみを使用します。
+
     @task と組み合わせて使用します:
+        # tasks/rtx-1220.py
         @task
-        @tracked_task
-        def my_task(c):
+        @tracked_task()
+        def save_dhcp(c):
+            # タスク名: "rtx-1220.save_dhcp" として記録
             c.run("echo hello")
 
     Args:
         enable_message_logging: 標準出力を message フィールドに記録するか
         check_duplicate: 重複実行チェックを行うか
-        task_name: タスク名（指定しない場合は関数名を使用）
         block_without_psutil: psutil が無い場合に is_running=True を検知したらブロックするか
         on_init: 初期化時のコールバック関数
         on_cleanup: クリーンアップ時のコールバック関数
@@ -92,8 +130,13 @@ def tracked_task(
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
-            # タスク名を決定
-            _task_name = task_name or func.__name__
+            # タスク名を自動生成（ファイル名.関数名）
+            file_stem = _get_caller_file_stem(frame_depth=2)
+            if file_stem:
+                _task_name = f"{file_stem}.{func.__name__}"
+            else:
+                # フォールバック: 関数名のみ
+                _task_name = func.__name__
 
             # DB セッション取得（repom の DatabaseManager を使用）
             from repom.database import DatabaseManager
