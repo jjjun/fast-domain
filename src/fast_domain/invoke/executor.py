@@ -113,7 +113,7 @@ class TrackedExecutor(Executor):
         # 事前処理: 各タスクの DB レコードを作成
         task_log_ids = {}
         for call in calls:
-            task_name = call.task.name
+            task_name = call.called_as or call.task.name
             task_log_id = self._create_task_log(task_name)
             task_log_ids[task_name] = task_log_id
 
