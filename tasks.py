@@ -8,7 +8,11 @@ config_hook により、親プロジェクト（mine-py など）の設定を使
 親プロジェクトで config.tasks.task_directory を設定してください。
 """
 
+from invoke import Program
 from fast_domain.invoke import load_tasks_from_config
 
 # config から自動読み込み
-ns = load_tasks_from_config()
+result = load_tasks_from_config()
+
+# invoke CLI は Collection を期待するため、Program の場合は namespace を取り出す
+ns = result.namespace if isinstance(result, Program) else result

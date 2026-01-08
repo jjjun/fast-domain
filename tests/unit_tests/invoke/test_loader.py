@@ -25,10 +25,14 @@ class TestLoadTasksFromConfig:
             # コレクションが取得できる
             assert ns is not None
 
+            # Program の場合は namespace を取得
+            from invoke import Program
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
             # cleanup, report, backup のコレクションが存在する
-            assert 'cleanup' in ns.collections
-            assert 'report' in ns.collections
-            assert 'backup' in ns.collections
+            assert 'cleanup' in collection.collections
+            assert 'report' in collection.collections
+            assert 'backup' in collection.collections
         finally:
             # テスト後に元に戻す
             config.tasks.task_directory = original_dir
@@ -48,8 +52,12 @@ class TestLoadTasksFromConfig:
         try:
             ns = load_tasks_from_config()
 
+            # Program の場合は namespace を取得
+            from invoke import Program
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
             # subdir の中の nested タスクも読み込まれる
-            assert 'subdir' in ns.collections
+            assert 'subdir' in collection.collections
         finally:
             config.tasks.task_directory = original_dir
             config.tasks.recursive = original_recursive
@@ -69,8 +77,12 @@ class TestLoadTasksFromConfig:
         try:
             ns = load_tasks_from_config()
 
-            # 最上位の namespace 名が設定される
-            assert ns.name == 'mine'
+            # Program の場合は namespace を取得
+            from invoke import Program
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
+            # namespace 名が設定されている
+            assert collection.name == 'mine'
         finally:
             config.tasks.task_directory = original_dir
             config.tasks.namespace_name = original_namespace
@@ -85,9 +97,13 @@ class TestLoadTasksFromConfig:
         try:
             ns = load_tasks_from_config()
 
+            # Program の場合は namespace を取得
+            from invoke import Program
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
             # 空のコレクションが返される
-            assert ns is not None
-            assert len(ns.collections) == 0
+            assert collection is not None
+            assert len(collection.collections) == 0
         finally:
             config.tasks.task_directory = original_dir
 
@@ -104,9 +120,13 @@ class TestLoadTasksFromConfig:
         try:
             ns = load_tasks_from_config()
 
+            # Program の場合は namespace を取得
+            from invoke import Program
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
             # コレクションが取得できる
-            assert ns is not None
-            assert 'cleanup' in ns.collections
+            assert collection is not None
+            assert 'cleanup' in collection.collections
         finally:
             config.tasks.task_directory = original_dir
 

@@ -2,7 +2,7 @@
 Invoke タスクの自動読み込み機能
 """
 
-from invoke import Collection, Task
+from invoke import Collection, Task, Program
 from pathlib import Path
 import importlib.util
 import sys
@@ -12,7 +12,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def load_tasks_from_config() -> Collection:
+def load_tasks_from_config() -> Collection | Program:
     """
     fast-domain の config から invoke タスクを自動読み込み
 
@@ -22,14 +22,17 @@ def load_tasks_from_config() -> Collection:
     task_directory が未設定の場合、config.root_path をデフォルトとして使用します。
     相対パスの場合は config.root_path からの絶対パスに変換されます。
 
+    enable_tracking が True の場合、TrackedExecutor でラップした Program を返します。
+
     Returns:
-        invoke.Collection - タスクコレクション
+        invoke.Collection または invoke.Program - タスクコレクション（tracking 有効時は Program）
 
     Example:
         # mine-py で config_hook を使って設定
         from fast_domain import config
         config.tasks.task_directory = "src/mine_py/tasks"  # 相対パス（root_path からの相対）
         config.tasks.recursive = True
+        config.tasks.enable_tracking = True  # タスク追跡を有効化
 
         # fast-domain/tasks.py または mine-py/tasks.py
         from fast_domain.invoke import load_tasks_from_config
@@ -60,11 +63,21 @@ def load_tasks_from_config() -> Collection:
 
     logger.info(f"Loading tasks from: {task_dir}")
 
-    return load_tasks_from_directory(
+    collection = load_tasks_from_directory(
         directory=task_dir,
         recursive=config.tasks.recursive,
         namespace_name=config.tasks.namespace_name,
     )
+
+    # タスク追跡が有効な場合は TrackedExecutor でラップ
+    if config.tasks.enable_tracking:
+        from fast_domain.invoke.executor import TrackedExecutor
+        logger.info("Task tracking enabled, using TrackedExecutor")
+        # Collection に config を保存（TrackedExecutor が参照する）
+        collection._fast_domain_config = config
+        return Program(namespace=collection, executor_class=TrackedExecutor)
+
+    return collection
 
 
 def load_tasks_from_directory(

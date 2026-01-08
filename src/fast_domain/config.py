@@ -128,12 +128,20 @@ class TaskConfig:
                        デフォルトは "tasks" (root_path/tasks)
         recursive: サブディレクトリも再帰的に探索するか（デフォルト: True）
         namespace_name: 最上位の名前空間名（オプション）
+        enable_tracking: タスクの実行状態を DB に記録するか（デフォルト: True）
+        enable_message_logging: 標準出力/エラーを記録するか（デフォルト: True）
+        check_duplicate: 重複実行をチェックするか（デフォルト: True）
+        block_without_psutil: psutil なし時にブロックするか（デフォルト: True）
     """
 
     enable: bool = field(default=False)
     task_directory: str | None = field(default="tasks")
     recursive: bool = field(default=True)
     namespace_name: str | None = field(default=None)
+    enable_tracking: bool = field(default=True)
+    enable_message_logging: bool = field(default=True)
+    check_duplicate: bool = field(default=True)
+    block_without_psutil: bool = field(default=True)
 
 
 @dataclass

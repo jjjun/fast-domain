@@ -1,0 +1,2 @@
+tasks:
+  executor_class: fast_domain.invoke.executor.TrackedExecutor
