@@ -70,7 +70,7 @@ def test_executor_creates_task_log():
 
     # Verify
     log = _get_latest_task_log(db_manager)
-    assert log["task_name"] == "sample-task"
+    assert log["task_name"] == "sample_task"  # invoke normalizes hyphens to underscores
     assert log["error_type"] == ""
     assert log["is_running"] is False
     assert log["pid"] == os.getpid()
@@ -144,7 +144,7 @@ def test_executor_records_error():
 
     # Verify
     log = _get_latest_task_log(db_manager)
-    assert log["task_name"] == "failing-task"
+    assert log["task_name"] == "failing_task"  # invoke normalizes hyphens to underscores
     assert log["error_type"] == "ValueError"
     assert "before failure" in log["message"]
     assert "ValueError: boom" in log["option_json"]["traceback"]
@@ -160,7 +160,7 @@ def test_executor_blocks_duplicate_with_psutil():
     with db_manager.get_sync_transaction() as session:
         session.add(
             TaskLog(
-                task_name="duplicate-task",
+                task_name="duplicate_task",  # invoke normalizes to underscore
                 error_type="",
                 message="",
                 is_running=True,
@@ -205,7 +205,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     with db_manager.get_sync_transaction() as session:
         session.add(
             TaskLog(
-                task_name="blocked-task",
+                task_name="blocked_task",  # invoke normalizes to underscore
                 error_type="",
                 message="",
                 is_running=True,
@@ -253,7 +253,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
     with db_manager.get_sync_transaction() as session:
         session.add(
             TaskLog(
-                task_name="opt-out-task",
+                task_name="opt_out_task",  # invoke normalizes to underscore
                 error_type="",
                 message="",
                 is_running=True,
@@ -290,7 +290,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
 
     # Verify
     log = _get_latest_task_log(db_manager)
-    assert log["task_name"] == "opt-out-task"
+    assert log["task_name"] == "opt_out_task"  # invoke normalizes hyphens to underscores
     assert log["is_running"] is False
     assert log["pid"] == os.getpid()
     assert _get_task_logs_count(db_manager) == 2
@@ -324,7 +324,7 @@ def test_executor_with_no_config():
 
     # Verify
     log = _get_latest_task_log(db_manager)
-    assert log["task_name"] == "no-config-task"
+    assert log["task_name"] == "no_config_task"  # invoke normalizes hyphens to underscores
     assert log["is_running"] is False
 
 
