@@ -54,6 +54,13 @@ class TestItemRepositoryPatternB(BaseRepository[TestItemModel]):
 class TestFindAndSerializePatternA:
     """find_and_serialize のテスト（Pattern A/B）"""
 
+    @pytest.fixture(autouse=True)
+    def setup_test_table(self, db_test):
+        """TestItemModel のテーブルを作成"""
+        TestItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        yield
+        TestItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+
     def test_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認（修正前の動作）"""
         # 修正前は get_db_session() が呼ばれないため、session=None でエラーになる
@@ -103,6 +110,13 @@ class TestFindAndSerializePatternA:
 
 class TestListEndpointPatternA:
     """list_endpoint のテスト（Pattern A/B）"""
+
+    @pytest.fixture(autouse=True)
+    def setup_test_table(self, db_test):
+        """TestItemModel のテーブルを作成"""
+        TestItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        yield
+        TestItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
 
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""
