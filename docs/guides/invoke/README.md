@@ -41,17 +41,26 @@ poetry run invoke dev.format    # フォーマット実行
 
 ### 3. タスク追跡の有効化
 
-タスクの実行状態をデータベースに記録したい場合：
+タスクの実行状態をデータベースに記録したい場合は、`TrackedExecutor` を使って実行します。
+`config.tasks.enable_tracking = True` を設定すると、`load_tasks_from_config` が自動的に
+`TrackedExecutor` を使う `Program` を返します。
 
 ```python
-from invoke import task
-from fast_domain.invoke import tracked_task
+# config_hook.py
+def hook_config(config):
+    config.tasks.enable_tracking = True
+    config.tasks.check_duplicate = True
+    config.tasks.enable_message_logging = True
+    return config
+```
 
-@task
-@tracked_task()
-def important_task(c):
-    """重要なタスク（実行状態を記録）"""
-    c.run("some-critical-command")
+```python
+# tasks.py
+from invoke import Program
+from fast_domain.invoke import load_tasks_from_config
+
+result = load_tasks_from_config()
+ns = result.namespace if isinstance(result, Program) else result
 ```
 
 ## ディレクトリ構成
@@ -96,7 +105,7 @@ your-project/
 ## 次のステップ
 
 - [タスクローダーの詳細](./loader.md) - タスクの読み込み方法
-- [タスク追跡の詳細](./tracked_task.md) - 実行状態の記録方法
+- [タスク追跡の詳細](./tracked_task.md) - TrackedExecutor による実行状態の記録方法
 - [設定の詳細](./configuration.md) - TaskConfig の使い方
 
 ## 参考資料

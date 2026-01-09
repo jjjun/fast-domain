@@ -290,5 +290,5 @@ poetry run invoke dev.test
 
 ## 次のステップ
 
-- [タスク追跡ガイド](./tracked_task.md) - 実行状態の記録
+- [タスク追跡ガイド](./tracked_task.md) - TrackedExecutor による実行状態の記録
 - [設定ガイド](./configuration.md) - TaskConfig の詳細

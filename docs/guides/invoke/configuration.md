@@ -151,7 +151,6 @@ namespace_name = None              # 名前空間なし
 - `build.install`
 - `dev.test`
 - `clean.pycache`
-- `tracked.simple-tracked`
 
 ### mine-py（アプリケーション）
 
@@ -372,4 +371,4 @@ print(f"Task directory: {config.tasks.task_directory}")
 ## 次のステップ
 
 - [タスクローダーガイド](./loader.md) - タスクの読み込み方法
-- [タスク追跡ガイド](./tracked_task.md) - 実行状態の記録
+- [タスク追跡ガイド](./tracked_task.md) - TrackedExecutor による実行状態の記録
