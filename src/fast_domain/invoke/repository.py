@@ -1,4 +1,5 @@
 """Task logging repository."""
+import os
 from typing import Optional, List
 
 from fastapi import Query
@@ -39,6 +40,44 @@ class TaskLogRepository(BaseRepository[TaskLog]):
 
     def __init__(self, session):
         super().__init__(TaskLog, session)
+
+    def create_task_log(self, task_name: str) -> TaskLog:
+        """新しい TaskLog を作成して flush まで実行
+
+        Args:
+            task_name: タスク名
+
+        Returns:
+            TaskLog: 作成された TaskLog インスタンス（ID 付き）
+
+        Note:
+            commit は呼び出し側の transaction context で行われる
+        """
+        task_log = TaskLog(
+            task_name=task_name,
+            error_type="",
+            message="",
+            is_running=True,
+            pid=os.getpid(),
+        )
+        self.session.add(task_log)
+        self.session.flush()
+        return task_log
+
+    def get_latest_by_task_name(self, task_name: str) -> Optional[TaskLog]:
+        """指定されたタスク名の最新 TaskLog を取得
+
+        Args:
+            task_name: タスク名
+
+        Returns:
+            Optional[TaskLog]: 最新の TaskLog、存在しない場合は None
+        """
+        filters = [TaskLog.task_name == task_name]
+        return self.find_one(
+            filters=filters,
+            order_by=TaskLog.id.desc()
+        )
 
     def _build_filters(self, params: Optional[TaskLogFilterParams]) -> list:
         """FilterParams から SQLAlchemy フィルタを構築

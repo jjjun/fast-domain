@@ -11,6 +11,8 @@ from invoke.parser import ParserContext
 from invoke.runners import Result
 from sqlalchemy.exc import OperationalError
 
+from fast_domain.invoke.repository import TaskLogRepository
+
 try:
     import psutil
 except ImportError:
@@ -25,44 +27,6 @@ class TaskAlreadyRunningError(Exception):
     """タスクが既に実行中の場合のエラー"""
 
     pass
-
-
-def _create_and_flush_task_log(session, task_name: str) -> TaskLog:
-    """TaskLog を作成して flush までを行うヘルパー"""
-    task_log = TaskLog(
-        task_name=task_name,
-        error_type="",
-        message="",
-        is_running=True,
-        pid=os.getpid(),
-    )
-    session.add(task_log)
-    session.flush()
-    return task_log
-
-
-def _supports_row_level_lock(session) -> bool:
-    """セッションが行ロックをサポートしているか判定"""
-    bind = getattr(session, "bind", None)
-    dialect = getattr(bind, "dialect", None) if bind else None
-    return bool(dialect and getattr(dialect, "supports_for_update", False))
-
-
-def _get_latest_task_log(session, task_name: str) -> TaskLog | None:
-    """最新の TaskLog を取得（可能なら行ロック付き）"""
-    query = (
-        session.query(TaskLog)
-        .filter(TaskLog.task_name == task_name)
-        .order_by(TaskLog.id.desc())
-    )
-    if _supports_row_level_lock(session):
-        query = query.with_for_update()
-    return query.first()
-
-
-def _get_task_log_by_id(session, task_log_id: int) -> TaskLog | None:
-    """ID 指定で TaskLog を取得"""
-    return session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
 
 
 class TrackedExecutor(Executor):
@@ -188,9 +152,11 @@ class TrackedExecutor(Executor):
         """
         try:
             with self._get_db_session() as session:
+                repo = TaskLogRepository(session=session)
+
                 # 重複実行チェック
                 if self.check_duplicate:
-                    prev_log = _get_latest_task_log(session, task_name)
+                    prev_log = repo.get_latest_by_task_name(task_name)
 
                     if prev_log and prev_log.is_running:
                         # psutil でプロセスが本当に実行中かチェック
@@ -204,6 +170,7 @@ class TrackedExecutor(Executor):
                             except (psutil.NoSuchProcess, ProcessLookupError):
                                 # プロセスが存在しない場合は続行
                                 prev_log.is_running = False
+                                # 変更は transaction context で自動 commit される
                         else:
                             message = (
                                 f"psutil not installed. Cannot check if task '{task_name}'"
@@ -214,7 +181,7 @@ class TrackedExecutor(Executor):
                             logger.warning(message + " Proceeding because block_without_psutil=False.")
 
                 # 新しい TaskLog レコードを作成
-                task_log = _create_and_flush_task_log(session, task_name)
+                task_log = repo.create_task_log(task_name)
                 return task_log.id
 
         except OperationalError:
@@ -224,7 +191,8 @@ class TrackedExecutor(Executor):
 
             # 再度実行
             with self._get_db_session() as session:
-                task_log = _create_and_flush_task_log(session, task_name)
+                repo = TaskLogRepository(session=session)
+                task_log = repo.create_task_log(task_name)
                 return task_log.id
 
     def _update_task_log_success(self, task_log_id: int, message: str) -> None:
@@ -238,9 +206,11 @@ class TrackedExecutor(Executor):
             return
 
         with self._get_db_session() as session:
-            log = _get_task_log_by_id(session, task_log_id)
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
             if log:
                 log.message = message
+                # Transaction context が自動で commit する
 
     def _update_task_log_error(self, task_log_id: int, exception: Exception, message: str) -> None:
         """タスク実行失敗時に TaskLog を更新
@@ -255,13 +225,15 @@ class TrackedExecutor(Executor):
         message_content = message if self.enable_message_logging else ""
 
         with self._get_db_session() as session:
-            log = _get_task_log_by_id(session, task_log_id)
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
             if log:
                 log.error_type = error_type
                 log.message = message_content
                 option_json = log.option_json or {}
                 option_json["traceback"] = tb_message
                 log.option_json = option_json
+                # Transaction context が自動で commit する
 
         logger.error(f"Task failed: {error_type}")
 
@@ -272,9 +244,11 @@ class TrackedExecutor(Executor):
             task_log_id: TaskLog の ID
         """
         with self._get_db_session() as session:
-            log = _get_task_log_by_id(session, task_log_id)
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
             if log:
                 log.is_running = False
+                # Transaction context が自動で commit する
 
     @staticmethod
     def _get_db_session():
