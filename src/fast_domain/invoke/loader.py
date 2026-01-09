@@ -2,12 +2,16 @@
 Invoke タスクの自動読み込み機能
 """
 
-from invoke import Collection, Task, Program
-from pathlib import Path
+from __future__ import annotations
+
+from contextlib import contextmanager
 import importlib.util
-import sys
-from typing import Optional
 import logging
+from pathlib import Path
+import sys
+from typing import Iterator, Optional
+
+from invoke import Collection, Program, Task
 
 logger = logging.getLogger(__name__)
 
@@ -40,26 +44,9 @@ def load_tasks_from_config() -> Collection | Program:
     """
     from fast_domain import config
 
-    # task_directory が未設定の場合は root_path を使用
-    if not config.tasks.task_directory:
-        if config.root_path:
-            task_dir = Path(config.root_path)
-            logger.info(f"task_directory not set, using root_path: {task_dir}")
-        else:
-            logger.warning("config.tasks.task_directory and config.root_path are not set. No tasks loaded.")
-            return Collection()
-    else:
-        task_dir = Path(config.tasks.task_directory)
-
-        # 相対パスの場合は絶対パスに変換（root_path からの相対）
-        if not task_dir.is_absolute():
-            if config.root_path:
-                task_dir = Path(config.root_path) / task_dir
-                logger.info(f"Resolved relative path to: {task_dir}")
-            else:
-                logger.warning(f"task_directory is relative but root_path is not set: {task_dir}")
-                # root_path がない場合は現在のディレクトリからの相対パスとして扱う
-                task_dir = Path.cwd() / task_dir
+    task_dir = _resolve_task_dir(config)
+    if task_dir is None:
+        return Collection()
 
     logger.info(f"Loading tasks from: {task_dir}")
 
@@ -78,6 +65,32 @@ def load_tasks_from_config() -> Collection | Program:
         return Program(namespace=collection, executor_class=TrackedExecutor)
 
     return collection
+
+
+def _resolve_task_dir(config) -> Optional[Path]:
+    # task_directory が未設定の場合は root_path を使用
+    if not config.tasks.task_directory:
+        if config.root_path:
+            task_dir = Path(config.root_path)
+            logger.info(f"task_directory not set, using root_path: {task_dir}")
+            return task_dir
+
+        logger.warning("config.tasks.task_directory and config.root_path are not set. No tasks loaded.")
+        return None
+
+    task_dir = Path(config.tasks.task_directory)
+
+    # 相対パスの場合は絶対パスに変換（root_path からの相対）
+    if not task_dir.is_absolute():
+        if config.root_path:
+            task_dir = Path(config.root_path) / task_dir
+            logger.info(f"Resolved relative path to: {task_dir}")
+        else:
+            logger.warning(f"task_directory is relative but root_path is not set: {task_dir}")
+            # root_path がない場合は現在のディレクトリからの相対パスとして扱う
+            task_dir = Path.cwd() / task_dir
+
+    return task_dir
 
 
 def load_tasks_from_directory(
@@ -153,60 +166,21 @@ def load_tasks_from_directory(
         try:
             # 動的インポート
             spec_name = f"_invoke_tasks_{relative_module_path}"
-            spec = importlib.util.spec_from_file_location(
-                spec_name,
-                py_file
-            )
+            spec = importlib.util.spec_from_file_location(spec_name, py_file)
+            if not spec or not spec.loader:
+                logger.warning(f"Failed to create module spec for {py_file}")
+                continue
 
-            if spec and spec.loader:
-                module = importlib.util.module_from_spec(spec)
-
-                # sys.modules に追加してインポート
-                sys.modules[spec.name] = module
-                spec.loader.exec_module(module)
-
-                # モジュールから @task 関数を抽出
-                tasks_found = []
-                for attr_name in dir(module):
-                    if attr_name.startswith('_'):
-                        continue
-
-                    attr = getattr(module, attr_name)
-
-                    # invoke.Task のインスタンスか確認
-                    if isinstance(attr, Task):
-                        tasks_found.append((attr_name, attr))
+            with _temporary_module(spec) as module:
+                tasks_found = _collect_tasks(module)
 
                 if tasks_found:
-                    # タスクを含むコレクションを作成
-                    file_collection = Collection()
-
-                    for task_name, task_obj in tasks_found:
-                        # タスク名をケバブケースに変換（snake_case -> kebab-case）
-                        kebab_name = task_name.replace('_', '-')
-                        file_collection.add_task(task_obj, name=kebab_name)
-
-                    # namespace に追加
-                    if sub_namespace:
-                        # サブディレクトリがある場合
-                        # 例: subdir/cleanup.py -> subdir.cleanup
-                        namespace_parts = sub_namespace.split('.')
-                        current_collection = root_collection
-
-                        for part in namespace_parts:
-                            # 既存の namespace があればそれを使用、なければ作成
-                            if part in current_collection.collections:
-                                current_collection = current_collection.collections[part]
-                            else:
-                                new_collection = Collection(part)
-                                current_collection.add_collection(new_collection)
-                                current_collection = new_collection
-
-                        current_collection.add_collection(file_collection, name=module_name)
-                    else:
-                        # サブディレクトリがない場合
-                        # 例: cleanup.py -> cleanup
-                        root_collection.add_collection(file_collection, name=module_name)
+                    _add_tasks_to_collection(
+                        root_collection=root_collection,
+                        module_name=module_name,
+                        sub_namespace=sub_namespace,
+                        tasks_found=tasks_found,
+                    )
 
                     logger.info(
                         f"Loaded {len(tasks_found)} tasks from {py_file.name}: "
@@ -215,13 +189,74 @@ def load_tasks_from_directory(
                 else:
                     logger.debug(f"No tasks found in {py_file.name}")
 
-                # sys.modules から削除（クリーンアップ）
-                # モジュールが登録されていない場合は無視
-                if spec.name in sys.modules:
-                    del sys.modules[spec.name]
-
         except Exception as e:
             logger.error(f"Failed to load tasks from {py_file}: {e}", exc_info=True)
             continue
 
     return root_collection
+
+
+@contextmanager
+def _temporary_module(spec: importlib.machinery.ModuleSpec) -> Iterator[object]:
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        yield module
+    finally:
+        sys.modules.pop(spec.name, None)
+
+
+def _collect_tasks(module: object) -> list[tuple[str, Task]]:
+    tasks_found: list[tuple[str, Task]] = []
+
+    for attr_name in dir(module):
+        if attr_name.startswith('_'):
+            continue
+
+        attr = getattr(module, attr_name)
+
+        if isinstance(attr, Task):
+            tasks_found.append((attr_name, attr))
+
+    return tasks_found
+
+
+def _add_tasks_to_collection(
+    *,
+    root_collection: Collection,
+    module_name: str,
+    sub_namespace: Optional[str],
+    tasks_found: list[tuple[str, Task]],
+) -> None:
+    file_collection = Collection()
+
+    for task_name, task_obj in tasks_found:
+        # タスク名をケバブケースに変換（snake_case -> kebab-case）
+        kebab_name = task_name.replace('_', '-')
+        file_collection.add_task(task_obj, name=kebab_name)
+
+    if sub_namespace:
+        # サブディレクトリがある場合
+        # 例: subdir/cleanup.py -> subdir.cleanup
+        current_collection = _ensure_namespace_collection(root_collection, sub_namespace)
+        current_collection.add_collection(file_collection, name=module_name)
+    else:
+        # サブディレクトリがない場合
+        # 例: cleanup.py -> cleanup
+        root_collection.add_collection(file_collection, name=module_name)
+
+
+def _ensure_namespace_collection(root_collection: Collection, namespace: str) -> Collection:
+    current_collection = root_collection
+
+    for part in namespace.split('.'):
+        if part in current_collection.collections:
+            current_collection = current_collection.collections[part]
+            continue
+
+        new_collection = Collection(part)
+        current_collection.add_collection(new_collection)
+        current_collection = new_collection
+
+    return current_collection
