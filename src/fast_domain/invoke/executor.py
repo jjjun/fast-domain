@@ -60,6 +60,11 @@ def _get_latest_task_log(session, task_name: str) -> TaskLog | None:
     return query.first()
 
 
+def _get_task_log_by_id(session, task_log_id: int) -> TaskLog | None:
+    """ID 指定で TaskLog を取得"""
+    return session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
+
+
 class TrackedExecutor(Executor):
     """Invoke タスクの実行状態を DB に記録する Executor
 
@@ -181,11 +186,8 @@ class TrackedExecutor(Executor):
         Raises:
             TaskAlreadyRunningError: タスクが既に実行中の場合
         """
-        from repom.database import DatabaseManager
-        _db_manager = DatabaseManager()
-
         try:
-            with _db_manager.get_sync_transaction() as session:
+            with self._get_db_session() as session:
                 # 重複実行チェック
                 if self.check_duplicate:
                     prev_log = _get_latest_task_log(session, task_name)
@@ -217,11 +219,11 @@ class TrackedExecutor(Executor):
 
         except OperationalError:
             # テーブルが存在しない場合は作成
-            with _db_manager.get_sync_transaction() as session:
+            with self._get_db_session() as session:
                 TaskLog.__table__.create(bind=session.bind, checkfirst=True)
 
             # 再度実行
-            with _db_manager.get_sync_transaction() as session:
+            with self._get_db_session() as session:
                 task_log = _create_and_flush_task_log(session, task_name)
                 return task_log.id
 
@@ -235,11 +237,8 @@ class TrackedExecutor(Executor):
         if not self.enable_message_logging or not message:
             return
 
-        from repom.database import DatabaseManager
-        _db_manager = DatabaseManager()
-
-        with _db_manager.get_sync_transaction() as session:
-            log = session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
+        with self._get_db_session() as session:
+            log = _get_task_log_by_id(session, task_log_id)
             if log:
                 log.message = message
 
@@ -251,15 +250,12 @@ class TrackedExecutor(Executor):
             exception: 発生した例外
             message: 標準出力/エラーの内容
         """
-        from repom.database import DatabaseManager
-        _db_manager = DatabaseManager()
-
         error_type = type(exception).__name__
         tb_message = traceback.format_exc()
         message_content = message if self.enable_message_logging else ""
 
-        with _db_manager.get_sync_transaction() as session:
-            log = session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
+        with self._get_db_session() as session:
+            log = _get_task_log_by_id(session, task_log_id)
             if log:
                 log.error_type = error_type
                 log.message = message_content
@@ -275,10 +271,13 @@ class TrackedExecutor(Executor):
         Args:
             task_log_id: TaskLog の ID
         """
-        from repom.database import DatabaseManager
-        _db_manager = DatabaseManager()
-
-        with _db_manager.get_sync_transaction() as session:
-            log = session.query(TaskLog).filter(TaskLog.id == task_log_id).first()
+        with self._get_db_session() as session:
+            log = _get_task_log_by_id(session, task_log_id)
             if log:
                 log.is_running = False
+
+    @staticmethod
+    def _get_db_session():
+        from repom.database import DatabaseManager
+
+        return DatabaseManager().get_sync_transaction()
