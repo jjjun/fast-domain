@@ -60,9 +60,7 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             is_running=True,
             pid=os.getpid(),
         )
-        self.session.add(task_log)
-        self.session.flush()
-        return task_log
+        return self.save(task_log)
 
     def get_latest_by_task_name(self, task_name: str) -> Optional[TaskLog]:
         """指定されたタスク名の最新 TaskLog を取得
