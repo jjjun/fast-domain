@@ -66,6 +66,8 @@ def create_endpoint(
                         # 外部セッションでは明示的に commit & refresh
                         await session.commit()
                         await session.refresh(result['_model'])
+                        # refresh後にto_dict()を再実行してDB自動生成値を取得
+                        result['item'] = result['_model'].to_dict()
                         return result
 
                     # 内部セッション使用時（既存の動作維持）
@@ -122,6 +124,8 @@ def create_endpoint(
                     # 外部セッションでは明示的に commit & refresh
                     session.commit()
                     session.refresh(result['_model'])
+                    # refresh後にto_dict()を再実行してDB自動生成値を取得
+                    result['item'] = result['_model'].to_dict()
                     return result
 
                 # 内部セッション使用時（既存の動作維持）

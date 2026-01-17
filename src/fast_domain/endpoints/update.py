@@ -105,6 +105,8 @@ def update_endpoint(
                     await session.commit()
                     if result and '_model' in result:
                         await session.refresh(result['_model'])
+                        # refresh後にto_dict()を再実行してDB自動生成値を取得
+                        result['item'] = result['_model'].to_dict()
                     return result
 
                 # 内部セッション使用時（既存の動作維持）
@@ -151,6 +153,8 @@ def update_endpoint(
                 session.commit()
                 if result and '_model' in result:
                     session.refresh(result['_model'])
+                    # refresh後にto_dict()を再実行してDB自動生成値を取得
+                    result['item'] = result['_model'].to_dict()
                 return result
 
             # 内部セッション使用時（既存の動作維持）
