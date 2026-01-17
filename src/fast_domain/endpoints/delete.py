@@ -52,8 +52,14 @@ def delete_endpoint(
             async def async_wrapper(*args, **kwargs):
                 session = kwargs.get("session")
                 if session is not None:
-                    return await _execute_async(session, args, kwargs)
+                    # 外部セッション使用時
+                    result = await _execute_async(session, args, kwargs)
 
+                    # 外部セッションでは明示的に commit
+                    await session.commit()
+                    return result
+
+                # 内部セッション使用時（既存の動作維持）
                 async with _db_manager.get_async_session() as session_ctx:
                     return await _execute_async(session_ctx, args, kwargs)
 
@@ -84,8 +90,14 @@ def delete_endpoint(
         def sync_wrapper(*args, **kwargs):
             session = kwargs.get("session")
             if session is not None:
-                return _execute_sync(session, args, kwargs)
+                # 外部セッション使用時
+                result = _execute_sync(session, args, kwargs)
 
+                # 外部セッションでは明示的に commit
+                session.commit()
+                return result
+
+            # 内部セッション使用時（既存の動作維持）
             with _db_manager.get_sync_session() as session_ctx:
                 return _execute_sync(session_ctx, args, kwargs)
 

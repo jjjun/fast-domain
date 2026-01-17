@@ -59,9 +59,16 @@ def create_endpoint(
 
                 async def _execute_async(session, args, kwargs):
                     if session is not None:
+                        # 外部セッション使用時
                         repo = create_repository_instance(repository_class, session)
-                        return await _perform_create_async(repo, payload)
+                        result = await _perform_create_async(repo, payload)
 
+                        # 外部セッションでは明示的に commit & refresh
+                        await session.commit()
+                        await session.refresh(result['_model'])
+                        return result
+
+                    # 内部セッション使用時（既存の動作維持）
                     async with _db_manager.get_async_session() as session_ctx:
                         repo = create_repository_instance(repository_class, session_ctx)
                         return await _perform_create_async(repo, payload)
@@ -108,9 +115,16 @@ def create_endpoint(
 
             def _execute_sync(session, args, kwargs):
                 if session is not None:
+                    # 外部セッション使用時
                     repo = create_repository_instance(repository_class, session)
-                    return _perform_create(repo, payload)
+                    result = _perform_create(repo, payload)
 
+                    # 外部セッションでは明示的に commit & refresh
+                    session.commit()
+                    session.refresh(result['_model'])
+                    return result
+
+                # 内部セッション使用時（既存の動作維持）
                 with _db_manager.get_sync_session() as session_ctx:
                     repo = create_repository_instance(repository_class, session_ctx)
                     return _perform_create(repo, payload)

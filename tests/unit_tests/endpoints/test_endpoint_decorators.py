@@ -358,7 +358,7 @@ class TestCreateEndpoint:
         """Ensure create_endpoint instantiates repository with provided session"""
         mock_repository.dict_save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        session = object()
+        session = Mock()
 
         @create_endpoint(mock_repo_class)
         def endpoint(payload: TaskCreate, session=None):
@@ -368,6 +368,9 @@ class TestCreateEndpoint:
         endpoint(payload=payload, session=session)
 
         mock_repo_class.assert_called_once_with(session=session)
+        # 外部セッション使用時は commit & refresh が呼ばれる
+        session.commit.assert_called_once()
+        session.refresh.assert_called_once()
 
 
 # --- update_endpoint Tests ---
@@ -478,7 +481,7 @@ class TestUpdateEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.save = Mock(return_value=mock_model)
         mock_repo_class = Mock(return_value=mock_repository)
-        session = object()
+        session = Mock()
 
         @update_endpoint(mock_repo_class)
         def endpoint(task_id: int, payload: TaskUpdate, session=None):
@@ -486,9 +489,14 @@ class TestUpdateEndpoint:
 
         with patch('fast_domain.endpoints.update.update_model_fields'):
             payload = TaskUpdate(title="Updated")
-            endpoint(task_id=1, payload=payload, session=session)
+            result = endpoint(task_id=1, payload=payload, session=session)
 
         mock_repo_class.assert_called_once_with(session=session)
+        # 外部セッション使用時は commit が呼ばれる
+        session.commit.assert_called_once()
+        # Optional Result Pattern を使わない場合、デコレータが自動的に結果を返す
+        assert result is not None
+        assert "item" in result
 
 
 # --- delete_endpoint Tests ---
@@ -564,7 +572,7 @@ class TestDeleteEndpoint:
         mock_repository.get_by = Mock(return_value=mock_model)
         mock_repository.remove = Mock()
         mock_repo_class = Mock(return_value=mock_repository)
-        session = object()
+        session = Mock()
 
         @delete_endpoint(mock_repo_class)
         def endpoint(task_id: int, session=None):
@@ -573,6 +581,8 @@ class TestDeleteEndpoint:
         endpoint(task_id=1, session=session)
 
         mock_repo_class.assert_called_once_with(session=session)
+        # 外部セッション使用時は commit が呼ばれる
+        session.commit.assert_called_once()
 
 
 # --- Helper Function Tests ---

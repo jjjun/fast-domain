@@ -87,7 +87,7 @@ def update_endpoint(
 
                 await repo.save(model)
 
-                result = {"item": model.to_dict()}
+                result = {"item": model.to_dict(), "_model": model}
 
                 return await _call_with_optional_result_async(
                     func, original_sig, "_updated_result", result, args, kwargs
@@ -98,8 +98,16 @@ def update_endpoint(
                 session = kwargs.get("session")
 
                 if session is not None:
-                    return await _execute_async(session, args, kwargs)
+                    # 外部セッション使用時
+                    result = await _execute_async(session, args, kwargs)
 
+                    # 外部セッションでは明示的に commit & refresh
+                    await session.commit()
+                    if result and '_model' in result:
+                        await session.refresh(result['_model'])
+                    return result
+
+                # 内部セッション使用時（既存の動作維持）
                 async with _db_manager.get_async_session() as session_ctx:
                     return await _execute_async(session_ctx, args, kwargs)
 
@@ -126,7 +134,7 @@ def update_endpoint(
 
             repo.save(model)
 
-            result = {"item": model.to_dict()}
+            result = {"item": model.to_dict(), "_model": model}
 
             return _call_with_optional_result(
                 func, original_sig, "_updated_result", result, args, kwargs
@@ -136,8 +144,16 @@ def update_endpoint(
         def sync_wrapper(*args, **kwargs):
             session = kwargs.get("session")
             if session is not None:
-                return _execute_sync(session, args, kwargs)
+                # 外部セッション使用時
+                result = _execute_sync(session, args, kwargs)
 
+                # 外部セッションでは明示的に commit & refresh
+                session.commit()
+                if result and '_model' in result:
+                    session.refresh(result['_model'])
+                return result
+
+            # 内部セッション使用時（既存の動作維持）
             with _db_manager.get_sync_session() as session_ctx:
                 return _execute_sync(session_ctx, args, kwargs)
 
