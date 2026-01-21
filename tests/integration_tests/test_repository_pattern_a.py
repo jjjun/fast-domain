@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from sqlalchemy import Column, Integer, String
 from repom.database import Base
-from repom.base_repository import BaseRepository
+from repom import BaseRepository
 
 from fast_domain.dependencies import find_and_serialize, async_find_and_serialize
 

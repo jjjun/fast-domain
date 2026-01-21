@@ -69,7 +69,7 @@ def is_pattern_a_repository(repository_class: type) -> bool:
     # Pattern A の場合、__init__ は親クラス (BaseRepository) のものをそのまま使う
     init_method = repository_class.__init__
     # BaseRepository の __init__ と同じなら Pattern A
-    from repom.base_repository import BaseRepository
+    from repom import BaseRepository
     return init_method is BaseRepository.__init__
 
 
