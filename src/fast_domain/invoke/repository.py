@@ -4,8 +4,7 @@ from typing import Optional, List
 
 from fastapi import Query
 from pydantic import Field
-from repom import BaseRepository
-from repom.repositories import FilterParams
+from repom import BaseRepository, FilterParams
 from sqlalchemy import and_
 
 from fast_domain.invoke.models import TaskLog

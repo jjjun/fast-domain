@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from repom.base_model_auto import BaseModelAuto
+from repom import BaseModelAuto
 from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
