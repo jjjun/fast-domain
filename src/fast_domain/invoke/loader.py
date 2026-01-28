@@ -16,6 +16,28 @@ from invoke import Collection, Program, Task
 logger = logging.getLogger(__name__)
 
 
+def _ensure_models_loaded_for_tasks() -> None:
+    """
+    Invoke タスク実行前にモデルをロード（Issue #011）
+
+    タスクファイルがトップレベルで models をインポートする場合、
+    spec.loader.exec_module() 前にモデルロードが必要です。
+
+    Note:
+        - タイミング: load_tasks_from_config() の最初に実行
+        - コンテキスト: "invoke_tasks"
+        - ログ: モデルロード完了を記録
+    """
+    try:
+        from repom.utility import load_models
+        load_models(context="invoke_tasks")
+        logger.info("✅ Models loaded for Invoke tasks")
+    except ImportError:
+        logger.debug("repom not available, skipping model loading")
+    except Exception as e:
+        logger.warning(f"Failed to load models for Invoke tasks: {e}")
+
+
 def load_tasks_from_config() -> Collection | Program:
     """
     fast-domain の config から invoke タスクを自動読み込み
@@ -31,6 +53,11 @@ def load_tasks_from_config() -> Collection | Program:
     Returns:
         invoke.Collection または invoke.Program - タスクコレクション（tracking 有効時は Program）
 
+    Note:
+        Issue #011: モデルはタスクファイルのインポート前にロードする必要があります。
+        タスクファイルがトップレベルで from models import User のようにインポートする場合、
+        load_tasks_from_directory() → spec.loader.exec_module() の前にモデルロードが必要です。
+
     Example:
         # mine-py で config_hook を使って設定
         from fast_domain import config
@@ -43,6 +70,9 @@ def load_tasks_from_config() -> Collection | Program:
         ns = load_tasks_from_config()
     """
     from fast_domain import config
+
+    # Issue #011: タスクファイルインポート前にモデルをロード
+    _ensure_models_loaded_for_tasks()
 
     task_dir = _resolve_task_dir(config)
     if task_dir is None:

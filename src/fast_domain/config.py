@@ -359,11 +359,9 @@ config = get_config_from_hook(config)
 # 初期化（data_pathなどが自動的にroot_path配下に設定される）
 config.init()
 
-# モデルをロード(ルーター読み込み前に必要)
-# repom の utility.load_models を使用
-try:
-    from repom.utility import load_models
-    load_models()
-except ImportError:
-    # repom がインストールされていない場合は何もしない
-    pass
+# モデルロードは各実行コンテキストで明示的に行う（Issue #011 対応）
+# - サーバー起動時: FastAPI lifespan で自動ロード
+# - Invoke タスク実行時: load_tasks_from_config() で自動ロード
+# - CLIツール実行時: 各CLIツール内で明示的ロード
+# - DBスクリプト: repom 側で明示的ロード（既に実装済み）
+# - テスト実行時: conftest.py で明示的ロード（既に実装済み）

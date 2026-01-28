@@ -109,19 +109,35 @@ def load_routers() -> tuple[APIRouter, ...] | None:
 
 
 def _auto_register_repom_lifecycle() -> list[Callable]:
-    """Auto-register repom's get_lifespan_manager() if available.
+    """Auto-register repom's lifecycle with model loading.
 
     Returns:
-        List containing get_lifespan_manager if repom is installed, empty list otherwise.
+        List containing repom lifespan with model loading if repom is installed, empty list otherwise.
 
     Note:
-        This enables automatic AsyncEngine.dispose() on FastAPI shutdown,
-        which is essential for hot-reload support (e.g., Uvicorn --reload).
+        This enables:
+        - Automatic model loading on FastAPI startup (Issue #011)
+        - AsyncEngine.dispose() on FastAPI shutdown
+        - Hot-reload support (e.g., Uvicorn --reload)
     """
     try:
-        from repom.database import get_lifespan_manager
-        logger.info("✅ Auto-registered repom lifecycle: get_lifespan_manager")
-        return [get_lifespan_manager]
+        from contextlib import asynccontextmanager
+        from repom.utility import load_models
+        from repom.database import _db_manager
+
+        @asynccontextmanager
+        async def repom_lifespan_with_models(app):
+            """Combined lifespan: model loading + repom lifecycle"""
+            # Startup: モデルをロード
+            load_models(context="fastapi_startup")
+            logger.info("✅ Models loaded for FastAPI startup")
+
+            # repom のライフサイクル実行 (_db_manager.lifespan_context を直接使用)
+            async with _db_manager.lifespan_context():
+                yield
+
+        logger.info("✅ Auto-registered repom lifecycle with model loading")
+        return [repom_lifespan_with_models]
     except ImportError:
         logger.debug("repom not installed, skipping auto-registration")
         return []

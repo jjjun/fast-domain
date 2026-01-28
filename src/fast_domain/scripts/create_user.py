@@ -103,6 +103,11 @@ def create_admin_user_sync() -> None:
         config_hook.py で設定を上書きしてください。
         環境変数を使いたい場合も config_hook.py 内で管理します。
 
+    Note:
+        Issue #011: モデルは config インポート前にロードする必要があります。
+        create_admin_user() 内で User モデルをインポートするため、
+        config 取得前に load_models() を実行します。
+
     Usage:
         poetry run create-admin
 
@@ -113,6 +118,16 @@ def create_admin_user_sync() -> None:
             config.auth.default_admin_password = "SecurePassword123!"
             return config
     """
+    # Issue #011: モデルロードを config インポート前に実行
+    try:
+        from repom.utility import load_models
+        load_models(context="cli_create_admin")
+        print("✅ Models loaded for create-admin CLI")
+    except ImportError:
+        pass  # repom が利用できない場合はスキップ
+    except Exception as e:
+        print(f"⚠️ Warning: Failed to load models: {e}")
+
     from fast_domain.config import config
 
     # config から設定を読み込み

@@ -75,6 +75,15 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: 暗黙セッション使用時に `update_endpoint` / `delete_endpoint` が閉じたセッションで保存・削除してしまう問題を修正
 - **成果**: ラッパー全体を `_db_manager` 管理のセッションで実行するよう変更し、同期/非同期の回帰統合テストを追加
 
+### [#011: load_models() の実行タイミング問題](completed/011_load_models_timing_issue.md)
+- **完了日**: 2026-01-28
+- **概要**: config.py のモジュールimport時に load_models() が自動実行される問題を修正
+- **成果**: 
+  - FastAPI lifespan で自動ロード（`fastapi_startup`）
+  - Invoke タスクファイルインポート前にロード（`invoke_tasks`）
+  - CLI ツール起動時に明示的ロード（`cli_create_admin`）
+  - 全305テスト成功、カバレッジ80%維持
+
 ---
 
 ## 🚧 作業中 Issue
@@ -123,3 +132,4 @@ Fast Domain プロジェクトの問題管理。
 - **状態**: 保留（Phase 2, 3 完了後に取り組む）
 - **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
 - **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証
+
