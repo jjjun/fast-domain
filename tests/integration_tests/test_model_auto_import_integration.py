@@ -101,7 +101,7 @@ def test_model_metadata_is_accessible(test_config):
     from tests.fixtures.test_models.product import Product
 
     # metadata にテーブル情報が登録されていることを確認
-    from repom.base_model import BaseModel
+    from repom import BaseModel
     metadata = BaseModel.metadata
 
     # テーブル名が登録されている

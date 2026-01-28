@@ -14,7 +14,7 @@ repom依存:
         __tablename__ = get_plural_tablename(__file__)
         name: Mapped[str] = mapped_column(String(100))
 """
-from repom.base_model import BaseModel
+from repom import BaseModel
 from repom.utility import get_plural_tablename
 
 __all__ = ['BaseModel', 'get_plural_tablename']

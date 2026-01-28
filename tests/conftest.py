@@ -124,7 +124,7 @@ def reset_sqlalchemy_state():
     """
     yield
     try:
-        from repom.base_model import BaseModel
+        from repom import BaseModel
         # メタデータをクリア
         BaseModel.metadata.clear()
         # クラスレジストリもクリア（SQLAlchemy 2.0対応）
