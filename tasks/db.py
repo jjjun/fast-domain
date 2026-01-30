@@ -1,5 +1,6 @@
 """データベース関連のタスク"""
 from invoke import task
+from repom.scripts.list_models import list_models as _list_models
 
 
 @task
@@ -36,3 +37,9 @@ def seed(c):
     # プロジェクト固有のシードスクリプトを実行
     # c.run("poetry run python scripts/seed_data.py", pty=False)
     print("Seeding complete!")
+
+
+@task
+def list_models(c):
+    """読み込まれるモデル一覧の確認"""
+    _list_models()

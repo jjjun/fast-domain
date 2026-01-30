@@ -16,8 +16,9 @@ from fastapi.routing import APIRouter
 
 from fast_domain.shared import include_shared_routes
 from fast_domain.config import config
+from fast_domain.logging import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 DEFAULT_CORS_ORIGINS = [
@@ -112,32 +113,21 @@ def _auto_register_repom_lifecycle() -> list[Callable]:
     """Auto-register repom's lifecycle with model loading.
 
     Returns:
-        List containing repom lifespan with model loading if repom is installed, empty list otherwise.
+        List containing repom lifespan if repom is installed, empty list otherwise.
 
     Note:
         This enables:
-        - Automatic model loading on FastAPI startup (Issue #011)
         - AsyncEngine.dispose() on FastAPI shutdown
         - Hot-reload support (e.g., Uvicorn --reload)
+
+        Model loading is done in __getattr__ before router discovery,
+        not here to ensure models are available when routers are imported.
     """
     try:
-        from contextlib import asynccontextmanager
-        from repom.utility import load_models
         from repom.database import _db_manager
 
-        @asynccontextmanager
-        async def repom_lifespan_with_models(app):
-            """Combined lifespan: model loading + repom lifecycle"""
-            # Startup: モデルをロード
-            load_models(context="fastapi_startup")
-            logger.info("✅ Models loaded for FastAPI startup")
-
-            # repom のライフサイクル実行 (_db_manager.lifespan_context を直接使用)
-            async with _db_manager.lifespan_context():
-                yield
-
-        logger.info("✅ Auto-registered repom lifecycle with model loading")
-        return [repom_lifespan_with_models]
+        logger.info("✅ Auto-registered repom lifecycle (DB cleanup)")
+        return [_db_manager.lifespan_context]
     except ImportError:
         logger.debug("repom not installed, skipping auto-registration")
         return []
@@ -260,7 +250,18 @@ def __getattr__(name: str):
     global _app
     if name == "app":
         if _app is None:
+            # 1. モデルを先にロード（ルーター読み込み前に実行）
+            try:
+                from repom.utility import load_models
+                load_models(context="app_initialization")
+                logger.info("✅ Models loaded before router discovery")
+            except ImportError:
+                logger.debug("repom not installed, skipping model loading")
+
+            # 2. ライフサイクルフックをロード
             lifespan_func = load_lifecycle_hooks()
+
+            # 3. アプリを作成（load_routers() はモデルロード後に実行される）
             _app = create_app(routers=load_routers(), lifespan=lifespan_func)
         return _app
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
