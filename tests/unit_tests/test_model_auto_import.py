@@ -80,11 +80,11 @@ def test_model_import_with_excluded_dirs(test_config):
     """excluded_dirs の設定が機能することを確認"""
     pytest.importorskip("repom")
 
-    from repom.utility import auto_import_models_from_list
+    from repom._.discovery import import_from_packages
 
     # test_config fixture により設定は既に適用済み
     # モデルをインポート（エラーなく実行されることを確認）
-    auto_import_models_from_list(
+    failures = import_from_packages(
         package_names=test_config.model_locations,
         excluded_dirs=test_config.model_excluded_dirs,
         allowed_prefixes=test_config.allowed_package_prefixes,
@@ -92,7 +92,7 @@ def test_model_import_with_excluded_dirs(test_config):
     )
 
     # excluded_dirs は実際のディレクトリ構造に影響するため、
-    # ここではエラーが発生しないことのみを確認
+    # ここではエラーが発生しないことのみを確認（failures は空リストまたは失敗リスト）
     assert test_config.model_excluded_dirs == {'__pycache__', '.git'}
 
 
@@ -100,14 +100,14 @@ def test_model_import_security_validation():
     """allowed_package_prefixes によるセキュリティ検証が機能することを確認"""
     pytest.importorskip("repom")
 
-    from repom.utility import auto_import_models_from_list
+    from repom._.discovery import import_from_packages
 
     # 許可されていないパッケージをインポートしようとする
     with pytest.raises(ValueError, match="Security"):
-        auto_import_models_from_list(
+        import_from_packages(
             package_names=['untrusted.models'],
             allowed_prefixes={'tests.', 'fast_domain.'},
-            fail_on_error=True
+            fail_on_error=True  # strict=True でセキュリティチェックが厳格になる
         )
 
 
@@ -115,18 +115,18 @@ def test_model_import_strict_mode():
     """model_import_strict が True の場合、エラーで停止することを確認"""
     pytest.importorskip("repom")
 
-    from repom.utility import auto_import_models_from_list
+    from repom._.discovery import import_from_packages, DiscoveryError
 
     # 存在しないパッケージをインポート（strict モード）
-    with pytest.raises((ImportError, ValueError)):
-        auto_import_models_from_list(
+    with pytest.raises((ImportError, ValueError, DiscoveryError)):
+        import_from_packages(
             package_names=['nonexistent.package'],
             allowed_prefixes={'nonexistent.'},
             fail_on_error=True
         )
 
-    # strict モードでない場合はエラーを出さない
-    auto_import_models_from_list(
+    # strict モードでない場合はエラーを出さない（失敗リストを返す）
+    failures = import_from_packages(
         package_names=['nonexistent.package'],
         allowed_prefixes={'nonexistent.'},
         fail_on_error=False

@@ -45,8 +45,17 @@ def load_tasks_from_config() -> Collection | Program:
     config.tasks の設定を使用してタスクを読み込みます。
     config_hook により、親プロジェクト（mine-py など）の設定を使用できます。
 
-    task_directory が未設定の場合、config.root_path をデフォルトとして使用します。
-    相対パスの場合は config.root_path からの絶対パスに変換されます。
+    **2つの読み込み方式:**
+    1. **パッケージベース** (`task_packages` 指定時)
+       - repom discovery を使用
+       - セキュリティ検証あり
+       - 複数パッケージ対応
+       - 例: config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
+
+    2. **ディレクトリベース** (`task_directory` 指定時、従来方式)
+       - ファイルシステムから直接読み込み
+       - 相対パス/絶対パス対応
+       - 例: config.tasks.task_directory = "tasks"
 
     enable_tracking が True の場合、TrackedExecutor でラップした Program を返します。
 
@@ -55,18 +64,14 @@ def load_tasks_from_config() -> Collection | Program:
 
     Note:
         Issue #011: モデルはタスクファイルのインポート前にロードする必要があります。
-        タスクファイルがトップレベルで from models import User のようにインポートする場合、
-        load_tasks_from_directory() → spec.loader.exec_module() の前にモデルロードが必要です。
 
     Example:
-        # mine-py で config_hook を使って設定
-        from fast_domain import config
-        config.tasks.task_directory = "src/mine_py/tasks"  # 相対パス（root_path からの相対）
-        config.tasks.recursive = True
-        config.tasks.enable_tracking = True  # タスク追跡を有効化
+        # パッケージベース（推奨）
+        config.tasks.task_packages = ["myapp.tasks"]
+        ns = load_tasks_from_config()
 
-        # fast-domain/tasks.py または mine-py/tasks.py
-        from fast_domain.invoke import load_tasks_from_config
+        # ディレクトリベース（従来方式）
+        config.tasks.task_directory = "src/mine_py/tasks"
         ns = load_tasks_from_config()
     """
     from fast_domain import config
@@ -74,17 +79,26 @@ def load_tasks_from_config() -> Collection | Program:
     # Issue #011: タスクファイルインポート前にモデルをロード
     _ensure_models_loaded_for_tasks()
 
-    task_dir = _resolve_task_dir(config)
-    if task_dir is None:
-        return Collection()
+    # パッケージベース（repom discovery を使用）
+    task_packages = config.tasks.get_task_packages()
+    if task_packages:
+        logger.info(f"Loading tasks from {len(task_packages)} package(s): {task_packages}")
+        collection = _load_tasks_from_packages(
+            package_names=task_packages,
+            namespace_name=config.tasks.namespace_name,
+        )
+    else:
+        # ディレクトリベース（従来方式）
+        task_dir = _resolve_task_dir(config)
+        if task_dir is None:
+            return Collection()
 
-    logger.info(f"Loading tasks from: {task_dir}")
-
-    collection = load_tasks_from_directory(
-        directory=task_dir,
-        recursive=config.tasks.recursive,
-        namespace_name=config.tasks.namespace_name,
-    )
+        logger.info(f"Loading tasks from directory: {task_dir}")
+        collection = load_tasks_from_directory(
+            directory=task_dir,
+            recursive=config.tasks.recursive,
+            namespace_name=config.tasks.namespace_name,
+        )
 
     # タスク追跡が有効な場合は TrackedExecutor でラップ
     if config.tasks.enable_tracking:
@@ -95,6 +109,92 @@ def load_tasks_from_config() -> Collection | Program:
         return Program(namespace=collection, executor_class=TrackedExecutor)
 
     return collection
+
+
+def _load_tasks_from_packages(
+    package_names: list[str],
+    namespace_name: Optional[str] = None,
+) -> Collection:
+    """
+    repom discovery を使用してパッケージからタスクを読み込み
+
+    Args:
+        package_names: タスクパッケージ名のリスト
+        namespace_name: 最上位の名前空間名（オプション）
+
+    Returns:
+        invoke.Collection - タスクコレクション
+
+    Note:
+        repom の import_from_packages() を使用してパッケージをインポートし、
+        sys.modules から Task オブジェクトを収集します。
+    """
+    from repom._.discovery import import_from_packages
+
+    # repom discovery を使用してパッケージをインポート
+    failures = import_from_packages(
+        package_names=package_names,
+        allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'},
+        fail_on_error=False
+    )
+
+    # 失敗をログ出力
+    if failures:
+        for f in failures:
+            logger.error(
+                f"✗ Failed to import task package '{f.target}': {f.exception_type}: {f.message}",
+                extra={"task_discovery_failure": f.to_dict()},
+            )
+
+    # 最上位のコレクション
+    root_collection = Collection(namespace_name) if namespace_name else Collection()
+
+    # sys.modules からインポート済みのモジュールを走査してタスクを収集
+    task_count = 0
+    for package_name in package_names:
+        for module_name in list(sys.modules.keys()):
+            if not module_name.startswith(package_name):
+                continue
+
+            module = sys.modules[module_name]
+            if not hasattr(module, '__file__'):
+                continue  # ビルトインモジュールはスキップ
+
+            # モジュールからタスクを収集
+            tasks_found = _collect_tasks(module)
+            if not tasks_found:
+                continue
+
+            # モジュール名から名前空間を構築
+            # 例: myapp.tasks.db → db
+            relative_name = module_name.replace(package_name, '').lstrip('.')
+
+            if relative_name:
+                # サブモジュールの場合は名前空間を作成
+                parts = relative_name.split('.')
+                module_basename = parts[-1]
+                sub_namespace = '.'.join(parts[:-1]) if len(parts) > 1 else None
+
+                _add_tasks_to_collection(
+                    root_collection=root_collection,
+                    module_name=module_basename,
+                    sub_namespace=sub_namespace,
+                    tasks_found=tasks_found,
+                )
+            else:
+                # パッケージのトップレベル（__init__.py）の場合
+                for task_name, task_obj in tasks_found:
+                    kebab_name = task_name.replace('_', '-')
+                    root_collection.add_task(task_obj, name=kebab_name)
+
+            task_count += len(tasks_found)
+            logger.info(
+                f"Loaded {len(tasks_found)} tasks from {module_name}: "
+                f"{', '.join(t[0] for t in tasks_found)}"
+            )
+
+    logger.info(f"Package-based loading completed: {task_count} task(s) found")
+    return root_collection
 
 
 def _resolve_task_dir(config) -> Optional[Path]:
