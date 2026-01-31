@@ -5,12 +5,11 @@ Invoke タスクランナー統合
 """
 
 from .executor import TrackedExecutor
-from .loader import load_tasks_from_config, load_tasks_from_directory
+from .loader import load_tasks_from_config
 from .models import TaskLog
 
 __all__ = [
-    "load_tasks_from_directory",
-    "load_tasks_from_config",
     "TrackedExecutor",
+    "load_tasks_from_config",
     "TaskLog",
 ]

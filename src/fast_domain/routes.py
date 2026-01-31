@@ -15,11 +15,7 @@ from types import ModuleType
 from typing import Any
 
 from fastapi import APIRouter
-from repom._.discovery import (
-    DiscoveryFailure as RouterDiscoveryFailure,
-    DiscoveryError as RouterDiscoveryError,
-    import_from_packages,
-)
+from repom._.discovery import import_from_packages
 
 from fast_domain.logging import get_logger
 
@@ -37,10 +33,6 @@ class _RouterEntry:
     attribute_name: str | None
     declared_position: int
     discovery_index: int
-
-
-# RouterDiscoveryFailure と RouterDiscoveryError は repom._.discovery からインポート
-# （後方互換性のためエイリアスとして提供）
 
 
 def discover_routers() -> RouterTuple:
@@ -198,6 +190,3 @@ def _resolve_all_position(module: ModuleType, attribute_name: str | None) -> int
         return list(exported).index(attribute_name)
     except ValueError:
         return None
-
-
-__all__ = ["discover_routers", "RouterDiscoveryError", "RouterDiscoveryFailure"]

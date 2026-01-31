@@ -4,12 +4,9 @@ Invoke タスクの自動読み込み機能
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-import importlib.util
 import logging
-from pathlib import Path
 import sys
-from typing import Iterator, Optional
+from typing import Optional
 
 from invoke import Collection, Program, Task
 
@@ -45,17 +42,11 @@ def load_tasks_from_config() -> Collection | Program:
     config.tasks の設定を使用してタスクを読み込みます。
     config_hook により、親プロジェクト（mine-py など）の設定を使用できます。
 
-    **2つの読み込み方式:**
-    1. **パッケージベース** (`task_packages` 指定時)
-       - repom discovery を使用
-       - セキュリティ検証あり
-       - 複数パッケージ対応
-       - 例: config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
-
-    2. **ディレクトリベース** (`task_directory` 指定時、従来方式)
-       - ファイルシステムから直接読み込み
-       - 相対パス/絶対パス対応
-       - 例: config.tasks.task_directory = "tasks"
+    **パッケージベース読み込み:**
+    - repom discovery を使用
+    - セキュリティ検証あり
+    - 複数パッケージ対応
+    - 例: config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
 
     enable_tracking が True の場合、TrackedExecutor でラップした Program を返します。
 
@@ -66,12 +57,7 @@ def load_tasks_from_config() -> Collection | Program:
         Issue #011: モデルはタスクファイルのインポート前にロードする必要があります。
 
     Example:
-        # パッケージベース（推奨）
         config.tasks.task_packages = ["myapp.tasks"]
-        ns = load_tasks_from_config()
-
-        # ディレクトリベース（従来方式）
-        config.tasks.task_directory = "src/mine_py/tasks"
         ns = load_tasks_from_config()
     """
     from fast_domain import config
@@ -81,24 +67,15 @@ def load_tasks_from_config() -> Collection | Program:
 
     # パッケージベース（repom discovery を使用）
     task_packages = config.tasks.get_task_packages()
-    if task_packages:
-        logger.info(f"Loading tasks from {len(task_packages)} package(s): {task_packages}")
-        collection = _load_tasks_from_packages(
-            package_names=task_packages,
-            namespace_name=config.tasks.namespace_name,
-        )
-    else:
-        # ディレクトリベース（従来方式）
-        task_dir = _resolve_task_dir(config)
-        if task_dir is None:
-            return Collection()
+    if not task_packages:
+        logger.warning("No task_packages configured. No tasks loaded.")
+        return Collection()
 
-        logger.info(f"Loading tasks from directory: {task_dir}")
-        collection = load_tasks_from_directory(
-            directory=task_dir,
-            recursive=config.tasks.recursive,
-            namespace_name=config.tasks.namespace_name,
-        )
+    logger.info(f"Loading tasks from {len(task_packages)} package(s): {task_packages}")
+    collection = _load_tasks_from_packages(
+        package_names=task_packages,
+        namespace_name=config.tasks.namespace_name,
+    )
 
     # タスク追跡が有効な場合は TrackedExecutor でラップ
     if config.tasks.enable_tracking:
@@ -197,147 +174,8 @@ def _load_tasks_from_packages(
     return root_collection
 
 
-def _resolve_task_dir(config) -> Optional[Path]:
-    # task_directory が未設定の場合は root_path を使用
-    if not config.tasks.task_directory:
-        if config.root_path:
-            task_dir = Path(config.root_path)
-            logger.info(f"task_directory not set, using root_path: {task_dir}")
-            return task_dir
-
-        logger.warning("config.tasks.task_directory and config.root_path are not set. No tasks loaded.")
-        return None
-
-    task_dir = Path(config.tasks.task_directory)
-
-    # 相対パスの場合は絶対パスに変換（root_path からの相対）
-    if not task_dir.is_absolute():
-        if config.root_path:
-            task_dir = Path(config.root_path) / task_dir
-            logger.info(f"Resolved relative path to: {task_dir}")
-        else:
-            logger.warning(f"task_directory is relative but root_path is not set: {task_dir}")
-            # root_path がない場合は現在のディレクトリからの相対パスとして扱う
-            task_dir = Path.cwd() / task_dir
-
-    return task_dir
-
-
-def load_tasks_from_directory(
-    directory: Path | str,
-    recursive: bool = False,
-    namespace_name: Optional[str] = None,
-) -> Collection:
-    """
-    指定ディレクトリから invoke タスクを自動読み込み
-
-    この関数は指定されたディレクトリ内の Python ファイルをスキャンし、
-    @task デコレータで定義された invoke タスクを自動的に読み込みます。
-
-    Args:
-        directory: タスク定義ファイルがあるディレクトリ
-        recursive: サブディレクトリも探索するか（デフォルト: False）
-        namespace_name: 最上位の名前空間名（デフォルト: None）
-
-    Returns:
-        invoke.Collection - タスクコレクション
-
-    Example:
-        # mine-py/tasks.py
-        from pathlib import Path
-        from fast_domain.invoke import load_tasks_from_directory
-
-        ns = load_tasks_from_directory(Path("src/mine_py/tasks"))
-
-    タスクディレクトリ構造:
-        src/mine_py/tasks/
-        ├── cleanup.py      # cleanup.old-files, cleanup.temp-data
-        ├── report.py       # report.generate, report.send
-        └── backup.py       # backup.database, backup.files
-
-    実行方法:
-        poetry run invoke cleanup.old-files
-        poetry run invoke report.generate
-    """
-    directory = Path(directory)
-
-    if not directory.exists():
-        logger.warning(f"Task directory does not exist: {directory}")
-        return Collection()
-
-    if not directory.is_dir():
-        logger.warning(f"Path is not a directory: {directory}")
-        return Collection()
-
-    # 最上位のコレクション
-    root_collection = Collection(namespace_name) if namespace_name else Collection()
-
-    # .py ファイルを探索
-    pattern = "**/*.py" if recursive else "*.py"
-
-    for py_file in sorted(directory.glob(pattern)):
-        # __init__.py や _ で始まるファイルをスキップ
-        # tasks.py もスキップ（エントリーポイントファイル）
-        if py_file.name.startswith("_") or py_file.name == "tasks.py":
-            continue
-
-        # モジュール名を生成
-        relative_path = py_file.relative_to(directory)
-        module_name = py_file.stem
-
-        # サブディレクトリがある場合は namespace として使用
-        sub_namespace = None
-        if relative_path.parent != Path('.'):
-            # サブディレクトリのパーツをドットで結合し、OS によらず同じ扱いにする
-            sub_namespace = '.'.join(relative_path.parent.parts)
-
-        relative_module_path = '.'.join(relative_path.with_suffix('').parts)
-
-        try:
-            # 動的インポート
-            spec_name = f"_invoke_tasks_{relative_module_path}"
-            spec = importlib.util.spec_from_file_location(spec_name, py_file)
-            if not spec or not spec.loader:
-                logger.warning(f"Failed to create module spec for {py_file}")
-                continue
-
-            with _temporary_module(spec) as module:
-                tasks_found = _collect_tasks(module)
-
-                if tasks_found:
-                    _add_tasks_to_collection(
-                        root_collection=root_collection,
-                        module_name=module_name,
-                        sub_namespace=sub_namespace,
-                        tasks_found=tasks_found,
-                    )
-
-                    logger.info(
-                        f"Loaded {len(tasks_found)} tasks from {py_file.name}: "
-                        f"{', '.join(t[0] for t in tasks_found)}"
-                    )
-                else:
-                    logger.debug(f"No tasks found in {py_file.name}")
-
-        except Exception as e:
-            logger.error(f"Failed to load tasks from {py_file}: {e}", exc_info=True)
-            continue
-
-    return root_collection
-
-
-@contextmanager
-def _temporary_module(spec: importlib.machinery.ModuleSpec) -> Iterator[object]:
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    try:
-        spec.loader.exec_module(module)
-        yield module
-    finally:
-        sys.modules.pop(spec.name, None)
-
-
 def _collect_tasks(module: object) -> list[tuple[str, Task]]:
+    """モジュールから Task オブジェクトを収集"""
     tasks_found: list[tuple[str, Task]] = []
 
     for attr_name in dir(module):
@@ -359,6 +197,7 @@ def _add_tasks_to_collection(
     sub_namespace: Optional[str],
     tasks_found: list[tuple[str, Task]],
 ) -> None:
+    """タスクをコレクションに追加（名前空間を考慮）"""
     file_collection = Collection()
 
     for task_name, task_obj in tasks_found:
@@ -378,6 +217,7 @@ def _add_tasks_to_collection(
 
 
 def _ensure_namespace_collection(root_collection: Collection, namespace: str) -> Collection:
+    """名前空間のネストしたコレクションを作成/取得"""
     current_collection = root_collection
 
     for part in namespace.split('.'):

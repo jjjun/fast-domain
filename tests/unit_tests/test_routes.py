@@ -6,7 +6,6 @@ import pytest
 
 from fast_domain.routes import (
     discover_routers,
-    RouterDiscoveryError,
     _iter_router_attributes,
     _validate_router,
 )
