@@ -4,9 +4,8 @@ import shutil
 from pathlib import Path
 
 
-@task
-def pycache(c):
-    """__pycache__ ディレクトリを削除"""
+def _exec_pycache(c):
+    """__pycache__ ディレクトリを削除（実装部分）"""
     print("Removing __pycache__ directories...")
     count = 0
     for path in Path(".").rglob("__pycache__"):
@@ -17,8 +16,13 @@ def pycache(c):
 
 
 @task
-def pytest_cache(c):
-    """.pytest_cache を削除"""
+def pycache(c):
+    """__pycache__ ディレクトリを削除"""
+    _exec_pycache(c)
+
+
+def _exec_pytest_cache(c):
+    """.pytest_cache を削除（実装部分）"""
     print("Removing .pytest_cache...")
     cache_dir = Path(".pytest_cache")
     if cache_dir.exists():
@@ -29,8 +33,13 @@ def pytest_cache(c):
 
 
 @task
-def coverage(c):
-    """カバレッジレポートを削除"""
+def pytest_cache(c):
+    """.pytest_cache を削除"""
+    _exec_pytest_cache(c)
+
+
+def _exec_coverage(c):
+    """カバレッジレポートを削除（実装部分）"""
     print("Removing coverage reports...")
     htmlcov = Path("htmlcov")
     coverage_file = Path(".coverage")
@@ -42,6 +51,12 @@ def coverage(c):
     if coverage_file.exists():
         coverage_file.unlink()
         print(".coverage removed")
+
+
+@task
+def coverage(c):
+    """カバレッジレポートを削除"""
+    _exec_coverage(c)
 
 
 @task(pycache, pytest_cache, coverage)
