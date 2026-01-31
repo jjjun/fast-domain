@@ -1,12 +1,19 @@
 # タスクローダーガイド
 
-fast-domain は指定ディレクトリから invoke タスクを自動的に検出・読み込む機能を提供します。
+fast-domain は repom discovery を使用して、指定パッケージから invoke タスクを自動的に検出・読み込む機能を提供します。
 
 ## 基本的な使い方
 
-### 1. デフォルト設定
+### 1. パッケージベース（推奨）
 
-fast-domain はデフォルトで `tasks/` ディレクトリからタスクを読み込みます：
+**repom discovery を使用した安全で柔軟な方法です。**
+
+```python
+# config_hook.py
+def hook_config(config):
+    config.tasks.task_packages = "myapp.tasks"
+    return config
+```
 
 ```python
 # tasks.py (プロジェクトルート)
@@ -17,10 +24,13 @@ ns = load_tasks_from_config()
 
 ### 2. タスクファイルの作成
 
-`tasks/` ディレクトリにタスクファイルを配置：
+Python パッケージとしてタスクファイルを配置：
 
 ```python
-# tasks/dev.py
+# src/myapp/tasks/__init__.py
+# 空でOK
+
+# src/myapp/tasks/dev.py
 from invoke import task
 
 @task
@@ -64,90 +74,115 @@ poetry run invoke report.send-email
 
 ## ディレクトリ構造とタスク名
 
-### フラット構造（recursive=False）
+### パッケージベース（推奨）
 
 ```
-tasks/
-├── db.py         # db.migrate, db.rollback
-├── dev.py        # dev.test, dev.lint
-└── clean.py      # clean.all, clean.pycache
+src/
+└── myapp/
+    └── tasks/                  # タスクパッケージ
+        ├── __init__.py         # 空でOK
+        ├── db.py               # db.migrate, db.rollback
+        ├── dev.py              # dev.test, dev.lint
+        └── ops/                # サブパッケージ
+            ├── __init__.py     # 空でOK
+            └── deploy.py       # ops.deploy.staging, ops.deploy.production
 ```
 
-タスク名: `{ファイル名}.{関数名}`
+タスク名: `{モジュール名}.{関数名}` または `{サブパッケージ}.{モジュール名}.{関数名}`
 
-### 再帰構造（recursive=True）
-
-```
-tasks/
-├── database/
-│   ├── migrate.py     # database.migrate.up, database.migrate.down
-│   └── backup.py      # database.backup.full
-└── dev/
-    ├── test.py        # dev.test.unit, dev.test.integration
-    └── lint.py        # dev.lint.check, dev.lint.fix
+**設定:**
+```python
+config.tasks.task_packages = "myapp.tasks"
 ```
 
-タスク名: `{ディレクトリパス}.{ファイル名}.{関数名}`
+### プロジェクトルートのパッケージ
 
-- サブディレクトリは OS のパス区切りに依存せず、常にドット（`.`）で連結されます。  
-  例: `tasks/api/auth/login.py` → `api.auth.login.<タスク名>`
+```
+tasks/                  # プロジェクトルートのパッケージ
+├── __init__.py         # 空でOK
+├── db.py               # db.migrate, db.rollback
+└── dev.py              # dev.test, dev.lint
+```
+
+**設定:**
+```python
+config.tasks.task_packages = "tasks"
+```
 
 ## API リファレンス
 
 ### load_tasks_from_config()
 
-設定ベースでタスクを読み込みます。
+設定ベースでタスクを読み込みます（**推奨**）。
 
 ```python
 from fast_domain.invoke import load_tasks_from_config
+from invoke import Program
 
-ns = load_tasks_from_config()
+result = load_tasks_from_config()
+ns = result.namespace if isinstance(result, Program) else result
 ```
 
 **動作:**
-1. `config.tasks.task_directory` からディレクトリを取得
-2. 未設定の場合は `config.root_path` を使用
-3. `config.tasks.recursive` に従ってタスクを探索
+1. `config.tasks.task_packages` からパッケージ名を取得
+2. repom の `import_from_packages()` でパッケージをインポート
+3. `sys.modules` から Task オブジェクトを収集
 4. `config.tasks.namespace_name` で名前空間を設定
-
-### load_tasks_from_directory()
-
-直接ディレクトリを指定してタスクを読み込みます。
-
-```python
-from fast_domain.invoke import load_tasks_from_directory
-
-ns = load_tasks_from_directory(
-    directory="./tasks",
-    recursive=True,
-    namespace_name="mytasks"
-)
-```
-
-**パラメータ:**
-- `directory` (str | Path): タスクディレクトリ（必須）
-- `recursive` (bool): 再帰探索（デフォルト: False）
-- `namespace_name` (str | None): 最上位の名前空間名（デフォルト: None）
+5. `config.tasks.enable_tracking=True` の場合は `TrackedExecutor` でラップした `Program` を返す
 
 **戻り値:**
-- `Collection`: invoke の Collection オブジェクト
+- `Collection`: `enable_tracking=False` の場合
+- `Program`: `enable_tracking=True` の場合（TrackedExecutor 使用）
+
+### get_task_packages()
+
+`TaskConfig` から正規化されたタスクパッケージリストを取得します。
+
+```python
+from fast_domain.config import config
+
+packages = config.tasks.get_task_packages()
+# 例: ["myapp.tasks", "shared.tasks"]
+```
+
+**動作:**
+- `task_packages` が文字列の場合はリストに変換
+- `task_packages` がリストの場合はそのまま返す
+- 未設定の場合は空リストを返す
 
 ## 設定例
 
-### 例1: デフォルト設定
+### 例1: 単一パッケージ（推奨）
 
 ```python
-# config.py (fast-domain 内部)
-@dataclass
-class TaskConfig:
-    task_directory: str | None = field(default="tasks")
-    recursive: bool = field(default=True)
-    namespace_name: str | None = field(default=None)
+# config_hook.py
+def hook_config(config):
+    config.tasks.task_packages = "myapp.tasks"
+    return config
 ```
 
-### 例2: 親プロジェクトでの上書き
+### 例2: 複数パッケージ
 
 ```python
+# config_hook.py
+def hook_config(config):
+    config.tasks.task_packages = [
+        "myapp.tasks",
+        "shared.tasks",
+        "ops.maintenance"
+    ]
+    return config
+```
+
+### 例3: プロジェクトルートのパッケージ
+
+```python
+# config_hook.py
+def hook_config(config):
+    # プロジェクトルートの tasks/ パッケージ
+    config.tasks.task_packages = "tasks"
+    return config
+```
 # mine-py/config_hook.py
 def hook_config(config):
     # タスクディレクトリを変更
@@ -165,20 +200,17 @@ CONFIG_HOOK=mine_py.config_hook:hook_config
 
 ## 高度な使い方
 
-### カスタム名前空間
+### 複数パッケージの統合
 
 ```python
-from fast_domain.invoke import load_tasks_from_directory
-from invoke import Collection
+from fast_domain.invoke import load_tasks_from_config
+from fast_domain.config import config
 
-# 複数のディレクトリから読み込み
-dev_tasks = load_tasks_from_directory("./tasks/dev", namespace_name="dev")
-ops_tasks = load_tasks_from_directory("./tasks/ops", namespace_name="ops")
+# 複数パッケージを設定
+config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
 
-# 統合
-ns = Collection()
-ns.add_collection(dev_tasks)
-ns.add_collection(ops_tasks)
+# 一括読み込み
+ns = load_tasks_from_config()
 ```
 
 ### 条件付きタスク読み込み
@@ -187,28 +219,68 @@ ns.add_collection(ops_tasks)
 from fast_domain.invoke import load_tasks_from_config
 from fast_domain.config import config
 
-ns = load_tasks_from_config()
+# 基本パッケージ
+packages = ["myapp.tasks"]
 
-# 開発環境でのみ追加タスクを読み込み
+# 開発環境でのみ追加パッケージを読み込み
 if config.exec_env == 'dev':
-    from tasks import debug_tasks
-    ns.add_collection(debug_tasks)
+    packages.append("myapp.debug_tasks")
+
+config.tasks.task_packages = packages
+ns = load_tasks_from_config()
+```
+
+## セキュリティ
+
+### パッケージ検証
+
+repom discovery はセキュリティ検証を実施します：
+
+```python
+# loader.py 内部
+failures = import_from_packages(
+    package_names=package_names,
+    allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'},
+    fail_on_error=False
+)
+```
+
+**検証内容:**
+- `allowed_prefixes` で許可されたパッケージのみインポート
+- 不正なパッケージはエラーとしてログに記録
+- セキュリティリスクの高い動的インポートを防止
+
+### カスタム許可プレフィックス
+
+```python
+# config_hook.py
+def hook_config(config):
+    # カスタムプレフィックスを追加したい場合は、
+    # loader.py の allowed_prefixes を編集する必要があります
+    config.tasks.task_packages = "mycompany.tasks"
+    return config
 ```
 
 ## 除外ルール
 
-以下のファイルは自動的に除外されます：
+以下のファイル/モジュールは自動的に除外されます：
 
-1. **`__init__.py`**: Python パッケージファイル
-2. **`_` で始まるファイル**: プライベートファイル
-3. **`tasks.py`**: エントリーポイントファイル（無限ループ防止）
+1. **`_` で始まる属性**: プライベート属性・関数
+2. **非 Task オブジェクト**: `isinstance(attr, Task)` でチェック
+3. **`__file__` がないモジュール**: ビルトインモジュール
 
-```
-tasks/
-├── __init__.py          # 除外
-├── _helper.py           # 除外
-├── db.py                # 読み込まれる
-└── dev.py               # 読み込まれる
+```python
+# myapp/tasks/dev.py
+from invoke import task
+
+def _helper():  # 除外される（プライベート）
+    pass
+
+@task
+def test(c):  # 読み込まれる
+    pass
+
+some_variable = 42  # 除外される（Task ではない）
 ```
 
 ## トラブルシューティング
@@ -217,50 +289,75 @@ tasks/
 
 ```bash
 $ poetry run invoke --list
-No tasks found in collection 'tasks'!
+No tasks found in collection!
 ```
 
 **原因:**
-- `task_directory` が間違っている
+- `task_packages` が設定されていない
+- パッケージ名が間違っている
 - タスクファイルに `@task` デコレータがない
-- タスクディレクトリが存在しない
+- パッケージに `__init__.py` がない
 
 **解決策:**
 ```python
 # config を確認
 from fast_domain.config import config
-print(config.tasks.task_directory)  # 正しいパスか確認
+packages = config.tasks.get_task_packages()
+print(f"Task packages: {packages}")
+
+# パッケージが存在するか確認
+import importlib
+for pkg in packages:
+    try:
+        mod = importlib.import_module(pkg)
+        print(f"✓ {pkg}: {mod.__file__}")
+    except ImportError as e:
+        print(f"✗ {pkg}: {e}")
+```
+
+### インポートエラー
+
+```
+✗ Failed to import task package 'myapp.tasks': ModuleNotFoundError: No module named 'myapp'
+```
+
+**原因:**
+- パッケージがインストールされていない
+- PYTHONPATH が正しく設定されていない
+- `allowed_prefixes` で許可されていない
+
+**解決策:**
+```bash
+# パッケージをインストール
+poetry install
+
+# または開発モードでインストール
+poetry install --with dev
+```
+
+```python
+# allowed_prefixes を確認（loader.py）
+allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'}
+# 'mycompany.' を使いたい場合は loader.py を編集
 ```
 
 ### タスク名が重複している
 
 ```python
-# tasks/db.py
+# myapp/tasks/db.py
 @task
 def migrate(c):
     pass
 
-# tasks/schema.py
+# myapp/tasks/schema.py
 @task
 def migrate(c):  # 重複！
     pass
 ```
 
 **解決策:**
-- ファイル名を変更（`db.py` → `database.py`）
 - 関数名を変更（`migrate` → `migrate_schema`）
-- 名前空間を分ける（`recursive=True` + サブディレクトリ）
-
-### 相対パスが解決されない
-
-```python
-# config_hook.py
-config.tasks.task_directory = "./my_tasks"  # 相対パス
-```
-
-**動作:**
-- 相対パスは自動的に `config.root_path` からの相対パスとして解決されます
-- 最終的なパス: `{root_path}/my_tasks`
+- サブパッケージで分離（`db/migrate.py` と `schema/migrate.py`）
 
 ## パフォーマンス
 
@@ -281,14 +378,52 @@ ns = load_tasks_from_directory(
 
 ### キャッシング
 
-invoke は自動的にタスクをキャッシュします。変更を反映するには：
-
-```bash
-# Python プロセスを再起動
-poetry run invoke dev.test
+inconfig_hook.py
+def hook_config(config):
+    # よく使うタスクのみ指定
+    config.tasks.task_packages = [
+        "myapp.tasks.common",  # 頻繁に使用
+        "myapp.tasks.db",      # よく使う
+    ]
+    # myapp.tasks.experimental は除外
+    return config
 ```
 
-## 次のステップ
+### キャッシング
 
-- [タスク追跡ガイド](./tracked_task.md) - TrackedExecutor による実行状態の記録
-- [設定ガイド](./configuration.md) - TaskConfig の詳細
+invoke と Python のインポートシステムは自動的にモジュールをキャッシュします。
+変更を反映するには Python プロセスを再起動：
+
+```bash
+poetry run invoke dev.test
+# タスクファイルを編集...
+poetry run invoke dev.test  # 変更が反映される
+```
+
+## 旧式との比較
+
+### ディレクトリベース（旧式）
+
+```python
+# ❌ 非推奨
+config.tasks.task_directory = "tasks"
+config.tasks.recursive = True
+```
+
+**デメリット:**
+- セキュリティ検証なし
+- ディレクトリ探索のオーバーヘッド
+- Python のインポートシステムを活用できない
+
+### パッケージベース（推奨）
+
+```python
+# ✅ 推奨
+config.tasks.task_packages = "myapp.tasks"
+```
+
+**メリット:**
+- ✅ repom discovery によるセキュリティ検証
+- ✅ Python のインポートシステムを活用
+- ✅ 複数パッケージに対応
+- ✅ パッケージの依存関係を明示化

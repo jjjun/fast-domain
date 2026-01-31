@@ -363,6 +363,7 @@ def hook_config(config: dataclass) -> dataclass:
     if config.package_name == 'fast_domain':
         config.auth.enable = True
         config.tasks.enable = True
+        config.tasks.task_packages = ["fast_domain.tasks"]
 
     return config
 

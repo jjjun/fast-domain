@@ -111,7 +111,7 @@ def _load_tasks_from_packages(
     # repom discovery を使用してパッケージをインポート
     failures = import_from_packages(
         package_names=package_names,
-        allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'},
+        allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.', 'tasks'},
         fail_on_error=False
     )
 

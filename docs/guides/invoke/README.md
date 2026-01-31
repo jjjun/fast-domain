@@ -6,7 +6,7 @@ fast-domain は [invoke](https://www.pyinvoke.org/) タスクランナーとの�
 
 invoke は Python のタスク実行・管理ツールで、make や rake のような機能を Python で実現します。fast-domain では以下の機能を提供します：
 
-1. **自動タスクローダー**: 指定ディレクトリから invoke タスクを自動検出・読み込み
+1. **自動タスクローダー**: 指定パッケージから invoke タスクを自動検出・読み込み（**repom discovery 使用**）
 2. **タスク追跡**: タスクの実行状態をデータベースに記録
 3. **設定ベース管理**: config.tasks による柔軟な設定
 
@@ -14,10 +14,10 @@ invoke は Python のタスク実行・管理ツールで、make や rake のよ
 
 ### 1. タスクの作成
 
-プロジェクトルートの `tasks/` ディレクトリにタスクファイルを作成：
+Python パッケージとしてタスクファイルを作成：
 
 ```python
-# tasks/dev.py
+# src/myapp/tasks/dev.py
 from invoke import task
 
 @task
@@ -31,7 +31,37 @@ def format(c):
     c.run("poetry run black .")
 ```
 
-### 2. タスクの実行
+または、プロジェクトルートの `tasks/` パッケージに配置：
+
+```python
+# tasks/__init__.py  # 空でOK
+# tasks/dev.py
+from invoke import task
+
+@task
+def test(c):
+    """テストを実行"""
+    c.run("poetry run pytest")
+```
+
+### 2. 設定ファイルでパッケージを指定
+
+```python
+# config_hook.py
+def hook_config(config):
+    # パッケージベースでタスクを指定（推奨）
+    config.tasks.task_packages = ["myapp.tasks"]
+    # または複数パッケージ
+    config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
+    return config
+```
+
+```bash
+# .env
+CONFIG_HOOK=myproject.config_hook:hook_config
+```
+
+### 3. タスクの実行
 
 ```bash
 poetry run invoke --list        # タスク一覧表示
@@ -39,7 +69,7 @@ poetry run invoke dev.test      # テスト実行
 poetry run invoke dev.format    # フォーマット実行
 ```
 
-### 3. タスク追跡の有効化
+### 4. タスク追跡の有効化
 
 タスクの実行状態をデータベースに記録したい場合は、`TrackedExecutor` を使って実行します。
 `config.tasks.enable_tracking = True` を設定すると、`load_tasks_from_config` が自動的に
@@ -48,12 +78,28 @@ poetry run invoke dev.format    # フォーマット実行
 ```python
 # config_hook.py
 def hook_config(config):
-    config.tasks.enable_tracking = True
-    config.tasks.check_duplicate = True
-    config.tasks.enable_message_logging = True
-    return config
+### パッケージベース（推奨）
+
+```
+your-project/
+├── src/
+│   └── myapp/
+│       └── tasks/          # タスクパッケージ
+│           ├── __init__.py # 空でOK
+│           ├── db.py       # データベース関連タスク
+│           ├── dev.py      # 開発支援タスク
+│           └── build.py    # ビルド・デプロイタスク
+└── tasks.py                # invoke エントリーポイント
 ```
 
+または
+
+```
+your-project/
+├── tasks/              # プロジェクトルートのタスクパッケージ
+│   ├── __init__.py     # 空でOK
+│   ├── db.py          # データベース関連タスク
+│   ├── dev.py         # 開発支援
 ```python
 # tasks.py
 from invoke import Program
