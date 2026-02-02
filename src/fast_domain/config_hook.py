@@ -1,0 +1,64 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def apply_model_settings(config: dataclass) -> None:
+    """モデル関連の共通設定を適用（fast-domain & repom共通）
+
+    この関数はfast-domainとrepomで共通して使用するモデル設定を適用します。
+    将来的にドメインモデルを実装する際の準備として、model_locationsを設定しています。
+
+    Args:
+        config: FastDomainConfig または MineDbConfig インスタンス
+    """
+    # モデル検索パス（将来のドメインモデル実装用）
+    if hasattr(config, 'model_locations'):
+        config.model_locations.extend([
+            # 'src.models',
+            'fast_domain.auth',
+            'fast_domain.invoke',
+        ])
+
+    # インポート許可パッケージ
+    if hasattr(config, 'allowed_package_prefixes'):
+        config.allowed_package_prefixes.update({'src.', 'repom.', 'fast_domain.'})
+
+    # 除外ディレクトリ
+    if hasattr(config, 'model_excluded_dirs'):
+        config.model_excluded_dirs.update({'base', 'mixin', '__pycache__'})
+
+
+def hook_config(config: dataclass) -> dataclass:
+    """設定フック関数 - fast-domain及びrepomの設定を統合管理
+
+    このフックはfast-domainのルートディレクトリをroot_pathに設定することで、
+    repomを含む全ての設定パスをfast-domain配下に統一します。
+
+    結果:
+    - repomのDB: /data/repom/db.*.sqlite3
+    - repomのバックアップ: /data/repom/backups/
+    - fast-domainのアップロード: /data/fast_domain/uploads/
+
+    認証モデルの登録:
+    - fast_domain.auth を無条件で model_locations に追加
+    - これによりrepom側でもUserモデルが認識され、テーブル作成・マイグレーションが可能
+
+    Args:
+        config: FastDomainConfig または MineDbConfig インスタンス
+
+    Returns:
+        設定変更後のconfigインスタンス
+    """
+    # fast-domainのルートディレクトリ（config.pyから3階層上）
+    root_path = Path(__file__).parent.parent.parent
+
+    config.root_path = str(root_path)
+
+    apply_model_settings(config)
+
+    if config.package_name == 'fast_domain':
+        config.auth.enable = True
+        config.tasks.enable = True
+        config.tasks.task_packages = ["fast_domain.tasks"]
+
+    return config
