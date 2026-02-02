@@ -21,7 +21,7 @@ from fast_domain.dependencies import find_and_serialize, async_find_and_serializ
 # Test Model
 # ========================================
 
-class TestItemModel(Base):
+class ItemModel(Base):
     __tablename__ = 'test_items_pattern_a'
     id = Column(Integer, primary_key=True)
     name = Column(String(100))
@@ -31,7 +31,7 @@ class TestItemModel(Base):
 # Pattern A Repository (推奨パターン)
 # ========================================
 
-class TestItemRepositoryPatternA(BaseRepository[TestItemModel]):
+class ItemRepositoryPatternA(BaseRepository[ItemModel]):
     """Pattern A: __init__ を削除してモデルを自動推論"""
     pass  # __init__ なし
 
@@ -40,11 +40,11 @@ class TestItemRepositoryPatternA(BaseRepository[TestItemModel]):
 # Pattern B Repository (非推奨パターン)
 # ========================================
 
-class TestItemRepositoryPatternB(BaseRepository[TestItemModel]):
+class ItemRepositoryPatternB(BaseRepository[ItemModel]):
     """Pattern B: 明示的な __init__"""
 
     def __init__(self, session=None):
-        super().__init__(TestItemModel, session)
+        super().__init__(ItemModel, session)
 
 
 # ========================================
@@ -56,16 +56,16 @@ class TestFindAndSerializePatternA:
 
     @pytest.fixture(autouse=True)
     def setup_test_table(self, db_test):
-        """TestItemModel のテーブルを作成"""
-        TestItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        """ItemModel のテーブルを作成"""
+        ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
         yield
-        TestItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
 
     def test_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認（修正前の動作）"""
         # 修正前は get_db_session() が呼ばれないため、session=None でエラーになる
         result = find_and_serialize(
-            TestItemRepositoryPatternA,
+            ItemRepositoryPatternA,
             filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
@@ -80,7 +80,7 @@ class TestFindAndSerializePatternA:
         """Pattern A: session を渡せば動作することを確認"""
         session = db_test
         result = find_and_serialize(
-            TestItemRepositoryPatternA,
+            ItemRepositoryPatternA,
             filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
@@ -93,7 +93,7 @@ class TestFindAndSerializePatternA:
     def test_pattern_b_without_session_works(self, db_test):
         """Pattern B: session=None でも動作することを確認"""
         result = find_and_serialize(
-            TestItemRepositoryPatternB,
+            ItemRepositoryPatternB,
             filter_params=None,
             pagination={'page': 1, 'page_size': 10},
             order_params={},
@@ -113,10 +113,10 @@ class TestListEndpointPatternA:
 
     @pytest.fixture(autouse=True)
     def setup_test_table(self, db_test):
-        """TestItemModel のテーブルを作成"""
-        TestItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        """ItemModel のテーブルを作成"""
+        ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
         yield
-        TestItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
 
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""
@@ -126,7 +126,7 @@ class TestListEndpointPatternA:
         app = FastAPI()
 
         @app.get("/items")
-        @list_endpoint(TestItemRepositoryPatternA)
+        @list_endpoint(ItemRepositoryPatternA)
         def read_items(
             pagination: dict = Depends(pagination_params),
             order_params: dict = Depends(order_by_params),
@@ -150,7 +150,7 @@ class TestListEndpointPatternA:
         app = FastAPI()
 
         @app.get("/items")
-        @list_endpoint(TestItemRepositoryPatternB)
+        @list_endpoint(ItemRepositoryPatternB)
         def read_items(
             pagination: dict = Depends(pagination_params),
             order_params: dict = Depends(order_by_params),
@@ -177,7 +177,7 @@ class TestAsyncFindAndSerializePatternA:
     async def test_async_pattern_a_without_session_fails(self, db_test):
         """Pattern A: async で session=None でエラーが発生することを確認"""
         result = await async_find_and_serialize(
-            TestItemRepositoryPatternA,
+            ItemRepositoryPatternA,
             filter_params={},
             pagination={'page': 1, 'page_size': 10},
             order_params={},

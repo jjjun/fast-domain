@@ -67,3 +67,6 @@ addopts = [
   "--cov-report=html",
 ]
 markers = ["run_benchmark: Run the benchmark"]
+filterwarnings = [
+  "ignore::DeprecationWarning:passlib.handlers.argon2",
+]
