@@ -22,7 +22,8 @@ Technical Details:
 import pytest
 from typing import Optional
 from fastapi import APIRouter, Depends
-from fast_domain.auth import get_optional_user, User
+from fast_domain.auth.dependencies import get_optional_user
+from fast_domain.auth.models import User
 from fast_domain.testing import create_test_user_with_role, authenticated_request
 
 

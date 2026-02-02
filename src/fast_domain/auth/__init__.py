@@ -3,6 +3,27 @@
 FastAPI Users統合によるユーザ管理とロールベースアクセス制御（RBAC）を提供します。
 
 Usage:
+    循環インポートを避けるため、直接インポートを使用してください。
+
+    # 設定
+    from fast_domain.auth.config import AuthConfig
+    
+    # モデル
+    from fast_domain.auth.models import User, UserRole
+    
+    # スキーマ
+    from fast_domain.auth.schemas import UserCreate, UserRead, UserUpdate
+    
+    # デコレータ
+    from fast_domain.auth.decorators import require_role, require_auth
+    
+    # 依存関数
+    from fast_domain.auth.dependencies import (
+        get_current_active_user,
+        get_optional_user,
+    )
+
+Example:
     # config_hook.py
     def hook_config(config):
         config.auth.enable = True
@@ -19,22 +40,5 @@ Usage:
         pass
 """
 
-from fast_domain.auth.decorators import require_auth, require_role
-from fast_domain.auth.dependencies import (
-    get_current_active_user,
-    get_optional_user,
-)
-from fast_domain.auth.models import User, UserRole
-from fast_domain.auth.schemas import UserCreate, UserRead, UserUpdate
-
-__all__ = [
-    "User",
-    "UserRole",
-    "UserRead",
-    "UserCreate",
-    "UserUpdate",
-    "require_role",
-    "require_auth",
-    "get_current_active_user",
-    "get_optional_user",
-]
+# 循環インポートを避けるため、このファイルではインポートを行いません。
+# 各モジュールを直接インポートしてください。

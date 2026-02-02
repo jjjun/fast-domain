@@ -9,7 +9,7 @@ config_hook により、親プロジェクト（mine-py など）の設定を使
 """
 
 from invoke import Program
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 
 # config から自動読み込み
 result = load_tasks_from_config()

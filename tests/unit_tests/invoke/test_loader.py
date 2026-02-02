@@ -1,7 +1,7 @@
 """Invoke タスクローダーの単体テスト"""
 
 import pytest
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 
 
 class TestLoadTasksFromConfig:

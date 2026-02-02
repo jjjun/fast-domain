@@ -33,7 +33,7 @@ class TrackedExecutor(Executor):
     """Invoke タスクの実行状態を DB に記録する Executor
 
     使い方:
-        from fast_domain.invoke import load_tasks_from_config
+        from fast_domain.invoke.loader import load_tasks_from_config
 
         # Config で enable_tracking=True にする
         ns = load_tasks_from_config()
