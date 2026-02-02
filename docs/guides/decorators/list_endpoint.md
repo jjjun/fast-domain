@@ -7,7 +7,7 @@
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
 | `repository_class` | `type` | 必須 | リポジトリクラス（例: `TaskRepository`） |
-| `query_modifier` | `Callable` | `None` | クエリパラメータを修正する関数 |
+| `query_modifier` | `Callable` | `None` | クエリパラメータを修正する関数（`query_params, repo` を受け取る） |
 | `include_count` | `bool` | `False` | 総件数を含めるか |
 | `default_order_by` | `str` | `None` | デフォルトソート順（例: `"created_at:desc"`） |
 
@@ -140,8 +140,7 @@ def read_tasks_enriched(
         },
         ...
     ],
-    "total": 100,  # 総件数（include_count=True の場合のみ）
-    "count": 10    # 現在のページのアイテム数
+    "total": 100  # 総件数（include_count=True の場合のみ）
 }
 ```
 
@@ -150,7 +149,7 @@ def read_tasks_enriched(
 ### クエリ修正関数の使用
 
 ```python
-def modify_task_query(query_params: dict):
+def modify_task_query(query_params: dict, repo: TaskRepository):
     """クエリパラメータを修正する"""
     # 例: デフォルトフィルタを追加
     if "archived" not in query_params:
@@ -190,15 +189,15 @@ class TaskFilterParams(BaseModel):
 
 ```python
 # ページネーションパラメータ（dependencies.py で定義済み）
-# - skip: スキップするアイテム数（デフォルト: 0）
-# - limit: 取得するアイテム数（デフォルト: 100）
+# - offset: スキップするアイテム数（デフォルト: 0）
+# - limit: 取得するアイテム数（デフォルト: 10）
 
 # ソートパラメータ（dependencies.py で定義済み）
 # - order_by: ソート順（例: "created_at:desc", "title:asc"）
 # - フォーマット: "フィールド名:asc/desc"
 
 # クライアント側のリクエスト例:
-# GET /tasks?skip=20&limit=10&order_by=created_at:desc&status=pending
+# GET /tasks?offset=20&limit=10&order_by=created_at:desc&status=pending
 ```
 
 ## 💡 ベストプラクティス
@@ -273,8 +272,8 @@ def read_tasks(
     """
     タスク一覧を取得
     
-    - **skip**: スキップするアイテム数（デフォルト: 0）
-    - **limit**: 取得するアイテム数（デフォルト: 100）
+    - **offset**: スキップするアイテム数（デフォルト: 0）
+    - **limit**: 取得するアイテム数（デフォルト: 10）
     - **order_by**: ソート順（例: "created_at:desc"）
     - **status**: ステータスフィルタ
     - **tag**: タグフィルタ

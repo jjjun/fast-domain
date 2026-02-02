@@ -117,7 +117,7 @@ def update_task(
 ```
 
 - FastAPI の依存注入で受け取ったセッションを使用
-- デコレータが明示的に `commit()` を実行
+- デコレータが明示的に `commit()` と `refresh()` を実行
 - テストの `dependency override` と完全に互換
 - 複数のデータベース操作をトランザクションでまとめる場合に有用
 
@@ -129,7 +129,7 @@ def update_task(
 
 ## 📦 配列フィールドの処理
 
-配列フィールドは、**部分更新ではなく完全置換**されます。
+配列フィールドは、**ペイロードに含めた値でそのまま上書き**されます。
 
 ### 配列フィールドの指定
 
@@ -165,10 +165,12 @@ PATCH /tasks/1
 }
 
 # array_fields=["tags"] の場合
-# → 結果: ["urgent", "frontend"]（完全置換）
+# → 結果: ["urgent", "frontend"]（上書き）
 
-# array_fields 未指定の場合
-# → 結果: ["urgent", "backend", "api"]（変更なし）
+# array_fields 未指定の場合も、payloadに含めた値で上書きされる
+# → 結果: ["urgent", "frontend"]
+
+# payloadに tags を含めない場合は変更されない
 ```
 
 ## 🔄 カスタム後処理（Optional Result Pattern）
@@ -419,16 +421,16 @@ def update_task(task_id: int, payload: TaskUpdate):
     pass
 ```
 
-### 2. 配列フィールドを必ず指定
+### 2. 配列フィールドの扱いは明示しておく
 
 ```python
-# ❌ 悪い例: 配列フィールドを指定していない
+# array_fields を指定しても、指定しなくても
+# payload に含めた配列フィールドはそのまま上書きされる
 @update_endpoint(TaskRepository)
 def update_task(task_id: int, payload: TaskUpdate):
     pass
-# → tags が更新されない
 
-# ✅ 良い例: 配列フィールドを明示
+# 読みやすさや意図の明示のために array_fields を指定してもよい
 @update_endpoint(TaskRepository, array_fields=["tags", "assignees"])
 def update_task(task_id: int, payload: TaskUpdate):
     pass

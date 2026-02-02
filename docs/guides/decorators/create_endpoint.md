@@ -28,7 +28,7 @@ def create_task(payload: TaskCreate):
 
 ### ユニークフィールド指定
 
-IntegrityErrorが発生した際、より明確なエラーメッセージを返します：
+IntegrityErrorが発生した際、より明確なエラーメッセージを返します（現在は先頭のフィールドのみ使用）：
 
 ```python
 @router.post("/tasks", response_model=CreateResponse)
@@ -42,7 +42,7 @@ def create_task(payload: TaskCreate):
 
 | 設定 | エラーメッセージ |
 |-----|----------------|
-| `unique_fields=["title"]` | `"Task with this title already exists"` |
+| `unique_fields=["title", "key"]` | `"Task with this title already exists"`（先頭フィールドのみ） |
 | `unique_fields` なし | `"Duplicate task detected"` |
 
 ## ⚡ 非同期サポート
@@ -268,12 +268,12 @@ def create_task(payload: TaskCreate):
 
 ```python
 @router.post("/tasks", response_model=CreateResponse)
-@create_endpoint(TaskRepository, unique_fields=["title", "key"])
+@create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(payload: TaskCreate):
     pass
 
 # 重複が発生した場合:
-# HTTPException(status_code=400, detail="Task with this title or key already exists")
+# HTTPException(status_code=400, detail="Task with this title already exists")
 ```
 
 #### 400 Bad Request - ペイロードなし
@@ -348,7 +348,7 @@ def validate_unique_title(payload, repo):
 
 ```python
 # ✅ 良い例: ユニークフィールドを明示
-@create_endpoint(TaskRepository, unique_fields=["title", "key"])
+@create_endpoint(TaskRepository, unique_fields=["title"])
 
 # ❌ 悪い例: 指定なし（エラーメッセージが不明確）
 @create_endpoint(TaskRepository)
