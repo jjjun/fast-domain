@@ -19,8 +19,7 @@ docs/
 │   ├── architecture_vision.md
 │   ├── fastapi_integration.md
 │   ├── lifecycle_hooks_guide.md
-│   ├── logging_guide.md
-│   └── migration_repom_database.md
+│   └── logging_guide.md
 ├── ideas/              💡 機能提案・アイデア
 ├── technical/          🔧 実装判断記録
 └── issue/              📋 問題管理

@@ -142,8 +142,6 @@ async def async_wrapper(*args, **kwargs):
   - ラッパー内の重複コードを関数に分離し、同期/非同期の両方で一貫したバリデーションと更新ロジックを適用
 - **テスト**
   - 新規統合テスト `tests/integration_tests/test_session_lifecycle_endpoints.py` を追加し、同期/非同期両方で暗黙セッションの update/delete が動作することを検証
-- **ドキュメント**
-  - `docs/guides/session_management_update.md` に暗黙セッション修正の追記（update/delete が自動でセッションを開くことを明記）
 
 ## 検証
 
