@@ -78,8 +78,47 @@ async def delete_task(task_id: int):  # async def に変更するだけ
 
 ## 🧩 セッション管理
 
-- `session` 引数がない場合でも、デコレータが `_db_manager` からセッションを取得し、削除処理を `with` / `async with` ブロック内で完了します。
-- 依存注入で受け取ったセッションがある場合はそのセッションを使用するため、既存の override やテストパターンとも両立します。
+デコレータは2つのセッションモードをサポートします：
+
+### 内部セッションモード（session パラメータなし）
+
+```python
+@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@delete_endpoint(TaskRepository)
+def delete_task(task_id: int):
+    pass
+```
+
+- デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
+- **トランザクションは自動的に commit されます**
+- セッションスコープはデコレータ内で完結
+- エラー時は自動的に rollback
+
+### 外部セッションモード（session パラメータあり）
+
+```python
+from fastapi import Depends
+from fast_domain.dependencies import get_db_session
+
+@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@delete_endpoint(TaskRepository)
+def delete_task(
+    task_id: int,
+    session: Session = Depends(get_db_session),
+):
+    pass
+```
+
+- FastAPI の依存注入で受け取ったセッションを使用
+- デコレータが明示的に `commit()` を実行
+- テストの `dependency override` と完全に互換
+- 複数のデータベース操作をトランザクションでまとめる場合に有用
+
+### 推奨事項
+
+- **通常のエンドポイント**: 内部セッションモード（シンプル）
+- **複雑なトランザクション**: 外部セッションモード（柔軟）
+- **テスト**: 外部セッションモードで `override_dependency`
 
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
@@ -528,5 +567,5 @@ def restore_task(task_id: int):
 
 ---
 
-**最終更新**: 2025-11-17  
-**バージョン**: 1.0
+**最終更新**: 2026-02-02  
+**バージョン**: 1.1 (トランザクション管理改善)

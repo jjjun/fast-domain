@@ -14,7 +14,46 @@ FastAPI の CRUD エンドポイントを **0コード（または最小限の�
 - ✅ **エラーハンドリング**: 404, 400 などの HTTP エラーを自動処理
 - ✅ **repom 統合**: BaseRepository と完全統合
 - ✅ **Repository Pattern A/B サポート**: Pattern A（推奨）と Pattern B（非推奨）の両方を自動検出
-- ✅ **リクエストスコープの session 対応**: FastAPI の `Depends(get_db_session)` で注入されたセッションをそのままリポジトリに渡すため、テストの dependency override も効く
+- ✅ **自動トランザクション管理**: 内部セッションモードで自動commit/rollback
+- ✅ **柔軟なセッション管理**: 内部セッションと外部セッション（`Depends(get_db_session)`）の両方をサポート
+
+### セッション管理
+
+デコレータは2つのセッションモードをサポートします：
+
+#### 内部セッションモード（推奨）
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    pass  # デコレータがトランザクションを自動管理
+```
+
+- `session` パラメータなし
+- デコレータが `_db_manager.get_sync_transaction()` でトランザクションを自動管理
+- **自動commit/rollback** でシンプルに実装可能
+- 単一のCRUD操作に最適
+
+#### 外部セッションモード（複雑な処理向け）
+
+```python
+from fastapi import Depends
+from fast_domain.dependencies import get_db_session
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(
+    payload: TaskCreate,
+    session: Session = Depends(get_db_session),
+):
+    pass  # 外部セッションを使用
+```
+
+- `session` パラメータあり
+- FastAPI の依存注入で渡されたセッションを使用
+- テストの `dependency override` と完全に互換
+- 複数のデータベース操作を1つのトランザクションにまとめる場合に有用
 
 ### Repository Pattern について
 
@@ -266,5 +305,5 @@ def read_tasks(...):
 
 ---
 
-**最終更新**: 2025-12-22  
-**バージョン**: 2.0 (非同期サポート追加)
+**最終更新**: 2026-02-02  
+**バージョン**: 2.1 (トランザクション管理改善)

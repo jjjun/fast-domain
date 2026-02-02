@@ -59,8 +59,8 @@ def delete_endpoint(
                     await session.commit()
                     return result
 
-                # 内部セッション使用時（既存の動作維持）
-                async with _db_manager.get_async_session() as session_ctx:
+                # 内部セッション使用時: get_async_transaction() で自動commit
+                async with _db_manager.get_async_transaction() as session_ctx:
                     return await _execute_async(session_ctx, args, kwargs)
 
             _hide_parameter_from_signature(func, "_deleted_result", async_wrapper)
@@ -97,8 +97,8 @@ def delete_endpoint(
                 session.commit()
                 return result
 
-            # 内部セッション使用時（既存の動作維持）
-            with _db_manager.get_sync_session() as session_ctx:
+            # 内部セッション使用時: get_sync_transaction() で自動commit
+            with _db_manager.get_sync_transaction() as session_ctx:
                 return _execute_sync(session_ctx, args, kwargs)
 
         _hide_parameter_from_signature(func, "_deleted_result", sync_wrapper)

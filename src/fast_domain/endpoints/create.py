@@ -70,8 +70,8 @@ def create_endpoint(
                         result['item'] = result['_model'].to_dict()
                         return result
 
-                    # 内部セッション使用時（既存の動作維持）
-                    async with _db_manager.get_async_session() as session_ctx:
+                    # 内部セッション使用時: get_async_transaction() で自動commit
+                    async with _db_manager.get_async_transaction() as session_ctx:
                         repo = create_repository_instance(repository_class, session_ctx)
                         return await _perform_create_async(repo, payload)
 
@@ -128,8 +128,8 @@ def create_endpoint(
                     result['item'] = result['_model'].to_dict()
                     return result
 
-                # 内部セッション使用時（既存の動作維持）
-                with _db_manager.get_sync_session() as session_ctx:
+                # 内部セッション使用時: get_sync_transaction() で自動commit
+                with _db_manager.get_sync_transaction() as session_ctx:
                     repo = create_repository_instance(repository_class, session_ctx)
                     return _perform_create(repo, payload)
 

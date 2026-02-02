@@ -84,8 +84,48 @@ async def update_task(  # async def に変更するだけ
 
 ## 🧩 セッション管理
 
-- FastAPI から `session` を受け取らない場合でも、デコレータが `_db_manager` からセッションを取得してラッパー全体を実行し、`save()` まで安全に完了します。
-- `session` を受け取る場合は、提供されたセッションがそのまま使用されるため、依存注入やテストの override とも整合します。
+デコレータは2つのセッションモードをサポートします：
+
+### 内部セッションモード（session パラメータなし）
+
+```python
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
+
+- デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
+- **トランザクションは自動的に commit されます**
+- セッションスコープはデコレータ内で完結
+- エラー時は自動的に rollback
+
+### 外部セッションモード（session パラメータあり）
+
+```python
+from fastapi import Depends
+from fast_domain.dependencies import get_db_session
+
+@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@update_endpoint(TaskRepository)
+def update_task(
+    task_id: int,
+    payload: TaskUpdate,
+    session: Session = Depends(get_db_session),
+):
+    pass
+```
+
+- FastAPI の依存注入で受け取ったセッションを使用
+- デコレータが明示的に `commit()` を実行
+- テストの `dependency override` と完全に互換
+- 複数のデータベース操作をトランザクションでまとめる場合に有用
+
+### 推奨事項
+
+- **通常のエンドポイント**: 内部セッションモード（シンプル）
+- **複雑なトランザクション**: 外部セッションモード（柔軟）
+- **テスト**: 外部セッションモードで `override_dependency`
 
 ## 📦 配列フィールドの処理
 
@@ -558,5 +598,5 @@ def update_task(
 
 ---
 
-**最終更新**: 2025-11-17  
-**バージョン**: 1.0
+**最終更新**: 2026-02-02  
+**バージョン**: 1.1 (トランザクション管理改善)

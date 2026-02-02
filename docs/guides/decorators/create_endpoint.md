@@ -120,6 +120,50 @@ def create_task(
     return _created_result
 ```
 
+## 🧩 セッション管理
+
+デコレータは2つのセッションモードをサポートします：
+
+### 内部セッションモード（session パラメータなし）
+
+```python
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    pass
+```
+
+- デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
+- **トランザクションは自動的に commit されます**
+- セッションスコープはデコレータ内で完結
+- エラー時は自動的に rollback
+
+### 外部セッションモード（session パラメータあり）
+
+```python
+from fastapi import Depends
+from fast_domain.dependencies import get_db_session
+
+@router.post("/tasks", response_model=CreateResponse)
+@create_endpoint(TaskRepository)
+def create_task(
+    payload: TaskCreate,
+    session: Session = Depends(get_db_session),
+):
+    pass
+```
+
+- FastAPI の依存注入で受け取ったセッションを使用
+- デコレータが明示的に `commit()` と `refresh()` を実行
+- テストの `dependency override` と完全に互換
+- 複数のデータベース操作をトランザクションでまとめる場合に有用
+
+### 推奨事項
+
+- **通常のエンドポイント**: 内部セッションモード（シンプル）
+- **複雑なトランザクション**: 外部セッションモード（柔軟）
+- **テスト**: 外部セッションモードで `override_dependency`
+
 ## 📤 結果の構造
 
 ### デフォルトの結果
@@ -438,5 +482,5 @@ def create_task(
 
 ---
 
-**最終更新**: 2025-11-17  
-**バージョン**: 1.0
+**最終更新**: 2026-02-02  
+**バージョン**: 1.1 (トランザクション管理改善)
