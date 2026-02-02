@@ -22,7 +22,6 @@ docs/
 │   ├── logging_guide.md
 │   └── migration_repom_database.md
 ├── ideas/              💡 機能提案・アイデア
-├── research/           🔬 技術調査
 ├── technical/          🔧 実装判断記録
 └── issue/              📋 問題管理
     ├── README.md
@@ -65,11 +64,6 @@ docs/
 
 **命名**: `<feature_name>.md`
 
-### research/ - 技術調査
-技術的な実現可能性を調査する詳細資料。
-
-**命名**: `<topic_name>.md`
-
 ### technical/ - 実装判断記録
 実装済み機能の「なぜこうなったか」を記録。
 
@@ -85,7 +79,7 @@ docs/
 ## 🔄 情報のライフサイクル
 
 ```
-ideas/ → research/ → issue/active/ → issue/completed/ → technical/ → guides/
+ideas/ → issue/active/ → issue/completed/ → technical/ → guides/
 ```
 
 詳細は各ディレクトリのREADME.mdを参照してください。

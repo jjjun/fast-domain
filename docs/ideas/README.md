@@ -134,8 +134,6 @@ If you're writing:
 ```
 docs/ideas/         → Initial concept and exploration
     ↓
-docs/research/      → Technical investigation and feasibility study
-    ↓
 docs/issue/active/  → Concrete implementation plan
     ↓
 docs/issue/completed/ → Implementation complete
@@ -202,16 +200,11 @@ When evaluating ideas, consider:
 
 ## Moving Ideas Forward
 
-### To Research Phase
-When an idea requires technical investigation:
-1. Create detailed analysis in `docs/research/[idea_name].md`
-2. Update idea status to "Research"
-3. Link research document in the idea file
-
 ### To Implementation Phase
 When an idea is ready for implementation:
 1. Create issue file in `docs/issue/active/XXX_[idea_name].md`
 2. Update status to "Planning" or "Ready for Implementation"
+3. Document technical investigation in the issue file if needed
 
 ## Archived Ideas
 
@@ -221,5 +214,4 @@ Ideas that are no longer relevant or have been superseded can be archived by upd
 
 For questions about the ideas process, refer to:
 - `docs/issue/README.md` - Issue management workflow
-- `docs/research/README.md` - Research documentation guidelines
 - Project maintainers via GitHub Discussions
