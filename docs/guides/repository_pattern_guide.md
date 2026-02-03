@@ -52,28 +52,34 @@ class UserRepository(BaseRepository[User]):
 repo = UserRepository(User, session)
 ```
 
-### Pattern B（非推奨パターン）
+### Pattern B（条件付き推奨パターン）
 
 ```python
 from repom.base_repository import BaseRepository
 from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
-    """Pattern B: 明示的な __init__（非推奨）"""
+    """Pattern B: 明示的な __init__"""
     def __init__(self, session=None):
         super().__init__(User, session)
+        self.cache_enabled = True  # カスタム初期化
 ```
 
 **特徴:**
+- ✅ **カスタム初期化**: 追加の設定や処理が可能
+- ⚠️ **単純な場合は非推奨**: カスタム初期化がないなら Pattern A を使う
 - ⚠️ **冗長**: `User` を2回指定（Generic と __init__ で）
-- ⚠️ **保守性**: モデル変更時に2箇所修正が必要
-- ⚠️ **非推奨**: repom では推奨されていない
 
 **インスタンス化:**
 ```python
 # Pattern B: session のみを渡す
 repo = UserRepository(session=session)
 ```
+
+**Pattern B を使うべき場合:**
+- カスタム設定が必要（キャッシュ、ロギング、検証ルール等）
+- 複雑な初期化ロジック
+- リポジトリ固有の状態管理
 
 ---
 
@@ -120,67 +126,54 @@ fast-domain の以下の箇所で Pattern A/B を自動サポート：
 
 ## 使用例
 
-### Pattern A を使う（推奨）
+### Pattern A（シンプルなリポジトリ）
 
 ```python
-# models.py
-from repom.database import Base
-from sqlalchemy import Column, Integer, String
-
-class User(Base):
-    __tablename__ = 'users'
-    id = Column(Integer, primary_key=True)
-    name = Column(String(100))
-    email = Column(String(100), unique=True)
-
-
 # repositories.py
 from repom.base_repository import BaseRepository
+from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
-    """Pattern A: __init__ なし"""
-    pass
-
+    pass  # __init__ なし
 
 # routes.py
 from fastapi import APIRouter, Depends
-from fast_domain.decorators import list_endpoint, read_endpoint, create_endpoint
-from fast_domain.dependencies import ListResponse, ItemResponse
+from fast_domain.decorators import list_endpoint
+from repom.database import get_db_session
 
 router = APIRouter()
 
-@router.get("/users", response_model=ListResponse)
+@router.get("/users")
 @list_endpoint(UserRepository)  # ← Pattern A 自動対応
 def read_users(
-    pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    session = Depends(get_db_session),  # ← セッションは Depends で取得
 ):
-    pass
-
-@router.get("/users/{user_id}", response_model=ItemResponse)
-@read_endpoint(UserRepository)  # ← Pattern A 自動対応
-def read_user(user_id: int):
-    pass
+    pass  # fast-domain が自動的にリポジトリを作成
 ```
 
-### Pattern B も動作する（互換性）
+### Pattern B（カスタム初期化あり）
 
 ```python
 # repositories.py
 class UserRepository(BaseRepository[User]):
-    """Pattern B: 明示的な __init__"""
     def __init__(self, session=None):
         super().__init__(User, session)
-
+        self.cache = {}  # カスタム設定
+        self.enable_audit = True
 
 # routes.py
-@router.get("/users", response_model=ListResponse)
+@router.get("/users")
 @list_endpoint(UserRepository)  # ← Pattern B も自動対応
-def read_users(...):
+def read_users(
+    session = Depends(get_db_session),  # ← セッションの取得方法は同じ
+):
     pass
 ```
 
-**fast-domain は両方のパターンを自動検出するため、コードを変更する必要はありません。**
+**重要**: 
+- エンドポイントでは `Depends(get_db_session)` でセッションを取得
+- fast-domain が Pattern A/B を自動検出してリポジトリを作成
+- Pattern の違いはリポジトリクラスの定義方法のみ（エンドポイントのコードは同じ）
 
 ---
 
@@ -249,117 +242,32 @@ else:
 
 ## テスト
 
-Pattern A/B の動作を検証するテストがあります：
+**テストファイル**: `tests/integration_tests/test_repository_pattern_a.py`
 
-```python
-# tests/integration_tests/test_repository_pattern_a.py
-
-class TestItemRepositoryPatternA(BaseRepository[TestItemModel]):
-    """Pattern A: __init__ なし"""
-    pass
-
-class TestItemRepositoryPatternB(BaseRepository[TestItemModel]):
-    """Pattern B: 明示的な __init__"""
-    def __init__(self, session=None):
-        super().__init__(TestItemModel, session)
-
-def test_pattern_a_works(db_test):
-    """Pattern A が動作することを確認"""
-    result = find_and_serialize(
-        TestItemRepositoryPatternA,
-        filter_params={},
-        pagination={'page': 1, 'page_size': 10},
-        order_params={},
-        session=db_test
-    )
-    assert result is not None
-
-def test_pattern_b_works(db_test):
-    """Pattern B も動作することを確認"""
-    result = find_and_serialize(
-        TestItemRepositoryPatternB,
-        filter_params={},
-        pagination={'page': 1, 'page_size': 10},
-        order_params={},
-        session=None  # get_db_session() が自動使用される
-    )
-    assert result is not None
-```
-
-**テスト結果:**
-```
-✅ 249 passed, 10 skipped
-✅ Pattern A/B 両方のテストが成功
-```
-
----
-
-## 移行ガイド
-
-### Pattern B → Pattern A への移行
-
-既存のコードを Pattern A に移行する場合：
-
-#### Before（Pattern B）
-
-```python
-class UserRepository(BaseRepository[User]):
-    def __init__(self, session=None):
-        super().__init__(User, session)  # ← User を2回指定
-```
-
-#### After（Pattern A）
-
-```python
-class UserRepository(BaseRepository[User]):
-    pass  # ← __init__ を削除するだけ
-```
-
-**移行手順:**
-
-1. `__init__` メソッドを削除
-2. テストを実行して確認
-3. 完了！（fast-domain が自動対応）
-
-**注意点:**
-
-- ❌ カスタム初期化処理がある場合は Pattern B を維持
-- ✅ シンプルな Repository は Pattern A に移行推奨
-
-### 混在も可能
-
-```python
-# Pattern A と Pattern B を混在させても OK
-class UserRepository(BaseRepository[User]):
-    pass  # Pattern A
-
-class ProductRepository(BaseRepository[Product]):
-    def __init__(self, session=None):
-        super().__init__(Product, session)  # Pattern B
-        self.custom_setting = True  # カスタム初期化
-
-# fast-domain は両方を自動検出して正しく動作
-```
+**テスト内容**:
+- Pattern A（`__init__` なし）でのリポジトリ作成と動作確認
+- Pattern B（明示的な `__init__`）でのリポジトリ作成と動作確認
+- `find_and_serialize()` / `list_endpoint()` での自動検出動作
+- セッションの有無（`session=None` / `session=db_test`）での動作
 
 ---
 
 ## まとめ
 
-| 項目 | Pattern A | Pattern B |
-|------|-----------|-----------|
-| **推奨度** | ✅ 推奨 | ⚠️ 非推奨 |
-| **__init__** | なし | あり |
-| **Model 指定** | 1回（Generic） | 2回（Generic + __init__） |
-| **コード量** | 少ない | やや多い |
-| **保守性** | 高い | やや低い |
-| **fast-domain 対応** | ✅ 完全対応 | ✅ 完全対応 |
+**Pattern 選択ガイド:**
 
-**推奨事項:**
+| 状況 | 推奨パターン |
+|------|-------------|
+| シンプルなリポジトリ | ✅ **Pattern A**（`__init__` なし） |
+| カスタム初期化が必要 | ✅ **Pattern B**（`__init__` あり） |
+| どちらでも動作 | ✅ fast-domain が自動検出 |
 
-1. ✅ **新規コードは Pattern A を使用**
-2. ✅ **既存コードも可能なら Pattern A に移行**
-3. ✅ **カスタム初期化が必要な場合のみ Pattern B**
-4. ✅ **fast-domain は両方を自動サポートするので混在OK**
+**重要ポイント:**
+
+1. **Pattern A**: カスタム初期化が不要なら、こちらを使う（シンプル）
+2. **Pattern B**: カスタム設定・複雑な初期化が必要なら、こちらを使う
+3. **エンドポイント**: どちらのパターンでも `Depends(get_db_session)` でセッション取得
+4. **混在OK**: プロジェクト内で両方のパターンを使っても問題なし
 
 ---
 
