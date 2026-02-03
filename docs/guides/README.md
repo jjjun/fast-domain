@@ -8,7 +8,6 @@
 
 ### 🚀 Getting Started
 
-- **[FastAPI Integration Guide](./fastapi_integration.md)** - FastAPI との統合方法
 - **[Architecture Vision](./architecture_vision.md)** - アーキテクチャの設計思想
 
 ### 🔧 Core Features
@@ -65,7 +64,6 @@ docs/guides/
 ├── README.md                           # このファイル
 ├── architecture_vision.md              # アーキテクチャ設計思想
 ├── async_support_guide.md              # 非同期サポート
-├── fastapi_integration.md              # FastAPI 統合
 ├── lifecycle_hooks_guide.md            # ライフサイクルフック
 ├── logging_guide.md                    # ロギング
 ├── repository_pattern_guide.md         # Repository Pattern A/B

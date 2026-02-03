@@ -17,7 +17,6 @@ docs/
 │   ├── testing/        🧪 テストガイド
 │   ├── repository_pattern_guide.md  # 🆕 Pattern A/B サポート
 │   ├── architecture_vision.md
-│   ├── fastapi_integration.md
 │   ├── lifecycle_hooks_guide.md
 │   └── logging_guide.md
 ├── ideas/              💡 機能提案・アイデア
