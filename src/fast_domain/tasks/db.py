@@ -1,5 +1,6 @@
 """データベース関連のタスク"""
 from repom.scripts.db_backup import main as db_backup_main
+from repom.scripts.db_sync_master import main as db_sync_master_main
 from invoke import task
 
 
@@ -50,23 +51,6 @@ def reset(c):
     _exec_reset(c)
 
 
-def _exec_seed(c):
-    """データベースに初期データを投入（実装部分）"""
-    print("Seeding database with initial data...")
-    # プロジェクト固有のシードスクリプトを実行
-    # c.run("poetry run python scripts/seed_data.py", pty=False)
-    print("Seeding complete!")
-
-
-@task
-def seed(c):
-    """データベースに初期データを投入"""
-    _exec_seed(c)
-
-
-"""データベースバックアップ関連のタスク"""
-
-
 def _exec_backup():
     """データベースのバックアップを実行する（実装部分）"""
     db_backup_main()
@@ -76,6 +60,17 @@ def _exec_backup():
 def backup(c):
     """データベースのバックアップを実行する"""
     _exec_backup()
+
+
+def _exec_master_data_sync():
+    """マスターデータを同期（実装部分）"""
+    db_sync_master_main()
+
+
+@task
+def master_data_sync(c):
+    """マスターデータを同期（Upsert）"""
+    _exec_master_data_sync()
 
 
 if __name__ == "__main__":
