@@ -80,6 +80,8 @@ submod/repom/data/
 .env
 tests/test_local.py
 uploads/*
+alembic.ini
+alembic/*
 # ==========
 
 # keep empty directories
