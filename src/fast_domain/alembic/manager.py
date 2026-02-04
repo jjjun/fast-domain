@@ -73,7 +73,7 @@ def get_versions_dir() -> Path:
         config.read(alembic_ini_path, encoding='utf-8')
 
         if config.has_option('alembic', 'version_locations'):
-            version_locations = config.get('alembic', 'version_locations')
+            version_locations = config.get('alembic', 'version_locations', raw=True)
             # %(here)s を実際のパスに置換
             version_locations = version_locations.replace('%(here)s', str(get_project_root()))
             return Path(version_locations)
