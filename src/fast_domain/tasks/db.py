@@ -1,9 +1,9 @@
 """データベース関連のタスク"""
 from repom.scripts.db_backup import main as db_backup_main
 from repom.scripts.db_sync_master import main as db_sync_master_main
+from repom.scripts.alembic_init import main as alembic_init_main
+from repom.scripts.alembic_reset import main as alembic_reset_main
 from invoke import task
-
-from fast_domain.alembic.manager import setup_alembic, clear_versions_dir
 
 
 def _exec_migrate(c):
@@ -52,20 +52,18 @@ def reset(c):
 
 def _exec_alembic_setup(c, message="init"):
     """alembic 管理の初期化（実装部分）"""
-    # alembic.ini と versions ディレクトリをセットアップ
-    if not setup_alembic():
-        print("Alembic setup was skipped (already configured).")
-        return
+    # repom の alembic_init を使用
+    alembic_init_main()
 
     # 初期マイグレーションファイルを作成
-    print("Creating initial migration file...")
+    print("\nCreating initial migration file...")
     c.run(f"poetry run alembic revision --autogenerate -m \"{message}\"", pty=False)
 
     # マイグレーションを適用
-    print("Applying migrations...")
+    print("\nApplying migrations...")
     c.run("poetry run alembic upgrade head", pty=False)
 
-    print("Alembic setup complete!")
+    print("\n✓ Alembic setup complete!")
 
 
 @task
@@ -74,24 +72,26 @@ def alembic_setup(c, message="init"):
     _exec_alembic_setup(c, message=message)
 
 
-def _exec_reset_migration(c):
-    """マイグレーションファイルを全削除（実装部分）"""
-    print("Clearing all migration files...")
-    deleted_count = clear_versions_dir()
+def _exec_reset_migration(c, message="init"):
+    """マイグレーションをリセット（実装部分）"""
+    # repom の alembic_reset を使用（テーブル削除 + ファイル削除）
+    alembic_reset_main()
 
-    if deleted_count > 0:
-        print(f"\n✓ Deleted {deleted_count} migration file(s)")
-        print("\nNote: You may need to run 'poetry run alembic stamp base' to reset DB migration state.")
-    else:
-        print("\nNo migration files to delete.")
+    # 初期マイグレーションファイルを作成
+    print("\nCreating initial migration file...")
+    c.run(f"poetry run alembic revision --autogenerate -m \"{message}\"", pty=False)
 
-    # マイグレーション管理テーブルを削除する処理が無い
+    # マイグレーションを適用（alembic_version テーブルに値を入れる）
+    print("\nApplying migrations...")
+    c.run("poetry run alembic upgrade head", pty=False)
+
+    print("\n✓ Migration reset complete!")
 
 
 @task
-def reset_migration(c):
-    """マイグレーションファイルを全削除（versions ディレクトリを空にする）"""
-    _exec_reset_migration(c)
+def reset_migration(c, message="init"):
+    """マイグレーションをリセット（テーブル・ファイル削除 + 初期マイグレーション作成・適用）"""
+    _exec_reset_migration(c, message=message)
 
 
 def _exec_backup():
