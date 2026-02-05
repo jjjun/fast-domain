@@ -89,6 +89,16 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: _db_manager 用テーブル作成をテスト内で自動化
 - **成果**: 手動のDB作成なしで統合テストが成功
 
+### [#013: タスクローダーの複数ディレクトリ対応](completed/013_task_loader_multiple_directories.md)
+- **完了日**: 2026-02-05
+- **概要**: パッケージベース運用に方針変更しクローズ
+- **成果**: repom discovery に統一、ディレクトリ複数対応は保留
+
+### [#013: タスクローダーの複数ディレクトリ対応](completed/013_task_loader_multiple_directories.md)
+- **完了日**: 2026-02-05
+- **概要**: パッケージベース運用に方針変更しクローズ
+- **成果**: repom discovery に統一、ディレクトリ複数対応は保留
+
 ---
 
 ## 🚧 作業中 Issue
@@ -138,16 +148,4 @@ Fast Domain プロジェクトの問題管理。
 - **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
 - **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証
 
-### [#013: タスクローダーの複数ディレクトリ対応](active/013_task_loader_multiple_directories.md)
-- **作成日**: 2026-01-30
-- **優先度**: 中
-- **複雑度**: 中
-- **概要**: invoke タスクローダーで複数ディレクトリからタスクを読み込めるように改善
-- **状態**: 計画中
-- **主な機能**:
-  - `task_directories` プロパティ追加（複数ディレクトリ指定）
-  - `get_task_directories()`, `add_task_directory()` メソッド追加
-  - ルーター検出と同じ API パターンで統一
-  - タスクのマージ処理と名前衝突検出
-- **実装Phase**: Phase 1（Config拡張） → Phase 2（loader修正） → Phase 3（エラーハンドリング） → Phase 4（テスト・ドキュメント）
 
