@@ -94,10 +94,10 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: パッケージベース運用に方針変更しクローズ
 - **成果**: repom discovery に統一、ディレクトリ複数対応は保留
 
-### [#013: タスクローダーの複数ディレクトリ対応](completed/013_task_loader_multiple_directories.md)
+### [#007: update_endpoint に array_fields パラメータを追加](completed/007_update_endpoint_array_fields.md)
 - **完了日**: 2026-02-05
-- **概要**: パッケージベース運用に方針変更しクローズ
-- **成果**: repom discovery に統一、ディレクトリ複数対応は保留
+- **概要**: update_endpoint に array_fields を追加して標準化
+- **成果**: 配列フィールド更新がデコレータで完結
 
 ---
 
@@ -115,16 +115,6 @@ Fast Domain プロジェクトの問題管理。
   - エラー時は起動中断
 - **成果**: Phase 1-3完了、全89テスト成功、カバレッジ76%
 
-### [#007: update_endpoint に array_fields パラメータを追加](active/007_update_endpoint_array_fields.md)
-- **作成日**: 2025-12-09
-- **優先度**: 中
-- **複雑度**: 中
-- **概要**: 配列フィールドの更新処理を標準化
-- **状態**: 提案段階
-- **主な機能**:
-  - `@update_endpoint(repository, array_fields=["field1", "field2"])` でゼロコード実装
-  - 配列フィールドの特殊処理を自動化
-  - 後方互換性を維持
 
 ### [#008: ユーザ管理と認証機能の実装](active/008_fastapi_users_authentication.md)
 - **作成日**: 2025-12-14
