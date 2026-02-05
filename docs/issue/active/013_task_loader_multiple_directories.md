@@ -49,14 +49,14 @@ repom に **汎用 discovery インフラ**が追加されたため、実装が�
 config.tasks.task_directory = "tasks"  # ✅ OK
 
 # 現在: 複数ディレクトリは不可
-config.tasks.task_directory = ["tasks", "scripts/tasks"]  # ❌ エラー
+config.tasks.task_directory = ["tasks", "src/fast_domain/scripts/tasks"]  # ❌ エラー
 ```
 
 ### 期待される動作
 
 ```python
 # 複数ディレクトリ指定（ルーターと同じ API）
-config.tasks.task_directories = ["tasks", "scripts/tasks", "automation"]
+config.tasks.task_directories = ["tasks", "src/fast_domain/scripts/tasks", "automation"]
 
 # または動的に追加
 config.tasks.add_task_directory("custom_tasks")
@@ -71,7 +71,7 @@ ns = load_tasks_from_config()
 
 1. **複数ディレクトリ対応**
    - `task_directories: str | list[str] | None` の追加
-   - カンマ区切り文字列も受け入れる（例: `"tasks,scripts/tasks"`）
+- カンマ区切り文字列も受け入れる（例: `"tasks,src/fast_domain/scripts/tasks"`）
    - 各ディレクトリから読み込んだタスクを単一の Collection にマージ
 
 2. **後方互換性の維持**
@@ -161,7 +161,7 @@ class TaskConfig:
             
         Example:
             config.tasks.add_task_directory("custom_tasks")
-            config.tasks.add_task_directory("scripts/automation")
+            config.tasks.add_task_directory("src/fast_domain/scripts/automation")
         """
         if not self.task_directories:
             self.task_directories = [path]

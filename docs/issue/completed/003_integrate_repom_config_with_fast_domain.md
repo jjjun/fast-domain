@@ -139,7 +139,7 @@ EXEC_ENV=dev
 
 #### 1-3. 動作確認スクリプト
 
-**新規作成:** `scripts/check_config.py`
+**新規作成:** `src/fast_domain/scripts/check_config.py`
 
 ```python
 """設定確認スクリプト - CONFIG_HOOKの動作を検証"""
@@ -176,7 +176,7 @@ print("\n✅ All configurations are correct!")
 
 **実行:**
 ```bash
-poetry run python scripts/check_config.py
+poetry run python -m fast_domain.scripts.check_config
 ```
 
 ---
