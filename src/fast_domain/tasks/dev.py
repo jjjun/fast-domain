@@ -2,6 +2,7 @@
 from invoke import task
 from repom.scripts.list_models import list_models as _list_models_impl
 from repom.scripts.debug_repository_queries import debug_repository_queries
+from repom.scripts.repom_info import display_config as _display_repom_info
 from typing import Type, Optional
 from repom import BaseRepository
 import importlib
@@ -18,15 +19,26 @@ def list_models(c):
     _exec_list_models()
 
 
+def _exec_repom_info():
+    """repom 設定情報の表示（実装部分）"""
+    _display_repom_info()
+
+
+@task
+def repom_info(c):
+    """repom 設定情報を表示"""
+    _exec_repom_info()
+
+
 def _import_repository_class(fqcn: str) -> Type[BaseRepository]:
     """完全修飾クラス名からリポジトリクラスをインポート
-    
+
     Args:
         fqcn: 完全修飾クラス名 (例: "fast_domain.invoke.repository.TaskLogRepository")
-    
+
     Returns:
         Type[BaseRepository]: リポジトリクラス
-    
+
     Raises:
         ValueError: インポートに失敗した場合
     """
@@ -34,11 +46,11 @@ def _import_repository_class(fqcn: str) -> Type[BaseRepository]:
         module_path, class_name = fqcn.rsplit('.', 1)
         module = importlib.import_module(module_path)
         repo_class = getattr(module, class_name)
-        
+
         # BaseRepository のサブクラスか確認
         if not issubclass(repo_class, BaseRepository):
             raise ValueError(f"{class_name} is not a subclass of BaseRepository")
-        
+
         return repo_class
     except (ValueError, AttributeError, ImportError) as e:
         raise ValueError(f"Failed to import repository class '{fqcn}': {e}")
@@ -59,14 +71,14 @@ def _exec_debug_repository(repo_class: Optional[Type[BaseRepository]]):
         print()
         print("=" * 70)
         return
-    
+
     debug_repository_queries(repo_class)
 
 
 @task
 def debug_repository(c, repo=None):
     """リポジトリのパフォーマンスを調査（find/to_dict のクエリログ表示）
-    
+
     Args:
         repo: 完全修飾クラス名 (例: "fast_domain.invoke.repository.TaskLogRepository")
     """
@@ -83,5 +95,5 @@ def debug_repository(c, repo=None):
             return
     else:
         repo_class = None
-    
+
     _exec_debug_repository(repo_class)
