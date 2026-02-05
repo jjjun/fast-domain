@@ -2,6 +2,7 @@
 
 ## ステータス
 - **作成日**: 2026-02-04
+- **完了日**: 2026-02-05
 - **優先度**: 高
 - **複雑度**: 中
 
@@ -18,24 +19,33 @@
 1. **テスト用モデルのロード経路を確認**
    - `tests/conftest.py` の `load_test_models()` が全テストで確実に実行されているか
    - `create_test_fixtures(model_loader=load_test_models)` が期待通りの順序で呼ばれているか
+   - `Base.metadata.create_all()` の対象が `repom.database.Base` であることを確認
 
 2. **テーブル作成タイミングの確認**
    - `create_test_fixtures()` 内で `Base.metadata.create_all()` が実行されることを確認
-   - もし未実行なら、セッションスコープの fixture で明示的に `create_all()` を追加する方針を検討
+   - `reset_sqlalchemy_state` により `BaseModel.metadata.clear()` が走ってもテーブルが消えないことを確認
+   - もし未作成なら、セッションスコープの fixture で明示的に `create_all()` を追加する方針を検討
 
 3. **テスト側の利用方法を統一**
    - Repository を使うテストは必ず `session=db_test` を渡す
    - テストファイル内の独自 fixture 定義がないか確認
    - `EXEC_ENV='test'` が import 前に設定されることを確認
+   - `repom.database._db_manager` を使うテストは **db_test と別エンジン**になる点を明記
 
 4. **統合テストの対象ファイルを重点確認**
    - `tests/integration_tests/test_crud_with_real_db.py`
    - `tests/integration_tests/test_update_endpoint_internal_session.py`
+   - `_db_manager` が使われるテストで、テーブル作成が行われているか確認
    - モデルロード・セッション利用パターンの逸脱がないか確認
 
 5. **再発防止**
-   - テストガイドに「テスト内でDBを作成する運用」を明記
+   - テストガイドに「テスト内でDBを作成する運用」と「_db_manager は別エンジン」である点を明記
    - 必要なら簡易のチェックテストを追加（テーブル存在確認）
+   - 可能なら `_db_manager` 用のテーブル作成を fixture 化して統一
+
+## 実施内容
+- `tests/conftest.py` に `_db_manager` 用のテーブル作成フィクスチャを追加（session scope, autouse）
+- 手動の `db_create` なしで統合テストが通ることを確認
 
 ## テスト計画
 - `poetry run pytest tests/integration_tests/test_crud_with_real_db.py -v`
