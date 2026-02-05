@@ -86,6 +86,29 @@ async_db_engine, async_db_test = create_async_test_fixtures(
 )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def setup_db_manager_tables():
+    """_db_manager 用のテーブルを作成（internal session テスト向け）
+
+    Note:
+    - _db_manager は db_test とは別エンジンを使用する
+    - in-memory DB でもテーブルが存在するよう、セッション開始時に作成する
+    """
+    from repom.database import _db_manager, Base
+
+    # テスト用モデルをロード
+    load_test_models()
+
+    # _db_manager のエンジンでテーブル作成
+    engine = _db_manager.get_sync_engine()
+    Base.metadata.create_all(bind=engine)
+
+    yield
+
+    # テスト終了時にクリーンアップ
+    Base.metadata.drop_all(bind=engine)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def setup_test_task_directory():
     """テスト環境用のタスクディレクトリを設定
