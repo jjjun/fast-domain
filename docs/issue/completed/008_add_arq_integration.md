@@ -276,7 +276,7 @@ __all__ = [
 ### Phase 3: ドキュメント
 
 - [ ] **Step 9**: 使い方ガイド作成
-  - `docs/guides/arq_integration.md`
+    - `docs/guides/arq/arq_integration.md`
   - Config 設定方法
   - 基本的な使い方
   - mine-py からの移行ガイド
@@ -347,7 +347,7 @@ auth 機能と同じパターンで実装：
 - `tests/unit_tests/arq/test_dependencies.py`
 - `tests/unit_tests/arq/test_lifespan.py`
 - `tests/integration_tests/test_arq_integration.py`
-- `docs/guides/arq_integration.md`
+- `docs/guides/arq/arq_integration.md`
 
 ### 変更ファイル
 

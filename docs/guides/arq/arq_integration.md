@@ -12,6 +12,10 @@ fast-domain は Arq Redis Pool の自動ライフサイクル管理を提供し�
 - ✅ **Config ベース**: `config.arq.enable = True` で有効化
 - ✅ **シンプルな API**: `get_redis_pool()` で Redis Pool を取得
 - ✅ **オプショナル**: arq を使わないプロジェクトには影響なし
+- ✅ **Docker 自動化**: Redis の起動/停止と自動起動（オプション）
+
+Redis の Docker 管理は別ガイドにまとめています:
+- [Redis Docker Automation Guide](./redis_docker.md)
 
 ## インストール
 
@@ -147,6 +151,8 @@ poetry run arq src.workers.my_worker.WorkerSettings
 | `pool_min_size` | `int \| None` | `None` | 最小接続プール数（オプション） |
 | `pool_max_size` | `int \| None` | `None` | 最大接続プール数（オプション） |
 | `timeout` | `int` | `10` | 接続タイムアウト（秒） |
+| `redis_docker_auto_start` | `bool` | `False` | Redis を Docker で自動起動 |
+| `redis_docker_start_timeout` | `int` | `30` | Redis 起動待機タイムアウト（秒） |
 
 ### 設定例
 
@@ -164,6 +170,10 @@ def hook_config(config):
     config.arq.pool_min_size = 1
     config.arq.pool_max_size = 10
     config.arq.timeout = 30
+
+    # Docker 自動起動（オプション）
+    config.arq.redis_docker_auto_start = True
+    config.arq.redis_docker_start_timeout = 30
     
     return config
 ```

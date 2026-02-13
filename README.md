@@ -37,6 +37,14 @@ poetry run pytest --cov=fast_domain
 - `tests/unit_tests/` - ユニットテスト
 - `tests/integration_tests/` - 統合テスト
 
+## 診断コマンド
+
+設定や Redis 接続状態をまとめて確認できます。
+
+```bash
+poetry run fast-domain-info
+```
+
 ## ルーティングの設定
 
 `config.router_paths`にPythonパッケージ名を指定して、そのパッケージ配下の`.py`ファイルから`router`を自動的に読み込みます。

@@ -126,7 +126,8 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
   - `USE_REAL_REDIS=true` で Docker Redis と連携
   - 既存の `test_arq_integration.py` を拡張
 - [ ] ドキュメント更新
-  - `/docs/guides/arq_integration.md` - Redis Docker 管理を追加
+  - `/docs/guides/arq/arq_integration.md` - Arq 基本ガイド
+  - `/docs/guides/arq/redis_docker.md` - Redis Docker 管理を追加
   - README.md - `fast-domain-info` の使い方を追加
   - redis_docker_auto_start の設定例を追加
 
@@ -145,7 +146,8 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 
 ## 関連ドキュメント
 
-- [Arq Redis Pool 統合ガイド](../../guides/arq_integration.md)
+- [Arq Redis Pool 統合ガイド](../../guides/arq/arq_integration.md)
+- [Redis Docker Automation Guide](../../guides/arq/redis_docker.md)
 - [repom PostgreSQL Docker 管理](../../../submod/repom/repom/scripts/postgresql/manage.py)
 - [repom_info スクリプト](../../../submod/repom/repom/scripts/repom_info.py) - 参考実装
 - [Architecture Vision](../../guides/architecture_vision.md)
