@@ -99,6 +99,11 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: update_endpoint に array_fields を追加して標準化
 - **成果**: 配列フィールド更新がデコレータで完結
 
+### [#014: Arq Redis Docker 自動化と起動連携](completed/014_arq_redis_docker_automation.md)
+- **完了日**: 2026-02-13
+- **概要**: Redis の Docker 起動/停止/疎通確認と API 起動前の自動起動を統合
+- **成果**: Redis 管理 CLI/Info コマンド/起動フック/Unit+Integration テスト追加
+
 ---
 
 ## 🚧 作業中 Issue
@@ -138,11 +143,5 @@ Fast Domain プロジェクトの問題管理。
 - **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
 - **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証
 
-### [#014: Arq Redis Docker 自動化と起動連携](active/014_arq_redis_docker_automation.md)
-- **作成日**: 2026-02-13
-- **優先度**: 中
-- **複雑度**: 中
-- **概要**: Redis の Docker 起動/停止/疎通確認を統合し、API サーバ起動時に自動起動オプションを提供
-- **状態**: Phase 1 - 設計・計画中
 
 

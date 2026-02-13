@@ -4,7 +4,8 @@
 - **作成日**: 2026-02-13
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Phase 1 - 設計・計画中
+- **状態**: 完了
+- **完了日**: 2026-02-13
 
 ## 問題説明
 
@@ -36,21 +37,21 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 ### Phase 1: Redis Docker 管理スクリプト ⏳
 **目標**: Redis の起動/停止を Docker で自動化
 
-- [ ] ディレクトリ構造の作成
+- [x] ディレクトリ構造の作成
   - `src/fast_domain/arq/scripts/redis/` を作成
   - repom の `scripts/postgresql/` と構造を揃える
-- [ ] `src/fast_domain/arq/scripts/redis/manage.py` の作成
+- [x] `src/fast_domain/arq/scripts/redis/manage.py` の作成
   - `start()` - Redis コンテナを起動
   - `stop()` - Redis コンテナを停止
   - `status()` - Redis の状態確認
   - `wait_for_redis()` - 起動待機（タイムアウト付き）
   - subprocess で `docker-compose` を実行
-- [ ] `src/fast_domain/arq/scripts/redis/docker-compose.yml` の追加
+- [x] `src/fast_domain/arq/scripts/redis/docker-compose.yml` の追加
   - コンテナ名: `fast_domain_redis`
   - ポート: `6379:6379`
   - ボリューム: `redis_data`
   - healthcheck: `redis-cli ping`
-- [ ] Poetry scripts の追加
+- [x] Poetry scripts の追加
   - `redis_start` → `fast_domain.arq.scripts.redis.manage:start`
   - `redis_stop` → `fast_domain.arq.scripts.redis.manage:stop`
   - `redis_status` → `fast_domain.arq.scripts.redis.manage:status`
@@ -65,7 +66,7 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 ### Phase 2: fast-domain-info コマンドの追加 ⏳
 **目標**: repom_info と同様の設定情報表示（Redis 接続状態含む）
 
-- [ ] `src/fast_domain/scripts/fast_domain_info.py` の作成
+- [x] `src/fast_domain/scripts/fast_domain_info.py` の作成
   - `display_config()` - 設定情報を表示
   - `get_arq_info()` - Arq/Redis 設定を取得
   - `test_redis_connection()` - Redis 接続テスト（repom_info の postgres テストを参考）
@@ -75,9 +76,9 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
     - Arq Configuration (enable, redis_host, redis_port, redis_database)
     - Redis Connection Test (接続状態、エラーメッセージ)
     - Environment (EXEC_ENV, CONFIG_HOOK)
-- [ ] Poetry scripts に追加
+- [x] Poetry scripts に追加
   - `fast-domain-info` → `fast_domain.scripts.fast_domain_info:main`
-- [ ] Redis 接続テスト機能
+- [x] Redis 接続テスト機能
   - `get_redis_pool()` + `ping()` を使用
   - タイムアウト: 3秒
   - 結果: `✓ Connected` / `✗ Failed: <error>`
@@ -92,19 +93,19 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 ### Phase 3: API サーバ起動前の Redis 自動起動 ⏳
 **目標**: API サーバ起動時に Redis を自動起動（オプション）
 
-- [ ] `ArqConfig` にフラグを追加
+- [x] `ArqConfig` にフラグを追加
   - `redis_docker_auto_start: bool = False` - 自動起動を有効化
   - `redis_docker_start_timeout: int = 30` - 起動待機タイムアウト（秒）
-- [ ] `src/fast_domain/startup_hooks.py` の作成
+- [x] `src/fast_domain/startup_hooks.py` の作成
   - `ensure_redis_running()` - Redis が起動していなければ起動
   - `ensure_postgres_running()` - （将来実装）PostgreSQL 自動起動
   - フックの登録パターンを確立
-- [ ] `fast_domain.run:main` の修正
+- [x] `fast_domain.run:main` の修正
   - uvicorn 起動前に `ensure_redis_running()` を呼び出す
   - `config.arq.enable and config.arq.redis_docker_auto_start` の場合のみ
   - Docker 不在時のエラーメッセージ
   - reload 時の重複起動を回避（プロセスチェック）
-- [ ] 既存の `arq_lifespan` との整理
+- [x] 既存の `arq_lifespan` との整理
   - lifespan の ping はそのまま維持（接続確認として機能）
   - 起動フックは run.py で完結
 
@@ -118,14 +119,14 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 ### Phase 4: テスト/ドキュメント ⏳
 **目標**: 実装内容のテストとドキュメント整備
 
-- [ ] Unit Tests
+- [x] Unit Tests
   - `test_redis_manage.py` - docker 起動コマンドの呼び出し（subprocess Mock）
   - `test_fast_domain_info.py` - 情報表示のテスト
   - `test_startup_hooks.py` - 起動フックのテスト
-- [ ] Integration Tests（任意）
+- [x] Integration Tests（任意）
   - `USE_REAL_REDIS=true` で Docker Redis と連携
   - 既存の `test_arq_integration.py` を拡張
-- [ ] ドキュメント更新
+- [x] ドキュメント更新
   - `/docs/guides/arq/arq_integration.md` - Arq 基本ガイド
   - `/docs/guides/arq/redis_docker.md` - Redis Docker 管理を追加
   - README.md - `fast-domain-info` の使い方を追加
@@ -143,6 +144,13 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 - API サーバ起動時に Redis 自動起動が可能（オプション）
 - 起動フックパターンが確立され、将来の postgres 自動起動に対応可能
 - ドキュメントが更新され、使い方が明確
+
+## 成果
+
+- Redis Docker 管理コマンドを追加（start/stop/status）
+- `fast-domain-info` で Redis 接続状態を可視化
+- API 起動前の Redis 自動起動フックを実装
+- Unit/Integration テスト追加と実行完了
 
 ## 関連ドキュメント
 
