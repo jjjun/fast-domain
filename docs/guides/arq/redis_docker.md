@@ -8,11 +8,11 @@ fast-domain の Arq 統合向けに、Redis を Docker で自動管理します�
 # Redis を起動
 poetry run redis_start
 
-# 状態確認（コンテナ + ping）
-poetry run redis_status
-
 # Redis を停止
 poetry run redis_stop
+
+# Redis を削除（コンテナ/ネットワーク）
+poetry run redis_remove
 ```
 
 ## API 起動時の自動起動
@@ -33,12 +33,22 @@ def hook_config(config):
 - 自動起動は uvicorn の起動前に実行されます。
 - Docker がない場合は、明確なエラーメッセージで起動が失敗します。
 
+停止と削除の違い:
+- `redis_stop`: コンテナを停止（削除しない）
+- `redis_remove`: コンテナとネットワークを削除
+
 ## fast-domain-info
 
 Redis の接続状態と設定をまとめて確認できます。
 
 ```bash
 poetry run fast-domain-info
+```
+
+invoke 経由でも実行できます。
+
+```bash
+poetry run invoke dev.fast-domain-info
 ```
 
 出力例（抜粋）:

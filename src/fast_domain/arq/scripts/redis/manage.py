@@ -3,7 +3,7 @@
 Usage:
     poetry run redis_start  # Start Redis
     poetry run redis_stop   # Stop Redis
-    poetry run redis_status # Check Redis status
+    poetry run redis_remove # Remove Redis container
 """
 
 from __future__ import annotations
@@ -57,8 +57,24 @@ def start(max_retries: int = 30) -> None:
 
 
 def stop() -> None:
-    """Stop Redis container."""
+    """Stop Redis container without removing it."""
     print("🛑 Stopping Redis container...")
+
+    try:
+        subprocess.run(
+            ["docker-compose", "-f", str(COMPOSE_FILE), "stop"],
+            check=True,
+            cwd=str(SCRIPT_DIR),
+        )
+        print("✅ Redis stopped")
+    except subprocess.CalledProcessError as exc:
+        print(f"❌ Failed to stop Redis: {exc}")
+        sys.exit(1)
+
+
+def remove() -> None:
+    """Remove Redis container and network."""
+    print("🧹 Removing Redis container...")
 
     try:
         subprocess.run(
@@ -66,9 +82,9 @@ def stop() -> None:
             check=True,
             cwd=str(SCRIPT_DIR),
         )
-        print("✅ Redis stopped")
+        print("✅ Redis removed")
     except subprocess.CalledProcessError as exc:
-        print(f"❌ Failed to stop Redis: {exc}")
+        print(f"❌ Failed to remove Redis: {exc}")
         sys.exit(1)
 
 
@@ -165,7 +181,7 @@ def _ping_redis() -> bool:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python manage.py [start|stop|status]")
+        print("Usage: python manage.py [start|stop|remove|status]")
         sys.exit(1)
 
     command = sys.argv[1]
@@ -173,9 +189,11 @@ if __name__ == "__main__":
         start()
     elif command == "stop":
         stop()
+    elif command == "remove":
+        remove()
     elif command == "status":
         status()
     else:
         print(f"Unknown command: {command}")
-        print("Usage: python manage.py [start|stop|status]")
+        print("Usage: python manage.py [start|stop|remove|status]")
         sys.exit(1)

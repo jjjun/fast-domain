@@ -22,7 +22,7 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 1. **Redis の Docker セットアップが自動化される**
    - `poetry run redis_start` で Redis コンテナが起動する
    - `poetry run redis_stop` で停止できる
-   - `poetry run redis_status` で状態/疎通を確認できる
+  - `poetry run fast-domain-info` で状態/疎通を確認できる
 
 2. **Redis 接続の確認が簡単にできる**
    - CLI/関数で ping 実行
@@ -54,7 +54,7 @@ fast-domain 側で一連の運用をまとめて提供し、開発体験を統�
 - [x] Poetry scripts の追加
   - `redis_start` → `fast_domain.arq.scripts.redis.manage:start`
   - `redis_stop` → `fast_domain.arq.scripts.redis.manage:stop`
-  - `redis_status` → `fast_domain.arq.scripts.redis.manage:status`
+  - `redis_remove` → `fast_domain.arq.scripts.redis.manage:remove`
 
 **完了基準**:
 - `poetry run redis_start/stop/status` が動作する

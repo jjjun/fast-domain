@@ -36,12 +36,24 @@ def test_start_raises_when_docker_compose_missing():
             manage.start()
 
 
-def test_stop_invokes_docker_compose_down():
-    """stop() should call docker-compose down."""
+def test_stop_invokes_docker_compose_stop():
+    """stop() should call docker-compose stop."""
     with patch("fast_domain.arq.scripts.redis.manage.subprocess.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0)
 
         manage.stop()
+
+        args = mock_run.call_args[0][0]
+        assert args[:3] == ["docker-compose", "-f", str(manage.COMPOSE_FILE)]
+        assert args[3:] == ["stop"]
+
+
+def test_remove_invokes_docker_compose_down():
+    """remove() should call docker-compose down."""
+    with patch("fast_domain.arq.scripts.redis.manage.subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0)
+
+        manage.remove()
 
         args = mock_run.call_args[0][0]
         assert args[:3] == ["docker-compose", "-f", str(manage.COMPOSE_FILE)]
