@@ -55,20 +55,23 @@ poetry run invoke dev.fast-domain-info
 
 `config.router_paths`にPythonパッケージ名を指定して、そのパッケージ配下の`.py`ファイルから`router`を自動的に読み込みます。
 
-### 設定方法
+### 設定方法（推奨）
+
+設定は `CONFIG_HOOK` で `config_hook.py` に集約する運用を推奨します。
 
 ```python
-from fast_domain.config import config
+# config_hook.py
+def hook_config(config):
+    # 単一のパスを指定
+    config.router_paths = "src.routes"
 
-# 単一のパスを指定
-config.router_paths = "src.routes"
+    # 複数のパスを指定
+    # config.router_paths = ["src.routes", "myapp.api"]
 
-# 複数のパスを指定
-config.router_paths = ["src.routes", "myapp.api"]
-
-# または add_router_path で追加
-config.add_router_path("src.routes")
-config.add_router_path("myapp.api")
+    # または add_router_path で追加
+    # config.add_router_path("src.routes")
+    # config.add_router_path("myapp.api")
+    return config
 ```
 
 ### ルーティングファイルの書き方
@@ -94,13 +97,6 @@ async def check_redis():
 ### 環境変数での設定
 
 CONFIG_HOOK経由で設定を上書きできます：
-
-```python
-# config_hook.py
-def hook_config(config):
-    config.router_paths = ["src.routes", "src.api"]
-    return config
-```
 
 ```bash
 # 環境変数で指定
@@ -135,19 +131,11 @@ export CONFIG_HOOK="myproject.config_hook:hook_config"
 poetry run fast-domain
 ```
 
-### コードから動的に切り替える
+### 注意: コードからの動的変更
 
-アプリケーション内で設定を変更することもできます：
-
-```python
-from fast_domain.config import config
-
-# ルーターパスを追加
-config.add_router_path("myapp.routes")
-
-# サーバーポートを変更
-config.server_port = 8200
-```
+`config` をアプリケーション内で直接変更する方法は、
+実行タイミングによっては反映されず、運用上の混乱を招くため非推奨です。
+設定は `config_hook` に集約してください。
 
 ## Fast Domain を単体起動してテストする
 
