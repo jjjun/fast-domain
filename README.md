@@ -3,6 +3,7 @@
 **Fast Domain** は、開発者が開発環境で試しているサービスのドメイン部分のみを簡単に、最速でサービスとして公開できるFastAPIベースのモジュラーフレームワークです。
 
 ドメイン単位でルーティングを管理し、`.env`を読み込んでルーター構成やファイル保存先を柔軟に切り替えられます。
+設定変更は `CONFIG_HOOK` で `config_hook.py` に集約する運用を推奨します。
 
 
 ## セットアップ
@@ -15,6 +16,10 @@ poetry install
 poetry run fast-domain
 # または
 poetry run python -m fast_domain.run
+
+# 設定フックを指定して起動する場合
+export CONFIG_HOOK="myproject.config_hook:hook_config"
+poetry run fast-domain
 ```
 
 ## テスト
@@ -105,7 +110,7 @@ export CONFIG_HOOK="myproject.config_hook:hook_config"
 
 ### 単体で利用する場合
 - `poetry run server` で起動すると既定値 (ポート8110) で待ち受けます。
-- 保存先ディレクトリを切り替える際は環境変数で設定するか、`FileUploadConfig.set_data_root()` でパスを指定します。
+- 保存先ディレクトリを切り替える際は `config_hook` で `config.data_path` / `config.upload_path` を設定します。
 - カスタムルーターを組み込みたい場合は環境変数で `router_factory` を設定できます。
 
 ## デフォルト時の動作
@@ -144,7 +149,7 @@ poetry run fast-domain
    poetry install
    ```
 
-2. 必要であれば `.env` にカスタム設定を記述します。
+2. 必要であれば `.env` で `CONFIG_HOOK` を指定し、設定は `config_hook.py` に集約します。
 
 3. 開発サーバーを起動します：
    ```bash

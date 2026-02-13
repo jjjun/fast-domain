@@ -77,7 +77,6 @@ submod/repom/data/
 
 # ==========
 # local
-.env
 tests/test_local.py
 uploads/*
 alembic.ini
