@@ -45,6 +45,12 @@ poetry run pytest --cov=fast_domain
 poetry run fast-domain-info
 ```
 
+invoke 経由でも実行できます。
+
+```bash
+poetry run invoke dev.fast-domain-info
+```
+
 ## ルーティングの設定
 
 `config.router_paths`にPythonパッケージ名を指定して、そのパッケージ配下の`.py`ファイルから`router`を自動的に読み込みます。
