@@ -80,6 +80,36 @@ class TestArqIntegration:
         assert value in (b"test_value", "test_value")
 
     @pytest.mark.asyncio
+    @pytest.mark.skipif(not USE_REAL_REDIS, reason="USE_REAL_REDIS=true required")
+    async def test_get_redis_pool_with_real_redis(self):
+        """get_redis_pool で実Redisに接続できることを確認"""
+        from fast_domain.config import config
+        from fast_domain.arq.dependencies import get_redis_pool, close_redis_pool
+
+        original = {
+            "enable": config.arq.enable,
+            "redis_host": config.arq.redis_host,
+            "redis_port": config.arq.redis_port,
+            "redis_database": config.arq.redis_database,
+        }
+
+        try:
+            config.arq.enable = True
+            config.arq.redis_host = os.getenv("REDIS_HOST", "localhost")
+            config.arq.redis_port = int(os.getenv("REDIS_PORT", "6379"))
+            config.arq.redis_database = int(os.getenv("REDIS_DB", "0"))
+
+            pool = await get_redis_pool()
+            result = await pool.ping()
+            assert result in (b"PONG", "PONG", True)
+        finally:
+            await close_redis_pool()
+            config.arq.enable = original["enable"]
+            config.arq.redis_host = original["redis_host"]
+            config.arq.redis_port = original["redis_port"]
+            config.arq.redis_database = original["redis_database"]
+
+    @pytest.mark.asyncio
     async def test_arq_lifespan_with_fastapi(self):
         """FastAPI と Arq lifespan の統合テスト"""
         from fastapi import FastAPI
