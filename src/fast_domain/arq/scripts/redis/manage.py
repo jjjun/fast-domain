@@ -19,8 +19,12 @@ CONTAINER_NAME = "fast_domain_redis"
 DEFAULT_PORT = 6379
 
 
-def start() -> None:
-    """Start Redis container."""
+def start(max_retries: int = 30) -> None:
+    """Start Redis container.
+
+    Args:
+        max_retries: Maximum retry count (seconds)
+    """
     print("🐳 Starting Redis container...")
 
     try:
@@ -40,7 +44,7 @@ def start() -> None:
     print("⏳ Waiting for Redis to be ready...")
 
     try:
-        wait_for_redis()
+        wait_for_redis(max_retries=max_retries)
         print("✅ Redis is ready")
         print()
         print("Connection info:")
@@ -73,28 +77,11 @@ def status() -> None:
     print("🔍 Checking Redis status...")
 
     try:
-        result = subprocess.run(
-            [
-                "docker",
-                "ps",
-                "--filter",
-                f"name={CONTAINER_NAME}",
-                "--format",
-                "{{.Status}}",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        print(f"❌ Failed to check Docker status: {exc}")
-        sys.exit(1)
-    except FileNotFoundError:
-        print("❌ docker command not found.")
-        print("Please install Docker Desktop: https://www.docker.com/products/docker-desktop")
+        status_text = _get_container_status()
+    except RuntimeError as exc:
+        print(f"❌ {exc}")
         sys.exit(1)
 
-    status_text = result.stdout.strip()
     if not status_text:
         print("✗ Redis container is not running")
         return
@@ -127,6 +114,39 @@ def wait_for_redis(max_retries: int = 30) -> None:
         time.sleep(1)
 
     raise TimeoutError(f"Redis did not start within {max_retries} seconds")
+
+
+def is_running() -> bool:
+    """Return True if Redis container is running."""
+    status_text = _get_container_status()
+    return bool(status_text)
+
+
+def _get_container_status() -> str:
+    """Return raw docker status text for the Redis container."""
+    try:
+        result = subprocess.run(
+            [
+                "docker",
+                "ps",
+                "--filter",
+                f"name={CONTAINER_NAME}",
+                "--format",
+                "{{.Status}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"Failed to check Docker status: {exc}") from exc
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "docker command not found. Install Docker Desktop: "
+            "https://www.docker.com/products/docker-desktop"
+        ) from exc
+
+    return result.stdout.strip()
 
 
 def _ping_redis() -> bool:

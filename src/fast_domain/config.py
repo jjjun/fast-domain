@@ -22,6 +22,8 @@ class ArqConfig:
         pool_min_size: 最小接続プール数（オプション）
         pool_max_size: 最大接続プール数（オプション）
         timeout: 接続タイムアウト（秒）
+        redis_docker_auto_start: Redis を Docker で自動起動するか
+        redis_docker_start_timeout: Redis 起動待機タイムアウト（秒）
     """
 
     enable: bool = field(default=False)
@@ -31,6 +33,8 @@ class ArqConfig:
     pool_min_size: int | None = field(default=None)
     pool_max_size: int | None = field(default=None)
     timeout: int = field(default=10)
+    redis_docker_auto_start: bool = field(default=False)
+    redis_docker_start_timeout: int = field(default=30)
 
 
 @dataclass

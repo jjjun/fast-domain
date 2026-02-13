@@ -18,6 +18,10 @@ def main() -> None:
     # 開発環境かどうかを判定
     is_dev = os.getenv("EXEC_ENV", "dev") == "dev"
 
+    # 起動前フック（Redis など）
+    from fast_domain.startup_hooks import ensure_redis_running
+    ensure_redis_running()
+
     # プロジェクトルートを取得
     project_root = Path(default_config.root_path)
 
