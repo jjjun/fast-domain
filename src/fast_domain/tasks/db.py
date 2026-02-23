@@ -3,6 +3,10 @@ from repom.scripts.db_backup import main as db_backup_main
 from repom.scripts.db_sync_master import main as db_sync_master_main
 from repom.scripts.alembic_init import main as alembic_init_main
 from repom.scripts.alembic_reset import main as alembic_reset_main
+from repom.postgres.manage import generate as pg_generate
+from repom.postgres.manage import start as pg_start
+from repom.postgres.manage import stop as pg_stop
+from repom.postgres.manage import remove as pg_remove
 from invoke import task
 
 
@@ -114,6 +118,50 @@ def _exec_master_data_sync():
 def master_data_sync(c):
     """マスターデータを同期（Upsert）"""
     _exec_master_data_sync()
+
+
+def _exec_postgres_generate():
+    """PostgreSQL の docker-compose.yml を生成（実装部分）"""
+    pg_generate()
+
+
+@task
+def postgres_generate(c):
+    """PostgreSQL の docker-compose.yml を生成"""
+    _exec_postgres_generate()
+
+
+def _exec_postgres_start():
+    """PostgreSQL コンテナを起動（実装部分）"""
+    pg_start()
+
+
+@task
+def postgres_start(c):
+    """PostgreSQL コンテナを起動"""
+    _exec_postgres_start()
+
+
+def _exec_postgres_stop():
+    """PostgreSQL コンテナを停止（実装部分）"""
+    pg_stop()
+
+
+@task
+def postgres_stop(c):
+    """PostgreSQL コンテナを停止"""
+    _exec_postgres_stop()
+
+
+def _exec_postgres_remove():
+    """PostgreSQL コンテナを削除（実装部分）"""
+    pg_remove()
+
+
+@task
+def postgres_remove(c):
+    """PostgreSQL コンテナを削除"""
+    _exec_postgres_remove()
 
 
 if __name__ == "__main__":

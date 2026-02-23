@@ -1,22 +1,31 @@
 """Redis Docker management tasks."""
 
 from invoke import task
-from fast_domain.arq.scripts.redis import manage as redis_manage
+
+
+@task
+def generate(c):
+    """Redis docker-compose.yml を生成（初回実行必須）"""
+    from repom.redis.manage import generate
+    generate()
 
 
 @task
 def start(c):
     """Redis を Docker で起動"""
-    redis_manage.start()
+    from repom.redis.manage import start
+    start()
 
 
 @task
 def stop(c):
     """Redis を Docker で停止"""
-    redis_manage.stop()
+    from repom.redis.manage import stop
+    stop()
 
 
 @task
 def remove(c):
     """Redis の Docker コンテナを削除"""
-    redis_manage.remove()
+    from repom.redis.manage import remove
+    remove()

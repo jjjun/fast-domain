@@ -60,5 +60,9 @@ def hook_config(config: dataclass) -> dataclass:
         config.auth.enable = True
         config.tasks.enable = True
         config.tasks.task_packages = ["fast_domain.tasks"]
+    elif config.package_name == 'repom':
+        config.pgadmin.container.enabled = True
+        # Redis コンテナ名を fast-domain 用に設定（repom デフォルト: repom_redis）
+        config.redis.container.container_name = "fast_domain_redis"
 
     return config

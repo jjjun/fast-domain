@@ -21,6 +21,7 @@ argon2-cffi = "^23.1.0"
 aiosqlite = "^0.22.0"
 invoke = "^2.2.1"
 psutil = "^6.1.1"
+psycopg = { version = "^3.1", extras = ["binary"] }
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"
@@ -42,9 +43,6 @@ build-backend = "poetry.core.masonry.api"
 [tool.poetry.scripts]
 server = "fast_domain.run:main"
 create-admin = "fast_domain.scripts.create_user:create_admin_user_sync"
-redis_start = "fast_domain.arq.scripts.redis.manage:start"
-redis_stop = "fast_domain.arq.scripts.redis.manage:stop"
-redis_remove = "fast_domain.arq.scripts.redis.manage:remove"
 fast-domain-info = "fast_domain.scripts.fast_domain_info:main"
 
 [tool.pytest.ini_options]

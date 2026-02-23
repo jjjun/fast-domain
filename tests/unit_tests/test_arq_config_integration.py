@@ -1,0 +1,47 @@
+"""Unit Tests for Arq Config integration with Repom."""
+
+import pytest
+from fast_domain.config import config as fast_domain_config
+from repom.config import config as repom_config
+
+
+class TestArqConfigIntegration:
+    """fast-domain と repom の Config 統合テスト"""
+
+    def test_redis_container_name_is_fast_domain_redis(self):
+        """Redis コンテナ名が fast_domain_redis に設定されているか"""
+        assert repom_config.redis.container.container_name == "fast_domain_redis"
+        assert repom_config.redis.container.get_container_name() == "fast_domain_redis"
+
+    def test_redis_host_from_repom_config(self):
+        """Redis host が repom_config から参照可能か"""
+        expected_host = repom_config.redis.host
+        assert expected_host == "localhost"
+
+    def test_redis_port_from_repom_config(self):
+        """Redis port が repom_config から参照可能か"""
+        expected_port = repom_config.redis.port
+        assert expected_port == 6379
+
+    def test_redis_database_from_repom_config(self):
+        """Redis database が repom_config から参照可能か"""
+        expected_db = repom_config.redis.database
+        assert expected_db == 0
+
+    def test_arq_enable_flag(self):
+        """Arq enable フラグが正しく設定されているか"""
+        assert fast_domain_config.arq.enable in (True, False)
+
+    def test_arq_redis_docker_auto_start_flag(self):
+        """Arq redis_docker_auto_start フラグが正しく設定されているか"""
+        assert isinstance(fast_domain_config.arq.redis_docker_auto_start, bool)
+
+    def test_arq_redis_docker_start_timeout(self):
+        """Arq redis_docker_start_timeout が正の整数か"""
+        assert isinstance(fast_domain_config.arq.redis_docker_start_timeout, int)
+        assert fast_domain_config.arq.redis_docker_start_timeout > 0
+
+    def test_fast_domain_config_root_path_set(self):
+        """fast-domain の root_path が正しく設定されているか"""
+        assert fast_domain_config.root_path is not None
+        assert len(fast_domain_config.root_path) > 0
