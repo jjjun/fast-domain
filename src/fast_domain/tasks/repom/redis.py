@@ -1,5 +1,4 @@
-"""Redis Docker management tasks."""
-
+"""Redis Docker コンテナ管理タスク"""
 from invoke import task
 
 

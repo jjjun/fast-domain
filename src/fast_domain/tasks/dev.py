@@ -2,7 +2,6 @@
 from invoke import task
 from repom.scripts.list_models import list_models as _list_models_impl
 from repom.scripts.debug_repository_queries import debug_repository_queries
-from repom.scripts.repom_info import display_config as _display_repom_info
 from fast_domain.scripts.fast_domain_info import display_config as _display_fast_domain_info
 from typing import Type, Optional
 from repom import BaseRepository
@@ -20,20 +19,9 @@ def list_models(c):
     _exec_list_models()
 
 
-def _exec_repom_info():
-    """repom 設定情報の表示（実装部分）"""
-    _display_repom_info()
-
-
 def _exec_fast_domain_info():
     """fast-domain 設定情報の表示（実装部分）"""
     _display_fast_domain_info()
-
-
-@task
-def repom_info(c):
-    """repom 設定情報を表示"""
-    _exec_repom_info()
 
 
 @task
