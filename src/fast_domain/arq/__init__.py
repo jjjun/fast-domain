@@ -14,7 +14,7 @@ Usage:
         def hook_config(config):
             config.arq.enable = True
             config.arq.redis_host = "localhost"
-            config.arq.redis_port = 6379
+            config.arq.redis_port = 6379  # 例: 環境に応じて設定
             return config
         ```
 
@@ -37,7 +37,7 @@ Installation:
 Configuration:
     - config.arq.enable: Enable Arq integration (default: False)
     - config.arq.redis_host: Redis host (default: "localhost")
-    - config.arq.redis_port: Redis port (default: 6379)
+    - config.arq.redis_port: Redis port (default: 6379, 環境に応じてconfig_hook.pyで設定)
     - config.arq.redis_database: Redis database (default: 0)
     - config.arq.timeout: Connection timeout (default: 10)
 

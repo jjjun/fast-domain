@@ -46,7 +46,7 @@ def hook_config(config):
     # Arq を有効化
     config.arq.enable = True
     config.arq.redis_host = "localhost"
-    config.arq.redis_port = 6379
+    config.arq.redis_port = 6379  # 例: 環境に応じて設定（標準ポート: 6379）
     config.arq.redis_database = 0
     
     return config
@@ -124,7 +124,7 @@ class WorkerSettings:
     
     redis_settings = RedisSettings(
         host="localhost",
-        port=6379,
+        port=6379,  # 例: config_hook.py で設定した値と合わせる
         database=0,
     )
     
@@ -146,7 +146,7 @@ poetry run arq src.workers.my_worker.WorkerSettings
 |---------|------|-----------|------|
 | `enable` | `bool` | `False` | Arq 機能を有効化 |
 | `redis_host` | `str` | `"localhost"` | Redis サーバーのホスト |
-| `redis_port` | `int` | `6379` | Redis サーバーのポート |
+| `redis_port` | `int` | `6379` | Redis サーバーのポート（config_hook.py で上書き可） |
 | `redis_database` | `int` | `0` | Redis データベース番号 |
 | `pool_min_size` | `int \| None` | `None` | 最小接続プール数（オプション） |
 | `pool_max_size` | `int \| None` | `None` | 最大接続プール数（オプション） |
@@ -163,7 +163,7 @@ def hook_config(config):
     # 基本設定
     config.arq.enable = True
     config.arq.redis_host = "redis.example.com"
-    config.arq.redis_port = 6379
+    config.arq.redis_port = 6379  # 例: 環境に応じて設定
     config.arq.redis_database = 1
     
     # オプション設定

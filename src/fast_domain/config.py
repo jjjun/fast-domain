@@ -17,7 +17,7 @@ class ArqConfig:
     Attributes:
         enable: Arq 機能を有効化
         redis_host: Redis サーバーのホスト
-        redis_port: Redis サーバーのポート
+        redis_port: Redis サーバーのポート（config_hook.py で環境に応じて設定）
         redis_database: Redis データベース番号
         pool_min_size: 最小接続プール数（オプション）
         pool_max_size: 最大接続プール数（オプション）
@@ -28,7 +28,7 @@ class ArqConfig:
 
     enable: bool = field(default=False)
     redis_host: str = field(default="localhost")
-    redis_port: int = field(default=6379)
+    redis_port: int = field(default=6379)  # config_hook.py で環境に応じて上書き
     redis_database: int = field(default=0)
     pool_min_size: int | None = field(default=None)
     pool_max_size: int | None = field(default=None)

@@ -27,7 +27,7 @@ async def redis_pool() -> AsyncGenerator:
 
         settings = RedisSettings(
             host=os.getenv("REDIS_HOST", "localhost"),
-            port=int(os.getenv("REDIS_PORT", "6379")),
+            port=int(os.getenv("REDIS_PORT", "6379")),  # 環境変数で上書き可能（CI/CD対応）
             database=int(os.getenv("REDIS_DB", "0")),
         )
         pool = await create_pool(settings)
@@ -229,4 +229,5 @@ class TestArqConfigValidation:
         from fast_domain.config import config
 
         assert hasattr(config, "arq")
-        assert config.arq.enable is False  # デフォルトは無効
+        # config_hook.py で有効化されている
+        assert config.arq.enable is True

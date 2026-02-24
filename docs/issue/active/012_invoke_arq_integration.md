@@ -203,7 +203,7 @@ class WorkerSettings:
     
     redis_settings = RedisSettings(
         host='localhost',
-        port=6379,
+        port=6379,  # 例: config_hook.py で設定した値と合わせる
     )
 ```
 

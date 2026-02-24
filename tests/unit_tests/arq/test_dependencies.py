@@ -25,7 +25,7 @@ class TestGetRedisPool:
         with patch("fast_domain.config.config") as mock_config:
             mock_config.arq.enable = True
             mock_config.arq.redis_host = "localhost"
-            mock_config.arq.redis_port = 6379
+            mock_config.arq.redis_port = 6379  # Mock: 標準ポート
             mock_config.arq.redis_database = 0
 
             with patch("arq.create_pool", mock_create_pool):

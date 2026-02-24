@@ -9,15 +9,11 @@ class TestArqPoolCreation:
     """Arq Redis プール生成テスト"""
 
     def test_arq_config_uses_repom_redis_config(self):
-        """ArqConfig が RepomConfig の Redis 設定を使用できる"""
-        # Redis ホスト
-        assert repom_config.redis.host == "localhost"
-
-        # Redis ポート
-        assert repom_config.redis.port == 6379
-
-        # Redis データベース
-        assert repom_config.redis.database == 0
+        """ArqConfig が RepomConfig の Redis 設定を統合的に使用しているか"""
+        # arq と repom が同じ Redis インスタンスを共有（統合性チェック）
+        assert fast_domain_config.arq.redis_host == repom_config.redis.host
+        assert fast_domain_config.arq.redis_port == repom_config.redis.port
+        assert fast_domain_config.arq.redis_database == repom_config.redis.database
 
     def test_arq_config_redis_container_name_is_correct(self):
         """Redis コンテナ名が fast_domain_redis に設定されている"""

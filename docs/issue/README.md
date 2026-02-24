@@ -104,9 +104,14 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: Redis の Docker 起動/停止/疎通確認と API 起動前の自動起動を統合
 - **成果**: Redis 管理 CLI/Info コマンド/起動フック/Unit+Integration テスト追加
 
----
-
-## 🚧 作業中 Issue
+### [#015: Redis ポート設定のハードコード問題](completed/015_redis_port_hardcoded_values.md)
+- **完了日**: 2026-02-24
+- **概要**: Redis ポート設定が複数ファイルにハードコードされている問題を解決（SSOT 原則の実現）
+- **成果**: 
+  - テスト: 具体的な値から動的参照に変更
+  - ドキュメント: 標準値 + 注記に統一
+  - ポート変更テスト: 6380 に変更してもテスト成功確認
+  - 全テスト: 319 passed, 17 skipped で成功
 
 ### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
 - **作成日**: 2025-11-21

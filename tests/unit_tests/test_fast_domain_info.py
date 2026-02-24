@@ -47,7 +47,7 @@ def test_display_config_with_repom_config(monkeypatch, capsys):
     try:
         config.arq.enable = True
         config.arq.redis_host = "localhost"
-        config.arq.redis_port = 6379
+        config.arq.redis_port = 6379  # Mock: 標準ポート
         config.arq.redis_database = 0
         config.arq.timeout = 10
 

@@ -14,14 +14,16 @@ class TestArqConfigIntegration:
         assert repom_config.redis.container.get_container_name() == "fast_domain_redis"
 
     def test_redis_host_from_repom_config(self):
-        """Redis host が repom_config から参照可能か"""
-        expected_host = repom_config.redis.host
-        assert expected_host == "localhost"
+        """Redis host が repom_config から参照可能で有効な文字列か"""
+        host = repom_config.redis.host
+        assert isinstance(host, str)
+        assert len(host) > 0
 
     def test_redis_port_from_repom_config(self):
-        """Redis port が repom_config から参照可能か"""
-        expected_port = repom_config.redis.port
-        assert expected_port == 6379
+        """Redis port が repom_config から参照可能で有効なポート番号か"""
+        port = repom_config.redis.port
+        assert isinstance(port, int)
+        assert 1 <= port <= 65535
 
     def test_redis_database_from_repom_config(self):
         """Redis database が repom_config から参照可能か"""
@@ -45,3 +47,7 @@ class TestArqConfigIntegration:
         """fast-domain の root_path が正しく設定されているか"""
         assert fast_domain_config.root_path is not None
         assert len(fast_domain_config.root_path) > 0
+
+    def test_arq_uses_same_redis_port_as_repom(self):
+        """arq と repom が同じ Redis ポートを使用しているか（統合性チェック）"""
+        assert fast_domain_config.arq.redis_port == repom_config.redis.port
