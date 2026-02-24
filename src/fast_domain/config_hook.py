@@ -53,6 +53,7 @@ def hook_config(config: dataclass) -> dataclass:
     root_path = Path(__file__).parent.parent.parent
 
     config.root_path = str(root_path)
+    config.project_name = 'fast_domain'
 
     apply_model_settings(config)
 
@@ -60,9 +61,24 @@ def hook_config(config: dataclass) -> dataclass:
         config.auth.enable = True
         config.tasks.enable = True
         config.tasks.task_packages = ["fast_domain.tasks"]
+        config.arq.enable = True
+        config.arq.redis_docker_auto_start = True
+        config.arq.redis_docker_start_timeout = 6
     elif config.package_name == 'repom':
+        # PostgreSQL
+        config.postgres.container.container_name = "fast_domain_postgres"
+        config.postgres.container.host_port = 5434
+        config.postgres.port = 5434
+        config.postgres.container.volume_name = "fast_domain_postgres_data"
+        config.postgres.database = "fast_domain"
+        # pgAdmin
         config.pgadmin.container.enabled = True
-        # Redis コンテナ名を fast-domain 用に設定（repom デフォルト: repom_redis）
+        config.pgadmin.container.container_name = "fast_domain_pgadmin"
+        config.pgadmin.container.host_port = 5052
+        config.pgadmin.container.volume_name = "fast_domain_pgadmin_data"
+        # Redis
         config.redis.container.container_name = "fast_domain_redis"
+        config.redis.container.volume_name = "fast_domain_redis_data"
+        config.redis.port = 6381
 
     return config

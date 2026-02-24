@@ -34,6 +34,6 @@ def ensure_redis_running() -> None:
 
     logger.info("Redis auto-start enabled; starting container")
     try:
-        manager.start(max_retries=config.arq.redis_docker_start_timeout)
-    except TimeoutError as exc:
+        manager.start()
+    except (TimeoutError, SystemExit) as exc:
         raise RuntimeError(f"Failed to start Redis via Docker: {exc}") from exc
