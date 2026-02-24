@@ -72,16 +72,13 @@ def hook_config(config: dataclass) -> dataclass:
         config.postgres.container.container_name = "fast_domain_postgres"
         config.postgres.container.host_port = 5434
         config.postgres.port = 5434
-        config.postgres.container.volume_name = "fast_domain_postgres_data"
         config.postgres.database = "fast_domain"
         # pgAdmin
         config.pgadmin.container.enabled = True
         config.pgadmin.container.container_name = "fast_domain_pgadmin"
         config.pgadmin.container.host_port = 5052
-        config.pgadmin.container.volume_name = "fast_domain_pgadmin_data"
         # Redis
         config.redis.container.container_name = "fast_domain_redis"
-        config.redis.container.volume_name = "fast_domain_redis_data"
         config.redis.port = 6381
 
     return config
