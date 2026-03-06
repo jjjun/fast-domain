@@ -113,19 +113,22 @@ Fast Domain プロジェクトの問題管理。
   - ポート変更テスト: 6380 に変更してもテスト成功確認
   - 全テスト: 319 passed, 17 skipped で成功
 
-### [#016: invoke info タスクが PostgreSQL 未起動時に停止する](active/016_invoke_info_hang_with_postgres_down.md)
-- **作成日**: 2026-03-06
-- **優先度**: 高
-- **複雑度**: 中
-- **概要**: `db_type=postgres` かつ PostgreSQL 停止時に `invoke repom.info` / `invoke dev.fast-domain-info` が TaskLog 作成フェーズで停止する
-- **状態**: 調査完了（修正プラン策定済み）
+### [#016: invoke info タスクが PostgreSQL 未起動時に停止する](completed/016_invoke_info_hang_with_postgres_down.md)
+- **完了日**: 2026-03-06
+- **概要**: `db_type=postgres` かつ PostgreSQL 停止時に `invoke repom.info` / `invoke dev.fast-domain-info` が TaskLog 作成フェーズで停止する問題を解決
+- **成果**: 
+  - Issue #017 の実装により自動的に解決
+  - track=False タスクは DB 接続をスキップ
+  - info 系タスクがハングせず即座に完了
 
-### [#017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする](active/017_task_level_invoke_tracking_control.md)
-- **作成日**: 2026-03-06
-- **優先度**: 高
-- **複雑度**: 中
-- **概要**: `config.tasks.enable_tracking` の全体制御に加えて、タスクごとに DB 保存対象を切り替える仕組みを追加する
-- **状態**: 調査完了（実装方針策定済み）
+### [#017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする](completed/017_task_level_invoke_tracking_control.md)
+- **完了日**: 2026-03-06
+- **概要**: `config.tasks.enable_tracking` の全体制御に加えて、タスクごとに DB 保存対象を切り替える仕組みを実装
+- **成果**: 
+  - カスタム @task デコレータ実装完了
+  - track パラメータでタスク単位制御
+  - デフォルト（track=False）で DB 接続不要
+  - 全44テスト成功、全333テスト成功
 
 ### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
 - **作成日**: 2025-11-21
