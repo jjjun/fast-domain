@@ -15,9 +15,9 @@ def _exec_pycache(c):
     print(f"Removed {count} __pycache__ directories")
 
 
-@task(log=False)
+@task
 def pycache(c):
-    """__pycache__ ディレクトリを削除（TaskLog保存しない）"""
+    """__pycache__ ディレクトリを削除（DB接続不要）"""
     _exec_pycache(c)
 
 
@@ -32,9 +32,9 @@ def _exec_pytest_cache(c):
         print(".pytest_cache not found")
 
 
-@task(log=False)
+@task
 def pytest_cache(c):
-    """.pytest_cache を削除（TaskLog保存しない）"""
+    """.pytest_cache を削除（DB接続不要）"""
     _exec_pytest_cache(c)
 
 
@@ -53,15 +53,15 @@ def _exec_coverage(c):
         print(".coverage removed")
 
 
-@task(log=False)
+@task
 def coverage(c):
-    """カバレッジレポートを削除（TaskLog保存しない）"""
+    """カバレッジレポートを削除（DB接続不要）"""
     _exec_coverage(c)
 
 
-@task(log=False)
+@task
 def all(c):
-    """全てのクリーンアップを実行（TaskLog保存しない）"""
+    """全てのクリーンアップを実行（DB接続不要）"""
     pycache(c)
     pytest_cache(c)
     coverage(c)

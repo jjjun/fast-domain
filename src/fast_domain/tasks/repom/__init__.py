@@ -14,7 +14,7 @@ def _exec_migrate(c):
     c.run("poetry run alembic upgrade head", pty=False)
 
 
-@task
+@task(track=True)
 def migrate(c):
     """データベースマイグレーションを実行"""
     _exec_migrate(c)
@@ -31,7 +31,7 @@ def _exec_rollback(c, steps=1):
     c.run(f"poetry run alembic downgrade -{steps}", pty=False)
 
 
-@task
+@task(track=True)
 def rollback(c, steps=1):
     """データベースマイグレーションをロールバック
 
@@ -46,7 +46,7 @@ def _exec_reset(c):
     pass
 
 
-@task
+@task(track=True)
 def reset(c):
     """データベースをリセット（全テーブル削除＋再マイグレーション）"""
     _exec_reset(c)
@@ -68,7 +68,7 @@ def _exec_alembic_setup(c, message="init"):
     print("\n✓ Alembic setup complete!")
 
 
-@task
+@task(track=True)
 def alembic_setup(c, message="init"):
     """alembic 管理を初期化（alembic.ini 作成 + 初期マイグレーション生成）"""
     _exec_alembic_setup(c, message=message)
@@ -90,7 +90,7 @@ def _exec_reset_migration(c, message="init"):
     print("\n✓ Migration reset complete!")
 
 
-@task
+@task(track=True)
 def reset_migration(c, message="init"):
     """マイグレーションをリセット（テーブル・ファイル削除 + 初期マイグレーション作成・適用）"""
     _exec_reset_migration(c, message=message)
@@ -101,7 +101,7 @@ def _exec_backup():
     db_backup_main()
 
 
-@task
+@task(track=True)
 def backup(c):
     """データベースのバックアップを実行する"""
     _exec_backup()
@@ -112,7 +112,7 @@ def _exec_restore():
     db_restore_main()
 
 
-@task
+@task(track=True)
 def restore(c):
     """データベースのリストアを実行する"""
     _exec_restore()
@@ -123,7 +123,7 @@ def _exec_master_data_sync():
     db_sync_master_main()
 
 
-@task
+@task(track=True)
 def master_data_sync(c):
     """マスターデータを同期（Upsert）"""
     _exec_master_data_sync()
@@ -134,9 +134,9 @@ def _exec_info():
     _display_repom_info()
 
 
-@task(log=False)
+@task
 def info(c):
-    """repom 設定情報を表示（DB接続不要、TaskLog保存しない）"""
+    """repom 設定情報を表示（DB接続不要）"""
     _exec_info()
 
 

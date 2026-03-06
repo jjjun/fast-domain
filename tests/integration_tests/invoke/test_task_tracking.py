@@ -13,7 +13,7 @@ class TestTaskDecorator:
 
     def test_task_with_log_false_sets_skip_tracking_true(self):
         """@task(log=False) は skip_tracking=True を設定"""
-        
+
         @task(log=False)
         def untracked(c):
             pass
@@ -23,7 +23,7 @@ class TestTaskDecorator:
 
     def test_task_with_log_true_sets_skip_tracking_false(self):
         """@task(log=True) は skip_tracking=False を設定"""
-        
+
         @task(log=True)
         def tracked(c):
             pass
@@ -33,7 +33,7 @@ class TestTaskDecorator:
 
     def test_task_default_sets_skip_tracking_false(self):
         """@task（パラメータなし）は skip_tracking=False を設定（デフォルト）"""
-        
+
         @task
         def default_task(c):
             pass
@@ -43,7 +43,7 @@ class TestTaskDecorator:
 
     def test_task_with_invoke_parameters(self):
         """invoke標準パラメータと log パラメータの併用"""
-        
+
         @task(log=False, help="Custom help text")
         def custom_task(c):
             pass
@@ -53,7 +53,7 @@ class TestTaskDecorator:
 
     def test_task_with_name_parameter(self):
         """name パラメータとの併用"""
-        
+
         @task(log=False, name="my-custom-name")
         def custom_named(c):
             pass
@@ -64,7 +64,7 @@ class TestTaskDecorator:
     def test_task_callable_object_is_task_instance(self):
         """デコレータされたオブジェクトが invoke.Task インスタンス"""
         from invoke import Task
-        
+
         @task
         def my_task(c):
             pass
@@ -73,7 +73,7 @@ class TestTaskDecorator:
 
     def test_task_preserves_function_docstring(self):
         """タスクの docstring が保持される"""
-        
+
         @task(log=False)
         def documented_task(c):
             """This is a documented task"""

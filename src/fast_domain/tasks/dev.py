@@ -13,9 +13,9 @@ def _exec_list_models():
     _list_models_impl()
 
 
-@task(log=False)
+@task
 def list_models(c):
-    """読み込まれるモデル一覧の確認（DB接続不要、TaskLog保存しない）"""
+    """読み込まれるモデル一覧の確認（DB接続不要）"""
     _exec_list_models()
 
 
@@ -24,9 +24,9 @@ def _exec_fast_domain_info():
     _display_fast_domain_info()
 
 
-@task(log=False)
+@task
 def fast_domain_info(c):
-    """fast-domain 設定情報を表示（DB接続不要、TaskLog保存しない）"""
+    """fast-domain 設定情報を表示（DB接続不要）"""
     _exec_fast_domain_info()
 
 

@@ -7,14 +7,14 @@ fast-domain が独自に invoke の @task デコレータを拡張し、
 
     from fast_domain.invoke import task
 
-    @task(log=False)
+    @task  # デフォルト: DB 追跡しない（track=False）
     def info(c):
-        '''DB接続なしで実行（TaskLog保存しない）'''
+        '''DB接続なしで実行'''
         pass
 
-    @task
-    def setup(c):
-        '''従来どおり実行（TaskLog保存する）'''
+    @task(track=True)  # DB に追跡記録する
+    def migrate(c):
+        '''セットアップ実行、TaskLog保存'''
         pass
 """
 
@@ -25,7 +25,7 @@ from invoke import task as _invoke_task
 def task(
     func: Optional[Callable] = None,
     *,
-    log: bool = True,
+    track: bool = False,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -44,11 +44,14 @@ def task(
 
     invoke の @task デコレータを拡張し、タスク単位で TaskLog への保存を制御します。
 
+    デフォルトでは DB に追跡記録しません。DB に記録が必要なタスクは
+    `track=True` を明示的に指定してください。
+
     Args:
         func (Callable, optional): デコレータされる関数（@task 形式の場合）
-        log (bool): TaskLog へ保存するか（デフォルト: True）
-            - True: TaskLog に保存（デフォルト、従来の挙動）
-            - False: TaskLog に保存しない（DB接続不要）
+        track (bool): DB に追跡記録するか（デフォルト: False）
+            - False: DB に記録しない（デフォルト、DB接続不要）
+            - True: DB に記録する（TaskLog を作成・更新）
 
         name (str): タスク名（デフォルト: 関数名）
         aliases (tuple): タスクのエイリアス
@@ -71,19 +74,19 @@ def task(
         TypeError: invoke が認識しないパラメータが渡された場合
 
     Examples:
-        # DB接続が不要な情報表示タスク
-        @task(log=False)
+        # DB接続が不要な情報表示タスク（デフォルト: track=False）
+        @task
         def info(c):
             print("System information")
 
-        # 通常のセットアップタスク（TaskLog保存）
-        @task
-        def setup(c):
-            c.run("poetry install")
+        # DB操作が必要なセットアップタスク
+        @task(track=True)
+        def migrate(c):
+            c.run("poetry run alembic upgrade head")
 
         # 標準 invoke パラメータとの併用
-        @task(log=False, name="my-info", help="Display information")
-        def info_task(c):
+        @task(track=True, name="db-migrate", help="Run database migrations")
+        def migrate_task(c):
             pass
     """
 
@@ -114,8 +117,8 @@ def task(
         task_obj = _invoke_task(**invoke_params)(function)
 
         # カスタム属性を付与
-        # skip_tracking=True の場合、TrackedExecutor は TaskLog 操作をスキップ
-        task_obj.skip_tracking = (not log)
+        # should_track=True の場合のみ、TrackedExecutor は TaskLog 操作を実行
+        task_obj.should_track = track
 
         return task_obj
 
@@ -126,4 +129,3 @@ def task(
     else:
         # @task(...) 形式（パラメータあり）
         return decorator
-
