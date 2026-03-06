@@ -80,11 +80,16 @@ class TrackedExecutor(Executor):
         calls = self.normalize(tasks)
 
         # 事前処理: 各タスクの DB レコードを作成
+        # skip_tracking=True のタスクは TaskLog を作成しない
         task_log_ids = {}
         for call in calls:
             task_name = call.called_as or call.task.name
-            task_log_id = self._create_task_log(task_name)
-            task_log_ids[task_name] = task_log_id
+            # タスクの skip_tracking 属性をチェック
+            should_track = not getattr(call.task, 'skip_tracking', False)
+
+            if should_track:
+                task_log_id = self._create_task_log(task_name)
+                task_log_ids[task_name] = task_log_id
 
         # stdout/stderr キャプチャの準備
         original_stdout = sys.stdout
@@ -99,14 +104,14 @@ class TrackedExecutor(Executor):
             # 親クラスの execute() でタスクを実行
             results = super().execute(*tasks)
 
-            # 成功時の処理: 各タスクのログを更新
+            # 成功時の処理: TaskLog を作成したタスクのみ更新
             for task_name, task_log_id in task_log_ids.items():
                 self._update_task_log_success(task_log_id, buffer.getvalue())
 
             return results
 
         except Exception as e:
-            # エラー時の処理: 失敗したタスクのログを更新
+            # エラー時の処理: TaskLog を作成したタスクのみ更新
             # 複数タスク実行時は最後のタスクが失敗したと仮定
             for task_name, task_log_id in task_log_ids.items():
                 self._update_task_log_error(task_log_id, e, buffer.getvalue())
@@ -118,7 +123,7 @@ class TrackedExecutor(Executor):
                 sys.stdout = original_stdout
                 sys.stderr = original_stderr
 
-            # 全タスクの is_running を False に更新
+            # TaskLog を作成したタスクのみ is_running を False に更新
             for task_log_id in task_log_ids.values():
                 self._finalize_task_log(task_log_id)
 

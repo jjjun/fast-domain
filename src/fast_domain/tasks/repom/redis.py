@@ -1,5 +1,5 @@
 """Redis Docker コンテナ管理タスク"""
-from invoke import task
+from fast_domain.invoke import task
 
 
 @task

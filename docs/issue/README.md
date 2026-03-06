@@ -120,6 +120,13 @@ Fast Domain プロジェクトの問題管理。
 - **概要**: `db_type=postgres` かつ PostgreSQL 停止時に `invoke repom.info` / `invoke dev.fast-domain-info` が TaskLog 作成フェーズで停止する
 - **状態**: 調査完了（修正プラン策定済み）
 
+### [#017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする](active/017_task_level_invoke_tracking_control.md)
+- **作成日**: 2026-03-06
+- **優先度**: 高
+- **複雑度**: 中
+- **概要**: `config.tasks.enable_tracking` の全体制御に加えて、タスクごとに DB 保存対象を切り替える仕組みを追加する
+- **状態**: 調査完了（実装方針策定済み）
+
 ### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
 - **作成日**: 2025-11-21
 - **優先度**: 中

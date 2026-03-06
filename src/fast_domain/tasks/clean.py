@@ -1,5 +1,5 @@
 """クリーンアップタスク"""
-from invoke import task
+from fast_domain.invoke import task
 import shutil
 from pathlib import Path
 
@@ -15,9 +15,9 @@ def _exec_pycache(c):
     print(f"Removed {count} __pycache__ directories")
 
 
-@task
+@task(log=False)
 def pycache(c):
-    """__pycache__ ディレクトリを削除"""
+    """__pycache__ ディレクトリを削除（TaskLog保存しない）"""
     _exec_pycache(c)
 
 
@@ -32,9 +32,9 @@ def _exec_pytest_cache(c):
         print(".pytest_cache not found")
 
 
-@task
+@task(log=False)
 def pytest_cache(c):
-    """.pytest_cache を削除"""
+    """.pytest_cache を削除（TaskLog保存しない）"""
     _exec_pytest_cache(c)
 
 
@@ -53,13 +53,16 @@ def _exec_coverage(c):
         print(".coverage removed")
 
 
-@task
+@task(log=False)
 def coverage(c):
-    """カバレッジレポートを削除"""
+    """カバレッジレポートを削除（TaskLog保存しない）"""
     _exec_coverage(c)
 
 
-@task(pycache, pytest_cache, coverage)
+@task(log=False)
 def all(c):
-    """全てのクリーンアップを実行"""
+    """全てのクリーンアップを実行（TaskLog保存しない）"""
+    pycache(c)
+    pytest_cache(c)
+    coverage(c)
     print("All cleanup tasks complete!")

@@ -5,7 +5,7 @@ from repom.scripts.db_sync_master import main as db_sync_master_main
 from repom.scripts.alembic_init import main as alembic_init_main
 from repom.scripts.alembic_reset import main as alembic_reset_main
 from repom.scripts.repom_info import display_config as _display_repom_info
-from invoke import task
+from fast_domain.invoke import task
 
 
 def _exec_migrate(c):
@@ -134,9 +134,9 @@ def _exec_info():
     _display_repom_info()
 
 
-@task
+@task(log=False)
 def info(c):
-    """repom 設定情報を表示"""
+    """repom 設定情報を表示（DB接続不要、TaskLog保存しない）"""
     _exec_info()
 
 

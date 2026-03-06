@@ -3,7 +3,7 @@ from repom.postgres.manage import generate as pg_generate
 from repom.postgres.manage import start as pg_start
 from repom.postgres.manage import stop as pg_stop
 from repom.postgres.manage import remove as pg_remove
-from invoke import task
+from fast_domain.invoke import task
 
 
 def _exec_generate():
