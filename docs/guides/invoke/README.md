@@ -157,4 +157,4 @@ your-project/
 ## 参考資料
 
 - [invoke 公式ドキュメント](https://docs.pyinvoke.org/)
-- [fast-domain Architecture Vision](/docs/guides/architecture_vision.md)
+- [fast-domain Architecture Vision](../architecture_vision.md)

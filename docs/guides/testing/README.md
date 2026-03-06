@@ -126,7 +126,7 @@ poetry run pytest --no-cov
 
 ## 📖 関連ドキュメント
 
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback パターンの詳細
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollback パターンの詳細
 - [Decorators Guide](../decorators/README.md) - デコレータの使い方
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/) - factory-boy の公式ドキュメント
 - [pytest Documentation](https://docs.pytest.org/) - pytest の公式ドキュメント

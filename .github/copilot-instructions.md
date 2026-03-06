@@ -8,35 +8,35 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### 必読資料
 
-1. **[Testing Guide](/docs/guides/testing/README.md)** ⭐ 最重要
+1. **[Testing Guide](../docs/guides/testing/README.md)** ⭐ 最重要
    - テスト戦略（Unit Tests vs Integration Tests）
    - Fixtures ガイド（db_test, test_config）
    - Factory ガイド（factory-boy の使い方）
    - ベストプラクティス（Mock vs 実DB）
-   - 関連資料: `/docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）
+   - 関連資料: `docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）
 
-2. **[Decorators Guide](/docs/guides/decorators/README.md)**
+2. **[Decorators Guide](../docs/guides/decorators/README.md)**
    - デコレータの概要と使い方
    - Optional Result Pattern
    - Signature Modification Pattern
 
-3. **[Architecture Vision](/docs/guides/architecture_vision.md)**
+3. **[Architecture Vision](../docs/guides/architecture_vision.md)**
    - プロジェクトの設計思想
    - 将来の拡張計画
 
 ### デコレータ個別資料
 
-- [list_endpoint](/docs/guides/decorators/list_endpoint.md) - リスト取得
-- [read_endpoint](/docs/guides/decorators/read_endpoint.md) - 単一取得
-- [create_endpoint](/docs/guides/decorators/create_endpoint.md) - 作成
-- [update_endpoint](/docs/guides/decorators/update_endpoint.md) - 更新
-- [delete_endpoint](/docs/guides/decorators/delete_endpoint.md) - 削除
+- [list_endpoint](../docs/guides/decorators/list_endpoint.md) - リスト取得
+- [read_endpoint](../docs/guides/decorators/read_endpoint.md) - 単一取得
+- [create_endpoint](../docs/guides/decorators/create_endpoint.md) - 作成
+- [update_endpoint](../docs/guides/decorators/update_endpoint.md) - 更新
+- [delete_endpoint](../docs/guides/decorators/delete_endpoint.md) - 削除
 
 ## コーディングガイドライン
 
 ### テストコードを書くとき
 
-**必ず `/docs/guides/testing/README.md` を参照してください。**
+**必ず `../docs/guides/testing/README.md` を参照してください。**
 
 重要なポイント:
 - Mock を使うべきか実DB を使うべきか判断する
@@ -46,7 +46,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### デコレータを使うとき
 
-**必ず `/docs/guides/decorators/README.md` を参照してください。**
+**必ず `../docs/guides/decorators/README.md` を参照してください。**
 
 重要なポイント:
 - Optional Result Pattern を理解する
@@ -89,11 +89,11 @@ fast-domain/
 
 ### Q: テストを書くときはどうすればいい？
 
-**A:** `/docs/guides/testing/README.md` を必ず読んでください。Mock と実DB の使い分けが重要です。
+**A:** `../docs/guides/testing/README.md` を必ず読んでください。Mock と実DB の使い分けが重要です。
 
 ### Q: デコレータの使い方がわからない
 
-**A:** `/docs/guides/decorators/README.md` を読んでください。各デコレータの個別ドキュメントもあります。
+**A:** `../docs/guides/decorators/README.md` を読んでください。各デコレータの個別ドキュメントもあります。
 
 ### Q: repom との関係は？
 
@@ -101,13 +101,13 @@ fast-domain/
 
 ### Q: テストが失敗する
 
-**A:** Transaction Rollback が正しく動作しているか確認してください。詳細は `/docs/guides/testing/README.md` を参照。
+**A:** Transaction Rollback が正しく動作しているか確認してください。詳細は `../docs/guides/testing/README.md` を参照。
 
 ## 開発の流れ
 
-1. **要件確認** → `/docs/guides/` を確認
-2. **テスト設計** → `/docs/guides/testing/README.md` を参照
-3. **実装** → デコレータを使う場合は `/docs/guides/decorators/` を参照
+1. **要件確認** → `../docs/guides/` を確認
+2. **テスト設計** → `../docs/guides/testing/README.md` を参照
+3. **実装** → デコレータを使う場合は `../docs/guides/decorators/` を参照
 4. **テスト実行** → `poetry run pytest`
 5. **カバレッジ確認** → `htmlcov/index.html`
 

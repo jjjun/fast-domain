@@ -271,7 +271,7 @@ config.auth_default_user_role = "admin"
 
 **⚠️ 本番環境では必ず無効化してください！**
 
-詳細は **[デフォルトユーザー作成ガイド](/docs/guides/auth/default_user_creation.md)** を参照してください。
+詳細は **[デフォルトユーザー作成ガイド](./default_user_creation.md)** を参照してください。
 
 ## カスタムUserモデルの使用
 
@@ -548,7 +548,7 @@ config.auth.token_url           # → "api/v1/auth/login" (BearerTransport用)
 
 fast-domain は認証機能のテストを簡単にする fixtures とヘルパー関数を提供しています。
 
-詳細は **[Testing Guide - 認証テスト用 Fixtures](/docs/guides/testing_guide.md#認証テスト用-fixtures)** を参照してください。
+詳細は **[Testing Guide - 認証テスト用 Fixtures](../testing/README.md#認証テスト用-fixtures)** を参照してください。
 
 **簡単な例:**
 ```python

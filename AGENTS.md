@@ -8,9 +8,9 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### テストコードに関する作業を行う場合
 
-**必ず `/docs/guides/testing/README.md` を最初に読んでください。**
+**必ず `docs/guides/testing/README.md` を最初に読んでください。**
 
-あわせて、`/docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）も必要に応じて参照してください。
+あわせて、`docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）も必要に応じて参照してください。
 
 このガイドには以下の重要な情報があります:
 - テストの階層構造（Unit Tests vs Integration Tests）
@@ -24,7 +24,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### デコレータに関する作業を行う場合
 
-**必ず `/docs/guides/decorators/README.md` を最初に読んでください。**
+**必ず `docs/guides/decorators/README.md` を最初に読んでください。**
 
 このガイドには以下の重要な情報があります:
 - デコレータの概要と使い方
@@ -198,14 +198,14 @@ fast-domain は repom を基盤としています:
 
 ### Q: テストを書くときはどうすればいい？
 
-**A:** `/docs/guides/testing/README.md` を必ず読んでください。以下の判断が必要です:
+**A:** `docs/guides/testing/README.md` を必ず読んでください。以下の判断が必要です:
 - Mock を使うべきか、実DB を使うべきか？
 - どの fixture を使うべきか？（db_test, test_config, mock_repository）
 - factory-boy を使うべきか？
 
 ### Q: デコレータの使い方がわからない
 
-**A:** `/docs/guides/decorators/README.md` を読んでください。以下の理解が必要です:
+**A:** `docs/guides/decorators/README.md` を読んでください。以下の理解が必要です:
 - Optional Result Pattern とは？
 - Signature Modification Pattern とは？
 - 各デコレータのパラメータは？
@@ -219,14 +219,14 @@ fast-domain は repom を基盤としています:
 
 ### Q: Transaction Rollback とは？
 
-**A:** `/docs/guides/testing/README.md` を読んでください。repom が提供するテスト分離パターンです:
+**A:** `docs/guides/testing/README.md` を読んでください。repom が提供するテスト分離パターンです:
 - テスト開始時に Transaction を開始
 - テスト終了時に Rollback
 - テスト間でデータが残らない
 
 ### Q: factory-boy はいつ使う？
 
-**A:** `/docs/guides/testing/README.md` を読んでください。以下の場合に使います:
+**A:** `docs/guides/testing/README.md` を読んでください。以下の場合に使います:
 - 複数のテストデータが必要
 - ランダムなデータが必要
 - データのバリエーションが必要
@@ -292,14 +292,14 @@ poetry run pytest -x
 
 ### 内部ドキュメント
 
-1. **[Testing Guide](/docs/guides/testing/README.md)** ⭐ 最重要
-2. **[Decorators Guide](/docs/guides/decorators/README.md)** ⭐ 最重要
-3. **[Architecture Vision](/docs/guides/architecture_vision.md)**
+1. **[Testing Guide](docs/guides/testing/README.md)** ⭐ 最重要
+2. **[Decorators Guide](docs/guides/decorators/README.md)** ⭐ 最重要
+3. **[Architecture Vision](docs/guides/architecture_vision.md)**
 
 ### 外部リソース
 
-- [repom README](../../submod/repom/README.md)
-- [repom Testing Guide](../../submod/repom/docs/guides/testing/README.md)
+- [repom README](submod/repom/README.md)
+- [repom Testing Guide](submod/repom/docs/guides/testing/README.md)
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/)
 - [pytest Documentation](https://docs.pytest.org/)
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
@@ -308,8 +308,8 @@ poetry run pytest -x
 
 ### エージェントとして覚えておくべきこと
 
-1. **テストコードを書く前に `/docs/guides/testing/README.md` を必ず読む**
-2. **デコレータを使う前に `/docs/guides/decorators/README.md` を必ず読む**
+1. **テストコードを書く前に `docs/guides/testing/README.md` を必ず読む**
+2. **デコレータを使う前に `docs/guides/decorators/README.md` を必ず読む**
 3. Mock と実DB の使い分けを理解する
 4. Transaction Rollback パターンを理解する
 5. Optional Result Pattern を理解する
