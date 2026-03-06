@@ -113,6 +113,13 @@ Fast Domain プロジェクトの問題管理。
   - ポート変更テスト: 6380 に変更してもテスト成功確認
   - 全テスト: 319 passed, 17 skipped で成功
 
+### [#016: invoke info タスクが PostgreSQL 未起動時に停止する](active/016_invoke_info_hang_with_postgres_down.md)
+- **作成日**: 2026-03-06
+- **優先度**: 高
+- **複雑度**: 中
+- **概要**: `db_type=postgres` かつ PostgreSQL 停止時に `invoke repom.info` / `invoke dev.fast-domain-info` が TaskLog 作成フェーズで停止する
+- **状態**: 調査完了（修正プラン策定済み）
+
 ### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
 - **作成日**: 2025-11-21
 - **優先度**: 中
