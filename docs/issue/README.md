@@ -130,6 +130,13 @@ Fast Domain プロジェクトの問題管理。
   - デフォルト（track=False）で DB 接続不要
   - 全44テスト成功、全333テスト成功
 
+### [#018: PostgreSQL Database Name Mismatch](completed/018_postgres_database_name_mismatch.md)
+- **完了日**: 2026-03-06
+- **概要**: `poetry run invoke repom.info` で PostgreSQL 接続テストが失敗
+- **原因**: fast-domain が `config.postgres.database` をhardcodeして repom の設計を無視
+- **修正**: `config_hook.py` で `config.db_name = "fast_domain"` を設定し、`postgres.database` の hardcode を削除
+- **成果**: repom の設計パターンに統一、`postgres_db` が `config.db_name` から環境別DB名を正しく生成
+
 ### [#006: Lifecycle Hooks の実装](active/006_lifespan_configuration.md)
 - **作成日**: 2025-11-21
 - **優先度**: 中
