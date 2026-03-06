@@ -10,6 +10,23 @@ from repom.testing import create_test_fixtures, create_async_test_fixtures
 os.environ['EXEC_ENV'] = 'test'
 
 
+@pytest.fixture(scope="session", autouse=True)
+def disable_arq_for_tests():
+    """テスト環境で ARQ を無効化
+
+    Note:
+    - テスト環境では Redis が起動していることを想定しない
+    - config_hook.py では `config.arq.enable = True` が設定されるが、
+      テスト環境では ARQ 機能は不要
+    - この fixture で `config.arq.enable = False` に上書きして、
+      テスト中の Redis 接続タイムアウトエラーを防止
+    """
+    from fast_domain.config import config
+    config.arq.enable = False
+
+    yield
+
+
 def pytest_configure(config):
     """pytest設定を実行前に適用"""
     # プロジェクトのルートディレクトリとsrcディレクトリをPythonパスに追加

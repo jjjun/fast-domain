@@ -8,7 +8,9 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### テストコードに関する作業を行う場合
 
-**必ず `/docs/guides/testing_guide.md` を最初に読んでください。**
+**必ず `/docs/guides/testing/README.md` を最初に読んでください。**
+
+あわせて、`/docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）も必要に応じて参照してください。
 
 このガイドには以下の重要な情報があります:
 - テストの階層構造（Unit Tests vs Integration Tests）
@@ -18,7 +20,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - Transaction Rollback パターンの理解
 - ベストプラクティスとサンプルコード
 
-**testing_guide.md を読まずにテストコードを書かないでください。**
+**testing/README.md を読まずにテストコードを書かないでください。**
 
 ### デコレータに関する作業を行う場合
 
@@ -37,8 +39,13 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 ```
 docs/
 ├── guides/
-│   ├── testing_guide.md              ⭐ テスト関連はまずこれを読む
+│   ├── testing/
+│   │   ├── README.md                 ⭐ テスト関連はまずこれを読む
+│   │   ├── basic_testing.md
+│   │   └── async_testing.md
 │   ├── architecture_vision.md        # プロジェクトの設計思想
+│   ├── lifecycle_hooks_guide.md
+│   ├── arq/
 │   └── decorators/
 │       ├── README.md                 ⭐ デコレータ関連はまずこれを読む
 │       ├── list_endpoint.md          # リスト取得デコレータ
@@ -56,21 +63,19 @@ docs/
 ```
 fast-domain/
 ├── src/fast_domain/          # 本体コード
-│   ├── decorators.py         # CRUDデコレータ（1400行、コア機能）
+│   ├── decorators.py         # デコレータ API
 │   ├── routes.py             # ルーティング
 │   ├── config.py             # 設定管理
-│   ├── file_upload_service.py
-│   └── schemas/              # Pydantic schemas
+│   ├── endpoints/            # エンドポイント実装
+│   ├── auth/                 # 認証関連
+│   ├── arq/                  # Arq/Redis 連携
+│   ├── files/                # ファイル機能
+│   └── invoke/               # invoke 連携
 ├── tests/                    # テストコード
-│   ├── unit_tests/           # 単体テスト（Mock使用、50テスト）
-│   │   ├── test_decorators.py    # デコレータロジック（23テスト）
-│   │   ├── test_config.py
-│   │   └── ...
-│   ├── integration_tests/    # 統合テスト（実DB使用、17テスト）
-│   │   ├── test_crud_with_real_db.py  # CRUD動作（17テスト）
-│   │   └── ...
+│   ├── unit_tests/           # 単体テスト（Mock中心）
+│   ├── integration_tests/    # 統合テスト（実DB/実サービス）
 │   ├── fixtures/
-│   │   └── test_models/      # テスト用モデル（User, Product）
+│   │   └── test_models/
 │   ├── factories.py          # factory-boy（Task, User, Product）
 │   └── conftest.py           # pytest fixtures
 ├── docs/                     # ドキュメント
@@ -82,31 +87,24 @@ fast-domain/
 
 ### 現在のテスト状況
 
-- **テスト総数**: 202テスト（単体169 + 統合30）
-- **成功率**: 98.5%（199パス、3スキップ）
-- **実行時間**: 11.30秒
-- **カバレッジ**: 74%
-  - decorators.py: 95%
-  - testing.py: 82%
-  - schemas.py: 100%
-  - config.py: 92%
-  - auth/schemas.py: 100%
+- テスト数・カバレッジは継続的に変動するため、固定値を前提にしない
+- 最新状態は必ずローカルで確認する
+   - `poetry run pytest -q`
+   - `poetry run pytest --cov`
 
 ### テストの種類
 
 1. **Unit Tests（単体テスト）** - `tests/unit_tests/`
    - Mock を使用
    - DB依存を排除
-   - 高速実行（5秒未満）
+   - 高速実行
    - デコレータのロジックをテスト
-   - 169テスト
 
 2. **Integration Tests（統合テスト）** - `tests/integration_tests/`
    - 実DBを使用（SQLite in-memory）
    - Transaction Rollback で分離
-   - やや低速（6秒程度）
+   - Unit Test より低速
    - CRUD操作の実際の動作をテスト
-   - 30テスト（auth 関連含む）
 
 ### 重要な判断基準
 
@@ -120,7 +118,7 @@ fast-domain/
 - Transaction の動作確認
 - データベース制約のテスト
 
-**詳細は `/docs/guides/testing_guide.md` を参照してください。**
+**詳細は `/docs/guides/testing/README.md` を参照してください。**
 
 ## 🏗️ 依存関係
 
@@ -149,7 +147,7 @@ fast-domain は repom を基盤としています:
    - 関連ドキュメントを読む
 
 2. **テスト設計**
-   - **必ず `/docs/guides/testing_guide.md` を読む**
+   - **必ず `/docs/guides/testing/README.md` を読む**
    - Mock か実DB かを判断
    - Factory が必要か検討
 
@@ -177,7 +175,7 @@ fast-domain は repom を基盤としています:
 
 ### テストコードを書く前に
 
-1. **必ず `/docs/guides/testing_guide.md` を読む**
+1. **必ず `/docs/guides/testing/README.md` を読む**
 2. Mock と実DB の使い分けを理解する
 3. Transaction Rollback パターンを理解する
 4. Fixtures の使い分けを理解する
@@ -200,7 +198,7 @@ fast-domain は repom を基盤としています:
 
 ### Q: テストを書くときはどうすればいい？
 
-**A:** `/docs/guides/testing_guide.md` を必ず読んでください。以下の判断が必要です:
+**A:** `/docs/guides/testing/README.md` を必ず読んでください。以下の判断が必要です:
 - Mock を使うべきか、実DB を使うべきか？
 - どの fixture を使うべきか？（db_test, test_config, mock_repository）
 - factory-boy を使うべきか？
@@ -221,14 +219,14 @@ fast-domain は repom を基盤としています:
 
 ### Q: Transaction Rollback とは？
 
-**A:** `/docs/guides/testing_guide.md` を読んでください。repom が提供するテスト分離パターンです:
+**A:** `/docs/guides/testing/README.md` を読んでください。repom が提供するテスト分離パターンです:
 - テスト開始時に Transaction を開始
 - テスト終了時に Rollback
 - テスト間でデータが残らない
 
 ### Q: factory-boy はいつ使う？
 
-**A:** `/docs/guides/testing_guide.md` を読んでください。以下の場合に使います:
+**A:** `/docs/guides/testing/README.md` を読んでください。以下の場合に使います:
 - 複数のテストデータが必要
 - ランダムなデータが必要
 - データのバリエーションが必要
@@ -294,14 +292,14 @@ poetry run pytest -x
 
 ### 内部ドキュメント
 
-1. **[Testing Guide](/docs/guides/testing_guide.md)** ⭐ 最重要
+1. **[Testing Guide](/docs/guides/testing/README.md)** ⭐ 最重要
 2. **[Decorators Guide](/docs/guides/decorators/README.md)** ⭐ 最重要
 3. **[Architecture Vision](/docs/guides/architecture_vision.md)**
 
 ### 外部リソース
 
 - [repom README](../../submod/repom/README.md)
-- [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md)
+- [repom Testing Guide](../../submod/repom/docs/guides/testing/README.md)
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/)
 - [pytest Documentation](https://docs.pytest.org/)
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
@@ -310,7 +308,7 @@ poetry run pytest -x
 
 ### エージェントとして覚えておくべきこと
 
-1. **テストコードを書く前に `/docs/guides/testing_guide.md` を必ず読む**
+1. **テストコードを書く前に `/docs/guides/testing/README.md` を必ず読む**
 2. **デコレータを使う前に `/docs/guides/decorators/README.md` を必ず読む**
 3. Mock と実DB の使い分けを理解する
 4. Transaction Rollback パターンを理解する
@@ -329,7 +327,4 @@ poetry run pytest -x
 
 ---
 
-**最終更新:** 2025-01-18  
-**プロジェクトバージョン:** 0.1.0  
-**テストカバレッジ:** 74%  
-**テスト数:** 202テスト（単体169 + 統合30 + スキップ3）
+**最終更新:** 2026-03-06

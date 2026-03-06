@@ -9,22 +9,20 @@
 ### 1. config で設定
 
 ```python
-# mine-py/src/mine_py/__init__.py
-from _.ConfigHook import get_config_from_hook
-
-config = get_config_from_hook()
-
-if type(config).__name__ == 'FastDomainConfig':
-    config.lifecycle_hooks = [
-        'src.db.lifespan:database_lifespan',
-        'src.workers.arq_helper:redis_lifespan',
-    ]
+# src/your_project/config_hook.py
+def hook_config(config):
+    if config.package_name == 'fast_domain':
+        config.lifecycle_hooks = [
+            'src.db.lifespan:database_lifespan',
+            'src.cache.lifespan:cache_lifespan',
+        ]
+    return config
 ```
 
 ### 2. lifecycle 関数を実装
 
 ```python
-# mine-py/src/db/lifespan.py
+# src/db/lifespan.py
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
@@ -53,7 +51,7 @@ config.lifecycle_hooks = ['db:init', 'cache:init']
 ### エラーハンドリング
 
 - ロード失敗時は **ERROR ログ + 起動中断**
-- 依存関係エラーを早期発見
+- `ImportError` / `AttributeError` / `ValueError` をそのまま送出
 
 ### 形式
 
@@ -67,7 +65,7 @@ config.lifecycle_hooks = ['db:init', 'cache:init']
 ```python
 config.lifecycle_hooks = [
     'src.db.lifespan:database_lifespan',  # 1番目
-    'src.cache.lifespan:redis_lifespan',  # 2番目（DB依存）
+    'src.cache.lifespan:cache_lifespan',  # 2番目（DB依存）
 ]
 ```
 
@@ -100,4 +98,8 @@ config.lifecycle_hooks = [
 ## 関連
 
 - [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
-- [Issue #006](../../issue/active/006_lifespan_configuration.md)
+- [Issue #006](../issue/completed/006_lifespan_configuration.md)
+
+補足:
+- `config.arq.enable = True` の場合、`fast_domain.arq.lifespan:arq_lifespan` は自動登録されます。
+- repom が利用可能な場合、DB cleanup 用 lifecycle も自動登録されます。

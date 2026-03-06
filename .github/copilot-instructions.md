@@ -8,11 +8,12 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### 必読資料
 
-1. **[Testing Guide](/docs/guides/testing_guide.md)** ⭐ 最重要
+1. **[Testing Guide](/docs/guides/testing/README.md)** ⭐ 最重要
    - テスト戦略（Unit Tests vs Integration Tests）
    - Fixtures ガイド（db_test, test_config）
    - Factory ガイド（factory-boy の使い方）
    - ベストプラクティス（Mock vs 実DB）
+   - 関連資料: `/docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）
 
 2. **[Decorators Guide](/docs/guides/decorators/README.md)**
    - デコレータの概要と使い方
@@ -35,7 +36,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 ### テストコードを書くとき
 
-**必ず `/docs/guides/testing_guide.md` を参照してください。**
+**必ず `/docs/guides/testing/README.md` を参照してください。**
 
 重要なポイント:
 - Mock を使うべきか実DB を使うべきか判断する
@@ -57,9 +58,14 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 ```
 fast-domain/
 ├── src/fast_domain/          # 本体コード
-│   ├── decorators.py         # CRUDデコレータ
+│   ├── decorators.py         # デコレータ API
 │   ├── routes.py             # ルーティング
-│   └── config.py             # 設定管理
+│   ├── config.py             # 設定管理
+│   ├── endpoints/            # エンドポイント実装
+│   ├── auth/                 # 認証関連
+│   ├── arq/                  # Arq/Redis 連携
+│   ├── files/                # ファイル機能
+│   └── invoke/               # invoke 連携
 ├── tests/                    # テストコード
 │   ├── unit_tests/           # 単体テスト（Mock）
 │   ├── integration_tests/    # 統合テスト（実DB）
@@ -83,7 +89,7 @@ fast-domain/
 
 ### Q: テストを書くときはどうすればいい？
 
-**A:** `/docs/guides/testing_guide.md` を必ず読んでください。Mock と実DB の使い分けが重要です。
+**A:** `/docs/guides/testing/README.md` を必ず読んでください。Mock と実DB の使い分けが重要です。
 
 ### Q: デコレータの使い方がわからない
 
@@ -95,19 +101,19 @@ fast-domain/
 
 ### Q: テストが失敗する
 
-**A:** Transaction Rollback が正しく動作しているか確認してください。詳細は `/docs/guides/testing_guide.md` を参照。
+**A:** Transaction Rollback が正しく動作しているか確認してください。詳細は `/docs/guides/testing/README.md` を参照。
 
 ## 開発の流れ
 
 1. **要件確認** → `/docs/guides/` を確認
-2. **テスト設計** → `/docs/guides/testing_guide.md` を参照
+2. **テスト設計** → `/docs/guides/testing/README.md` を参照
 3. **実装** → デコレータを使う場合は `/docs/guides/decorators/` を参照
 4. **テスト実行** → `poetry run pytest`
 5. **カバレッジ確認** → `htmlcov/index.html`
 
 ## 注意事項
 
-- **必ず testing_guide.md を読んでからテストを書く**
+- **必ず testing/README.md を読んでからテストを書く**
 - **必ず decorators/ を読んでからデコレータを使う**
 - repom への依存を理解する
 - Transaction Rollback パターンを理解する
@@ -115,4 +121,4 @@ fast-domain/
 
 ---
 
-**最終更新:** 2025-11-18
+**最終更新:** 2026-03-06

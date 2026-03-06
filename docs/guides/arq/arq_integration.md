@@ -43,11 +43,9 @@ poetry add --group dev fakeredis
 # config_hook.py
 
 def hook_config(config):
-    # Arq を有効化
-    config.arq.enable = True
-    config.arq.redis_host = "localhost"
-    config.arq.redis_port = 6379  # 例: 環境に応じて設定（標準ポート: 6379）
-    config.arq.redis_database = 0
+    if config.package_name == 'fast_domain':
+        config.arq.enable = True
+        config.arq.redis_port = 6381  # repom と共有
     
     return config
 ```
@@ -160,20 +158,14 @@ poetry run arq src.workers.my_worker.WorkerSettings
 # config_hook.py
 
 def hook_config(config):
-    # 基本設定
-    config.arq.enable = True
-    config.arq.redis_host = "redis.example.com"
-    config.arq.redis_port = 6379  # 例: 環境に応じて設定
-    config.arq.redis_database = 1
-    
-    # オプション設定
-    config.arq.pool_min_size = 1
-    config.arq.pool_max_size = 10
-    config.arq.timeout = 30
-
-    # Docker 自動起動（オプション）
-    config.arq.redis_docker_auto_start = True
-    config.arq.redis_docker_start_timeout = 30
+    if config.package_name == 'fast_domain':
+        config.arq.enable = True
+        config.arq.redis_port = 6381  # repom と同じポート
+        
+        # オプション
+        config.arq.pool_min_size = 1
+        config.arq.pool_max_size = 10
+        config.arq.timeout = 30
     
     return config
 ```
@@ -228,6 +220,8 @@ FastAPI 終了時に以下が実行されます：
 
 ### Unit Tests（Mock 使用）
 
+テスト環境では `config.arq.enable = False` に設定されるため、get_redis_pool() の呼び出しをテストする場合は Mock を使用します：
+
 ```python
 # tests/unit_tests/test_my_routes.py
 
@@ -237,49 +231,20 @@ from unittest.mock import AsyncMock, patch
 @pytest.mark.asyncio
 async def test_enqueue_job():
     """ジョブをエンキューできることを確認"""
-    # Mock: Redis Pool
     mock_pool = AsyncMock()
     mock_job = AsyncMock()
     mock_job.job_id = "test-job-id"
     mock_pool.enqueue_job = AsyncMock(return_value=mock_job)
     
     with patch("fast_domain.arq.get_redis_pool", return_value=mock_pool):
-        # Test
-        from src.routes.jobs import enqueue_job
-        from src.routes.jobs import JobRequest
-        
+        from src.routes.jobs import enqueue_job, JobRequest
         result = await enqueue_job(JobRequest(data="test"))
         
-        # Assert
         assert result["job_id"] == "test-job-id"
         assert result["status"] == "enqueued"
 ```
 
-### Integration Tests（fakeredis 使用）
-
-```python
-# tests/integration_tests/test_arq_integration.py
-
-import pytest
-from fakeredis import aioredis as fakeredis
-
-@pytest.fixture
-async def redis_pool():
-    """Fake Redis Pool"""
-    pool = await fakeredis.create_redis_pool()
-    yield pool
-    await pool.close()
-
-@pytest.mark.asyncio
-async def test_redis_operations(redis_pool):
-    """Redis 操作をテスト"""
-    # Set
-    await redis_pool.set("test_key", "test_value")
-    
-    # Get
-    value = await redis_pool.get("test_key")
-    assert value in (b"test_value", "test_value")
-```
+詳細は [Testing Guide](/docs/guides/testing_guide.md) をご参照ください。
 
 ## よくある質問
 
@@ -287,97 +252,29 @@ async def test_redis_operations(redis_pool):
 
 **A**: いいえ。Arq は Redis のみを使用します。
 
-- **Redis**: ジョブキュー、ジョブの実行状態、ジョブの結果（TTL）
-- **DB（オプション）**: ジョブの履歴、監査ログ、リレーション（親プロジェクトの責任）
+- **Redis**: ジョブキュー、実行状態、結果（TTL）
+- **DB（オプション）**: 履歴、監査ログ（親プロジェクトの責任）
 
-### Q2: テストで Redis が必要？
+### Q2: 複数のワーカーを起動できる？
 
-**A**: いいえ。デフォルトで fakeredis を使います。
+**A**: はい。Arq ワーカーは複数起動可能です：
 
 ```bash
-# デフォルト（fakeredis）
-poetry run pytest
-
-# Docker Redis を使用（オプション）
-USE_REAL_REDIS=true poetry run pytest
+poetry run arq src.workers.worker1.WorkerSettings
+poetry run arq src.workers.worker2.WorkerSettings
 ```
 
 ### Q3: arq がインストールされていない場合は？
 
-**A**: `config.arq.enable = True` なのに arq がない場合、ImportError が発生します。
+**A**: ImportError が発生します。`pip install fast-domain[arq]` でインストールしてください。
 
-エラーメッセージ：
-```
-ImportError: arq package is required for Redis Pool.
-Install with: pip install fast-domain[arq]
-```
+### Q4: Redis の接続が失敗したら？
 
-### Q4: 複数のワーカーを起動できる？
+**A**: FastAPI の起動が中断されます。
 
-**A**: はい。Arq ワーカーは複数起動できます。
-
-```bash
-# Terminal 1
-poetry run arq src.workers.worker1.WorkerSettings
-
-# Terminal 2
-poetry run arq src.workers.worker2.WorkerSettings
-```
-
-### Q5: Redis の接続が失敗したら？
-
-**A**: FastAPI の起動が中断されます（raise）。
-
-ログ：
+ログ例：
 ```
 ❌ Failed to initialize Arq Redis Pool: [Errno 111] Connection refused
-```
-
-## mine-py からの移行
-
-### 変更前（mine-py）
-
-```python
-# src/workers/arq_lifespan.py
-from src.workers.arq_helper import get_redis_pool, close_redis_pool
-
-@asynccontextmanager
-async def arq_lifespan(app: FastAPI):
-    pool = await get_redis_pool()
-    await pool.ping()
-    yield
-    await close_redis_pool()
-
-# main.py
-from src.workers.arq_lifespan import arq_lifespan
-
-app = FastAPI(lifespan=arq_lifespan)
-```
-
-### 変更後（fast-domain）
-
-```python
-# config_hook.py
-def hook_config(config):
-    config.arq.enable = True  # ← これだけ！
-    return config
-
-# main.py
-# 自動的に arq_lifespan が登録される
-# 何もする必要なし
-```
-
-### ルートの変更
-
-```python
-# 変更前
-from src.workers.arq_helper import get_redis_pool
-
-# 変更後
-from fast_domain.arq import get_redis_pool
-
-# 使い方は同じ
-redis = await get_redis_pool()
 ```
 
 ## まとめ
