@@ -69,18 +69,25 @@ def hook_config(config: dataclass) -> dataclass:
         config.arq.redis_port = 6381  # repomと同じポート（Docker: 6381:6379）
     elif config.package_name == 'repom':
         config.db_type = 'postgres'
+        config.db_name = "fast_domain"
 
         # PostgreSQL
         config.postgres.container.container_name = "fast_domain_postgres"
         config.postgres.container.host_port = 5434
         config.postgres.port = 5434
-        config.postgres.database = "fast_domain"
+        # config.postgres.user = 'fast_domain'  # 必要に応じて
+        # config.postgres.password = 'your_password'  # 必要に応じて
+
         # pgAdmin
         config.pgadmin.container.enabled = True
         config.pgadmin.container.container_name = "fast_domain_pgadmin"
         config.pgadmin.container.host_port = 5052
+        # config.pgadmin.email = 'admin@fast-domain.local'
+        # config.pgadmin.password = 'secure_password'
+
         # Redis
         config.redis.container.container_name = "fast_domain_redis"
         config.redis.port = 6381
+        # config.redis.password = 'your_redis_password'  # 必要に応じて
 
     return config
