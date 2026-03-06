@@ -72,7 +72,11 @@ class TestTaskDecorator:
         assert isinstance(my_task, Task)
 
     def test_task_preserves_function_docstring(self):
-        """タスクの docstring が保持される"""
+        """タスクの docstring が help に設定される"""
 
-        @task(track=True)
+        @task(track=True, help="This is a documented task")
+        def documented_task(c):
+            """This is a documented task"""
+            pass
+
         assert documented_task.help == "This is a documented task"

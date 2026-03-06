@@ -68,7 +68,7 @@ def hook_config(config: dataclass) -> dataclass:
         # ポート番号を変更する場合は、両方を同じ値に設定してください。
         config.arq.redis_port = 6381  # repomと同じポート（Docker: 6381:6379）
     elif config.package_name == 'repom':
-        config.db_type = 'postgres'
+        # config.db_type = 'postgres'
 
         # PostgreSQL
         config.postgres.container.container_name = "fast_domain_postgres"

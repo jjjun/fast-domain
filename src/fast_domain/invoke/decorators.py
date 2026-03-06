@@ -91,7 +91,8 @@ def task(
     """
 
     def decorator(function: Callable) -> Any:
-        # invoke 標準パラメータを整理
+        # help パラメータは別途処理（invoke が特別な型を期待するため）
+        # ここでは明示的な help パラメータのみ処理し、他は invoke に委譲
         invoke_params = {
             "name": name,
             "aliases": aliases,
@@ -99,7 +100,7 @@ def task(
             "optional": optional,
             "default": default,
             "auto_shortflags": auto_shortflags,
-            "help": help,
+            # help は after で設定するため、ここでは除外
             "pre": pre,
             "post": post,
             "autoprint": autoprint,
@@ -110,11 +111,16 @@ def task(
         # None 値を除外（invoke は明示的な None を拒否する場合がある）
         invoke_params = {k: v for k, v in invoke_params.items() if v is not None}
 
-        # その他の invoke パラメータをマージ
-        invoke_params.update(kwargs)
+        # その他の invoke パラメータをマージ（help 除外）
+        other_params = {k: v for k, v in kwargs.items() if k != 'help' and v is not None}
+        invoke_params.update(other_params)
 
         # 元の invoke @task でデコレータを適用
         task_obj = _invoke_task(**invoke_params)(function)
+
+        # help パラメータを直接設定（文字列の場合）
+        if help is not None:
+            task_obj.help = help
 
         # カスタム属性を付与
         # should_track=True の場合のみ、TrackedExecutor は TaskLog 操作を実行

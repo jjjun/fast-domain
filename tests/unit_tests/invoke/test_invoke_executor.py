@@ -42,6 +42,8 @@ def _get_task_logs_count(db_manager: DatabaseManager) -> int:
 
 def test_executor_creates_task_log():
     """Executor がタスク実行時に TaskLog を作成する"""
+    from fast_domain.invoke import task
+    
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
@@ -52,8 +54,8 @@ def test_executor_creates_task_log():
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
-    # Create task and collection
-    @Task
+    # Create task with track=True using @task decorator
+    @task(track=True)
     def sample_task(ctx):
         return "done"
 
@@ -78,6 +80,8 @@ def test_executor_creates_task_log():
 
 def test_executor_captures_output():
     """Executor が標準出力をキャプチャする"""
+    from fast_domain.invoke import task
+    
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
@@ -88,8 +92,8 @@ def test_executor_captures_output():
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
-    # Create task that prints
-    @Task
+    # Create task that prints with track=True
+    @task(track=True)
     def print_task(ctx):
         print("stdout line")
         sys.stderr.write("stderr line\n")
@@ -114,6 +118,8 @@ def test_executor_captures_output():
 
 def test_executor_records_error():
     """Executor がエラー情報を記録する"""
+    from fast_domain.invoke import task
+    
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
@@ -124,8 +130,8 @@ def test_executor_records_error():
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
-    # Create task that fails
-    @Task
+    # Create task that fails with track=True
+    @task(track=True)
     def failing_task(ctx):
         print("before failure")
         raise ValueError("boom")
@@ -175,8 +181,10 @@ def test_executor_blocks_duplicate_with_psutil():
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = True
 
-    # Create task
-    @Task
+    # Create task with track=True
+    from fast_domain.invoke import task
+    
+    @task(track=True)
     def duplicate_task(ctx):
         return "done"
 
@@ -223,8 +231,10 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = True
 
-    # Create task
-    @Task
+    # Create task with track=True
+    from fast_domain.invoke import task
+    
+    @task(track=True)
     def blocked_task(ctx):
         return "done"
 
@@ -271,8 +281,10 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = False
 
-    # Create task
-    @Task
+    # Create task with track=True
+    from fast_domain.invoke import task
+    
+    @task(track=True)
     def opt_out_task(ctx):
         return "done"
 
@@ -302,8 +314,10 @@ def test_executor_with_no_config():
     db_manager = DatabaseManager()
     _reset_task_logs_table(db_manager)
 
-    # Create task
-    @Task
+    # Create task with track=True
+    from fast_domain.invoke import task
+    
+    @task(track=True)
     def no_config_task(ctx):
         return "done"
 
@@ -340,8 +354,10 @@ def test_executor_marks_is_running_false_on_error():
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
-    # Create task that fails
-    @Task
+    # Create task that fails with track=True
+    from fast_domain.invoke import task
+    
+    @task(track=True)
     def error_task(ctx):
         raise RuntimeError("test error")
 

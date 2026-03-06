@@ -14,7 +14,7 @@ def _exec_migrate(c):
     c.run("poetry run alembic upgrade head", pty=False)
 
 
-@task(track=True)
+@task()
 def migrate(c):
     """データベースマイグレーションを実行"""
     _exec_migrate(c)
@@ -31,7 +31,7 @@ def _exec_rollback(c, steps=1):
     c.run(f"poetry run alembic downgrade -{steps}", pty=False)
 
 
-@task(track=True)
+@task()
 def rollback(c, steps=1):
     """データベースマイグレーションをロールバック
 
@@ -46,7 +46,7 @@ def _exec_reset(c):
     pass
 
 
-@task(track=True)
+@task()
 def reset(c):
     """データベースをリセット（全テーブル削除＋再マイグレーション）"""
     _exec_reset(c)
@@ -68,7 +68,7 @@ def _exec_alembic_setup(c, message="init"):
     print("\n✓ Alembic setup complete!")
 
 
-@task(track=True)
+@task()
 def alembic_setup(c, message="init"):
     """alembic 管理を初期化（alembic.ini 作成 + 初期マイグレーション生成）"""
     _exec_alembic_setup(c, message=message)
@@ -90,7 +90,7 @@ def _exec_reset_migration(c, message="init"):
     print("\n✓ Migration reset complete!")
 
 
-@task(track=True)
+@task()
 def reset_migration(c, message="init"):
     """マイグレーションをリセット（テーブル・ファイル削除 + 初期マイグレーション作成・適用）"""
     _exec_reset_migration(c, message=message)
