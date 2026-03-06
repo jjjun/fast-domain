@@ -1,5 +1,6 @@
 """repom 関連の汎用タスク（データベース操作、マイグレーション、バックアップなど）"""
 from repom.scripts.db_backup import main as db_backup_main
+from repom.scripts.db_restore import main as db_restore_main
 from repom.scripts.db_sync_master import main as db_sync_master_main
 from repom.scripts.alembic_init import main as alembic_init_main
 from repom.scripts.alembic_reset import main as alembic_reset_main
@@ -104,6 +105,17 @@ def _exec_backup():
 def backup(c):
     """データベースのバックアップを実行する"""
     _exec_backup()
+
+
+def _exec_restore():
+    """データベースのリストアを実行する（実装部分）"""
+    db_restore_main()
+
+
+@task
+def restore(c):
+    """データベースのリストアを実行する"""
+    _exec_restore()
 
 
 def _exec_master_data_sync():
