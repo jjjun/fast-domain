@@ -86,6 +86,25 @@ class TrackedExecutor(Executor):
             task_name = call.called_as or call.task.name
             # タスクの should_track 属性をチェック（デフォルト: False）
             should_track = getattr(call.task, 'should_track', False)
+
+            if should_track:
+                task_log_id = self._create_task_log(task_name)
+                task_log_ids[task_name] = task_log_id
+
+        # stdout/stderr キャプチャの準備
+        original_stdout = sys.stdout
+        original_stderr = sys.stderr
+        buffer = io.StringIO()
+
+        if self.enable_message_logging:
+            sys.stdout = self._create_tee(original_stdout, buffer)
+            sys.stderr = self._create_tee(original_stderr, buffer)
+
+        try:
+            # 親クラスの execute() でタスク実行
+            results = super().execute(*tasks)
+
+            # 成功時の処理: TaskLog を作成したタスクのみ更新
             for task_name, task_log_id in task_log_ids.items():
                 self._update_task_log_success(task_log_id, buffer.getvalue())
 
