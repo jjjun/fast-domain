@@ -172,5 +172,15 @@ Fast Domain プロジェクトの問題管理。
 - **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
 - **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証
 
+### [#019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない](completed/019_exec_env_conditional_db_type_not_applied.md)
+- **完了日**: 2026-03-07
+- **概要**: `config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'` がテスト時に期待通り動作しない問題を解決
+- **原因**: `field(default=os.getenv(...))` により import 時点で `exec_env` が固定化され、pytest 側の `EXEC_ENV='test'` 設定が遅すぎた
+- **対応**: repom 方式を適用（`tests/conftest.py` で `EXEC_ENV='test'` を import より前に設定）
+- **成果**: 
+  - 全333テスト成功、カバレッジ69%
+  - 回帰時のハング/大量失敗（59件）すべて解消
+  - `/memories/repo/config_hook_test_env.md` にドキュメント化
+
 
 

@@ -96,10 +96,6 @@ def test_model_metadata_is_accessible(test_config):
     from repom.utility import load_models
     load_models()
 
-    # モデルをインポート
-    from tests.fixtures.test_models.user import User
-    from tests.fixtures.test_models.product import Product
-
     # metadata にテーブル情報が登録されていることを確認
     from repom import BaseModel
     metadata = BaseModel.metadata

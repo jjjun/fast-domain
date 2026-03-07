@@ -11,7 +11,7 @@ from fastapi import FastAPI, Depends
 from fastapi.testclient import TestClient
 
 from sqlalchemy import Column, Integer, String
-from repom.database import Base
+from repom.database import Base, _db_manager
 from repom import BaseRepository
 
 from fast_domain.dependencies import find_and_serialize, async_find_and_serialize
@@ -58,8 +58,10 @@ class TestFindAndSerializePatternA:
     def setup_test_table(self, db_test):
         """ItemModel のテーブルを作成"""
         ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
         yield
         ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
 
     def test_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認（修正前の動作）"""
@@ -115,8 +117,10 @@ class TestListEndpointPatternA:
     def setup_test_table(self, db_test):
         """ItemModel のテーブルを作成"""
         ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
         yield
         ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+        ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
 
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""

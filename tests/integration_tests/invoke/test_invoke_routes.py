@@ -8,13 +8,18 @@ from fastapi.testclient import TestClient
 
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.routes import create_task_router
-from repom.database import DatabaseManager
+from repom.database import _db_manager
 
 
 @pytest.fixture
 def db_manager():
-    """DatabaseManager フィクスチャ"""
-    return DatabaseManager()
+    """アプリと共有される DatabaseManager フィクスチャ
+
+    SQLite in-memory 環境では、DatabaseManager を新規生成すると
+    接続先が別DBになり、テスト投入データが API 側から見えなくなる。
+    そのため、アプリ本体と同じグローバル _db_manager を使用する。
+    """
+    return _db_manager
 
 
 @pytest.fixture

@@ -4,10 +4,13 @@ import pytest
 import pytest_asyncio
 from pathlib import Path
 from typing import Callable, Any, Optional
-from repom.testing import create_test_fixtures, create_async_test_fixtures
 
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
+
+# fmt: off
+from repom.testing import create_test_fixtures, create_async_test_fixtures
+# fmt: on
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -65,29 +68,29 @@ def pytest_configure(config):
 
 
 def load_test_models():
-    """テスト用モデルをロード（User, Product, AuthUser）
+    """テスト用モデルをロード（User, Product, AuthUser, TaskLog）
 
     Note:
-    - User, Product: tests.fixtures.test_models のダミーモデル
-    - AuthUser: fast_domain.auth.models の実際の認証モデル
-
-    AuthUser を含めることで、create_auth_test_client を手動で呼び出す
-    テストでも auth_users テーブルが利用可能になります。
-
-    設計上の注意:
-    - 通常、auth モデルは create_app() 時に自動ロードされる
-    - しかし、手動で create_auth_test_client を呼ぶ場合は明示的にロードが必要
-    - 認証を使わないテストでも auth_users テーブルが作られるが、
-      これは SQLite 制約の再現テストのために必要
-
-    テストファイル内で定義されたモデルについて:
-    - test_repository_pattern_a.py の TestItemModel のように、
-      テストファイル内で直接定義されたモデルはここでインポートしない
-    - それらはテスト実行時に自動的に登録される
+    - いくつかのテストで sys.modules がクリアされるため、
+      同じモデルが再 import されるケースがある
+    - 既に MetaData に同名テーブルがある場合は import をスキップし、
+      `Table already defined` を回避する
     """
-    from tests.fixtures.test_models.user import User  # noqa: F401
-    from tests.fixtures.test_models.product import Product  # noqa: F401
-    from fast_domain.auth.models import User as AuthUser  # noqa: F401
+    from repom.database import Base
+
+    table_names = Base.metadata.tables.keys()
+
+    if "users" not in table_names:
+        from tests.fixtures.test_models.user import User  # noqa: F401
+
+    if "products" not in table_names:
+        from tests.fixtures.test_models.product import Product  # noqa: F401
+
+    if "auth_users" not in table_names:
+        from fast_domain.auth.models import User as AuthUser  # noqa: F401
+
+    if "task_logs" not in table_names:
+        from fast_domain.invoke.models import TaskLog  # noqa: F401
 
 
 # 同期版（既存テスト用）
@@ -103,27 +106,26 @@ async_db_engine, async_db_test = create_async_test_fixtures(
 )
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="function", autouse=True)
 def setup_db_manager_tables():
-    """_db_manager 用のテーブルを作成（internal session テスト向け）
+    """_db_manager 用テーブルの存在を各テスト前に保証する
 
     Note:
-    - _db_manager は db_test とは別エンジンを使用する
-    - in-memory DB でもテーブルが存在するよう、セッション開始時に作成する
+    - 一部テストは _db_manager の engine を dispose するため、
+      session スコープで 1 回だけ create_all だと途中でテーブルが消える。
+    - そのため function スコープで毎回 create_all(checkfirst) を実行し、
+      internal session 系テストの安定性を確保する。
     """
     from repom.database import _db_manager, Base
 
     # テスト用モデルをロード
     load_test_models()
 
-    # _db_manager のエンジンでテーブル作成
+    # _db_manager のエンジンでテーブル作成（存在する場合は何もしない）
     engine = _db_manager.get_sync_engine()
     Base.metadata.create_all(bind=engine)
 
     yield
-
-    # テスト終了時にクリーンアップ
-    Base.metadata.drop_all(bind=engine)
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -148,30 +150,17 @@ def setup_test_task_directory():
 
 @pytest.fixture(autouse=True, scope="function")
 def reset_sqlalchemy_state():
-    """各テスト後にSQLAlchemy状態を完全にリセット
+    """テスト間フック（現状は no-op）
 
-    Note: これはfast-domain固有の要件。
-    repomのcreate_test_fixtures()は基本的なTransaction Rollbackを提供するが、
-    同じモデルを複数回インポートするテスト設計の場合は、
-    追加でクラスレジストリのクリアが必要。
+    注意:
+    - 以前はここで BaseModel.metadata / registry を毎テスト後に clear していた
+    - しかし session スコープの DB fixture と組み合わせると、後続テストで
+      モデル再登録が行われず `no such table` を引き起こす
 
-    警告の原因:
-    - テスト実行順序によって同じモデル（User, Product）が複数回登録される
-    - metadata.clear()だけではクラスレジストリまでクリアされない
-
-    この対応により、SAWarning: "declarative base already contains a class"
-    という警告が解消される。
+    必要な分離は repom の Transaction Rollback fixture が提供するため、
+    ここではグローバル状態の破壊的リセットを行わない。
     """
     yield
-    try:
-        from repom import BaseModel
-        # メタデータをクリア
-        BaseModel.metadata.clear()
-        # クラスレジストリもクリア（SQLAlchemy 2.0対応）
-        if hasattr(BaseModel.registry, '_class_registry'):
-            BaseModel.registry._class_registry.clear()
-    except ImportError:
-        pass
 
 
 @pytest.fixture(scope="session", autouse=True)

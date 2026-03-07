@@ -257,6 +257,7 @@ class TrackedExecutor(Executor):
 
     @staticmethod
     def _get_db_session():
-        from repom.database import DatabaseManager
+        from repom.database import _db_manager
 
-        return DatabaseManager().get_sync_transaction()
+        # Reuse global manager so test/runtime share the same configured engine.
+        return _db_manager.get_sync_transaction()

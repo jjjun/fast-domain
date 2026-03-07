@@ -70,8 +70,8 @@ def hook_config(config: dataclass) -> dataclass:
         config.arq.redis_port = 6381  # repomと同じポート（Docker: 6381:6379）
     elif config.package_name == 'repom':
         # テスト時は SQLite、それ以外は PostgreSQL
-        # config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
-        config.db_type = 'sqlite'
+        config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
+        # config.db_type = 'sqlite'
         config.db_name = "fast_domain"
 
         # PostgreSQL

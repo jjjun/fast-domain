@@ -48,18 +48,14 @@ def test_load_models_imports_configured_packages(test_config):
     pytest.importorskip("repom")
 
     from repom.utility import load_models
+    from repom.database import Base
 
     # test_config fixture により設定は既に適用済み
     load_models()
 
-    # モデルクラスが取得できることを確認
-    from tests.fixtures.test_models.user import User
-    from tests.fixtures.test_models.product import Product
-
-    assert User.__name__ == 'User'
-    assert Product.__name__ == 'Product'
-    assert User.__tablename__ == 'users'
-    assert Product.__tablename__ == 'products'
+    # モデルテーブルが metadata に登録されることを確認
+    assert "users" in Base.metadata.tables
+    assert "products" in Base.metadata.tables
 
 
 def test_load_models_without_repom():
