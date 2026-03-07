@@ -5,26 +5,8 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-from typing import Optional
 
 from fast_domain.config import config as fast_domain_config
-
-
-def _mask_db_url(db_url: str) -> str:
-    """Mask password in database URL if present."""
-    if '@' not in db_url or '://' not in db_url:
-        return db_url
-
-    scheme, rest = db_url.split('://', 1)
-    if '@' not in rest:
-        return db_url
-
-    credentials, host_part = rest.split('@', 1)
-    if ':' not in credentials:
-        return db_url
-
-    user, _ = credentials.split(':', 1)
-    return f"{scheme}://{user}:***@{host_part}"
 
 
 async def _test_redis_connection() -> str:
@@ -61,15 +43,6 @@ def test_redis_connection() -> str:
         return f"✗ Error: {str(exc)[:50]}"
 
 
-def _get_repom_config() -> Optional[object]:
-    """Load repom config if available."""
-    try:
-        from repom.config import config as repom_config
-    except ImportError:
-        return None
-    return repom_config
-
-
 def display_config() -> None:
     """Display fast-domain configuration information."""
     print("=" * 60)
@@ -82,17 +55,6 @@ def display_config() -> None:
     print(f"  Data Path         : {fast_domain_config.data_path}")
     print(f"  Upload Path       : {fast_domain_config.upload_path}")
     print(f"  Upload General    : {fast_domain_config.upload_general_path}")
-    print()
-
-    print("[Database Configuration]")
-    repom_config = _get_repom_config()
-    if repom_config is None:
-        print("  Type              : N/A (repom not available)")
-        print("  URL               : N/A")
-    else:
-        print(f"  Type              : {repom_config.db_type}")
-        db_url_display = _mask_db_url(str(repom_config.db_url))
-        print(f"  URL               : {db_url_display}")
     print()
 
     print("[Arq Configuration]")
