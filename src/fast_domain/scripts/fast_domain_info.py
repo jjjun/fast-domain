@@ -4,9 +4,37 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
+from typing import Any
 
 from fast_domain.config import config as fast_domain_config
+
+
+def _mask_db_url(url: str) -> str:
+    """Mask the password in a database URL.
+    
+    Args:
+        url: Database URL (e.g., "postgresql://user:password@host:port/db")
+        
+    Returns:
+        Masked URL (e.g., "postgresql://user:***@host:port/db")
+    """
+    # Replace password in URL pattern: scheme://user:password@host:port/db
+    return re.sub(r'(://[^:]+:)[^@]+(@)', r'\1***\2', url)
+
+
+def _get_repom_config() -> Any:
+    """Get repom configuration if available.
+    
+    Returns:
+        repom config object or None if repom is not available
+    """
+    try:
+        from repom.config import config as repom_config
+        return repom_config
+    except ImportError:
+        return None
 
 
 async def _test_redis_connection() -> str:
@@ -55,6 +83,18 @@ def display_config() -> None:
     print(f"  Data Path         : {fast_domain_config.data_path}")
     print(f"  Upload Path       : {fast_domain_config.upload_path}")
     print(f"  Upload General    : {fast_domain_config.upload_general_path}")
+    print()
+
+    # Display database configuration if repom is available
+    repom_config = _get_repom_config()
+    print("[Database Configuration]")
+    if repom_config is not None:
+        print(f"  DB Type           : {repom_config.db_type}")
+        masked_url = _mask_db_url(repom_config.db_url)
+        print(f"  DB URL            : {masked_url}")
+    else:
+        print("  DB Type           : N/A (repom not available)")
+        print("  DB URL            : N/A (repom not available)")
     print()
 
     print("[Arq Configuration]")
