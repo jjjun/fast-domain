@@ -13,7 +13,7 @@
 **内容**:
 - テストの階層構造（Unit Tests / Integration Tests）
 - 最初のテストを書く
-- Fixtures の使い方（db_test, mock_repository, test_config）
+- Fixtures の使い方（db_test, test_config, auth_client_factory）
 - Factory の使い方（factory-boy）
 - Mock vs 実DB の使い分け
 - Repository Pattern A/B のサポート
@@ -95,7 +95,7 @@ poetry run pytest tests/unit_tests/ -v
 poetry run pytest tests/integration_tests/ -v
 
 # 特定のファイル
-poetry run pytest tests/unit_tests/test_decorators.py -v
+poetry run pytest tests/unit_tests/endpoints/test_endpoint_decorators.py -v
 
 # 高速実行（カバレッジなし）
 poetry run pytest --no-cov
@@ -133,5 +133,5 @@ poetry run pytest --no-cov
 
 ---
 
-**最終更新:** 2025-12-24  
+**最終更新:** 2026-03-08  
 **バージョン:** 2.0.0

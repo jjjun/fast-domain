@@ -14,7 +14,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 このガイドには以下の重要な情報があります:
 - テストの階層構造（Unit Tests vs Integration Tests）
-- Fixtures の使い分け（db_test, test_config, mock_repository）
+- Fixtures の使い分け（db_test, test_config, auth_client_factory）
 - factory-boy の使い方（build(), build_batch()）
 - Mock と実DB の使い分け基準
 - Transaction Rollback パターンの理解
@@ -200,7 +200,7 @@ fast-domain は repom を基盤としています:
 
 **A:** `docs/guides/testing/README.md` を必ず読んでください。以下の判断が必要です:
 - Mock を使うべきか、実DB を使うべきか？
-- どの fixture を使うべきか？（db_test, test_config, mock_repository）
+- どの fixture を使うべきか？（db_test, test_config, auth_client_factory）
 - factory-boy を使うべきか？
 
 ### Q: デコレータの使い方がわからない
@@ -254,10 +254,10 @@ poetry run pytest tests/unit_tests/ -v
 poetry run pytest tests/integration_tests/ -v
 
 # 特定のファイル
-poetry run pytest tests/unit_tests/test_decorators.py -v
+poetry run pytest tests/unit_tests/endpoints/test_endpoint_decorators.py -v
 
 # 特定のテスト
-poetry run pytest tests/unit_tests/test_decorators.py::test_create_endpoint -v
+poetry run pytest tests/unit_tests/endpoints/test_endpoint_decorators.py::TestCreateEndpoint::test_basic_create_without_result_param -v
 
 # カバレッジなし（高速）
 poetry run pytest --no-cov
@@ -327,4 +327,4 @@ poetry run pytest -x
 
 ---
 
-**最終更新:** 2026-03-06
+**最終更新:** 2026-03-08

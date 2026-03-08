@@ -51,7 +51,7 @@ fast-domain は repom の BaseRepository Pattern A/B の両方をサポートし
 ### Unit Test（Mock使用）
 
 ```python
-# tests/unit_tests/test_decorators.py
+# tests/unit_tests/endpoints/test_endpoint_decorators.py
 from unittest.mock import MagicMock
 import pytest
 
@@ -110,7 +110,7 @@ def test_user_crud_operations(db_test):
 tests/
 ├── unit_tests/              # 単体テスト（Mock使用）
 │   ├── test_config.py       # 設定ロジック
-│   ├── test_decorators.py   # デコレータロジック
+│   ├── endpoints/test_endpoint_decorators.py  # デコレータロジック
 │   ├── test_routes.py       # ルーティング
 │   └── test_model_auto_import.py
 │
@@ -139,7 +139,7 @@ tests/
 
 **典型的な例:**
 ```python
-# tests/unit_tests/test_decorators.py
+# tests/unit_tests/endpoints/test_endpoint_decorators.py
 def test_create_endpoint_with_unique_fields(mock_repository):
     """Mock を使ってデコレータのロジックをテスト"""
     mock_repository.create.return_value = {"id": 1, "name": "test"}
@@ -185,7 +185,7 @@ fast-domain のテストでは、用途に応じて複数の fixtures を使い�
 
 #### 1. `db_test` (repom 提供)
 
-**提供元:** `repom.utility.create_test_fixtures()`
+**提供元:** `repom.testing.create_test_fixtures()`（`tests/conftest.py` で利用）
 
 **用途:** 実DBを使う統合テスト
 
@@ -266,7 +266,7 @@ def test_api(test_client_factory):
 def test_model_auto_import(test_config):
     """test_config を使った設定依存テスト"""
     # test_config が自動的に設定を変更
-    assert test_config.model_locations == ["tests/fixtures/test_models"]
+    assert test_config.model_locations == ["tests.fixtures.test_models"]
     
     # テスト終了後、元の設定に戻る
 ```
@@ -278,7 +278,7 @@ def test_model_auto_import(test_config):
 
 #### 3. `mock_repository` (fast-domain 提供)
 
-**提供元:** `tests/conftest.py`
+**提供元:** 各テストファイル内で定義（例: `tests/unit_tests/endpoints/test_endpoint_decorators.py`）
 
 **用途:** Repository を Mock する単体テスト
 
@@ -530,7 +530,7 @@ def test_custom_factory_data():
 
 **例:**
 ```python
-# tests/unit_tests/test_decorators.py
+# tests/unit_tests/endpoints/test_endpoint_decorators.py
 def test_create_endpoint_error_handling(mock_repository):
     """Mock を使ってエラーハンドリングをテスト"""
     from sqlalchemy.exc import IntegrityError
@@ -859,10 +859,10 @@ async def test_async_operation():
 **関連ドキュメント:**
 - [README](README.md) - 全体概要とナビゲーション
 - [非同期テスト](async_testing.md) - Async/Sync セッション管理
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback の詳細
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollback の詳細
 - [Decorators Guide](../decorators/README.md) - デコレータの使い方
 
 ---
 
-**最終更新:** 2025-12-24  
+**最終更新:** 2026-03-08  
 **バージョン:** 2.0.0

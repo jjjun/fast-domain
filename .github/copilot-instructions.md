@@ -10,7 +10,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 1. **[Testing Guide](../docs/guides/testing/README.md)** ⭐ 最重要
    - テスト戦略（Unit Tests vs Integration Tests）
-   - Fixtures ガイド（db_test, test_config）
+   - Fixtures ガイド（db_test, test_config, auth_client_factory）
    - Factory ガイド（factory-boy の使い方）
    - ベストプラクティス（Mock vs 実DB）
    - 関連資料: `docs/guides/testing/` 配下（`basic_testing.md`, `async_testing.md`）
@@ -42,7 +42,7 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - Mock を使うべきか実DB を使うべきか判断する
 - Transaction Rollback パターンを理解する
 - factory-boy の build() と build_batch() の使い分け
-- db_test と test_config の違いを理解する
+- db_test と test_config と auth_client_factory の使い分けを理解する
 
 ### デコレータを使うとき
 
@@ -121,4 +121,4 @@ fast-domain/
 
 ---
 
-**最終更新:** 2026-03-06
+**最終更新:** 2026-03-08

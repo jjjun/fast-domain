@@ -511,116 +511,75 @@ poetry run pytest -n 4     # 4プロセスで実行
 
 ---
 
-## 非同期デコレータのテスト
+## 非同期認証・セッション統合テスト
 
 ### 概要
 
-fast-domain のCRUDデコレータは async/sync の両方をサポートしています。
-非同期デコレータのテストには `pytest-asyncio` と `AsyncMock` を使用します。
+現在の fast-domain では、非同期テストの中心は
+`auth_client_factory_async` と `async_db_test` の統合検証です。
+
+特に `tests/integration_tests/test_auth_client_factory_async.py` では、
+以下を実データで検証しています。
+
+- `create_db_test_users()` で作成したユーザーでログインできる
+- `auth_api_client_async` で `/auth/me` にアクセスできる
+- Transaction Rollback によりテスト間のデータが分離される
 
 ### テストパターン
 
-**tests/unit_tests/test_decorators_async.py** に19個の非同期テストがあります：
+`tests/integration_tests/test_auth_client_factory_async.py` の代表パターン：
 
 ```python
 import pytest
-from unittest.mock import AsyncMock, Mock, patch
-from fast_domain.decorators import list_endpoint, read_endpoint, create_endpoint
+import pytest_asyncio
 
-@pytest.fixture
-def mock_async_repository():
-    """非同期リポジトリのモック"""
-    mock_repo = Mock()
-    mock_repo.model = Mock(__name__="Task")
-    mock_repo.get_by = AsyncMock(return_value=None)
-    mock_repo.dict_save = AsyncMock()
-    mock_repo.save = AsyncMock()
-    mock_repo.remove = AsyncMock()
-    return mock_repo
+from fast_domain.testing import create_db_test_users
 
-class TestListEndpointAsync:
-    @pytest.mark.asyncio
-    async def test_async_basic_list_without_result_param(self, mock_async_repository):
-        """基本的な非同期リストエンドポイント"""
-        mock_repo_class = Mock(return_value=mock_async_repository)
+class TestAuthClientFactoryAsync:
+    @pytest_asyncio.fixture
+    async def test_users(self, async_db_test):
+        """Async session でユーザーを作成"""
+        return await create_db_test_users(async_db_test, count=3)
 
-        @list_endpoint(mock_repo_class)
-        async def endpoint(pagination: dict, order_params: dict, filter_params):
-            pass
-
-        with patch('fast_domain.decorators.async_find_and_serialize') as mock_find:
-            mock_find.return_value = {"items": [], "total": 0}
-
-            result = await endpoint(
-                pagination={},
-                order_params={},
-                filter_params=Mock()
-            )
-
-            assert result["items"] == []
-            assert result["total"] == 0
-            mock_find.assert_called_once()
-
-class TestReadEndpointAsync:
-    @pytest.mark.asyncio
-    async def test_async_read_without_result_param(self, mock_async_repository):
-        """基本的な非同期読み取りエンドポイント"""
-        mock_async_repository.get_by = AsyncMock(
-            return_value=Mock(id=1, title="Test", to_dict=lambda: {"id": 1, "title": "Test"})
+    def test_login_with_async_factory(self, auth_api_client_async, test_users):
+        user = test_users[0]
+        response = auth_api_client_async.post(
+            "/auth/login",
+            data={"username": user.email, "password": "password123"},
         )
-        mock_repo_class = Mock(return_value=mock_async_repository)
-
-        @read_endpoint(mock_repo_class)
-        async def endpoint(task_id: int):
-            pass
-
-        with patch('fast_domain.decorators.async_find_and_serialize') as mock_find:
-            mock_find.return_value = {"id": 1, "title": "Test"}
-
-            result = await endpoint(task_id=1)
-
-            assert result["id"] == 1
-            mock_async_repository.get_by.assert_awaited_once_with("id", 1)
+        assert response.status_code == 200
 ```
 
-### Optional Result Pattern のテスト
+### Transaction Rollback のテスト
 
 ```python
-class TestCreateEndpointAsync:
+class TestAuthClientFactoryAsyncTransactionIsolation:
     @pytest.mark.asyncio
-    async def test_async_create_with_optional_result_param(self, mock_async_repository):
-        """Optional Result Pattern: カスタム処理"""
-        @create_endpoint(mock_async_repository.__class__)
-        async def endpoint(payload, _created_result: dict = None):
-            # カスタム処理
-            _created_result["custom_field"] = "custom_value"
-            return _created_result
+    async def test_users_rollback_after_test(self, async_db_test):
+        from fast_domain.auth.models import User
+        from sqlalchemy import select
 
-        mock_async_repository.dict_save = AsyncMock(
-            return_value=Mock(id=1, to_dict=lambda: {"id": 1})
-        )
+        result_before = await async_db_test.execute(select(User))
+        assert len(result_before.scalars().all()) == 0
 
-        with patch('fast_domain.decorators.async_find_and_serialize') as mock_find:
-            mock_find.return_value = {"id": 1}
+        await create_db_test_users(async_db_test, count=2)
 
-            result = await endpoint(payload=Mock(model_dump=lambda: {}))
-
-            assert result["custom_field"] == "custom_value"
-            assert result["id"] == 1
+        result_during = await async_db_test.execute(select(User))
+        assert len(result_during.scalars().all()) == 2
 ```
 
 ### ポイント
 
-1. **@pytest.mark.asyncio**: 非同期テストには必須
-2. **AsyncMock**: 非同期メソッドのモック（`get_by`, `dict_save`, `save`, `remove`）
-3. **await endpoint()**: エンドポイント呼び出しに await
-4. **assert_awaited_once()**: 非同期メソッドの呼び出し確認
+1. **`pytest_asyncio.fixture`**: 非同期 fixture で test data を準備
+2. **`auth_api_client_async`**: 認証付き TestClient を async セッションで統一
+3. **`create_db_test_users()`**: async_db_test 内でユーザー作成
+4. **`@pytest.mark.asyncio`**: async query 検証時に付与
 
 ### 実行方法
 
 ```bash
 # 非同期テストのみ実行
-poetry run pytest tests/unit_tests/test_decorators_async.py -v
+poetry run pytest tests/integration_tests/test_auth_client_factory_async.py -v
 
 # 全テスト実行（同期 + 非同期）
 poetry run pytest -v
@@ -632,10 +591,10 @@ poetry run pytest -v
 - [README](README.md) - 全体概要とナビゲーション
 - [基本的なテスト](basic_testing.md) - Fixtures、Factory の基本
 - [Decorators README](../decorators/README.md) - デコレータの詳細
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollback の詳細
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollback の詳細
 
 ---
 
-**最終更新:** 2025-01-18  
+**最終更新:** 2026-03-08  
 **バージョン:** 2.0.0
 

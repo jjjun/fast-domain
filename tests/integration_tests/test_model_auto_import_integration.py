@@ -1,8 +1,6 @@
 """Integration tests for model auto-import with FastAPI application."""
-import sys
 import pytest
 from fastapi.testclient import TestClient
-from unittest.mock import patch
 
 
 def test_models_are_imported_on_app_creation(test_config):
@@ -82,15 +80,6 @@ def hook_config(config):
 def test_model_metadata_is_accessible(test_config):
     """インポートされたモデルの metadata にアクセスできることを確認"""
     pytest.importorskip("repom")
-
-    # test_config fixture により設定は既に適用済み
-    # sys.modules をクリア
-    modules_to_remove = [
-        key for key in sys.modules.keys()
-        if key.startswith('tests.fixtures.test_models')
-    ]
-    for module in modules_to_remove:
-        del sys.modules[module]
 
     # モデルをインポート
     from repom.utility import load_models
