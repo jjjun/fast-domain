@@ -240,4 +240,3 @@ class TestExecuteInvokeTask:
 
                 # Context が パラメータで構築されたことを確認
                 assert result.status == "success"
-

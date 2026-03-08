@@ -359,21 +359,9 @@ def migrate(c):  # 重複！
 数百のタスクファイルがある場合：
 
 ```python
-# tasks.py
-from fast_domain.invoke import load_tasks_from_directory
-
-# 特定のディレクトリのみ読み込み
-ns = load_tasks_from_directory(
-    directory="./tasks/common",  # よく使うタスクのみ
-    recursive=False  # サブディレクトリを探索しない
-)
-```
-
-### キャッシング
-
-inconfig_hook.py
+# config_hook.py
 def hook_config(config):
-    # よく使うタスクのみ指定
+    # よく使うパッケージのみ指定
     config.tasks.task_packages = [
         "myapp.tasks.common",  # 頻繁に使用
         "myapp.tasks.db",      # よく使う
@@ -393,22 +381,7 @@ poetry run invoke dev.test
 poetry run invoke dev.test  # 変更が反映される
 ```
 
-## 旧式との比較
-
-### ディレクトリベース（旧式）
-
-```python
-# ❌ 非推奨
-config.tasks.task_directory = "tasks"
-config.tasks.recursive = True
-```
-
-**デメリット:**
-- セキュリティ検証なし
-- ディレクトリ探索のオーバーヘッド
-- Python のインポートシステムを活用できない
-
-### パッケージベース（推奨）
+## パッケージベース運用（推奨）
 
 ```python
 # ✅ 推奨

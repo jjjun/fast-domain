@@ -211,7 +211,7 @@ def test_list_task_logs_empty(client, setup_task_logs_table):
 
 def test_get_invoke_tasks_returns_list(client):
     """API 実行可能タスク一覧を取得"""
-    response = client.get("/invoke/tasks")
+    response = client.get("/tasks")
 
     assert response.status_code == 200
     data = response.json()
@@ -232,7 +232,7 @@ def test_get_invoke_tasks_returns_list(client):
 
 def test_get_invoke_tasks_api_enabled_only(client):
     """API 実行可能タスクのみが含まれる"""
-    response = client.get("/invoke/tasks")
+    response = client.get("/tasks")
 
     assert response.status_code == 200
     data = response.json()
@@ -244,7 +244,7 @@ def test_get_invoke_tasks_api_enabled_only(client):
 
 def test_get_invoke_tasks_has_metadata_fields(client):
     """返されたタスクが必須メタデータを持つ"""
-    response = client.get("/invoke/tasks")
+    response = client.get("/tasks")
 
     assert response.status_code == 200
     data = response.json()
@@ -304,7 +304,7 @@ def test_post_invoke_tasks_run_success(client):
         )
 
         response = client.post(
-            "/invoke/tasks/backup/run",
+            "/tasks/backup/run",
             json={"parameters": {}},
         )
 
@@ -322,7 +322,7 @@ def test_post_invoke_tasks_run_not_found(client):
         mock_execute.side_effect = TaskNotFoundError("Task 'nonexistent' not found")
 
         response = client.post(
-            "/invoke/tasks/nonexistent/run",
+            "/tasks/nonexistent/run",
             json={"parameters": {}},
         )
 
@@ -339,7 +339,7 @@ def test_post_invoke_tasks_run_api_disabled(client):
         )
 
         response = client.post(
-            "/invoke/tasks/disabled-task/run",
+            "/tasks/disabled-task/run",
             json={"parameters": {}},
         )
 
@@ -359,7 +359,7 @@ def test_post_invoke_tasks_run_with_parameters(client):
         )
 
         response = client.post(
-            "/invoke/tasks/backup/run",
+            "/tasks/backup/run",
             json={
                 "parameters": {
                     "backup_type": "full",
@@ -385,7 +385,7 @@ def test_post_invoke_tasks_run_error(client):
         mock_execute.side_effect = RuntimeError("Database connection failed")
 
         response = client.post(
-            "/invoke/tasks/backup/run",
+            "/tasks/backup/run",
             json={"parameters": {}},
         )
 

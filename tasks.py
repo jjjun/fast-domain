@@ -5,7 +5,7 @@ fast-domain プロジェクトのタスクランナー
 fast_domain.invoke を使用してタスクを自動読み込みします。
 
 config_hook により、親プロジェクト（mine-py など）の設定を使用できます。
-親プロジェクトで config.tasks.task_directory を設定してください。
+親プロジェクトで config.tasks.task_packages を設定してください。
 """
 
 from invoke import Program

@@ -31,7 +31,7 @@ def create_task_router() -> APIRouter:
     # API 実行可能タスク一覧
     # ==========================================
 
-    @router.get("/invoke/tasks", response_model=List[TaskMetadataResponse])
+    @router.get("/tasks", response_model=List[TaskMetadataResponse])
     def list_invoke_tasks():
         """
         API 経由で実行可能な invoke タスク一覧を取得
@@ -49,7 +49,7 @@ def create_task_router() -> APIRouter:
     # ==========================================
 
     @router.post(
-        "/invoke/tasks/{task_name}/run",
+        "/tasks/{task_name}/run",
         response_model=TaskExecutionResponse,
         status_code=status.HTTP_200_OK,
     )

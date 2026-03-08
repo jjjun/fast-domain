@@ -129,21 +129,12 @@ def setup_db_manager_tables():
 
 
 @pytest.fixture(autouse=True, scope="session")
-def setup_test_task_directory():
-    """テスト環境用のタスクディレクトリを設定
-
-    Note: 
-    - テスト実行前に config.tasks.task_directory を設定
-    - fast-domain 自体のテスト用タスクディレクトリを使用
-    - 本番環境の config.py にはテスト設定を含めない
-    """
+def setup_test_task_packages():
+    """テスト環境用の invoke タスクパッケージを設定"""
     from fast_domain.config import config
-    from pathlib import Path
 
-    # fast-domain プロジェクトルートからのテスト用タスクディレクトリ
-    _root = Path(__file__).parent.parent
-    config.tasks.task_directory = str(_root / "tests" / "fixtures" / "invoke_tasks")
-    config.tasks.recursive = False
+    # invoke loader は package-based のみを使用
+    config.tasks.task_packages = ["tests.fixtures.invoke_tasks"]
 
     yield
 
@@ -161,29 +152,6 @@ def reset_sqlalchemy_state():
     ここではグローバル状態の破壊的リセットを行わない。
     """
     yield
-
-
-@pytest.fixture(scope="session", autouse=True)
-def setup_test_task_directory():
-    """テスト環境用の invoke タスクディレクトリを設定（セッション全体で1回）
-
-    fast-domain 自体のテスト実行時に、invoke タスクのデフォルトディレクトリを
-    tests/fixtures/invoke_tasks に設定します。
-
-    Note:
-        - scope="session" により、全テスト実行前に1度だけ設定される
-        - autouse=True により、明示的に指定しなくても自動実行される
-        - config.tasks.task_directory が未設定の場合のみ設定される
-    """
-    from fast_domain.config import config
-
-    if not config.tasks.task_directory:
-        # fast-domain 自体のテスト用タスクディレクトリ
-        root = Path(__file__).resolve().parents[1]
-        config.tasks.task_directory = str(root / "tests" / "fixtures" / "invoke_tasks")
-        config.tasks.recursive = False
-
-    return config
 
 
 @pytest.fixture

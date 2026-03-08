@@ -75,6 +75,81 @@ poetry run invoke dev.format    # フォーマット実行
 `config.tasks.enable_tracking = True` を設定すると、`load_tasks_from_config` が自動的に
 `TrackedExecutor` を使う `Program` を返します。
 
+## API 経由のタスク一覧・実行
+
+`config.tasks.enable = True` の場合、invoke 連携ルーターが有効になり、
+`@task(api_enabled=True)` のタスクのみ API 経由で公開されます。
+
+### タスク定義例
+
+```python
+from fast_domain.invoke import task
+
+@task(track=True, api_enabled=True)
+def backup(c, destination="/tmp/backup"):
+        """バックアップを実行"""
+        c.run(f"echo backup to {destination}")
+
+@task(track=True)  # api_enabled=False (デフォルト)
+def internal_maintenance(c):
+        """内部メンテナンス（API 非公開）"""
+        c.run("echo internal")
+```
+
+### エンドポイント
+
+- `GET /tasks`
+    - API 公開対象タスク一覧を返す
+    - `api_enabled=True` のタスクのみ含まれる
+- `POST /tasks/{task_name}/run`
+    - 指定タスクを API 経由で実行する
+    - リクエスト body の `parameters` をタスク引数として渡す
+
+### 一覧取得例
+
+```bash
+curl -X GET http://localhost:8000/tasks
+```
+
+レスポンス例:
+
+```json
+[
+    {
+        "name": "backup",
+        "doc": "バックアップを実行",
+        "track": true,
+        "api_enabled": true
+    }
+]
+```
+
+### 実行例
+
+```bash
+curl -X POST http://localhost:8000/tasks/backup/run \
+    -H "Content-Type: application/json" \
+    -d '{"parameters": {"destination": "/var/backups"}}'
+```
+
+レスポンス例:
+
+```json
+{
+    "status": "success",
+    "stdout": "backup to /var/backups\n",
+    "stderr": "",
+    "error_type": "",
+    "error_message": "",
+    "task_log_id": null
+}
+```
+
+### エラー仕様
+
+- `404`: タスクが存在しない
+- `403`: タスクは存在するが `api_enabled=False`
+- `500`: 実行時エラー
 ```python
 # config_hook.py
 def hook_config(config):
@@ -100,6 +175,8 @@ your-project/
 │   ├── __init__.py     # 空でOK
 │   ├── db.py          # データベース関連タスク
 │   ├── dev.py         # 開発支援
+```
+
 ```python
 # tasks.py
 from invoke import Program
@@ -126,7 +203,7 @@ your-project/
 ### タスクローダー
 
 - **設定ベースのローディング**: `config.tasks` で柔軟に管理
-- **再帰探索**: サブディレクトリも自動検出
+- **パッケージ探索**: repom discovery で安全に検出
 - **名前空間サポート**: タスクをグループ化
 
 詳細: [タスクローダーガイド](./loader.md)

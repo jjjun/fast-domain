@@ -81,7 +81,7 @@ def test_task_with_api_enabled_true():
   - 関数: `get_api_enabled_tasks()` → `List[TaskMetadata]`
   - `TaskMetadata`: name, doc, track, api_enabled, parameters
 - [ ] `api_enabled=True` タスクのみフィルタ
-- [ ] `GET /invoke/tasks`（仮）を追加
+- [ ] `GET /tasks`（仮）を追加
 - [ ] 応答スキーマ定義・バリデーション
 - [ ] 単体テスト・統合テスト追加
 
@@ -96,7 +96,7 @@ def test_get_api_enabled_tasks_filters_correctly():
 
 # Integration Test: API エンドポイント
 def test_get_invoke_tasks_endpoint():
-    response = client.get("/invoke/tasks")
+    response = client.get("/tasks")
     assert response.status_code == 200
     data = response.json()
     assert 'tasks' in data
@@ -107,7 +107,7 @@ def test_get_invoke_tasks_endpoint():
 
 **実行方式: 同期応答（非同期ジョブ化は将来フェーズ）**
 
-- [ ] `POST /invoke/tasks/{task_name}/run`（仮）を追加
+- [ ] `POST /tasks/{task_name}/run`（仮）を追加
   - Request: JSON body に実行パラメータ
   - Response: 実行結果（stdout, stderr, return_code）または TaskLog ID
 - [ ] `api_enabled` チェックを必須化（未指定タスクは 404）
@@ -142,18 +142,18 @@ def test_execute_api_task_api_not_enabled():
 
 # Integration Test: API エンドポイント
 def test_post_invoke_tasks_run_success(db_test):
-    response = client.post("/invoke/tasks/backup/run", json={})
+    response = client.post("/tasks/backup/run", json={})
     assert response.status_code == 200
     data = response.json()
     assert 'status' in data
     # task_log_id が返される場合、/task-logs で確認可能
 
 def test_post_invoke_tasks_run_api_disabled(db_test):
-    response = client.post("/invoke/tasks/internal-task/run", json={})
+    response = client.post("/tasks/internal-task/run", json={})
     assert response.status_code == 403
 
 def test_post_invoke_tasks_run_not_found(db_test):
-    response = client.post("/invoke/tasks/nonexistent/run", json={})
+    response = client.post("/tasks/nonexistent/run", json={})
     assert response.status_code == 404
 ```
 
@@ -264,7 +264,7 @@ def _execute_task_sync(task_name: str, params: dict) -> dict:
 
 ```python
 # routes.py
-@router.post("/invoke/tasks/{task_name}/run")
+@router.post("/tasks/{task_name}/run")
 async def run_task(task_name: str, request: TaskRunRequest):
     """同期応答で invoke タスク実行"""
     # executor で別スレッドで実行
@@ -292,13 +292,13 @@ async def run_task(task_name: str, request: TaskRunRequest):
 - [ ] 単体テスト 2+ 件（api_enabled=True/False）が成功
 
 ### Phase 2
-- [ ] `GET /invoke/tasks` エンドポイントが動作
+- [ ] `GET /tasks` エンドポイントが動作
 - [ ] `api_enabled=True` タスクのみ一覧に含まれる
 - [ ] 応答スキーマが定義され、docstring・parameters を含む
 - [ ] 単体テスト 3+ 件、統合テスト 2+ 件が成功
 
 ### Phase 3
-- [x] `POST /invoke/tasks/{task_name}/run` エンドポイントが動作
+- [x] `POST /tasks/{task_name}/run` エンドポイントが動作
 - [x] `api_enabled=True` タスクのみ実行可能（api_enabled=False は 403）
 - [x] 実行結果（stdout/stderr）が JSON で返される
 - [x] `track=True` タスクは TaskLog に記録される（設計完了、実装は将来フェーズ）
@@ -309,7 +309,7 @@ async def run_task(task_name: str, request: TaskRunRequest):
 **実装完了**: 2026-03-08
 - service.py: `execute_invoke_task()` 関数実装
 - schemas.py: `TaskExecutionRequest`, `TaskExecutionResponse` 実装  
-- routes.py: `POST /invoke/tasks/{task_name}/run` エンドポイント実装
+- routes.py: `POST /tasks/{task_name}/run` エンドポイント実装
 - テスト: 合計 46/46 テスト成功（Phase 1-3）
 
 ### Phase 4

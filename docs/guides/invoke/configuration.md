@@ -11,9 +11,7 @@ invoke タスク機能の設定方法について説明します。
 class TaskConfig:
     """Invoke タスク統合の設定"""
     enable: bool = field(default=False)
-    task_directory: str | None = field(default="tasks")  # 旧式（非推奨）
-    task_packages: str | list[str] | None = field(default=None)  # 新式（推奨、repom discovery）
-    recursive: bool = field(default=True)
+    task_packages: str | list[str] | None = field(default=None)
     namespace_name: str | None = field(default=None)
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
@@ -65,10 +63,6 @@ config.tasks.task_packages = "myapp.tasks"
 
 タスク名: `db.migrate`, `db.backup`, `dev.test`, `dev.lint`
 
-## 非推奨: task_directory（ディレクトリベース）
-
-**後方互換性のために残されていますが、`task_packages` の使用を推奨します。**
-
 ## enable
 
 タスクルーターを自動登録するかどうか。
@@ -85,6 +79,18 @@ def hook_config(config):
 
 `enable=True` の場合、`fast_domain.invoke` ルーターが自動的に登録され、
 REST API 経由でタスクを実行できるようになります。
+
+### API エンドポイント（公開パス）
+
+`enable=True` の場合、以下の API が有効になります。
+
+- `GET /tasks`: `@task(api_enabled=True)` のタスク一覧を取得
+- `POST /tasks/{task_name}/run`: 対象タスクを API 経由で実行
+
+補足:
+
+- `api_enabled=False`（デフォルト）のタスクは API 一覧に出ず、実行もできません。
+- タスク実行時は JSON body の `parameters` がタスク引数として渡されます。
 
 ## task_packages（推奨）
 
@@ -114,15 +120,6 @@ config.tasks.task_packages = None
 - ✅ 複数パッケージに対応
 - ✅ Python のインポートシステムを活用
 - ✅ パッケージの依存関係を明示化
-
-## task_directory（旧式・未実装）
-
-**⚠️ 注意: この設定は現在未実装です。`task_packages` を使用してください。**
-
-`TaskConfig` には `task_directory` フィールドが存在しますが、実装側でこれを読み込むコードパスは存在しません。
-完全に `task_packages` ベースの実装となっています。
-
-新規プロジェクトでは必ず `task_packages` を使用してください。
 
 ## enable_tracking
 
@@ -186,14 +183,6 @@ config.tasks.block_without_psutil = False
 
 - `True`: 直近の `is_running=True` レコードがあると実行をブロック
 - `False`: 警告を出しつつ実行を続行
-
-### recursive（パッケージベースでは非推奨）
-
-**⚠️ パッケージベースでは Python のパッケージ構造を使用するため、この設定は不要です。**
-
-ディレクトリベース（旧式）でサブディレクトリを探索するかどうか。
-
-**デフォルト:** `True`
 
 ### namespace_name
 
@@ -277,8 +266,7 @@ enable_tracking = True  # 追跡は有効
 
 ```python
 # デフォルト設定
-task_directory = "tasks"           # サンプルタスク
-recursive = True                   # サブディレクトリも探索
+task_packages = None               # パッケージ未指定
 namespace_name = None              # 名前空間なし
 ```
 
@@ -355,7 +343,7 @@ CONFIG_HOOK=myproject.hooks:config_hook
 ```python
 # myproject/hooks.py
 def config_hook(config):
-    config.tasks.task_directory = "project_tasks"
+    config.tasks.task_packages = "myproject.tasks"
     return config
 ```
 
@@ -424,10 +412,7 @@ for pkg in config.tasks.get_task_packages():
 ### 1. パッケージベースを使う（推奨）
 
 ```python
-# ❌ 避ける（旧式）
-config.tasks.task_directory = "tasks"
-
-# ✅ 推奨（新式）
+# ✅ 推奨
 config.tasks.task_packages = "myapp.tasks"
 ```
 
