@@ -1,7 +1,7 @@
-"""invoke タスク単位の TaskLog 保存制御テスト
+"""invoke タスク単位の TaskLog 保存制御とAPI公開制御テスト
 
 このモジュールは fast_domain.invoke.task デコレータが
-should_track 属性を正しく設定する動作を確認します。
+should_track と api_enabled 属性を正しく設定する動作を確認します。
 """
 
 import pytest
@@ -80,3 +80,74 @@ class TestTaskDecorator:
             pass
 
         assert documented_task.help == "This is a documented task"
+
+    # ==========================================
+    # API Enabled パラメータのテスト
+    # ==========================================
+
+    def test_task_with_api_enabled_true(self):
+        """@task(api_enabled=True) は api_enabled=True を設定"""
+
+        @task(api_enabled=True)
+        def api_task(c):
+            pass
+
+        assert hasattr(api_task, 'api_enabled')
+        assert api_task.api_enabled is True
+
+    def test_task_with_api_enabled_false(self):
+        """@task(api_enabled=False) は api_enabled=False を設定"""
+
+        @task(api_enabled=False)
+        def non_api_task(c):
+            pass
+
+        assert hasattr(non_api_task, 'api_enabled')
+        assert non_api_task.api_enabled is False
+
+    def test_task_default_sets_api_enabled_false(self):
+        """@task（パラメータなし）は api_enabled=False を設定（デフォルト）"""
+
+        @task
+        def default_task(c):
+            pass
+
+        assert hasattr(default_task, 'api_enabled')
+        assert default_task.api_enabled is False
+
+    def test_task_with_track_and_api_enabled(self):
+        """@task(track=True, api_enabled=True) は両属性を設定"""
+
+        @task(track=True, api_enabled=True)
+        def fully_enabled_task(c):
+            pass
+
+        assert fully_enabled_task.should_track is True
+        assert fully_enabled_task.api_enabled is True
+
+    def test_task_with_track_true_api_enabled_false(self):
+        """@task(track=True, api_enabled=False) は tracking のみ有効"""
+
+        @task(track=True, api_enabled=False)
+        def tracked_not_api_task(c):
+            pass
+
+        assert tracked_not_api_task.should_track is True
+        assert tracked_not_api_task.api_enabled is False
+
+    def test_task_with_all_parameters(self):
+        """track, api_enabled, name, help パラメータを併用"""
+
+        @task(
+            track=True,
+            api_enabled=True,
+            name="backup-db",
+            help="Backup database"
+        )
+        def comprehensive_task(c):
+            pass
+
+        assert comprehensive_task.should_track is True
+        assert comprehensive_task.api_enabled is True
+        assert comprehensive_task.name == "backup-db"
+        assert comprehensive_task.help == "Backup database"

@@ -1,6 +1,7 @@
 """TaskLog エンドポイントの統合テスト"""
 
 import os
+from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
@@ -8,6 +9,11 @@ from fastapi.testclient import TestClient
 
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.routes import create_task_router
+from fast_domain.invoke.service import (
+    TaskExecutionResult,
+    TaskNotFoundError,
+    TaskNotApiEnabledError,
+)
 from repom.database import _db_manager
 
 
@@ -198,6 +204,64 @@ def test_list_task_logs_empty(client, setup_task_logs_table):
     assert "count" in data or "total" in data
 
 
+# ==========================================
+# API 実行可能タスク一覧のテスト
+# ==========================================
+
+
+def test_get_invoke_tasks_returns_list(client):
+    """API 実行可能タスク一覧を取得"""
+    response = client.get("/invoke/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    # リストが返される
+    assert isinstance(data, list)
+
+    # 各要素が TaskMetadata スキーマに合致
+    for task in data:
+        assert "name" in task
+        assert "doc" in task
+        assert "track" in task
+        assert "api_enabled" in task
+        assert isinstance(task["name"], str)
+        assert isinstance(task["track"], bool)
+        assert isinstance(task["api_enabled"], bool)
+
+
+def test_get_invoke_tasks_api_enabled_only(client):
+    """API 実行可能タスクのみが含まれる"""
+    response = client.get("/invoke/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    # すべてのタスクが api_enabled=True
+    for task in data:
+        assert task["api_enabled"] is True
+
+
+def test_get_invoke_tasks_has_metadata_fields(client):
+    """返されたタスクが必須メタデータを持つ"""
+    response = client.get("/invoke/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    if len(data) > 0:
+        first_task = data[0]
+
+        # 必須フィールド
+        assert "name" in first_task
+        assert isinstance(first_task["name"], str)
+
+        # メタデータフィールド
+        assert "track" in first_task
+        assert "api_enabled" in first_task
+        assert first_task["api_enabled"] is True
+
+
 def test_list_task_logs_has_error_field(client, sample_task_logs):
     """has_error フィールドが含まれているか確認"""
     response = client.get("/task-logs")
@@ -219,3 +283,112 @@ def test_router_prefix(app):
     routes = [route.path for route in app.routes]
     assert "/task-logs" in routes
     assert "/task-logs/{log_id}" in routes
+
+
+# ==========================================
+# タスク実行エンドポイントのテスト
+# ==========================================
+
+
+def test_post_invoke_tasks_run_success(client):
+    """タスク実行エンドポイント - 成功ケース"""
+    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+        # 成功時のレスポンス
+        mock_execute.return_value = TaskExecutionResult(
+            status="success",
+            stdout="Task executed successfully",
+            stderr="",
+            error_type="",
+            error_message="",
+            task_log_id=42,
+        )
+
+        response = client.post(
+            "/invoke/tasks/backup/run",
+            json={"parameters": {}},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+
+        assert data["status"] == "success"
+        assert data["stdout"] == "Task executed successfully"
+        assert data["task_log_id"] == 42
+
+
+def test_post_invoke_tasks_run_not_found(client):
+    """タスク実行エンドポイント - タスク未見つかり（404）"""
+    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+        mock_execute.side_effect = TaskNotFoundError("Task 'nonexistent' not found")
+
+        response = client.post(
+            "/invoke/tasks/nonexistent/run",
+            json={"parameters": {}},
+        )
+
+        assert response.status_code == 404
+        data = response.json()
+        assert "detail" in data
+
+
+def test_post_invoke_tasks_run_api_disabled(client):
+    """タスク実行エンドポイント - API 未対応（403）"""
+    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+        mock_execute.side_effect = TaskNotApiEnabledError(
+            "Task 'disabled-task' is not API-enabled"
+        )
+
+        response = client.post(
+            "/invoke/tasks/disabled-task/run",
+            json={"parameters": {}},
+        )
+
+        assert response.status_code == 403
+        data = response.json()
+        assert "detail" in data
+
+
+def test_post_invoke_tasks_run_with_parameters(client):
+    """タスク実行エンドポイント - パラメータ付き実行"""
+    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+        mock_execute.return_value = TaskExecutionResult(
+            status="success",
+            stdout="Backup type: full, destination: /backups",
+            stderr="",
+            task_log_id=None,
+        )
+
+        response = client.post(
+            "/invoke/tasks/backup/run",
+            json={
+                "parameters": {
+                    "backup_type": "full",
+                    "destination": "/backups",
+                }
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+
+        assert data["status"] == "success"
+        # パラメータがサービス層に渡されたことを確認
+        call_args = mock_execute.call_args
+        assert call_args[0][0] == "backup"  # task_name
+        assert call_args[1]["backup_type"] == "full"  # parameters として渡される
+        assert call_args[1]["destination"] == "/backups"
+
+
+def test_post_invoke_tasks_run_error(client):
+    """タスク実行エンドポイント - 実行エラー（500）"""
+    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+        mock_execute.side_effect = RuntimeError("Database connection failed")
+
+        response = client.post(
+            "/invoke/tasks/backup/run",
+            json={"parameters": {}},
+        )
+
+        assert response.status_code == 500
+        data = response.json()
+        assert "detail" in data

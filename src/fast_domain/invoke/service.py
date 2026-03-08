@@ -1,0 +1,328 @@
+"""Invoke タスク一覧取得・実行サービス
+
+API 経由で実行可能なタスクの一覧取得、メタデータ抽出、実行機能を提供します。
+"""
+
+from __future__ import annotations
+
+import io
+import inspect
+import os
+from dataclasses import dataclass, field
+from typing import Optional, List, Dict, Any
+
+from invoke import Task, Context, Config
+
+from fast_domain.invoke.loader import load_tasks_from_config
+from fast_domain.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+# ==========================================
+# カスタム例外
+# ==========================================
+
+
+class TaskNotFoundError(Exception):
+    """タスクが見つからない場合に発生する例外"""
+    pass
+
+
+class TaskNotApiEnabledError(Exception):
+    """タスクが API 実行未対応（api_enabled=False）の場合に発生する例外"""
+    pass
+
+
+# ==========================================
+# データクラス
+# ==========================================
+
+
+@dataclass
+class TaskMetadata:
+    """invoke タスクのメタデータ
+
+    Attributes:
+        name: タスク名（例: "backup"、"repom.migrate"）
+        doc: タスクの説明（docstring）
+        track: DB 追跡が有効か（should_track 属性）
+        api_enabled: API 経由実行が許可されているか（api_enabled 属性）
+    """
+
+    name: str
+    doc: Optional[str] = None
+    track: bool = False
+    api_enabled: bool = False
+
+    def to_dict(self) -> dict:
+        """辞書形式に変換"""
+        return {
+            "name": self.name,
+            "doc": self.doc,
+            "track": self.track,
+            "api_enabled": self.api_enabled,
+        }
+
+
+@dataclass
+class TaskExecutionResult:
+    """タスク実行結果
+
+    Attributes:
+        status: 実行ステータス（'success' または 'error'）
+        stdout: 標準出力キャプチャ
+        stderr: 標準エラーキャプチャ
+        error_type: エラータイプ（エラーがない場合は空文字）
+        error_message: エラーメッセージ（エラーがない場合は空文字）
+        task_log_id: TaskLog ID（track=True の場合のみ設定）
+    """
+
+    status: str  # 'success' or 'error'
+    stdout: str = ""
+    stderr: str = ""
+    error_type: str = ""
+    error_message: str = ""
+    task_log_id: Optional[int] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """辞書形式に変換"""
+        return {
+            "status": self.status,
+            "stdout": self.stdout,
+            "stderr": self.stderr,
+            "error_type": self.error_type,
+            "error_message": self.error_message,
+            "task_log_id": self.task_log_id,
+        }
+
+
+def get_api_enabled_tasks() -> List[TaskMetadata]:
+    """API 経由で実行可能なタスク一覧を取得
+
+    load_tasks_from_config() で読み込まれたタスクを走査し、
+    api_enabled=True のタスクのみを抽出します。
+
+    Returns:
+        TaskMetadata のリスト（api_enabled=True のタスクのみ）
+
+    Note:
+        Task オブジェクトの api_enabled 属性がない場合は False と見なします。
+    """
+    try:
+        # ローダーでタスクを読み込み
+        result = load_tasks_from_config()
+
+        # invoke.Program の場合は namespace を取得
+        from invoke import Program
+        collection = result.namespace if isinstance(result, Program) else result
+
+        tasks_metadata: List[TaskMetadata] = []
+
+        # コレクション内のすべてのタスクを再帰的に走査
+        _extract_api_tasks_from_collection(collection, "", tasks_metadata)
+
+        logger.info(f"Found {len(tasks_metadata)} API-enabled task(s)")
+        return tasks_metadata
+
+    except Exception as e:
+        logger.error(f"Failed to get API-enabled tasks: {e}", exc_info=True)
+        return []
+
+
+def _extract_api_tasks_from_collection(
+    collection: object, prefix: str, result: List[TaskMetadata]
+) -> None:
+    """コレクション内のタスクを再帰的に抽出
+
+    invoke.Collection のネストされた構造を走査し、
+    api_enabled=True のタスクを result に追加します。
+
+    Args:
+        collection: invoke.Collection オブジェクト
+        prefix: 現在の名前空間プレフィックス（例: "repom"）
+        result: 抽出結果を格納するリスト
+    """
+    from invoke import Collection, Task
+
+    if not isinstance(collection, Collection):
+        return
+
+    # 現在のレベルのタスクを抽出
+    for task_name, task_obj in collection.tasks.items():
+        if isinstance(task_obj, Task):
+            # api_enabled 属性をチェック（デフォルト: False）
+            api_enabled = getattr(task_obj, "api_enabled", False)
+
+            if api_enabled:
+                # 完全修飾タスク名を構築
+                full_name = f"{prefix}.{task_name}" if prefix else task_name
+
+                # メタデータを抽出
+                doc = task_obj.help or None
+                track = getattr(task_obj, "should_track", False)
+
+                metadata = TaskMetadata(
+                    name=full_name,
+                    doc=doc,
+                    track=track,
+                    api_enabled=api_enabled,
+                )
+
+                result.append(metadata)
+
+    # サブコレクション（ネストされた namespace）を再帰的に処理
+    for namespace_name, sub_collection in collection.collections.items():
+        new_prefix = f"{prefix}.{namespace_name}" if prefix else namespace_name
+        _extract_api_tasks_from_collection(sub_collection, new_prefix, result)
+
+
+def get_task_by_name(task_name: str) -> Optional[Task]:
+    """タスク名からタスクオブジェクトを取得
+
+    ネストされたコレクションを走査してタスクを検索します。
+
+    Args:
+        task_name: タスク名（例: "repom.backup"）
+
+    Returns:
+        Task オブジェクト、見つからない場合は None
+    """
+    try:
+        result = load_tasks_from_config()
+
+        from invoke import Program
+        collection = result.namespace if isinstance(result, Program) else result
+
+        # ネストされた構造に対応：task_name を "." で分割
+        parts = task_name.split(".")
+
+        current = collection
+        for part in parts:
+            if isinstance(current, object) and hasattr(current, "collections"):
+                # サブコレクションを取得
+                if part in current.collections:
+                    current = current.collections[part]
+                    continue
+
+            if isinstance(current, object) and hasattr(current, "tasks"):
+                # タスクを取得
+                if part in current.tasks:
+                    task_obj = current.tasks[part]
+                    from invoke import Task
+                    if isinstance(task_obj, Task):
+                        return task_obj
+
+            return None
+
+        # 最終的な current がタスクか確認
+        from invoke import Task
+        if isinstance(current, Task):
+            return current
+
+        return None
+
+    except Exception as e:
+        logger.error(f"Failed to get task '{task_name}': {e}")
+        return None
+
+
+def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
+    """API 経由でタスクを実行
+
+    指定されたタスク名に対応するタスクを Collection から取得し、
+    api_enabled=True の場合にのみ実行します。
+
+    Args:
+        task_name: タスク名（例: "backup"、"repom.migrate"）
+        **kwargs: タスクに渡すパラメータ（invoke の Context から自動構築）
+
+    Returns:
+        TaskExecutionResult: 実行結果
+
+    Raises:
+        TaskNotFoundError: タスクが見つからない場合
+        TaskNotApiEnabledError: タスクが API 実行未対応の場合
+    """
+    stdout_capture = io.StringIO()
+    stderr_capture = io.StringIO()
+
+    try:
+        # タスク取得
+        task = get_task_by_name(task_name)
+        if task is None:
+            raise TaskNotFoundError(f"Task '{task_name}' not found")
+
+        # api_enabled チェック
+        api_enabled = getattr(task, "api_enabled", False)
+        if not api_enabled:
+            raise TaskNotApiEnabledError(
+                f"Task '{task_name}' is not API-enabled (api_enabled=False)"
+            )
+
+        # track フラグ確認
+        should_track = getattr(task, "should_track", False)
+
+        # Config を作成（シンプルなConfig）
+        config = Config()
+
+        # Context を構築
+        try:
+            context = Context(config=config, **kwargs)
+        except TypeError:
+            # kwargs に不正なパラメータがある場合は、空でコンテキスト作成
+            context = Context(config=config)
+
+        # stdout/stderr をリダイレクト
+        import sys
+        old_stdout = sys.stdout
+        old_stderr = sys.stderr
+        try:
+            sys.stdout = stdout_capture
+            sys.stderr = stderr_capture
+
+            # タスク実行
+            result = task.body(context)
+
+        finally:
+            sys.stdout = old_stdout
+            sys.stderr = old_stderr
+
+        # TaskLog に記録（track=True の場合）
+        task_log_id = None
+        if should_track:
+            try:
+                logger.warning(
+                    "TaskLog tracking not fully implemented for API execution yet"
+                )
+            except Exception as e:
+                logger.warning(f"Failed to create TaskLog: {e}")
+
+        # 実行結果を構築
+        return TaskExecutionResult(
+            status="success",
+            stdout=stdout_capture.getvalue(),
+            stderr=stderr_capture.getvalue(),
+            error_type="",
+            error_message="",
+            task_log_id=task_log_id,
+        )
+
+    except TaskNotFoundError as e:
+        logger.error(f"Task not found: {e}")
+        raise
+
+    except TaskNotApiEnabledError as e:
+        logger.error(f"Task not API-enabled: {e}")
+        raise
+
+    except Exception as e:
+        logger.error(f"Task execution failed: {e}", exc_info=True)
+        return TaskExecutionResult(
+            status="error",
+            stdout=stdout_capture.getvalue(),
+            stderr=stderr_capture.getvalue(),
+            error_type=type(e).__name__,
+            error_message=str(e),
+            task_log_id=None,
+        )

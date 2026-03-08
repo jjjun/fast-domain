@@ -1,13 +1,13 @@
 """カスタム invoke タスクデコレータ
 
 fast-domain が独自に invoke の @task デコレータを拡張し、
-タスク単位で TaskLog 保存の有無を制御する機能を提供します。
+タスク単位で TaskLog 保存の有無と API 公開可否を制御する機能を提供します。
 
 基本的な使用方法:
 
     from fast_domain.invoke import task
 
-    @task  # デフォルト: DB 追跡しない（track=False）
+    @task  # デフォルト: DB 追跡しない（track=False）、API非公開（api_enabled=False）
     def info(c):
         '''DB接続なしで実行'''
         pass
@@ -15,6 +15,11 @@ fast-domain が独自に invoke の @task デコレータを拡張し、
     @task(track=True)  # DB に追跡記録する
     def migrate(c):
         '''セットアップ実行、TaskLog保存'''
+        pass
+
+    @task(track=True, api_enabled=True)  # API 経由でも実行可能
+    def backup(c):
+        '''バックアップ実行、TaskLog保存、API公開'''
         pass
 """
 
@@ -26,6 +31,7 @@ def task(
     func: Optional[Callable] = None,
     *,
     track: bool = False,
+    api_enabled: bool = False,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -42,16 +48,20 @@ def task(
 ) -> Union[Callable, Any]:
     """fast-domain カスタム task デコレータ
 
-    invoke の @task デコレータを拡張し、タスク単位で TaskLog への保存を制御します。
+    invoke の @task デコレータを拡張し、タスク単位で TaskLog への保存と
+    API 公開可否を制御します。
 
-    デフォルトでは DB に追跡記録しません。DB に記録が必要なタスクは
-    `track=True` を明示的に指定してください。
+    デフォルトでは DB に追跡記録せず、API にも公開しません。
 
     Args:
         func (Callable, optional): デコレータされる関数（@task 形式の場合）
         track (bool): DB に追跡記録するか（デフォルト: False）
             - False: DB に記録しない（デフォルト、DB接続不要）
             - True: DB に記録する（TaskLog を作成・更新）
+
+        api_enabled (bool): API 経由での実行を許可するか（デフォルト: False）
+            - False: API に公開しない（デフォルト、CLI のみ）
+            - True: API 一覧に表示、API 経由で実行可能
 
         name (str): タスク名（デフォルト: 関数名）
         aliases (tuple): タスクのエイリアス
@@ -74,7 +84,7 @@ def task(
         TypeError: invoke が認識しないパラメータが渡された場合
 
     Examples:
-        # DB接続が不要な情報表示タスク（デフォルト: track=False）
+        # DB接続が不要な情報表示タスク（デフォルト）
         @task
         def info(c):
             print("System information")
@@ -84,8 +94,13 @@ def task(
         def migrate(c):
             c.run("poetry run alembic upgrade head")
 
+        # API 経由でも実行可能なバックアップタスク
+        @task(track=True, api_enabled=True)
+        def backup(c):
+            c.run("poetry run backup-command")
+
         # 標準 invoke パラメータとの併用
-        @task(track=True, name="db-migrate", help="Run database migrations")
+        @task(track=True, api_enabled=True, name="db-migrate", help="Run database migrations")
         def migrate_task(c):
             pass
     """
@@ -125,6 +140,9 @@ def task(
         # カスタム属性を付与
         # should_track=True の場合のみ、TrackedExecutor は TaskLog 操作を実行
         task_obj.should_track = track
+
+        # api_enabled=True の場合のみ、API 一覧・実行の対象となる
+        task_obj.api_enabled = api_enabled
 
         return task_obj
 
