@@ -172,6 +172,17 @@ Fast Domain プロジェクトの問題管理。
 - **問題**: `db_test` fixture（sync Session）と FastAPI Users（async Session 必須）の不一致
 - **対応**: 単体テスト（9/9成功）で認証ロジックをカバー、実運用で動作検証
 
+### [#020: Invoke タスクの API 公開・実行可否をタスク定義で制御する](active/020_invoke_api_task_exposure_control.md)
+- **作成日**: 2026-03-08
+- **優先度**: 高
+- **複雑度**: 高
+- **概要**: `@task(api_enabled=True)` のタスクのみ API 一覧表示・API 実行を許可する仕組みを追加
+- **状態**: 調査完了・設計待ち
+- **主な検討点**:
+  - タスクメタデータ拡張（decorator）
+  - API 一覧エンドポイント追加
+  - API 実行エンドポイント追加（権限・監査・エラーハンドリング）
+
 ### [#019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない](completed/019_exec_env_conditional_db_type_not_applied.md)
 - **完了日**: 2026-03-07
 - **概要**: `config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'` がテスト時に期待通り動作しない問題を解決
