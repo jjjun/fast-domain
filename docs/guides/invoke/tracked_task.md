@@ -34,7 +34,25 @@ poetry run invoke dev.test
 
 ## 追跡される情報
 
-`TrackedExecutor` はタスク開始時に TaskLog を作成し、成功/失敗に応じて更新します。
+`TrackedExecutor` は **`@task(track=True)` が付いたタスクのみ** TaskLog を作成し、成功/失敗に応じて更新します。
+
+### タスク単位の追跡制御
+
+```python
+from fast_domain.invoke import task
+
+@task  # デフォルト: DB に保存しない（track=False）
+def info(c):
+    """DB接続不要な情報表示"""
+    print("System info")
+
+@task(track=True)  # DB に保存する
+def backup(c):
+    """バックアップ実行（履歴記録）"""
+    c.run("poetry run backup-command")
+```
+
+### 記録される情報
 
 - タスク名: `task_name`
 - 開始時刻: `created_at`

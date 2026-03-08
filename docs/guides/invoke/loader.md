@@ -31,7 +31,7 @@ Python パッケージとしてタスクファイルを配置：
 # 空でOK
 
 # src/myapp/tasks/dev.py
-from invoke import task
+from fast_domain.invoke import task
 
 @task
 def test(c, verbose=False):
@@ -183,13 +183,6 @@ def hook_config(config):
     config.tasks.task_packages = "tasks"
     return config
 ```
-# mine-py/config_hook.py
-def hook_config(config):
-    # タスクディレクトリを変更
-    config.tasks.task_directory = "mine_tasks"
-    config.tasks.recursive = False
-    return config
-```
 
 ### 例3: 環境変数での設定
 
@@ -271,7 +264,7 @@ def hook_config(config):
 
 ```python
 # myapp/tasks/dev.py
-from invoke import task
+from fast_domain.invoke import task
 
 def _helper():  # 除外される（プライベート）
     pass

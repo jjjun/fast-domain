@@ -115,26 +115,14 @@ config.tasks.task_packages = None
 - ✅ Python のインポートシステムを活用
 - ✅ パッケージの依存関係を明示化
 
-## task_directory（旧式・非推奨）
+## task_directory（旧式・未実装）
 
-## task_directory（旧式・非推奨）
+**⚠️ 注意: この設定は現在未実装です。`task_packages` を使用してください。**
 
-**⚠️ 非推奨: `task_packages` の使用を推奨します。**
+`TaskConfig` には `task_directory` フィールドが存在しますが、実装側でこれを読み込むコードパスは存在しません。
+完全に `task_packages` ベースの実装となっています。
 
-ディレクトリベースでタスクを読み込む場合に使用します。
-後方互換性のために残されていますが、新規プロジェクトでは `task_packages` を使用してください。
-
-**デフォルト:** `"tasks"`
-
-```python
-# 相対パス（推奨）
-config.tasks.task_directory = "my_tasks"
-# → {root_path}/my_tasks
-
-# 絶対パス
-config.tasks.task_directory = "/opt/project/tasks"
-# → /opt/project/tasks
-```
+新規プロジェクトでは必ず `task_packages` を使用してください。
 
 ## enable_tracking
 

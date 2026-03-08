@@ -18,7 +18,7 @@ Python パッケージとしてタスクファイルを作成：
 
 ```python
 # src/myapp/tasks/dev.py
-from invoke import task
+from fast_domain.invoke import task
 
 @task
 def test(c):
@@ -36,7 +36,7 @@ def format(c):
 ```python
 # tasks/__init__.py  # 空でOK
 # tasks/dev.py
-from invoke import task
+from fast_domain.invoke import task
 
 @task
 def test(c):
