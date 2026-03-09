@@ -6,35 +6,9 @@ from typing import Optional, List, Set
 
 
 from fast_domain._.config_hook import Config, get_config_from_hook
+from fast_domain.arq.config import ArqConfig
 from fast_domain.auth.config import AuthConfig
 from fast_domain.invoke.config import TaskConfig
-
-
-@dataclass
-class ArqConfig:
-    """Arq Redis Pool 設定
-
-    Attributes:
-        enable: Arq 機能を有効化
-        redis_host: Redis サーバーのホスト
-        redis_port: Redis サーバーのポート（config_hook.py で環境に応じて設定）
-        redis_database: Redis データベース番号
-        pool_min_size: 最小接続プール数（オプション）
-        pool_max_size: 最大接続プール数（オプション）
-        timeout: 接続タイムアウト（秒）
-        redis_docker_auto_start: Redis を Docker で自動起動するか
-        redis_docker_start_timeout: Redis 起動待機タイムアウト（秒）
-    """
-
-    enable: bool = field(default=False)
-    redis_host: str = field(default="localhost")
-    redis_port: int = field(default=6379)  # config_hook.py で環境に応じて上書き
-    redis_database: int = field(default=0)
-    pool_min_size: int | None = field(default=None)
-    pool_max_size: int | None = field(default=None)
-    timeout: int = field(default=10)
-    redis_docker_auto_start: bool = field(default=False)
-    redis_docker_start_timeout: int = field(default=30)
 
 
 @dataclass

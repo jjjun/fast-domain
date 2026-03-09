@@ -212,7 +212,7 @@ class TestArqConfigValidation:
 
     def test_arq_config_defaults(self):
         """ArqConfig のデフォルト値を確認"""
-        from fast_domain.config import ArqConfig
+        from fast_domain.arq.config import ArqConfig
 
         config = ArqConfig()
 
