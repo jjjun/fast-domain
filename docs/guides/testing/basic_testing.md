@@ -224,7 +224,7 @@ FastAPI のエンドポイントで `Depends(get_db_session)` を使っている
 ```python
 from fast_domain import create_app
 from fast_domain.testing import create_test_client
-from repom.session import get_db_session
+from repom.database import get_db_session
 
 def test_api(db_test):
     app = create_app(routers=[my_router])

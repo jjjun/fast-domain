@@ -578,5 +578,6 @@ def test_user_login(auth_api_client):
 
 **関連ドキュメント:**
 
-- [Testing Guide](./testing_guide.md) - 認証を含むテストの書き方
-- [FastAPI Integration](./fastapi_integration.md) - FastAPI との統合詳細
+- [Testing Guide](../testing/README.md) - 認証を含むテストの書き方
+- [Client Guide](./client_guide.md) - クライアント側の実装ガイド
+- [Default User Creation](./default_user_creation.md) - 初期管理者ユーザー作成

@@ -244,7 +244,7 @@ async def test_enqueue_job():
         assert result["status"] == "enqueued"
 ```
 
-詳細は [Testing Guide](/docs/guides/testing_guide.md) をご参照ください。
+詳細は [Testing Guide](../testing/README.md) をご参照ください。
 
 ## よくある質問
 

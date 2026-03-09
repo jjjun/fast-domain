@@ -79,7 +79,7 @@ fast-domain/
 
 ## 依存関係
 
-- **repom**: BaseModel, Repository, Transaction Rollback
+- **repom**: BaseModel / BaseModelAuto, BaseRepository / AsyncBaseRepository, FilterParams, Transaction Rollback
 - **FastAPI**: Web フレームワーク
 - **SQLAlchemy**: ORM
 - **pytest**: テストフレームワーク
@@ -97,7 +97,7 @@ fast-domain/
 
 ### Q: repom との関係は？
 
-**A:** fast-domain は repom を基盤としています。repom の BaseModel と Repository を使います。
+**A:** fast-domain は repom を基盤としています。repom の BaseModel / BaseModelAuto、BaseRepository / AsyncBaseRepository、FilterParams、create_test_fixtures() を使います。
 
 ### Q: テストが失敗する
 

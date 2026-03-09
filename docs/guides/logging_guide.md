@@ -165,7 +165,7 @@ def hook_config(config):
 
 ```bash
 # 環境変数で config_hook を指定
-export CONFIG_HOOK_PATH=config_hook:hook_config
+export CONFIG_HOOK=config_hook:hook_config
 poetry run server
 ```
 
@@ -311,7 +311,7 @@ def some_function():
 
 ## 📖 関連ドキュメント
 
-- **[repom の logging guide](../../submod/repom/docs/technical/hybrid_package_logging_strategy.md)**: ハイブリッドアプローチの詳細
+- **[repom の logging guide](../../submod/repom/docs/guides/features/logging_guide.md)**: ハイブリッドアプローチの詳細
 - **[Python Logging HOWTO](https://docs.python.org/3/howto/logging.html)**: Python 公式ドキュメント
 - **[FastAPI Logging](https://fastapi.tiangolo.com/advanced/behind-a-proxy/)**: FastAPI とのログ統合
 

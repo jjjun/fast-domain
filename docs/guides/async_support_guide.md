@@ -242,14 +242,14 @@ async def read_tasks(
 
 repom v2.0 から `AsyncBaseRepository` が追加されました。
 
-詳細は [repom Async Repository Guide](../../submod/repom/docs/guides/async_repository_guide.md) を参照してください。
+詳細は [repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md) を参照してください。
 
 ### リポジトリの定義
 
 #### 同期版
 
 ```python
-from repom.base_repository import BaseRepository
+from repom import BaseRepository
 from your_project.models import Task
 
 class TaskRepository(BaseRepository[Task]):
@@ -259,7 +259,7 @@ class TaskRepository(BaseRepository[Task]):
 #### 非同期版
 
 ```python
-from repom.async_base_repository import AsyncBaseRepository
+from repom import AsyncBaseRepository
 from your_project.models import Task
 
 class TaskRepository(AsyncBaseRepository[Task]):
@@ -272,7 +272,7 @@ class TaskRepository(AsyncBaseRepository[Task]):
 
 ```python
 from fastapi import Depends
-from repom.session import get_db_session
+from repom.database import get_db_session
 from sqlalchemy.orm import Session
 
 @router.get("/tasks")
@@ -286,7 +286,7 @@ def read_tasks(session: Session = Depends(get_db_session)):
 
 ```python
 from fastapi import Depends
-from repom.async_session import get_async_db_session
+from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 @router.get("/tasks")
@@ -549,7 +549,7 @@ class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
 ### 関連ドキュメント
 
 - **[Decorators Guide](./decorators/README.md)**: デコレータの基本
-- **[repom Async Repository Guide](../../submod/repom/docs/guides/async_repository_guide.md)**: AsyncBaseRepository の詳細
+- **[repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md)**: AsyncBaseRepository の詳細
 - **[Technical: Async Support](../technical/async_support_technical.md)**: 技術的な実装詳細
 
 ---

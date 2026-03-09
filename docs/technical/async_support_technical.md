@@ -126,7 +126,7 @@ async def read_tasks(...):  # 非同期
 **検討案:**
 
 ```python
-from repom.async_base_repository import AsyncBaseRepository
+from repom import AsyncBaseRepository
 
 def create_endpoint(repository_class):
     if issubclass(repository_class, AsyncBaseRepository):
@@ -536,7 +536,7 @@ except AttributeError as e:
 
 - **[Async Support Guide](../guides/async_support_guide.md)**: ユーザー向けガイド
 - **[Decorators Guide](../guides/decorators/README.md)**: デコレータの基本
-- **[repom Async Repository Guide](../../submod/repom/docs/guides/async_repository_guide.md)**: AsyncBaseRepository の詳細
+- **[repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md)**: AsyncBaseRepository の詳細
 
 ---
 

@@ -406,7 +406,7 @@ def update_task(task_id: int, payload: TaskUpdate):
 - FastAPIは変更後のシグネチャを参照
 - デコレータは実行時に `_updated_result` を kwargs 経由で注入
 
-詳細: [Signature Modification Pattern](../signature_modification_pattern.md)
+詳細: [Signature Modification Pattern](../../technical/signature_modification_pattern.md)
 
 ## 💡 ベストプラクティス
 

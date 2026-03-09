@@ -2,7 +2,7 @@
 
 **⚠️ Important:** fast-domain は **repom** の Redis 管理機能に完全に依存しています。Docker コンテナの起動・停止・設定はすべて repom が管理します。このドキュメントは、fast-domain 側での Arq 設定と、repom タスクの実行方法を説明しています。
 
-**詳細は [repom Redis Manager Guide](../../submod/repom/docs/guides/redis/redis_manager_guide.md) をご参照ください。**
+**詳細は [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) をご参照ください。**
 
 ---
 
@@ -68,7 +68,7 @@ poetry run invoke redis.remove
 
 ### Arq 有効化
 
-Arq を有効にするには、[src/fast_domain/config_hook.py](../../src/fast_domain/config_hook.py) で以下を設定します：
+Arq を有効にするには、親プロジェクトの `config_hook.py` で以下を設定します：
 
 ```python
 def hook_config(config: dataclass) -> dataclass:
@@ -193,7 +193,7 @@ docker logs fast_domain_redis
 poetry run invoke redis.generate
 ```
 
-これが失敗する場合は、repom のドキュメント [repom Redis Manager Guide](../../submod/repom/docs/guides/redis/redis_manager_guide.md) を確認してください。
+これが失敗する場合は、repom のドキュメント [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) を確認してください。
 
 ---
 
@@ -215,12 +215,12 @@ poetry run invoke -l | grep redis
 
 ### さらに詳しい設定
 
-Redis の詳細設定は [repom Config Reference](../../submod/repom/docs/guides/redis/config_reference.md) をご参照ください。
+Redis の詳細設定は [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md) をご参照ください。
 
 ---
 
 ## 関連資料
 
-- [repom Redis Manager Guide](../../submod/repom/docs/guides/redis/redis_manager_guide.md) - Redis 管理の詳細
-- [Arq Integration Guide](/docs/guides/arq/arq_integration.md) - fast-domain 側の Arq 統合
-- [repom Config Reference](../../submod/repom/docs/guides/redis/config_reference.md) - Redis 設定リファレンス
+- [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) - Redis 管理の詳細
+- [Arq Integration Guide](./arq_integration.md) - fast-domain 側の Arq 統合
+- [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md) - Redis 設定リファレンス

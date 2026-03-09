@@ -133,9 +133,9 @@ order-service/              # 独立したプロジェクト
 ```python
 # models/user.py
 from sqlalchemy import Column, Integer, String
-from fast_domain.base_model import BaseModel
+from repom import BaseModelAuto
 
-class User(BaseModel):
+class User(BaseModelAuto, use_id=True):
     __tablename__ = "users"
     
     id = Column(Integer, primary_key=True)
@@ -146,9 +146,9 @@ class User(BaseModel):
 **自動生成されるスキーマ**:
 ```python
 # 自動的に以下が生成される
-UserCreate = BaseModel        # POST用スキーマ
-UserRead = BaseModel          # GET用スキーマ
-UserUpdate = BaseModel        # PUT/PATCH用スキーマ
+UserCreate = User.get_create_schema()     # POST用スキーマ
+UserRead = User.get_response_schema()     # GET用スキーマ
+UserUpdate = User.get_update_schema()     # PUT/PATCH用スキーマ
 UserList = List[UserRead]     # リスト取得用
 ```
 
@@ -247,7 +247,7 @@ async def create_user(user: UserCreateWithValidation):
 - ⏳ ドメイン間依存の管理
 
 ### Phase 3: スキーマ自動生成（計画中）
-- ⏳ BaseModel からのスキーマ自動生成
+- ⏳ repom の BaseModelAuto を活用したスキーマ自動生成
 - ⏳ CRUD エンドポイントの自動生成
 - ⏳ OpenAPI スキーマの拡張
 

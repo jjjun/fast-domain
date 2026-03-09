@@ -32,7 +32,7 @@ fast-domain v2.0 以降、**両方のパターンを完全サポート**して�
 ### Pattern A（推奨パターン）
 
 ```python
-from repom.base_repository import BaseRepository
+from repom import BaseRepository
 from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
@@ -48,14 +48,14 @@ class UserRepository(BaseRepository[User]):
 
 **インスタンス化:**
 ```python
-# Pattern A: model を明示的に渡す
-repo = UserRepository(User, session)
+# Pattern A: 通常利用では session をキーワードで渡す
+repo = UserRepository(session=session)
 ```
 
 ### Pattern B（条件付き推奨パターン）
 
 ```python
-from repom.base_repository import BaseRepository
+from repom import BaseRepository
 from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
@@ -93,7 +93,7 @@ fast-domain は **Pattern A/B を自動検出**し、適切にインスタンス
 # dependencies.py より
 def is_pattern_a_repository(repository_class: type) -> bool:
     """Pattern A かどうかを判定"""
-    from repom.base_repository import BaseRepository
+    from repom import BaseRepository
     return repository_class.__init__ is BaseRepository.__init__
 
 def create_repository_instance(repository_class: type, session):
@@ -130,7 +130,7 @@ fast-domain の以下の箇所で Pattern A/B を自動サポート：
 
 ```python
 # repositories.py
-from repom.base_repository import BaseRepository
+from repom import BaseRepository
 from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
@@ -199,7 +199,7 @@ def get_model_from_repository_class(repository_class: type):
 ```python
 def is_pattern_a_repository(repository_class: type) -> bool:
     """Pattern A かどうかを判定"""
-    from repom.base_repository import BaseRepository
+    from repom import BaseRepository
     # Pattern A: __init__ が親クラスのものをそのまま使っている
     # Pattern B: __init__ がサブクラスでオーバーライドされている
     return repository_class.__init__ is BaseRepository.__init__
@@ -273,7 +273,8 @@ else:
 
 ## 参考
 
-- [repom BaseRepository ドキュメント](../../submod/repom/docs/guides/)
+- [repom Repository Guide](../../submod/repom/docs/guides/repository/README.md)
+- [repom Session Patterns](../../submod/repom/docs/guides/repository/repository_session_patterns.md)
 - [fast-domain Testing Guide](./testing/README.md)
 - [fast-domain Decorators Guide](./decorators/README.md)
 

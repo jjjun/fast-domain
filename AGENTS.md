@@ -125,10 +125,11 @@ fast-domain/
 ### repom への依存
 
 fast-domain は repom を基盤としています:
-- **BaseModel**: SQLAlchemy モデルのベースクラス
-- **Repository**: CRUD操作のインターフェース
+- **BaseModel / BaseModelAuto**: SQLAlchemy モデル定義とスキーマ自動生成
+- **BaseRepository / AsyncBaseRepository**: sync / async の CRUD 操作と検索
+- **FilterParams**: 検索パラメータの型安全な表現
+- **DatabaseManager / create_test_fixtures()**: セッション管理とテスト基盤
 - **Transaction Rollback**: テスト分離パターン
-- **create_test_fixtures()**: テスト用 fixtures
 
 ### その他の依存
 
@@ -213,8 +214,9 @@ fast-domain は repom を基盤としています:
 ### Q: repom との関係は？
 
 **A:** fast-domain は repom を基盤としています:
-- BaseModel を継承してモデルを定義
-- Repository を使ってCRUD操作
+- BaseModel / BaseModelAuto を継承してモデルを定義
+- BaseRepository / AsyncBaseRepository を使ってCRUD操作
+- FilterParams で検索パラメータを整理
 - create_test_fixtures() でテスト環境構築
 
 ### Q: Transaction Rollback とは？
@@ -299,6 +301,8 @@ poetry run pytest -x
 ### 外部リソース
 
 - [repom README](submod/repom/README.md)
+- [repom Repository Guide](submod/repom/docs/guides/repository/README.md)
+- [repom Session Patterns](submod/repom/docs/guides/repository/repository_session_patterns.md)
 - [repom Testing Guide](submod/repom/docs/guides/testing/README.md)
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/)
 - [pytest Documentation](https://docs.pytest.org/)

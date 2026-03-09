@@ -247,7 +247,7 @@ def _hide_parameter_from_signature(func, param_name, wrapper=None):
 3. ラッパー関数のシグネチャを上書き
 4. デコレータが実行時に結果パラメータを kwargs 経由で注入
 
-詳細: [Signature Modification Pattern](../signature_modification_pattern.md)
+詳細: [Signature Modification Pattern](../../technical/signature_modification_pattern.md)
 
 ## 📖 詳細ドキュメント
 
@@ -299,8 +299,8 @@ def read_tasks(...):
 ## 🔗 関連ドキュメント
 
 - **[Async Support Guide](../async_support_guide.md)**: 非同期サポートの詳細
-- **[Validator Mixin Pattern](../patterns.md)**: Pydantic バリデーションの共有パターン
-- **[Signature Modification Pattern](../signature_modification_pattern.md)**: 技術的詳細
+- **[Repository Pattern Guide](../repository_pattern_guide.md)**: Pattern A/B の補足
+- **[Signature Modification Pattern](../../technical/signature_modification_pattern.md)**: 技術的詳細
 - **[repom README](../../../submod/repom/README.md)**: BaseRepository と BaseModel の詳細
 
 ---

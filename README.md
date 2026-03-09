@@ -13,13 +13,13 @@
 poetry install
 
 # サーバー起動
-poetry run fast-domain
+poetry run server
 # または
 poetry run python -m fast_domain.run
 
 # 設定フックを指定して起動する場合
 export CONFIG_HOOK="myproject.config_hook:hook_config"
-poetry run fast-domain
+poetry run server
 ```
 
 ## テスト
@@ -41,6 +41,15 @@ poetry run pytest --cov=fast_domain
 テストファイルは`tests/`ディレクトリ配下に配置：
 - `tests/unit_tests/` - ユニットテスト
 - `tests/integration_tests/` - 統合テスト
+
+テストや CRUD 実装を進める前に、まず以下を参照してください。
+
+- `docs/guides/testing/README.md`
+- `docs/guides/decorators/README.md`
+- `submod/repom/docs/guides/repository/README.md`
+- `submod/repom/docs/guides/testing/README.md`
+
+fast-domain は repom の `BaseModel` / `BaseModelAuto`、`BaseRepository` / `AsyncBaseRepository`、`FilterParams`、`create_test_fixtures()` を前提に設計されています。
 
 ## 診断コマンド
 
@@ -133,7 +142,7 @@ def hook_config(config):
 
 ```bash
 export CONFIG_HOOK="myproject.config_hook:hook_config"
-poetry run fast-domain
+poetry run server
 ```
 
 ### 注意: コードからの動的変更
@@ -153,7 +162,7 @@ poetry run fast-domain
 
 3. 開発サーバーを起動します：
    ```bash
-   poetry run fast-domain
+   poetry run server
    ```
 
 4. ブラウザで `http://127.0.0.1:8110/` にアクセスすると `{ "status": "ok" }` が返ってくれば成功です。

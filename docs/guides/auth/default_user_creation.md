@@ -109,10 +109,9 @@ config.auth.default_admin_role = "admin"
 
 ```python
 from fast_domain.scripts.create_user import create_admin_user
-from repom.db import get_session
+from repom.database import _db_manager
 
-session = get_session()
-try:
+with _db_manager.get_sync_session() as session:
     create_admin_user(
         email="custom@example.com",
         password="custom-password",
@@ -121,8 +120,6 @@ try:
         session=session,
     )
     session.commit()
-finally:
-    session.close()
 ```
 
 ## エラーハンドリング
@@ -207,7 +204,7 @@ async def test_with_admin(admin_user):
     # パスワード: "adminpass123"
 ```
 
-**詳細は `/docs/guides/testing_guide.md` を参照してください。**
+**詳細は `../testing/README.md` を参照してください。**
 
 ## セキュリティ注意事項
 
@@ -239,15 +236,15 @@ config.auth_default_user_password = os.getenv(
 
 ```python
 # マイグレーションスクリプト例
-from repom.db import get_session
+from repom.database import _db_manager
 from fast_domain.auth.models import User
 
-session = get_session()
-default_user = session.query(User).filter_by(email="admin@localhost").first()
-if default_user:
-    session.delete(default_user)
-    session.commit()
-    print("Deleted default user")
+with _db_manager.get_sync_session() as session:
+    default_user = session.query(User).filter_by(email="admin@localhost").first()
+    if default_user:
+        session.delete(default_user)
+        session.commit()
+        print("Deleted default user")
 ```
 
 ## トラブルシューティング
@@ -280,9 +277,9 @@ print(f"lifecycle_hooks: {config.lifecycle_hooks}")
 
 ## 関連ドキュメント
 
-- **[認証ガイド](/docs/guides/auth/README.md)** - 認証機能全般
-- **[テストガイド](/docs/guides/testing_guide.md)** - テスト用 fixtures
-- **[Lifecycle Hooks](/docs/guides/lifecycle_hooks.md)** - Lifecycle Hook の詳細
+- **[認証ガイド](./README.md)** - 認証機能全般
+- **[テストガイド](../testing/README.md)** - テスト用 fixtures
+- **[Lifecycle Hooks](../lifecycle_hooks_guide.md)** - Lifecycle Hook の詳細
 
 ---
 
