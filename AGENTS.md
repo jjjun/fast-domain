@@ -22,6 +22,20 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 **testing/README.md を読まずにテストコードを書かないでください。**
 
+### 設定処理・`config_hook` に関する作業を行う場合
+
+**必ず `docs/guides/config_hook.md` を最初に読んでください。**
+
+あわせて、基盤仕様として `submod/repom/docs/guides/features/config_hook_guide.md` を参照してください。
+
+このガイドには以下の重要な情報があります:
+- `FastDomainConfig` 生成後に `CONFIG_HOOK` が適用される流れ
+- `src/fast_domain/config_hook.py` が fast-domain / repom の設定をどう統合しているか
+- `router_paths`, `lifecycle_hooks`, `data_path`, `auth`, `arq`, `tasks` がどこで決まるか
+- 「`config.py` だけでは最終設定を判断できない」こと
+
+**config_hook 関連の変更を行う前に、このガイドを読まずに判断しないでください。**
+
 ### デコレータに関する作業を行う場合
 
 **必ず `docs/guides/decorators/README.md` を最初に読んでください。**
@@ -296,7 +310,9 @@ poetry run pytest -x
 
 1. **[Testing Guide](docs/guides/testing/README.md)** ⭐ 最重要
 2. **[Decorators Guide](docs/guides/decorators/README.md)** ⭐ 最重要
-3. **[Architecture Vision](docs/guides/architecture_vision.md)**
+3. **[Config Hook Guide](docs/guides/config_hook.md)** ⭐ 設定処理はまずこれ
+4. **[repom Config Hook Guide](submod/repom/docs/guides/features/config_hook_guide.md)** ⭐ 基盤仕様
+5. **[Architecture Vision](docs/guides/architecture_vision.md)**
 
 ### 外部リソース
 
@@ -314,16 +330,18 @@ poetry run pytest -x
 
 1. **テストコードを書く前に `docs/guides/testing/README.md` を必ず読む**
 2. **デコレータを使う前に `docs/guides/decorators/README.md` を必ず読む**
-3. Mock と実DB の使い分けを理解する
-4. Transaction Rollback パターンを理解する
-5. Optional Result Pattern を理解する
-6. repom への依存を理解する
-7. カバレッジを維持する（65%以上）
-8. テストファーストで開発する
+3. **設定処理を触る前に `docs/guides/config_hook.md` と `submod/repom/docs/guides/features/config_hook_guide.md` を必ず読む**
+4. Mock と実DB の使い分けを理解する
+5. Transaction Rollback パターンを理解する
+6. Optional Result Pattern を理解する
+7. repom への依存を理解する
+8. カバレッジを維持する（65%以上）
+9. テストファーストで開発する
 
 ### 作業開始時のチェックリスト
 
 - [ ] 関連ドキュメントを読んだ？
+- [ ] 設定処理に関係するなら `docs/guides/config_hook.md` を読んだ？
 - [ ] テスト戦略を決めた？（Mock or 実DB）
 - [ ] Fixtures を理解した？
 - [ ] Optional Result Pattern を理解した？

@@ -5,6 +5,13 @@
 ドメイン単位でルーティングを管理し、`.env`を読み込んでルーター構成やファイル保存先を柔軟に切り替えられます。
 設定変更は `CONFIG_HOOK` で `config_hook.py` に集約する運用を推奨します。
 
+## Config Hook
+
+`CONFIG_HOOK` を使った設定の流れと、このリポジトリで実際に何が上書きされるかは次を参照してください。
+
+- [fast-domain Config Hook Guide](docs/guides/config_hook.md)
+- [repom Config Hook Guide](submod/repom/docs/guides/features/config_hook_guide.md)
+
 
 ## セットアップ
 

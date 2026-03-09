@@ -20,7 +20,16 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
    - Optional Result Pattern
    - Signature Modification Pattern
 
-3. **[Architecture Vision](../docs/guides/architecture_vision.md)**
+3. **[Config Hook Guide](../docs/guides/config_hook.md)**
+   - `FastDomainConfig` 生成後に `CONFIG_HOOK` が適用される流れ
+   - `src/fast_domain/config_hook.py` による fast-domain / repom 設定統合
+   - `router_paths`, `lifecycle_hooks`, `data_path`, `auth`, `arq`, `tasks` の決定箇所
+
+4. **[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)**
+   - `CONFIG_HOOK` の基盤仕様
+   - `module:function` 形式と `return config` の要件
+
+5. **[Architecture Vision](../docs/guides/architecture_vision.md)**
    - プロジェクトの設計思想
    - 将来の拡張計画
 
@@ -52,6 +61,18 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - Optional Result Pattern を理解する
 - Signature Modification Pattern を理解する
 - 各デコレータの個別ドキュメントを確認する
+
+### 設定処理・`config_hook` を扱うとき
+
+**必ず `../docs/guides/config_hook.md` を参照してください。**
+
+あわせて、基盤仕様として `../submod/repom/docs/guides/features/config_hook_guide.md` を参照してください。
+
+重要なポイント:
+- 最終的な設定値は `config.py` ではなく `CONFIG_HOOK` 適用後に確定する
+- `router_paths`, `lifecycle_hooks`, `data_path` は hook の影響を受ける
+- fast-domain の認証、Invoke、Arq の有効化は標準 hook に依存する
+- 設定変更時は `src/fast_domain/config.py` と `src/fast_domain/config_hook.py` を分けて読む
 
 ## プロジェクト構造
 
@@ -107,14 +128,16 @@ fast-domain/
 
 1. **要件確認** → `../docs/guides/` を確認
 2. **テスト設計** → `../docs/guides/testing/README.md` を参照
-3. **実装** → デコレータを使う場合は `../docs/guides/decorators/` を参照
-4. **テスト実行** → `poetry run pytest`
-5. **カバレッジ確認** → `htmlcov/index.html`
+3. **設定確認** → 設定処理を触る場合は `../docs/guides/config_hook.md` と `../submod/repom/docs/guides/features/config_hook_guide.md` を参照
+4. **実装** → デコレータを使う場合は `../docs/guides/decorators/` を参照
+5. **テスト実行** → `poetry run pytest`
+6. **カバレッジ確認** → `htmlcov/index.html`
 
 ## 注意事項
 
 - **必ず testing/README.md を読んでからテストを書く**
 - **必ず decorators/ を読んでからデコレータを使う**
+- **必ず config_hook ガイドを読んでから設定処理を判断する**
 - repom への依存を理解する
 - Transaction Rollback パターンを理解する
 - Optional Result Pattern を理解する
