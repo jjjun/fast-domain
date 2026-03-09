@@ -1,16 +1,18 @@
-# タスク追跡ガイド
+# Invoke TaskLog / Tracking ガイド
 
-invoke タスクの実行状態をデータベースに記録したい場合は、`TrackedExecutor` を使って実行します。
+このガイドでは、invoke タスク実行時の `TaskLog` 保存と `TrackedExecutor` の挙動を説明します。
 
-## 基本的な使い方
+API エンドポイントの使い方は [API ガイド](./api.md) を参照してください。
 
-### 1. 追跡を有効化
+## 概要
 
-`config.tasks.enable_tracking = True` を設定すると、`load_tasks_from_config()` が
-`TrackedExecutor` を使用する `Program` を返します。
+`config.tasks.enable_tracking = True` の場合、`load_tasks_from_config()` は `TrackedExecutor` を使う `invoke.Program` を返します。
+
+その状態で CLI から task を実行すると、`@task(track=True)` の task だけが `TaskLog` に保存されます。
+
+## 基本設定
 
 ```python
-# config_hook.py
 def hook_config(config):
     config.tasks.enable_tracking = True
     return config
@@ -25,93 +27,79 @@ result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
 
-### 2. タスクの実行
-
-```bash
-poetry run invoke --list
-poetry run invoke dev.test
-```
-
-## 追跡される情報
-
-`TrackedExecutor` は **`@task(track=True)` が付いたタスクのみ** TaskLog を作成し、成功/失敗に応じて更新します。
-
-### タスク単位の追跡制御
+## track の意味
 
 ```python
 from fast_domain.invoke import task
 
-@task  # デフォルト: DB に保存しない（track=False）
-def info(c):
-    """DB接続不要な情報表示"""
-    print("System info")
 
-@task(track=True)  # DB に保存する
+@task
+def info(c):
+    """記録しないタスク"""
+    print("system info")
+
+
+@task(track=True)
 def backup(c):
-    """バックアップ実行（履歴記録）"""
+    """記録するタスク"""
     c.run("poetry run backup-command")
 ```
 
-### 記録される情報
+挙動:
 
-- タスク名: `task_name`
-- 開始時刻: `created_at`
-- 実行中フラグ: `is_running`
-- プロセスID: `pid`
-- 標準出力/標準エラー: `message`（`enable_message_logging=True` の場合）
-- エラー情報: `error_type` と `option_json["traceback"]`
+- `@task`
+  - `should_track=False`
+  - `TaskLog` を保存しない
+- `@task(track=True)`
+  - `should_track=True`
+  - `TaskLog` を作成・更新する
 
-## TaskLog モデル
+## 保存される情報
 
-タスクの実行状態は `TaskLog` モデルに保存されます。
+`TaskLog` には主に次の情報が入ります。
 
-```python
-from fast_domain.invoke import TaskLog
+- `task_name`
+- `created_at`
+- `is_running`
+- `pid`
+- `message`
+- `error_type`
+- `option_json["traceback"]`
 
-class TaskLog:
-    id: int
-    task_name: str
-    error_type: str
-    message: str
-    option_json: dict | None
-    is_running: bool
-    pid: int
-    created_at: datetime
-```
+`message` には、設定次第で標準出力と標準エラーが入ります。
 
-## 設定オプション
+## 実行成功時の流れ
 
-### enable_message_logging
+1. Task 実行前に `TaskLog` を作成する
+2. `is_running=True` で開始する
+3. 実行中の出力を `message` に蓄積する
+4. 正常終了後に成功状態へ更新する
+5. 最後に `is_running=False` に戻す
 
-標準出力と標準エラーをキャプチャして `message` フィールドに記録します（デフォルト有効）。
+## 実行失敗時の流れ
 
-```python
-def hook_config(config):
-    config.tasks.enable_tracking = True
-    config.tasks.enable_message_logging = True
-    return config
-```
+1. 実行中に例外が発生する
+2. `error_type` を保存する
+3. traceback を `option_json["traceback"]` に保存する
+4. 最後に `is_running=False` に戻す
 
-### check_duplicate
+## 重複実行チェック
 
-既に実行中のタスクがあるかチェックします（psutil 使用）。
+`config.tasks.check_duplicate = True` の場合、同じ task の直近ログを見て重複実行を防ぎます。
 
-```python
-def hook_config(config):
-    config.tasks.enable_tracking = True
-    config.tasks.check_duplicate = True
-    return config
-```
+- 直近ログが `is_running=True`
+- かつ対象プロセスが本当に生存している
 
-重複実行が検出されると `TaskAlreadyRunningError` が発生します。
+この条件なら `TaskAlreadyRunningError` を発生させます。
 
-```python
-from fast_domain.invoke.executor import TaskAlreadyRunningError
-```
+## psutil がない場合
 
-### block_without_psutil
+`psutil` が使えない環境では `block_without_psutil` が効きます。
 
-psutil が無い場合の重複チェック動作を制御します。
+- `True`
+  - 安全側に倒して実行を止める
+- `False`
+  - warning を出して続行する
 
 ```python
 def hook_config(config):
@@ -120,12 +108,32 @@ def hook_config(config):
     return config
 ```
 
-- `True`（デフォルト）: 直近の `is_running=True` レコードがあると実行をブロック
-- `False`: 警告を出しつつ実行を続行
+## message 保存設定
 
-## 運用フロー例
+`config.tasks.enable_message_logging` で stdout/stderr を `TaskLog.message` に保存するかを切り替えます。
 
-1. `config_hook` で `enable_tracking` を有効化
-2. `tasks.py` で `load_tasks_from_config()` を呼び出す
-3. invoke コマンドでタスク実行
-4. TaskLog を監視・分析に利用
+```python
+def hook_config(config):
+    config.tasks.enable_tracking = True
+    config.tasks.enable_message_logging = True
+    return config
+```
+
+## CLI 実行例
+
+```bash
+poetry run invoke --list
+poetry run invoke backup
+```
+
+## 現状の注意点
+
+- TaskLog 保存の中心は CLI 実行時の `TrackedExecutor` です
+- API 実行時の TaskLog 記録は別経路で、現状は未完成の部分があります
+- API から TaskLog を参照する方法は [API ガイド](./api.md) を参照してください
+
+## 関連ガイド
+
+- [Invoke 概要ガイド](./README.md)
+- [API ガイド](./api.md)
+- [設定ガイド](./configuration.md)

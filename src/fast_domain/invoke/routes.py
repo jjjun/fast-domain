@@ -104,7 +104,7 @@ def create_task_router() -> APIRouter:
     # タスクログルーター（既存）
     # ==========================================
 
-    task_logs_router = APIRouter(prefix="/task-logs", tags=["Task Logs"])
+    task_logs_router = APIRouter(prefix="/tasks/logs", tags=["Task Logs"])
 
     # ==========================================
     # リスト取得（デコレータで0コード実装）

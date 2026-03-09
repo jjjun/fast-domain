@@ -1,181 +1,54 @@
 # Invoke タスクランナー統合ガイド
 
-fast-domain は [invoke](https://www.pyinvoke.org/) タスクランナーとの統合機能を提供します。
+fast-domain は [invoke](https://www.pyinvoke.org/) を使ったタスク定義、CLI 実行、TaskLog 記録、API 公開をサポートします。
 
-## 概要
+## できること
 
-invoke は Python のタスク実行・管理ツールで、make や rake のような機能を Python で実現します。fast-domain では以下の機能を提供します：
+1. Python パッケージから invoke タスクを自動ロードする
+2. `@task(track=True)` のタスク実行を `TaskLog` に記録する
+3. `@task(api_enabled=True)` のタスクだけを API 経由で公開する
 
-1. **自動タスクローダー**: 指定パッケージから invoke タスクを自動検出・読み込み（**repom discovery 使用**）
-2. **タスク追跡**: タスクの実行状態をデータベースに記録
-3. **設定ベース管理**: config.tasks による柔軟な設定
+## 基本フロー
 
-## 基本的な使い方
+1. タスクを `fast_domain.invoke.task` で定義する
+2. `config.tasks.task_packages` でタスクパッケージを設定する
+3. CLI では `tasks.py` から `load_tasks_from_config()` を呼ぶ
+4. API を使う場合は `config.tasks.enable = True` を設定する
 
-### 1. タスクの作成
-
-Python パッケージとしてタスクファイルを作成：
-
-```python
-# src/myapp/tasks/dev.py
-from fast_domain.invoke import task
-
-@task
-def test(c):
-    """テストを実行"""
-    c.run("poetry run pytest")
-
-@task
-def format(c):
-    """コードをフォーマット"""
-    c.run("poetry run black .")
-```
-
-または、プロジェクトルートの `tasks/` パッケージに配置：
-
-```python
-# tasks/__init__.py  # 空でOK
-# tasks/dev.py
-from fast_domain.invoke import task
-
-@task
-def test(c):
-    """テストを実行"""
-    c.run("poetry run pytest")
-```
-
-### 2. 設定ファイルでパッケージを指定
-
-```python
-# config_hook.py
-def hook_config(config):
-    # パッケージベースでタスクを指定（推奨）
-    config.tasks.task_packages = ["myapp.tasks"]
-    # または複数パッケージ
-    config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
-    return config
-```
-
-```bash
-# .env
-CONFIG_HOOK=myproject.config_hook:hook_config
-```
-
-### 3. タスクの実行
-
-```bash
-poetry run invoke --list        # タスク一覧表示
-poetry run invoke dev.test      # テスト実行
-poetry run invoke dev.format    # フォーマット実行
-```
-
-### 4. タスク追跡の有効化
-
-タスクの実行状態をデータベースに記録したい場合は、`TrackedExecutor` を使って実行します。
-`config.tasks.enable_tracking = True` を設定すると、`load_tasks_from_config` が自動的に
-`TrackedExecutor` を使う `Program` を返します。
-
-## API 経由のタスク一覧・実行
-
-`config.tasks.enable = True` の場合、invoke 連携ルーターが有効になり、
-`@task(api_enabled=True)` のタスクのみ API 経由で公開されます。
-
-### タスク定義例
+## タスク定義例
 
 ```python
 from fast_domain.invoke import task
+
+
+@task
+def info(c):
+    """設定情報を表示"""
+    print("system info")
+
 
 @task(track=True, api_enabled=True)
 def backup(c, destination="/tmp/backup"):
-        """バックアップを実行"""
-        c.run(f"echo backup to {destination}")
-
-@task(track=True)  # api_enabled=False (デフォルト)
-def internal_maintenance(c):
-        """内部メンテナンス（API 非公開）"""
-        c.run("echo internal")
+    """バックアップを実行"""
+    c.run(f"echo backup to {destination}")
 ```
 
-### エンドポイント
+## API エンドポイント一覧
+
+`config.tasks.enable = True` の場合、invoke ルーターが有効になります。
 
 - `GET /tasks`
-    - API 公開対象タスク一覧を返す
-    - `api_enabled=True` のタスクのみ含まれる
+  - `@task(api_enabled=True)` のタスク一覧を返す
 - `POST /tasks/{task_name}/run`
-    - 指定タスクを API 経由で実行する
-    - リクエスト body の `parameters` をタスク引数として渡す
+  - 指定したタスクを API 経由で実行する
+- `GET /tasks/logs`
+  - `TaskLog` 一覧を返す
+- `GET /tasks/logs/{log_id}`
+  - `TaskLog` 詳細を返す
 
-### 一覧取得例
+詳細は [API ガイド](./api.md) を参照してください。
 
-```bash
-curl -X GET http://localhost:8000/tasks
-```
-
-レスポンス例:
-
-```json
-[
-    {
-        "name": "backup",
-        "doc": "バックアップを実行",
-        "track": true,
-        "api_enabled": true
-    }
-]
-```
-
-### 実行例
-
-```bash
-curl -X POST http://localhost:8000/tasks/backup/run \
-    -H "Content-Type: application/json" \
-    -d '{"parameters": {"destination": "/var/backups"}}'
-```
-
-レスポンス例:
-
-```json
-{
-    "status": "success",
-    "stdout": "backup to /var/backups\n",
-    "stderr": "",
-    "error_type": "",
-    "error_message": "",
-    "task_log_id": null
-}
-```
-
-### エラー仕様
-
-- `404`: タスクが存在しない
-- `403`: タスクは存在するが `api_enabled=False`
-- `500`: 実行時エラー
-```python
-# config_hook.py
-def hook_config(config):
-### パッケージベース（推奨）
-
-```
-your-project/
-├── src/
-│   └── myapp/
-│       └── tasks/          # タスクパッケージ
-│           ├── __init__.py # 空でOK
-│           ├── db.py       # データベース関連タスク
-│           ├── dev.py      # 開発支援タスク
-│           └── build.py    # ビルド・デプロイタスク
-└── tasks.py                # invoke エントリーポイント
-```
-
-または
-
-```
-your-project/
-├── tasks/              # プロジェクトルートのタスクパッケージ
-│   ├── __init__.py     # 空でOK
-│   ├── db.py          # データベース関連タスク
-│   ├── dev.py         # 開発支援
-```
+## CLI 実行
 
 ```python
 # tasks.py
@@ -186,52 +59,39 @@ result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
 
-## ディレクトリ構成
-
-```
-your-project/
-├── tasks/              # タスクディレクトリ（デフォルト）
-│   ├── db.py          # データベース関連タスク
-│   ├── dev.py         # 開発支援タスク
-│   ├── clean.py       # クリーンアップタスク
-│   └── build.py       # ビルド・デプロイタスク
-└── tasks.py           # invoke エントリーポイント
+```bash
+poetry run invoke --list
+poetry run invoke backup --destination=/var/backups
 ```
 
-## 主要機能
+## `track` と `api_enabled` の違い
 
-### タスクローダー
+- `track=True`
+  - CLI 実行時に `TrackedExecutor` が `TaskLog` を作成・更新する
+- `api_enabled=True`
+  - `GET /tasks` に表示され、`POST /tasks/{task_name}/run` で実行可能になる
 
-- **設定ベースのローディング**: `config.tasks` で柔軟に管理
-- **パッケージ探索**: repom discovery で安全に検出
-- **名前空間サポート**: タスクをグループ化
+この 2 つは独立しています。
 
-詳細: [タスクローダーガイド](./loader.md)
+- `track=True, api_enabled=False`
+  - CLI では記録するが API からは見えない
+- `track=False, api_enabled=True`
+  - API には出すが TaskLog 記録は行わない設計にできる
 
-### タスク追跡
+## 現状の注意点
 
-- **実行状態の記録**: 開始・終了時刻、実行中フラグ
-- **標準出力キャプチャ**: コマンド出力を保存
-- **エラー記録**: 例外情報を詳細に記録
-- **重複実行防止**: 既に実行中のタスクを検出
+- API から実行できるのは `api_enabled=True` のタスクのみです
+- CLI 実行時の TaskLog 記録は実装済みです
+- API 実行時の TaskLog 記録は未完成の箇所があり、現状は `task_log_id` が常に返る前提ではありません
 
-詳細: [タスク追跡ガイド](./tracked_task.md)
+## 関連ガイド
 
-### 設定管理
+- [API ガイド](./api.md)
+- [ローダーガイド](./loader.md)
+- [TaskLog / Tracking ガイド](./tracked_task.md)
+- [設定ガイド](./configuration.md)
 
-- **TaskConfig**: タスク関連設定を集約
-- **config_hook 対応**: 親プロジェクトから設定を上書き可能
-- **環境変数サポート**: CONFIG_HOOK で柔軟に設定
+## 関連 Issue
 
-詳細: [設定ガイド](./configuration.md)
-
-## 次のステップ
-
-- [タスクローダーの詳細](./loader.md) - タスクの読み込み方法
-- [タスク追跡の詳細](./tracked_task.md) - TrackedExecutor による実行状態の記録方法
-- [設定の詳細](./configuration.md) - TaskConfig の使い方
-
-## 参考資料
-
-- [invoke 公式ドキュメント](https://docs.pyinvoke.org/)
-- [fast-domain Architecture Vision](../architecture_vision.md)
+- [Issue #017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする](../../issue/completed/017_task_level_invoke_tracking_control.md)
+- [Issue #020: Invoke タスクの API 公開・実行可否をタスク定義で制御する](../../issue/completed/020_invoke_api_task_exposure_control.md)

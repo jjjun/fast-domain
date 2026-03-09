@@ -102,7 +102,7 @@ def sample_task_logs(db_manager, setup_task_logs_table):
 
 def test_list_task_logs(client, sample_task_logs):
     """タスクログ一覧取得"""
-    response = client.get("/task-logs")
+    response = client.get("/tasks/logs")
 
     assert response.status_code == 200
     data = response.json()
@@ -115,7 +115,7 @@ def test_list_task_logs(client, sample_task_logs):
 
 def test_list_task_logs_with_pagination(client, sample_task_logs):
     """ページネーション付きでタスクログ一覧取得"""
-    response = client.get("/task-logs?skip=1&limit=2")
+    response = client.get("/tasks/logs?skip=1&limit=2")
 
     assert response.status_code == 200
     data = response.json()
@@ -126,7 +126,7 @@ def test_list_task_logs_with_pagination(client, sample_task_logs):
 
 def test_list_task_logs_filter_by_task_name(client, sample_task_logs):
     """タスク名でフィルタ"""
-    response = client.get("/task-logs?task_name=task_a")
+    response = client.get("/tasks/logs?task_name=task_a")
 
     assert response.status_code == 200
     data = response.json()
@@ -138,7 +138,7 @@ def test_list_task_logs_filter_by_task_name(client, sample_task_logs):
 
 def test_list_task_logs_filter_by_is_running(client, sample_task_logs):
     """実行中フラグでフィルタ"""
-    response = client.get("/task-logs?is_running=true")
+    response = client.get("/tasks/logs?is_running=true")
 
     assert response.status_code == 200
     data = response.json()
@@ -150,7 +150,7 @@ def test_list_task_logs_filter_by_is_running(client, sample_task_logs):
 
 def test_list_task_logs_filter_by_error_type(client, sample_task_logs):
     """エラータイプでフィルタ"""
-    response = client.get("/task-logs?error_type=ValueError")
+    response = client.get("/tasks/logs?error_type=ValueError")
 
     assert response.status_code == 200
     data = response.json()
@@ -162,7 +162,7 @@ def test_list_task_logs_filter_by_error_type(client, sample_task_logs):
 
 def test_list_task_logs_order_by(client, sample_task_logs):
     """ソート順指定"""
-    response = client.get("/task-logs?order_by=id:asc")
+    response = client.get("/tasks/logs?order_by=id:asc")
 
     assert response.status_code == 200
     data = response.json()
@@ -175,7 +175,7 @@ def test_list_task_logs_order_by(client, sample_task_logs):
 def test_get_task_log(client, sample_task_logs):
     """タスクログ詳細取得"""
     log_id = sample_task_logs[0]
-    response = client.get(f"/task-logs/{log_id}")
+    response = client.get(f"/tasks/logs/{log_id}")
 
     assert response.status_code == 200
     data = response.json()
@@ -187,14 +187,14 @@ def test_get_task_log(client, sample_task_logs):
 
 def test_get_task_log_not_found(client, setup_task_logs_table):
     """存在しないタスクログ詳細取得"""
-    response = client.get("/task-logs/99999")
+    response = client.get("/tasks/logs/99999")
 
     assert response.status_code == 404
 
 
 def test_list_task_logs_empty(client, setup_task_logs_table):
     """データが0件の場合"""
-    response = client.get("/task-logs")
+    response = client.get("/tasks/logs")
 
     assert response.status_code == 200
     data = response.json()
@@ -264,7 +264,7 @@ def test_get_invoke_tasks_has_metadata_fields(client):
 
 def test_list_task_logs_has_error_field(client, sample_task_logs):
     """has_error フィールドが含まれているか確認"""
-    response = client.get("/task-logs")
+    response = client.get("/tasks/logs")
 
     assert response.status_code == 200
     data = response.json()
@@ -279,10 +279,10 @@ def test_list_task_logs_has_error_field(client, sample_task_logs):
 
 
 def test_router_prefix(app):
-    """ルーターのプレフィックスが /task-logs であることを確認"""
+    """ルーターのプレフィックスが /tasks/logs であることを確認"""
     routes = [route.path for route in app.routes]
-    assert "/task-logs" in routes
-    assert "/task-logs/{log_id}" in routes
+    assert "/tasks/logs" in routes
+    assert "/tasks/logs/{log_id}" in routes
 
 
 # ==========================================

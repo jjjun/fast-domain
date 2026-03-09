@@ -9,7 +9,7 @@
 
 ## 問題説明
 
-現状の fast-domain では `config.tasks.enable=True` 時に `fast_domain.invoke` ルーターが有効になりますが、提供されている API は `TaskLog` の参照（`/task-logs`）のみです。
+現状の fast-domain では `config.tasks.enable=True` 時に `fast_domain.invoke` ルーターが有効になりますが、提供されている API は `TaskLog` の参照（`/tasks/logs`）のみです。
 
 そのため、以下が未対応です。
 
@@ -42,7 +42,7 @@ def backup(c):
 
 ### 3. API 側は TaskLog 参照のみ
 
-- `src/fast_domain/invoke/routes.py` は `GET /task-logs`, `GET /task-logs/{id}` のみ。
+- `src/fast_domain/invoke/routes.py` は `GET /tasks/logs`, `GET /tasks/logs/{id}` のみ。
 - 「invoke タスク一覧」「invoke タスク実行」エンドポイントは未実装。
 
 ### 4. 実行経路の整理が必要
@@ -146,7 +146,7 @@ def test_post_invoke_tasks_run_success(db_test):
     assert response.status_code == 200
     data = response.json()
     assert 'status' in data
-    # task_log_id が返される場合、/task-logs で確認可能
+# task_log_id が返される場合、/tasks/logs で確認可能
 
 def test_post_invoke_tasks_run_api_disabled(db_test):
     response = client.post("/tasks/internal-task/run", json={})
