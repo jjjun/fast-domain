@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from invoke import Collection, task as invoke_task
 
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.routes import create_task_router
@@ -260,6 +261,32 @@ def test_get_invoke_tasks_has_metadata_fields(client):
         assert "track" in first_task
         assert "api_enabled" in first_task
         assert first_task["api_enabled"] is True
+
+
+def test_get_invoke_tasks_handles_dict_help(client):
+    """parameter help(dict) を持つ task でも /tasks は 200 を返す"""
+
+    @invoke_task(help={"name": "Domain name in snake_case"})
+    def create_domain(c):
+        """Create a domain."""
+        return None
+
+    create_domain.api_enabled = True
+    create_domain.should_track = False
+
+    collection = Collection()
+    collection.add_task(create_domain, name="create-domain")
+
+    with patch(
+        "fast_domain.invoke.service.load_tasks_from_config",
+        return_value=collection,
+    ):
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data[0]["name"] == "create-domain"
+    assert data[0]["doc"] == "Create a domain."
 
 
 def test_list_task_logs_has_error_field(client, sample_task_logs):

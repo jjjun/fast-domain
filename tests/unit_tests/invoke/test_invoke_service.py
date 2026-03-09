@@ -1,6 +1,7 @@
 """Invoke タスクサービス層のユニットテスト"""
 
 import pytest
+from invoke import Collection, task as invoke_task
 from unittest.mock import Mock, patch, MagicMock
 from fast_domain.invoke.service import (
     TaskMetadata,
@@ -96,6 +97,32 @@ class TestGetApiEnabledTasks:
             # track と api_enabled は bool
             assert isinstance(task.track, bool)
             assert isinstance(task.api_enabled, bool)
+
+
+    def test_get_api_enabled_tasks_converts_dict_help_to_string(self):
+        """invoke の parameter help(dict) を docstring に正規化する"""
+
+        @invoke_task(help={"name": "Domain name in snake_case"})
+        def create_domain(c):
+            """Create a domain."""
+            return None
+
+        create_domain.api_enabled = True
+        create_domain.should_track = False
+
+        collection = Collection()
+        collection.add_task(create_domain, name="create-domain")
+
+        with patch(
+            "fast_domain.invoke.service.load_tasks_from_config",
+            return_value=collection,
+        ):
+            tasks = get_api_enabled_tasks()
+
+        assert len(tasks) == 1
+        assert tasks[0].name == "create-domain"
+        assert tasks[0].doc == "Create a domain."
+        assert isinstance(tasks[0].doc, str)
 
 
 class TestTaskExecutionResult:

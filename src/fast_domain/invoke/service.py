@@ -65,6 +65,36 @@ class TaskMetadata:
         }
 
 
+def _normalize_task_doc(task_obj: Task) -> Optional[str]:
+    """Return a string description for API responses.
+
+    invoke.Task.help may contain per-parameter help as a dict, which cannot be
+    returned directly through the response schema.
+    """
+    help_value = getattr(task_obj, "help", None)
+
+    if isinstance(help_value, str):
+        return help_value or None
+
+    body = getattr(task_obj, "body", None)
+    docstring = inspect.getdoc(body) if body is not None else None
+    if docstring:
+        return docstring
+
+    if isinstance(help_value, dict):
+        help_lines = [
+            f"{key}: {value}"
+            for key, value in help_value.items()
+            if isinstance(key, str) and isinstance(value, str)
+        ]
+        return "\n".join(help_lines) or None
+
+    if help_value is None:
+        return None
+
+    return str(help_value)
+
+
 @dataclass
 class TaskExecutionResult:
     """タスク実行結果
@@ -159,7 +189,7 @@ def _extract_api_tasks_from_collection(
                 full_name = f"{prefix}.{task_name}" if prefix else task_name
 
                 # メタデータを抽出
-                doc = task_obj.help or None
+                doc = _normalize_task_doc(task_obj)
                 track = getattr(task_obj, "should_track", False)
 
                 metadata = TaskMetadata(
