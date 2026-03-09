@@ -25,7 +25,7 @@ from fast_domain.schemas import GenericItemResponse, GenericListResponse
 
 def create_task_router() -> APIRouter:
     """タスクログルーターの作成"""
-    router = APIRouter(tags=["Invoke Tasks"])
+    router = APIRouter(tags=["Tasks"])
 
     # ==========================================
     # API 実行可能タスク一覧
@@ -104,7 +104,7 @@ def create_task_router() -> APIRouter:
     # タスクログルーター（既存）
     # ==========================================
 
-    task_logs_router = APIRouter(prefix="/tasks/logs", tags=["Task Logs"])
+    task_logs_router = APIRouter(prefix="/tasks/logs")
 
     # ==========================================
     # リスト取得（デコレータで0コード実装）

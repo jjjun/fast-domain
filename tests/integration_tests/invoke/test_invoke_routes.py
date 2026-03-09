@@ -285,6 +285,24 @@ def test_router_prefix(app):
     assert "/tasks/logs/{log_id}" in routes
 
 
+def test_openapi_groups_task_endpoints_under_tasks_tag(client):
+    """Swagger/OpenAPI 上でタスク関連 API が Tasks タグに統一されていることを確認"""
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    paths = schema["paths"]
+
+    task_operations = [
+        paths["/tasks"]["get"],
+        paths["/tasks/{task_name}/run"]["post"],
+        paths["/tasks/logs"]["get"],
+        paths["/tasks/logs/{log_id}"]["get"],
+    ]
+
+    assert all(operation["tags"] == ["Tasks"] for operation in task_operations)
+
+
 # ==========================================
 # タスク実行エンドポイントのテスト
 # ==========================================
