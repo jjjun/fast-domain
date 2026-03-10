@@ -14,6 +14,7 @@ from typing import Optional, List, Dict, Any
 from invoke import Task, Context, Config
 
 from fast_domain.invoke.loader import load_tasks_from_config
+from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.logging import get_logger
 
 logger = get_logger(__name__)
@@ -273,99 +274,6 @@ def _get_task_tracking_settings() -> Dict[str, bool]:
     }
 
 
-def _get_db_session():
-    from repom.database import _db_manager
-
-    return _db_manager.get_sync_transaction()
-
-
-def _create_api_task_log(task_name: str, settings: Dict[str, bool]) -> int:
-    """Create TaskLog for API task execution and return created log id."""
-    from fast_domain.invoke.repository import TaskLogRepository
-
-    with _get_db_session() as session:
-        repo = TaskLogRepository(session=session)
-
-        if settings["check_duplicate"]:
-            previous = repo.get_latest_by_task_name(task_name)
-            if previous and previous.is_running:
-                try:
-                    import psutil
-                except ImportError:
-                    psutil = None
-
-                if psutil is not None:
-                    try:
-                        process = psutil.Process(previous.pid)
-                        if process.is_running():
-                            raise RuntimeError(
-                                f"Task '{task_name}' is already running (PID: {previous.pid})"
-                            )
-                    except (psutil.NoSuchProcess, ProcessLookupError):
-                        previous.is_running = False
-                elif settings["block_without_psutil"]:
-                    raise RuntimeError(
-                        "psutil not installed. Cannot verify duplicated running task."
-                    )
-                else:
-                    logger.warning(
-                        "psutil not installed. Duplicate task check is skipped for API execution."
-                    )
-
-        return repo.create_task_log(task_name).id
-
-
-def _update_api_task_log_success(
-    task_log_id: int,
-    message: str,
-    settings: Dict[str, bool],
-) -> None:
-    """Update TaskLog on successful API execution."""
-    if not settings["enable_message_logging"]:
-        return
-
-    from fast_domain.invoke.repository import TaskLogRepository
-
-    with _get_db_session() as session:
-        repo = TaskLogRepository(session=session)
-        log = repo.get_by_id(task_log_id)
-        if log:
-            log.message = message
-
-
-def _update_api_task_log_error(
-    task_log_id: int,
-    exception: Exception,
-    message: str,
-    settings: Dict[str, bool],
-) -> None:
-    """Update TaskLog on failed API execution."""
-    from fast_domain.invoke.repository import TaskLogRepository
-
-    message_content = message if settings["enable_message_logging"] else ""
-
-    with _get_db_session() as session:
-        repo = TaskLogRepository(session=session)
-        log = repo.get_by_id(task_log_id)
-        if log:
-            log.error_type = type(exception).__name__
-            log.message = message_content
-            option_json = log.option_json or {}
-            option_json["traceback"] = traceback.format_exc()
-            log.option_json = option_json
-
-
-def _finalize_api_task_log(task_log_id: int) -> None:
-    """Set TaskLog.is_running=False for API execution path."""
-    from fast_domain.invoke.repository import TaskLogRepository
-
-    with _get_db_session() as session:
-        repo = TaskLogRepository(session=session)
-        log = repo.get_by_id(task_log_id)
-        if log:
-            log.is_running = False
-
-
 def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     """API 経由でタスクを実行
 
@@ -388,6 +296,7 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     task_log_id: Optional[int] = None
     should_track = False
     tracking_settings = _get_task_tracking_settings()
+    task_log_manager = TaskLogManager(tracking_settings)
 
     try:
         # タスク取得
@@ -408,7 +317,7 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
         should_track = bool(tracking_settings["enable_tracking"])
 
         if should_track:
-            task_log_id = _create_api_task_log(task_name, tracking_settings)
+            task_log_id = task_log_manager.create(task_name)
 
         # Config を作成（シンプルなConfig）
         config = Config()
@@ -437,10 +346,9 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
             sys.stderr = old_stderr
 
         if should_track and task_log_id is not None:
-            _update_api_task_log_success(
+            task_log_manager.update_success(
                 task_log_id,
                 stdout_capture.getvalue() + stderr_capture.getvalue(),
-                tracking_settings,
             )
 
         # 実行結果を構築
@@ -466,11 +374,10 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
 
         if should_track and task_log_id is not None:
             try:
-                _update_api_task_log_error(
+                task_log_manager.update_error(
                     task_log_id,
                     e,
                     stdout_capture.getvalue() + stderr_capture.getvalue(),
-                    tracking_settings,
                 )
             except Exception as update_error:
                 logger.warning(
@@ -489,7 +396,7 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     finally:
         if should_track and task_log_id is not None:
             try:
-                _finalize_api_task_log(task_log_id)
+                task_log_manager.finalize(task_log_id)
             except Exception as finalize_error:
                 logger.warning(
                     f"Failed to finalize TaskLog(id={task_log_id}): {finalize_error}"

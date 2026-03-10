@@ -194,7 +194,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
             )
         )
 
-    monkeypatch.setattr("fast_domain.invoke.executor.psutil", None)
+    monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
     config = Mock()
     config.tasks = Mock()
@@ -236,7 +236,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
             )
         )
 
-    monkeypatch.setattr("fast_domain.invoke.executor.psutil", None)
+    monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
     config = Mock()
     config.tasks = Mock()
@@ -283,9 +283,9 @@ def test_executor_with_no_config():
 
     executor = TrackedExecutor(collection, config=None)
 
-    assert executor.enable_message_logging is True
-    assert executor.check_duplicate is True
-    assert executor.block_without_psutil is True
+    assert executor.task_log_manager.enable_message_logging is True
+    assert executor.task_log_manager.check_duplicate is True
+    assert executor.task_log_manager.block_without_psutil is True
 
     context = Context()
     executor.execute(("no-config-task", {}))

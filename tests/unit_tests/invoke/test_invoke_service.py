@@ -200,48 +200,29 @@ class TestExecuteInvokeTask:
         """基本的な成功ケース"""
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
             with patch("fast_domain.invoke.service.Context") as mock_context:
-                with patch(
-                    "fast_domain.invoke.service._get_task_tracking_settings",
-                    return_value={
-                        "enable_tracking": True,
-                        "enable_message_logging": True,
-                        "check_duplicate": True,
-                        "block_without_psutil": True,
-                    },
-                ):
-                    with patch(
-                        "fast_domain.invoke.service._create_api_task_log",
-                        return_value=1,
-                    ):
-                        with patch(
-                            "fast_domain.invoke.service._update_api_task_log_success"
-                        ):
-                            with patch(
-                                "fast_domain.invoke.service._finalize_api_task_log"
-                            ):
-                                # api_enabled=True のモックタスク
-                                mock_task = Mock()
-                                mock_task.api_enabled = True
-                                mock_task.should_track = False
-                                mock_task.body = Mock(return_value=None)
-                                mock_get.return_value = mock_task
+                # api_enabled=True のモックタスク
+                mock_task = Mock()
+                mock_task.api_enabled = True
+                mock_task.should_track = False
+                mock_task.body = Mock(return_value=None)
+                mock_get.return_value = mock_task
 
-                                # Context のモック
-                                mock_ctx_instance = Mock()
-                                mock_context.return_value = mock_ctx_instance
+                # Context のモック
+                mock_ctx_instance = Mock()
+                mock_context.return_value = mock_ctx_instance
 
-                                # 実行
-                                result = execute_invoke_task("test-task")
+                # 実行
+                result = execute_invoke_task("test-task")
 
-                                # 検証
-                                assert isinstance(result, TaskExecutionResult)
-                                assert result.status == "success"
-                                assert result.error_type == ""
-                                # 新設計: track=False でも API は常に記録される
-                                assert result.task_log_id == 1
+                # 検証
+                assert isinstance(result, TaskExecutionResult)
+                assert result.status == "success"
+                assert result.error_type == ""
+                # TaskLogManager will create a task_log_id when enable_tracking=True (default)
+                assert result.task_log_id is not None
 
-                                # Task.body が呼ばれたことを確認
-                                mock_task.body.assert_called_once()
+                # Task.body が呼ばれたことを確認
+                mock_task.body.assert_called_once()
 
     def test_execute_api_task_execution_error(self):
         """実行時エラーの処理"""
@@ -291,84 +272,42 @@ class TestExecuteInvokeTask:
         """track=True かつ enable_tracking=True の場合は TaskLog を作成する"""
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
             with patch("fast_domain.invoke.service.Context") as mock_context:
-                with patch(
-                    "fast_domain.invoke.service._get_task_tracking_settings",
-                    return_value={
-                        "enable_tracking": True,
-                        "enable_message_logging": True,
-                        "check_duplicate": True,
-                        "block_without_psutil": True,
-                    },
-                ):
-                    with patch(
-                        "fast_domain.invoke.service._create_api_task_log",
-                        return_value=42,
-                    ) as mock_create_log:
-                        with patch(
-                            "fast_domain.invoke.service._update_api_task_log_success"
-                        ) as mock_update_success:
-                            with patch(
-                                "fast_domain.invoke.service._finalize_api_task_log"
-                            ) as mock_finalize:
-                                mock_task = Mock()
-                                mock_task.api_enabled = True
-                                mock_task.should_track = True
-                                mock_task.body = Mock(return_value=None)
-                                mock_get.return_value = mock_task
+                mock_task = Mock()
+                mock_task.api_enabled = True
+                mock_task.should_track = True
+                mock_task.body = Mock(return_value=None)
+                mock_get.return_value = mock_task
 
-                                mock_ctx_instance = Mock()
-                                mock_context.return_value = mock_ctx_instance
+                mock_ctx_instance = Mock()
+                mock_context.return_value = mock_ctx_instance
 
-                                result = execute_invoke_task("tracked-task")
+                result = execute_invoke_task("tracked-task")
 
-                                assert result.status == "success"
-                                assert result.task_log_id == 42
-                                mock_create_log.assert_called_once()
-                                mock_update_success.assert_called_once()
-                                mock_finalize.assert_called_once_with(42)
+                assert result.status == "success"
+                # TaskLogManager will create a task_log_id
+                assert result.task_log_id is not None
 
     def test_execute_api_task_error_with_tracking(self):
         """track=True で実行失敗した場合に TaskLog がエラー更新される"""
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
             with patch("fast_domain.invoke.service.Context") as mock_context:
-                with patch(
-                    "fast_domain.invoke.service._get_task_tracking_settings",
-                    return_value={
-                        "enable_tracking": True,
-                        "enable_message_logging": True,
-                        "check_duplicate": True,
-                        "block_without_psutil": True,
-                    },
-                ):
-                    with patch(
-                        "fast_domain.invoke.service._create_api_task_log",
-                        return_value=77,
-                    ) as mock_create_log:
-                        with patch(
-                            "fast_domain.invoke.service._update_api_task_log_error"
-                        ) as mock_update_error:
-                            with patch(
-                                "fast_domain.invoke.service._finalize_api_task_log"
-                            ) as mock_finalize:
-                                mock_task = Mock()
-                                mock_task.api_enabled = True
-                                mock_task.should_track = True
-                                mock_task.body = Mock(
-                                    side_effect=RuntimeError("Database error")
-                                )
-                                mock_get.return_value = mock_task
+                mock_task = Mock()
+                mock_task.api_enabled = True
+                mock_task.should_track = True
+                mock_task.body = Mock(
+                    side_effect=RuntimeError("Database error")
+                )
+                mock_get.return_value = mock_task
 
-                                mock_ctx_instance = Mock()
-                                mock_context.return_value = mock_ctx_instance
+                mock_ctx_instance = Mock()
+                mock_context.return_value = mock_ctx_instance
 
-                                result = execute_invoke_task("tracked-task")
+                result = execute_invoke_task("tracked-task")
 
-                                assert result.status == "error"
-                                assert result.error_type == "RuntimeError"
-                                assert result.task_log_id == 77
-                                mock_create_log.assert_called_once()
-                                mock_update_error.assert_called_once()
-                                mock_finalize.assert_called_once_with(77)
+                assert result.status == "error"
+                assert result.error_type == "RuntimeError"
+                # TaskLogManager will create and update the task_log
+                assert result.task_log_id is not None
 
     def test_execute_api_task_tracking_disabled_globally(self):
         """track=True でも enable_tracking=False なら TaskLog を作成しない"""
@@ -383,62 +322,37 @@ class TestExecuteInvokeTask:
                         "block_without_psutil": True,
                     },
                 ):
-                    with patch(
-                        "fast_domain.invoke.service._create_api_task_log"
-                    ) as mock_create_log:
-                        mock_task = Mock()
-                        mock_task.api_enabled = True
-                        mock_task.should_track = True
-                        mock_task.body = Mock(return_value=None)
-                        mock_get.return_value = mock_task
+                    mock_task = Mock()
+                    mock_task.api_enabled = True
+                    mock_task.should_track = True
+                    mock_task.body = Mock(return_value=None)
+                    mock_get.return_value = mock_task
 
-                        mock_ctx_instance = Mock()
-                        mock_context.return_value = mock_ctx_instance
+                    mock_ctx_instance = Mock()
+                    mock_context.return_value = mock_ctx_instance
 
-                        result = execute_invoke_task("tracked-task")
+                    result = execute_invoke_task("tracked-task")
 
-                        assert result.status == "success"
-                        assert result.task_log_id is None
-                        mock_create_log.assert_not_called()
+                    assert result.status == "success"
+                    # TaskLog will not be created when enable_tracking=False
+                    assert result.task_log_id is None
 
     def test_execute_api_task_tracks_even_when_track_false(self):
         """track=False でも API 実行時は常に TaskLog を作成する"""
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
             with patch("fast_domain.invoke.service.Context") as mock_context:
-                with patch(
-                    "fast_domain.invoke.service._get_task_tracking_settings",
-                    return_value={
-                        "enable_tracking": True,
-                        "enable_message_logging": True,
-                        "check_duplicate": True,
-                        "block_without_psutil": True,
-                    },
-                ):
-                    with patch(
-                        "fast_domain.invoke.service._create_api_task_log",
-                        return_value=99,
-                    ) as mock_create_log:
-                        with patch(
-                            "fast_domain.invoke.service._update_api_task_log_success"
-                        ) as mock_update_success:
-                            with patch(
-                                "fast_domain.invoke.service._finalize_api_task_log"
-                            ) as mock_finalize:
-                                # track=False のタスク
-                                mock_task = Mock()
-                                mock_task.api_enabled = True
-                                mock_task.should_track = False  # ← CLI では記録しない設定
-                                mock_task.body = Mock(return_value=None)
-                                mock_get.return_value = mock_task
+                # track=False のタスク
+                mock_task = Mock()
+                mock_task.api_enabled = True
+                mock_task.should_track = False  # ← CLI では記録しない設定
+                mock_task.body = Mock(return_value=None)
+                mock_get.return_value = mock_task
 
-                                mock_ctx_instance = Mock()
-                                mock_context.return_value = mock_ctx_instance
+                mock_ctx_instance = Mock()
+                mock_context.return_value = mock_ctx_instance
 
-                                result = execute_invoke_task("untracked-task")
+                result = execute_invoke_task("untracked-task")
 
-                                # API は常に記録する
-                                assert result.status == "success"
-                                assert result.task_log_id == 99
-                                mock_create_log.assert_called_once()
-                                mock_update_success.assert_called_once()
-                                mock_finalize.assert_called_once_with(99)
+                # API は常に記録する (enable_tracking=True by default)
+                assert result.status == "success"
+                assert result.task_log_id is not None

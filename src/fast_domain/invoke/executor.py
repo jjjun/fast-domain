@@ -2,31 +2,16 @@
 import io
 import os
 import sys
-import traceback
 import logging
 from typing import Any, Dict, Optional, Tuple, Union
 
 from invoke import Executor, Task
 from invoke.parser import ParserContext
 from invoke.runners import Result
-from sqlalchemy.exc import OperationalError
 
-from fast_domain.invoke.repository import TaskLogRepository
-
-try:
-    import psutil
-except ImportError:
-    psutil = None
-
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
 
 logger = logging.getLogger(__name__)
-
-
-class TaskAlreadyRunningError(Exception):
-    """タスクが既に実行中の場合のエラー"""
-
-    pass
 
 
 class TrackedExecutor(Executor):
@@ -51,15 +36,17 @@ class TrackedExecutor(Executor):
         # loaderがcollectionに保存したfast_domainのConfigを取得
         fd_config = getattr(collection, "_fast_domain_config", None)
         task_config = getattr(fd_config, "tasks", None) if fd_config else None
-        if task_config:
-            self.enable_message_logging = getattr(task_config, "enable_message_logging", True)
-            self.check_duplicate = getattr(task_config, "check_duplicate", True)
-            self.block_without_psutil = getattr(task_config, "block_without_psutil", True)
-        else:
-            # デフォルト値
-            self.enable_message_logging = True
-            self.check_duplicate = True
-            self.block_without_psutil = True
+
+        # TaskLogManager の設定を準備
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": getattr(task_config, "enable_message_logging", True) if task_config else True,
+            "check_duplicate": getattr(task_config, "check_duplicate", True) if task_config else True,
+            "block_without_psutil": getattr(task_config, "block_without_psutil", True) if task_config else True,
+        }
+        self.task_log_manager = TaskLogManager(settings)
+        # enable_message_logging をインスタンス変数として保持（execute メソッドで使用）
+        self.enable_message_logging = settings["enable_message_logging"]
 
     def execute(
         self,
@@ -88,7 +75,7 @@ class TrackedExecutor(Executor):
             should_track = getattr(call.task, 'should_track', False)
 
             if should_track:
-                task_log_id = self._create_task_log(task_name)
+                task_log_id = self.task_log_manager.create(task_name)
                 task_log_ids[task_name] = task_log_id
 
         # stdout/stderr キャプチャの準備
@@ -106,7 +93,7 @@ class TrackedExecutor(Executor):
 
             # 成功時の処理: TaskLog を作成したタスクのみ更新
             for task_name, task_log_id in task_log_ids.items():
-                self._update_task_log_success(task_log_id, buffer.getvalue())
+                self.task_log_manager.update_success(task_log_id, buffer.getvalue())
 
             return results
 
@@ -114,7 +101,7 @@ class TrackedExecutor(Executor):
             # エラー時の処理: TaskLog を作成したタスクのみ更新
             # 複数タスク実行時は最後のタスクが失敗したと仮定
             for task_name, task_log_id in task_log_ids.items():
-                self._update_task_log_error(task_log_id, e, buffer.getvalue())
+                self.task_log_manager.update_error(task_log_id, e, buffer.getvalue())
             raise
 
         finally:
@@ -125,7 +112,7 @@ class TrackedExecutor(Executor):
 
             # TaskLog を作成したタスクのみ is_running を False に更新
             for task_log_id in task_log_ids.values():
-                self._finalize_task_log(task_log_id)
+                self.task_log_manager.finalize(task_log_id)
 
     def _create_tee(self, original_stream, buffer):
         """ストリームを画面とバッファの両方に出力する Tee を作成"""
@@ -142,122 +129,3 @@ class TrackedExecutor(Executor):
                 buffer.flush()
 
         return Tee(original_stream)
-
-    def _create_task_log(self, task_name: str) -> int:
-        """TaskLog を作成して ID を返す
-
-        Args:
-            task_name: タスク名
-
-        Returns:
-            int: 作成された TaskLog の ID
-
-        Raises:
-            TaskAlreadyRunningError: タスクが既に実行中の場合
-        """
-        try:
-            with self._get_db_session() as session:
-                repo = TaskLogRepository(session=session)
-
-                # 重複実行チェック
-                if self.check_duplicate:
-                    prev_log = repo.get_latest_by_task_name(task_name)
-
-                    if prev_log and prev_log.is_running:
-                        # psutil でプロセスが本当に実行中かチェック
-                        if psutil is not None:
-                            try:
-                                process = psutil.Process(prev_log.pid)
-                                if process.is_running():
-                                    raise TaskAlreadyRunningError(
-                                        f"Task '{task_name}' is already running (PID: {prev_log.pid})"
-                                    )
-                            except (psutil.NoSuchProcess, ProcessLookupError):
-                                # プロセスが存在しない場合は続行
-                                prev_log.is_running = False
-                                # 変更は transaction context で自動 commit される
-                        else:
-                            message = (
-                                f"psutil not installed. Cannot check if task '{task_name}'"
-                                " is really running because previous log is marked as running."
-                            )
-                            if self.block_without_psutil:
-                                raise TaskAlreadyRunningError(message)
-                            logger.warning(message + " Proceeding because block_without_psutil=False.")
-
-                # 新しい TaskLog レコードを作成
-                task_log = repo.create_task_log(task_name)
-                return task_log.id
-
-        except OperationalError:
-            # テーブルが存在しない場合は作成
-            with self._get_db_session() as session:
-                TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-
-            # 再度実行
-            with self._get_db_session() as session:
-                repo = TaskLogRepository(session=session)
-                task_log = repo.create_task_log(task_name)
-                return task_log.id
-
-    def _update_task_log_success(self, task_log_id: int, message: str) -> None:
-        """タスク実行成功時に TaskLog を更新
-
-        Args:
-            task_log_id: TaskLog の ID
-            message: 標準出力/エラーの内容
-        """
-        if not self.enable_message_logging or not message:
-            return
-
-        with self._get_db_session() as session:
-            repo = TaskLogRepository(session=session)
-            log = repo.get_by_id(task_log_id)
-            if log:
-                log.message = message
-                # Transaction context が自動で commit する
-
-    def _update_task_log_error(self, task_log_id: int, exception: Exception, message: str) -> None:
-        """タスク実行失敗時に TaskLog を更新
-
-        Args:
-            task_log_id: TaskLog の ID
-            exception: 発生した例外
-            message: 標準出力/エラーの内容
-        """
-        error_type = type(exception).__name__
-        tb_message = traceback.format_exc()
-        message_content = message if self.enable_message_logging else ""
-
-        with self._get_db_session() as session:
-            repo = TaskLogRepository(session=session)
-            log = repo.get_by_id(task_log_id)
-            if log:
-                log.error_type = error_type
-                log.message = message_content
-                option_json = log.option_json or {}
-                option_json["traceback"] = tb_message
-                log.option_json = option_json
-                # Transaction context が自動で commit する
-
-        logger.error(f"Task failed: {error_type}")
-
-    def _finalize_task_log(self, task_log_id: int) -> None:
-        """タスク実行終了時に is_running を False に更新
-
-        Args:
-            task_log_id: TaskLog の ID
-        """
-        with self._get_db_session() as session:
-            repo = TaskLogRepository(session=session)
-            log = repo.get_by_id(task_log_id)
-            if log:
-                log.is_running = False
-                # Transaction context が自動で commit する
-
-    @staticmethod
-    def _get_db_session():
-        from repom.database import _db_manager
-
-        # Reuse global manager so test/runtime share the same configured engine.
-        return _db_manager.get_sync_transaction()
