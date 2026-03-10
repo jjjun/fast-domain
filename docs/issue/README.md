@@ -183,6 +183,32 @@ Fast Domain プロジェクトの問題管理。
   - API 一覧エンドポイント追加
   - API 実行エンドポイント追加（権限・監査・エラーハンドリング）
 
+### [#022: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一](active/022_tasklog_manager_refactor_to_unify_cli_and_api.md)
+- **作成日**: 2026-03-10
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: executor.py と service.py に重複実装されている TaskLog ライフサイクル（作成・更新・終了）を `TaskLogManager` クラスで統一
+- **状態**: 設計・実装待ち
+- **主な改善点**:
+  - TaskLogManager クラス新規作成（manager.py）
+  - executor と service がマネージャー経由で統一インターフェース使用
+  - ロジック重複排除（DRY 原則）
+  - メンテナンス性・拡張性向上
+- **推定工数**: 3〜4h（実装2h + テスト・検証1〜2h）
+
+### [#021: API 実行時に TaskLog が保存されない（監査・重複チェック不可）](completed/021_invoke_api_tasklog_tracking_for_track_true.md)
+- **完了日**: 2026-03-10
+- **優先度**: 高
+- **複雑度**: 中
+- **概要**: API 経由実行で TaskLog が保存されず、監査とセキュリティの観点で問題。API は `track` 属性に関係なく常に記録する設計に変更
+- **成果**:
+  - API 経由は無条件で TaskLog 作成（track属性無視）
+  - `track` 属性は CLI 実行時のみに影響
+  - 重複実行チェックを API でも適用
+  - unit test 追加（test_execute_api_task_tracks_even_when_track_false）
+  - ドキュメント更新（api.md, README.md, tracked_task.md）
+  - 全テスト 367 passed, 17 skipped で成功
+
 ### [#019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない](completed/019_exec_env_conditional_db_type_not_applied.md)
 - **完了日**: 2026-03-07
 - **概要**: `config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'` がテスト時に期待通り動作しない問題を解決

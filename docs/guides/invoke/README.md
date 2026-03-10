@@ -64,25 +64,36 @@ poetry run invoke --list
 poetry run invoke backup --destination=/var/backups
 ```
 
-## `track` と `api_enabled` の違い
+## `track` と `api_enabled` の動作
 
+### `track` 属性（CLI 実行に影響）
 - `track=True`
   - CLI 実行時に `TrackedExecutor` が `TaskLog` を作成・更新する
+  - **API 実行時は無視される**（API は常に記録）
+
+### `api_enabled` 属性（API 公開に影響）
 - `api_enabled=True`
   - `GET /tasks` に表示され、`POST /tasks/{task_name}/run` で実行可能になる
+  - API からのみ見える
 
-この 2 つは独立しています。
+### 設計の組み合わせ
 
-- `track=True, api_enabled=False`
-  - CLI では記録するが API からは見えない
-- `track=False, api_enabled=True`
-  - API には出すが TaskLog 記録は行わない設計にできる
+| track | api_enabled | CLI | API |
+|---|---|---|---|
+| False | False | 記録なし | 実行不可 |
+| True | False | 記録する | 実行不可 |
+| False | True | 記録なし | **記録される** |
+| True | True | 記録する | 記録される |
 
-## 現状の注意点
+**重要**: API 実行は外部公開エンドポイントであるため、`track` 属性に関わらず常に記録される（監査・重複チェック・セキュリティのため）
 
-- API から実行できるのは `api_enabled=True` のタスクのみです
-- CLI 実行時の TaskLog 記録は実装済みです
-- API 実行時の TaskLog 記録は未完成の箇所があり、現状は `task_log_id` が常に返る前提ではありません
+## 注意点（新設計）
+
+- API から実行できるのは `@task(api_enabled=True)` のタスクのみです
+- **API 実行は `track` 属性に関わらず `TaskLog` を常に記録します**（`enable_tracking=True` の場合）
+  - 理由: 外部公開エンドポイントは監査ログ・重複チェック・セキュリティが必須
+- `config.tasks.enable_tracking=False` でグローバルに記録を無効化できます
+- 重複実行チェック（`check_duplicate`）は API でも常に適用されます
 
 ## 関連ガイド
 

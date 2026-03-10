@@ -6,9 +6,12 @@ API エンドポイントの使い方は [API ガイド](./api.md) を参照し�
 
 ## 概要
 
-`config.tasks.enable_tracking = True` の場合、`load_tasks_from_config()` は `TrackedExecutor` を使う `invoke.Program` を返します。
+`config.tasks.enable_tracking = True` の場合、以下の動作をします：
 
-その状態で CLI から task を実行すると、`@task(track=True)` の task だけが `TaskLog` に保存されます。
+**CLI 実行**: `load_tasks_from_config()` が返す `TrackedExecutor` が `@task(track=True)` のタスクを `TaskLog` に保存する
+
+**API 実行**: `execute_invoke_task()` が **全てのタスク** を `TaskLog` に保存する（`@task(api_enabled=True)` 対象）
+  - 理由: 外部公開エンドポイントは監査・セキュリティのため常に記録
 
 ## 基本設定
 
@@ -126,10 +129,10 @@ poetry run invoke --list
 poetry run invoke backup
 ```
 
-## 現状の注意点
+## 注意点
 
-- TaskLog 保存の中心は CLI 実行時の `TrackedExecutor` です
-- API 実行時の TaskLog 記録は別経路で、現状は未完成の部分があります
+- API から実行可能なのは `api_enabled=True` のタスクのみです
+- `track=False` のタスクは CLI/API どちらでも TaskLog を作成しません
 - API から TaskLog を参照する方法は [API ガイド](./api.md) を参照してください
 
 ## 関連ガイド

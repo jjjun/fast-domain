@@ -90,7 +90,7 @@ curl -X POST http://localhost:8000/tasks/backup/run \
   "stderr": "",
   "error_type": "",
   "error_message": "",
-  "task_log_id": null
+  "task_log_id": 123
 }
 ```
 
@@ -150,18 +150,36 @@ curl "http://localhost:8000/tasks/logs/123"
 ## `api_enabled` と `track` の関係
 
 - `api_enabled`
-  - API から見えるか、API 実行できるか
+  - **API から見えるか、API 実行できるか（デフォルト: False）**
+  - `True` のタスクのみ `GET /tasks` に表示され、`POST /tasks/{task_name}/run` で実行可能
+  
 - `track`
-  - TaskLog に記録するか
+  - **CLI 実行時にタスク実行ログを記録するか（デフォルト: False）**
+  - API 実行時の動作は異なる（詳細は下表参照）
 
-組み合わせ例:
+### 実行方式による `track` の扱い
 
-| 設定 | 挙動 |
-|---|---|
-| `track=False, api_enabled=False` | CLI 専用、記録なし |
-| `track=True, api_enabled=False` | CLI 専用、TaskLog 記録あり |
-| `track=False, api_enabled=True` | API 公開あり、記録なし |
-| `track=True, api_enabled=True` | API 公開あり、TaskLog 記録対象 |
+| track 属性 | CLI 実行 | API 実行 | config.tasks.enable_tracking=False |
+|---|---|---|---|
+| `track=False` | 記録なし | **記録される** | 記録なし |
+| `track=True` | 記録される | 記録される | 記録なし |
+
+#### 重要な設計原則
+
+**API 実行は外部公開エンドポイントであるため、セキュリティ・監査・重複チェックの観点から以下を保証します：**
+
+1. **API 実行は `track` 属性に関わらず常に記録される**（`enable_tracking=True` の場合）
+2. `config.tasks.enable_tracking=False` が設定された場合のみ、API 実行でも記録されない
+3. 重複実行チェック（`check_duplicate`）も API 実行で常に適用
+
+#### 設定値の効果
+
+| 設定 | CLI | API |
+|---|---|---|
+| `enable_tracking=True`（デフォルト） | track 属性に従う | **常に記録** |
+| `enable_tracking=False` | 記録なし | 記録なし |
+| `check_duplicate=True`（デフォルト） | 適用 | 適用 |
+| `enable_message_logging=True`（デフォルト） | 適用 | 適用 |
 
 ## CLI 実行と API 実行の違い
 
@@ -171,11 +189,19 @@ curl "http://localhost:8000/tasks/logs/123"
 - `track=True` のタスクは `TaskLog` に記録される
 - 重複実行チェックや `psutil` 判定が働く
 
-### API 実行
+### API 実行（新設計）
 
 - `execute_invoke_task()` が task を取得して直接実行する
-- `api_enabled=True` チェックが必須
-- 現状、API 実行時の TaskLog 記録は未完成の部分がある
+- `api_enabled=True` チェックが必須（API 非公開タスク実行は許可されない）
+- **`track` 属性の値に関わらず常に `TaskLog` を作成・更新**（`enable_tracking=True` の場合）
+- `config.tasks.check_duplicate` / `block_without_psutil` / `enable_message_logging` の設定を API 実行でも適用する
+- 監査とセキュリティの観点から、外部公開エンドポイント（API）では記録を強制する
+
+#### なぜ API は常に記録するのか？
+
+1. **監査ログ**: 外部からのタスク実行を全て記録する必要がある
+2. **重複チェック**: 同時実行を防ぐため
+3. **セキュリティ**: 実行履歴なしによる悪用防止
 
 ## 関連ガイド
 
