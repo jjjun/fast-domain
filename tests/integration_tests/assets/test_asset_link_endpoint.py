@@ -15,6 +15,93 @@ def test_create_link_asset_minimal(assets_api_client):
     assert data["item"]["link_type"] == "other"
 
 
+def test_create_link_asset_full(assets_api_client):
+    response = assets_api_client.post(
+        "/assets/links",
+        json={
+            "title": "Anime Review",
+            "url": "https://example.com/review/anime123",
+            "link_type": "review",
+            "site_name": "Anime Review Site",
+            "description": "Detailed review article",
+            "note": "Helpful article",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["item"]["title"] == "Anime Review"
+    assert data["item"]["link_type"] == "review"
+    assert data["item"]["site_name"] == "Anime Review Site"
+    assert data["item"]["description"] == "Detailed review article"
+    assert data["item"]["note"] == "Helpful article"
+
+
+def test_create_link_asset_all_link_types(assets_api_client):
+    link_types = [
+        "official_site",
+        "review",
+        "reference",
+        "goods",
+        "wiki",
+        "streaming",
+        "news",
+        "social",
+        "other",
+    ]
+
+    for idx, link_type in enumerate(link_types):
+        response = assets_api_client.post(
+            "/assets/links",
+            json={
+                "title": f"Test Link {link_type} {idx}",
+                "url": f"https://example.com/{link_type}",
+                "link_type": link_type,
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["item"]["link_type"] == link_type
+
+
+def test_create_link_asset_missing_url(assets_api_client):
+    response = assets_api_client.post(
+        "/assets/links",
+        json={"title": "Official Site"},
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_link_asset_invalid_link_type(assets_api_client):
+    response = assets_api_client.post(
+        "/assets/links",
+        json={
+            "title": "Official Site",
+            "url": "https://example.com",
+            "link_type": "invalid_type",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "link_type must be one of" in response.json()["detail"]
+
+
+def test_create_link_asset_duplicate_title(assets_api_client):
+    response1 = assets_api_client.post(
+        "/assets/links",
+        json={"title": "Duplicate Title", "url": "https://example.com/1"},
+    )
+    response2 = assets_api_client.post(
+        "/assets/links",
+        json={"title": "Duplicate Title", "url": "https://example.com/2"},
+    )
+
+    assert response1.status_code == 200
+    assert response2.status_code == 200
+    assert response1.json()["item"]["id"] != response2.json()["item"]["id"]
+
+
 def test_create_link_asset_duplicate_identity_rejected(assets_api_client):
     response1 = assets_api_client.post(
         "/assets/links",
@@ -59,6 +146,81 @@ def test_update_link_asset_duplicate_identity_rejected(assets_api_client):
     assert second.status_code == 200
     assert update_response.status_code == 400
     assert "Asset identity already exists" in update_response.json()["detail"]
+
+
+def test_update_link_asset(assets_api_client):
+    create_response = assets_api_client.post(
+        "/assets/links",
+        json={
+            "title": "Before Update",
+            "url": "https://example.com/before",
+            "link_type": "reference",
+        },
+    )
+    item_id = create_response.json()["item"]["id"]
+
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "type": "link",
+            "title": "After Update",
+            "url": "https://example.com/after",
+            "link_type": "official_site",
+            "site_name": "New Site Name",
+            "description": "New Description",
+            "note": "Update Note",
+        },
+    )
+
+    assert update_response.status_code == 200
+    data = update_response.json()
+    assert data["item"]["title"] == "After Update"
+    assert data["item"]["url"] == "https://example.com/after"
+    assert data["item"]["link_type"] == "official_site"
+    assert data["item"]["site_name"] == "New Site Name"
+    assert data["item"]["description"] == "New Description"
+    assert data["item"]["note"] == "Update Note"
+
+
+def test_get_link_asset(assets_api_client):
+    create_response = assets_api_client.post(
+        "/assets/links",
+        json={
+            "title": "Get Test",
+            "url": "https://example.com/get",
+            "link_type": "wiki",
+            "site_name": "Wiki Site",
+        },
+    )
+    item_id = create_response.json()["item"]["id"]
+
+    get_response = assets_api_client.get(f"/assets/items/{item_id}")
+
+    assert get_response.status_code == 200
+    data = get_response.json()
+    assert data["item"]["title"] == "Get Test"
+    assert data["item"]["type"] == "link"
+    assert data["item"]["url"] == "https://example.com/get"
+    assert data["item"]["link_type"] == "wiki"
+    assert data["item"]["site_name"] == "Wiki Site"
+
+
+def test_list_link_assets(assets_api_client):
+    assets_api_client.post(
+        "/assets/links",
+        json={"title": "Link 1", "url": "https://example.com/1"},
+    )
+    assets_api_client.post(
+        "/assets/links",
+        json={"title": "Link 2", "url": "https://example.com/2"},
+    )
+
+    response = assets_api_client.get("/assets/items?type=link")
+
+    assert response.status_code == 200
+    data = response.json()
+    link_items = [item for item in data["items"] if item["type"] == "link"]
+    assert len(link_items) >= 2
 
 
 def test_delete_link_asset(assets_api_client):
