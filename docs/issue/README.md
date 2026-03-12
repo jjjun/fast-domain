@@ -183,19 +183,6 @@ Fast Domain プロジェクトの問題管理。
   - API 一覧エンドポイント追加
   - API 実行エンドポイント追加（権限・監査・エラーハンドリング）
 
-### [#022: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一](active/022_tasklog_manager_refactor_to_unify_cli_and_api.md)
-- **作成日**: 2026-03-10
-- **優先度**: 中
-- **複雑度**: 中
-- **概要**: executor.py と service.py に重複実装されている TaskLog ライフサイクル（作成・更新・終了）を `TaskLogManager` クラスで統一
-- **状態**: 設計・実装待ち
-- **主な改善点**:
-  - TaskLogManager クラス新規作成（manager.py）
-  - executor と service がマネージャー経由で統一インターフェース使用
-  - ロジック重複排除（DRY 原則）
-  - メンテナンス性・拡張性向上
-- **推定工数**: 3〜4h（実装2h + テスト・検証1〜2h）
-
 ### [#021: API 実行時に TaskLog が保存されない（監査・重複チェック不可）](completed/021_invoke_api_tasklog_tracking_for_track_true.md)
 - **完了日**: 2026-03-10
 - **優先度**: 高
@@ -208,6 +195,17 @@ Fast Domain プロジェクトの問題管理。
   - unit test 追加（test_execute_api_task_tracks_even_when_track_false）
   - ドキュメント更新（api.md, README.md, tracked_task.md）
   - 全テスト 367 passed, 17 skipped で成功
+
+### [#022: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一](completed/022_tasklog_manager_refactor_to_unify_cli_and_api.md)
+- **完了日**: 2026-03-10
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: executor.py と service.py に重複実装されていた TaskLog ライフサイクル（作成・更新・終了）を `TaskLogManager` クラスで統一
+- **成果**:
+  - `src/fast_domain/invoke/manager.py` を新規作成し、create/update/finalize ロジックを集約
+  - executor.py / service.py の重複処理を削除して共通マネージャー経由に統一
+  - 重複実行防止（DB + psutil 確認）と is_running の終了処理を共通化
+  - ユニットテスト追加・既存テスト更新後、全体テスト 385 passed, 17 skipped を確認
 
 ### [#019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない](completed/019_exec_env_conditional_db_type_not_applied.md)
 - **完了日**: 2026-03-07
