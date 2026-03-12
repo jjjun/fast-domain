@@ -13,6 +13,56 @@ from fast_domain.assets.repositories.asset_item_youtube import AssetItemYoutubeR
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
 
+def _post_audio_asset(
+    assets_api_client,
+    *,
+    title: str = "Sample Audio",
+    audio_bytes: bytes = b"fake audio data",
+    duration_ms: str = "1234",
+    note: str = "Sample note",
+    meta: dict | None = None,
+):
+    files = {
+        "file": ("sample.mp3", io.BytesIO(audio_bytes), "audio/mpeg"),
+    }
+    data = {
+        "title": title,
+        "duration_ms": duration_ms,
+        "note": note,
+        "meta": json.dumps(meta or {"language": "ja"}),
+    }
+    return assets_api_client.post("/assets/audios", files=files, data=data)
+
+
+def _post_video_asset(
+    assets_api_client,
+    *,
+    title: str = "Sample Video",
+    video_bytes: bytes = b"fake video data",
+    width: str = "1920",
+    height: str = "1080",
+    fps: str = "30",
+    duration_ms: str = "5432",
+    codec: str = "h264",
+    note: str = "Sample note",
+    meta: dict | None = None,
+):
+    files = {
+        "file": ("sample.mp4", io.BytesIO(video_bytes), "video/mp4"),
+    }
+    data = {
+        "title": title,
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "duration_ms": duration_ms,
+        "codec": codec,
+        "note": note,
+        "meta": json.dumps(meta or {"language": "ja"}),
+    }
+    return assets_api_client.post("/assets/videos", files=files, data=data)
+
+
 @pytest.mark.asyncio
 async def test_create_audio_asset_upload(
     assets_api_client,
@@ -20,17 +70,7 @@ async def test_create_audio_asset_upload(
     async_db_test,
 ) -> None:
     audio_bytes = b"fake audio data"
-    files = {
-        "file": ("sample.mp3", io.BytesIO(audio_bytes), "audio/mpeg"),
-    }
-    data = {
-        "title": "Sample Audio",
-        "duration_ms": "1234",
-        "note": "Sample note",
-        "meta": json.dumps({"language": "ja"}),
-    }
-
-    response = assets_api_client.post("/assets/audios", files=files, data=data)
+    response = _post_audio_asset(assets_api_client, audio_bytes=audio_bytes)
     assert response.status_code == 200
 
     item = response.json()["item"]
@@ -56,21 +96,7 @@ async def test_create_video_asset_upload(
     async_db_test,
 ) -> None:
     video_bytes = b"fake video data"
-    files = {
-        "file": ("sample.mp4", io.BytesIO(video_bytes), "video/mp4"),
-    }
-    data = {
-        "title": "Sample Video",
-        "width": "1920",
-        "height": "1080",
-        "fps": "30",
-        "duration_ms": "5432",
-        "codec": "h264",
-        "note": "Sample note",
-        "meta": json.dumps({"language": "ja"}),
-    }
-
-    response = assets_api_client.post("/assets/videos", files=files, data=data)
+    response = _post_video_asset(assets_api_client, video_bytes=video_bytes)
     assert response.status_code == 200
 
     item = response.json()["item"]
@@ -183,61 +209,3 @@ def test_create_youtube_asset_invalid_url(assets_api_client) -> None:
     assert response.status_code == 400
     detail = response.json()["detail"]
     assert "Invalid YouTube URL" in detail or "Failed to extract video ID" in detail
-
-
-@pytest.mark.asyncio
-async def test_strategy_pattern_audio_creation(
-    assets_api_client,
-    configure_upload_dirs,
-    async_db_test,
-) -> None:
-    audio_bytes = b"strategy test audio"
-    files = {
-        "file": ("strategy_test.mp3", io.BytesIO(audio_bytes), "audio/mpeg"),
-    }
-    data = {
-        "title": "Strategy Audio Test",
-        "duration_ms": "3000",
-        "note": "Testing Strategy Pattern",
-        "meta": json.dumps({"test": "strategy"}),
-    }
-
-    response = assets_api_client.post("/assets/audios", files=files, data=data)
-    assert response.status_code == 200
-    assert response.json()["item"]["title"] == "Strategy Audio Test"
-
-    repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("Strategy Audio Test")
-    assert stored_item is not None
-    assert stored_item.type.value == "audio"
-
-
-@pytest.mark.asyncio
-async def test_strategy_pattern_video_creation(
-    assets_api_client,
-    configure_upload_dirs,
-    async_db_test,
-) -> None:
-    video_bytes = b"strategy test video"
-    files = {
-        "file": ("strategy_test.mp4", io.BytesIO(video_bytes), "video/mp4"),
-    }
-    data = {
-        "title": "Strategy Video Test",
-        "width": "3840",
-        "height": "2160",
-        "fps": "60",
-        "duration_ms": "10000",
-        "codec": "h265",
-        "note": "Testing Strategy Pattern",
-        "meta": json.dumps({"test": "strategy", "quality": "4K"}),
-    }
-
-    response = assets_api_client.post("/assets/videos", files=files, data=data)
-    assert response.status_code == 200
-    assert response.json()["item"]["title"] == "Strategy Video Test"
-
-    repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("Strategy Video Test")
-    assert stored_item is not None
-    assert stored_item.type.value == "video"
