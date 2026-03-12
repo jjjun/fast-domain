@@ -57,7 +57,7 @@ This document is the handoff note for follow-up work inside `fast-domain`.
 
 ### mine-py
 
-- [`src/domains/assets/`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/assets) is now a compatibility wrapper for the generic core.
+- generic callers now import `fast_domain.assets` directly.
 - `mine-py` config injects project hooks in [`src/mine_py/config_hook.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/mine_py/config_hook.py):
   - soft delete relation cleanup for `ani_video_asset_link`
   - purge relation cleanup for `ani_video_asset_link`
@@ -93,8 +93,7 @@ This document is the handoff note for follow-up work inside `fast-domain`.
 ### mine-py
 
 - [`src/mine_py/config_hook.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/mine_py/config_hook.py)
-- [`src/domains/assets/`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/assets)
-- [`src/domains/assets/services/voice_asset_service.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/assets/services/voice_asset_service.py)
+- [`src/domains/voicescript/services/voice_asset_service.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/voicescript/services/voice_asset_service.py)
 - [`src/domains/ani_video/services/ani_video_asset_link_cleanup_service.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/ani_video/services/ani_video_asset_link_cleanup_service.py)
 - [`src/domains/ani_video/services/ani_video_asset_link_purge_service.py`](/C:/Users/jj/Desktop/workspace_main/projects/mine-py/src/domains/ani_video/services/ani_video_asset_link_purge_service.py)
 
@@ -123,4 +122,4 @@ Result:
 - Decide whether `youtube_metadata_fetcher` should remain a config callback or become a dedicated adapter interface.
 - Add first-party fast-domain docs for the assets feature under `docs/guides/`.
 - Add fast-domain-native tests for `fast_domain.assets` instead of relying on mine-py compatibility coverage.
-- Decide whether wrapper compatibility in `mine-py/src/domains/assets` should remain temporarily or be deleted after downstream callers are updated.
+- Wrapper compatibility in `mine-py/src/domains/assets` has already been removed.
