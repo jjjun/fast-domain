@@ -24,10 +24,9 @@ class StrategyFactory:
     @classmethod
     def get_strategy(cls, asset_type: str) -> AssetTypeStrategy:
         strategy = cls._strategies.get(asset_type)
-        if strategy is None:
-            strategy = cls._build_default_strategy(asset_type)
-            cls._strategies[asset_type] = strategy
-        return strategy
+        if strategy is not None:
+            return strategy
+        return cls._build_default_strategy(asset_type)
 
     @classmethod
     def register_strategy(cls, asset_type: str, strategy: AssetTypeStrategy) -> None:

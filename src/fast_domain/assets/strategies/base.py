@@ -88,3 +88,6 @@ class AssetTypeStrategy(ABC):
             メタデータ辞書、または None
         """
         return None
+
+    async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
+        return self.fetch_metadata(**kwargs)

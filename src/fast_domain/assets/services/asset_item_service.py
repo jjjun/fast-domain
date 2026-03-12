@@ -57,29 +57,29 @@ class AssetItemService:
                 f"Asset type mismatch: expected '{asset.type.value}', got '{update_model.type}'"
             )
 
-        strategy = StrategyFactory.get_strategy(update_model.type)
-        update_data = update_model.model_dump(exclude_unset=True)
-        strategy.validate_update(update_data)
-
-        if getattr(update_model, "title", None):
-            asset.title = update_model.title.strip()
-
-        if hasattr(update_model, "note") and update_model.note is not None:
-            asset.note = update_model.note
-
-        strategy.apply_update(asset, update_data)
-
-        identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
-        await AssetIdentityService.ensure_unique_identity(
-            self.asset_repo,
-            identity_type,
-            identity_key,
-            exclude_asset_id=asset.id,
-        )
-        asset.identity_type = identity_type
-        asset.identity_key = identity_key
-
         try:
+            strategy = StrategyFactory.get_strategy(update_model.type)
+            update_data = update_model.model_dump(exclude_unset=True)
+            strategy.validate_update(update_data)
+
+            if getattr(update_model, "title", None):
+                asset.title = update_model.title.strip()
+
+            if hasattr(update_model, "note") and update_model.note is not None:
+                asset.note = update_model.note
+
+            strategy.apply_update(asset, update_data)
+
+            identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
+            await AssetIdentityService.ensure_unique_identity(
+                self.asset_repo,
+                identity_type,
+                identity_key,
+                exclude_asset_id=asset.id,
+            )
+            asset.identity_type = identity_type
+            asset.identity_key = identity_key
+
             await self.asset_repo.save(asset)
             await self.session.commit()
             return asset

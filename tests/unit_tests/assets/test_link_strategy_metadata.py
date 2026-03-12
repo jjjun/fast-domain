@@ -76,11 +76,18 @@ class TestLinkStrategyCreateWithMetadata:
         mock_service.session.refresh = AsyncMock()
         mock_service.session.rollback = AsyncMock()
 
-        with patch("requests.get") as mock_get:
-            mock_response = Mock()
-            mock_response.content = mock_html.encode("utf-8")
-            mock_response.raise_for_status = Mock()
-            mock_get.return_value = mock_response
+        async def mock_fetch_metadata_async(**kwargs):
+            return {
+                "title": "OG Title",
+                "site_name": "Example Site",
+                "description": "This is a test page",
+            }
+
+        with patch.object(
+            link_strategy,
+            "fetch_metadata_async",
+            new=AsyncMock(side_effect=mock_fetch_metadata_async),
+        ):
 
             await link_strategy.create_asset(
                 service=mock_service,

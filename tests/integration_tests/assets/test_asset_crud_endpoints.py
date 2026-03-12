@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -130,6 +131,11 @@ async def test_create_youtube_asset(
         return mock_metadata
 
     monkeypatch.setattr(YoutubeStrategy, "fetch_metadata", mock_fetch_metadata)
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
 
     response = assets_api_client.post(
         "/assets/youtubes",
