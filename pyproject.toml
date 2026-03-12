@@ -22,6 +22,9 @@ aiosqlite = "^0.22.0"
 invoke = "^2.2.1"
 psutil = "^6.1.1"
 psycopg = { version = "^3.1", extras = ["binary"] }
+Pillow = "^11.2.1"
+requests = "^2.32.3"
+beautifulsoup4 = "^4.12.3"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0.0"

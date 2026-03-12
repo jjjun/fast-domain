@@ -1,7 +1,6 @@
 """Image asset type strategy"""
 from typing import Dict, Any, Optional
 from fastapi import UploadFile
-from PIL import Image
 from io import BytesIO
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.assets.models.asset_item import AssetType, AssetItemModel
@@ -43,6 +42,8 @@ class ImageStrategy(AssetTypeStrategy):
         # 画像サイズが0の場合、ファイルから自動検出
         if width == 0 or height == 0:
             try:
+                from PIL import Image
+
                 # ファイルの先頭部分を読み込んで画像サイズを取得
                 contents = await file.read()
                 image = Image.open(BytesIO(contents))
