@@ -1,0 +1,52 @@
+from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
+from tests.fixtures.assets import make_test_asset_item
+
+
+def test_serialize_asset_tag_returns_minimal_shape():
+    tag = AssetItemTagModel(id=7, name="featured")
+
+    assert serialize_asset_tag(tag) == {
+        "id": 7,
+        "name": "featured",
+    }
+
+
+def test_serialize_asset_item_includes_link_fields_and_tags():
+    asset = make_test_asset_item(
+        id=10,
+        title="Official link",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+        note="memo",
+        meta={"source": "test"},
+    )
+    asset.link = AssetItemLinkModel(
+        id=20,
+        asset_item_id=10,
+        url="https://example.com",
+        link_type="official_site",
+        site_name="Example",
+        description="desc",
+    )
+    asset.tags = [
+        AssetItemTagModel(id=1, name="featured"),
+        AssetItemTagModel(id=2, name="external"),
+    ]
+
+    data = serialize_asset_item(asset)
+
+    assert data["id"] == 10
+    assert data["type"] == "link"
+    assert data["url"] == "https://example.com"
+    assert data["link_type"] == "official_site"
+    assert data["site_name"] == "Example"
+    assert data["description"] == "desc"
+    assert data["type_id"] == 20
+    assert data["tags"] == [
+        {"id": 1, "name": "featured"},
+        {"id": 2, "name": "external"},
+    ]
