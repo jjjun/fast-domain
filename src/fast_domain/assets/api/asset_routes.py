@@ -60,7 +60,6 @@ from fast_domain.assets.schemas.asset_item import (
 from fast_domain.dependencies import (
     pagination_params,
     order_by_params,
-    update_model_fields,
 )
 
 router = APIRouter(prefix="/assets", tags=["assets"])
@@ -378,13 +377,12 @@ async def read_tags(
 @router.get("/tags/{tag_id}", response_model=AssetItemTagDetailResponse)
 async def read_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_session)):
     """タグ詳細取得"""
-    repo = AssetItemTagRepository(session=session)
-    tag = await repo.get_by_id(tag_id)
+    tag_service = AssetTagService(session=session)
 
-    if not tag:
-        raise HTTPException(status_code=404, detail="Tag not found")
-
-    return {"item": serialize_asset_tag(tag)}
+    try:
+        return {"item": await tag_service.get_tag_detail(tag_id)}
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/tags", response_model=AssetItemTagCreateResponse)
@@ -398,37 +396,30 @@ async def create_tag(payload: AssetItemTagCreate, session: AsyncSession = Depend
 @router.patch("/tags/{tag_id}", response_model=AssetItemTagUpdateResponse)
 async def update_tag(tag_id: int, payload: AssetItemTagUpdate, session: AsyncSession = Depends(get_async_db_session)):
     """タグ更新"""
-    repo = AssetItemTagRepository(session=session)
-    tag = await repo.get_by_id(tag_id)
+    tag_service = AssetTagService(session=session)
 
-    if not tag:
-        raise HTTPException(status_code=404, detail="Tag not found")
-
-    # タグ名の重複チェック（更新の場合）
-    if payload.name and payload.name != tag.name:
-        existing_tag = await repo.get_by_name(payload.name)
-        if existing_tag and existing_tag.id != tag_id:
-            raise HTTPException(status_code=400, detail="Tag with this name already exists")
-
-    update_model_fields(tag, payload)
-    await repo.save(tag)
-
-    return {"item": serialize_asset_tag(tag)}
+    try:
+        return {"item": await tag_service.update_tag(tag_id, name=payload.name)}
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ServiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.delete("/tags/{tag_id}", response_model=AssetItemTagDeleteResponse)
 async def delete_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_session)):
     """タグ削除"""
-    repo = AssetItemTagRepository(session=session)
-    tag = await repo.get_by_id(tag_id)
+    tag_service = AssetTagService(session=session)
 
-    if not tag:
-        raise HTTPException(status_code=404, detail="Tag not found")
-
-    tag_dict = serialize_asset_tag(tag)
-    await repo.remove(tag)
-
-    return {"message": "Tag deleted successfully", "item": tag_dict}
+    try:
+        tag = await tag_service.delete_tag(tag_id)
+        return {"message": "Tag deleted successfully", "item": tag}
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ServiceError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 # =============================================================================

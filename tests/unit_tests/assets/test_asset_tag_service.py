@@ -89,3 +89,38 @@ async def test_remove_tag_raises_when_tag_not_attached():
         await service.remove_tag(10, 2)
 
     session.rollback.assert_awaited_once()
+
+
+async def test_get_tag_detail_returns_serialized_tag():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+
+    result = await service.get_tag_detail(5)
+
+    assert result == {"id": 5, "name": "featured"}
+
+
+async def test_update_tag_rejects_duplicate_name():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+    tag_repo.get_by_name = AsyncMock(return_value=AssetItemTagModel(id=8, name="existing"))
+
+    with pytest.raises(ValidationError):
+        await service.update_tag(5, name="existing")
+
+    session.rollback.assert_awaited_once()
+    tag_repo.save.assert_not_called()
+
+
+async def test_delete_tag_returns_serialized_tag():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+    tag_repo.remove = AsyncMock()
+
+    result = await service.delete_tag(5)
+
+    assert result == {"id": 5, "name": "featured"}
+    tag_repo.remove.assert_awaited_once_with(tag)

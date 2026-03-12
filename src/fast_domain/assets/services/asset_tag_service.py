@@ -46,6 +46,54 @@ class AssetTagService:
         self.asset_repo = asset_repo or AssetItemRepository(AssetItemModel, session=session)
         self.tag_repo = tag_repo or AssetItemTagRepository(session=session)
 
+    async def get_tag_detail(self, tag_id: int) -> Dict[str, Any]:
+        tag = await self.tag_repo.get_by_id(tag_id)
+        if not tag:
+            raise ResourceNotFoundError(f"Tag with id {tag_id} not found")
+        return serialize_asset_tag(tag)
+
+    async def update_tag(
+        self,
+        tag_id: int,
+        *,
+        name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        try:
+            tag = await self.tag_repo.get_by_id(tag_id)
+            if not tag:
+                raise ResourceNotFoundError(f"Tag with id {tag_id} not found")
+
+            if name is not None and name != tag.name:
+                existing_tag = await self.tag_repo.get_by_name(name)
+                if existing_tag and existing_tag.id != tag_id:
+                    raise ValidationError("Tag with this name already exists")
+                tag.name = name
+
+            await self.tag_repo.save(tag)
+            return serialize_asset_tag(tag)
+        except (ResourceNotFoundError, ValidationError):
+            await self.session.rollback()
+            raise
+        except Exception as e:
+            await self.session.rollback()
+            raise ServiceError(f"Failed to update tag {tag_id}: {str(e)}") from e
+
+    async def delete_tag(self, tag_id: int) -> Dict[str, Any]:
+        try:
+            tag = await self.tag_repo.get_by_id(tag_id)
+            if not tag:
+                raise ResourceNotFoundError(f"Tag with id {tag_id} not found")
+
+            tag_dict = serialize_asset_tag(tag)
+            await self.tag_repo.remove(tag)
+            return tag_dict
+        except ResourceNotFoundError:
+            await self.session.rollback()
+            raise
+        except Exception as e:
+            await self.session.rollback()
+            raise ServiceError(f"Failed to delete tag {tag_id}: {str(e)}") from e
+
     async def add_tags(
         self,
         asset_id: int,

@@ -130,55 +130,8 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     )
 
     def to_dict(self):
-        data = {
-            "id": self.id,
-            "title": self.title,
-            "type": self.type.value,
-            "identity_type": self.identity_type,
-            "identity_key": self.identity_key,
-            "note": self.note,
-            "meta": self.meta if self.meta else {},
-            "storage_path": self.storage_path,
-            "size_bytes": self.size_bytes,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
-        }
+        # Compatibility wrapper. The serialized response contract lives in
+        # fast_domain.assets.serializers, not in the ORM model.
+        from fast_domain.assets.serializers import serialize_asset_item
 
-        if self.type == AssetType.AUDIO and self.audio:
-            data["duration_ms"] = self.audio.duration_ms
-            data["type_id"] = self.audio.id
-        elif self.type == AssetType.VIDEO and self.video:
-            data["width"] = self.video.width
-            data["height"] = self.video.height
-            data["fps"] = self.video.fps
-            data["duration_ms"] = self.video.duration_ms
-            data["codec"] = self.video.codec
-            data["type_id"] = self.video.id
-        elif self.type == AssetType.VOICE and self.voice:
-            data["actor_name"] = self.voice.actor_name
-            data["character_name"] = self.voice.character_name
-            data["text"] = self.voice.text
-            data["duration_ms"] = self.voice.duration_ms
-            data["type_id"] = self.voice.id
-        elif self.type == AssetType.IMAGE and self.image:
-            data["width"] = self.image.width
-            data["height"] = self.image.height
-            data["type_id"] = self.image.id
-        elif self.type == AssetType.YOUTUBE and self.youtube:
-            data["video_id"] = self.youtube.video_id
-            data["youtube_url"] = self.youtube.youtube_url
-            data["channel_name"] = self.youtube.channel_name
-            data["duration_ms"] = self.youtube.duration_ms
-            data["thumbnail_url"] = self.youtube.thumbnail_url
-            data["type_id"] = self.youtube.id
-        elif self.type == AssetType.LINK and self.link:
-            data["url"] = self.link.url
-            data["link_type"] = self.link.link_type
-            data["site_name"] = self.link.site_name
-            data["description"] = self.link.description
-            data["type_id"] = self.link.id
-
-        if self.tags:
-            data["tags"] = [tag.to_dict() for tag in self.tags]
-
-        return data
+        return serialize_asset_item(self)
