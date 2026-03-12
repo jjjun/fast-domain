@@ -1,0 +1,70 @@
+from datetime import datetime, timedelta
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+from fast_domain.assets.services.asset_purge_service import AssetPurgeService
+from tests.fixtures.assets import make_test_asset_item
+
+
+def test_list_candidate_ids_respects_retention_window(db_test, tmp_path):
+    old_asset = make_test_asset_item(title="old", type=AssetType.LINK, storage_path="")
+    recent_asset = make_test_asset_item(title="recent", type=AssetType.LINK, storage_path="")
+    active_asset = make_test_asset_item(title="active", type=AssetType.LINK, storage_path="")
+    db_test.add_all([old_asset, recent_asset, active_asset])
+    db_test.flush()
+
+    old_asset.deleted_at = datetime.now() - timedelta(days=5)
+    recent_asset.deleted_at = datetime.now() - timedelta(days=1)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    assert service.list_candidate_ids() == [old_asset.id]
+
+
+def test_purge_asset_deletes_file_and_record(db_test, tmp_path):
+    file_path = tmp_path / "images" / "thumb.jpg"
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(b"image-bytes")
+
+    asset = make_test_asset_item(
+        title="thumb",
+        type=AssetType.IMAGE,
+        storage_path="images/thumb.jpg",
+        size_bytes=11,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    db_test.add(AssetItemImageModel(asset_item_id=asset.id, width=100, height=100))
+    asset.deleted_at = datetime.now() - timedelta(days=5)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    result = service.purge_asset(asset.id)
+
+    assert result.status == "purged"
+    assert result.file_deleted is True
+    assert file_path.exists() is False
+    assert db_test.get(AssetItemModel, asset.id) is None
+
+
+def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_path):
+    asset = make_test_asset_item(
+        title="orphan-file",
+        type=AssetType.IMAGE,
+        storage_path="images/missing.jpg",
+        size_bytes=11,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    db_test.add(AssetItemImageModel(asset_item_id=asset.id, width=100, height=100))
+    asset.deleted_at = datetime.now() - timedelta(days=5)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+
+    first = service.purge_asset(asset.id)
+    second = service.purge_asset(asset.id)
+
+    assert first.status == "purged"
+    assert first.file_deleted is False
+    assert second.status == "already_purged"

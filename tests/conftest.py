@@ -92,6 +92,19 @@ def load_test_models():
     if "task_logs" not in table_names:
         from fast_domain.invoke.models import TaskLog  # noqa: F401
 
+    if "asset_items" not in table_names:
+        from fast_domain.assets.models import (  # noqa: F401
+            AssetItemAudioModel,
+            AssetItemImageModel,
+            AssetItemLinkModel,
+            AssetItemModel,
+            AssetItemTagLinkModel,
+            AssetItemTagModel,
+            AssetItemVideoModel,
+            AssetItemVoiceModel,
+            AssetItemYoutubeModel,
+        )
+
 
 # 同期版（既存テスト用）
 # repom config に完全委任（exec_env='test' → sqlite:///:memory:）

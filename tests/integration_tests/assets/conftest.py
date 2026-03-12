@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture(autouse=True)
+def enable_assets_feature():
+    from fast_domain.config import config
+
+    original_enable = config.assets.enable
+    original_soft_delete_cleanup = config.assets.soft_delete_relation_cleanup
+    original_purge_cleanup = config.assets.purge_relation_cleanup
+    config.assets.enable = True
+    config.assets.soft_delete_relation_cleanup = None
+    config.assets.purge_relation_cleanup = None
+    try:
+        yield
+    finally:
+        config.assets.enable = original_enable
+        config.assets.soft_delete_relation_cleanup = original_soft_delete_cleanup
+        config.assets.purge_relation_cleanup = original_purge_cleanup
+
+
+@pytest.fixture
+def assets_api_client(db_test, async_db_test) -> TestClient:
+    from fast_domain import create_app
+    from fast_domain.assets.api.asset_routes import router as assets_router
+    from fast_domain.testing import create_test_client
+    from repom.database import get_async_db_session
+
+    app = create_app(routers=[assets_router])
+    client = create_test_client(app, db_test)
+
+    async def override_get_async_db_session():
+        yield async_db_test
+
+    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    try:
+        yield client
+    finally:
+        if hasattr(app, "dependency_overrides"):
+            app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def configure_upload_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    from fast_domain.files import FileUploadConfig
+
+    uploads_root = tmp_path / "uploads"
+    monkeypatch.setattr(FileUploadConfig, "BASE_UPLOAD_DIR", uploads_root)
+    monkeypatch.setattr(FileUploadConfig, "ANI_VIDEO_DIR", uploads_root / "ani_video", raising=False)
+    monkeypatch.setattr(FileUploadConfig, "ANI_WIKI_DIR", uploads_root / "ani_wiki", raising=False)
+    monkeypatch.setattr(FileUploadConfig, "GENERAL_DIR", uploads_root / "general")
+    return uploads_root
+
+
+@pytest.fixture
+def stub_task_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    task_file = tmp_path / "task_list.json"
+    task_file.write_text(
+        json.dumps(
+            [
+                {
+                    "task_name": "sample_task",
+                    "module_path": "tests.sample_task",
+                    "enabled_api_access": True,
+                    "is_hidden": False,
+                    "tags": ["cron"],
+                    "description": "Sample task for API tests",
+                }
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    try:
+        import routes.task as task_module
+
+        monkeypatch.setattr(task_module, "TASK_LIST_JSONFILE_PATH", str(task_file), raising=False)
+    except ModuleNotFoundError:
+        pass
