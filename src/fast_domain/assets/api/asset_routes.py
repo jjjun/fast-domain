@@ -1,72 +1,57 @@
 import json
 from typing import Optional
-from fastapi import APIRouter, Query, Depends, HTTPException, UploadFile, File, Form
-from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from repom.database import get_async_db_session
-from fast_domain.config import config as fast_domain_config
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.repositories.asset_item import (
-    AssetItemRepository,
-    AssetItemFilterParams
-)
-from fast_domain.assets.repositories.asset_item_tag import (
-    AssetItemTagRepository,
-    AssetItemTagFilterParams
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
+from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
+from fast_domain.assets.schemas.asset_item import (
+    AddTagsRequest,
+    AddTagsResponse,
+    AssetItemAudioCreateResponse,
+    AssetItemDeleteResponse,
+    AssetItemDetailResponse,
+    AssetItemImageCreateResponse,
+    AssetItemLinkCreate,
+    AssetItemLinkCreateResponse,
+    AssetItemListResponse,
+    AssetItemTagCreate,
+    AssetItemTagCreateResponse,
+    AssetItemTagDeleteResponse,
+    AssetItemTagDetailResponse,
+    AssetItemTagListResponse,
+    AssetItemTagUpdate,
+    AssetItemTagUpdateResponse,
+    AssetItemTypedUpdate,
+    AssetItemUpdateResponse,
+    AssetItemVideoCreateResponse,
+    AssetItemYoutubeCreate,
+    AssetItemYoutubeCreateResponse,
+    RemoveTagResponse,
 )
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_items, serialize_asset_tag
 from fast_domain.assets.services.asset_create_service import AssetCreateService
-from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
+from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
-from fast_domain.exceptions import ResourceNotFoundError, ValidationError, ServiceError, DuplicateResourceError
-from fast_domain.exceptions import FileServiceError
-from fast_domain.decorators import (
-    create_endpoint,
-)
-from fast_domain.schemas import (
-    ListResponse,
-    ItemResponse,
-    UpdateResponse,
-)
-from fast_domain.assets.schemas.asset_item import (
-    AssetItemTypedUpdate,
-    AssetItemTagCreate,
-    AssetItemTagUpdate,
-    AddTagsRequest,
-    AssetItemListResponse,
-    AssetItemDetailResponse,
-    AssetItemAudioCreateResponse,
-    AssetItemVideoCreateResponse,
-    AssetItemImageCreateResponse,
-    AssetItemYoutubeCreate,
-    AssetItemYoutubeCreateResponse,
-    AssetItemLinkCreate,
-    AssetItemLinkCreateResponse,
-    AssetItemUpdateResponse,
-    AssetItemDeleteResponse,
-    AddTagsResponse,
-    RemoveTagResponse,
-    AssetItemTagListResponse,
-    AssetItemTagDetailResponse,
-    AssetItemTagCreateResponse,
-    AssetItemTagUpdateResponse,
-    AssetItemTagDeleteResponse,
-)
-from fast_domain.dependencies import (
-    pagination_params,
-    order_by_params,
+from fast_domain.config import config as fast_domain_config
+from fast_domain.decorators import create_endpoint
+from fast_domain.dependencies import order_by_params, pagination_params
+from fast_domain.exceptions import (
+    DuplicateResourceError,
+    FileServiceError,
+    ResourceNotFoundError,
+    ServiceError,
+    ValidationError,
 )
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
 
-# =============================================================================
-# Helper Functions
-# =============================================================================
-
 def parse_meta_field(meta: str) -> dict:
-    """Parse meta field from JSON string."""
+    """Parse multipart `meta` payload as a JSON object string."""
     try:
         parsed = json.loads(meta) if meta else {}
     except json.JSONDecodeError as exc:
@@ -76,50 +61,31 @@ def parse_meta_field(meta: str) -> dict:
     return parsed
 
 
-async def create_asset_response(
-    asset_type: str,
-    session: AsyncSession,
-    **kwargs
-) -> dict:
-    """
-    Common logic for creating assets using Strategy Pattern.
+def raise_http_from_service_exception(exc: Exception) -> None:
+    """Convert service-layer exceptions into HTTP exceptions."""
+    if isinstance(exc, ResourceNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if isinstance(exc, (ValidationError, DuplicateResourceError, FileServiceError, ValueError)):
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if isinstance(exc, ServiceError):
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    raise exc
 
-    Args:
-        asset_type: Type of asset (audio, video, youtube)
-        session: AsyncSession instance
-        **kwargs: Arguments to pass to asset creation service
 
-    Returns:
-        Dictionary with created asset item
-
-    Raises:
-        HTTPException: On validation, duplicate, or service errors
-    """
+async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs) -> dict:
+    """Create an asset and return a serialized response body."""
     try:
         service = AssetCreateService(session=session)
         return {"item": await service.create_asset_detail(asset_type=asset_type, **kwargs)}
-    except FileServiceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except DuplicateResourceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
-
-# =============================================================================
-# Filter Params
-# =============================================================================
 
 def asset_filter_params(
-    title: Optional[str] = Query(None, description="フィルタリングするタイトル"),
-    type: Optional[str] = Query(None, description="フィルタリングするタイプ"),
+    title: Optional[str] = Query(None, description="Filter by title"),
+    type: Optional[str] = Query(None, description="Filter by asset type"),
 ):
-    return AssetItemFilterParams(
-        title=title,
-        type=type,
-    )
+    return AssetItemFilterParams(title=title, type=type)
 
 
 @router.get("/items", response_model=AssetItemListResponse)
@@ -129,7 +95,7 @@ async def read_asset_items(
     filter_params: AssetItemFilterParams = Depends(asset_filter_params),
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """アセット一覧取得"""
+    """List asset items."""
     repo = AssetItemRepository(session=session)
     records = await repo.find(params=filter_params, **pagination, **order_params)
     return {"items": serialize_asset_items(records), "total": None}
@@ -137,13 +103,13 @@ async def read_asset_items(
 
 @router.get("/items/{item_id}", response_model=AssetItemDetailResponse)
 async def read_asset_item(item_id: int, session: AsyncSession = Depends(get_async_db_session)):
-    """アセット詳細取得"""
+    """Read one asset item."""
     service = AssetItemService(session=session)
 
     try:
         return {"item": await service.get_asset_detail(item_id)}
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 @router.put("/items/{item_id}", response_model=AssetItemUpdateResponse)
@@ -151,39 +117,16 @@ async def read_asset_item(item_id: int, session: AsyncSession = Depends(get_asyn
 async def update_asset_item(
     item_id: int,
     model_update: AssetItemTypedUpdate,
-    session: AsyncSession = Depends(get_async_db_session)
+    session: AsyncSession = Depends(get_async_db_session),
 ):
-    """アセット更新（Strategy Pattern使用）
-
-    Note: CREATE は型別エンドポイント（/audios, /videos, /youtubes）を使用してください。
-    UPDATE は全タイプ共通でこのエンドポイントを使用します。
-
-    理由:
-    - CREATE: ファイルアップロードや型固有の初期化処理が必要なため、専用エンドポイントが適切
-    - UPDATE: 既存リソースの部分更新は共通パターンで、Strategy Pattern で型別処理を吸収できる
-
-    type フィールドに応じて、更新可能なフィールドが異なります:
-    - audio: duration_ms, note
-    - video: width, height, fps, duration_ms, codec, note
-    - voice: actor_name, character_name, text, duration_ms, note
-    - image: width, height, note
-    - youtube: video_id, youtube_url, channel_name, duration_ms, thumbnail_url, note
-    """
+    """Update an asset item with a type-specific payload."""
     service = AssetItemService(session=session)
 
     try:
         asset = await service.update_asset(item_id, model_update)
         return {"item": serialize_asset_item(asset)}
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except DuplicateResourceError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 @router.delete("/items/{item_id}", response_model=AssetItemDeleteResponse)
@@ -194,22 +137,17 @@ async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_as
 
     try:
         item_dict = await service.get_asset_detail(item_id)
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-    delete_service = AsyncAssetDeleteService(
-        session=session,
-        relation_cleanup=(
-            (lambda asset_id: relation_cleanup(session, asset_id))
-            if relation_cleanup is not None
-            else None
-        ),
-    )
-
-    try:
+        delete_service = AsyncAssetDeleteService(
+            session=session,
+            relation_cleanup=(
+                (lambda asset_id: relation_cleanup(session, asset_id))
+                if relation_cleanup is not None
+                else None
+            ),
+        )
         deleted_item = await delete_service.soft_delete_asset(item_id)
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
     if not deleted_item:
         raise HTTPException(status_code=404, detail="Asset item not found")
@@ -226,15 +164,13 @@ async def create_asset_item_audio(
     meta: str = Form("{}"),
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Upload an audio file using Strategy Pattern."""
-    meta_data = parse_meta_field(meta)
-
+    """Upload an audio file using the generic assets flow."""
     return await create_asset_response(
         asset_type="audio",
         session=session,
         title=title,
         note=note,
-        metadata=meta_data,
+        metadata=parse_meta_field(meta),
         file=file,
         duration_ms=duration_ms,
     )
@@ -253,15 +189,13 @@ async def create_asset_item_video(
     meta: str = Form("{}"),
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Upload a video file using Strategy Pattern."""
-    meta_data = parse_meta_field(meta)
-
+    """Upload a video file using the generic assets flow."""
     return await create_asset_response(
         asset_type="video",
         session=session,
         title=title,
         note=note,
-        metadata=meta_data,
+        metadata=parse_meta_field(meta),
         file=file,
         width=width,
         height=height,
@@ -281,18 +215,13 @@ async def create_asset_item_image(
     meta: str = Form("{}"),
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Upload an image file using Strategy Pattern.
-
-    画像の width/height を 0 にすると、ファイルから自動検出されます。
-    """
-    meta_data = parse_meta_field(meta)
-
+    """Upload an image file. Zero width or height triggers auto-detection."""
     return await create_asset_response(
         asset_type="image",
         session=session,
         title=title,
         note=note,
-        metadata=meta_data,
+        metadata=parse_meta_field(meta),
         file=file,
         width=width,
         height=height,
@@ -304,11 +233,7 @@ async def create_asset_item_youtube(
     request: AssetItemYoutubeCreate,
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Register a YouTube video using Strategy Pattern.
-
-    タイトルを省略すると、YouTube Data API v3 から自動取得されます。
-    API key が設定されていない場合は、video_id をタイトルとして使用します。
-    """
+    """Register a YouTube asset with optional metadata enrichment."""
     return await create_asset_response(
         asset_type="youtube",
         session=session,
@@ -324,7 +249,7 @@ async def create_asset_item_link(
     request: AssetItemLinkCreate,
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Register a link asset using Strategy Pattern."""
+    """Register a link asset with optional metadata enrichment."""
     return await create_asset_response(
         asset_type="link",
         session=session,
@@ -338,13 +263,8 @@ async def create_asset_item_link(
     )
 
 
-# =============================================================================
-# AssetItemTag Endpoints
-# =============================================================================
-
-
 def tag_filter_params(
-    name: Optional[str] = Query(None, description="フィルタリングするタグ名"),
+    name: Optional[str] = Query(None, description="Filter by tag name"),
 ):
     return AssetItemTagFilterParams(name=name)
 
@@ -356,78 +276,68 @@ async def read_tags(
     filter_params: AssetItemTagFilterParams = Depends(tag_filter_params),
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """タグ一覧取得"""
+    """List tags."""
     repo = AssetItemTagRepository(session=session)
     filters = repo._build_filters(filter_params)
     if order_params.get("order_by") is None:
         order_params["order_by"] = repo.model.name.asc()
     records = await repo.find(filters=filters, **pagination, **order_params)
-    return {
-        "items": [serialize_asset_tag(record) for record in records],
-        "total": None,
-    }
+    return {"items": [serialize_asset_tag(record) for record in records], "total": None}
 
 
 @router.get("/tags/{tag_id}", response_model=AssetItemTagDetailResponse)
 async def read_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_session)):
-    """タグ詳細取得"""
+    """Read one tag."""
     tag_service = AssetTagService(session=session)
 
     try:
         return {"item": await tag_service.get_tag_detail(tag_id)}
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 @router.post("/tags", response_model=AssetItemTagCreateResponse)
 @create_endpoint(AssetItemTagRepository, unique_fields=["name"])
 async def create_tag(payload: AssetItemTagCreate, session: AsyncSession = Depends(get_async_db_session)):
-    """タグ作成"""
+    """Create a tag."""
     pass
 
 
 @router.put("/tags/{tag_id}", response_model=AssetItemTagUpdateResponse)
 @router.patch("/tags/{tag_id}", response_model=AssetItemTagUpdateResponse)
-async def update_tag(tag_id: int, payload: AssetItemTagUpdate, session: AsyncSession = Depends(get_async_db_session)):
-    """タグ更新"""
+async def update_tag(
+    tag_id: int,
+    payload: AssetItemTagUpdate,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Update a tag."""
     tag_service = AssetTagService(session=session)
 
     try:
         return {"item": await tag_service.update_tag(tag_id, name=payload.name)}
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 @router.delete("/tags/{tag_id}", response_model=AssetItemTagDeleteResponse)
 async def delete_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_session)):
-    """タグ削除"""
+    """Delete a tag."""
     tag_service = AssetTagService(session=session)
 
     try:
         tag = await tag_service.delete_tag(tag_id)
         return {"message": "Tag deleted successfully", "item": tag}
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
-
-# =============================================================================
-# AssetItem - Tag 関連付け Endpoints
-# =============================================================================
 
 @router.post("/items/{item_id}/tags", response_model=AddTagsResponse)
-async def add_tags_to_asset(item_id: int, payload: AddTagsRequest, session: AsyncSession = Depends(get_async_db_session)):
-    """
-    アセットにタグを追加
-
-    タグが存在しない場合は自動的に作成されます。
-    既に関連付けられているタグは無視されます。
-    """
+async def add_tags_to_asset(
+    item_id: int,
+    payload: AddTagsRequest,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Add tags to an asset, creating missing tags when needed."""
     tag_service = AssetTagService(session=session)
 
     try:
@@ -437,17 +347,17 @@ async def add_tags_to_asset(item_id: int, payload: AddTagsRequest, session: Asyn
             "added_tags": result["added_tags"],
             "item": result["asset"],
         }
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 @router.delete("/items/{item_id}/tags/{tag_id}", response_model=RemoveTagResponse)
-async def remove_tag_from_asset(item_id: int, tag_id: int, session: AsyncSession = Depends(get_async_db_session)):
-    """アセットからタグを削除"""
+async def remove_tag_from_asset(
+    item_id: int,
+    tag_id: int,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Remove one tag from an asset."""
     tag_service = AssetTagService(session=session)
 
     try:
@@ -456,7 +366,5 @@ async def remove_tag_from_asset(item_id: int, tag_id: int, session: AsyncSession
             "message": "Tag removed from asset successfully",
             "item": result["asset"],
         }
-    except ResourceNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ServiceError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)

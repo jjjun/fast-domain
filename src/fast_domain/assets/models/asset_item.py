@@ -1,14 +1,7 @@
 from enum import Enum
-from typing import Optional, List, TYPE_CHECKING
+from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import (
-    Integer,
-    String,
-    Text,
-    JSON,
-    CheckConstraint,
-    Enum as SQLEnum,
-)
+from sqlalchemy import CheckConstraint, Enum as SQLEnum, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repom import BaseModelAuto
@@ -16,18 +9,18 @@ from repom.mixins.soft_delete import SoftDeletableMixin
 from repom.utility import get_plural_tablename
 
 if TYPE_CHECKING:
-    from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
-    from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
-    from fast_domain.assets.models.asset_item_image import AssetItemImageModel
     from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
+    from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+    from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+    from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+    from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
     from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
     from fast_domain.assets.models.asset_item_voice import AssetItemVoiceModel
     from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
-    from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 
 
 class AssetType(str, Enum):
-    """アセットの種類を定義する列挙型"""
+    """Enumeration of supported generic asset types."""
 
     VOICE = "voice"
     AUDIO = "audio"
@@ -42,38 +35,56 @@ class AssetType(str, Enum):
 
 
 class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use_updated_at=True):
-    """マルチメディアアセットを表現するモデル"""
+    """Core model representing a generic asset item."""
 
     __tablename__ = get_plural_tablename(__file__)
 
-    title: Mapped[str] = mapped_column(String(255), nullable=False, info={"description": "アセットのタイトル"})
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        info={"description": "Asset title"},
+    )
     type: Mapped[AssetType] = mapped_column(
         SQLEnum(AssetType, values_callable=AssetType.get_values),
         nullable=False,
-        info={"description": "アセットの種類"},
+        info={"description": "Asset type"},
     )
     identity_type: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
         default="",
-        info={"description": "アセット識別子の種類"},
+        info={"description": "Canonical identity type"},
     )
     identity_key: Mapped[str] = mapped_column(
         String(512),
         nullable=False,
         default="",
-        info={"description": "アセット識別子の値"},
+        info={"description": "Canonical identity key"},
     )
     meta: Mapped[dict] = mapped_column(
         JSON,
         nullable=False,
         default=dict,
-        comment="共通メタデータ（アップロード元情報など）",
-        info={"description": "共通メタデータ（アップロード元情報など）"},
+        comment="Arbitrary asset metadata stored as JSON.",
+        info={"description": "Arbitrary asset metadata"},
     )
-    storage_path: Mapped[str] = mapped_column(String(512), nullable=False, info={"description": "ファイルの保存パス"})
-    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, info={"description": "ファイルサイズ（バイト）"})
-    note: Mapped[str] = mapped_column(Text, nullable=False, default="", info={"description": "アセット全般のメモ・説明"})
+    storage_path: Mapped[str] = mapped_column(
+        String(512),
+        nullable=False,
+        info={"description": "Stored file path"},
+    )
+    size_bytes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={"description": "Stored file size in bytes"},
+    )
+    note: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={"description": "Free-form note"},
+    )
 
     voice: Mapped[Optional["AssetItemVoiceModel"]] = relationship(
         back_populates="asset_item",
