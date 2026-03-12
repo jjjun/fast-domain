@@ -71,14 +71,16 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 
 ## Document Map
 
+- [Usage](./usage.md)
 - [Configuration](./configuration.md)
 - [API And Lifecycle](./api_and_lifecycle.md)
 
 ## Recommended Reading Order
 
 1. Read this file for the scope and invariants.
-2. Read [Configuration](./configuration.md) to understand how the feature is enabled and extended.
-3. Read [API And Lifecycle](./api_and_lifecycle.md) for request flows, endpoint behavior, delete/purge semantics, and tags.
+2. Read [Usage](./usage.md) for consumer-side enablement and operational expectations.
+3. Read [Configuration](./configuration.md) to understand how the feature is enabled and extended.
+4. Read [API And Lifecycle](./api_and_lifecycle.md) for request flows, endpoint behavior, delete/purge semantics, and tags.
 
 ## Related Material
 

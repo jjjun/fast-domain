@@ -19,6 +19,7 @@ This directory contains first-party guides for fast-domain features and extensio
 ### Assets
 
 - [Assets Guide](./assets/README.md)
+- [Assets Usage](./assets/usage.md)
 - [Assets Configuration](./assets/configuration.md)
 - [Assets API And Lifecycle](./assets/api_and_lifecycle.md)
 
@@ -49,6 +50,7 @@ This directory contains first-party guides for fast-domain features and extensio
 - [Testing Guide](./testing/README.md)
 - [Basic Testing](./testing/basic_testing.md)
 - [Async Testing](./testing/async_testing.md)
+- [Assets Testing](./testing/assets_testing.md)
 
 ## Recommended Reading Order
 
@@ -68,21 +70,26 @@ This directory contains first-party guides for fast-domain features and extensio
 
 ```text
 docs/guides/
-├── README.md
-├── architecture_vision.md
-├── async_support_guide.md
-├── config_hook.md
-├── lifecycle_hooks_guide.md
-├── logging_guide.md
-├── repository_pattern_guide.md
-├── assets/
-│   ├── README.md
-│   ├── configuration.md
-│   └── api_and_lifecycle.md
-├── arq/
-├── auth/
-├── decorators/
-└── testing/
+|-- README.md
+|-- architecture_vision.md
+|-- async_support_guide.md
+|-- config_hook.md
+|-- lifecycle_hooks_guide.md
+|-- logging_guide.md
+|-- repository_pattern_guide.md
+|-- assets/
+|   |-- README.md
+|   |-- usage.md
+|   |-- configuration.md
+|   `-- api_and_lifecycle.md
+|-- arq/
+|-- auth/
+|-- decorators/
+`-- testing/
+    |-- README.md
+    |-- basic_testing.md
+    |-- async_testing.md
+    `-- assets_testing.md
 ```
 
 Last updated: 2026-03-12

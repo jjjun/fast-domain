@@ -49,7 +49,7 @@ High-level flow:
 4. Validate type-specific data.
 5. Create `AssetItemModel`.
 6. Create the type-specific detail row.
-7. Commit and return `asset_item.to_dict()`.
+7. Commit and return a serialized asset response.
 
 ## Type-Specific Create Behavior
 
@@ -100,6 +100,7 @@ Accepted video ID URL forms today:
 - Optional: `title`, `link_type`, `site_name`, `description`, `note`, `meta`
 - Identity: normalized URL
 - Special behavior:
+  - URL must be a valid `http` or `https` URL
   - URL metadata fetch tries to derive title, site name, and description
   - if title is omitted and metadata has no title, fallback title becomes `Link: {netloc}`
   - metadata fetch failure falls back to blank title/description and `site_name = netloc`
@@ -121,6 +122,8 @@ Current allowed link types come from `VALID_LINK_TYPES` in `src/fast_domain/asse
 Updates use `PATCH` or `PUT /assets/items/{item_id}` with a discriminated union payload.
 
 The payload must include `type`, and that type must match the existing stored asset type. Cross-type conversion is not supported.
+
+Current update flow validates type-specific fields, applies the change, rebuilds identity from the updated asset state, and then rechecks uniqueness before commit.
 
 Examples:
 
@@ -247,6 +250,8 @@ curl -X POST http://localhost:8110/assets/images \
   -F "height=0" \
   -F "meta={\"role\":\"cover\"}"
 ```
+
+Note: multipart `meta` must be a JSON object string.
 
 Create YouTube asset:
 
