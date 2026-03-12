@@ -1,0 +1,33 @@
+﻿from typing import List, TYPE_CHECKING
+from sqlalchemy import CheckConstraint, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from repom import BaseModelAuto
+from repom.utility import get_plural_tablename
+
+if TYPE_CHECKING:
+    from fast_domain.assets.models.asset_item import AssetItemModel
+    from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
+
+
+class AssetItemTagModel(BaseModelAuto):
+    __tablename__ = get_plural_tablename(__file__)
+
+    name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, default="")
+
+    items: Mapped[List["AssetItemModel"]] = relationship(
+        secondary="asset_item_tag_links",
+        back_populates="tags",
+        lazy="selectin",
+        overlaps="tag_links",
+    )
+    tag_links: Mapped[List["AssetItemTagLinkModel"]] = relationship(
+        back_populates="tag",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        overlaps="items,tags",
+    )
+
+    __table_args__ = (
+        CheckConstraint("name != ''", name="ck_asset_item_tags_name_not_empty"),
+    )

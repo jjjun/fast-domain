@@ -6,6 +6,7 @@ from typing import Optional, List, Set
 
 
 from fast_domain._.config_hook import Config, get_config_from_hook
+from fast_domain.assets.config import AssetConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.auth.config import AuthConfig
 from fast_domain.invoke.config import TaskConfig
@@ -33,6 +34,7 @@ class FastDomainConfig(Config):
 
     # Invoke タスク設定（TaskConfig に集約）
     tasks: TaskConfig = field(default_factory=TaskConfig)
+    assets: AssetConfig = field(default_factory=AssetConfig)
 
     # モデル自動インポート設定
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
@@ -131,6 +133,9 @@ class FastDomainConfig(Config):
             invoke_router = "fast_domain.invoke"
             if invoke_router not in paths:
                 paths.append(invoke_router)
+
+        if self.assets.enable and self.assets.router_path not in paths:
+            paths.append(self.assets.router_path)
 
         return paths
 

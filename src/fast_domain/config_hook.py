@@ -19,6 +19,8 @@ def apply_model_settings(config: dataclass) -> None:
             'fast_domain.auth',
             'fast_domain.invoke',
         ])
+        if hasattr(config, 'assets') and config.assets.enable:
+            config.model_locations.append(config.assets.model_location)
 
     # インポート許可パッケージ
     if hasattr(config, 'allowed_package_prefixes'):

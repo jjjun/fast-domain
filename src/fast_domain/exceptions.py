@@ -1,18 +1,12 @@
-"""
-mine_server パッケージ用の例外クラス
-
-ファイルアップロードやファイル操作に関する例外を定義します。
-HTTP層から独立しており、どの環境（API、CLI、タスク）からも使用可能です。
-"""
+"""Shared exceptions used by fast-domain features."""
 
 
 class FileServiceError(Exception):
-    """ファイル操作エラーの基底クラス"""
-    pass
+    """Base exception raised by file upload and file storage services."""
 
 
 class FileSizeExceededError(FileServiceError):
-    """ファイルサイズが上限を超えている場合のエラー"""
+    """Raised when an uploaded file exceeds the configured size limit."""
 
     def __init__(self, size: int, max_size: int):
         self.size = size
@@ -23,7 +17,7 @@ class FileSizeExceededError(FileServiceError):
 
 
 class InvalidFileExtensionError(FileServiceError):
-    """許可されていない拡張子の場合のエラー"""
+    """Raised when a file extension is not allowed."""
 
     def __init__(self, extension: str, allowed_extensions: set):
         self.extension = extension
@@ -34,7 +28,7 @@ class InvalidFileExtensionError(FileServiceError):
 
 
 class InvalidMimeTypeError(FileServiceError):
-    """許可されていないMIME型の場合のエラー"""
+    """Raised when a MIME type is not allowed."""
 
     def __init__(self, mime_type: str):
         self.mime_type = mime_type
@@ -42,7 +36,31 @@ class InvalidMimeTypeError(FileServiceError):
 
 
 class MissingFilenameError(FileServiceError):
-    """ファイル名が提供されていない場合のエラー"""
+    """Raised when an uploaded file does not provide a filename."""
 
     def __init__(self):
         super().__init__("No filename provided")
+
+
+class ServiceError(Exception):
+    """Base service-layer exception."""
+
+
+class ResourceNotFoundError(ServiceError):
+    """Raised when a requested resource does not exist."""
+
+
+class DuplicateResourceError(ServiceError):
+    """Raised when a resource conflicts with an existing unique identity."""
+
+
+class ValidationError(ServiceError):
+    """Raised when input validation fails."""
+
+
+class ExternalAPIError(ServiceError):
+    """Raised when an upstream API call fails."""
+
+
+class PermissionDeniedError(ServiceError):
+    """Raised when an operation is not permitted."""

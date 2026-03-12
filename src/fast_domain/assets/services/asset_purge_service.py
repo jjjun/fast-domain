@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable, Optional
+
+from fast_domain.config import config as fast_domain_config
+from sqlalchemy.orm import Session
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.exceptions import ServiceError
+
+
+@dataclass
+class AssetPurgeResult:
+    asset_id: int
+    status: str
+    file_deleted: bool = False
+
+
+class AssetPurgeService:
+    """Find and permanently purge soft-deleted assets after the retention window.
+
+    This service intentionally stays asset-centric. It hard deletes the asset row
+    and owned file, and relies on DB-level cascade for project-side relations.
+    Domain-specific cleanup belongs to logical delete flows in the consumer domain.
+    """
+
+    def __init__(
+        self,
+        session: Session,
+        *,
+        retention_days: Optional[int] = None,
+        upload_root: Optional[Path] = None,
+        relation_cleanup: Optional[Callable[[int], None]] = None,
+    ):
+        self.session = session
+        self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
+        self.retention_days = (
+            retention_days
+            if retention_days is not None
+            else int(getattr(fast_domain_config.assets, "purge_retention_days", 3))
+        )
+        self.upload_root = (
+            upload_root
+            if upload_root is not None
+            else Path(getattr(fast_domain_config, "upload_path", "."))
+        )
+        self.relation_cleanup = relation_cleanup
+
+    def build_cutoff(self, *, now: Optional[datetime] = None) -> datetime:
+        current = now or datetime.now()
+        return current - timedelta(days=self.retention_days)
+
+    def list_candidate_ids(
+        self,
+        *,
+        now: Optional[datetime] = None,
+        limit: Optional[int] = None,
+    ) -> list[int]:
+        return self.asset_repo.list_purge_candidate_ids(
+            deleted_before=self.build_cutoff(now=now),
+            limit=limit,
+        )
+
+    def purge_asset(self, asset_id: int) -> AssetPurgeResult:
+        try:
+            asset = self.asset_repo.get_by_id(asset_id, include_deleted=True)
+            if asset is None:
+                return AssetPurgeResult(asset_id=asset_id, status="already_purged")
+            if not asset.is_deleted:
+                return AssetPurgeResult(asset_id=asset_id, status="skipped_not_deleted")
+
+            if self.relation_cleanup is not None:
+                self.relation_cleanup(asset_id)
+
+            file_deleted = self._delete_file_if_needed(asset)
+            self.session.delete(asset)
+            self.session.commit()
+            return AssetPurgeResult(
+                asset_id=asset_id,
+                status="purged",
+                file_deleted=file_deleted,
+            )
+        except Exception as exc:
+            self.session.rollback()
+            raise ServiceError(f"Failed to purge asset {asset_id}: {exc}") from exc
+
+    def purge_candidates(
+        self,
+        *,
+        now: Optional[datetime] = None,
+        limit: Optional[int] = None,
+    ) -> list[AssetPurgeResult]:
+        return [
+            self.purge_asset(asset_id)
+            for asset_id in self.list_candidate_ids(now=now, limit=limit)
+        ]
+
+    def _delete_file_if_needed(self, asset: AssetItemModel) -> bool:
+        if asset.type not in {
+            AssetType.VIDEO,
+            AssetType.AUDIO,
+            AssetType.VOICE,
+            AssetType.IMAGE,
+        }:
+            return False
+        if not asset.storage_path:
+            return False
+
+        file_path = Path(asset.storage_path)
+        if not file_path.is_absolute():
+            file_path = self.upload_root / asset.storage_path
+
+        if not file_path.exists():
+            return False
+
+        file_path.unlink()
+        return True

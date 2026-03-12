@@ -1,0 +1,33 @@
+﻿"""Configuration for the generic assets feature."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from repom._.discovery import normalize_paths
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+
+
+@dataclass
+class AssetConfig:
+    """Feature settings for fast_domain.assets."""
+
+    enable: bool = field(default=False)
+    router_path: str = field(default="fast_domain.assets")
+    model_location: str = field(default="fast_domain.assets")
+    task_packages: str | list[str] | None = field(default="fast_domain.assets.tasks")
+    purge_retention_days: int = field(default=3)
+    youtube_api_key: str | None = field(default=None)
+    youtube_metadata_fetcher: Callable[[str], dict[str, Any]] | None = field(default=None, repr=False)
+    soft_delete_relation_cleanup: Callable[[AsyncSession, int], Awaitable[None]] | None = field(
+        default=None,
+        repr=False,
+    )
+    purge_relation_cleanup: Callable[[Session, int], None] | None = field(default=None, repr=False)
+
+    def get_task_packages(self) -> list[str]:
+        return normalize_paths(self.task_packages)
+
