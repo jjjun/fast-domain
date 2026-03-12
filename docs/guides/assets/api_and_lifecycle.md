@@ -1,0 +1,285 @@
+# Assets API And Lifecycle
+
+This page documents the behavior currently implemented in `src/fast_domain/assets/api/asset_routes.py` and related services.
+
+## API Surface
+
+Base prefix:
+
+```text
+/assets
+```
+
+Asset item endpoints:
+
+- `GET /assets/items`
+- `GET /assets/items/{item_id}`
+- `PUT /assets/items/{item_id}`
+- `PATCH /assets/items/{item_id}`
+- `DELETE /assets/items/{item_id}`
+
+Type-specific create endpoints:
+
+- `POST /assets/audios`
+- `POST /assets/videos`
+- `POST /assets/images`
+- `POST /assets/youtubes`
+- `POST /assets/links`
+
+Tag endpoints:
+
+- `GET /assets/tags`
+- `GET /assets/tags/{tag_id}`
+- `POST /assets/tags`
+- `PUT /assets/tags/{tag_id}`
+- `PATCH /assets/tags/{tag_id}`
+- `DELETE /assets/tags/{tag_id}`
+- `POST /assets/items/{item_id}/tags`
+- `DELETE /assets/items/{item_id}/tags/{tag_id}`
+
+## Creation Flow
+
+All create endpoints go through `AssetCreateService`, which delegates to a type strategy selected by `StrategyFactory`.
+
+High-level flow:
+
+1. Parse request payload.
+2. Build canonical identity.
+3. Reject duplicate identity, including soft-deleted rows.
+4. Validate type-specific data.
+5. Create `AssetItemModel`.
+6. Create the type-specific detail row.
+7. Commit and return `asset_item.to_dict()`.
+
+## Type-Specific Create Behavior
+
+### Audio
+
+- Request type: `multipart/form-data`
+- Required: `file`, `title`
+- Optional: `duration_ms`, `note`, `meta`
+- Identity: SHA-256 content hash
+
+### Video
+
+- Request type: `multipart/form-data`
+- Required: `file`, `title`
+- Optional: `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
+- Identity: SHA-256 content hash
+- Constraint: only `.mp4` files are accepted by the current strategy
+
+### Image
+
+- Request type: `multipart/form-data`
+- Required: `file`, `title`
+- Optional: `width`, `height`, `note`, `meta`
+- Identity: SHA-256 content hash
+- Special behavior: if `width == 0` or `height == 0`, dimensions are auto-detected from the uploaded image
+
+### YouTube
+
+- Request type: JSON
+- Required: `youtube_url`
+- Optional: `title`, `note`, `meta`
+- Identity: extracted `video_id`
+- Special behavior:
+  - if title is omitted, strategy uses fetched title
+  - if no title is available, fallback title becomes `YouTube Video: {video_id}`
+  - if no API key is configured, metadata fallback still allows creation
+
+Accepted video ID URL forms today:
+
+- `https://www.youtube.com/watch?v=VIDEO_ID`
+- `https://youtu.be/VIDEO_ID`
+- `https://www.youtube.com/embed/VIDEO_ID`
+
+### Link
+
+- Request type: JSON
+- Required: `url`
+- Optional: `title`, `link_type`, `site_name`, `description`, `note`, `meta`
+- Identity: normalized URL
+- Special behavior:
+  - URL metadata fetch tries to derive title, site name, and description
+  - if title is omitted and metadata has no title, fallback title becomes `Link: {netloc}`
+  - metadata fetch failure falls back to blank title/description and `site_name = netloc`
+
+Current allowed link types come from `VALID_LINK_TYPES` in `src/fast_domain/assets/models/asset_item_link.py`:
+
+- `official_site`
+- `review`
+- `reference`
+- `goods`
+- `wiki`
+- `streaming`
+- `news`
+- `social`
+- `other`
+
+## Update Behavior
+
+Updates use `PATCH` or `PUT /assets/items/{item_id}` with a discriminated union payload.
+
+The payload must include `type`, and that type must match the existing stored asset type. Cross-type conversion is not supported.
+
+Examples:
+
+```json
+{
+  "type": "image",
+  "title": "Updated Title",
+  "width": 1280,
+  "height": 720
+}
+```
+
+```json
+{
+  "type": "link",
+  "url": "https://example.com/after",
+  "link_type": "official_site"
+}
+```
+
+After type-specific updates are applied, identity is rebuilt from the stored asset state and rechecked for uniqueness.
+
+## Delete And Purge
+
+### Soft Delete
+
+`DELETE /assets/items/{item_id}` performs logical delete only.
+
+Current behavior:
+
+1. Load the asset.
+2. Mark it deleted with `SoftDeletableMixin.soft_delete()`.
+3. Run optional `soft_delete_relation_cleanup`.
+4. Commit.
+
+Effects:
+
+- the row remains in the database
+- duplicate identity checks still see the deleted row
+- file content is not removed at this stage
+
+### Purge
+
+Purge is not part of the HTTP API. It is handled by `AssetPurgeService` and the `purge_assets` task.
+
+Current purge behavior:
+
+1. Find assets soft-deleted before the retention cutoff.
+2. Optionally run `purge_relation_cleanup`.
+3. Delete owned file for file-backed assets if it exists.
+4. Hard-delete the asset row.
+
+File deletion currently applies to:
+
+- `audio`
+- `video`
+- `voice`
+- `image`
+
+Non-file assets such as `youtube` and `link` do not delete files during purge.
+
+## Identity Rules
+
+Identity building lives in `AssetIdentityService`.
+
+### File-Backed Assets
+
+- identity type: `content_hash`
+- identity key: SHA-256 hash of file bytes
+
+### YouTube
+
+- identity type: `video_id`
+- identity key: extracted YouTube video ID
+
+### Link
+
+- identity type: `normalized_url`
+- identity key: normalized URL
+
+Current link normalization rules:
+
+- lowercase scheme and host
+- default missing scheme to `https`
+- trim trailing slash except root path
+- remove fragment
+- keep query parameters except `utm_*`
+
+Example:
+
+```text
+https://example.com/identity?a=1&utm_source=test
+```
+
+normalizes to:
+
+```text
+https://example.com/identity?a=1
+```
+
+## Tags
+
+Tags are generic and reusable across assets.
+
+Current tag behavior:
+
+- `POST /assets/tags` creates a tag with unique `name`
+- `POST /assets/items/{item_id}/tags` adds tags by name
+- missing tags are auto-created during add
+- already attached tags are skipped
+- `DELETE /assets/items/{item_id}/tags/{tag_id}` removes one association
+
+The service also has `set_tags()` for replace-all semantics, but there is no dedicated HTTP endpoint for that today.
+
+## Example Requests
+
+Create image:
+
+```bash
+curl -X POST http://localhost:8110/assets/images \
+  -F "file=@cover.png" \
+  -F "title=Cover" \
+  -F "width=0" \
+  -F "height=0" \
+  -F "meta={\"role\":\"cover\"}"
+```
+
+Create YouTube asset:
+
+```bash
+curl -X POST http://localhost:8110/assets/youtubes \
+  -H "Content-Type: application/json" \
+  -d "{\"youtube_url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\",\"meta\":{\"category\":\"music\"}}"
+```
+
+Create link asset:
+
+```bash
+curl -X POST http://localhost:8110/assets/links \
+  -H "Content-Type: application/json" \
+  -d "{\"url\":\"https://example.com/official\",\"link_type\":\"official_site\"}"
+```
+
+Update link asset:
+
+```bash
+curl -X PATCH http://localhost:8110/assets/items/1 \
+  -H "Content-Type: application/json" \
+  -d "{\"type\":\"link\",\"url\":\"https://example.com/after\",\"link_type\":\"reference\"}"
+```
+
+Soft delete asset:
+
+```bash
+curl -X DELETE http://localhost:8110/assets/items/1
+```
+
+## Known Current Gaps
+
+- There is no generic HTTP create endpoint for `voice`.
+- The link and YouTube strategies still mix validation, identity, and metadata adapter responsibilities.
+- Purge is task/service driven, not exposed as an HTTP endpoint.

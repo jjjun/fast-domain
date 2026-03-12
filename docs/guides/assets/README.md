@@ -1,0 +1,87 @@
+# Assets Guide
+
+`fast_domain.assets` is the generic asset feature extracted from `mine-py` and maintained in `fast-domain`.
+
+This guide is the entry point for the current implementation. It focuses on what exists today in code, not on the pre-migration shape.
+
+## What This Feature Owns
+
+- Generic asset models and typed detail models
+- Generic `/assets` API
+- Asset create, read, update, soft delete, purge, and tag services
+- Canonical identity rules for duplicate prevention
+- Optional project-side cleanup hooks for delete and purge
+- Optional YouTube metadata integration
+
+## What This Feature Does Not Own
+
+- Project-specific relation semantics such as `ani_video_asset_link`
+- Project-specific role meanings such as `thumbnail`, `pv`, `official_site`
+- Project-specific cleanup implementations
+- Voice generation workflows from consumer projects
+
+## Current Asset Types
+
+The core model supports these asset types:
+
+- `audio`
+- `video`
+- `image`
+- `voice`
+- `youtube`
+- `link`
+
+Current generic create endpoints exist for:
+
+- `audio`
+- `video`
+- `image`
+- `youtube`
+- `link`
+
+`voice` is present in the generic model and update schema, but a generic create endpoint is not exposed in `src/fast_domain/assets/api/asset_routes.py` today.
+
+## Design Rules
+
+The current implementation follows these rules:
+
+1. `DELETE /assets/items/{id}` is always a soft delete.
+2. Purge is the physical delete operation.
+3. Purge removes the DB row and owned file for file-backed assets.
+4. Project-specific cleanup is injected with hooks, not embedded in the generic core.
+5. Identity is canonical and checked against active and soft-deleted records.
+
+Identity rules:
+
+- File-backed assets (`audio`, `video`, `image`, `voice`): `content_hash`
+- `youtube`: `video_id`
+- `link`: `normalized_url`
+
+Because identity uniqueness checks include soft-deleted rows, re-creating an asset with the same identity after logical delete is rejected until purge removes the old row.
+
+## Main Components
+
+- Config: `src/fast_domain/assets/config.py`
+- API: `src/fast_domain/assets/api/asset_routes.py`
+- Models: `src/fast_domain/assets/models/`
+- Schemas: `src/fast_domain/assets/schemas/asset_item.py`
+- Strategies: `src/fast_domain/assets/strategies/`
+- Services: `src/fast_domain/assets/services/`
+- Purge task: `src/fast_domain/assets/tasks/assets.py`
+
+## Document Map
+
+- [Configuration](./configuration.md)
+- [API And Lifecycle](./api_and_lifecycle.md)
+
+## Recommended Reading Order
+
+1. Read this file for the scope and invariants.
+2. Read [Configuration](./configuration.md) to understand how the feature is enabled and extended.
+3. Read [API And Lifecycle](./api_and_lifecycle.md) for request flows, endpoint behavior, delete/purge semantics, and tags.
+
+## Related Material
+
+- [Config Hook Guide](../config_hook.md)
+- [Testing Guide](../testing/README.md)
+- [Assets Handoff From mine-py](../../tmp/assets_handoff_from_mine_py_2026_03_12.md)

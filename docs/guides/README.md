@@ -1,109 +1,88 @@
 # fast-domain Guides
 
-このディレクトリには、fast-domain の各種ガイドが含まれています。
+This directory contains first-party guides for fast-domain features and extension points.
 
----
+## Guide Index
 
-## 📚 ガイド一覧
+### Getting Started
 
-### 🚀 Getting Started
+- [Architecture Vision](./architecture_vision.md)
 
-- **[Architecture Vision](./architecture_vision.md)** - アーキテクチャの設計思想
+### Core Features
 
-### 🔧 Core Features
+- [Repository Pattern Guide](./repository_pattern_guide.md)
+- [Async Support Guide](./async_support_guide.md)
+- [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)
+- [Logging Guide](./logging_guide.md)
+- [Config Hook Guide](./config_hook.md)
 
-- **[Repository Pattern Guide](./repository_pattern_guide.md)** - BaseRepository Pattern A/B サポート
-- **[Async Support Guide](./async_support_guide.md)** - 非同期サポート
-- **[Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)** - ライフサイクルフック
-- **[Logging Guide](./logging_guide.md)** - ロギング設定
+### Assets
 
-### 🧵 Arq / Redis
+- [Assets Guide](./assets/README.md)
+- [Assets Configuration](./assets/configuration.md)
+- [Assets API And Lifecycle](./assets/api_and_lifecycle.md)
 
-- **[Arq Guides](./arq/README.md)** - Arq + Redis 統合
-  - [Arq Redis Pool Integration](./arq/arq_integration.md)
-  - [Redis Docker Automation](./arq/redis_docker.md)
+### Arq / Redis
 
-### 🎨 Decorators
+- [Arq Guides](./arq/README.md)
+- [Arq Redis Pool Integration](./arq/arq_integration.md)
+- [Redis Docker Automation](./arq/redis_docker.md)
 
-- **[Decorators Guide](./decorators/README.md)** - CRUD デコレータの使い方
-  - [list_endpoint](./decorators/list_endpoint.md) - リスト取得
-  - [read_endpoint](./decorators/read_endpoint.md) - 単一取得
-  - [create_endpoint](./decorators/create_endpoint.md) - 作成
-  - [update_endpoint](./decorators/update_endpoint.md) - 更新
-  - [delete_endpoint](./decorators/delete_endpoint.md) - 削除
+### Decorators
 
-### 🔐 Authentication
+- [Decorators Guide](./decorators/README.md)
+- [list_endpoint](./decorators/list_endpoint.md)
+- [read_endpoint](./decorators/read_endpoint.md)
+- [create_endpoint](./decorators/create_endpoint.md)
+- [update_endpoint](./decorators/update_endpoint.md)
+- [delete_endpoint](./decorators/delete_endpoint.md)
 
-- **[Auth Guide](./auth/README.md)** - 認証システムの使い方
-  - [Client Guide](./auth/client_guide.md) - クライアント側の実装
-  - [Default User Creation](./auth/default_user_creation.md) - デフォルトユーザー作成
-  - [Implementation Check](./auth/implementation_check.md) - 実装チェック
+### Authentication
 
-### 🧪 Testing
+- [Auth Guide](./auth/README.md)
+- [Client Guide](./auth/client_guide.md)
+- [Default User Creation](./auth/default_user_creation.md)
+- [Implementation Check](./auth/implementation_check.md)
 
-- **[Testing Guide](./testing/README.md)** - テストの書き方
-  - [Basic Testing](./testing/basic_testing.md) - 基本的なテスト
-  - [Async Testing](./testing/async_testing.md) - 非同期テスト
+### Testing
 
----
+- [Testing Guide](./testing/README.md)
+- [Basic Testing](./testing/basic_testing.md)
+- [Async Testing](./testing/async_testing.md)
 
-## 🎯 クイックリンク
+## Recommended Reading Order
 
-### 最もよく使うガイド
+1. [Architecture Vision](./architecture_vision.md)
+2. [Repository Pattern Guide](./repository_pattern_guide.md)
+3. [Config Hook Guide](./config_hook.md)
+4. Feature-specific guides such as [Assets Guide](./assets/README.md) or [Decorators Guide](./decorators/README.md)
+5. [Testing Guide](./testing/README.md) before writing tests
 
-1. **[Repository Pattern Guide](./repository_pattern_guide.md)** - Pattern A/B の使い方
-2. **[Decorators Guide](./decorators/README.md)** - CRUD デコレータ
-3. **[Testing Guide](./testing/README.md)** - テストの書き方
-
-### repom との統合
+## Related repom Docs
 
 - [repom Repository Guide](../../submod/repom/docs/guides/repository/README.md)
 - [repom Session Patterns](../../submod/repom/docs/guides/repository/repository_session_patterns.md)
 - [repom Testing Guide](../../submod/repom/docs/guides/testing/README.md)
 
----
+## Directory Structure
 
-## 📝 ドキュメント構造
-
-```
+```text
 docs/guides/
-├── README.md                           # このファイル
-├── architecture_vision.md              # アーキテクチャ設計思想
-├── async_support_guide.md              # 非同期サポート
-├── lifecycle_hooks_guide.md            # ライフサイクルフック
-├── logging_guide.md                    # ロギング
-├── repository_pattern_guide.md         # Repository Pattern A/B
-├── auth/                               # 認証関連
+├── README.md
+├── architecture_vision.md
+├── async_support_guide.md
+├── config_hook.md
+├── lifecycle_hooks_guide.md
+├── logging_guide.md
+├── repository_pattern_guide.md
+├── assets/
 │   ├── README.md
-│   ├── client_guide.md
-│   ├── default_user_creation.md
-│   └── implementation_check.md
-├── decorators/                         # デコレータ関連
-│   ├── README.md
-│   ├── list_endpoint.md
-│   ├── read_endpoint.md
-│   ├── create_endpoint.md
-│   ├── update_endpoint.md
-│   └── delete_endpoint.md
-├── arq/                                # Arq/Redis 関連
-│   ├── README.md
-│   ├── arq_integration.md
-│   └── redis_docker.md
-└── testing/                            # テスト関連
-    ├── README.md
-    ├── basic_testing.md
-    └── async_testing.md
+│   ├── configuration.md
+│   └── api_and_lifecycle.md
+├── arq/
+├── auth/
+├── decorators/
+└── testing/
 ```
 
----
-
-## 🆕 最近の更新
-
-- **2025-12-25**: Session Management Update Guide 追加（repom v2.0 対応）
-- **2025-12-25**: Repository Pattern Guide 更新（Pattern A/B 対応）
-- **2025-12-25**: FastAPI Integration Guide 更新（import パス修正）
-- **2025-12-25**: Migration Guide 更新（セッション管理パターン）
-
----
-
-**最終更新**: 2025-12-25
+Last updated: 2026-03-12
