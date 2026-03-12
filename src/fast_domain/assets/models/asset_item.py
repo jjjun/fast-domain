@@ -139,10 +139,3 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         CheckConstraint("identity_type != ''", name="ck_asset_items_identity_type_not_empty"),
         CheckConstraint("identity_key != ''", name="ck_asset_items_identity_key_not_empty"),
     )
-
-    def to_dict(self):
-        # Compatibility wrapper. The serialized response contract lives in
-        # fast_domain.assets.serializers, not in the ORM model.
-        from fast_domain.assets.serializers import serialize_asset_item
-
-        return serialize_asset_item(self)
