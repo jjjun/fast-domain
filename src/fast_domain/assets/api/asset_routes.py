@@ -14,11 +14,7 @@ from fast_domain.assets.repositories.asset_item_tag import (
     AssetItemTagRepository,
     AssetItemTagFilterParams
 )
-from fast_domain.assets.serializers import (
-    serialize_asset_item,
-    serialize_asset_items,
-    serialize_asset_tag,
-)
+from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_items, serialize_asset_tag
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
@@ -99,11 +95,9 @@ async def create_asset_response(
     Raises:
         HTTPException: On validation, duplicate, or service errors
     """
-    service = AssetCreateService(session=session)
-
     try:
-        asset_item = await service.create_asset(asset_type=asset_type, **kwargs)
-        return {"item": serialize_asset_item(asset_item)}
+        service = AssetCreateService(session=session)
+        return {"item": await service.create_asset_detail(asset_type=asset_type, **kwargs)}
     except FileServiceError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValidationError as exc:

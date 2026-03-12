@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
+from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
@@ -29,3 +30,7 @@ class AssetCreateService:
             raise
         except Exception as exc:
             raise ServiceError(f"Failed to create {asset_type} asset: {exc}") from exc
+
+    async def create_asset_detail(self, asset_type: str, **kwargs: Any) -> dict[str, Any]:
+        asset = await self.create_asset(asset_type, **kwargs)
+        return serialize_asset_item(asset)
