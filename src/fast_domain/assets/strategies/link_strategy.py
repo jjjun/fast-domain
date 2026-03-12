@@ -127,6 +127,8 @@ class LinkStrategy(AssetTypeStrategy):
 
         if not data.get("url") or not data["url"].strip():
             raise ValueError("url cannot be empty")
+        if not self._is_valid_url(data["url"]):
+            raise ValueError("url must be a valid http or https URL")
 
         link_type = data.get("link_type", "other")
         if link_type not in VALID_LINK_TYPES:
@@ -139,6 +141,8 @@ class LinkStrategy(AssetTypeStrategy):
             url = data["url"]
             if url is not None and (not url or not url.strip()):
                 raise ValueError("url cannot be empty string")
+            if url is not None and not self._is_valid_url(url):
+                raise ValueError("url must be a valid http or https URL")
 
         if "link_type" in data:
             link_type = data["link_type"]

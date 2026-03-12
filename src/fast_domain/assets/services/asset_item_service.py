@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
+from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.exceptions import (
@@ -42,7 +43,7 @@ class AssetItemService:
         asset = await self.get_asset_by_id(asset_id, include_deleted=include_deleted)
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
-        return asset.to_dict()
+        return serialize_asset_item(asset)
 
     async def update_asset(self, asset_id: int, update_model: Any) -> AssetItemModel:
         if self.session is None:

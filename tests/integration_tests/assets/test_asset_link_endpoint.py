@@ -87,6 +87,19 @@ def test_create_link_asset_invalid_link_type(assets_api_client):
     assert "link_type must be one of" in response.json()["detail"]
 
 
+def test_create_link_asset_invalid_url(assets_api_client):
+    response = assets_api_client.post(
+        "/assets/links",
+        json={
+            "title": "Broken Link",
+            "url": "not-a-valid-url",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "url must be a valid http or https URL"
+
+
 def test_create_link_asset_duplicate_title(assets_api_client):
     response1 = assets_api_client.post(
         "/assets/links",

@@ -1,0 +1,74 @@
+"""Serialization helpers for assets responses."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+
+
+def serialize_asset_tag(tag: AssetItemTagModel) -> Dict[str, Any]:
+    return {
+        "id": tag.id,
+        "name": tag.name,
+    }
+
+
+def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
+    data = {
+        "id": asset.id,
+        "title": asset.title,
+        "type": asset.type.value,
+        "identity_type": asset.identity_type,
+        "identity_key": asset.identity_key,
+        "note": asset.note,
+        "meta": asset.meta if asset.meta else {},
+        "storage_path": asset.storage_path,
+        "size_bytes": asset.size_bytes,
+        "created_at": asset.created_at.isoformat() if asset.created_at else None,
+        "updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
+    }
+
+    if asset.type == AssetType.AUDIO and asset.audio:
+        data["duration_ms"] = asset.audio.duration_ms
+        data["type_id"] = asset.audio.id
+    elif asset.type == AssetType.VIDEO and asset.video:
+        data["width"] = asset.video.width
+        data["height"] = asset.video.height
+        data["fps"] = asset.video.fps
+        data["duration_ms"] = asset.video.duration_ms
+        data["codec"] = asset.video.codec
+        data["type_id"] = asset.video.id
+    elif asset.type == AssetType.VOICE and asset.voice:
+        data["actor_name"] = asset.voice.actor_name
+        data["character_name"] = asset.voice.character_name
+        data["text"] = asset.voice.text
+        data["duration_ms"] = asset.voice.duration_ms
+        data["type_id"] = asset.voice.id
+    elif asset.type == AssetType.IMAGE and asset.image:
+        data["width"] = asset.image.width
+        data["height"] = asset.image.height
+        data["type_id"] = asset.image.id
+    elif asset.type == AssetType.YOUTUBE and asset.youtube:
+        data["video_id"] = asset.youtube.video_id
+        data["youtube_url"] = asset.youtube.youtube_url
+        data["channel_name"] = asset.youtube.channel_name
+        data["duration_ms"] = asset.youtube.duration_ms
+        data["thumbnail_url"] = asset.youtube.thumbnail_url
+        data["type_id"] = asset.youtube.id
+    elif asset.type == AssetType.LINK and asset.link:
+        data["url"] = asset.link.url
+        data["link_type"] = asset.link.link_type
+        data["site_name"] = asset.link.site_name
+        data["description"] = asset.link.description
+        data["type_id"] = asset.link.id
+
+    if asset.tags:
+        data["tags"] = [serialize_asset_tag(tag) for tag in asset.tags]
+
+    return data
+
+
+def serialize_asset_items(items: Iterable[AssetItemModel]) -> list[Dict[str, Any]]:
+    return [serialize_asset_item(item) for item in items]

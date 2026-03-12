@@ -14,6 +14,11 @@ from fast_domain.assets.repositories.asset_item_tag import (
     AssetItemTagRepository,
     AssetItemTagFilterParams
 )
+from fast_domain.assets.serializers import (
+    serialize_asset_item,
+    serialize_asset_items,
+    serialize_asset_tag,
+)
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
@@ -55,8 +60,6 @@ from fast_domain.assets.schemas.asset_item import (
 from fast_domain.dependencies import (
     pagination_params,
     order_by_params,
-    serialize_records,
-    async_find_and_serialize,
     update_model_fields,
 )
 
@@ -70,9 +73,12 @@ router = APIRouter(prefix="/assets", tags=["assets"])
 def parse_meta_field(meta: str) -> dict:
     """Parse meta field from JSON string."""
     try:
-        return json.loads(meta) if meta else {}
+        parsed = json.loads(meta) if meta else {}
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail="meta must be a JSON object string") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail="meta must be a JSON object string")
+    return parsed
 
 
 async def create_asset_response(
@@ -98,7 +104,7 @@ async def create_asset_response(
 
     try:
         asset_item = await service.create_asset(asset_type=asset_type, **kwargs)
-        return {"item": asset_item.to_dict()}
+        return {"item": serialize_asset_item(asset_item)}
     except FileServiceError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ValidationError as exc:
@@ -131,13 +137,9 @@ async def read_asset_items(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """アセット一覧取得"""
-    return await async_find_and_serialize(
-        AssetItemRepository,
-        filter_params,
-        pagination,
-        order_params,
-        session=session,
-    )
+    repo = AssetItemRepository(session=session)
+    records = await repo.find(params=filter_params, **pagination, **order_params)
+    return {"items": serialize_asset_items(records), "total": None}
 
 
 @router.get("/items/{item_id}", response_model=AssetItemDetailResponse)
@@ -178,7 +180,7 @@ async def update_asset_item(
 
     try:
         asset = await service.update_asset(item_id, model_update)
-        return {"item": asset.to_dict()}
+        return {"item": serialize_asset_item(asset)}
     except ResourceNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValidationError as exc:
@@ -367,7 +369,10 @@ async def read_tags(
     if order_params.get("order_by") is None:
         order_params["order_by"] = repo.model.name.asc()
     records = await repo.find(filters=filters, **pagination, **order_params)
-    return serialize_records(records)
+    return {
+        "items": [serialize_asset_tag(record) for record in records],
+        "total": None,
+    }
 
 
 @router.get("/tags/{tag_id}", response_model=AssetItemTagDetailResponse)
@@ -379,7 +384,7 @@ async def read_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_ses
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
 
-    return {"item": tag.to_dict()}
+    return {"item": serialize_asset_tag(tag)}
 
 
 @router.post("/tags", response_model=AssetItemTagCreateResponse)
@@ -408,7 +413,7 @@ async def update_tag(tag_id: int, payload: AssetItemTagUpdate, session: AsyncSes
     update_model_fields(tag, payload)
     await repo.save(tag)
 
-    return {"item": tag.to_dict()}
+    return {"item": serialize_asset_tag(tag)}
 
 
 @router.delete("/tags/{tag_id}", response_model=AssetItemTagDeleteResponse)
@@ -420,7 +425,7 @@ async def delete_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_s
     if not tag:
         raise HTTPException(status_code=404, detail="Tag not found")
 
-    tag_dict = tag.to_dict()  # 削除前にデータを保存
+    tag_dict = serialize_asset_tag(tag)
     await repo.remove(tag)
 
     return {"message": "Tag deleted successfully", "item": tag_dict}

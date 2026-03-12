@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagRepository
+from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
 from fast_domain.exceptions import (
     ResourceNotFoundError,
     ValidationError,
@@ -101,14 +102,14 @@ class AssetTagService:
 
                 # アセットにタグを追加
                 asset.tags.append(tag)
-                added_tags.append(tag.to_dict())
+                added_tags.append(serialize_asset_tag(tag))
 
             await self.session.commit()
 
             return {
                 "added_count": len(added_tags),
                 "added_tags": added_tags,
-                "asset": asset.to_dict(),
+                "asset": serialize_asset_item(asset),
             }
 
         except (ResourceNotFoundError, ValidationError):
@@ -161,7 +162,7 @@ class AssetTagService:
             await self.session.commit()
 
             return {
-                "asset": asset.to_dict(),
+                "asset": serialize_asset_item(asset),
             }
 
         except ResourceNotFoundError:
@@ -238,7 +239,7 @@ class AssetTagService:
 
                 # アセットにタグを追加
                 asset.tags.append(tag)
-                added_tags.append(tag.to_dict())
+                added_tags.append(serialize_asset_tag(tag))
 
             await self.session.commit()
 
@@ -246,7 +247,7 @@ class AssetTagService:
                 "removed_count": removed_count,
                 "added_count": len(added_tags),
                 "tags": added_tags,
-                "asset": asset.to_dict(),
+                "asset": serialize_asset_item(asset),
             }
 
         except (ResourceNotFoundError, ValidationError):
