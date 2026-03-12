@@ -72,11 +72,23 @@ def raise_http_from_service_exception(exc: Exception) -> None:
     raise exc
 
 
+def item_response(item: dict) -> dict:
+    return {"item": item}
+
+
+def list_response(items: list[dict]) -> dict:
+    return {"items": items, "total": None}
+
+
+def message_item_response(message: str, item: dict) -> dict:
+    return {"message": message, "item": item}
+
+
 async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs) -> dict:
     """Create an asset and return a serialized response body."""
     try:
         service = AssetCreateService(session=session)
-        return {"item": await service.create_asset_detail(asset_type=asset_type, **kwargs)}
+        return item_response(await service.create_asset_detail(asset_type=asset_type, **kwargs))
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -98,7 +110,7 @@ async def read_asset_items(
     """List asset items."""
     repo = AssetItemRepository(session=session)
     records = await repo.find(params=filter_params, **pagination, **order_params)
-    return {"items": serialize_asset_items(records), "total": None}
+    return list_response(serialize_asset_items(records))
 
 
 @router.get("/items/{item_id}", response_model=AssetItemDetailResponse)
@@ -107,7 +119,7 @@ async def read_asset_item(item_id: int, session: AsyncSession = Depends(get_asyn
     service = AssetItemService(session=session)
 
     try:
-        return {"item": await service.get_asset_detail(item_id)}
+        return item_response(await service.get_asset_detail(item_id))
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -124,7 +136,7 @@ async def update_asset_item(
 
     try:
         asset = await service.update_asset(item_id, model_update)
-        return {"item": serialize_asset_item(asset)}
+        return item_response(serialize_asset_item(asset))
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -152,7 +164,7 @@ async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_as
     if not deleted_item:
         raise HTTPException(status_code=404, detail="Asset item not found")
 
-    return {"message": "Asset item deleted successfully", "item": item_dict}
+    return message_item_response("Asset item deleted successfully", item_dict)
 
 
 @router.post("/audios", response_model=AssetItemAudioCreateResponse)
@@ -282,7 +294,7 @@ async def read_tags(
     if order_params.get("order_by") is None:
         order_params["order_by"] = repo.model.name.asc()
     records = await repo.find(filters=filters, **pagination, **order_params)
-    return {"items": [serialize_asset_tag(record) for record in records], "total": None}
+    return list_response([serialize_asset_tag(record) for record in records])
 
 
 @router.get("/tags/{tag_id}", response_model=AssetItemTagDetailResponse)
@@ -291,7 +303,7 @@ async def read_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_ses
     tag_service = AssetTagService(session=session)
 
     try:
-        return {"item": await tag_service.get_tag_detail(tag_id)}
+        return item_response(await tag_service.get_tag_detail(tag_id))
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -314,7 +326,7 @@ async def update_tag(
     tag_service = AssetTagService(session=session)
 
     try:
-        return {"item": await tag_service.update_tag(tag_id, name=payload.name)}
+        return item_response(await tag_service.update_tag(tag_id, name=payload.name))
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -326,7 +338,7 @@ async def delete_tag(tag_id: int, session: AsyncSession = Depends(get_async_db_s
 
     try:
         tag = await tag_service.delete_tag(tag_id)
-        return {"message": "Tag deleted successfully", "item": tag}
+        return message_item_response("Tag deleted successfully", tag)
     except Exception as exc:
         raise_http_from_service_exception(exc)
 
@@ -362,9 +374,6 @@ async def remove_tag_from_asset(
 
     try:
         result = await tag_service.remove_tag(item_id, tag_id)
-        return {
-            "message": "Tag removed from asset successfully",
-            "item": result["asset"],
-        }
+        return message_item_response("Tag removed from asset successfully", result["asset"])
     except Exception as exc:
         raise_http_from_service_exception(exc)
