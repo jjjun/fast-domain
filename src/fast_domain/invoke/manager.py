@@ -175,16 +175,35 @@ class TaskLogManager:
 
     @staticmethod
     def get_running_task_names() -> set:
-        """Return a set of task names that are currently marked as running in the DB.
+        """Return a set of task names whose processes are verified to be still running.
+
+        Checks each is_running=True log against the actual process via psutil,
+        and clears stale flags (process no longer alive) in the DB automatically.
 
         Returns:
-            set: Set of task names where is_running=True
+            set: Set of task names confirmed as still running
         """
         try:
             with TaskLogManager._get_db_session() as session:
                 repo = TaskLogRepository(session=session)
                 logs = repo.find(filters=[TaskLog.is_running.is_(True)])
-                return {log.task_name for log in logs}
+
+                running_names = set()
+                for log in logs:
+                    if psutil is not None:
+                        try:
+                            process = psutil.Process(log.pid)
+                            if process.is_running():
+                                running_names.add(log.task_name)
+                            else:
+                                log.is_running = False  # stale: process finished normally
+                        except (psutil.NoSuchProcess, ProcessLookupError):
+                            log.is_running = False  # stale: process no longer exists
+                    else:
+                        # Without psutil, trust the DB state as-is
+                        running_names.add(log.task_name)
+
+                return running_names
         except Exception:
             return set()
 

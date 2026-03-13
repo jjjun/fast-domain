@@ -424,6 +424,62 @@ class TestTaskLogManagerGetRunningTaskNames:
 
         assert running_names == set()
 
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_get_running_task_names_clears_stale_records_via_psutil(self, mock_psutil):
+        """Stale is_running=True records whose process is no longer alive are cleaned up."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        # Create a task log but do NOT finalize it (simulates a crashed process)
+        manager.create("stale_task")
+
+        # Mock psutil: the PID no longer exists
+        mock_psutil.Process.side_effect = ProcessLookupError
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        # Stale task should NOT appear as running
+        assert "stale_task" not in running_names
+
+        # DB record should be cleaned up (is_running=False)
+        with _db_manager.get_sync_transaction() as session:
+            from fast_domain.invoke.models import TaskLog as TL
+            log = session.query(TL).filter_by(task_name="stale_task").first()
+            assert log.is_running is False
+
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_get_running_task_names_keeps_alive_processes(self, mock_psutil):
+        """Tasks whose process is confirmed alive are returned as running."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        manager.create("alive_task")
+
+        # Mock psutil: process is alive
+        mock_process = MagicMock()
+        mock_process.is_running.return_value = True
+        mock_psutil.Process.return_value = mock_process
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "alive_task" in running_names
+
 
 class TestTaskLogManagerIntegration:
     """Integration tests for TaskLogManager"""
