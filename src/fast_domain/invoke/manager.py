@@ -183,7 +183,7 @@ class TaskLogManager:
         try:
             with TaskLogManager._get_db_session() as session:
                 repo = TaskLogRepository(session=session)
-                logs = repo.find(is_running=True)
+                logs = repo.find(filters=[TaskLog.is_running.is_(True)])
                 return {log.task_name for log in logs}
         except Exception:
             return set()

@@ -379,6 +379,52 @@ class TestTaskLogManagerFinalize:
         manager.finalize(999)
 
 
+class TestTaskLogManagerGetRunningTaskNames:
+    """Test TaskLogManager.get_running_task_names() method"""
+
+    def test_get_running_task_names_returns_only_running_tasks(self):
+        """Only TaskLog rows with is_running=True should be returned."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        running_task_id = manager.create("running_task")
+        finished_task_id = manager.create("finished_task")
+        manager.finalize(finished_task_id)
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "running_task" in running_names
+        assert "finished_task" not in running_names
+
+        manager.finalize(running_task_id)
+
+    def test_get_running_task_names_returns_empty_when_all_tasks_finished(self):
+        """No task names should be returned when all logs are finalized."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("finished_task")
+        manager.finalize(task_log_id)
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert running_names == set()
+
+
 class TestTaskLogManagerIntegration:
     """Integration tests for TaskLogManager"""
 
