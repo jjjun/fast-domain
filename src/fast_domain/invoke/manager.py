@@ -3,6 +3,7 @@ import logging
 import traceback
 from typing import Dict, Optional
 
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 from fast_domain.invoke.models import TaskLog
@@ -177,16 +178,25 @@ class TaskLogManager:
     def get_running_task_names() -> set:
         """Return a set of task names whose processes are verified to be still running.
 
-        Checks each is_running=True log against the actual process via psutil,
-        and clears stale flags (process no longer alive) in the DB automatically.
+        For performance, this checks only the latest running log per task name,
+        then validates the process via psutil and clears stale flags automatically.
 
         Returns:
             set: Set of task names confirmed as still running
         """
         try:
             with TaskLogManager._get_db_session() as session:
-                repo = TaskLogRepository(session=session)
-                logs = repo.find(filters=[TaskLog.is_running.is_(True)])
+                latest_running_ids = (
+                    select(func.max(TaskLog.id).label("id"))
+                    .where(TaskLog.is_running.is_(True))
+                    .group_by(TaskLog.task_name)
+                )
+
+                logs = (
+                    session.query(TaskLog)
+                    .filter(TaskLog.id.in_(latest_running_ids))
+                    .all()
+                )
 
                 running_names = set()
                 for log in logs:

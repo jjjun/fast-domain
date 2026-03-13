@@ -480,6 +480,33 @@ class TestTaskLogManagerGetRunningTaskNames:
 
         assert "alive_task" in running_names
 
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_get_running_task_names_checks_latest_per_task_only(self, mock_psutil):
+        """When a task has multiple running logs, only the latest one is checked."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        # Same task name twice -> two running rows in DB
+        manager.create("same_task")
+        manager.create("same_task")
+
+        mock_process = MagicMock()
+        mock_process.is_running.return_value = True
+        mock_psutil.Process.return_value = mock_process
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "same_task" in running_names
+        assert mock_psutil.Process.call_count == 1
+
 
 class TestTaskLogManagerIntegration:
     """Integration tests for TaskLogManager"""
