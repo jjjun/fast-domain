@@ -29,6 +29,7 @@ class TestTaskMetadata:
         assert metadata.doc == "Backup database"
         assert metadata.track is True
         assert metadata.api_enabled is True
+        assert metadata.is_running is False
 
     def test_task_metadata_to_dict(self):
         """TaskMetadata を辞書に変換"""
@@ -45,6 +46,7 @@ class TestTaskMetadata:
             "doc": "Backup database",
             "track": True,
             "api_enabled": True,
+            "is_running": False,
         }
 
     def test_task_metadata_defaults(self):
@@ -55,6 +57,7 @@ class TestTaskMetadata:
         assert metadata.doc is None
         assert metadata.track is False
         assert metadata.api_enabled is False
+        assert metadata.is_running is False
 
 
 class TestGetApiEnabledTasks:
@@ -93,10 +96,12 @@ class TestGetApiEnabledTasks:
             assert hasattr(task, "doc")
             assert hasattr(task, "track")
             assert hasattr(task, "api_enabled")
+            assert hasattr(task, "is_running")
 
             # track と api_enabled は bool
             assert isinstance(task.track, bool)
             assert isinstance(task.api_enabled, bool)
+            assert isinstance(task.is_running, bool)
 
     def test_get_api_enabled_tasks_converts_dict_help_to_string(self):
         """invoke の parameter help(dict) を docstring に正規化する"""

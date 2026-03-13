@@ -49,12 +49,14 @@ class TaskMetadata:
         doc: タスクの説明（docstring）
         track: DB 追跡が有効か（should_track 属性）
         api_enabled: API 経由実行が許可されているか（api_enabled 属性）
+        is_running: 現在実行中かどうか
     """
 
     name: str
     doc: Optional[str] = None
     track: bool = False
     api_enabled: bool = False
+    is_running: bool = False
 
     def to_dict(self) -> dict:
         """辞書形式に変換"""
@@ -63,6 +65,7 @@ class TaskMetadata:
             "doc": self.doc,
             "track": self.track,
             "api_enabled": self.api_enabled,
+            "is_running": self.is_running,
         }
 
 
@@ -152,6 +155,11 @@ def get_api_enabled_tasks() -> List[TaskMetadata]:
 
         # コレクション内のすべてのタスクを再帰的に走査
         _extract_api_tasks_from_collection(collection, "", tasks_metadata)
+
+        # 実行中タスク名を取得して is_running を設定
+        running_names = TaskLogManager.get_running_task_names()
+        for metadata in tasks_metadata:
+            metadata.is_running = metadata.name in running_names
 
         logger.info(f"Found {len(tasks_metadata)} API-enabled task(s)")
         return tasks_metadata

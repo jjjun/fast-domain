@@ -174,6 +174,21 @@ class TaskLogManager:
                 log.is_running = False
 
     @staticmethod
+    def get_running_task_names() -> set:
+        """Return a set of task names that are currently marked as running in the DB.
+
+        Returns:
+            set: Set of task names where is_running=True
+        """
+        try:
+            with TaskLogManager._get_db_session() as session:
+                repo = TaskLogRepository(session=session)
+                logs = repo.find(is_running=True)
+                return {log.task_name for log in logs}
+        except Exception:
+            return set()
+
+    @staticmethod
     def _get_db_session():
         """Get a database session context manager.
 

@@ -19,6 +19,7 @@ class TaskMetadataResponse(BaseModel):
     doc: Optional[str] = Field(None, description="タスクの説明（docstring）")
     track: bool = Field(False, description="DB 追跡が有効か")
     api_enabled: bool = Field(False, description="API 経由実行が許可されているか")
+    is_running: bool = Field(False, description="現在実行中かどうか")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -27,6 +28,7 @@ class TaskMetadataResponse(BaseModel):
                 "doc": "データベースのバックアップを実行する",
                 "track": True,
                 "api_enabled": True,
+                "is_running": False,
             }
         }
     )
