@@ -1,7 +1,9 @@
 """Asset strategy base classes."""
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
+
+from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel
@@ -64,3 +66,43 @@ class AssetTypeStrategy(ABC):
         Strategies can override this when they have a dedicated async path.
         """
         return self.fetch_metadata(**kwargs)
+
+    async def _persist_asset_with_detail(
+        self,
+        *,
+        service: Any,
+        asset_item: "AssetItemModel",
+        detail_model: Any,
+    ) -> "AssetItemModel":
+        """Persist the generic asset and one type-specific detail model."""
+        service.session.add(asset_item)
+        await service.session.flush()
+
+        detail_model.asset_item_id = asset_item.id
+        service.session.add(detail_model)
+        await service.session.commit()
+
+        await service.session.refresh(asset_item)
+        await service.session.refresh(detail_model)
+        return asset_item
+
+    async def _rollback_with_optional_cleanup(
+        self,
+        *,
+        service: Any,
+        exc: Exception,
+        message: str,
+        cleanup: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Rollback the transaction and run best-effort cleanup."""
+        await service.session.rollback()
+
+        if cleanup is not None:
+            try:
+                cleanup()
+            except Exception:
+                pass
+
+        if isinstance(exc, (ValidationError, DuplicateResourceError)):
+            raise exc
+        raise ServiceError(f"{message}: {exc}") from exc
