@@ -1,110 +1,115 @@
 from typing import TYPE_CHECKING, Optional, Dict, Any, Union, Literal, List, Annotated
-from pydantic import BaseModel, field_validator, Field, Discriminator, Tag
+
+from pydantic import BaseModel, field_validator, Field
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 
 
 # =============================================================================
-# Type-specific Update Schemas (型安全な更新スキーマ)
+# Type-specific Update Schemas
 # =============================================================================
 
+
 class AssetItemAudioUpdate(BaseModel):
-    """Audio アセット更新スキーマ"""
-    type: Literal["audio"] = Field(..., description="アセットタイプ（audio固定）")
-    title: Optional[str] = Field(None, description="タイトル")
-    duration_ms: Optional[int] = Field(None, description="再生時間（ミリ秒）")
-    note: Optional[str] = Field(None, description="メモ")
+    """Audio asset update payload."""
+
+    type: Literal["audio"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
+    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemVideoUpdate(BaseModel):
-    """Video アセット更新スキーマ"""
-    type: Literal["video"] = Field(..., description="アセットタイプ（video固定）")
-    title: Optional[str] = Field(None, description="タイトル")
-    width: Optional[int] = Field(None, description="動画の幅（ピクセル）")
-    height: Optional[int] = Field(None, description="動画の高さ（ピクセル）")
-    fps: Optional[int] = Field(None, description="フレームレート")
-    duration_ms: Optional[int] = Field(None, description="再生時間（ミリ秒）")
-    codec: Optional[str] = Field(None, description="コーデック名")
-    note: Optional[str] = Field(None, description="メモ")
+    """Video asset update payload."""
+
+    type: Literal["video"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
+    width: Optional[int] = Field(None, description="Video width in pixels")
+    height: Optional[int] = Field(None, description="Video height in pixels")
+    fps: Optional[int] = Field(None, description="Frames per second")
+    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
+    codec: Optional[str] = Field(None, description="Codec name")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemVoiceUpdate(BaseModel):
-    """Voice アセット更新スキーマ"""
-    type: Literal["voice"] = Field(..., description="アセットタイプ（voice固定）")
-    title: Optional[str] = Field(None, description="タイトル")
-    actor_name: Optional[str] = Field(None, description="声優名")
-    character_name: Optional[str] = Field(None, description="キャラクター名")
-    text: Optional[str] = Field(None, description="音声テキスト")
-    duration_ms: Optional[int] = Field(None, description="再生時間（ミリ秒）")
-    note: Optional[str] = Field(None, description="メモ")
+    """Voice asset update payload."""
+
+    type: Literal["voice"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
+    actor_name: Optional[str] = Field(None, description="Actor or performer name")
+    character_name: Optional[str] = Field(None, description="Character name")
+    text: Optional[str] = Field(None, description="Transcript or spoken text")
+    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemImageUpdate(BaseModel):
-    """画像アセット更新スキーマ"""
-    type: Literal["image"] = Field(..., description="アセットタイプ（image固定）")
-    title: Optional[str] = Field(None, description="タイトル")
-    width: Optional[int] = Field(None, description="画像の幅（ピクセル）")
-    height: Optional[int] = Field(None, description="画像の高さ（ピクセル）")
-    note: Optional[str] = Field(None, description="メモ")
+    """Image asset update payload."""
+
+    type: Literal["image"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
+    width: Optional[int] = Field(None, description="Image width in pixels")
+    height: Optional[int] = Field(None, description="Image height in pixels")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemYoutubeUpdate(BaseModel):
-    """YouTube アセット更新スキーマ"""
-    type: Literal["youtube"] = Field(..., description="アセットタイプ（youtube固定）")
-    title: Optional[str] = Field(None, description="タイトル")
-    video_id: Optional[str] = Field(None, description="YouTube 動画ID")
-    youtube_url: Optional[str] = Field(None, description="YouTube 動画URL")
-    channel_name: Optional[str] = Field(None, description="チャンネル名")
-    duration_ms: Optional[int] = Field(None, description="再生時間（ミリ秒）")
-    thumbnail_url: Optional[str] = Field(None, description="サムネイルURL")
-    note: Optional[str] = Field(None, description="メモ")
+    """YouTube asset update payload."""
+
+    type: Literal["youtube"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
+    video_id: Optional[str] = Field(None, description="YouTube video ID")
+    youtube_url: Optional[str] = Field(None, description="YouTube URL")
+    channel_name: Optional[str] = Field(None, description="Channel name")
+    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
+    thumbnail_url: Optional[str] = Field(None, description="Thumbnail URL")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemImageCreate(BaseModel):
-    """画像アセット作成スキーマ
+    """Placeholder schema for multipart image create requests.
 
-    Note: ファイルアップロード時は Form データとして送信
-    - file: UploadFile (multipart/form-data)
-    - title: str
-    - width: int (optional, 0の場合は自動検出)
-    - height: int (optional, 0の場合は自動検出)
-    - note: str (optional)
-    - meta: JSON string (optional)
+    File-backed create endpoints use multipart form fields instead of a single
+    JSON body schema.
     """
-    pass  # Form データで受け取るため、ここではスキーマ定義なし
+
+    pass  # Multipart requests are documented at the endpoint layer.
 
 
 class AssetItemYoutubeCreate(BaseModel):
-    """YouTube アセット作成スキーマ"""
-    title: Optional[str] = Field(None, description="タイトル（省略時はYouTube APIから自動取得）")
-    youtube_url: str = Field(..., description="YouTube 動画URL")
-    note: str = Field(default="", description="メモ")
-    meta: Dict[str, Any] = Field(default_factory=dict, description="追加メタデータ")
+    """YouTube asset create payload."""
+
+    title: Optional[str] = Field(None, description="Optional title override")
+    youtube_url: str = Field(..., description="YouTube URL")
+    note: str = Field(default="", description="Free-form note")
+    meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
 
 
 class AssetItemLinkUpdate(BaseModel):
-    """Link アセット更新スキーマ"""
-    type: Literal["link"] = Field(..., description="アセットタイプ（link固定）")
-    title: Optional[str] = Field(None, description="タイトル")
+    """Link asset update payload."""
+
+    type: Literal["link"] = Field(..., description="Asset type")
+    title: Optional[str] = Field(None, description="Asset title")
     url: Optional[str] = Field(None, description="URL")
-    link_type: Optional[str] = Field(None, description="リンクタイプ（official_site, review等）")
-    site_name: Optional[str] = Field(None, description="サイト名")
-    description: Optional[str] = Field(None, description="説明")
-    note: Optional[str] = Field(None, description="メモ")
+    link_type: Optional[str] = Field(None, description="Link classification")
+    site_name: Optional[str] = Field(None, description="Site name")
+    description: Optional[str] = Field(None, description="Short description")
+    note: Optional[str] = Field(None, description="Free-form note")
 
 
 class AssetItemLinkCreate(BaseModel):
-    """Link アセット作成スキーマ"""
-    title: Optional[str] = Field(None, description="タイトル（省略時はURLから自動取得）")
+    """Link asset create payload."""
+
+    title: Optional[str] = Field(None, description="Optional title override")
     url: str = Field(..., description="URL")
-    link_type: str = Field(default="other", description="リンクタイプ（official_site, review等）")
-    site_name: Optional[str] = Field(None, description="サイト名（省略時はURLから自動取得）")
-    description: Optional[str] = Field(None, description="説明（省略時はURLから自動取得）")
-    note: str = Field(default="", description="メモ")
-    meta: Dict[str, Any] = Field(default_factory=dict, description="追加メタデータ")
+    link_type: str = Field(default="other", description="Link classification")
+    site_name: Optional[str] = Field(None, description="Optional site name override")
+    description: Optional[str] = Field(None, description="Optional description override")
+    note: str = Field(default="", description="Free-form note")
+    meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
 
 
-# Discriminated Union for type-safe updates
 AssetItemTypedUpdate = Union[
     AssetItemAudioUpdate,
     AssetItemVideoUpdate,
@@ -118,6 +123,7 @@ AssetItemTypedUpdate = Union[
 # =============================================================================
 # AssetItemTag Schemas
 # =============================================================================
+
 
 class AssetItemTagCreate(BaseModel):
     name: str
@@ -142,7 +148,8 @@ class AssetItemTagUpdate(BaseModel):
 
 
 class AddTagsRequest(BaseModel):
-    """アセットにタグを追加するリクエスト"""
+    """Request payload for attaching tags to an asset."""
+
     tag_names: list[str]
 
     @field_validator("tag_names")
@@ -150,7 +157,6 @@ class AddTagsRequest(BaseModel):
     def validate_tag_names(cls, v):
         if not v:
             raise ValueError("At least one tag name is required")
-        # 空文字列を除外
         cleaned = [name.strip() for name in v if name and name.strip()]
         if not cleaned:
             raise ValueError("At least one valid tag name is required")
@@ -161,18 +167,16 @@ class AddTagsRequest(BaseModel):
 # Response Schemas
 # =============================================================================
 
-# AssetItemTag Response（動的生成 with TYPE_CHECKING）
+
 if TYPE_CHECKING:
-    # 型チェック時: BaseModel として扱う（Pylance エラー回避）
     AssetItemTagResponse = BaseModel
 else:
-    # 実行時: 動的生成
     AssetItemTagResponse = AssetItemTagModel.get_response_schema()
 
 
-# AssetItem Response（Union型 - type別に構造が変わる）
 class AssetItemBaseResponse(BaseModel):
-    """AssetItem の共通フィールド"""
+    """Base response fields shared by all asset types."""
+
     id: int
     title: str
     type: str
@@ -187,7 +191,8 @@ class AssetItemBaseResponse(BaseModel):
 
 
 class AssetItemAudioResponse(AssetItemBaseResponse):
-    """Audio アセット Response"""
+    """Audio asset response."""
+
     type: Literal["audio"]
     duration_ms: int | None = None
     type_id: int | None = None
@@ -195,7 +200,8 @@ class AssetItemAudioResponse(AssetItemBaseResponse):
 
 
 class AssetItemVideoResponse(AssetItemBaseResponse):
-    """Video アセット Response"""
+    """Video asset response."""
+
     type: Literal["video"]
     width: int | None = None
     height: int | None = None
@@ -207,7 +213,8 @@ class AssetItemVideoResponse(AssetItemBaseResponse):
 
 
 class AssetItemVoiceResponse(AssetItemBaseResponse):
-    """Voice アセット Response"""
+    """Voice asset response."""
+
     type: Literal["voice"]
     actor_name: str | None = None
     character_name: str | None = None
@@ -218,7 +225,8 @@ class AssetItemVoiceResponse(AssetItemBaseResponse):
 
 
 class AssetItemImageResponse(AssetItemBaseResponse):
-    """Image アセット Response"""
+    """Image asset response."""
+
     type: Literal["image"]
     width: int | None = None
     height: int | None = None
@@ -227,7 +235,8 @@ class AssetItemImageResponse(AssetItemBaseResponse):
 
 
 class AssetItemYoutubeResponse(AssetItemBaseResponse):
-    """YouTube アセット Response"""
+    """YouTube asset response."""
+
     type: Literal["youtube"]
     video_id: str | None = None
     youtube_url: str | None = None
@@ -239,7 +248,8 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
 
 
 class AssetItemLinkResponse(AssetItemBaseResponse):
-    """Link アセット Response"""
+    """Link asset response."""
+
     type: Literal["link"]
     url: str | None = None
     link_type: str | None = None
@@ -249,7 +259,6 @@ class AssetItemLinkResponse(AssetItemBaseResponse):
     tags: List["AssetItemTagResponse"] | None = None
 
 
-# Discriminated Union（type フィールドで判別）
 AssetItemResponse = Annotated[
     Union[
         AssetItemAudioResponse,
@@ -259,7 +268,7 @@ AssetItemResponse = Annotated[
         AssetItemYoutubeResponse,
         AssetItemLinkResponse,
     ],
-    Field(discriminator='type')
+    Field(discriminator="type"),
 ]
 
 
@@ -267,97 +276,112 @@ AssetItemResponse = Annotated[
 # Specialized Response Schemas
 # =============================================================================
 
-# AssetItem Responses
+
 class AssetItemListResponse(BaseModel):
-    """アセット一覧取得レスポンス"""
+    """Asset list response."""
+
     items: List[AssetItemResponse]
     total: int | None = None
 
 
 class AssetItemDetailResponse(BaseModel):
-    """アセット詳細取得レスポンス"""
+    """Asset detail response."""
+
     item: AssetItemResponse
 
 
 class AssetItemAudioCreateResponse(BaseModel):
-    """Audio アセット作成レスポンス"""
+    """Audio asset create response."""
+
     item: AssetItemAudioResponse
 
 
 class AssetItemVideoCreateResponse(BaseModel):
-    """Video アセット作成レスポンス"""
+    """Video asset create response."""
+
     item: AssetItemVideoResponse
 
 
 class AssetItemImageCreateResponse(BaseModel):
-    """画像アセット作成レスポンス"""
+    """Image asset create response."""
+
     item: AssetItemImageResponse
 
 
 class AssetItemYoutubeCreateResponse(BaseModel):
-    """YouTube アセット作成レスポンス"""
+    """YouTube asset create response."""
+
     item: AssetItemYoutubeResponse
 
 
 class AssetItemLinkCreateResponse(BaseModel):
-    """Link アセット作成レスポンス"""
+    """Link asset create response."""
+
     item: AssetItemLinkResponse
 
 
 class AssetItemUpdateResponse(BaseModel):
-    """アセット更新レスポンス"""
+    """Asset update response."""
+
     item: AssetItemResponse
 
 
 class AssetItemDeleteResponse(BaseModel):
-    """アセット削除レスポンス"""
+    """Asset delete response."""
+
     message: str
     item: AssetItemResponse
 
 
-# Tag Operation Responses
 class AssetItemRestoreResponse(BaseModel):
-    """Restore response for asset items."""
+    """Asset restore response."""
+
     message: str
     item: AssetItemResponse
 
 
 class AddTagsResponse(BaseModel):
-    """タグ追加レスポンス"""
+    """Add-tags response."""
+
     message: str
     added_tags: List["AssetItemTagResponse"]
     item: AssetItemResponse
 
 
 class RemoveTagResponse(BaseModel):
-    """タグ削除レスポンス"""
+    """Remove-tag response."""
+
     message: str
     item: AssetItemResponse
 
 
-# AssetItemTag Responses
 class AssetItemTagListResponse(BaseModel):
-    """タグ一覧取得レスポンス"""
+    """Tag list response."""
+
     items: List["AssetItemTagResponse"]
     total: int | None = None
 
 
 class AssetItemTagDetailResponse(BaseModel):
-    """タグ詳細取得レスポンス"""
+    """Tag detail response."""
+
     item: "AssetItemTagResponse"
 
 
 class AssetItemTagCreateResponse(BaseModel):
-    """タグ作成レスポンス"""
+    """Tag create response."""
+
     item: "AssetItemTagResponse"
 
 
 class AssetItemTagUpdateResponse(BaseModel):
-    """タグ更新レスポンス"""
+    """Tag update response."""
+
     item: "AssetItemTagResponse"
 
 
 class AssetItemTagDeleteResponse(BaseModel):
-    """タグ削除レスポンス"""
+    """Tag delete response."""
+
     message: str
     item: "AssetItemTagResponse"
