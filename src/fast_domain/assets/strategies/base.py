@@ -1,93 +1,66 @@
-"""Asset type strategy base class"""
+"""Asset strategy base classes."""
+
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, TYPE_CHECKING
+from typing import Any, Dict, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel
 
 
 class AssetTypeStrategy(ABC):
-    """Asset type specific logic encapsulation
+    """Base interface for asset-type-specific behavior.
 
-    各 asset type の固有ロジックを実装するための基底クラス。
-    Strategy Pattern を使用して、type ごとの処理を分離します。
+    Concrete strategies own create-time validation, metadata enrichment, and
+    type-specific update application for one asset type.
     """
 
     @abstractmethod
     async def create_asset(
         self,
-        service: Any,  # AssetItemService
+        service: Any,
         title: Optional[str] = None,
         note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
-        **type_specific_params
+        **type_specific_params,
     ) -> "AssetItemModel":
-        """Type固有のアセット作成処理
+        """Create an asset for this strategy.
 
         Args:
-            service: AssetItemService インスタンス
-            title: アセットタイトル
-            note: メモ
-            metadata: メタデータ辞書
-            **type_specific_params: Type固有のパラメータ
-                - audio: file, duration_ms
-                - video: file, width, height, fps, duration_ms, codec
-                - youtube: youtube_url
+            service: Asset creation service instance that provides session and
+                repository access.
+            title: Optional asset title.
+            note: Optional free-form note.
+            metadata: Optional metadata dictionary supplied by the caller.
+            **type_specific_params: Asset-type-specific fields such as file,
+                dimensions, URLs, or duration values.
 
         Returns:
-            作成された AssetItemModel
-
-        Raises:
-            ValidationError: バリデーションエラー
-            DuplicateResourceError: タイトル重複
-            ServiceError: その他のエラー
+            The created asset model.
         """
         pass
 
     @abstractmethod
     def validate_create(self, data: Dict[str, Any]) -> None:
-        """作成時のバリデーション
-
-        Args:
-            data: 作成リクエストデータ
-
-        Raises:
-            ValidationError: バリデーションエラー
-        """
+        """Validate create-time payload data for this asset type."""
         pass
 
     @abstractmethod
     def validate_update(self, data: Dict[str, Any]) -> None:
-        """更新時のバリデーション
-
-        Args:
-            data: 更新リクエストデータ
-
-        Raises:
-            ValidationError: バリデーションエラー
-        """
+        """Validate update payload data for this asset type."""
         pass
 
     @abstractmethod
     def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        """更新データを asset item に適用
-
-        Args:
-            asset_item: AssetItemModel インスタンス
-            update_data: 更新データ辞書
-        """
+        """Apply validated update fields to the asset's type-specific model."""
         pass
 
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        """外部APIからメタデータを取得（オプション）
-
-        Args:
-            **kwargs: type 固有のパラメータ
-
-        Returns:
-            メタデータ辞書、または None
-        """
+        """Fetch metadata synchronously when the strategy supports it."""
         return None
 
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
+        """Async wrapper for metadata fetching.
+
+        Strategies can override this when they have a dedicated async path.
+        """
         return self.fetch_metadata(**kwargs)
