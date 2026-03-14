@@ -113,12 +113,12 @@ async def read_asset_items(
 ):
     """List asset items."""
     repo = AssetItemRepository(session=session)
-    filters = repo._build_filters(filter_params)
+    filters = []
     find_options = {**pagination, **order_params}
     if deleted_only:
         filters.append(repo.model.deleted_at.is_not(None))
         find_options["include_deleted"] = True
-    records = await repo.find(filters=filters, **find_options)
+    records = await repo.find(params=filter_params, filters=filters, **find_options)
     return list_response(serialize_asset_items(records))
 
 
@@ -319,10 +319,9 @@ async def read_tags(
 ):
     """List tags."""
     repo = AssetItemTagRepository(session=session)
-    filters = repo._build_filters(filter_params)
     if order_params.get("order_by") is None:
         order_params["order_by"] = repo.model.name.asc()
-    records = await repo.find(filters=filters, **pagination, **order_params)
+    records = await repo.find(params=filter_params, **pagination, **order_params)
     return list_response([serialize_asset_tag(record) for record in records])
 
 

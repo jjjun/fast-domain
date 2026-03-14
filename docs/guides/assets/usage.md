@@ -60,6 +60,12 @@ Current generic update/read/delete endpoints:
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
 
+List filtering notes:
+
+- `GET /assets/items` returns active assets only
+- `GET /assets/items?deleted_only=true` returns soft-deleted assets only
+- there is no generic mode that mixes active and deleted assets in one response today
+
 Tag endpoints also exist under `/assets/tags` and `/assets/items/{item_id}/tags`.
 
 ## Minimal Usage Examples

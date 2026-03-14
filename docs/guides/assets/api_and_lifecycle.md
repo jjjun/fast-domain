@@ -19,6 +19,18 @@ Asset item endpoints:
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
 
+Current list query options:
+
+- `title`
+- `type`
+- `order_by`
+- `offset`
+- `limit`
+- `deleted_only`
+
+`deleted_only=true` returns only soft-deleted assets.
+Without it, `GET /assets/items` returns only active assets.
+
 Type-specific create endpoints:
 
 - `POST /assets/audios`
@@ -165,6 +177,7 @@ Effects:
 - the row remains in the database
 - duplicate identity checks still see the deleted row
 - file content is not removed at this stage
+- `GET /assets/items` no longer returns the row unless `deleted_only=true` is requested
 
 ### Restore
 

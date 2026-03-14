@@ -70,6 +70,17 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Services: `src/fast_domain/assets/services/`
 - Restore and purge tasks: `src/fast_domain/assets/tasks/assets.py`
 
+## Current List Semantics
+
+`GET /assets/items` defaults to active assets only.
+
+Current supported list modes:
+
+- default: active assets only
+- `deleted_only=true`: soft-deleted assets only
+
+There is no generic `include_deleted` mode in the HTTP API today.
+
 ## Document Map
 
 - [Usage](./usage.md)
