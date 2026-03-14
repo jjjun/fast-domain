@@ -135,4 +135,6 @@ The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and c
 - `purge_assets`
 - `restore_assets`
 
+`restore_assets` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
+
 If a consumer project wants this task loaded through the task system, it should ensure assets task packages are included in the effective task discovery config.

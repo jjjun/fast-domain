@@ -78,3 +78,63 @@ def test_restore_assets_task_parses_asset_ids(monkeypatch, raw_value, expected):
 def test_restore_assets_task_rejects_invalid_asset_ids(raw_value):
     with pytest.raises(ValueError):
         restore_assets.body(None, asset_ids=raw_value)
+
+
+def test_restore_assets_task_uses_interactive_selection_when_asset_ids_missing(monkeypatch):
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._select_deleted_asset_ids",
+        lambda: [5, 8],
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._execute_restore_assets",
+        lambda asset_ids: {"requested_ids": asset_ids, "restored_count": len(asset_ids)},
+    )
+
+    result = restore_assets.body(None)
+
+    assert result == {"requested_ids": [5, 8], "restored_count": 2}
+
+
+def test_restore_assets_task_returns_empty_result_when_interactive_selection_cancelled(monkeypatch):
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._select_deleted_asset_ids",
+        lambda: [],
+    )
+
+    result = restore_assets.body(None)
+
+    assert result == {"requested_ids": [], "restored_count": 0, "results": []}
+
+
+def test_restore_assets_task_requires_asset_ids_in_non_interactive_mode(monkeypatch):
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        lambda: False,
+    )
+
+    with pytest.raises(ValueError, match="asset_ids is required in non-interactive mode"):
+        restore_assets.body(None)
+
+
+def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._list_deleted_assets",
+        lambda: [
+            {"id": 10, "title": "first", "type": "link", "deleted_at": "2026-03-14T00:00:00"},
+            {"id": 11, "title": "second", "type": "image", "deleted_at": "2026-03-14T01:00:00"},
+        ],
+    )
+    responses = iter(["3", "1, 2"])
+    monkeypatch.setattr("builtins.input", lambda _: next(responses))
+
+    from fast_domain.assets.tasks.assets import _select_deleted_asset_ids
+
+    assert _select_deleted_asset_ids() == [10, 11]

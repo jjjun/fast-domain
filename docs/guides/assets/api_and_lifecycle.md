@@ -188,6 +188,12 @@ Current limitation:
 - restore only affects the generic asset row
 - if a consumer project removed or detached project-side relations during soft delete, those relations are not rebuilt automatically by the generic restore flow
 
+The task-side restore flow is exposed as `restore_assets`.
+
+- when `asset_ids` is provided, it restores those IDs
+- when `asset_ids` is omitted in an interactive terminal, it prints the current soft-deleted assets and prompts for list-number selection
+- in non-interactive execution, `asset_ids` is still required so the task does not block waiting for input
+
 ### Purge
 
 Purge is not part of the HTTP API. It is handled by `AssetPurgeService` and the `purge_assets` task.

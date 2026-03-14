@@ -132,6 +132,9 @@ Logical restore is handled by:
 - `POST /assets/items/{id}/restore`
 - `fast_domain.assets.tasks.assets.restore_assets`
 
+`restore_assets` accepts `asset_ids="1,2,3"` in non-interactive contexts.
+If `asset_ids` is omitted in an interactive terminal, the task prints the current soft-deleted assets and lets the operator choose by list number.
+
 Restore currently means:
 
 - the asset row becomes active again
