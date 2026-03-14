@@ -208,3 +208,41 @@ def test_list_deleted_assets_returns_deleted_assets_sorted_by_deleted_at_desc(
     assert [asset["id"] for asset in result] == [newer_asset.id, older_asset.id]
     assert [asset["title"] for asset in result] == ["newer-deleted", "older-deleted"]
     assert all(asset["deleted_at"] for asset in result)
+
+
+def test_list_deleted_assets_materializes_values_before_transaction_closes(
+    db_test,
+    monkeypatch,
+):
+    @contextmanager
+    def fake_transaction():
+        try:
+            yield db_test
+            db_test.commit()
+        finally:
+            db_test.expunge_all()
+            db_test.close()
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_transaction",
+        fake_transaction,
+    )
+
+    asset = make_test_asset_item(
+        title="detached-safe",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add(asset)
+    db_test.flush()
+    asset.soft_delete()
+    expected_id = asset.id
+    db_test.commit()
+
+    result = _list_deleted_assets()
+
+    assert len(result) == 1
+    assert result[0]["id"] == expected_id
+    assert result[0]["title"] == "detached-safe"
+    assert result[0]["type"] == AssetType.LINK.value
+    assert result[0]["deleted_at"]

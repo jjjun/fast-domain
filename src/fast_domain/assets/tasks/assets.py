@@ -75,16 +75,15 @@ def _list_deleted_assets() -> list[dict]:
     with _db_manager.get_sync_transaction() as session:
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
         deleted_assets = repo.find_deleted(order_by="deleted_at:desc")
-
-    return [
-        {
-            "id": asset.id,
-            "title": asset.title,
-            "type": asset.type.value,
-            "deleted_at": asset.deleted_at.isoformat() if asset.deleted_at else "",
-        }
-        for asset in deleted_assets
-    ]
+        return [
+            {
+                "id": asset.id,
+                "title": asset.title,
+                "type": asset.type.value,
+                "deleted_at": asset.deleted_at.isoformat() if asset.deleted_at else "",
+            }
+            for asset in deleted_assets
+        ]
 
 
 def _select_deleted_asset_ids() -> list[int]:
