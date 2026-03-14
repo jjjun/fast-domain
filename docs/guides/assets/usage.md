@@ -96,6 +96,12 @@ curl -X POST http://localhost:8110/assets/images \
   -F "height=0"
 ```
 
+For file-backed create endpoints (`/assets/audios`, `/assets/videos`, `/assets/images`):
+
+- `file` is required
+- `title` is optional
+- if `title` is omitted, the API derives a fallback title from the uploaded filename
+
 `meta` handling:
 
 - JSON create endpoints expect `meta` as an object
@@ -132,6 +138,8 @@ Physical deletion is handled by purge:
 
 - `AssetPurgeService`
 - `fast_domain.assets.tasks.assets.purge_assets`
+
+`purge_assets` also accepts `limit` when an operator wants to process purge candidates in smaller batches.
 
 Logical restore is handled by:
 

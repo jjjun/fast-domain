@@ -69,24 +69,27 @@ High-level flow:
 ### Audio
 
 - Request type: `multipart/form-data`
-- Required: `file`, `title`
-- Optional: `duration_ms`, `note`, `meta`
+- Required: `file`
+- Optional: `title`, `duration_ms`, `note`, `meta`
 - Identity: SHA-256 content hash
+- Special behavior: if `title` is omitted, the filename is used to derive a fallback title
 
 ### Video
 
 - Request type: `multipart/form-data`
-- Required: `file`, `title`
-- Optional: `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
+- Required: `file`
+- Optional: `title`, `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
 - Identity: SHA-256 content hash
 - Constraint: only `.mp4` files are accepted by the current strategy
+- Special behavior: if `title` is omitted, the filename is used to derive a fallback title
 
 ### Image
 
 - Request type: `multipart/form-data`
-- Required: `file`, `title`
-- Optional: `width`, `height`, `note`, `meta`
+- Required: `file`
+- Optional: `title`, `width`, `height`, `note`, `meta`
 - Identity: SHA-256 content hash
+- Special behavior: if `title` is omitted, the filename is used to derive a fallback title
 - Special behavior: if `width == 0` or `height == 0`, dimensions are auto-detected from the uploaded image
 
 ### YouTube
@@ -210,6 +213,11 @@ The task-side restore flow is exposed as `restore_assets`.
 ### Purge
 
 Purge is not part of the HTTP API. It is handled by `AssetPurgeService` and the `purge_assets` task.
+
+Task-side notes:
+
+- `purge_assets(limit=...)` can cap how many purge candidates are processed in one run
+- when `limit` is omitted, the task processes all current purge candidates
 
 Current purge behavior:
 
