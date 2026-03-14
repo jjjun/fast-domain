@@ -48,6 +48,21 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 **decorators/README.md を読まずにデコレータを使用しないでください。**
 
+### アセット機能に関する作業を行う場合
+
+**必ず `docs/guides/assets/README.md` を最初に読んでください。**
+
+あわせて、`docs/guides/assets/` 配下（`usage.md`, `configuration.md`, `api_and_lifecycle.md`）も必要に応じて参照してください。
+
+このガイドには以下の重要な情報があります:
+- アセット機能の責務と対象外
+- 現在サポートされているアセット種別
+- `DELETE`, restore, purge の意味の違い
+- 重複防止のための identity ルール
+- `src/fast_domain/assets/` 配下の主要コンポーネント
+
+**assets/README.md を読まずにアセット機能の仕様を判断しないでください。**
+
 ## 📚 ドキュメント構造
 
 ```
@@ -59,6 +74,11 @@ docs/
 │   │   └── async_testing.md
 │   ├── architecture_vision.md        # プロジェクトの設計思想
 │   ├── lifecycle_hooks_guide.md
+│   ├── assets/
+│   │   ├── README.md                 ⭐ アセット関連はまずこれを読む
+│   │   ├── usage.md
+│   │   ├── configuration.md
+│   │   └── api_and_lifecycle.md
 │   ├── arq/
 │   └── decorators/
 │       ├── README.md                 ⭐ デコレータ関連はまずこれを読む
@@ -83,6 +103,7 @@ fast-domain/
 │   ├── endpoints/            # エンドポイント実装
 │   ├── auth/                 # 認証関連
 │   ├── arq/                  # Arq/Redis 連携
+│   ├── assets/               # アセット機能
 │   ├── files/                # ファイル機能
 │   └── invoke/               # invoke 連携
 ├── tests/                    # テストコード
@@ -201,6 +222,14 @@ fast-domain は repom を基盤としています:
 2. Optional Result Pattern を理解する
 3. Signature Modification Pattern を理解する
 4. 各デコレータの個別ドキュメントを確認する
+
+### アセット機能を扱う前に
+
+1. **必ず `/docs/guides/assets/README.md` を読む**
+2. アセット機能の責務と対象外を理解する
+3. delete / restore / purge の意味の違いを理解する
+4. identity ルールと重複判定の前提を理解する
+5. 必要に応じて `/docs/guides/assets/usage.md`, `/docs/guides/assets/configuration.md`, `/docs/guides/assets/api_and_lifecycle.md` を確認する
 
 ### コードを書くときの原則
 
@@ -331,17 +360,19 @@ poetry run pytest -x
 1. **テストコードを書く前に `docs/guides/testing/README.md` を必ず読む**
 2. **デコレータを使う前に `docs/guides/decorators/README.md` を必ず読む**
 3. **設定処理を触る前に `docs/guides/config_hook.md` と `submod/repom/docs/guides/features/config_hook_guide.md` を必ず読む**
-4. Mock と実DB の使い分けを理解する
-5. Transaction Rollback パターンを理解する
-6. Optional Result Pattern を理解する
-7. repom への依存を理解する
-8. カバレッジを維持する（65%以上）
-9. テストファーストで開発する
+4. **アセット機能を触る前に `docs/guides/assets/README.md` を必ず読む**
+5. Mock と実DB の使い分けを理解する
+6. Transaction Rollback パターンを理解する
+7. Optional Result Pattern を理解する
+8. repom への依存を理解する
+9. カバレッジを維持する（65%以上）
+10. テストファーストで開発する
 
 ### 作業開始時のチェックリスト
 
 - [ ] 関連ドキュメントを読んだ？
 - [ ] 設定処理に関係するなら `docs/guides/config_hook.md` を読んだ？
+- [ ] アセット機能に関係するなら `docs/guides/assets/README.md` を読んだ？
 - [ ] テスト戦略を決めた？（Mock or 実DB）
 - [ ] Fixtures を理解した？
 - [ ] Optional Result Pattern を理解した？
@@ -349,4 +380,4 @@ poetry run pytest -x
 
 ---
 
-**最終更新:** 2026-03-08
+**最終更新:** 2026-03-14

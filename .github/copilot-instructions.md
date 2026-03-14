@@ -25,11 +25,18 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
    - `src/fast_domain/config_hook.py` による fast-domain / repom 設定統合
    - `router_paths`, `lifecycle_hooks`, `data_path`, `auth`, `arq`, `tasks` の決定箇所
 
-4. **[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)**
+4. **[Assets Guide](../docs/guides/assets/README.md)**
+   - アセット機能の責務と対象外
+   - サポートされているアセット種別
+   - delete / restore / purge の意味の違い
+   - identity ルールと主要コンポーネント
+   - 関連資料: `../docs/guides/assets/` 配下（`usage.md`, `configuration.md`, `api_and_lifecycle.md`）
+
+5. **[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)**
    - `CONFIG_HOOK` の基盤仕様
    - `module:function` 形式と `return config` の要件
 
-5. **[Architecture Vision](../docs/guides/architecture_vision.md)**
+6. **[Architecture Vision](../docs/guides/architecture_vision.md)**
    - プロジェクトの設計思想
    - 将来の拡張計画
 
@@ -74,6 +81,18 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - fast-domain の認証、Invoke、Arq の有効化は標準 hook に依存する
 - 設定変更時は `src/fast_domain/config.py` と `src/fast_domain/config_hook.py` を分けて読む
 
+### アセット機能を扱うとき
+
+**必ず `../docs/guides/assets/README.md` を参照してください。**
+
+必要に応じて、`../docs/guides/assets/usage.md`、`../docs/guides/assets/configuration.md`、`../docs/guides/assets/api_and_lifecycle.md` も参照してください。
+
+重要なポイント:
+- アセット機能の責務と対象外を先に確認する
+- 現在サポートされているアセット種別を確認する
+- delete / restore / purge の意味の違いを混同しない
+- identity ルールと重複判定の前提を確認する
+
 ## プロジェクト構造
 
 ```
@@ -85,6 +104,7 @@ fast-domain/
 │   ├── endpoints/            # エンドポイント実装
 │   ├── auth/                 # 認証関連
 │   ├── arq/                  # Arq/Redis 連携
+│   ├── assets/               # アセット機能
 │   ├── files/                # ファイル機能
 │   └── invoke/               # invoke 連携
 ├── tests/                    # テストコード
@@ -129,19 +149,21 @@ fast-domain/
 1. **要件確認** → `../docs/guides/` を確認
 2. **テスト設計** → `../docs/guides/testing/README.md` を参照
 3. **設定確認** → 設定処理を触る場合は `../docs/guides/config_hook.md` と `../submod/repom/docs/guides/features/config_hook_guide.md` を参照
-4. **実装** → デコレータを使う場合は `../docs/guides/decorators/` を参照
-5. **テスト実行** → `poetry run pytest`
-6. **カバレッジ確認** → `htmlcov/index.html`
+4. **機能確認** → アセット機能を触る場合は `../docs/guides/assets/README.md` を参照
+5. **実装** → デコレータを使う場合は `../docs/guides/decorators/` を参照
+6. **テスト実行** → `poetry run pytest`
+7. **カバレッジ確認** → `htmlcov/index.html`
 
 ## 注意事項
 
 - **必ず testing/README.md を読んでからテストを書く**
 - **必ず decorators/ を読んでからデコレータを使う**
 - **必ず config_hook ガイドを読んでから設定処理を判断する**
+- **必ず assets/README.md を読んでからアセット機能の仕様を判断する**
 - repom への依存を理解する
 - Transaction Rollback パターンを理解する
 - Optional Result Pattern を理解する
 
 ---
 
-**最終更新:** 2026-03-08
+**最終更新:** 2026-03-14
