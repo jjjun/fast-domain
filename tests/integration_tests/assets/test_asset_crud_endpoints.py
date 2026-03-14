@@ -16,7 +16,7 @@ from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 def _post_audio_asset(
     assets_api_client,
     *,
-    title: str = "Sample Audio",
+    title: str | None = "Sample Audio",
     audio_bytes: bytes = b"fake audio data",
     duration_ms: str = "1234",
     note: str = "Sample note",
@@ -26,18 +26,19 @@ def _post_audio_asset(
         "file": ("sample.mp3", io.BytesIO(audio_bytes), "audio/mpeg"),
     }
     data = {
-        "title": title,
         "duration_ms": duration_ms,
         "note": note,
         "meta": json.dumps(meta or {"language": "ja"}),
     }
+    if title is not None:
+        data["title"] = title
     return assets_api_client.post("/assets/audios", files=files, data=data)
 
 
 def _post_video_asset(
     assets_api_client,
     *,
-    title: str = "Sample Video",
+    title: str | None = "Sample Video",
     video_bytes: bytes = b"fake video data",
     width: str = "1920",
     height: str = "1080",
@@ -51,7 +52,6 @@ def _post_video_asset(
         "file": ("sample.mp4", io.BytesIO(video_bytes), "video/mp4"),
     }
     data = {
-        "title": title,
         "width": width,
         "height": height,
         "fps": fps,
@@ -60,6 +60,8 @@ def _post_video_asset(
         "note": note,
         "meta": json.dumps(meta or {"language": "ja"}),
     }
+    if title is not None:
+        data["title"] = title
     return assets_api_client.post("/assets/videos", files=files, data=data)
 
 
@@ -121,6 +123,34 @@ async def test_create_video_asset_upload(
     assert stored_video_records[0].fps == 30
     assert stored_video_records[0].duration_ms == 5432
     assert stored_video_records[0].codec == "h264"
+
+
+def test_create_audio_asset_generates_title_from_filename(
+    assets_api_client,
+    configure_upload_dirs,
+) -> None:
+    response = _post_audio_asset(
+        assets_api_client,
+        title=None,
+        audio_bytes=b"generated audio data",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["title"] == "sample"
+
+
+def test_create_video_asset_generates_title_from_filename(
+    assets_api_client,
+    configure_upload_dirs,
+) -> None:
+    response = _post_video_asset(
+        assets_api_client,
+        title="   ",
+        video_bytes=b"generated video data",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["title"] == "sample"
 
 
 def test_create_video_asset_rejects_non_mp4(

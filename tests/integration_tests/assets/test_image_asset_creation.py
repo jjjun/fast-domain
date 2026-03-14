@@ -65,6 +65,26 @@ def test_create_image_asset_auto_detect_size(assets_api_client, configure_upload
     assert item["height"] == 100
 
 
+def test_create_image_asset_generates_title_from_filename(
+    assets_api_client,
+    configure_upload_dirs,
+    sample_image,
+):
+    response = assets_api_client.post(
+        "/assets/images",
+        files={"file": ("cover-art.png", sample_image, "image/png")},
+        data={
+            "width": 100,
+            "height": 100,
+            "note": "",
+            "meta": "{}",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["title"] == "cover-art"
+
+
 def test_create_image_asset_duplicate_title(assets_api_client, configure_upload_dirs, sample_image):
     response1 = assets_api_client.post(
         "/assets/images",

@@ -193,7 +193,7 @@ async def restore_asset_item(item_id: int, session: AsyncSession = Depends(get_a
 @router.post("/audios", response_model=AssetItemAudioCreateResponse)
 async def create_asset_item_audio(
     file: UploadFile = File(...),
-    title: str = Form(...),
+    title: Optional[str] = Form(None),
     duration_ms: int = Form(0),
     note: str = Form(""),
     meta: str = Form("{}"),
@@ -214,7 +214,7 @@ async def create_asset_item_audio(
 @router.post("/videos", response_model=AssetItemVideoCreateResponse)
 async def create_asset_item_video(
     file: UploadFile = File(...),
-    title: str = Form(...),
+    title: Optional[str] = Form(None),
     width: int = Form(0),
     height: int = Form(0),
     fps: int = Form(0),
@@ -243,7 +243,7 @@ async def create_asset_item_video(
 @router.post("/images", response_model=AssetItemImageCreateResponse)
 async def create_asset_item_image(
     file: UploadFile = File(...),
-    title: str = Form(...),
+    title: Optional[str] = Form(None),
     width: int = Form(0),
     height: int = Form(0),
     note: str = Form(""),

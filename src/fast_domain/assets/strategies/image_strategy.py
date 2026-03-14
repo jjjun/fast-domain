@@ -1,11 +1,13 @@
-"""Image asset type strategy"""
-from typing import Dict, Any, Optional
-from fastapi import UploadFile
 from io import BytesIO
-from fast_domain.assets.strategies.base import AssetTypeStrategy
+from typing import Dict, Any, Optional
+
+from fastapi import UploadFile
+
 from fast_domain.assets.models.asset_item import AssetType, AssetItemModel
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.asset_title_service import AssetTitleService
+from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.exceptions import ValidationError, DuplicateResourceError, ServiceError
 
 
@@ -15,7 +17,7 @@ class ImageStrategy(AssetTypeStrategy):
     async def create_asset(
         self,
         service: Any,
-        title: str,
+        title: Optional[str] = None,
         note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
         **type_specific_params
@@ -31,6 +33,11 @@ class ImageStrategy(AssetTypeStrategy):
         if not file:
             raise ValidationError("file is required for image asset")
 
+        title = AssetTitleService.resolve_upload_title(
+            provided_title=title,
+            file=file,
+            asset_label="Image",
+        )
         metadata = metadata or {}
         identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(file)
         await AssetIdentityService.ensure_unique_identity(

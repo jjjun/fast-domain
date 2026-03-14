@@ -17,7 +17,7 @@ class AssetTypeStrategy(ABC):
     async def create_asset(
         self,
         service: Any,  # AssetItemService
-        title: str,
+        title: Optional[str] = None,
         note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
         **type_specific_params
