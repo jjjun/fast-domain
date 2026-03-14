@@ -74,7 +74,7 @@ def _execute_restore_assets(asset_ids: list[int]) -> dict:
 def _list_deleted_assets() -> list[dict]:
     with _db_manager.get_sync_transaction() as session:
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
-        deleted_assets = repo.find_deleted(order_by="deleted_at:desc,id:asc")
+        deleted_assets = repo.find_deleted(order_by="deleted_at:desc")
 
     return [
         {

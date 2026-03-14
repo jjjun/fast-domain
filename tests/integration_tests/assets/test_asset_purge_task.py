@@ -2,7 +2,11 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.tasks.assets import _execute_purge_assets, _execute_restore_assets
+from fast_domain.assets.tasks.assets import (
+    _execute_purge_assets,
+    _execute_restore_assets,
+    _list_deleted_assets,
+)
 from tests.fixtures.assets import make_test_asset_item
 
 
@@ -163,3 +167,44 @@ def test_execute_restore_assets_skips_active_asset(
             "status": "skipped_not_deleted",
         }
     ]
+
+
+def test_list_deleted_assets_returns_deleted_assets_sorted_by_deleted_at_desc(
+    db_test,
+    monkeypatch,
+):
+    @contextmanager
+    def fake_transaction():
+        yield db_test
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_transaction",
+        fake_transaction,
+    )
+
+    older_asset = make_test_asset_item(
+        title="older-deleted",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    newer_asset = make_test_asset_item(
+        title="newer-deleted",
+        type=AssetType.IMAGE,
+        storage_path="",
+    )
+    active_asset = make_test_asset_item(
+        title="active-asset",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add_all([older_asset, newer_asset, active_asset])
+    db_test.flush()
+    older_asset.deleted_at = datetime.now() - timedelta(days=2)
+    newer_asset.deleted_at = datetime.now() - timedelta(days=1)
+    db_test.commit()
+
+    result = _list_deleted_assets()
+
+    assert [asset["id"] for asset in result] == [newer_asset.id, older_asset.id]
+    assert [asset["title"] for asset in result] == ["newer-deleted", "older-deleted"]
+    assert all(asset["deleted_at"] for asset in result)

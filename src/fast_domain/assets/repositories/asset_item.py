@@ -11,6 +11,7 @@ class AssetItemFilterParams(FilterParams):
 
 
 class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
+    allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ["deleted_at"]
     default_order_by = "id:asc"
 
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
@@ -62,13 +63,14 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
                 self.model.deleted_at <= deleted_before,
             ],
             include_deleted=True,
-            order_by="deleted_at:asc,id:asc",
+            order_by="deleted_at:asc",
             limit=limit,
         )
         return [asset.id for asset in matches]
 
 
 class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
+    allowed_order_columns = BaseRepository.allowed_order_columns + ["deleted_at"]
     default_order_by = "id:asc"
 
     def list_purge_candidate_ids(
