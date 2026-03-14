@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.tasks.assets import _execute_purge_assets
+from fast_domain.assets.tasks.assets import _execute_purge_assets, _execute_restore_assets
 from tests.fixtures.assets import make_test_asset_item
 
 
@@ -94,3 +94,72 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
     assert len(calls) == 1
     assert calls[0][0] is db_test
     assert calls[0][1] == asset.id
+
+
+def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
+    db_test,
+    monkeypatch,
+):
+    @contextmanager
+    def fake_transaction():
+        yield db_test
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_transaction",
+        fake_transaction,
+    )
+
+    asset = make_test_asset_item(
+        title="restore-target",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add(asset)
+    db_test.flush()
+    asset.soft_delete()
+    db_test.commit()
+
+    result = _execute_restore_assets([asset.id])
+
+    assert result["restored_count"] == 1
+    assert result["results"] == [
+        {
+            "asset_id": asset.id,
+            "status": "restored",
+        }
+    ]
+    restored_asset = db_test.get(AssetItemModel, asset.id)
+    assert restored_asset is not None
+    assert restored_asset.is_deleted is False
+
+
+def test_execute_restore_assets_skips_active_asset(
+    db_test,
+    monkeypatch,
+):
+    @contextmanager
+    def fake_transaction():
+        yield db_test
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_transaction",
+        fake_transaction,
+    )
+
+    asset = make_test_asset_item(
+        title="active-asset",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add(asset)
+    db_test.commit()
+
+    result = _execute_restore_assets([asset.id])
+
+    assert result["restored_count"] == 0
+    assert result["results"] == [
+        {
+            "asset_id": asset.id,
+            "status": "skipped_not_deleted",
+        }
+    ]

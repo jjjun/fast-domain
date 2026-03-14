@@ -8,6 +8,7 @@ Use `fast_domain.assets` when the consumer project needs a generic asset store w
 
 - typed asset records for `audio`, `video`, `image`, `youtube`, and `link`
 - soft delete and later purge
+- soft delete, restore, and later purge
 - canonical identity checks
 - reusable tags
 - project-specific relation cleanup injected through hooks
@@ -57,6 +58,7 @@ Current generic update/read/delete endpoints:
 - `PATCH /assets/items/{item_id}`
 - `PUT /assets/items/{item_id}`
 - `DELETE /assets/items/{item_id}`
+- `POST /assets/items/{item_id}/restore`
 
 Tag endpoints also exist under `/assets/tags` and `/assets/items/{item_id}/tags`.
 
@@ -110,7 +112,7 @@ Important consequences:
 - soft-deleted rows still reserve their identity
 - the same identity becomes reusable only after purge removes the old row
 
-## Delete And Purge Semantics
+## Delete, Restore, And Purge Semantics
 
 `DELETE /assets/items/{id}` is always logical delete.
 
@@ -124,6 +126,19 @@ Physical deletion is handled by purge:
 
 - `AssetPurgeService`
 - `fast_domain.assets.tasks.assets.purge_assets`
+
+Logical restore is handled by:
+
+- `POST /assets/items/{id}/restore`
+- `fast_domain.assets.tasks.assets.restore_assets`
+
+Restore currently means:
+
+- the asset row becomes active again
+- `deleted_at` is cleared
+- the owned file remains available because soft delete never removed it
+
+Restore does not currently rebuild consumer-project relations that were detached or deleted by project-side soft delete hooks.
 
 If the consumer project needs project-specific relation cleanup, inject it with:
 

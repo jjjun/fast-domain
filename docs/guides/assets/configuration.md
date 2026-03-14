@@ -130,6 +130,9 @@ There are two current modes:
 
 ## Task Discovery Note
 
-The purge task lives in `src/fast_domain/assets/tasks/assets.py` and exposes `purge_assets`.
+The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and currently expose:
+
+- `purge_assets`
+- `restore_assets`
 
 If a consumer project wants this task loaded through the task system, it should ensure assets task packages are included in the effective task discovery config.

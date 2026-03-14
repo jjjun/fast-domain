@@ -316,6 +316,12 @@ class AssetItemDeleteResponse(BaseModel):
 
 
 # Tag Operation Responses
+class AssetItemRestoreResponse(BaseModel):
+    """Restore response for asset items."""
+    message: str
+    item: AssetItemResponse
+
+
 class AddTagsResponse(BaseModel):
     """タグ追加レスポンス"""
     message: str

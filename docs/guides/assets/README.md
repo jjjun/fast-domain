@@ -8,7 +8,7 @@ This guide is the entry point for the current implementation. It focuses on what
 
 - Generic asset models and typed detail models
 - Generic `/assets` API
-- Asset create, read, update, soft delete, purge, and tag services
+- Asset create, read, update, soft delete, restore, purge, and tag services
 - Canonical identity rules for duplicate prevention
 - Optional project-side cleanup hooks for delete and purge
 - Optional YouTube metadata integration
@@ -46,10 +46,11 @@ Current generic create endpoints exist for:
 The current implementation follows these rules:
 
 1. `DELETE /assets/items/{id}` is always a soft delete.
-2. Purge is the physical delete operation.
-3. Purge removes the DB row and owned file for file-backed assets.
-4. Project-specific cleanup is injected with hooks, not embedded in the generic core.
-5. Identity is canonical and checked against active and soft-deleted records.
+2. Restore only clears the generic asset soft-delete state.
+3. Purge is the physical delete operation.
+4. Purge removes the DB row and owned file for file-backed assets.
+5. Project-specific cleanup is injected with hooks, not embedded in the generic core.
+6. Identity is canonical and checked against active and soft-deleted records.
 
 Identity rules:
 
@@ -67,7 +68,7 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
-- Purge task: `src/fast_domain/assets/tasks/assets.py`
+- Restore and purge tasks: `src/fast_domain/assets/tasks/assets.py`
 
 ## Document Map
 

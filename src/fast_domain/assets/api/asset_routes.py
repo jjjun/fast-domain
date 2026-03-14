@@ -17,6 +17,7 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemLinkCreate,
     AssetItemLinkCreateResponse,
     AssetItemListResponse,
+    AssetItemRestoreResponse,
     AssetItemTagCreate,
     AssetItemTagCreateResponse,
     AssetItemTagDeleteResponse,
@@ -35,6 +36,7 @@ from fast_domain.assets.serializers import serialize_asset_item, serialize_asset
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
 from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.config import config as fast_domain_config
 from fast_domain.decorators import create_endpoint
@@ -165,6 +167,26 @@ async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_as
         raise HTTPException(status_code=404, detail="Asset item not found")
 
     return message_item_response("Asset item deleted successfully", item_dict)
+
+
+@router.post("/items/{item_id}/restore", response_model=AssetItemRestoreResponse)
+async def restore_asset_item(item_id: int, session: AsyncSession = Depends(get_async_db_session)):
+    """Restore a soft-deleted asset item."""
+    service = AssetItemService(session=session)
+
+    try:
+        item_dict = await service.get_asset_detail(item_id, include_deleted=True)
+        restore_service = AsyncAssetRestoreService(session=session)
+        result = await restore_service.restore_asset(item_id)
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
+
+    if result.status == "not_found":
+        raise HTTPException(status_code=404, detail="Asset item not found")
+    if result.status == "skipped_not_deleted":
+        raise HTTPException(status_code=400, detail="Asset item is not deleted")
+
+    return message_item_response("Asset item restored successfully", item_dict)
 
 
 @router.post("/audios", response_model=AssetItemAudioCreateResponse)

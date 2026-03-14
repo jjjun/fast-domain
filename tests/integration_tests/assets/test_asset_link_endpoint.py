@@ -235,3 +235,36 @@ def test_delete_link_asset(assets_api_client):
 
     get_response = assets_api_client.get(f"/assets/items/{item_id}")
     assert get_response.status_code == 404
+
+
+def test_restore_link_asset(assets_api_client):
+    create_response = _create_link_asset(
+        assets_api_client,
+        title="Restore Test",
+        url="https://example.com/restore",
+    )
+    item_id = create_response.json()["item"]["id"]
+
+    delete_response = assets_api_client.delete(f"/assets/items/{item_id}")
+    restore_response = assets_api_client.post(f"/assets/items/{item_id}/restore")
+    get_response = assets_api_client.get(f"/assets/items/{item_id}")
+
+    assert delete_response.status_code == 200
+    assert restore_response.status_code == 200
+    assert restore_response.json()["message"] == "Asset item restored successfully"
+    assert get_response.status_code == 200
+    assert get_response.json()["item"]["id"] == item_id
+
+
+def test_restore_link_asset_rejects_active_item(assets_api_client):
+    create_response = _create_link_asset(
+        assets_api_client,
+        title="Already Active",
+        url="https://example.com/active",
+    )
+    item_id = create_response.json()["item"]["id"]
+
+    restore_response = assets_api_client.post(f"/assets/items/{item_id}/restore")
+
+    assert restore_response.status_code == 400
+    assert restore_response.json()["detail"] == "Asset item is not deleted"

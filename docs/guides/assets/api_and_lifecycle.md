@@ -17,6 +17,7 @@ Asset item endpoints:
 - `PUT /assets/items/{item_id}`
 - `PATCH /assets/items/{item_id}`
 - `DELETE /assets/items/{item_id}`
+- `POST /assets/items/{item_id}/restore`
 
 Type-specific create endpoints:
 
@@ -146,7 +147,7 @@ Examples:
 
 After type-specific updates are applied, identity is rebuilt from the stored asset state and rechecked for uniqueness.
 
-## Delete And Purge
+## Delete, Restore, And Purge
 
 ### Soft Delete
 
@@ -164,6 +165,28 @@ Effects:
 - the row remains in the database
 - duplicate identity checks still see the deleted row
 - file content is not removed at this stage
+
+### Restore
+
+`POST /assets/items/{item_id}/restore` restores a soft-deleted asset.
+
+Current behavior:
+
+1. Load the asset including deleted rows.
+2. Reject the request if the asset is already active.
+3. Clear `deleted_at` with `SoftDeletableMixin.restore()`.
+4. Commit.
+
+Effects:
+
+- the row becomes visible to normal reads again
+- the canonical identity stays the same
+- the owned file is still available because soft delete never removed it
+
+Current limitation:
+
+- restore only affects the generic asset row
+- if a consumer project removed or detached project-side relations during soft delete, those relations are not rebuilt automatically by the generic restore flow
 
 ### Purge
 
@@ -283,8 +306,15 @@ Soft delete asset:
 curl -X DELETE http://localhost:8110/assets/items/1
 ```
 
+Restore soft-deleted asset:
+
+```bash
+curl -X POST http://localhost:8110/assets/items/1/restore
+```
+
 ## Known Current Gaps
 
 - There is no generic HTTP create endpoint for `voice`.
 - The link and YouTube strategies still mix validation, identity, and metadata adapter responsibilities.
 - Purge is task/service driven, not exposed as an HTTP endpoint.
+- Restore does not recreate consumer-project relations removed during soft delete hooks.
