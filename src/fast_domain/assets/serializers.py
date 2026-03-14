@@ -28,6 +28,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "size_bytes": asset.size_bytes,
         "created_at": asset.created_at.isoformat() if asset.created_at else None,
         "updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
+        "deleted_at": asset.deleted_at.isoformat() if asset.deleted_at else None,
     }
 
     if asset.type == AssetType.AUDIO and asset.audio:

@@ -188,6 +188,7 @@ class AssetItemBaseResponse(BaseModel):
     size_bytes: int
     created_at: str | None
     updated_at: str | None
+    deleted_at: str | None
 
 
 class AssetItemAudioResponse(AssetItemBaseResponse):

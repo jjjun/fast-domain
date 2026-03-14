@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
@@ -50,3 +52,21 @@ def test_serialize_asset_item_includes_link_fields_and_tags():
         {"id": 1, "name": "featured"},
         {"id": 2, "name": "external"},
     ]
+
+
+def test_serialize_asset_item_includes_deleted_at():
+    deleted_at = datetime(2026, 3, 15, 1, 2, 3, tzinfo=timezone.utc)
+    asset = make_test_asset_item(
+        id=11,
+        title="Deleted link",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.deleted_at = deleted_at
+
+    data = serialize_asset_item(asset)
+
+    assert data["deleted_at"] == deleted_at.isoformat()

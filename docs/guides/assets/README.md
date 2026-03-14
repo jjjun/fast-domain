@@ -81,6 +81,11 @@ Current supported list modes:
 
 There is no generic `include_deleted` mode in the HTTP API today.
 
+Asset item responses now include `deleted_at`.
+
+- active assets return `deleted_at = null`
+- soft-deleted assets return the deletion timestamp in ISO 8601 format
+
 ## Document Map
 
 - [Usage](./usage.md)

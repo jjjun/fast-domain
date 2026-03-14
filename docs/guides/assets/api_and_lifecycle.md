@@ -31,6 +31,11 @@ Current list query options:
 `deleted_only=true` returns only soft-deleted assets.
 Without it, `GET /assets/items` returns only active assets.
 
+Asset item response payloads include `deleted_at`.
+
+- active assets: `deleted_at = null`
+- soft-deleted assets: `deleted_at = "<ISO 8601 timestamp>"`
+
 Type-specific create endpoints:
 
 - `POST /assets/audios`

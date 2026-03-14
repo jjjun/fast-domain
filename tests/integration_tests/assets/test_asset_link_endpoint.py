@@ -218,6 +218,7 @@ def test_list_link_assets(assets_api_client):
     data = response.json()
     link_items = [item for item in data["items"] if item["type"] == "link"]
     assert len(link_items) >= 2
+    assert all(item["deleted_at"] is None for item in link_items)
 
 
 def test_list_link_assets_deleted_only_returns_soft_deleted_items(assets_api_client):
@@ -243,8 +244,24 @@ def test_list_link_assets_deleted_only_returns_soft_deleted_items(assets_api_cli
 
     data = response.json()
     returned_ids = [item["id"] for item in data["items"]]
+    deleted_item = next(item for item in data["items"] if item["id"] == deleted_id)
     assert deleted_id in returned_ids
     assert active.json()["item"]["id"] not in returned_ids
+    assert deleted_item["deleted_at"] is not None
+
+
+def test_delete_link_asset_response_includes_deleted_at(assets_api_client):
+    create_response = _create_link_asset(
+        assets_api_client,
+        title="Delete Response Test",
+        url="https://example.com/delete-response",
+    )
+    item_id = create_response.json()["item"]["id"]
+
+    delete_response = assets_api_client.delete(f"/assets/items/{item_id}")
+
+    assert delete_response.status_code == 200
+    assert delete_response.json()["item"]["deleted_at"] is None
 
 
 def test_list_link_assets_excludes_soft_deleted_items_by_default(assets_api_client):
