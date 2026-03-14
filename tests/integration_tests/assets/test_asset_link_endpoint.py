@@ -220,6 +220,60 @@ def test_list_link_assets(assets_api_client):
     assert len(link_items) >= 2
 
 
+def test_list_link_assets_deleted_only_returns_soft_deleted_items(assets_api_client):
+    active = _create_link_asset(
+        assets_api_client,
+        title="Active Link",
+        url="https://example.com/active-link",
+    )
+    deleted = _create_link_asset(
+        assets_api_client,
+        title="Deleted Link",
+        url="https://example.com/deleted-link",
+    )
+    deleted_id = deleted.json()["item"]["id"]
+
+    delete_response = assets_api_client.delete(f"/assets/items/{deleted_id}")
+    response = assets_api_client.get("/assets/items?type=link&deleted_only=true")
+
+    assert active.status_code == 200
+    assert deleted.status_code == 200
+    assert delete_response.status_code == 200
+    assert response.status_code == 200
+
+    data = response.json()
+    returned_ids = [item["id"] for item in data["items"]]
+    assert deleted_id in returned_ids
+    assert active.json()["item"]["id"] not in returned_ids
+
+
+def test_list_link_assets_excludes_soft_deleted_items_by_default(assets_api_client):
+    active = _create_link_asset(
+        assets_api_client,
+        title="Visible Link",
+        url="https://example.com/visible-link",
+    )
+    deleted = _create_link_asset(
+        assets_api_client,
+        title="Hidden Link",
+        url="https://example.com/hidden-link",
+    )
+    deleted_id = deleted.json()["item"]["id"]
+
+    delete_response = assets_api_client.delete(f"/assets/items/{deleted_id}")
+    response = assets_api_client.get("/assets/items?type=link")
+
+    assert active.status_code == 200
+    assert deleted.status_code == 200
+    assert delete_response.status_code == 200
+    assert response.status_code == 200
+
+    data = response.json()
+    returned_ids = [item["id"] for item in data["items"]]
+    assert active.json()["item"]["id"] in returned_ids
+    assert deleted_id not in returned_ids
+
+
 def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     response = assets_api_client.get("/openapi.json")
 
@@ -228,10 +282,12 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
 
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
     type_param = next(param for param in parameters if param["name"] == "type")
+    deleted_only_param = next(param for param in parameters if param["name"] == "deleted_only")
 
     schema = type_param["schema"]
     assert schema["anyOf"][0]["$ref"] == "#/components/schemas/AssetType"
     assert schema["anyOf"][1]["type"] == "null"
+    assert deleted_only_param["schema"]["type"] == "boolean"
     assert data["components"]["schemas"]["AssetType"]["enum"] == [
         "voice",
         "audio",

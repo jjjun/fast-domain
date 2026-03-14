@@ -108,11 +108,17 @@ async def read_asset_items(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(order_by_params),
     filter_params: AssetItemFilterParams = Depends(asset_filter_params),
+    deleted_only: bool = Query(False, description="Return only soft-deleted assets"),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """List asset items."""
     repo = AssetItemRepository(session=session)
-    records = await repo.find(params=filter_params, **pagination, **order_params)
+    filters = repo._build_filters(filter_params)
+    find_options = {**pagination, **order_params}
+    if deleted_only:
+        filters.append(repo.model.deleted_at.is_not(None))
+        find_options["include_deleted"] = True
+    records = await repo.find(filters=filters, **find_options)
     return list_response(serialize_asset_items(records))
 
 
