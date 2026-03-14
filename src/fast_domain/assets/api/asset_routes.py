@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
+from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
@@ -97,7 +98,7 @@ async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs
 
 def asset_filter_params(
     title: Optional[str] = Query(None, description="Filter by title"),
-    type: Optional[str] = Query(None, description="Filter by asset type"),
+    type: Optional[AssetType] = Query(None, description="Filter by asset type"),
 ):
     return AssetItemFilterParams(title=title, type=type)
 

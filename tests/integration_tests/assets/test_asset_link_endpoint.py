@@ -220,6 +220,28 @@ def test_list_link_assets(assets_api_client):
     assert len(link_items) >= 2
 
 
+def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    parameters = data["paths"]["/assets/items"]["get"]["parameters"]
+    type_param = next(param for param in parameters if param["name"] == "type")
+
+    schema = type_param["schema"]
+    assert schema["anyOf"][0]["$ref"] == "#/components/schemas/AssetType"
+    assert schema["anyOf"][1]["type"] == "null"
+    assert data["components"]["schemas"]["AssetType"]["enum"] == [
+        "voice",
+        "audio",
+        "video",
+        "image",
+        "youtube",
+        "link",
+    ]
+
+
 def test_delete_link_asset(assets_api_client):
     create_response = _create_link_asset(
         assets_api_client,

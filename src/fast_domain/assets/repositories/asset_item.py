@@ -1,13 +1,13 @@
 from datetime import datetime
 from typing import Optional
 
-from fast_domain.assets.models.asset_item import AssetItemModel
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
 
 
 class AssetItemFilterParams(FilterParams):
     title: Optional[str] = None
-    type: Optional[str] = None
+    type: Optional[AssetType] = None
 
 
 class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
