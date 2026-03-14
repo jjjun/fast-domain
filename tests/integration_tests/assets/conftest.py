@@ -48,13 +48,11 @@ def assets_api_client(db_test, async_db_test) -> TestClient:
 
 @pytest.fixture
 def configure_upload_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    from fast_domain.files import FileUploadConfig
+    from fast_domain.config import config
 
     uploads_root = tmp_path / "uploads"
-    monkeypatch.setattr(FileUploadConfig, "BASE_UPLOAD_DIR", uploads_root)
-    monkeypatch.setattr(FileUploadConfig, "ANI_VIDEO_DIR", uploads_root / "ani_video", raising=False)
-    monkeypatch.setattr(FileUploadConfig, "ANI_WIKI_DIR", uploads_root / "ani_wiki", raising=False)
-    monkeypatch.setattr(FileUploadConfig, "GENERAL_DIR", uploads_root / "general")
+    monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
+    monkeypatch.setattr(config.files, "upload_general_path", str(uploads_root / "general"))
     return uploads_root
 
 

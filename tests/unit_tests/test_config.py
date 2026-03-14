@@ -64,9 +64,12 @@ def test_upload_paths():
     config.root_path = str(Path(__file__).parent.parent.parent)
     config.init()
 
-    assert config.upload_path is not None
-    assert "uploads" in config.upload_path
-    assert "general" in config.upload_general_path
+    upload_path = config.files.resolve_upload_path(config.data_path)
+    upload_general_path = config.files.resolve_upload_general_path(config.data_path)
+
+    assert upload_path is not None
+    assert "uploads" in upload_path
+    assert "general" in upload_general_path
 
 
 def test_server_port_validation():

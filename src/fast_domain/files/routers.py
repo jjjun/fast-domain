@@ -1,10 +1,13 @@
 """Routers for file delivery and uploads."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from fast_domain.files import FileUploadConfig, file_upload_service
+from fast_domain.config import config as fast_domain_config
+from fast_domain.files import file_upload_service
 from fast_domain.files.service import FileUploadService
 
 router = APIRouter()
@@ -18,44 +21,36 @@ async def upload_file(
 ):
     """Upload a single file and return metadata."""
 
-    result = await service.upload_file(file, category=category)
-    return result
+    return await service.upload_file(file, category=category)
 
 
 @router.get("/files/{file_path:path}")
 async def serve_uploaded_file(file_path: str) -> FileResponse:
-    """
-    Serve uploaded files located under the configured uploads directory.
+    """Serve files located under the configured uploads directory."""
 
-    storage_path は uploads/ プレフィックスを含まないため、
-    直接 BASE_UPLOAD_DIR と結合して配信する。
-    """
+    upload_root_str = fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)
+    if upload_root_str is None:
+        raise HTTPException(status_code=500, detail="Upload path is not configured")
 
-    # パストラバーサル対策
+    upload_root = Path(upload_root_str)
     safe_path = file_path.replace("..", "").lstrip("/").replace("\\", "/")
+    full_path = upload_root / safe_path
 
-    # storage_path は既に uploads/ を含まないため、直接結合
-    full_path = FileUploadConfig.BASE_UPLOAD_DIR / safe_path
-
-    # セキュリティチェック: BASE_UPLOAD_DIR 配下であることを確認
     try:
-        full_path.resolve().relative_to(FileUploadConfig.BASE_UPLOAD_DIR.resolve())
+        full_path.resolve().relative_to(upload_root.resolve())
     except ValueError as exc:
         raise HTTPException(status_code=403, detail="Access denied") from exc
 
     if not full_path.exists() or not full_path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
-    # キャッシュ制御ヘッダーを設定（CORS環境でのキャッシュ問題を回避）
     headers = {
-        "Cache-Control": "public, max-age=3600",  # 1時間キャッシュ（必要に応じて調整）
-        "Vary": "Origin",  # Origin ヘッダーによってレスポンスが変わることを示す
+        "Cache-Control": "public, max-age=3600",
+        "Vary": "Origin",
     }
-
     return FileResponse(full_path, headers=headers)
 
 
 ROUTERS = (router,)
-
 
 __all__ = ["ROUTERS", "router", "serve_uploaded_file", "upload_file"]

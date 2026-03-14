@@ -53,8 +53,14 @@ def display_config() -> None:
     print("[Basic Paths]")
     print(f"  Root Path         : {fast_domain_config.root_path}")
     print(f"  Data Path         : {fast_domain_config.data_path}")
-    print(f"  Upload Path       : {fast_domain_config.upload_path}")
-    print(f"  Upload General    : {fast_domain_config.upload_general_path}")
+    print(
+        "  Upload Path       : "
+        f"{fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)}"
+    )
+    print(
+        "  Upload General    : "
+        f"{fast_domain_config.files.resolve_upload_general_path(fast_domain_config.data_path)}"
+    )
     print()
 
     print("[Arq Configuration]")

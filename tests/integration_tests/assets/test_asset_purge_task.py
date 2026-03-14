@@ -17,7 +17,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
 ):
     from fast_domain.config import config
 
-    original_upload_path = getattr(config, "upload_path", None)
+    original_upload_path = config.files.upload_path
 
     @contextmanager
     def fake_transaction():
@@ -28,7 +28,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
         fake_transaction,
     )
 
-    config.upload_path = str(tmp_path)
+    config.files.upload_path = str(tmp_path)
 
     asset = make_test_asset_item(
         title="stale-link",
@@ -43,7 +43,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
     try:
         result = _execute_purge_assets()
     finally:
-        config.upload_path = original_upload_path
+        config.files.upload_path = original_upload_path
 
     assert result["purged_count"] == 1
     assert result["results"] == [

@@ -2,150 +2,92 @@
 
 ## 概要
 
-fast-domain の設定は `src/fast_domain/config.py` で `FastDomainConfig` を生成し、その直後に `CONFIG_HOOK` で指定された hook 関数を適用して確定します。
+fast-domain の設定は `src/fast_domain/config.py` で `FastDomainConfig` を生成し、その後に `CONFIG_HOOK` を適用して確定します。
 
-設定確定までの流れは次の通りです。
+初期化順序は次の通りです。
 
 1. `FastDomainConfig()` を生成する
-2. `config.root_path` に fast-domain のルートを設定する
-3. `get_config_from_hook(config)` を呼ぶ
-4. `CONFIG_HOOK` が設定されていれば `module:function` を import して実行する
-5. hook 関数が返した `config` を採用する
-6. `config.init()` で data/log/upload ディレクトリを初期化する
+2. `config.root_path` を設定する
+3. `get_config_from_hook(config)` を実行する
+4. `config.init()` を実行する
 
-関連実装:
+`config.py` の定義だけでは最終設定は確定していません。利用側プロジェクトが `CONFIG_HOOK` で上書きした値が最終設定になります。
+
+## 関連ファイル
 
 - `src/fast_domain/config.py`
 - `src/fast_domain/_/config_hook.py`
 - `src/fast_domain/config_hook.py`
-
-基盤仕様:
-
 - `submod/repom/docs/guides/features/config_hook_guide.md`
 
-## まず理解すべきこと
+## 現在の設定構造
 
-`CONFIG_HOOK` は fast-domain 専用機能ではなく、repom 側の共通設定拡張ポイントです。fast-domain はその仕組みを利用して、親プロジェクトごとに設定を差し替えられるようにしています。
+`FastDomainConfig` は機能別の設定オブジェクトを持ちます。
 
-つまり、AI エージェントや開発者が設定処理を正しく理解するには、次の 2 層を分けて見る必要があります。
+- `config.auth`
+- `config.arq`
+- `config.tasks`
+- `config.assets`
+- `config.files`
 
-- repom の一般仕様: `CONFIG_HOOK` の読み込み方式、`module:function` 形式、`return config` が必要なこと
-- fast-domain の個別仕様: どの項目を hook で上書きする運用なのか
+ファイルアップロード関連の設定は `config.files` に集約されています。主な項目は以下です。
 
-## fast-domain での実際の動作
+- `config.files.upload_path`
+- `config.files.upload_general_path`
+- `config.files.max_file_size`
+- `config.files.max_files_per_upload`
+- `config.files.allowed_extensions`
+- `config.files.allowed_mime_types`
 
-### 1. hook の解決
+`upload_path` と `upload_general_path` は未設定でも動作し、その場合は `data_path` から自動解決されます。
 
-`src/fast_domain/_/config_hook.py` では、起動時に `.env` を読み込んだうえで `CONFIG_HOOK` を参照します。
+- `config.files.resolve_upload_path(config.data_path)`
+- `config.files.resolve_upload_general_path(config.data_path)`
 
-- 未設定なら、生成済みの `FastDomainConfig` をそのまま使う
-- 設定済みなら、`module:function` 形式で import して実行する
-- 関数名を省略した場合は `hook_config` を使う
+## hook で影響を受ける値
 
-例:
+`CONFIG_HOOK` で変更できるのは `router_paths` や `lifecycle_hooks` だけではありません。`root_path` や `data_path` も hook の結果に影響されます。
 
-```env
-CONFIG_HOOK=fast_domain.config_hook:hook_config
-```
+そのため、ファイル系の保存先も hook の影響を受けます。
 
-### 2. fast-domain 側の標準 hook
+- `config.data_path`
+- `config.files.upload_path`
+- `config.files.upload_general_path`
+- `config.log_path`
 
-このリポジトリでは `.env` により、標準で `fast_domain.config_hook:hook_config` が使われます。
+`config.init()` は hook 適用後の値を前提にディレクトリを作成します。
 
-この hook は主に次を行います。
+## fast-domain 標準 hook の役割
 
-- `root_path` を fast-domain ルートに寄せる
-- `project_name` を `fast_domain` に設定する
-- モデル探索対象に `fast_domain.auth` / `fast_domain.invoke` を追加する
-- `allowed_package_prefixes` に `src.` `repom.` `fast_domain.` を追加する
-- `model_excluded_dirs` を追加する
-- `package_name` ごとに fast-domain / repom の設定を切り替える
+`fast_domain.config_hook:hook_config` は主に次を行います。
 
-### 3. `package_name == "fast_domain"` のとき
+- `root_path` の設定
+- fast-domain / repom 共通の model discovery 設定
+- `package_name == "fast_domain"` のときの Auth / Arq / Invoke の既定値設定
+- `package_name == "repom"` のときの DB / Redis / pgAdmin の既定値設定
 
-fast-domain パッケージ自身の設定として、主に次が有効化されます。
+## 注意点
 
-- `config.auth.enable = True`
-- `config.tasks.enable = True`
-- `config.tasks.task_packages = ["fast_domain.tasks"]`
-- `config.arq.enable = True`
-- `config.arq.redis_docker_auto_start = True`
-- `config.arq.redis_docker_start_timeout = 6`
-- `config.arq.redis_port = 6381`
+### `config.py` だけで最終値を判断しない
 
-この結果、認証・Invoke・Arq は hook の結果に依存して自動有効化されます。
+`config.py` に書かれた default 値は初期値です。利用側プロジェクトが hook で上書きしている可能性があります。
 
-### 4. `package_name == "repom"` のとき
+### ファイル保存先は `config.files.*` を見る
 
-repom 側の設定も fast-domain 配下に揃えるため、主に次が上書きされます。
+アップロード関連の設定を確認するときは、`config.upload_path` のような旧前提ではなく `config.files.*` を参照してください。
 
-- テスト時は `sqlite`、それ以外は `postgres`
-- `db_name = "fast_domain"`
-- PostgreSQL コンテナ名: `fast_domain_postgres`
-- PostgreSQL ポート: `5434`
-- pgAdmin コンテナ名: `fast_domain_pgadmin`
-- pgAdmin ポート: `5052`
-- Redis コンテナ名: `fast_domain_redis`
-- Redis ポート: `6381`
+### hook は必ず `return config` する
 
-これにより、repom 単体のデフォルト設定ではなく、fast-domain ルート基準の統合設定が使われます。
+`CONFIG_HOOK` で指定する関数は、変更後の `config` を必ず返す必要があります。
 
-## hook が影響する主要機能
-
-### ルーター探索
-
-`config.router_paths` は `fast_domain.routes.discover_routers()` で使われます。hook で `router_paths` を設定しない場合、ユーザー定義ルーターは自動発見されません。
-
-### ライフサイクル
-
-`config.lifecycle_hooks` は `fast_domain.__init__.py` の `load_lifecycle_hooks()` で読み込まれます。hook で追加したライフサイクル関数は startup / shutdown に組み込まれます。
-
-### データ保存先
-
-`root_path`、`data_path`、`upload_path`、`log_path` は hook の結果に影響されます。`config.init()` は hook 適用後の値を前提にディレクトリを作成します。
-
-### 認証・Arq・Invoke
-
-`config.auth.enable`、`config.arq.enable`、`config.tasks.enable` は各機能の自動有効化条件として使われます。これらは「import すれば有効」ではなく、設定で有効になっている必要があります。
-
-## AI エージェント向けの判断基準
-
-設定処理を扱うときは、次の順で確認してください。
-
-1. `docs/guides/config_hook.md`
-2. `submod/repom/docs/guides/features/config_hook_guide.md`
-3. `src/fast_domain/config.py`
-4. `src/fast_domain/_/config_hook.py`
-5. `src/fast_domain/config_hook.py`
-
-以下は推測せず、実装を確認してください。
-
-- どの hook が現在使われているか
-- `.env` に `CONFIG_HOOK` が設定されているか
-- `package_name` ごとに何が有効化されるか
-- `router_paths` / `lifecycle_hooks` / `data_path` がどこで決まるか
-
-## よくある誤解
-
-### `config.py` だけ読めば十分
-
-不十分です。`config.py` はベース定義であり、最終的な値は `CONFIG_HOOK` 適用後に決まります。
-
-### hook を使わなくても fast-domain の全機能が自動で有効
-
-不正確です。このリポジトリでは標準 hook により認証・Invoke・Arq を有効化しています。hook を差し替えると挙動も変わります。
-
-### `CONFIG_HOOK` は fast-domain 独自仕様
-
-違います。仕組みの基盤は repom 側にあります。fast-domain はその上にプロジェクト固有ルールを乗せています。
-
-## 最小例
+## 例
 
 ```python
 def hook_config(config):
     config.router_paths = ["src.routes"]
     config.lifecycle_hooks.append("src.db:database_lifespan")
     config.server_port = 9000
+    config.files.upload_path = "/app/shared_uploads"
     return config
 ```
 

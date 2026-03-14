@@ -46,7 +46,9 @@ class AssetPurgeService:
         self.upload_root = (
             upload_root
             if upload_root is not None
-            else Path(getattr(fast_domain_config, "upload_path", "."))
+            else Path(
+                fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path) or "."
+            )
         )
         self.relation_cleanup = relation_cleanup
 
