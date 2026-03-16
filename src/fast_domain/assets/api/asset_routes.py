@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from repom.database import get_async_db_session
+from repom import build_order_by_query_depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
@@ -41,7 +42,7 @@ from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreS
 from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.config import config as fast_domain_config
 from fast_domain.decorators import create_endpoint
-from fast_domain.dependencies import order_by_params, pagination_params
+from fast_domain.dependencies import pagination_params
 from fast_domain.exceptions import (
     DuplicateResourceError,
     FileServiceError,
@@ -106,7 +107,7 @@ def asset_filter_params(
 @router.get("/items", response_model=AssetItemListResponse)
 async def read_asset_items(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(AssetItemRepository)),
     filter_params: AssetItemFilterParams = Depends(asset_filter_params),
     deleted_only: bool = Query(False, description="Return only soft-deleted assets"),
     session: AsyncSession = Depends(get_async_db_session),
@@ -313,14 +314,12 @@ def tag_filter_params(
 @router.get("/tags", response_model=AssetItemTagListResponse)
 async def read_tags(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(AssetItemTagRepository)),
     filter_params: AssetItemTagFilterParams = Depends(tag_filter_params),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """List tags."""
     repo = AssetItemTagRepository(session=session)
-    if order_params.get("order_by") is None:
-        order_params["order_by"] = repo.model.name.asc()
     records = await repo.find(params=filter_params, **pagination, **order_params)
     return list_response([serialize_asset_tag(record) for record in records])
 

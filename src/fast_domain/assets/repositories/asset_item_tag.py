@@ -11,6 +11,7 @@ class AssetItemTagFilterParams(FilterParams):
 class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
     # Extend allowed order columns to include 'name'
     allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ['name']
+    default_order_by = "name:asc"
 
     def _build_filters(self, params: Optional[AssetItemTagFilterParams]) -> list:
         filters = []

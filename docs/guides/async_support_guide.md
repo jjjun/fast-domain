@@ -128,7 +128,7 @@ def create_endpoint(repository_class, ...):
 @list_endpoint(TaskRepository, default_order_by="created_at:desc")
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -138,7 +138,7 @@ def read_tasks(
 @list_endpoint(TaskRepository, default_order_by="created_at:desc")
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -192,7 +192,7 @@ from fast_domain.dependencies import find_and_serialize
 @router.get("/tasks", response_model=ListResponse)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     return find_and_serialize(
@@ -212,7 +212,7 @@ from fast_domain.dependencies import async_find_and_serialize
 @router.get("/tasks", response_model=ListResponse)
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     return await async_find_and_serialize(

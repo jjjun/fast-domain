@@ -330,6 +330,25 @@ def test_openapi_groups_task_endpoints_under_tasks_tag(client):
     assert all(operation["tags"] == ["Tasks"] for operation in task_operations)
 
 
+def test_openapi_exposes_task_logs_order_by_enum(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
+    order_by_param = next(param for param in parameters if param["name"] == "order_by")
+
+    assert order_by_param["schema"]["anyOf"][0]["$ref"] == "#/components/schemas/TaskLogRepositoryOrderBy"
+    assert order_by_param["schema"]["anyOf"][1]["type"] == "null"
+    assert order_by_param["schema"]["default"] == "id:desc"
+    assert schema["components"]["schemas"]["TaskLogRepositoryOrderBy"]["enum"] == [
+        "id:asc",
+        "id:desc",
+        "created_at:asc",
+        "created_at:desc",
+    ]
+
+
 # ==========================================
 # タスク実行エンドポイントのテスト
 # ==========================================

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from sqlalchemy import Column, Integer, String
 from repom.database import Base, _db_manager
-from repom import BaseRepository
+from repom import BaseRepository, build_order_by_query_depends
 
 from fast_domain.dependencies import find_and_serialize, async_find_and_serialize
 
@@ -125,7 +125,7 @@ class TestListEndpointPatternA:
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""
         from fast_domain.decorators import list_endpoint
-        from fast_domain.dependencies import pagination_params, order_by_params
+        from fast_domain.dependencies import pagination_params
 
         app = FastAPI()
 
@@ -133,7 +133,7 @@ class TestListEndpointPatternA:
         @list_endpoint(ItemRepositoryPatternA)
         def read_items(
             pagination: dict = Depends(pagination_params),
-            order_params: dict = Depends(order_by_params),
+            order_params: dict = Depends(build_order_by_query_depends(ItemRepositoryPatternA)),
         ):
             pass
 
@@ -149,7 +149,7 @@ class TestListEndpointPatternA:
     def test_list_endpoint_pattern_b_without_session_works(self, db_test):
         """Pattern B: session=None でも動作することを確認"""
         from fast_domain.decorators import list_endpoint
-        from fast_domain.dependencies import pagination_params, order_by_params
+        from fast_domain.dependencies import pagination_params
 
         app = FastAPI()
 
@@ -157,7 +157,7 @@ class TestListEndpointPatternA:
         @list_endpoint(ItemRepositoryPatternB)
         def read_items(
             pagination: dict = Depends(pagination_params),
-            order_params: dict = Depends(order_by_params),
+            order_params: dict = Depends(build_order_by_query_depends(ItemRepositoryPatternB)),
         ):
             pass
 

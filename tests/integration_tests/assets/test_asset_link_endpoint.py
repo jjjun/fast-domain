@@ -325,10 +325,14 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     data = response.json()
 
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
+    order_by_param = next(param for param in parameters if param["name"] == "order_by")
     q_param = next(param for param in parameters if param["name"] == "q")
     type_param = next(param for param in parameters if param["name"] == "type")
     deleted_only_param = next(param for param in parameters if param["name"] == "deleted_only")
 
+    assert order_by_param["schema"]["anyOf"][0]["$ref"] == "#/components/schemas/AssetItemRepositoryOrderBy"
+    assert order_by_param["schema"]["anyOf"][1]["type"] == "null"
+    assert order_by_param["schema"]["default"] == "id:asc"
     assert q_param["description"] == "Filter by title or note"
     assert q_param["schema"]["anyOf"][0]["type"] == "string"
     assert q_param["schema"]["anyOf"][1]["type"] == "null"
@@ -343,6 +347,18 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
         "image",
         "youtube",
         "link",
+    ]
+    assert data["components"]["schemas"]["AssetItemRepositoryOrderBy"]["enum"] == [
+        "id:asc",
+        "id:desc",
+        "title:asc",
+        "title:desc",
+        "created_at:asc",
+        "created_at:desc",
+        "updated_at:asc",
+        "updated_at:desc",
+        "deleted_at:asc",
+        "deleted_at:desc",
     ]
 
 

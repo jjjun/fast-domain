@@ -37,6 +37,8 @@ class TaskLogRepository(BaseRepository[TaskLog]):
     BaseRepository の標準メソッド (find, find_one, count など) を使用
     """
 
+    default_order_by = "id:desc"
+
     def __init__(self, session):
         super().__init__(TaskLog, session)
 

@@ -1,10 +1,10 @@
 """Task logging endpoints."""
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List
+from repom import build_order_by_query_depends
 
 from fast_domain.decorators import list_endpoint, read_endpoint
 from fast_domain.dependencies import (
-    order_by_params,
     pagination_params,
 )
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
@@ -111,10 +111,10 @@ def create_task_router() -> APIRouter:
     # ==========================================
 
     @task_logs_router.get("", response_model=GenericListResponse[TaskLogResponse])
-    @list_endpoint(TaskLogRepository, default_order_by="id:desc", include_count=True)
+    @list_endpoint(TaskLogRepository, include_count=True)
     def list_task_logs(
         pagination: dict = Depends(pagination_params),
-        order_params: dict = Depends(order_by_params),
+        order_params: dict = Depends(build_order_by_query_depends(TaskLogRepository)),
         filter_params: TaskLogFilterParams = Depends(TaskLogFilterParams.as_query_depends()),
     ):
         """

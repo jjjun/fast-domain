@@ -17,14 +17,15 @@
 
 ```python
 from fastapi import APIRouter, Depends
+from repom import build_order_by_query_depends
 from fast_domain.decorators import list_endpoint
-from fast_domain.dependencies import ListResponse, pagination_params, order_by_params
+from fast_domain.dependencies import ListResponse, pagination_params
 
 @router.get("/tasks", response_model=ListResponse)
 @list_endpoint(TaskRepository)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -41,7 +42,7 @@ def read_tasks(
 )
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -58,7 +59,7 @@ def read_tasks(
 @list_endpoint(TaskRepository)  # BaseRepository
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -71,7 +72,7 @@ def read_tasks(
 @list_endpoint(TaskRepository)  # AsyncBaseRepository
 async def read_tasks(  # async def に変更するだけ
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -95,7 +96,7 @@ async def read_tasks(  # async def に変更するだけ
 @list_endpoint(TaskRepository)
 def read_tasks_with_summary(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
     _list_result: dict = None,
 ):
@@ -114,7 +115,7 @@ def read_tasks_with_summary(
 @list_endpoint(TaskRepository)
 def read_tasks_enriched(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
     _list_result: dict = None,
 ):
@@ -160,7 +161,7 @@ def modify_task_query(query_params: dict, repo: TaskRepository):
 @list_endpoint(TaskRepository, query_modifier=modify_task_query)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     pass
@@ -251,8 +252,9 @@ def read_tasks(...):
 
 ```python
 from fastapi import APIRouter, Depends
+from repom import build_order_by_query_depends
 from fast_domain.decorators import list_endpoint
-from fast_domain.dependencies import ListResponse, pagination_params, order_by_params
+from fast_domain.dependencies import ListResponse, pagination_params
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskFilterParams
 
@@ -266,7 +268,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 )
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
     filter_params: TaskFilterParams = Depends(),
 ):
     """

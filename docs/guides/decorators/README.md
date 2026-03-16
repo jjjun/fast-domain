@@ -81,6 +81,7 @@ fast-domain は repom の BaseRepository Pattern A/B の両方をサポートし
 
 ```python
 from fastapi import APIRouter, Depends
+from repom import build_order_by_query_depends
 from fast_domain.decorators import list_endpoint, read_endpoint, create_endpoint
 from fast_domain.dependencies import ListResponse, ItemResponse, CreateResponse
 
@@ -91,7 +92,7 @@ router = APIRouter()
 @list_endpoint(TaskRepository)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
-    order_params: dict = Depends(order_by_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
 ):
     pass
 
