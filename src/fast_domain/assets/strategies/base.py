@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 class AssetTypeStrategy(ABC):
     """Base interface for asset-type-specific behavior.
 
-    Concrete strategies own create-time validation, metadata enrichment, and
-    type-specific update application for one asset type.
+    Concrete strategies own create-time validation and metadata enrichment for
+    one asset type.
     """
 
     @abstractmethod
@@ -44,16 +44,6 @@ class AssetTypeStrategy(ABC):
     @abstractmethod
     def validate_create(self, data: Dict[str, Any]) -> None:
         """Validate create-time payload data for this asset type."""
-        pass
-
-    @abstractmethod
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        """Validate update payload data for this asset type."""
-        pass
-
-    @abstractmethod
-    def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        """Apply validated update fields to the asset's type-specific model."""
         pass
 
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:

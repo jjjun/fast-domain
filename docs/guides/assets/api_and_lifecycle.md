@@ -140,32 +140,29 @@ Current allowed link types come from `VALID_LINK_TYPES` in `src/fast_domain/asse
 
 ## Update Behavior
 
-Updates use `PATCH` or `PUT /assets/items/{item_id}` with a discriminated union payload.
+Updates use `PATCH` or `PUT /assets/items/{item_id}` with a common asset payload.
 
-The payload must include `type`, and that type must match the existing stored asset type. Cross-type conversion is not supported.
+Current generic updates intentionally allow only these user-editable fields:
 
-Current update flow validates type-specific fields, applies the change, rebuilds identity from the updated asset state, and then rechecks uniqueness before commit.
+- `title`
+- `note`
+
+Type-specific detail fields such as `duration_ms`, `width`, `height`, `fps`, `codec`, `url`, `video_id`, and similar derived or identity-bearing values are not accepted by the generic update API.
+
+Unknown or disallowed fields are rejected at request validation time.
+
+The update flow applies the allowed common fields, rebuilds identity from the unchanged stored asset state, and then rechecks uniqueness before commit.
 
 Examples:
 
 ```json
 {
-  "type": "image",
   "title": "Updated Title",
-  "width": 1280,
-  "height": 720
+  "note": "Updated note"
 }
 ```
 
-```json
-{
-  "type": "link",
-  "url": "https://example.com/after",
-  "link_type": "official_site"
-}
-```
-
-After type-specific updates are applied, identity is rebuilt from the stored asset state and rechecked for uniqueness.
+After the common-field updates are applied, identity is rebuilt from the stored asset state and rechecked for uniqueness.
 
 ## Delete, Restore, And Purge
 
@@ -329,7 +326,7 @@ Update link asset:
 ```bash
 curl -X PATCH http://localhost:8110/assets/items/1 \
   -H "Content-Type: application/json" \
-  -d "{\"type\":\"link\",\"url\":\"https://example.com/after\",\"link_type\":\"reference\"}"
+  -d "{\"title\":\"Updated title\",\"note\":\"Updated note\"}"
 ```
 
 Soft delete asset:

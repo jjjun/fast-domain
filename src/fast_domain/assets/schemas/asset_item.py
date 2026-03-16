@@ -1,70 +1,29 @@
 from typing import TYPE_CHECKING, Optional, Dict, Any, Union, Literal, List, Annotated
 
-from pydantic import BaseModel, field_validator, Field
+from pydantic import BaseModel, ConfigDict, field_validator, Field
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 
 
 # =============================================================================
-# Type-specific Update Schemas
+# Common Update Schema
 # =============================================================================
 
 
-class AssetItemAudioUpdate(BaseModel):
-    """Audio asset update payload."""
+class AssetItemUpdate(BaseModel):
+    """Common update payload limited to user-editable asset fields."""
 
-    type: Literal["audio"] = Field(..., description="Asset type")
+    model_config = ConfigDict(extra="forbid")
+
     title: Optional[str] = Field(None, description="Asset title")
-    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
     note: Optional[str] = Field(None, description="Free-form note")
 
-
-class AssetItemVideoUpdate(BaseModel):
-    """Video asset update payload."""
-
-    type: Literal["video"] = Field(..., description="Asset type")
-    title: Optional[str] = Field(None, description="Asset title")
-    width: Optional[int] = Field(None, description="Video width in pixels")
-    height: Optional[int] = Field(None, description="Video height in pixels")
-    fps: Optional[int] = Field(None, description="Frames per second")
-    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
-    codec: Optional[str] = Field(None, description="Codec name")
-    note: Optional[str] = Field(None, description="Free-form note")
-
-
-class AssetItemVoiceUpdate(BaseModel):
-    """Voice asset update payload."""
-
-    type: Literal["voice"] = Field(..., description="Asset type")
-    title: Optional[str] = Field(None, description="Asset title")
-    actor_name: Optional[str] = Field(None, description="Actor or performer name")
-    character_name: Optional[str] = Field(None, description="Character name")
-    text: Optional[str] = Field(None, description="Transcript or spoken text")
-    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
-    note: Optional[str] = Field(None, description="Free-form note")
-
-
-class AssetItemImageUpdate(BaseModel):
-    """Image asset update payload."""
-
-    type: Literal["image"] = Field(..., description="Asset type")
-    title: Optional[str] = Field(None, description="Asset title")
-    width: Optional[int] = Field(None, description="Image width in pixels")
-    height: Optional[int] = Field(None, description="Image height in pixels")
-    note: Optional[str] = Field(None, description="Free-form note")
-
-
-class AssetItemYoutubeUpdate(BaseModel):
-    """YouTube asset update payload."""
-
-    type: Literal["youtube"] = Field(..., description="Asset type")
-    title: Optional[str] = Field(None, description="Asset title")
-    video_id: Optional[str] = Field(None, description="YouTube video ID")
-    youtube_url: Optional[str] = Field(None, description="YouTube URL")
-    channel_name: Optional[str] = Field(None, description="Channel name")
-    duration_ms: Optional[int] = Field(None, description="Duration in milliseconds")
-    thumbnail_url: Optional[str] = Field(None, description="Thumbnail URL")
-    note: Optional[str] = Field(None, description="Free-form note")
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v):
+        if v is not None and not v.strip():
+            raise ValueError("title cannot be empty")
+        return v
 
 
 class AssetItemImageCreate(BaseModel):
@@ -86,18 +45,6 @@ class AssetItemYoutubeCreate(BaseModel):
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
 
 
-class AssetItemLinkUpdate(BaseModel):
-    """Link asset update payload."""
-
-    type: Literal["link"] = Field(..., description="Asset type")
-    title: Optional[str] = Field(None, description="Asset title")
-    url: Optional[str] = Field(None, description="URL")
-    link_type: Optional[str] = Field(None, description="Link classification")
-    site_name: Optional[str] = Field(None, description="Site name")
-    description: Optional[str] = Field(None, description="Short description")
-    note: Optional[str] = Field(None, description="Free-form note")
-
-
 class AssetItemLinkCreate(BaseModel):
     """Link asset create payload."""
 
@@ -108,16 +55,6 @@ class AssetItemLinkCreate(BaseModel):
     description: Optional[str] = Field(None, description="Optional description override")
     note: str = Field(default="", description="Free-form note")
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
-
-
-AssetItemTypedUpdate = Union[
-    AssetItemAudioUpdate,
-    AssetItemVideoUpdate,
-    AssetItemVoiceUpdate,
-    AssetItemImageUpdate,
-    AssetItemYoutubeUpdate,
-    AssetItemLinkUpdate,
-]
 
 
 # =============================================================================

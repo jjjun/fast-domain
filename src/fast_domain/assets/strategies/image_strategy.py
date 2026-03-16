@@ -108,17 +108,3 @@ class ImageStrategy(AssetTypeStrategy):
         for field in ["width", "height"]:
             if field in data and data[field] < 0:
                 raise ValueError(f"{field} must be non-negative")
-
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        for field in ["width", "height"]:
-            if field in data and data[field] is not None and data[field] < 0:
-                raise ValueError(f"{field} must be non-negative")
-
-    def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        if not asset_item.image:
-            return
-
-        if "width" in update_data and update_data["width"] is not None:
-            asset_item.image.width = update_data["width"]
-        if "height" in update_data and update_data["height"] is not None:
-            asset_item.image.height = update_data["height"]

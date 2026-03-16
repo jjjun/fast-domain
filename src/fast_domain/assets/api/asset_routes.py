@@ -26,7 +26,7 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemTagListResponse,
     AssetItemTagUpdate,
     AssetItemTagUpdateResponse,
-    AssetItemTypedUpdate,
+    AssetItemUpdate,
     AssetItemUpdateResponse,
     AssetItemVideoCreateResponse,
     AssetItemYoutubeCreate,
@@ -137,10 +137,10 @@ async def read_asset_item(item_id: int, session: AsyncSession = Depends(get_asyn
 @router.patch("/items/{item_id}", response_model=AssetItemUpdateResponse)
 async def update_asset_item(
     item_id: int,
-    model_update: AssetItemTypedUpdate,
+    model_update: AssetItemUpdate,
     session: AsyncSession = Depends(get_async_db_session),
 ):
-    """Update an asset item with a type-specific payload."""
+    """Update user-editable common asset fields."""
     service = AssetItemService(session=session)
 
     try:

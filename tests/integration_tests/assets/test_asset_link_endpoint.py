@@ -129,7 +129,7 @@ def test_create_link_asset_duplicate_identity_rejected(assets_api_client):
     assert "Asset identity already exists" in response2.json()["detail"]
 
 
-def test_update_link_asset_duplicate_identity_rejected(assets_api_client):
+def test_update_link_asset_rejects_type_specific_fields(assets_api_client):
     first = _create_link_asset(
         assets_api_client,
         title="First",
@@ -144,15 +144,17 @@ def test_update_link_asset_duplicate_identity_rejected(assets_api_client):
     update_response = assets_api_client.patch(
         f"/assets/items/{second.json()['item']['id']}",
         json={
-            "type": "link",
             "url": "https://example.com/first",
         },
     )
 
     assert first.status_code == 200
     assert second.status_code == 200
-    assert update_response.status_code == 400
-    assert "Asset identity already exists" in update_response.json()["detail"]
+    assert update_response.status_code == 422
+    assert any(
+        detail["type"] == "extra_forbidden" and detail["loc"][-1] == "url"
+        for detail in update_response.json()["detail"]
+    )
 
 
 def test_update_link_asset(assets_api_client):
@@ -167,12 +169,7 @@ def test_update_link_asset(assets_api_client):
     update_response = assets_api_client.patch(
         f"/assets/items/{item_id}",
         json={
-            "type": "link",
             "title": "After Update",
-            "url": "https://example.com/after",
-            "link_type": "official_site",
-            "site_name": "New Site Name",
-            "description": "New Description",
             "note": "Update Note",
         },
     )
@@ -180,10 +177,8 @@ def test_update_link_asset(assets_api_client):
     assert update_response.status_code == 200
     data = update_response.json()
     assert data["item"]["title"] == "After Update"
-    assert data["item"]["url"] == "https://example.com/after"
-    assert data["item"]["link_type"] == "official_site"
-    assert data["item"]["site_name"] == "New Site Name"
-    assert data["item"]["description"] == "New Description"
+    assert data["item"]["url"] == "https://example.com/before"
+    assert data["item"]["link_type"] == "reference"
     assert data["item"]["note"] == "Update Note"
 
 

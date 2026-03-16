@@ -109,24 +109,3 @@ class VideoStrategy(AssetTypeStrategy):
         for field in ["width", "height", "fps", "duration_ms"]:
             if field in data and data[field] < 0:
                 raise ValueError(f"{field} must be non-negative")
-
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        for field in ["width", "height", "fps", "duration_ms"]:
-            if field in data and data[field] is not None and data[field] < 0:
-                raise ValueError(f"{field} must be non-negative")
-
-    def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        if not asset_item.video:
-            return
-
-        field_mapping = {
-            "width": "width",
-            "height": "height",
-            "fps": "fps",
-            "duration_ms": "duration_ms",
-            "codec": "codec",
-        }
-
-        for field, attr in field_mapping.items():
-            if field in update_data and update_data[field] is not None:
-                setattr(asset_item.video, attr, update_data[field])

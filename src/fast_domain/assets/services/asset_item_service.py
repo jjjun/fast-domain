@@ -6,12 +6,10 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.exceptions import (
     DuplicateResourceError,
     ResourceNotFoundError,
     ServiceError,
-    ValidationError,
 )
 
 
@@ -53,23 +51,12 @@ class AssetItemService:
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
 
-        if asset.type.value != update_model.type:
-            raise ValidationError(
-                f"Asset type mismatch: expected '{asset.type.value}', got '{update_model.type}'"
-            )
-
         try:
-            strategy = StrategyFactory.get_strategy(update_model.type)
-            update_data = update_model.model_dump(exclude_unset=True)
-            strategy.validate_update(update_data)
-
-            if getattr(update_model, "title", None):
+            if getattr(update_model, "title", None) is not None:
                 asset.title = update_model.title.strip()
 
             if hasattr(update_model, "note") and update_model.note is not None:
                 asset.note = update_model.note
-
-            strategy.apply_update(asset, update_data)
 
             identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
             await AssetIdentityService.ensure_unique_identity(
@@ -86,6 +73,6 @@ class AssetItemService:
             return asset
         except Exception as exc:
             await self.session.rollback()
-            if isinstance(exc, (ResourceNotFoundError, ValidationError, DuplicateResourceError, ServiceError)):
+            if isinstance(exc, (ResourceNotFoundError, DuplicateResourceError, ServiceError)):
                 raise
             raise ServiceError(f"Failed to update asset {asset_id}: {exc}") from exc

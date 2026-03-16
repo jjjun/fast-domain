@@ -18,8 +18,6 @@ from fast_domain.exceptions import DuplicateResourceError, ServiceError, Validat
 class LinkStrategy(AssetTypeStrategy):
     """Link type specific logic with URL metadata extraction."""
 
-    ALLOWED_UPDATE_FIELDS = {"url", "link_type", "site_name", "description", "note"}
-
     def __init__(self, timeout: int = 10):
         self.timeout = timeout
 
@@ -135,46 +133,6 @@ class LinkStrategy(AssetTypeStrategy):
             raise ValueError(
                 f"link_type must be one of {VALID_LINK_TYPES}, got '{link_type}'"
             )
-
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        if "url" in data:
-            url = data["url"]
-            if url is not None and (not url or not url.strip()):
-                raise ValueError("url cannot be empty string")
-            if url is not None and not self._is_valid_url(url):
-                raise ValueError("url must be a valid http or https URL")
-
-        if "link_type" in data:
-            link_type = data["link_type"]
-            if link_type is not None and link_type not in VALID_LINK_TYPES:
-                raise ValueError(
-                    f"link_type must be one of {VALID_LINK_TYPES}, got '{link_type}'"
-                )
-
-        invalid_fields = set(data.keys()) - self.ALLOWED_UPDATE_FIELDS - {"type", "title"}
-        if invalid_fields:
-            raise ValueError(
-                f"Invalid fields for link update: {invalid_fields}. "
-                f"Allowed fields: {self.ALLOWED_UPDATE_FIELDS}"
-            )
-
-    def apply_update(self, asset_item: AssetItemModel, data: Dict[str, Any]) -> None:
-        if not asset_item.link:
-            raise ValueError("Asset item does not have link details")
-
-        link_model = asset_item.link
-
-        if "url" in data:
-            link_model.url = data["url"]
-
-        if "link_type" in data:
-            link_model.link_type = data["link_type"]
-
-        if "site_name" in data:
-            link_model.site_name = data["site_name"]
-
-        if "description" in data:
-            link_model.description = data["description"]
 
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
         url = kwargs.get("url")

@@ -51,6 +51,7 @@ The current implementation follows these rules:
 4. Purge removes the DB row and owned file for file-backed assets.
 5. Project-specific cleanup is injected with hooks, not embedded in the generic core.
 6. Identity is canonical and checked against active and soft-deleted records.
+7. Generic asset updates only allow user-editable common fields such as `title` and `note`.
 
 Identity rules:
 

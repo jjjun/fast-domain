@@ -93,14 +93,3 @@ class AudioStrategy(AssetTypeStrategy):
         duration_ms = data.get("duration_ms", 0)
         if duration_ms < 0:
             raise ValueError("duration_ms must be non-negative")
-
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        if "duration_ms" in data and data["duration_ms"] is not None and data["duration_ms"] < 0:
-            raise ValueError("duration_ms must be non-negative")
-
-    def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        if not asset_item.audio:
-            return
-
-        if "duration_ms" in update_data and update_data["duration_ms"] is not None:
-            asset_item.audio.duration_ms = update_data["duration_ms"]

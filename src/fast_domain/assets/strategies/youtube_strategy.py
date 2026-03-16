@@ -128,31 +128,6 @@ class YoutubeStrategy(AssetTypeStrategy):
         if "duration_ms" in data and data["duration_ms"] < 0:
             raise ValueError("duration_ms must be non-negative")
 
-    def validate_update(self, data: Dict[str, Any]) -> None:
-        if "youtube_url" in data and data["youtube_url"]:
-            video_id = self._extract_video_id(data["youtube_url"])
-            if not video_id:
-                raise ValueError("Invalid YouTube URL format")
-
-        if "duration_ms" in data and data["duration_ms"] is not None and data["duration_ms"] < 0:
-            raise ValueError("duration_ms must be non-negative")
-
-    def apply_update(self, asset_item, update_data: Dict[str, Any]) -> None:
-        if not asset_item.youtube:
-            return
-
-        field_mapping = {
-            "video_id": "video_id",
-            "youtube_url": "youtube_url",
-            "channel_name": "channel_name",
-            "duration_ms": "duration_ms",
-            "thumbnail_url": "thumbnail_url",
-        }
-
-        for field, attr in field_mapping.items():
-            if field in update_data and update_data[field] is not None:
-                setattr(asset_item.youtube, attr, update_data[field])
-
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
         youtube_url = kwargs.get("youtube_url")
         video_id = kwargs.get("video_id")

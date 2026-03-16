@@ -125,6 +125,63 @@ async def test_create_video_asset_upload(
     assert stored_video_records[0].codec == "h264"
 
 
+@pytest.mark.asyncio
+async def test_update_audio_asset_allows_title_and_note_only(
+    assets_api_client,
+    configure_upload_dirs,
+    async_db_test,
+) -> None:
+    create_response = _post_audio_asset(assets_api_client, title="Before Audio", note="before note")
+    assert create_response.status_code == 200
+
+    item_id = create_response.json()["item"]["id"]
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "title": "After Audio",
+            "note": "after note",
+        },
+    )
+
+    assert update_response.status_code == 200
+    item = update_response.json()["item"]
+    assert item["title"] == "After Audio"
+    assert item["note"] == "after note"
+    assert item["duration_ms"] == 1234
+
+    repo = AssetItemRepository(session=async_db_test)
+    stored_item = await repo.get_by_id(item_id)
+    assert stored_item is not None
+    assert stored_item.title == "After Audio"
+    assert stored_item.note == "after note"
+
+    audio_repo = AssetItemAudioRepository(session=async_db_test)
+    stored_audio_records = await audio_repo.get_by("asset_item_id", item_id)
+    assert stored_audio_records[0].duration_ms == 1234
+
+
+def test_update_audio_asset_rejects_duration_change(
+    assets_api_client,
+    configure_upload_dirs,
+) -> None:
+    create_response = _post_audio_asset(assets_api_client)
+    assert create_response.status_code == 200
+
+    item_id = create_response.json()["item"]["id"]
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "duration_ms": 9999,
+        },
+    )
+
+    assert update_response.status_code == 422
+    assert any(
+        detail["type"] == "extra_forbidden" and detail["loc"][-1] == "duration_ms"
+        for detail in update_response.json()["detail"]
+    )
+
+
 def test_create_audio_asset_generates_title_from_filename(
     assets_api_client,
     configure_upload_dirs,
