@@ -21,7 +21,7 @@ Asset item endpoints:
 
 Current list query options:
 
-- `title`
+- `q`
 - `type`
 - `order_by`
 - `offset`

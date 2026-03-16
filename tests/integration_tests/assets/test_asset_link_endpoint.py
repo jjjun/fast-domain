@@ -216,6 +216,38 @@ def test_list_link_assets(assets_api_client):
     assert all(item["deleted_at"] is None for item in link_items)
 
 
+def test_list_link_assets_q_matches_title_and_note(assets_api_client):
+    title_match = _create_link_asset(
+        assets_api_client,
+        title="Needle Title",
+        url="https://example.com/title-match",
+        note="unrelated note",
+    )
+    note_match = _create_link_asset(
+        assets_api_client,
+        title="Different Title",
+        url="https://example.com/note-match",
+        note="contains needle in note",
+    )
+    no_match = _create_link_asset(
+        assets_api_client,
+        title="No Match",
+        url="https://example.com/no-match",
+        note="also unrelated",
+    )
+
+    response = assets_api_client.get("/assets/items?type=link&q=needle")
+
+    assert title_match.status_code == 200
+    assert note_match.status_code == 200
+    assert response.status_code == 200
+
+    returned_ids = [item["id"] for item in response.json()["items"]]
+    assert title_match.json()["item"]["id"] in returned_ids
+    assert note_match.json()["item"]["id"] in returned_ids
+    assert no_match.json()["item"]["id"] not in returned_ids
+
+
 def test_list_link_assets_deleted_only_returns_soft_deleted_items(assets_api_client):
     active = _create_link_asset(
         assets_api_client,
@@ -293,9 +325,13 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     data = response.json()
 
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
+    q_param = next(param for param in parameters if param["name"] == "q")
     type_param = next(param for param in parameters if param["name"] == "type")
     deleted_only_param = next(param for param in parameters if param["name"] == "deleted_only")
 
+    assert q_param["description"] == "Filter by title or note"
+    assert q_param["schema"]["anyOf"][0]["type"] == "string"
+    assert q_param["schema"]["anyOf"][1]["type"] == "null"
     schema = type_param["schema"]
     assert schema["anyOf"][0]["$ref"] == "#/components/schemas/AssetType"
     assert schema["anyOf"][1]["type"] == "null"

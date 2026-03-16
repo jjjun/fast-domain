@@ -3,10 +3,11 @@ from typing import Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
+from sqlalchemy import or_
 
 
 class AssetItemFilterParams(FilterParams):
-    title: Optional[str] = None
+    q: Optional[str] = None
     type: Optional[AssetType] = None
 
 
@@ -19,8 +20,13 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         if params is None:
             return filters
 
-        if params.title is not None:
-            filters.append(self.model.title.contains(params.title))
+        if params.q is not None:
+            filters.append(
+                or_(
+                    self.model.title.contains(params.q),
+                    self.model.note.contains(params.q),
+                )
+            )
         if params.type is not None:
             filters.append(self.model.type == params.type)
         return filters

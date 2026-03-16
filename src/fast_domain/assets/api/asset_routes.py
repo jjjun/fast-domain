@@ -97,10 +97,10 @@ async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs
 
 
 def asset_filter_params(
-    title: Optional[str] = Query(None, description="Filter by title"),
+    q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
 ):
-    return AssetItemFilterParams(title=title, type=type)
+    return AssetItemFilterParams(q=q, type=type)
 
 
 @router.get("/items", response_model=AssetItemListResponse)
@@ -113,12 +113,12 @@ async def read_asset_items(
 ):
     """List asset items."""
     repo = AssetItemRepository(session=session)
-    filters = []
+    filters = repo._build_filters(filter_params)
     find_options = {**pagination, **order_params}
     if deleted_only:
         filters.append(repo.model.deleted_at.is_not(None))
         find_options["include_deleted"] = True
-    records = await repo.find(params=filter_params, filters=filters, **find_options)
+    records = await repo.find(filters=filters or None, **find_options)
     return list_response(serialize_asset_items(records))
 
 
