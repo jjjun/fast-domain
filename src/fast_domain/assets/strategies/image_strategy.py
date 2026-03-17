@@ -3,7 +3,11 @@ from typing import Any, Dict, Optional
 
 from fastapi import UploadFile
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+)
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
@@ -85,6 +89,7 @@ class ImageStrategy(AssetTypeStrategy):
                 storage_path=file_info["relative_path"],
                 size_bytes=file_info["file_size"],
                 note=note,
+                verification_status=AssetVerificationStatus.NOT_REQUIRED,
             )
 
             return await self._persist_asset_with_detail(

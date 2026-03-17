@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVerificationStatus
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 
 
@@ -16,6 +16,7 @@ def serialize_asset_tag(tag: AssetItemTagModel) -> Dict[str, Any]:
 
 
 def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
+    verification_status = asset.verification_status or AssetVerificationStatus.NOT_REQUIRED
     data = {
         "id": asset.id,
         "title": asset.title,
@@ -29,6 +30,9 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "created_at": asset.created_at.isoformat() if asset.created_at else None,
         "updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
         "deleted_at": asset.deleted_at.isoformat() if asset.deleted_at else None,
+        "verification_status": verification_status.value,
+        "verified_at": asset.verified_at.isoformat() if asset.verified_at else None,
+        "verification_error": asset.verification_error or "",
     }
 
     if asset.type == AssetType.AUDIO and asset.audio:

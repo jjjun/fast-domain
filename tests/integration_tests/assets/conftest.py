@@ -14,15 +14,24 @@ def enable_assets_feature():
     original_enable = config.assets.enable
     original_soft_delete_cleanup = config.assets.soft_delete_relation_cleanup
     original_purge_cleanup = config.assets.purge_relation_cleanup
+    original_audio_verifier = config.assets.audio_metadata_verifier
+    original_video_verifier = config.assets.video_metadata_verifier
+    original_stale_after = config.assets.verification_stale_after_hours
     config.assets.enable = True
     config.assets.soft_delete_relation_cleanup = None
     config.assets.purge_relation_cleanup = None
+    config.assets.audio_metadata_verifier = None
+    config.assets.video_metadata_verifier = None
+    config.assets.verification_stale_after_hours = 24 * 30
     try:
         yield
     finally:
         config.assets.enable = original_enable
         config.assets.soft_delete_relation_cleanup = original_soft_delete_cleanup
         config.assets.purge_relation_cleanup = original_purge_cleanup
+        config.assets.audio_metadata_verifier = original_audio_verifier
+        config.assets.video_metadata_verifier = original_video_verifier
+        config.assets.verification_stale_after_hours = original_stale_after
 
 
 @pytest.fixture

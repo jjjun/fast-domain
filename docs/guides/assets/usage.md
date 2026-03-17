@@ -41,6 +41,12 @@ When `config.assets.enable = True`:
 
 This means a consumer project usually only needs the config hook change unless it also wants custom cleanup or YouTube metadata overrides.
 
+Audio and video verification is also configurable:
+
+- create endpoints stay lightweight and return provisional metadata
+- the built-in verifier uses `ffprobe`
+- projects can replace that logic with `audio_metadata_verifier` and `video_metadata_verifier`
+
 ## Supported Create Flows
 
 Current generic create endpoints:
@@ -102,6 +108,11 @@ For file-backed create endpoints (`/assets/audios`, `/assets/videos`, `/assets/i
 - `title` is optional
 - if `title` is omitted, the API derives a fallback title from the uploaded filename
 
+For audio and video assets, the response also includes verification state:
+
+- new uploads start as `verification_status = "pending"`
+- later verification updates the row to `verified`, `mismatch`, or `verification_failed`
+
 `meta` handling:
 
 - JSON create endpoints expect `meta` as an object
@@ -148,6 +159,17 @@ Logical restore is handled by:
 
 `restore_assets` accepts `asset_ids="1,2,3"` in non-interactive contexts.
 If `asset_ids` is omitted in an interactive terminal, the task prints the current soft-deleted assets and lets the operator choose by list number.
+
+Metadata verification is handled by:
+
+- `fast_domain.assets.tasks.assets.verify_assets`
+- `fast_domain.assets.tasks.arq_worker.verify_asset_job`
+
+Recommended operating pattern:
+
+1. Let create return quickly with pending verification for audio/video.
+2. Run an ARQ worker for create-time verification when Arq is enabled.
+3. Schedule `verify_assets --mode pending`, `--mode failed`, or `--mode stale` as needed.
 
 Restore currently means:
 

@@ -10,6 +10,7 @@ This guide is the entry point for the current implementation. It focuses on what
 - Generic `/assets` API
 - Asset create, read, update, soft delete, restore, purge, and tag services
 - Canonical identity rules for duplicate prevention
+- Asynchronous verification workflow for audio and video metadata
 - Optional project-side cleanup hooks for delete and purge
 - Optional YouTube metadata integration
 
@@ -70,6 +71,7 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
 - Restore and purge tasks: `src/fast_domain/assets/tasks/assets.py`
+- Verification worker: `src/fast_domain/assets/tasks/arq_worker.py`
 
 ## Current List Semantics
 

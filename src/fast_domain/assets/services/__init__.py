@@ -11,6 +11,11 @@ from fast_domain.assets.services.asset_restore_service import (
     AsyncAssetRestoreService,
 )
 from fast_domain.assets.services.asset_tag_service import AssetTagService
+from fast_domain.assets.services.asset_verification_dispatcher import AssetVerificationDispatcher
+from fast_domain.assets.services.asset_verification_service import (
+    AssetVerificationResult,
+    AssetVerificationService,
+)
 
 __all__ = [
     "AssetCreateService",
@@ -22,4 +27,7 @@ __all__ = [
     "AssetRestoreResult",
     "AssetRestoreService",
     "AssetTagService",
+    "AssetVerificationDispatcher",
+    "AssetVerificationResult",
+    "AssetVerificationService",
 ]

@@ -207,6 +207,17 @@ Fast Domain プロジェクトの問題管理。
   - 重複実行防止（DB + psutil 確認）と is_running の終了処理を共通化
   - ユニットテスト追加・既存テスト更新後、全体テスト 385 passed, 17 skipped を確認
 
+### [#013: Asset Verification の運用設計](completed/013_asset_verification_runtime_design.md)
+- **完了日**: 2026-03-17
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: ffprobe 配備方針、Arq worker 常駐方針、環境別前提、failure 時方針を運用設計として確定
+- **成果**:
+  - production 方針を Docker-first（worker に ffprobe 同梱）で確定
+  - ffprobe 不在時を warning（verification_failed）扱いとする方針を確定
+  - downstream 利用可否は consumer project 判断とする責務分離を明確化
+  - 実装 TODO を Issue #012 Phase 3 に移管
+
 ### [#019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない](completed/019_exec_env_conditional_db_type_not_applied.md)
 - **完了日**: 2026-03-07
 - **概要**: `config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'` がテスト時に期待通り動作しない問題を解決

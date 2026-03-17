@@ -13,8 +13,12 @@ Current fields:
 - `model_location`
 - `task_packages`
 - `purge_retention_days`
+- `verification_stale_after_hours`
+- `verification_ffprobe_binary`
 - `youtube_api_key`
 - `youtube_metadata_fetcher`
+- `audio_metadata_verifier`
+- `video_metadata_verifier`
 - `soft_delete_relation_cleanup`
 - `purge_relation_cleanup`
 
@@ -27,8 +31,12 @@ AssetConfig(
     model_location="fast_domain.assets",
     task_packages="fast_domain.assets.tasks",
     purge_retention_days=3,
+    verification_stale_after_hours=24 * 30,
+    verification_ffprobe_binary="ffprobe",
     youtube_api_key=None,
     youtube_metadata_fetcher=None,
+    audio_metadata_verifier=None,
+    video_metadata_verifier=None,
     soft_delete_relation_cleanup=None,
     purge_relation_cleanup=None,
 )
@@ -51,11 +59,23 @@ AssetConfig(
 `purge_retention_days`
 : Soft-deleted assets become purge candidates after this many days.
 
+`verification_stale_after_hours`
+: Age threshold used by `verify_assets(mode="stale")` when operators want periodic rechecks.
+
+`verification_ffprobe_binary`
+: Binary name or absolute path used by the built-in audio/video verifier when project callbacks are not supplied.
+
 `youtube_api_key`
 : Optional YouTube Data API key. When omitted, YouTube assets still work, but metadata falls back to minimal values derived from the URL and video ID.
 
 `youtube_metadata_fetcher`
 : Optional callback override for YouTube metadata lookup. The current strategy passes `video_id` into this callback and expects a dict containing fields such as `title`, `channel_name` or `channel_title`, `duration_ms` or `duration_seconds`, and `thumbnail_url`.
+
+`audio_metadata_verifier`
+: Optional callback override for audio verification. The callback receives the resolved stored file path and should return a dict such as `{"duration_ms": 1234}`.
+
+`video_metadata_verifier`
+: Optional callback override for video verification. The callback receives the resolved stored file path and should return a dict such as `{"width": 1920, "height": 1080, "fps": 30, "duration_ms": 5432, "codec": "h264"}`.
 
 `soft_delete_relation_cleanup`
 : Optional async hook called during logical delete. Signature:
@@ -94,8 +114,21 @@ from dataclasses import dataclass
 def hook_config(config: dataclass) -> dataclass:
     config.assets.enable = True
     config.assets.purge_retention_days = 7
+    config.assets.verification_stale_after_hours = 24 * 14
     config.assets.youtube_api_key = "..."
     config.assets.task_packages = ["fast_domain.assets.tasks"]
+
+    def audio_verifier(path):
+        return {"duration_ms": 1234}
+
+    def video_verifier(path):
+        return {
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "duration_ms": 5432,
+            "codec": "h264",
+        }
 
     async def soft_delete_cleanup(session, asset_id: int) -> None:
         # Delete or detach project-specific relations here.
@@ -107,6 +140,8 @@ def hook_config(config: dataclass) -> dataclass:
 
     config.assets.soft_delete_relation_cleanup = soft_delete_cleanup
     config.assets.purge_relation_cleanup = purge_cleanup
+    config.assets.audio_metadata_verifier = audio_verifier
+    config.assets.video_metadata_verifier = video_verifier
     return config
 ```
 
@@ -134,9 +169,18 @@ The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and c
 
 - `purge_assets`
 - `restore_assets`
+- `verify_assets`
 
 `purge_assets` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
 `restore_assets` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
+
+`verify_assets` supports:
+
+- `asset_ids="1,2,3"` for explicit rechecks
+- `mode=pending|failed|stale|all`
+- optional `limit`
+
+For create-time async verification, run an ARQ worker that imports `src/fast_domain/assets/tasks/arq_worker.py` and listens for `verify_asset_job`.
 
 If a consumer project wants this task loaded through the task system, it should ensure assets task packages are included in the effective task discovery config.

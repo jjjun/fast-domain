@@ -36,6 +36,12 @@ Asset item response payloads include `deleted_at`.
 - active assets: `deleted_at = null`
 - soft-deleted assets: `deleted_at = "<ISO 8601 timestamp>"`
 
+Asset item response payloads also include verification fields:
+
+- `verification_status`
+- `verified_at`
+- `verification_error`
+
 Type-specific create endpoints:
 
 - `POST /assets/audios`
@@ -67,7 +73,9 @@ High-level flow:
 4. Validate type-specific data.
 5. Create `AssetItemModel`.
 6. Create the type-specific detail row.
-7. Commit and return a serialized asset response.
+7. For audio and video assets, initialize `verification_status = "pending"`.
+8. Commit and return a serialized asset response.
+9. For audio and video assets, try to enqueue `verify_asset_job` when Arq is enabled.
 
 ## Type-Specific Create Behavior
 
@@ -78,6 +86,7 @@ High-level flow:
 - Optional: `title`, `duration_ms`, `note`, `meta`
 - Identity: SHA-256 content hash
 - Special behavior: if `title` is omitted, the filename is used to derive a fallback title
+- Verification behavior: create-time metadata is provisional and the response starts with `verification_status = "pending"`
 
 ### Video
 
@@ -87,6 +96,7 @@ High-level flow:
 - Identity: SHA-256 content hash
 - Constraint: only `.mp4` files are accepted by the current strategy
 - Special behavior: if `title` is omitted, the filename is used to derive a fallback title
+- Verification behavior: create-time metadata is provisional and the response starts with `verification_status = "pending"`
 
 ### Image
 
@@ -96,6 +106,7 @@ High-level flow:
 - Identity: SHA-256 content hash
 - Special behavior: if `title` is omitted, the filename is used to derive a fallback title
 - Special behavior: if `width == 0` or `height == 0`, dimensions are auto-detected from the uploaded image
+- Verification behavior: generic image assets are `not_required` today
 
 ### YouTube
 
@@ -163,6 +174,35 @@ Examples:
 ```
 
 After the common-field updates are applied, identity is rebuilt from the stored asset state and rechecked for uniqueness.
+
+## Verification Lifecycle
+
+Audio and video assets now use a two-step metadata model:
+
+1. Create accepts client-provided metadata to keep upload latency low.
+2. Background verification calculates server-side metadata from the stored file.
+3. If server-calculated values differ, the asset detail row is overwritten with server values.
+4. Each verification attempt writes an audit row to `asset_item_verification_logs`.
+
+Current status values:
+
+- `not_required`
+- `pending`
+- `verified`
+- `mismatch`
+- `verification_failed`
+
+Current task and worker entry points:
+
+- invoke task: `verify_assets`
+- ARQ job: `verify_asset_job`
+
+Current task modes:
+
+- `pending`
+- `failed`
+- `stale`
+- `all`
 
 ## Delete, Restore, And Purge
 

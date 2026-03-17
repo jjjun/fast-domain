@@ -1,7 +1,8 @@
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import CheckConstraint, Enum as SQLEnum, Integer, JSON, String, Text
+from sqlalchemy import CheckConstraint, DateTime, Enum as SQLEnum, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repom import BaseModelAuto
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
     from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
     from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
+    from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
     from fast_domain.assets.models.asset_item_voice import AssetItemVoiceModel
     from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
@@ -28,6 +30,20 @@ class AssetType(str, Enum):
     IMAGE = "image"
     YOUTUBE = "youtube"
     LINK = "link"
+
+    @staticmethod
+    def get_values(enum_class):
+        return [e.value for e in enum_class]
+
+
+class AssetVerificationStatus(str, Enum):
+    """Verification lifecycle for file-backed asset metadata."""
+
+    NOT_REQUIRED = "not_required"
+    PENDING = "pending"
+    VERIFIED = "verified"
+    MISMATCH = "mismatch"
+    VERIFICATION_FAILED = "verification_failed"
 
     @staticmethod
     def get_values(enum_class):
@@ -85,6 +101,23 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         default="",
         info={"description": "Free-form note"},
     )
+    verification_status: Mapped[AssetVerificationStatus] = mapped_column(
+        SQLEnum(AssetVerificationStatus, values_callable=AssetVerificationStatus.get_values),
+        nullable=False,
+        default=AssetVerificationStatus.NOT_REQUIRED,
+        info={"description": "Verification status for file metadata"},
+    )
+    verified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        info={"description": "Timestamp of latest successful verification attempt"},
+    )
+    verification_error: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={"description": "Latest verification error message"},
+    )
 
     voice: Mapped[Optional["AssetItemVoiceModel"]] = relationship(
         back_populates="asset_item",
@@ -132,6 +165,11 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         back_populates="items",
         lazy="selectin",
         overlaps="tag_links",
+    )
+    verification_logs: Mapped[List["AssetItemVerificationLogModel"]] = relationship(
+        back_populates="asset_item",
+        cascade="all, delete-orphan",
+        lazy="selectin",
     )
 
     __table_args__ = (

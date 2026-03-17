@@ -1,6 +1,6 @@
 import pytest
 
-from fast_domain.assets.tasks.assets import purge_assets, restore_assets
+from fast_domain.assets.tasks.assets import purge_assets, restore_assets, verify_assets
 
 
 def test_purge_assets_task_exposes_tracking_and_api_flags():
@@ -122,6 +122,43 @@ def test_restore_assets_task_requires_asset_ids_in_non_interactive_mode(monkeypa
 
     with pytest.raises(ValueError, match="asset_ids is required in non-interactive mode"):
         restore_assets.body(None)
+
+
+def test_verify_assets_task_exposes_tracking_and_api_flags():
+    assert verify_assets.should_track is True
+    assert verify_assets.api_enabled is True
+
+
+def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
+    captured = {}
+
+    def fake_execute_verify_assets(asset_ids=None, *, limit=None, mode="pending", source="scheduled"):
+        captured["asset_ids"] = asset_ids
+        captured["limit"] = limit
+        captured["mode"] = mode
+        captured["source"] = source
+        return {"verified_count": 1}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets._execute_verify_assets",
+        fake_execute_verify_assets,
+    )
+
+    result = verify_assets.body(None, asset_ids="3,4", limit=9, mode="failed")
+
+    assert captured == {
+        "asset_ids": [3, 4],
+        "limit": 9,
+        "mode": "failed",
+        "source": "manual",
+    }
+    assert result == {"verified_count": 1}
+
+
+@pytest.mark.parametrize("raw_value", ["bad", "queued", ""])
+def test_verify_assets_task_rejects_invalid_mode(raw_value):
+    with pytest.raises(ValueError):
+        verify_assets.body(None, mode=raw_value)
 
 
 def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):

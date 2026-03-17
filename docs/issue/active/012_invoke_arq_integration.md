@@ -1,263 +1,183 @@
-# Issue #012: Invoke と arq の統合
+# Issue #012: Invoke と Arq の統合（現行実装ベース）
 
 ## ステータス
 - **作成日**: 2025-12-29
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Phase 1 - 設計・計画中
+- **状態**: Active（Phase 1-2 は実装済み / Phase 3 を実装中）
+- **最終更新**: 2026-03-17
 
-## 問題説明
+## 背景
 
-mine-py プロジェクトでは、invoke を使ってタスクファイルを実行する仕組みを導入したい。これらの invoke タスクを、fast-domain の arq タスクスケジューラを使って定期実行できるようにする必要がある。
+当初この issue は「invoke タスクを Arq による定期実行へ統合する」ための包括 issue として作成された。
 
-現在の fast-domain の arq 統合は、オンデマンドのジョブキュー（`redis.enqueue_job()`）のみをサポートしており、cron による定期実行機能がない。
+その後、invoke 側は別 issue で段階的に大きく進んだため、当初計画（Phase 1/2）は現在のコード状態と一致しない箇所がある。
 
-## 期待される動作
+本ドキュメントは、現行実装に合わせて再定義する。
 
-### ユースケース
+## 現状実装サマリ（2026-03-17 時点）
 
-```python
-# mine-py/tasks.py (invoke タスク定義)
-from invoke import task
+### すでに実装済み
 
-@task
-def cleanup_old_files(c):
-    """古いファイルを削除"""
-    print("Cleaning up old files...")
-    # 実装
+1. invoke タスク定義・ローダー
+- `fast_domain.invoke.task` デコレータで `track` / `api_enabled` を制御可能
+- `config.tasks.task_packages` からのタスクロード
 
-@task
-def generate_report(c):
-    """レポート生成"""
-    print("Generating report...")
-    # 実装
-```
+2. TaskLog 基盤
+- `TaskLog` モデル、Repository、Manager（`TaskLogManager`）を実装済み
+- CLI 実行（TrackedExecutor）と API 実行で同一の TaskLog ライフサイクル方針を適用
 
-```python
-# mine-py/src/mine_py/worker.py
-from fast_domain.arq import create_invoke_task, WorkerSettings
+3. API 実行基盤
+- `GET /tasks`（`api_enabled=True` のみ）
+- `POST /tasks/{task_name}/run`
+- `GET /tasks/logs`, `GET /tasks/logs/{log_id}`
+- API 実行は `track` 属性に関係なく、`enable_tracking=True` なら記録する方針を実装済み
 
-# invoke タスクを arq タスクに変換
-cleanup_task = create_invoke_task('cleanup-old-files')
-report_task = create_invoke_task('generate-report')
+4. assets 連携（オンデマンド）
+- create 後の `verify_asset_job` enqueue を実装済み
+- `src/fast_domain/assets/tasks/arq_worker.py` に最小 WorkerSettings（functions + redis_settings）あり
 
-class MineWorkerSettings(WorkerSettings):
-    cron_jobs = [
-        # 毎日午前3時にクリーンアップ
-        cron(cleanup_task, hour=3, minute=0),
-        
-        # 毎週月曜日の午前9時にレポート生成
-        cron(report_task, day_of_week=1, hour=9, minute=0),
-    ]
-```
+### 未実装（この issue の残タスク）
 
-## 実装計画
+1. Arq cron による定期実行の標準化
+- `cron_jobs` を含む WorkerSettings の標準運用テンプレート
+- `verify_assets(mode=stale/failed)` の定期実行
 
-### Phase 1: Invoke 実行環境の構築 ⏳
-**目標**: invoke タスクを arq から実行できる基本的な仕組みを作る
+2. Worker 起動導線の標準化
+- worker 起動コマンド（例: `poetry run arq ...` を含む運用手順）
+- worker module の読み込み方針
 
-- [ ] `create_invoke_task()` ヘルパー関数の実装
-  - invoke タスクを非同期で実行するラッパー
-  - `run_in_executor()` を使って同期的な invoke を非同期実行
-  - エラーハンドリング
-- [ ] 単体テストの作成
-  - invoke タスクの実行テスト
-  - エラーケースのテスト
-- [ ] ドキュメント作成
-  - 基本的な使い方
-  - サンプルコード
+3. 設定拡張
+- `config.arq.worker_module`
+- `config.arq.cron_enabled`
 
-**完了基準**:
-- invoke タスクを arq タスクから実行できる
-- 単体テストが成功する
-- 基本的なドキュメントが整備される
+4. ドキュメント・テスト
+- cron 実行の統合テスト
+- worker 運用（再起動・監視）ドキュメント
 
----
+## ゴール（再定義）
 
-### Phase 2: タスク実行ログのDB保存 ⏳
-**目標**: タスクの実行履歴を追跡可能にする
+この issue のゴールは、次の 2 点に集約する。
 
-- [ ] TaskLog モデルの設計・実装
-  - タスク名、実行時刻、ステータス、エラーメッセージ、実行時間
-  - 関連: fast_domain.auth モジュールのように組み込みモデルとして提供
-- [ ] ログ記録機能の実装
-  - タスク実行前後でログを記録
-  - 成功・失敗の記録
-  - 実行時間の計測
-- [ ] ログ取得APIの実装
-  - `GET /api/task-logs` - ログ一覧取得
-  - フィルタリング（タスク名、ステータス、期間）
-  - ページネーション
-- [ ] 統合テストの作成
-  - ログ記録のテスト
-  - ログ取得APIのテスト
-- [ ] ドキュメント更新
-  - TaskLog モデルの説明
-  - ログAPI仕様
+1. invoke/asset タスクを Arq worker で「常駐 + cron 実行」できる状態にする
+2. 設定・起動手順・テストを揃え、consumer project が再現可能にする
 
-**完了基準**:
-- タスク実行ログがDBに保存される
-- ログ取得APIが動作する
-- 統合テストが成功する
+## 決定事項（2026-03-17）
 
----
+1. Worker の責務分割
+- まずは 1 worker で運用し、負荷が観測された段階で worker 分離を検討する
 
-### Phase 3: Cron スケジューラの統合 ⏳
-**目標**: arq の cron 機能を使って定期実行を可能にする
+2. Cron 実行ポリシー
+- 初期対象は `failed` と `stale`
+- 安全運用のため `limit` を指定して段階的に処理する
 
-- [ ] WorkerSettings クラスの実装
-  - cron_jobs 設定のサポート
-  - Redis 設定の統合（`config.arq`）
-  - 柔軟な設定オプション
-- [ ] Worker 起動コマンドの実装
-  - CLI コマンド（`poetry run worker` など）
-  - Worker の設定読み込み
-  - Graceful shutdown
-- [ ] 設定システムの拡張
-  - `config.arq.worker_module` - worker 定義の場所
-  - `config.arq.cron_enabled` - cron 機能の有効化
-- [ ] 統合テストの作成
-  - Worker の起動・停止テスト
-  - Cron job の実行テスト（モック時間使用）
-- [ ] ドキュメント作成
-  - Worker の設定方法
-  - Cron スケジュール記法
-  - デプロイメントガイド
+3. ArqConfig 拡張
+- `config.arq.worker_module` を追加する
+- `config.arq.cron_enabled` を追加する
 
-**完了基準**:
-- Cron スケジュールでタスクが実行される
-- Worker コマンドが動作する
-- 統合テストが成功する
-- デプロイメントドキュメントが整備される
+4. 起動導線の標準化
+- 実行エンジンとしては Arq CLI を正準とする
+- 開発者向け導線は invoke タスクに統一し、invoke から Arq CLI を呼び出す
 
----
+5. `create_invoke_task` の扱い
+- 需要はあるが、設計複雑度が高いため本 issue ではスコープ外とする
+- 別 issue として切り出し、要件整理と調査を先に行ってから実装する
+- 切り出し先: [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
 
-### Phase 4: 高度な機能（将来の拡張）
-- [ ] タスクのリトライ設定
-- [ ] タスクのタイムアウト設定
-- [ ] タスクの手動トリガーAPI
-- [ ] タスク実行のキャンセル機能
-- [ ] Web UI でのログ閲覧
+## 実装計画（現行）
 
-## 技術的な課題
+### Phase 1（完了済み）: invoke 実行基盤
+- [x] カスタム `@task`（`track` / `api_enabled`）
+- [x] ローダー経由のタスク発見
+- [x] CLI 実行導線
 
-### 1. Invoke の同期実行と arq の非同期実行の統合
-- **問題**: invoke は同期的、arq は非同期フレームワーク
-- **解決策**: `loop.run_in_executor()` で invoke を別スレッドで実行
+### Phase 2（完了済み）: API と TaskLog
+- [x] TaskLog モデル・Repository・Manager
+- [x] API 実行（`GET /tasks`, `POST /tasks/{task_name}/run`）
+- [x] TaskLog 参照 API（`/tasks/logs`）
+- [x] Unit / Integration テスト整備
 
-### 2. タスクファイルの動的読み込み
-- **問題**: mine-py の tasks.py をどう読み込むか
-- **解決策**: 設定で `task_file_path` を指定、動的 import
+### Phase 3（進行対象）: Arq cron 統合
+- [ ] WorkerSettings に `cron_jobs` を組み込む実装を追加
+- [ ] `verify_assets(mode=stale/failed)` の定期実行ジョブを追加
+- [ ] worker 起動コマンドと設定読み込みを標準化（invoke 導線 + Arq CLI 実行）
+- [ ] `config.arq.worker_module` / `config.arq.cron_enabled` を追加
+- [ ] cron 実行の統合テストを追加
+- [ ] deployment/運用ドキュメントを更新
 
-### 3. エラーハンドリングとログ
-- **問題**: invoke タスクのエラーをどう捕捉するか
-- **解決策**: try-except でラップ、TaskLog に記録
+### Phase 4（将来拡張）
+- [ ] retry / timeout / dead-letter 等の高度運用
+- [ ] 手動トリガー API
+- [ ] 実行キャンセル
 
-### 4. Worker のデプロイメント
-- **問題**: Worker プロセスをどう管理するか
-- **解決策**: systemd, Docker, supervisord などのガイド提供
+## 013 からの移管内容
 
-## 関連ドキュメント
+Issue #013（運用設計完了）から、次を本 issue で実装する。
 
-- [arq Documentation](https://arq-docs.helpmanual.io/)
-- [invoke Documentation](https://www.pyinvoke.org/)
-- [fast-domain arq module](../../../src/fast_domain/arq/)
-- [Architecture Vision](../../guides/architecture_vision.md)
+- [ ] `verify_assets(mode=stale/failed)` を Arq cron で定期実行
+- [ ] worker の常駐運用（再起動・監視）手順の標準化
+- [ ] ffprobe 同梱 worker runtime を前提としたデプロイ手順の文書化
 
-## 設計上の検討事項
+## 現時点の主要ギャップ
 
-### Q1: invoke タスクの定義場所
-- **選択肢A**: mine-py/tasks.py（プロジェクトルート）
-- **選択肢B**: mine-py/src/mine_py/tasks.py（パッケージ内）
-- **推奨**: 選択肢A（invoke の慣習に従う）
+1. `create_invoke_task()` ヘルパーは未実装
+- 当初案にはあったが、現行実装では未提供
+- 本 issue ではスコープ外。別 issue で要件整理後に実装する
 
-### Q2: fast-domain のサポート範囲
-- **選択肢A**: 完全な統合（Worker, TaskLog, API すべて提供）
-- **選択肢B**: 最小限のヘルパーのみ（`create_invoke_task()` のみ）
-- **推奨**: 選択肢A（フレームワークとして一貫性のある機能提供）
+2. 汎用 Worker 起動コマンドが未整備
+- `pyproject.toml` には `server` などはあるが、worker 用 script は未定義
 
-### Q3: 設定方法
-- **選択肢A**: Python コード（worker.py で WorkerSettings 定義）
-- **選択肢B**: YAML/JSON 設定ファイル
-- **推奨**: 選択肢A（柔軟性と型安全性）+ B（オプションとして設定ファイルもサポート）
+3. Arq 設定は Redis 接続中心
+- 現在の `ArqConfig` には `worker_module` / `cron_enabled` がない
 
-## 参考コード
+## 完了基準（更新）
 
-### arq Worker の基本構造
+### Phase 3 完了条件
+- [ ] `cron_jobs` を含む worker 設定で定期実行が動作する
+- [ ] `verify_assets(mode=stale/failed)` がスケジュールで実行される
+- [ ] worker 起動手順が 1 コマンドで再現できる
+- [ ] `worker_module` / `cron_enabled` が設定可能
+- [ ] 関連 Unit / Integration テストが成功する
+- [ ] 運用ドキュメント（ローカル・CI・本番）が整備される
 
-```python
-# arq Worker の例
-from arq import cron
-from arq.connections import RedisSettings
+### 全体完了条件
+- [ ] invoke + arq 連携の仕様がガイドと一致する
+- [ ] 013 から移管された実装 TODO が完了している
 
-async def my_task(ctx):
-    """定期実行されるタスク"""
-    print("Running task...")
+## 関連 Issue
 
-class WorkerSettings:
-    functions = [my_task]
-    
-    cron_jobs = [
-        cron(my_task, hour=3, minute=0),  # 毎日午前3時
-    ]
-    
-    redis_settings = RedisSettings(
-        host='localhost',
-        port=6379,  # 例: config_hook.py で設定した値と合わせる
-    )
-```
+- **Issue #013: Asset Verification の運用設計（完了）**
+  - [013_asset_verification_runtime_design.md](../completed/013_asset_verification_runtime_design.md)
 
-### invoke + arq の統合例
+- **Issue #017: invoke タスク単位 tracking 制御（完了）**
+  - [017_task_level_invoke_tracking_control.md](../completed/017_task_level_invoke_tracking_control.md)
 
-```python
-# fast-domain が提供する統合ヘルパー（案）
-from fast_domain.arq import create_invoke_task
-import asyncio
+- **Issue #020: invoke API 公開制御（完了）**
+  - [020_invoke_api_task_exposure_control.md](../completed/020_invoke_api_task_exposure_control.md)
 
-def create_invoke_task(task_name: str, task_file: str = 'tasks.py'):
-    """invoke タスクを arq タスクに変換"""
-    async def wrapper(ctx):
-        def _run():
-            from invoke import Context
-            c = Context()
-            c.run(f'invoke -f {task_file} {task_name}')
-        
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, _run)
-    
-    wrapper.__name__ = f'invoke_{task_name}'
-    return wrapper
-```
+- **Issue #021: API 実行時 TaskLog 記録（完了）**
+  - [021_invoke_api_tasklog_tracking_for_track_true.md](../completed/021_invoke_api_tasklog_tracking_for_track_true.md)
 
-## 完了基準
+- **Issue #022: TaskLogManager 統合（完了）**
+  - [022_tasklog_manager_refactor_to_unify_cli_and_api.md](../completed/022_tasklog_manager_refactor_to_unify_cli_and_api.md)
 
-### Phase 1
-- [ ] `create_invoke_task()` が実装されている
-- [ ] invoke タスクを arq から実行できる
-- [ ] 単体テストが成功する（テストカバレッジ 80%以上）
+- **Issue #023: create_invoke_task による Invoke-Arq ブリッジ（進行中）**
+  - [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
 
-### Phase 2
-- [ ] TaskLog モデルが実装されている
-- [ ] タスク実行ログがDBに保存される
-- [ ] ログ取得APIが動作する
-- [ ] 統合テストが成功する（テストカバレッジ 75%以上）
+## 関連ファイル
 
-### Phase 3
-- [ ] WorkerSettings が実装されている
-- [ ] Cron スケジュールでタスクが実行される
-- [ ] Worker 起動コマンドが動作する
-- [ ] 統合テストが成功する（テストカバレッジ 75%以上）
-- [ ] デプロイメントドキュメントが完成している
+- `src/fast_domain/invoke/decorators.py`
+- `src/fast_domain/invoke/loader.py`
+- `src/fast_domain/invoke/service.py`
+- `src/fast_domain/invoke/manager.py`
+- `src/fast_domain/invoke/routes.py`
+- `src/fast_domain/arq/config.py`
+- `src/fast_domain/assets/tasks/arq_worker.py`
+- `src/fast_domain/assets/tasks/assets.py`
+- `docs/guides/invoke/README.md`
+- `docs/guides/invoke/api.md`
 
-### 全体
-- [ ] 全テストが成功する（262+ passed）
-- [ ] カバレッジが 74%以上を維持
-- [ ] mine-py での実際の動作確認が完了
-- [ ] ドキュメントが完成している
+## メモ
 
-## 備考
-
-- repom への依存は最小限に
-- 既存の arq 統合（オンデマンドジョブキュー）との互換性を維持
-- 段階的に実装し、各 Phase で動作確認を行う
-- mine-py での実際のユースケースを考慮した設計
+- この issue は「invoke 基盤そのもの」よりも「Arq cron 統合」にフォーカスを移した。
+- 既存実装を前提に、Phase 3 の不足分を埋めることで 013 の実装フェーズ要件を満たす。

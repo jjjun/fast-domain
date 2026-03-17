@@ -65,3 +65,25 @@ async def test_create_asset_wraps_value_error_as_validation_error(monkeypatch: p
 
     with pytest.raises(ValidationError):
         await service.create_asset("link", url="https://example.com")
+
+
+async def test_create_asset_enqueues_verification_after_create(monkeypatch: pytest.MonkeyPatch):
+    service = AssetCreateService(session=Mock())
+    asset = _build_asset()
+    asset.type = AssetType.AUDIO
+    strategy = Mock()
+    strategy.create_asset = AsyncMock(return_value=asset)
+    enqueue_mock = AsyncMock(return_value=True)
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.StrategyFactory.get_strategy",
+        lambda asset_type: strategy,
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.AssetVerificationDispatcher.enqueue_after_create",
+        enqueue_mock,
+    )
+
+    result = await service.create_asset("audio", file=Mock())
+
+    assert result is asset
+    enqueue_mock.assert_awaited_once_with(asset)

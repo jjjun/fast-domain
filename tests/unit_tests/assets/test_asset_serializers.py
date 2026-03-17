@@ -48,6 +48,9 @@ def test_serialize_asset_item_includes_link_fields_and_tags():
     assert data["site_name"] == "Example"
     assert data["description"] == "desc"
     assert data["type_id"] == 20
+    assert data["verification_status"] == "not_required"
+    assert data["verified_at"] is None
+    assert data["verification_error"] == ""
     assert data["tags"] == [
         {"id": 1, "name": "featured"},
         {"id": 2, "name": "external"},
@@ -70,3 +73,4 @@ def test_serialize_asset_item_includes_deleted_at():
     data = serialize_asset_item(asset)
 
     assert data["deleted_at"] == deleted_at.isoformat()
+    assert data["verification_status"] == "not_required"

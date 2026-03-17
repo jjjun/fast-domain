@@ -8,6 +8,10 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from fast_domain.assets.services.asset_restore_service import AssetRestoreService
+from fast_domain.assets.services.asset_verification_service import (
+    AssetVerificationService,
+    serialize_verification_result,
+)
 
 
 def _parse_asset_ids(asset_ids: str) -> list[int]:
@@ -71,6 +75,31 @@ def _execute_restore_assets(asset_ids: list[int]) -> dict:
     }
 
 
+def _execute_verify_assets(
+    asset_ids: list[int] | None = None,
+    *,
+    limit: int | None = None,
+    mode: str = "pending",
+    source: str = "scheduled",
+) -> dict:
+    with _db_manager.get_sync_transaction() as session:
+        service = AssetVerificationService(session=session)
+        results = service.verify_assets(
+            asset_ids=asset_ids,
+            limit=limit,
+            mode=mode,
+            source=source,
+        )
+
+    return {
+        "requested_ids": asset_ids or [],
+        "mode": mode,
+        "verified_count": sum(1 for result in results if result.status in {"verified", "mismatch"}),
+        "failed_count": sum(1 for result in results if result.status == "verification_failed"),
+        "results": [serialize_verification_result(result) for result in results],
+    }
+
+
 def _list_deleted_assets() -> list[dict]:
     with _db_manager.get_sync_transaction() as session:
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -129,6 +158,13 @@ def _select_deleted_asset_ids() -> list[int]:
         return selected_ids
 
 
+def _parse_verification_mode(mode: str) -> str:
+    normalized = (mode or "").strip().lower()
+    if normalized not in {"pending", "failed", "stale", "all"}:
+        raise ValueError("mode must be one of: pending, failed, stale, all")
+    return normalized
+
+
 @task(track=True, api_enabled=True)
 def purge_assets(c, limit: int = None):
     """Purge retained soft-deleted assets and delete owned files when present."""
@@ -150,3 +186,15 @@ def restore_assets(c, asset_ids: str = None):
 
     result = _execute_restore_assets(_parse_asset_ids(asset_ids))
     return result
+
+
+@task(track=True, api_enabled=True)
+def verify_assets(c, asset_ids: str = None, limit: int = None, mode: str = "pending"):
+    """Verify audio and video metadata, optionally by explicit asset IDs."""
+    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    return _execute_verify_assets(
+        parsed_ids,
+        limit=limit,
+        mode=_parse_verification_mode(mode),
+        source="manual",
+    )

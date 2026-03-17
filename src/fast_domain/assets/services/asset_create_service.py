@@ -6,6 +6,7 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.strategies import StrategyFactory
+from fast_domain.assets.services.asset_verification_dispatcher import AssetVerificationDispatcher
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 
@@ -23,7 +24,9 @@ class AssetCreateService:
         strategy = StrategyFactory.get_strategy(asset_type)
 
         try:
-            return await strategy.create_asset(service=self, **kwargs)
+            asset = await strategy.create_asset(service=self, **kwargs)
+            await AssetVerificationDispatcher.enqueue_after_create(asset)
+            return asset
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
         except (ValidationError, DuplicateResourceError, ServiceError):

@@ -126,6 +126,9 @@ class AssetItemBaseResponse(BaseModel):
     created_at: str | None
     updated_at: str | None
     deleted_at: str | None
+    verification_status: str
+    verified_at: str | None
+    verification_error: str
 
 
 class AssetItemAudioResponse(AssetItemBaseResponse):

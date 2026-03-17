@@ -82,6 +82,8 @@ tests/test_local.py
 uploads/*
 alembic.ini
 alembic/*
+!alembic/versions/
+!alembic/versions/*.py
 # ==========
 
 # keep empty directories
