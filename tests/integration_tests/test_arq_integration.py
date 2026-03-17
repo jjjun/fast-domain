@@ -223,6 +223,8 @@ class TestArqConfigValidation:
         assert config.timeout == 10
         assert config.pool_min_size is None
         assert config.pool_max_size is None
+        assert config.worker_module == "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        assert config.cron_enabled is False
 
     def test_fast_domain_config_has_arq(self):
         """FastDomainConfig が arq フィールドを持つことを確認"""

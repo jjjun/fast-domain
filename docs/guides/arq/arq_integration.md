@@ -46,7 +46,9 @@ def hook_config(config):
     if config.package_name == 'fast_domain':
         config.arq.enable = True
         config.arq.redis_port = 6381  # repom と共有
-    
+        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        config.arq.cron_enabled = False  # 初期値。worker 起動時に切替可
+
     return config
 ```
 
@@ -99,42 +101,32 @@ async def get_job_status(job_id: str):
     }
 ```
 
-### 3. ワーカーの実装
+### 3. ワーカーの実装と起動
 
-ワーカーは親プロジェクト側で実装します（fast-domain は関与しない）：
+assets verification では、標準 worker 実装として `fast_domain.assets.tasks.arq_worker.WorkerSettings` を利用できます。
 
-```python
-# src/workers/my_worker.py
+起動方法は 2 系統あります。
 
-from arq import cron
-from arq.connections import RedisSettings
-
-async def my_task(ctx, data: str):
-    """ジョブのタスク関数"""
-    print(f"Processing: {data}")
-    # 処理を実装...
-    return {"success": True, "data": data}
-
-
-class WorkerSettings:
-    """Arq ワーカーの設定"""
-    functions = [my_task]
-    
-    redis_settings = RedisSettings(
-        host="localhost",
-        port=6379,  # 例: config_hook.py で設定した値と合わせる
-        database=0,
-    )
-    
-    max_jobs = 5
-    job_timeout = 300
-```
-
-ワーカーの起動：
+1. 正準コマンド（Arq CLI）
 
 ```bash
-poetry run arq src.workers.my_worker.WorkerSettings
+poetry run arq fast_domain.assets.tasks.arq_worker.WorkerSettings
 ```
+
+2. fast-domain の統一導線（invoke タスク）
+
+```bash
+# config の worker_module を使用
+poetry run invoke arq.worker-start
+
+# cron 有効で起動
+poetry run invoke arq.worker-start-cron
+
+# cron 無効で起動
+poetry run invoke arq.worker-start-no-cron
+```
+
+`arq.worker-start*` は内部で Arq CLI を実行します。
 
 ## Config 設定項目
 
@@ -151,6 +143,8 @@ poetry run arq src.workers.my_worker.WorkerSettings
 | `timeout` | `int` | `10` | 接続タイムアウト（秒） |
 | `redis_docker_auto_start` | `bool` | `False` | Redis を Docker で自動起動 |
 | `redis_docker_start_timeout` | `int` | `30` | Redis 起動待機タイムアウト（秒） |
+| `worker_module` | `str` | `"fast_domain.assets.tasks.arq_worker.WorkerSettings"` | worker 起動時に使用する WorkerSettings パス |
+| `cron_enabled` | `bool` | `False` | worker の `cron_jobs` を有効化するか |
 
 ### 設定例
 
@@ -166,6 +160,8 @@ def hook_config(config):
         config.arq.pool_min_size = 1
         config.arq.pool_max_size = 10
         config.arq.timeout = 30
+        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        config.arq.cron_enabled = False
     
     return config
 ```
@@ -215,6 +211,20 @@ FastAPI 終了時に以下が実行されます：
 1. Redis Pool をクローズ
 2. ログ出力: "✅ Arq Redis Pool closed successfully"
 ```
+
+## Worker 運用メモ
+
+### 常駐プロセスとしての基本方針
+
+- 実行本体は `poetry run arq <worker_module>`
+- オペレーション導線は `poetry run invoke arq.worker-start*`
+- `cron_enabled` は環境別に切り替える（local/CI は `false`、production は `true` 推奨）
+
+### 再起動・監視
+
+- Docker 運用時: `restart: unless-stopped` 等のポリシーを設定
+- プロセス監視: worker の標準出力ログを収集し、例外頻度を監視
+- 失敗再試行: `verify_failed_assets_job` が毎時実行されるため、継続失敗件数を監視対象にする
 
 ## テスト
 

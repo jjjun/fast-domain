@@ -4,7 +4,7 @@
 - **作成日**: 2025-12-29
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（Phase 1-2 は実装済み / Phase 3 を実装中）
+- **状態**: Active（Phase 1-3 実装済み / Phase 4 は将来拡張）
 - **最終更新**: 2026-03-17
 
 ## 背景
@@ -98,12 +98,12 @@
 - [x] Unit / Integration テスト整備
 
 ### Phase 3（進行対象）: Arq cron 統合
-- [ ] WorkerSettings に `cron_jobs` を組み込む実装を追加
-- [ ] `verify_assets(mode=stale/failed)` の定期実行ジョブを追加
-- [ ] worker 起動コマンドと設定読み込みを標準化（invoke 導線 + Arq CLI 実行）
-- [ ] `config.arq.worker_module` / `config.arq.cron_enabled` を追加
-- [ ] cron 実行の統合テストを追加
-- [ ] deployment/運用ドキュメントを更新
+- [x] WorkerSettings に `cron_jobs` を組み込む実装を追加
+- [x] `verify_assets(mode=stale/failed)` の定期実行ジョブを追加
+- [x] worker 起動コマンドと設定読み込みを標準化（invoke 導線 + Arq CLI 実行）
+- [x] `config.arq.worker_module` / `config.arq.cron_enabled` を追加
+- [x] cron 実行の統合テストを追加
+- [x] deployment/運用ドキュメントを更新
 
 ### Phase 4（将来拡張）
 - [ ] retry / timeout / dead-letter 等の高度運用
@@ -114,35 +114,30 @@
 
 Issue #013（運用設計完了）から、次を本 issue で実装する。
 
-- [ ] `verify_assets(mode=stale/failed)` を Arq cron で定期実行
-- [ ] worker の常駐運用（再起動・監視）手順の標準化
-- [ ] ffprobe 同梱 worker runtime を前提としたデプロイ手順の文書化
+- [x] `verify_assets(mode=stale/failed)` を Arq cron で定期実行
+- [x] worker の常駐運用（再起動・監視）手順の標準化
+- [x] ffprobe 同梱 worker runtime を前提としたデプロイ手順の文書化
 
 ## 現時点の主要ギャップ
 
 1. `create_invoke_task()` ヘルパーは未実装
 - 当初案にはあったが、現行実装では未提供
 - 本 issue ではスコープ外。別 issue で要件整理後に実装する
-
-2. 汎用 Worker 起動コマンドが未整備
-- `pyproject.toml` には `server` などはあるが、worker 用 script は未定義
-
-3. Arq 設定は Redis 接続中心
-- 現在の `ArqConfig` には `worker_module` / `cron_enabled` がない
+- 切り出し先: [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
 
 ## 完了基準（更新）
 
 ### Phase 3 完了条件
-- [ ] `cron_jobs` を含む worker 設定で定期実行が動作する
-- [ ] `verify_assets(mode=stale/failed)` がスケジュールで実行される
-- [ ] worker 起動手順が 1 コマンドで再現できる
-- [ ] `worker_module` / `cron_enabled` が設定可能
-- [ ] 関連 Unit / Integration テストが成功する
-- [ ] 運用ドキュメント（ローカル・CI・本番）が整備される
+- [x] `cron_jobs` を含む worker 設定で定期実行が動作する
+- [x] `verify_assets(mode=stale/failed)` がスケジュールで実行される
+- [x] worker 起動手順が 1 コマンドで再現できる
+- [x] `worker_module` / `cron_enabled` が設定可能
+- [x] 関連 Unit / Integration テストが成功する
+- [x] 運用ドキュメント（ローカル・CI・本番）が整備される
 
 ### 全体完了条件
-- [ ] invoke + arq 連携の仕様がガイドと一致する
-- [ ] 013 から移管された実装 TODO が完了している
+- [x] invoke + arq 連携の仕様がガイドと一致する
+- [x] 013 から移管された実装 TODO が完了している
 
 ## 関連 Issue
 
@@ -181,3 +176,4 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 
 - この issue は「invoke 基盤そのもの」よりも「Arq cron 統合」にフォーカスを移した。
 - 既存実装を前提に、Phase 3 の不足分を埋めることで 013 の実装フェーズ要件を満たす。
+- 2026-03-17 実装進捗: ArqConfig 拡張（worker_module / cron_enabled）、assets arq_worker の cron_jobs 追加、invoke 経由 worker 起動タスク（`arq.worker-start*`）を実装済み。

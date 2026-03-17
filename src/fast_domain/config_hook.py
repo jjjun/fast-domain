@@ -67,9 +67,25 @@ def hook_config(config: dataclass) -> dataclass:
         config.arq.enable = True
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
+        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        config.arq.cron_enabled = False
         # Note: arq と repom は同じ Redis コンテナを共有します。
         # ポート番号を変更する場合は、両方を同じ値に設定してください。
         config.arq.redis_port = 6381  # repomと同じポート（Docker: 6381:6379）
+
+        # Worker 起動時の上書き用（invoke task から env で指定可能）
+        env_worker_module = os.getenv("FAST_DOMAIN_ARQ_WORKER_MODULE")
+        if env_worker_module:
+            config.arq.worker_module = env_worker_module
+
+        env_cron_enabled = os.getenv("FAST_DOMAIN_ARQ_CRON_ENABLED")
+        if env_cron_enabled is not None:
+            config.arq.cron_enabled = env_cron_enabled.strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
     elif config.package_name == 'repom':
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
