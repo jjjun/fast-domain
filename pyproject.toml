@@ -22,7 +22,7 @@ aiosqlite = "^0.22.0"
 invoke = "^2.2.1"
 psutil = "^6.1.1"
 psycopg = { version = "^3.1", extras = ["binary"] }
-Pillow = "^11.2.1"
+Pillow = "^12.1.1"
 requests = "^2.32.3"
 beautifulsoup4 = "^4.12.3"
 httpx = "^0.27.2"
