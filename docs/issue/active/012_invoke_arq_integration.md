@@ -116,7 +116,7 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 
 - [x] `verify_assets(mode=stale/failed)` を Arq cron で定期実行
 - [x] worker の常駐運用（再起動・監視）手順の標準化
-- [x] ffprobe 同梱 worker runtime を前提としたデプロイ手順の文書化
+- [x] ffprobe 導入済み worker runtime（CLI 常駐運用）を前提としたデプロイ手順の文書化
 
 ## 現時点の主要ギャップ
 

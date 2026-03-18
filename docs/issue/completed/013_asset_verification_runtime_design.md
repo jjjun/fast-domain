@@ -114,23 +114,7 @@ verification 失敗時に何を期待するかを定義する。
 
 ## 選択肢
 
-### 案 A: Docker-first で標準化する
-
-- worker image に `ffprobe` を同梱する
-- Arq worker は専用 container で常駐させる
-- web と worker は別プロセスにする
-
-利点:
-
-- 再現性が高い
-- ドキュメント化しやすい
-- ホスト依存の差異が少ない
-
-欠点:
-
-- container 前提の運用になる
-
-### 案 B: ホストインストール前提にする
+### 案 A: ホストインストール前提にする
 
 - アプリケーションホストに `ffprobe` を直接入れる
 - Arq worker は `systemd` などで常駐させる
@@ -144,7 +128,7 @@ verification 失敗時に何を期待するかを定義する。
 - バージョン差異を吸収しづらい
 - セットアップが環境依存になりやすい
 
-### 案 C: callback 差し替えを主軸にする
+### 案 B: callback 差し替えを主軸にする
 
 - built-in の `ffprobe` は fallback 扱いに留める
 - consumer project 側で `audio_metadata_verifier` / `video_metadata_verifier` の実装を前提にする
@@ -158,26 +142,26 @@ verification 失敗時に何を期待するかを定義する。
 - 運用負荷を各 project 側に押し出す
 - `fast-domain` 標準機能としての完成度が下がる
 
-## 決定事項（2026-03-17）
+## 決定事項（2026-03-17 / 2026-03-18 更新）
 
 本 issue では、次の運用方針を採用する。
 
-- production は Docker-first で標準化する
-- Arq worker は web と分離した常駐コンテナとして運用する
-- `ffprobe` は Arq worker コンテナに同梱する（`ffprobe` 専用コンテナは作成しない）
+- Docker による worker 管理は標準方針から外す（誤解防止のため）
+- Arq worker は CLI 実行（`poetry run arq ...`）を基本導線とする
+- `ffprobe` はホスト環境にインストールして利用する
 - verifier callback は上級者向け override として扱い、標準経路にはしない
 
 補足:
 
 - 現状の開発環境はコンテナ不使用。アプリケーションは Windows ホスト上で `poetry run server` で直接起動している
-- production 向けの想定コンテナ構成: PostgreSQL / Redis / Arq worker の 3 要素（web はホスト or 別途 containerize する場合は +1）
+- production でも worker 自体はコンテナ管理を前提にしない
 - `ffprobe` は常駐サービスではなく、verification 実行時に worker プロセスから呼び出す
 
 ### ffprobe 不在時の方針
 
 - `ffprobe` が存在しない場合は deploy エラーとせず、`verification_failed` として記録する（warning 扱い）
 - これはコード現状の動作を正式方針として採用する
-- `ffprobe` は worker コンテナに同梱することで不在を防ぐが、万一不在でもサーバーは停止しない
+- `ffprobe` はホストに導入して不在を防ぐが、万一不在でもサーバーは停止しない
 
 ### verification_failed asset の downstream 利用
 
@@ -200,8 +184,8 @@ verification 失敗時に何を期待するかを定義する。
 - verification のコードパスは unit tests（Mock）で担保する
 
 **production:**
-- Docker-first。Arq worker コンテナに ffprobe を同梱する
-- worker 常駐により `verify_asset_job` を確実に消費する
+- Arq worker は CLI 実行で常駐させ、`verify_asset_job` を確実に消費する
+- `ffprobe` は worker 実行ホスト上に導入する
 - 定期再検証は issue #012 Phase 3 の cron 機能完成後に有効化する
 
 ## 成果物
@@ -216,7 +200,7 @@ verification 失敗時に何を期待するかを定義する。
 
 - [x] production の正式運用パターンが決まっている
 - [x] `ffprobe` の配備ルールが文書化されている
-- [x] Arq worker の起動・常駐・再起動方針が文書化されている
+- [x] Arq worker の起動・常駐・再起動方針（CLI 運用）が文書化されている
 - [x] failure / retry 方針が文書化されている
 - [x] local 開発時の前提が文書化されている
 - [x] CI の前提が文書化されている
@@ -233,9 +217,9 @@ verification 失敗時に何を期待するかを定義する。
 ## 関連 Issue
 
 - **Issue #012: Invoke と arq の統合**（[012_invoke_arq_integration.md](../active/012_invoke_arq_integration.md)）
-  - 本 issue で決定した Arq worker コンテナ上に、012 Phase 3 の WorkerSettings が載る
+  - 本 issue で決定した Arq worker 運用方針（CLI 常駐）上に、012 Phase 3 の WorkerSettings が載る
   - 定期的な再検証（`verify_assets(mode=stale/failed)`）は、012 の cron 機能が完成することで Arq から自動実行可能になる
-  - 013 の運用前提（常駐 worker コンテナ）は 012 Phase 3 の完了を前提とする
+  - 013 の運用前提（常駐 worker プロセス）は 012 Phase 3 の完了を前提とする
 
 ## 実装 TODO の移管先
 
@@ -245,7 +229,7 @@ verification 失敗時に何を期待するかを定義する。
 - 移管内容:
   - Arq worker の cron 定期実行（`verify_assets(mode=stale/failed)`）
   - worker 起動方法と常駐運用（再起動・監視）
-  - デプロイ手順（worker runtime + ffprobe 同梱）の具体化
+  - デプロイ手順（worker runtime + ffprobe 導入）の具体化
 
 ## メモ
 
@@ -253,4 +237,4 @@ verification 失敗時に何を期待するかを定義する。
 - この issue の目的は、本番運用時の曖昧さを残さないこと。
 - 環境によって Arq を動かさない選択をするなら、`pending` asset をどう扱うかも合わせて定義する必要がある。
 - 設計はすべて確定。実装フェーズへ移行可能。
-- 現在 web コンテナは存在しない。アプリは Windows ホスト上で `poetry run server` で起動している。production containerize は consumer project 側の判断に委ねる。
+- 現在 web コンテナは存在しない。アプリは Windows ホスト上で `poetry run server` で起動している。worker も CLI 運用を基本とし、containerize は consumer project 側の判断に委ねる。
