@@ -264,7 +264,7 @@ def create_auth_test_client(
     from fast_domain.auth.manager import get_user_db
 
     async def override_get_user_db():
-        from fastapi_users.db import SQLAlchemyUserDatabase
+        from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
         from fast_domain.auth.models import User
         yield SQLAlchemyUserDatabase(async_db_session, User)
 
