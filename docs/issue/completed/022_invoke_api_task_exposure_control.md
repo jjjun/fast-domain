@@ -1,4 +1,4 @@
-# Issue #020: Invoke タスクの API 公開・実行可否をタスク定義で制御する
+﻿# Issue #022: Invoke タスクの API 公開・実行可否をタスク定義で制御する
 
 ## ステータス
 - **作成日**: 2026-03-08
@@ -326,3 +326,4 @@ async def run_task(task_name: str, request: TaskRunRequest):
 - `src/fast_domain/tasks/repom/__init__.py`
 - `tests/unit_tests/invoke/test_task_decorator.py`
 - `docs/guides/invoke/README.md`
+

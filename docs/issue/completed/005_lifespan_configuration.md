@@ -1,4 +1,4 @@
-# Issue #006: Lifecycle Hooks の実装
+﻿# Issue #005: Lifecycle Hooks の実装
 
 ## ステータス
 - **作成日**: 2025-11-21
@@ -469,3 +469,4 @@ async def redis_lifespan(app: FastAPI):
 ---
 
 **次のステップ**: Phase 1 の実装開始
+

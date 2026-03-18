@@ -1,4 +1,4 @@
-# Issue #023: create_invoke_task による Invoke-Arq ブリッジ
+﻿# Issue #029: create_invoke_task による Invoke-Arq ブリッジ
 
 ## ステータス
 - **作成日**: 2026-03-17
@@ -71,5 +71,7 @@ Issue #012 では Arq cron 統合を進めるが、`create_invoke_task()` のよ
 
 ## 関連 Issue
 
-- [012_invoke_arq_integration.md](./012_invoke_arq_integration.md)
-- [013_asset_verification_runtime_design.md](../completed/013_asset_verification_runtime_design.md)
+- [028_invoke_arq_integration.md](./028_invoke_arq_integration.md)
+- [014_asset_verification_runtime_design.md](../completed/014_asset_verification_runtime_design.md)
+
+

@@ -1,4 +1,4 @@
-# Issue #013: Asset Verification の運用設計
+﻿# Issue #014: Asset Verification の運用設計
 
 ## ステータス
 - **作成日**: 2026-03-17
@@ -216,7 +216,7 @@ verification 失敗時に何を期待するかを定義する。
 
 ## 関連 Issue
 
-- **Issue #012: Invoke と arq の統合**（[012_invoke_arq_integration.md](../active/012_invoke_arq_integration.md)）
+- **Issue #012: Invoke と arq の統合**（[028_invoke_arq_integration.md](../active/028_invoke_arq_integration.md)）
   - 本 issue で決定した Arq worker 運用方針（CLI 常駐）上に、012 Phase 3 の WorkerSettings が載る
   - 定期的な再検証（`verify_assets(mode=stale/failed)`）は、012 の cron 機能が完成することで Arq から自動実行可能になる
   - 013 の運用前提（常駐 worker プロセス）は 012 Phase 3 の完了を前提とする
@@ -238,3 +238,5 @@ verification 失敗時に何を期待するかを定義する。
 - 環境によって Arq を動かさない選択をするなら、`pending` asset をどう扱うかも合わせて定義する必要がある。
 - 設計はすべて確定。実装フェーズへ移行可能。
 - 現在 web コンテナは存在しない。アプリは Windows ホスト上で `poetry run server` で起動している。worker も CLI 運用を基本とし、containerize は consumer project 側の判断に委ねる。
+
+

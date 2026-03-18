@@ -1,4 +1,4 @@
-# Issue #014: Arq Redis Docker 自動化と起動連携
+﻿# Issue #016: Arq Redis Docker 自動化と起動連携
 
 ## ステータス
 - **作成日**: 2026-02-13
@@ -219,3 +219,4 @@ src/fast_domain/
   - `ensure_postgres_running()` - （将来実装）PostgreSQL 自動起動
 - **呼び出し**: `fast_domain.run:main` で uvicorn 起動前に実行
 - **利点**: 起動フックが一箇所に集約され、将来の拡張が容易
+

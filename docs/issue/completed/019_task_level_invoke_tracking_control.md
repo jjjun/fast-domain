@@ -1,4 +1,4 @@
-# Issue #017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする
+﻿# Issue #019: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする
 
 ## ステータス
 - **作成日**: 2026-03-06
@@ -166,3 +166,4 @@ def execute(self, *tasks):
 ### テスト
 - `tests/unit_tests/invoke/test_task_decorator.py` - デコレータテスト
 - `tests/integration_tests/invoke/test_task_tracking.py` - 実装テスト
+

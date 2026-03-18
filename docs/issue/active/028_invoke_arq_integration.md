@@ -1,4 +1,4 @@
-# Issue #012: Invoke と Arq の統合（現行実装ベース）
+﻿# Issue #028: Invoke と Arq の統合（現行実装ベース）
 
 ## ステータス
 - **作成日**: 2025-12-29
@@ -82,7 +82,7 @@
 5. `create_invoke_task` の扱い
 - 需要はあるが、設計複雑度が高いため本 issue ではスコープ外とする
 - 別 issue として切り出し、要件整理と調査を先に行ってから実装する
-- 切り出し先: [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
+- 切り出し先: [029_create_invoke_task_for_arq_bridge.md](./029_create_invoke_task_for_arq_bridge.md)
 
 ## 実装計画（現行）
 
@@ -123,7 +123,7 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 1. `create_invoke_task()` ヘルパーは未実装
 - 当初案にはあったが、現行実装では未提供
 - 本 issue ではスコープ外。別 issue で要件整理後に実装する
-- 切り出し先: [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
+- 切り出し先: [029_create_invoke_task_for_arq_bridge.md](./029_create_invoke_task_for_arq_bridge.md)
 
 ## 完了基準（更新）
 
@@ -142,22 +142,22 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 ## 関連 Issue
 
 - **Issue #013: Asset Verification の運用設計（完了）**
-  - [013_asset_verification_runtime_design.md](../completed/013_asset_verification_runtime_design.md)
+  - [014_asset_verification_runtime_design.md](../completed/014_asset_verification_runtime_design.md)
 
 - **Issue #017: invoke タスク単位 tracking 制御（完了）**
-  - [017_task_level_invoke_tracking_control.md](../completed/017_task_level_invoke_tracking_control.md)
+  - [019_task_level_invoke_tracking_control.md](../completed/019_task_level_invoke_tracking_control.md)
 
 - **Issue #020: invoke API 公開制御（完了）**
-  - [020_invoke_api_task_exposure_control.md](../completed/020_invoke_api_task_exposure_control.md)
+  - [022_invoke_api_task_exposure_control.md](../completed/022_invoke_api_task_exposure_control.md)
 
 - **Issue #021: API 実行時 TaskLog 記録（完了）**
-  - [021_invoke_api_tasklog_tracking_for_track_true.md](../completed/021_invoke_api_tasklog_tracking_for_track_true.md)
+  - [023_invoke_api_tasklog_tracking_for_track_true.md](../completed/023_invoke_api_tasklog_tracking_for_track_true.md)
 
 - **Issue #022: TaskLogManager 統合（完了）**
-  - [022_tasklog_manager_refactor_to_unify_cli_and_api.md](../completed/022_tasklog_manager_refactor_to_unify_cli_and_api.md)
+  - [024_tasklog_manager_refactor_to_unify_cli_and_api.md](../completed/024_tasklog_manager_refactor_to_unify_cli_and_api.md)
 
 - **Issue #023: create_invoke_task による Invoke-Arq ブリッジ（進行中）**
-  - [023_create_invoke_task_for_arq_bridge.md](./023_create_invoke_task_for_arq_bridge.md)
+  - [029_create_invoke_task_for_arq_bridge.md](./029_create_invoke_task_for_arq_bridge.md)
 
 ## 関連ファイル
 
@@ -177,3 +177,5 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 - この issue は「invoke 基盤そのもの」よりも「Arq cron 統合」にフォーカスを移した。
 - 既存実装を前提に、Phase 3 の不足分を埋めることで 013 の実装フェーズ要件を満たす。
 - 2026-03-17 実装進捗: ArqConfig 拡張（worker_module / cron_enabled）、assets arq_worker の cron_jobs 追加、invoke 経由 worker 起動タスク（`arq.worker-start*`）を実装済み。
+
+

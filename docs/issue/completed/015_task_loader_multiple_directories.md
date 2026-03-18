@@ -1,4 +1,4 @@
-# Issue #013: タスクローダーの複数ディレクトリ対応
+﻿# Issue #015: タスクローダーの複数ディレクトリ対応
 
 ## ステータス
 - **作成日**: 2026-01-30
@@ -34,3 +34,4 @@ invoke タスクローダーが複数ディレクトリを直接読み込めな�
 - docs/guides/invoke/README.md
 - docs/guides/invoke/loader.md
 - docs/guides/invoke/configuration.md
+

@@ -1,4 +1,4 @@
-# Issue #022: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一
+﻿# Issue #024: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一
 
 ## ステータス
 - **作成日**: 2026-03-10
@@ -190,3 +190,4 @@ finally:
 1. **セッション管理**: repom の `_db_manager.get_sync_transaction()` を使用
 2. **テストシナリオ**: 既存の `test_invoke_executor.py` と `test_invoke_service.py` で同じテストケースが重複する可能性があるため、クリーンアップを検討
 3. **後方互換性**: public API に破壊的変更なし（internal な helper 関数のみ変更）
+

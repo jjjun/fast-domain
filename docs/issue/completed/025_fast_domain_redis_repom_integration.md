@@ -1,4 +1,4 @@
-# Issue #044: fast-domain の Redis 管理を repom に統合
+﻿# Issue #025: fast-domain の Redis 管理を repom に統合
 
 **ステータス:** ✅ 完了
 
@@ -417,3 +417,4 @@ elif config.package_name == 'repom':
 ---
 
 **最終更新:** 2026-02-23
+

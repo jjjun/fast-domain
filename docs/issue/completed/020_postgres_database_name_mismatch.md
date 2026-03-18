@@ -1,4 +1,4 @@
-# Issue #018: PostgreSQL Database Name Mismatch
+﻿# Issue #020: PostgreSQL Database Name Mismatch
 
 ## ステータス
 - **作成日**: 2026-03-06
@@ -210,3 +210,4 @@ fast-domain が `postgres.database` をhardcodeして repom の設計を無視
 **修正後**:  
 fast-domain が `db_name` を設定して repom の設計に従う
 → 一貫性が取れる
+

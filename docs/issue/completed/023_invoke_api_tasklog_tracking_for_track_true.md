@@ -1,4 +1,4 @@
-# Issue #021: API 実行時に TaskLog が保存されない（監査・重複チェック不可）
+﻿# Issue #023: API 実行時に TaskLog が保存されない（監査・重複チェック不可）
 
 ## ステータス
 - **作成日**: 2026-03-10
@@ -115,3 +115,4 @@ if should_track:
 - `docs/guides/invoke/api.md`
 - `docs/guides/invoke/README.md`
 - `docs/guides/invoke/tracked_task.md`
+

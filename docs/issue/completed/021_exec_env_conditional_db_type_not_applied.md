@@ -1,4 +1,4 @@
-# Issue #019: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない
+﻿# Issue #021: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない
 
 ## ステータス
 - **作成日**: 2026-03-07
@@ -213,3 +213,4 @@ repom方式適用後、PostgreSQL接続待ちでハングや大量の `no such t
   - repom 方式の背景と動作
   - 代替案（default_factory）とその不採用理由
   - 関連 Issue リンク
+

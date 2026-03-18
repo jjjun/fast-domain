@@ -1,4 +1,4 @@
-# Issue #015: Redis ポート設定のハードコード問題
+﻿# Issue #017: Redis ポート設定のハードコード問題
 
 ## ステータス
 - **作成日**: 2026-02-24
@@ -156,7 +156,7 @@ config.arq.redis_port = <PORT>  # 環境に応じて設定（例: 6379, 6381）
 #### 2-2. Issue ドキュメント
 
 **対象ファイル:**
-- `docs/issue/active/012_invoke_arq_integration.md`
+- `docs/issue/active/028_invoke_arq_integration.md`
 
 **修正方針:**
 - 同上（案B推奨）
@@ -280,7 +280,7 @@ config.redis.port = 6381
 
 - [Testing Guide](../../guides/testing/README.md)
 - [Arq Integration Guide](../../guides/arq/arq_integration.md)
-- [Issue #014: Arq Redis Docker Automation](../completed/014_arq_redis_docker_automation.md)
+- [Issue #014: Arq Redis Docker Automation](../completed/016_arq_redis_docker_automation.md)
 
 ## 参考: Single Source of Truth (SSOT)
 
@@ -302,5 +302,7 @@ config.redis.port = 6381
    - 各 Phase 完了後にテスト実行・確認
 
 3. **完了後**
-   - `docs/issue/completed/015_redis_port_hardcoded_values.md` に移動
+   - `docs/issue/completed/017_redis_port_hardcoded_values.md` に移動
    - Issue README を更新
+
+
