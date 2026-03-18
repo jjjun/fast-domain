@@ -166,8 +166,8 @@ repom に以下の機能を追加しました：
 ## 関連ドキュメント
 
 - [Issue #008: FastAPI Users 認証機能](./008_fastapi_users_authentication.md)
-- [Testing Guide](../../guides/testing_guide.md)
-- [mine-py Testing Documentation](参照元: 会話履歴)
+- [Testing Guide](../../guides/testing/README.md)
+- mine-py Testing Documentation（参照元: 会話履歴）
 - [FastAPI Users Documentation](https://fastapi-users.github.io/fastapi-users/)
 - [repom Repository](../../../submod/repom/)
 

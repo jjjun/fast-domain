@@ -370,7 +370,7 @@ def test_bulk_user_creation(db_test):
 
 Phase 3（CRUDテスト + factory-boy）は **Issue #002** として分離しました。
 
-👉 [Issue #002: CRUDテストとファクトリの導入](../active/002_crud_tests_and_factories.md)
+👉 [Issue #002: CRUDテストとファクトリの導入](./002_crud_tests_and_factories.md)
 
 **理由:**
 - Phase 1-2で当初の目的（警告解消、config fixture、カバレッジ導入）を達成
@@ -394,7 +394,7 @@ Phase 3（CRUDテスト + factory-boy）は **Issue #002** として分離しま
 - ✅ カバレッジ可視化機能導入完了（80%目標は範囲外と判断）
 
 ### ~~Phase 3 完了基準~~
-👉 **Issue #002に移動**: [CRUDテストとファクトリの導入](../active/002_crud_tests_and_factories.md)
+👉 **Issue #002に移動**: [CRUDテストとファクトリの導入](./002_crud_tests_and_factories.md)
 
 ---
 
@@ -446,7 +446,7 @@ Phase 3（CRUDテスト + factory-boy）は **Issue #002** として分離しま
 ## 関連ドキュメント
 
 - [Architecture Vision](../guides/architecture_vision.md) - プロジェクトゴール
-- [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollbackパターン
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/testing_guide.md) - Transaction Rollbackパターン
 - [SQLAlchemy Documentation](https://docs.sqlalchemy.org/en/20/) - メタデータ管理
 
 ---
@@ -494,7 +494,7 @@ Phase 2の範囲外と判断。カバレッジ可視化機能の導入をもっ�
 - ✅ 現在のカバレッジ: 51% (config: 91%, shared/__init__: 100%)
 
 **次のステップ:**
-👉 [Issue #002: CRUDテストとファクトリの導入](../active/002_crud_tests_and_factories.md)
+👉 [Issue #002: CRUDテストとファクトリの導入](./002_crud_tests_and_factories.md)
 
 ---
 

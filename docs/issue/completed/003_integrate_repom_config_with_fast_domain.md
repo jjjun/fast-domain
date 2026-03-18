@@ -352,8 +352,8 @@ export CONFIG_HOOK=config_hook:hook_config
 
 ## 関連ドキュメント
 
-- [Fast Domain Config](../../src/fast_domain/config.py) - 現在の設定実装
-- [Repom Config](../../submod/repom/repom/config.py) - repom設定実装
+- [Fast Domain Config](../../../src/fast_domain/config.py) - 現在の設定実装
+- [Repom Config](../../../submod/repom/repom/config.py) - repom設定実装
 - [Architecture Vision](../guides/architecture_vision.md) - プロジェクト方針
 
 ---

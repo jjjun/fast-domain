@@ -166,7 +166,7 @@ TEST 2: session パラメータが提供されない場合（問題のケース�
 - [src/fast_domain/endpoints/update.py](../../../src/fast_domain/endpoints/update.py) - `update_endpoint` 実装
 - [src/fast_domain/endpoints/delete.py](../../../src/fast_domain/endpoints/delete.py) - `delete_endpoint` 実装
 - [docs/guides/decorators/README.md](../../guides/decorators/README.md#L17) - session 対応の説明
-- [test_session_lifecycle.py](../../../test_session_lifecycle.py) - 検証スクリプト
+- test_session_lifecycle.py（ローカル検証用スクリプト）
 
 ## 関連 Issue
 

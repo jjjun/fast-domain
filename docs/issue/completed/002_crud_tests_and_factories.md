@@ -268,9 +268,9 @@ poetry run pytest tests/ -v
 
 ## 関連ドキュメント
 
-- [Issue #001: テスト環境の改善](./completed/001_test_environment_improvements.md) - 前提条件
+- [Issue #001: テスト環境の改善](./001_test_environment_improvements.md) - 前提条件
 - [Architecture Vision](../guides/architecture_vision.md) - 将来のドメインモデル設計
-- [repom Testing Guide](../../submod/repom/docs/guides/testing_guide.md) - Transaction Rollbackパターン
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/testing_guide.md) - Transaction Rollbackパターン
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/) - テストファクトリの使用方法
 
 ---

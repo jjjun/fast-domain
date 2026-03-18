@@ -20,7 +20,7 @@
 - `update_model_fields()` に `array_fields` を渡す処理を追加
 
 ## 主要実装
-- [src/fast_domain/endpoints/update.py](src/fast_domain/endpoints/update.py)
+- [src/fast_domain/endpoints/update.py](../../../src/fast_domain/endpoints/update.py)
 
 ## 完了基準
 - [x] `update_endpoint()` に `array_fields` パラメータを追加

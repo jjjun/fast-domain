@@ -256,7 +256,7 @@ passlib = {extras = ["bcrypt"], version = "^1.7.4"}
 ## 関連ドキュメント
 
 - [FastAPI Users Documentation](https://fastapi-users.github.io/fastapi-users/)
-- [Testing Guide](../../guides/testing_guide.md)
+- [Testing Guide](../../guides/testing/README.md)
 - [Decorators Guide](../../guides/decorators/README.md)
 
 ## マイルストーン

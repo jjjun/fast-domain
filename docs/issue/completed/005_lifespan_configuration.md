@@ -350,7 +350,7 @@ except Exception as e:
 
 - [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
 - [Router Discovery](../../../src/fast_domain/routes.py) - 同様のインポートパターン
-- [config_hook パターン](../../src/fast_domain/config_hook.py) - 設定のフック機構
+- [config_hook パターン](../../../src/fast_domain/config_hook.py) - 設定のフック機構
 
 ## 参考実装
 

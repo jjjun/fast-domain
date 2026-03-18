@@ -298,7 +298,7 @@ fast-domain は現在独自に Redis Docker 管理を行っていますが、rep
 - **Issue #043**: Docker Compose プロジェクト名の分離（repom）
 - [docker_manager_guide.md](../../submod/repom/docs/guides/features/docker_manager_guide.md)
 - [redis_manager_guide.md](../../submod/repom/docs/guides/redis/redis_manager_guide.md)
-- [repom testing_guide.md](../../submod/repom/docs/guides/testing_guide.md)
+- [repom testing_guide.md](../../../submod/repom/docs/guides/testing/testing_guide.md)
 
 ---
 

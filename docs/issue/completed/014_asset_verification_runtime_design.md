@@ -207,12 +207,12 @@ verification 失敗時に何を期待するかを定義する。
 
 ## 関連ファイル
 
-- [asset_verification_service.py](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/assets/services/asset_verification_service.py)
-- [asset_verification_dispatcher.py](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/assets/services/asset_verification_dispatcher.py)
-- [arq_worker.py](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/assets/tasks/arq_worker.py)
-- [assets.py](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/assets/tasks/assets.py)
-- [configuration.md](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/assets/configuration.md)
-- [api_and_lifecycle.md](/C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/assets/api_and_lifecycle.md)
+- [asset_verification_service.py](../../../src/fast_domain/assets/services/asset_verification_service.py)
+- [asset_verification_dispatcher.py](../../../src/fast_domain/assets/services/asset_verification_dispatcher.py)
+- [arq_worker.py](../../../src/fast_domain/assets/tasks/arq_worker.py)
+- [assets.py](../../../src/fast_domain/assets/tasks/assets.py)
+- [configuration.md](../../guides/assets/configuration.md)
+- [api_and_lifecycle.md](../../guides/assets/api_and_lifecycle.md)
 
 ## 関連 Issue
 

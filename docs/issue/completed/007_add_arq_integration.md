@@ -389,8 +389,8 @@ auth 機能と同じパターンで実装：
 
 - [Arq Documentation](https://arq-docs.helpmanual.io/)
 - [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
-- [mine-py の実装](../../../mine-py/src/workers/)
-- [Auth 実装](../../src/fast_domain/auth/)
+- mine-py の実装（別リポジトリ参照）
+- [Auth 実装](../../../src/fast_domain/auth/)
 
 ## タイムライン
 

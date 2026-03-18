@@ -106,4 +106,4 @@ Asset item responses now include `deleted_at`.
 
 - [Config Hook Guide](../config_hook.md)
 - [Testing Guide](../testing/README.md)
-- [Assets Handoff From mine-py](../../tmp/assets_handoff_from_mine_py_2026_03_12.md)
+- [Asset Verification Runtime Design](../../issue/completed/014_asset_verification_runtime_design.md)

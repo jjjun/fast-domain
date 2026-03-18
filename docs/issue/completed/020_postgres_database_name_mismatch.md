@@ -176,10 +176,10 @@ def postgres_db(self) -> str:
 
 ## 関連ドキュメント
 
-- [src/fast_domain/config_hook.py](../../src/fast_domain/config_hook.py) - PostgreSQL 設定（修正完了）
-- [submod/repom/repom/postgres/manage.py](../../submod/repom/repom/postgres/manage.py) - `generate_init_sql()` 関数の実装
-- [submod/repom/repom/config.py](../../submod/repom/repom/config.py) - `postgres_db` プロパティ定義
-- [data/repom/postgres/postgresql_init/01_init_databases.sql](../../data/repom/postgres/postgresql_init/01_init_databases.sql) - 生成される初期化スクリプト
+- [src/fast_domain/config_hook.py](../../../src/fast_domain/config_hook.py) - PostgreSQL 設定（修正完了）
+- [submod/repom/repom/postgres/manage.py](../../../submod/repom/repom/postgres/manage.py) - `generate_init_sql()` 関数の実装
+- [submod/repom/repom/config.py](../../../submod/repom/repom/config.py) - `postgres_db` プロパティ定義
+- [data/repom/postgres/postgresql_init/01_init_databases.sql](../../../data/repom/postgres/postgresql_init/01_init_databases.sql) - 生成される初期化スクリプト
 
 ---
 

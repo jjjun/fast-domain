@@ -418,15 +418,15 @@ Testing セクションに認証テストの例を追加。
 ## 📖 参考資料
 
 ### 内部ドキュメント
-- [Testing Guide](/docs/guides/testing_guide.md) - repom のテストパターン
-- [Architecture Vision](/docs/guides/architecture_vision.md) - fast-domain の設計思想
-- [FastAPI Users Integration](src/fast_domain/auth/manager.py) - 認証実装
+- [Testing Guide](../../guides/testing/README.md) - repom のテストパターン
+- [Architecture Vision](../../guides/architecture_vision.md) - fast-domain の設計思想
+- [FastAPI Users Integration](../../../src/fast_domain/auth/manager.py) - 認証実装
 
 ### 外部リソース
 - [FastAPI Testing](https://fastapi.tiangolo.com/tutorial/testing/)
 - [FastAPI Users Documentation](https://fastapi-users.github.io/fastapi-users/)
 - [pytest fixtures](https://docs.pytest.org/en/stable/fixture.html)
-- [repom async testing](../../../submod/repom/docs/guides/async_session_guide.md)
+- [repom async repository guide](../../../submod/repom/docs/guides/repository/async_repository_guide.md)
 
 ---
 

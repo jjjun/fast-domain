@@ -491,8 +491,8 @@ db_engine, db_test = create_test_fixtures(
 ## 関連ドキュメント
 
 - [repom README - Model Loading](../../submod/repom/README.md)
-- [Architecture Vision](/docs/guides/architecture_vision.md)
-- [Testing Guide](/docs/guides/testing_guide.md)
+- [Architecture Vision](../../guides/architecture_vision.md)
+- [Testing Guide](../../guides/testing/README.md)
 
 ## 参考情報
 
