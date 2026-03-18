@@ -183,6 +183,13 @@ Fast Domain プロジェクトの問題管理。
   - API 一覧エンドポイント追加
   - API 実行エンドポイント追加（権限・監査・エラーハンドリング）
 
+### [#024: 依存関係の脆弱性通知確認と対応方針整理](active/024_dependency_vulnerability_review.md)
+- **作成日**: 2026-03-18
+- **優先度**: 中
+- **複雑度**: 中
+- **概要**: GitHub Dependabot が検出した依存関係の脆弱性を整理し、対応優先順位と方針を決める
+- **状態**: 未着手
+
 ### [#021: API 実行時に TaskLog が保存されない（監査・重複チェック不可）](completed/021_invoke_api_tasklog_tracking_for_track_true.md)
 - **完了日**: 2026-03-10
 - **優先度**: 高
