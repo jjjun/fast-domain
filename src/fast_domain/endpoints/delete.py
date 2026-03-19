@@ -4,7 +4,7 @@ import inspect
 from functools import wraps
 from typing import Callable
 
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_transaction
 
 from .base import (
     _call_with_optional_result,
@@ -98,7 +98,7 @@ def delete_endpoint(
                 return result
 
             # 内部セッション使用時: get_sync_transaction() で自動commit
-            with _db_manager.get_sync_transaction() as session_ctx:
+            with get_reusable_sync_transaction() as session_ctx:
                 return _execute_sync(session_ctx, args, kwargs)
 
         _hide_parameter_from_signature(func, "_deleted_result", sync_wrapper)

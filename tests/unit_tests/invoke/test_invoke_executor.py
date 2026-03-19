@@ -10,17 +10,17 @@ from invoke import Collection, Context
 
 from fast_domain.invoke.executor import TrackedExecutor, TaskAlreadyRunningError
 from fast_domain.invoke.models import TaskLog
-from repom.database import _db_manager
+from repom.database import get_reusable_sync_transaction
 
 
 def _reset_task_logs_table() -> None:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
         TaskLog.__table__.create(bind=session.bind, checkfirst=True)
 
 
 def _get_latest_task_log() -> Dict[str, object]:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         log = session.query(TaskLog).order_by(TaskLog.id.desc()).first()
         if log is None:
             return {}
@@ -36,7 +36,7 @@ def _get_latest_task_log() -> Dict[str, object]:
 
 
 def _get_task_logs_count() -> int:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         return session.query(TaskLog).count()
 
 
@@ -143,7 +143,7 @@ def test_executor_blocks_duplicate_with_psutil():
     """Executor �� psutil �ŏd�����s���u���b�N����"""
     _reset_task_logs_table()
 
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         session.add(
             TaskLog(
                 task_name="duplicate-task",
@@ -183,7 +183,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     """psutil �Ȃ��� is_running=True ���u���b�N����"""
     _reset_task_logs_table()
 
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         session.add(
             TaskLog(
                 task_name="blocked-task",
@@ -225,7 +225,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
     """block_without_psutil=False �Ȃ�x���̏�Ŏ��s��������"""
     _reset_task_logs_table()
 
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         session.add(
             TaskLog(
                 task_name="opt-out-task",

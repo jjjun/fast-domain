@@ -83,6 +83,7 @@ Fast Domain プロジェクトの問題管理。
 - [#025: fast_domain_redis_repom_integration](completed/025_fast_domain_redis_repom_integration.md)
 - [#026: integrate-authenticated-test-client](completed/026_integrate-authenticated-test-client.md)
 - [#027: repom-test-db-url-configuration](completed/027_repom-test-db-url-configuration.md)
+- [#031: repom_reusable_sync_transaction_migration](completed/031_repom_reusable_sync_transaction_migration.md)
 
 
 

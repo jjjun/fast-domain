@@ -224,6 +224,6 @@ class TaskLogManager:
         Uses repom's global database manager to ensure test and runtime
         share the same configured engine.
         """
-        from repom.database import _db_manager
+        from repom.database import get_reusable_sync_transaction
 
-        return _db_manager.get_sync_transaction()
+        return get_reusable_sync_transaction()

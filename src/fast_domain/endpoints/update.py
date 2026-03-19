@@ -6,7 +6,7 @@ from typing import Any, Callable, Iterable
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_transaction
 
 from fast_domain.dependencies import update_model_fields
 
@@ -158,7 +158,7 @@ def update_endpoint(
                 return result
 
             # 内部セッション使用時: get_sync_transaction() で自動commit
-            with _db_manager.get_sync_transaction() as session_ctx:
+            with get_reusable_sync_transaction() as session_ctx:
                 return _execute_sync(session_ctx, args, kwargs)
 
         _hide_parameter_from_signature(func, "_updated_result", sync_wrapper)

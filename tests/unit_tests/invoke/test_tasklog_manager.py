@@ -7,19 +7,19 @@ import pytest
 
 from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
 from fast_domain.invoke.models import TaskLog
-from repom.database import _db_manager
+from repom.database import get_reusable_sync_transaction
 
 
 def _reset_task_logs_table() -> None:
     """Reset TaskLog table for testing"""
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
         TaskLog.__table__.create(bind=session.bind, checkfirst=True)
 
 
 def _get_latest_task_log() -> Dict[str, object]:
     """Get the latest TaskLog as a dict"""
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         log = session.query(TaskLog).order_by(TaskLog.id.desc()).first()
         if log is None:
             return {}
@@ -36,7 +36,7 @@ def _get_latest_task_log() -> Dict[str, object]:
 
 def _get_task_logs_count() -> int:
     """Get total count of TaskLog records"""
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         return session.query(TaskLog).count()
 
 
@@ -68,7 +68,7 @@ class TestTaskLogManagerCreate:
     def test_create_creates_table_if_not_exists(self):
         """Create should create TaskLog table if it doesn't exist"""
         # Drop the table
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
 
         settings = {
@@ -127,7 +127,7 @@ class TestTaskLogManagerCreate:
         assert _get_task_logs_count() == 2
 
         # Verify first one is not running
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             log1 = session.query(TaskLog).filter_by(id=task_log_id).first()
             assert log1.is_running is False
 
@@ -450,7 +450,7 @@ class TestTaskLogManagerGetRunningTaskNames:
         assert "stale_task" not in running_names
 
         # DB record should be cleaned up (is_running=False)
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             from fast_domain.invoke.models import TaskLog as TL
             log = session.query(TL).filter_by(task_name="stale_task").first()
             assert log.is_running is False
@@ -604,7 +604,7 @@ class TestTaskLogManagerIntegration:
 
         # Verify all are finalized
         assert _get_task_logs_count() == 3
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             all_logs = session.query(TaskLog).all()
             for log in all_logs:
                 assert log.is_running is False

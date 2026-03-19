@@ -29,7 +29,7 @@ from typing import Optional
 from fast_domain.endpoints.update import update_endpoint
 from tests.fixtures.test_models.user import User
 from repom.repositories.base_repository import BaseRepository
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_transaction
 
 
 # Pydantic schema for update
@@ -63,7 +63,7 @@ class TestUpdateEndpointInternalSession:
         user_id = None
 
         # Create initial user using _db_manager (same as internal session)
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = User(name="Original Name", email="original@example.com")
             session.add(user)
             session.flush()  # Flush to get ID
@@ -99,7 +99,7 @@ class TestUpdateEndpointInternalSession:
         finally:
             # Cleanup
             if user_id is not None:
-                with _db_manager.get_sync_transaction() as session:
+                with get_reusable_sync_transaction() as session:
                     user = session.query(User).filter_by(id=user_id).first()
                     if user:
                         session.delete(user)
@@ -150,7 +150,7 @@ class TestUpdateEndpointInternalSession:
         This tests whether using _updated_result parameter affects persistence.
         """
         # Create initial user
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = User(name="Original", email="original@example.com")
             session.add(user)
             session.flush()  # Flush to get ID before commit
@@ -185,7 +185,7 @@ class TestUpdateEndpointInternalSession:
             assert persisted_user.email == "result@example.com"
 
         # Cleanup
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = session.query(User).filter_by(id=user_id).first()
             session.delete(user)
             session.commit()
@@ -193,7 +193,7 @@ class TestUpdateEndpointInternalSession:
     def test_internal_session_multiple_fields_update(self):
         """Test updating multiple fields with internal session."""
         # Create initial user
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = User(name="Multi Field", email="multi@example.com")
             session.add(user)
             session.flush()  # Flush to get ID before commit
@@ -219,7 +219,7 @@ class TestUpdateEndpointInternalSession:
             assert persisted_user.email == "allnew@example.com"
 
         # Cleanup
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = session.query(User).filter_by(id=user_id).first()
             session.delete(user)
             session.commit()
@@ -227,7 +227,7 @@ class TestUpdateEndpointInternalSession:
     def test_internal_session_partial_update(self):
         """Test partial update (only one field) with internal session."""
         # Create initial user
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = User(name="Partial Test", email="partial@example.com")
             session.add(user)
             session.flush()  # Flush to get ID before commit
@@ -254,7 +254,7 @@ class TestUpdateEndpointInternalSession:
             assert persisted_user.email == original_email  # Should remain unchanged
 
         # Cleanup
-        with _db_manager.get_sync_transaction() as session:
+        with get_reusable_sync_transaction() as session:
             user = session.query(User).filter_by(id=user_id).first()
             session.delete(user)
             session.commit()

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 from fast_domain.dependencies import create_repository_instance
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_transaction
 
 from .base import (
     _call_with_optional_result,
@@ -129,7 +129,7 @@ def create_endpoint(
                     return result
 
                 # 内部セッション使用時: get_sync_transaction() で自動commit
-                with _db_manager.get_sync_transaction() as session_ctx:
+                with get_reusable_sync_transaction() as session_ctx:
                     repo = create_repository_instance(repository_class, session_ctx)
                     return _perform_create(repo, payload)
 

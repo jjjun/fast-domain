@@ -2,7 +2,7 @@ import sys
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
-from repom.database import _db_manager
+from repom.database import get_reusable_sync_transaction
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
@@ -36,7 +36,7 @@ def _parse_asset_ids(asset_ids: str) -> list[int]:
 
 
 def _execute_purge_assets(limit: int | None = None) -> dict:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         service = AssetPurgeService(session=session)
         relation_cleanup = fast_domain_config.assets.purge_relation_cleanup
         if relation_cleanup is not None:
@@ -58,7 +58,7 @@ def _execute_purge_assets(limit: int | None = None) -> dict:
 
 
 def _execute_restore_assets(asset_ids: list[int]) -> dict:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         service = AssetRestoreService(session=session)
         results = [service.restore_asset(asset_id) for asset_id in asset_ids]
 
@@ -82,7 +82,7 @@ def _execute_verify_assets(
     mode: str = "pending",
     source: str = "scheduled",
 ) -> dict:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         service = AssetVerificationService(session=session)
         results = service.verify_assets(
             asset_ids=asset_ids,
@@ -101,7 +101,7 @@ def _execute_verify_assets(
 
 
 def _list_deleted_assets() -> list[dict]:
-    with _db_manager.get_sync_transaction() as session:
+    with get_reusable_sync_transaction() as session:
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
         deleted_assets = repo.find_deleted(order_by="deleted_at:desc")
         return [
