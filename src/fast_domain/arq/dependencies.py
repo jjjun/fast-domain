@@ -4,8 +4,13 @@ Arq Redis Pool Dependencies
 FastAPI で Arq Redis Pool を管理するためのユーティリティ
 """
 
-from typing import Optional
+from typing import Any, Optional, TYPE_CHECKING
 import logging
+
+if TYPE_CHECKING:
+    from arq.connections import ArqRedis
+else:
+    ArqRedis = Any
 
 logger = logging.getLogger(__name__)
 
