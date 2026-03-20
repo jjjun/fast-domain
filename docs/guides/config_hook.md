@@ -1,86 +1,92 @@
-# Config Hook Guide for fast-domain
+# fast-domain 向け Config Hook ガイド
 
 ## 概要
 
-fast-domain の設定は `src/fast_domain/config.py` で `FastDomainConfig` を生成し、その後に `CONFIG_HOOK` を適用して確定します。
+`fast_domain.config` は `FastDomainConfig` を生成し、その後に `CONFIG_HOOK` を適用し、最後に `config.init()` を実行します。
 
-初期化順序は次の通りです。
+そのため、`config.py` だけを見ても最終的な runtime 設定は確定しません。
 
-1. `FastDomainConfig()` を生成する
-2. `config.root_path` を設定する
-3. `get_config_from_hook(config)` を実行する
-4. `config.init()` を実行する
-
-`config.py` の定義だけでは最終設定は確定していません。利用側プロジェクトが `CONFIG_HOOK` で上書きした値が最終設定になります。
-
-## 関連ファイル
+関連ファイル:
 
 - `src/fast_domain/config.py`
 - `src/fast_domain/_/config_hook.py`
 - `src/fast_domain/config_hook.py`
-- `submod/repom/docs/guides/features/config_hook_guide.md`
 
-## 現在の設定構造
+## file 関連の設定
 
-`FastDomainConfig` は機能別の設定オブジェクトを持ちます。
+file 関連の設定は `config.files` 配下にあります。
 
-- `config.auth`
-- `config.arq`
-- `config.tasks`
-- `config.assets`
-- `config.files`
-
-ファイルアップロード関連の設定は `config.files` に集約されています。主な項目は以下です。
+重要な項目:
 
 - `config.files.upload_path`
 - `config.files.upload_general_path`
+- `config.files.upload_file_path`
+- `config.files.upload_asset_path`
+- `config.files.default_group`
 - `config.files.max_file_size`
 - `config.files.max_files_per_upload`
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
 
-`upload_path` と `upload_general_path` は未設定でも動作し、その場合は `data_path` から自動解決されます。
+明示設定がない場合は `data_path` から自動解決されます。
+
+例:
 
 - `config.files.resolve_upload_path(config.data_path)`
+- `config.files.resolve_upload_kind_path(config.data_path, "file")`
+- `config.files.resolve_upload_kind_path(config.data_path, "asset")`
 - `config.files.resolve_upload_general_path(config.data_path)`
 
-## hook で影響を受ける値
+## 現在の upload レイアウト
 
-`CONFIG_HOOK` で変更できるのは `router_paths` や `lifecycle_hooks` だけではありません。`root_path` や `data_path` も hook の結果に影響されます。
+現在は `upload_path` 配下が用途別に分かれます。
 
-そのため、ファイル系の保存先も hook の影響を受けます。
+物理レイアウト:
+
+```text
+uploads/
+  files/
+    <group>/
+  assets/
+    <group>/
+```
+
+意味:
+
+- 通常 file upload: `uploads/files/<group>/...`
+- file-backed asset: `uploads/assets/<group>/...`
+
+明示 override がないときの default:
+
+- file root: `<data_path>/uploads/files`
+- asset root: `<data_path>/uploads/assets`
+- file default path: `<data_path>/uploads/files/general`
+
+## hook で override できるもの
+
+hook では、shared root と split root の両方を上書きできます。
+
+よく使う例:
 
 - `config.data_path`
 - `config.files.upload_path`
-- `config.files.upload_general_path`
+- `config.files.upload_file_path`
+- `config.files.upload_asset_path`
+- `config.files.default_group`
 - `config.log_path`
 
-`config.init()` は hook 適用後の値を前提にディレクトリを作成します。
+`config.init()` は hook 適用後の値を前提に directory を作成します。
 
-## fast-domain 標準 hook の役割
+## 中央ポリシー前提
 
-`fast_domain.config_hook:hook_config` は主に次を行います。
+現在の設計方針は次です。
 
-- `root_path` の設定
-- fast-domain / repom 共通の model discovery 設定
-- `package_name == "fast_domain"` のときの Auth / Arq / Invoke の既定値設定
-- `package_name == "repom"` のときの DB / Redis / pgAdmin の既定値設定
+- service は `upload_kind` と `group` の意味だけを宣言する
+- 中央設定が物理保存先を決める
 
-## 注意点
+つまり service 側で `"uploads/..."` を直接組み立てる前提ではありません。
 
-### `config.py` だけで最終値を判断しない
-
-`config.py` に書かれた default 値は初期値です。利用側プロジェクトが hook で上書きしている可能性があります。
-
-### ファイル保存先は `config.files.*` を見る
-
-アップロード関連の設定を確認するときは、`config.upload_path` のような旧前提ではなく `config.files.*` を参照してください。
-
-### hook は必ず `return config` する
-
-`CONFIG_HOOK` で指定する関数は、変更後の `config` を必ず返す必要があります。
-
-## 例
+## hook の例
 
 ```python
 def hook_config(config):
@@ -88,8 +94,29 @@ def hook_config(config):
     config.lifecycle_hooks.append("src.db:database_lifespan")
     config.server_port = 9000
     config.files.upload_path = "/app/shared_uploads"
+    config.files.default_group = "anime"
     return config
 ```
+
+split root を個別に上書きすることもできます。
+
+```python
+def hook_config(config):
+    config.files.upload_path = "/app/shared_uploads"
+    config.files.upload_asset_path = "/app/shared_uploads/assets"
+    config.files.upload_file_path = "/app/shared_uploads/files"
+    return config
+```
+
+## 実務上の注意
+
+runtime 設定を確認するときは:
+
+- `config.py` の default を最終値だと見なさない
+- `config.files.*` を見る
+- raw 属性だけでなく `resolve_*` helper を優先する
+
+## 環境変数例
 
 ```env
 CONFIG_HOOK=myproject.config_hook:hook_config

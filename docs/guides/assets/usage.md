@@ -1,23 +1,22 @@
-# Assets Usage
+# Assets 利用ガイド
 
-This page explains how a consumer project should enable and use `fast_domain.assets`.
+このページでは、consumer project から `fast_domain.assets` を有効化して利用する方法を説明します。
 
-## When To Use This Feature
+## この機能を使う場面
 
-Use `fast_domain.assets` when the consumer project needs a generic asset store with:
+`fast_domain.assets` は、次のような汎用 asset ストアが必要な場合に使います。
 
-- typed asset records for `audio`, `video`, `image`, `youtube`, and `link`
-- soft delete and later purge
-- soft delete, restore, and later purge
-- canonical identity checks
-- reusable tags
-- project-specific relation cleanup injected through hooks
+- `audio`, `video`, `image`, `youtube`, `link` の型付き asset レコード
+- 論理削除と後続 purge
+- canonical identity による重複防止
+- 再利用可能な tag
+- consumer project 側から hook で注入する relation cleanup
 
-Do not use the generic core for project-only relation meaning such as `thumbnail`, `pv`, or custom join tables. Keep that in the consumer project.
+一方で、`thumbnail`, `pv` のような project 固有の意味付けや独自 join table は generic core ではなく consumer project 側で扱ってください。
 
-## Enable The Feature
+## 機能の有効化
 
-The feature is off by default. Enable it in the consumer project's config hook.
+この機能はデフォルトでは無効です。consumer project の config hook で有効化します。
 
 ```python
 from dataclasses import dataclass
@@ -29,27 +28,25 @@ def hook_config(config: dataclass) -> dataclass:
     return config
 ```
 
-For the config fields and hook signatures, see [configuration.md](./configuration.md).
+設定項目の詳細は [configuration.md](./configuration.md) を参照してください。
 
-## What Gets Enabled
+## 有効化されるもの
 
-When `config.assets.enable = True`:
+`config.assets.enable = True` のとき、次が有効になります。
 
-- `/assets` routes are added through `config.assets.router_path`
-- asset models are included through `config.assets.model_location`
-- asset tasks can be discovered through `config.assets.task_packages`
+- `config.assets.router_path` を通じた `/assets` ルート
+- `config.assets.model_location` を通じた asset model
+- `config.assets.task_packages` を通じた asset task
 
-This means a consumer project usually only needs the config hook change unless it also wants custom cleanup or YouTube metadata overrides.
+audio / video の検証も設定可能です。
 
-Audio and video verification is also configurable:
+- create endpoint 自体は軽量なまま返す
+- built-in verifier は `ffprobe` を使う
+- project 側で `audio_metadata_verifier`, `video_metadata_verifier` に差し替えられる
 
-- create endpoints stay lightweight and return provisional metadata
-- the built-in verifier uses `ffprobe`
-- projects can replace that logic with `audio_metadata_verifier` and `video_metadata_verifier`
+## 対応している create フロー
 
-## Supported Create Flows
-
-Current generic create endpoints:
+現在の generic create endpoint:
 
 - `POST /assets/audios`
 - `POST /assets/videos`
@@ -57,7 +54,7 @@ Current generic create endpoints:
 - `POST /assets/youtubes`
 - `POST /assets/links`
 
-Current generic update/read/delete endpoints:
+現在の generic update / read / delete endpoint:
 
 - `GET /assets/items`
 - `GET /assets/items/{item_id}`
@@ -66,17 +63,11 @@ Current generic update/read/delete endpoints:
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
 
-List filtering notes:
+tag 用 endpoint も `/assets/tags` と `/assets/items/{item_id}/tags` 配下にあります。
 
-- `GET /assets/items` returns active assets only
-- `GET /assets/items?deleted_only=true` returns soft-deleted assets only
-- there is no generic mode that mixes active and deleted assets in one response today
+## 最小利用例
 
-Tag endpoints also exist under `/assets/tags` and `/assets/items/{item_id}/tags`.
-
-## Minimal Usage Examples
-
-Create a link asset:
+link asset を作成:
 
 ```bash
 curl -X POST http://localhost:8110/assets/links \
@@ -84,7 +75,7 @@ curl -X POST http://localhost:8110/assets/links \
   -d "{\"url\":\"https://example.com/official\"}"
 ```
 
-Create a YouTube asset:
+YouTube asset を作成:
 
 ```bash
 curl -X POST http://localhost:8110/assets/youtubes \
@@ -92,136 +83,133 @@ curl -X POST http://localhost:8110/assets/youtubes \
   -d "{\"youtube_url\":\"https://www.youtube.com/watch?v=dQw4w9WgXcQ\"}"
 ```
 
-Create an image asset:
+image asset を作成:
 
 ```bash
 curl -X POST http://localhost:8110/assets/images \
   -F "file=@cover.png" \
+  -F "group=anime" \
   -F "title=Cover" \
   -F "width=0" \
   -F "height=0"
 ```
 
-For file-backed create endpoints (`/assets/audios`, `/assets/videos`, `/assets/images`):
+共通 `anime` group に audio asset を作成:
 
-- `file` is required
-- `title` is optional
-- if `title` is omitted, the API derives a fallback title from the uploaded filename
+```bash
+curl -X POST http://localhost:8110/assets/audios \
+  -F "file=@pv.mp3" \
+  -F "group=anime" \
+  -F "title=PV Audio"
+```
 
-For audio and video assets, the response also includes verification state:
+file-backed create endpoint (`/assets/audios`, `/assets/videos`, `/assets/images`) では:
 
-- new uploads start as `verification_status = "pending"`
-- later verification updates the row to `verified`, `mismatch`, or `verification_failed`
+- `file` は必須
+- `group` は任意で、未指定時は `general`
+- `title` は任意
+- `title` を省略すると、upload された filename から fallback title を作る
+- 保存先は `uploads/assets/<group>/...`
+- file-backed asset の `storage_path` は `assets/<group>/...` 形式で保存される
 
-`meta` handling:
+audio / video asset の response には検証状態も含まれます。
 
-- JSON create endpoints expect `meta` as an object
-- multipart create endpoints expect `meta` as a JSON object string
+- 新規 upload は `verification_status = "pending"` で始まる
+- 後続の verification で `verified`, `mismatch`, `verification_failed` に更新される
 
-If multipart `meta` is not a JSON object string, the API returns `400`.
+`meta` の扱い:
 
-## Identity Rules Consumers Must Understand
+- JSON create endpoint では `meta` は object
+- multipart create endpoint では `meta` は JSON object 文字列
 
-Duplicate prevention is identity-based, not title-based.
+multipart の `meta` が JSON object 文字列でない場合、API は `400` を返します。
 
-- file-backed assets: `content_hash`
+## Identity ルール
+
+重複防止は title ベースではなく identity ベースです。
+
+- file-backed asset: `content_hash`
 - `youtube`: `video_id`
 - `link`: `normalized_url`
 
-Important consequences:
+そのため、次の挙動になります。
 
-- duplicate title is allowed
-- duplicate identity is rejected
-- soft-deleted rows still reserve their identity
-- the same identity becomes reusable only after purge removes the old row
+- title の重複は許可される
+- identity の重複は拒否される
+- 論理削除済み row も identity を占有し続ける
+- 同じ identity を再利用できるのは purge 後だけ
 
-## Delete, Restore, And Purge Semantics
+## ファイル保存レイアウト
 
-`DELETE /assets/items/{id}` is always logical delete.
+現在の upload レイアウトでは、通常 file upload と asset 管理ファイルを分離しています。
 
-That operation:
+物理レイアウト:
 
-- marks the row deleted
-- keeps the row in the database
-- does not remove the owned file
+```text
+<upload_root>/
+  files/
+    <group>/
+  assets/
+    <group>/
+```
 
-Physical deletion is handled by purge:
+例:
+
+- 通常 file upload で `group=anime` -> `uploads/files/anime/...`
+- image asset で `group=anime` -> `uploads/assets/anime/...`
+- image asset で group 未指定 -> `uploads/assets/general/...`
+
+保存される相対 path:
+
+- 通常 file upload: `files/<group>/...`
+- file-backed asset: `assets/<group>/...`
+
+この形にしているのは、保存 path を見ただけで asset 管理対象かどうかを識別できるようにするためです。
+
+## Delete / Restore / Purge
+
+`DELETE /assets/items/{id}` は常に論理削除です。
+
+この操作では:
+
+- row を deleted 状態にする
+- DB row 自体は残す
+- 所有ファイルは削除しない
+
+物理削除は purge で行います。
 
 - `AssetPurgeService`
 - `fast_domain.assets.tasks.assets.purge_assets`
 
-`purge_assets` also accepts `limit` when an operator wants to process purge candidates in smaller batches.
-
-Logical restore is handled by:
+restore は次で行います。
 
 - `POST /assets/items/{id}/restore`
 - `fast_domain.assets.tasks.assets.restore_assets`
 
-`restore_assets` accepts `asset_ids="1,2,3"` in non-interactive contexts.
-If `asset_ids` is omitted in an interactive terminal, the task prints the current soft-deleted assets and lets the operator choose by list number.
-
-Metadata verification is handled by:
+metadata verification は次で行います。
 
 - `fast_domain.assets.tasks.assets.verify_assets`
 - `fast_domain.assets.tasks.arq_worker.verify_asset_job`
 
-Recommended operating pattern:
+## consumer project 側の責務
 
-1. Let create return quickly with pending verification for audio/video.
-2. Run an ARQ worker for create-time verification when Arq is enabled.
-3. Schedule `verify_assets --mode pending`, `--mode failed`, or `--mode stale` as needed.
+consumer project 側で持つべきもの:
 
-Restore currently means:
+- project 固有 relation table
+- relation cleanup 実装
+- project 固有 role semantics
+- asset 利用時の認可
+- asset から業務 entity を組み立てる workflow
 
-- the asset row becomes active again
-- `deleted_at` is cleared
-- the owned file remains available because soft delete never removed it
-
-Restore does not currently rebuild consumer-project relations that were detached or deleted by project-side soft delete hooks.
-
-If the consumer project needs project-specific relation cleanup, inject it with:
-
-- `config.assets.soft_delete_relation_cleanup`
-- `config.assets.purge_relation_cleanup`
-
-## YouTube And Link Metadata
-
-The generic core can fill metadata for `youtube` and `link`.
-
-Current behavior:
-
-- YouTube metadata can use `youtube_api_key` or `youtube_metadata_fetcher`
-- Link metadata is fetched from the target page and falls back to netloc-based values
-- create flows use async-safe metadata fetch paths
-
-Consumer projects should not depend on strategy instance global state. If custom metadata behavior is needed, provide it through config.
-
-## Consumer Project Responsibilities
-
-The consumer project should own:
-
-- project-specific relation tables
-- relation cleanup implementations
-- project-specific role semantics
-- authorization rules around asset usage
-- any workflow that derives new business entities from assets
-
-The generic core should own:
+generic core 側で持つもの:
 
 - asset row lifecycle
-- duplicate prevention
-- generic tag operations
-- purge of owned files
+- 重複防止
+- generic tag 操作
+- 所有ファイルの purge
+- `uploads/assets/<group>/...` 配下での asset ファイル path 解決
 
-## Recommended Integration Pattern
-
-1. Enable assets in config hook.
-2. Add cleanup hooks only if the project has extra relations to assets.
-3. Use generic `/assets` endpoints for create, read, update, delete.
-4. Keep project-specific orchestration in the consumer project.
-5. If you need test overrides for metadata, patch async metadata fetch or inject config callbacks.
-
-## Related Pages
+## 関連ページ
 
 - [README.md](./README.md)
 - [configuration.md](./configuration.md)
