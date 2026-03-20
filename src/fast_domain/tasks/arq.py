@@ -17,12 +17,14 @@ def worker_start(c, worker_module: str = None, cron_enabled: str = None):
     Args:
         worker_module: Optional override for WorkerSettings path.
         cron_enabled: Optional override (true/false) for cron jobs.
+            Defaults to enabled when omitted.
     """
     module_path = worker_module or fast_domain_config.arq.worker_module
     env = {}
 
-    if cron_enabled is not None:
-        env["FAST_DOMAIN_ARQ_CRON_ENABLED"] = "1" if _to_bool(cron_enabled) else "0"
+    env["FAST_DOMAIN_ARQ_CRON_ENABLED"] = (
+        "1" if cron_enabled is None or _to_bool(cron_enabled) else "0"
+    )
 
     if worker_module:
         env["FAST_DOMAIN_ARQ_WORKER_MODULE"] = worker_module
@@ -35,12 +37,6 @@ def worker_start(c, worker_module: str = None, cron_enabled: str = None):
 
 
 @task
-def worker_start_cron(c, worker_module: str = None):
-    """Start an Arq worker with cron enabled."""
-    worker_start.body(c, worker_module=worker_module, cron_enabled="true")
-
-
-@task
 def worker_start_no_cron(c, worker_module: str = None):
-    """Start an Arq worker with cron disabled."""
+    """Start an Arq worker with cron disabled for emergency fallback."""
     worker_start.body(c, worker_module=worker_module, cron_enabled="false")
