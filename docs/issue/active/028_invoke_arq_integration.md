@@ -161,7 +161,7 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 
 ## 関連ファイル
 
-- `src/fast_domain/arq/tasks.py`
+- `src/fast_domain/arq/tasks/`
 - `src/fast_domain/invoke/decorators.py`
 - `src/fast_domain/invoke/loader.py`
 - `src/fast_domain/invoke/service.py`
@@ -178,6 +178,6 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 - この issue は「invoke 基盤そのもの」よりも「Arq cron 統合」にフォーカスを移した。
 - 既存実装を前提に、Phase 3 の不足分を埋めることで 013 の実装フェーズ要件を満たす。
 - 2026-03-17 実装進捗: ArqConfig 拡張（worker_module / cron_enabled）、assets arq_worker の cron_jobs 追加、invoke 経由 worker 起動タスク（`arq.worker-start*`）を実装済み。
-- 2026-03-20 整理: Arq の invoke タスク本体を `src/fast_domain/arq/tasks.py` へ移し、`fast_domain.tasks.arq` は discovery 互換の再公開モジュールとして維持。
+- 2026-03-20 整理: Arq の invoke タスク本体を `src/fast_domain/arq/tasks/` へ移し、`fast_domain.tasks.arq` は discovery 互換の再公開モジュールとして維持。
 
 

@@ -1,6 +1,6 @@
 """Compatibility bridge for Arq invoke tasks.
 
-The task implementations live in ``fast_domain.arq.tasks``.
+The task implementations live in ``fast_domain.arq.tasks.tasks``.
 This module remains as the discovery entrypoint for ``fast_domain.tasks``.
 """
 
