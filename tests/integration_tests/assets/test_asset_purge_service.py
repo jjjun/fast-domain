@@ -22,14 +22,14 @@ def test_list_candidate_ids_respects_retention_window(db_test, tmp_path):
 
 
 def test_purge_asset_deletes_file_and_record(db_test, tmp_path):
-    file_path = tmp_path / "images" / "thumb.jpg"
+    file_path = tmp_path / "assets" / "general" / "thumb.jpg"
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_bytes(b"image-bytes")
 
     asset = make_test_asset_item(
         title="thumb",
         type=AssetType.IMAGE,
-        storage_path="images/thumb.jpg",
+        storage_path="assets/general/thumb.jpg",
         size_bytes=11,
     )
     db_test.add(asset)
@@ -51,7 +51,7 @@ def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_p
     asset = make_test_asset_item(
         title="orphan-file",
         type=AssetType.IMAGE,
-        storage_path="images/missing.jpg",
+        storage_path="assets/general/missing.jpg",
         size_bytes=11,
     )
     db_test.add(asset)

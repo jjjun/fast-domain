@@ -41,7 +41,7 @@ def test_create_image_asset_with_dimensions(assets_api_client, configure_upload_
     assert item["width"] == 100
     assert item["height"] == 100
     assert item["note"] == "Test note"
-    assert item["storage_path"] != ""
+    assert item["storage_path"].startswith("assets/general/")
     assert item["size_bytes"] > 0
 
 
@@ -83,6 +83,27 @@ def test_create_image_asset_generates_title_from_filename(
 
     assert response.status_code == 200
     assert response.json()["item"]["title"] == "cover-art"
+
+
+def test_create_image_asset_with_group_override(
+    assets_api_client,
+    configure_upload_dirs,
+    sample_image,
+):
+    response = assets_api_client.post(
+        "/assets/images",
+        files={"file": ("cover-art.png", sample_image, "image/png")},
+        data={
+            "group": "anime",
+            "width": 100,
+            "height": 100,
+            "note": "",
+            "meta": "{}",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["storage_path"].startswith("assets/anime/")
 
 
 def test_create_image_asset_duplicate_title(assets_api_client, configure_upload_dirs, sample_image):

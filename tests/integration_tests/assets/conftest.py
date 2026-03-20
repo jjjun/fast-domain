@@ -61,7 +61,9 @@ def configure_upload_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pa
 
     uploads_root = tmp_path / "uploads"
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
-    monkeypatch.setattr(config.files, "upload_general_path", str(uploads_root / "general"))
+    monkeypatch.setattr(config.files, "upload_general_path", None)
+    monkeypatch.setattr(config.files, "upload_file_path", None)
+    monkeypatch.setattr(config.files, "upload_asset_path", None)
     return uploads_root
 
 

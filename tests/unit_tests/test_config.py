@@ -66,10 +66,23 @@ def test_upload_paths():
 
     upload_path = config.files.resolve_upload_path(config.data_path)
     upload_general_path = config.files.resolve_upload_general_path(config.data_path)
+    file_upload_path = config.files.resolve_upload_kind_path(config.data_path, "file")
+    asset_upload_path = config.files.resolve_upload_kind_path(config.data_path, "asset")
+    anime_asset_path = config.files.resolve_upload_group_path(
+        config.data_path,
+        upload_kind="asset",
+        group="anime",
+    )
 
     assert upload_path is not None
     assert "uploads" in upload_path
+    assert "files" in file_upload_path
+    assert "assets" in asset_upload_path
+    assert "files" in upload_general_path
     assert "general" in upload_general_path
+    assert anime_asset_path is not None
+    assert "assets" in anime_asset_path
+    assert "anime" in anime_asset_path
 
 
 def test_server_port_validation():

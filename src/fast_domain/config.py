@@ -41,7 +41,18 @@ class FastDomainConfig(Config):
             self._ensure_path_exists(
                 [
                     self.files.resolve_upload_path(self.data_path),
-                    self.files.resolve_upload_general_path(self.data_path),
+                    self.files.resolve_upload_kind_path(self.data_path, "file"),
+                    self.files.resolve_upload_kind_path(self.data_path, "asset"),
+                    self.files.resolve_upload_group_path(
+                        self.data_path,
+                        upload_kind="file",
+                        group=self.files.default_group,
+                    ),
+                    self.files.resolve_upload_group_path(
+                        self.data_path,
+                        upload_kind="asset",
+                        group=self.files.default_group,
+                    ),
                 ]
             )
 

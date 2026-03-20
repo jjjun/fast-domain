@@ -17,7 +17,7 @@ async def test_enqueue_after_create_skips_when_arq_is_disabled(monkeypatch):
         id=1,
         title="audio",
         type=AssetType.AUDIO,
-        storage_path="audio/sample.mp3",
+        storage_path="assets/general/sample.mp3",
         size_bytes=10,
         note="",
     )
@@ -36,7 +36,7 @@ async def test_enqueue_after_create_queues_job_when_arq_is_enabled(monkeypatch):
         id=7,
         title="video",
         type=AssetType.VIDEO,
-        storage_path="video/sample.mp4",
+        storage_path="assets/general/sample.mp4",
         size_bytes=10,
         note="",
     )

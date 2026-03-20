@@ -37,6 +37,13 @@ class FileUploadService:
             raise ValueError("Upload path is not configured")
         return Path(upload_path)
 
+    def get_upload_dir(self, *, upload_kind: str, group: str | None = None) -> Path:
+        return self.settings.get_upload_dir(
+            fast_domain_config.data_path,
+            upload_kind=upload_kind,
+            group=group,
+        )
+
     def validate_file(self, file: UploadFile) -> None:
         if not file.filename:
             raise MissingFilenameError()
@@ -49,26 +56,15 @@ class FileUploadService:
         if mime_type and mime_type not in self.settings.allowed_mime_types:
             raise InvalidMimeTypeError(mime_type)
 
-    def generate_safe_filename(self, original_filename: str, category: str = "general") -> str:
+    def generate_safe_filename(self, original_filename: str, prefix: str = "general") -> str:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         unique_id = str(uuid.uuid4())[:8]
         file_ext = Path(original_filename).suffix.lower()
-        safe_category = category.replace("/", "_")
-        return f"{safe_category}_{timestamp}_{unique_id}{file_ext}"
+        safe_prefix = prefix.replace("/", "_")
+        return f"{safe_prefix}_{timestamp}_{unique_id}{file_ext}"
 
-    def get_upload_path(self, category: str, filename: str) -> Path:
-        category_base_dir = self.settings.get_category_dir(
-            data_path=fast_domain_config.data_path,
-            category=category,
-        )
-
-        if "/" in category:
-            parts = category.split("/")
-            sub_path = "/".join(parts[1:])
-            upload_dir = category_base_dir / sub_path
-        else:
-            upload_dir = category_base_dir
-
+    def get_upload_path(self, *, upload_kind: str, group: str | None, filename: str) -> Path:
+        upload_dir = self.get_upload_dir(upload_kind=upload_kind, group=group)
         upload_dir.mkdir(parents=True, exist_ok=True)
         return upload_dir / filename
 
@@ -101,19 +97,29 @@ class FileUploadService:
     async def upload_file(
         self,
         file: Union[UploadFile, bytes],
-        category: str = "general",
+        *,
+        upload_kind: str = "file",
+        group: str | None = None,
         custom_filename: Optional[str] = None,
         filename: Optional[str] = None,
         content_type: Optional[str] = None,
     ) -> Dict[str, Any]:
+        normalized_kind = self.settings.normalize_upload_kind(upload_kind)
+        normalized_group = self.settings.normalize_group(group)
+        filename_prefix = f"{self.settings.get_upload_dirname(normalized_kind)}_{normalized_group}"
+
         if isinstance(file, (UploadFile, StarletteUploadFile)):
             self.validate_file(file)
 
             safe_filename = custom_filename or self.generate_safe_filename(
                 file.filename,
-                category.replace("/", "_"),
+                filename_prefix,
             )
-            file_path = self.get_upload_path(category, safe_filename)
+            file_path = self.get_upload_path(
+                upload_kind=normalized_kind,
+                group=normalized_group,
+                filename=safe_filename,
+            )
             return await self.save_file(file, file_path)
 
         if isinstance(file, bytes):
@@ -125,9 +131,13 @@ class FileUploadService:
 
             safe_filename = custom_filename or self.generate_safe_filename(
                 filename,
-                category.replace("/", "_"),
+                filename_prefix,
             )
-            file_path = self.get_upload_path(category, safe_filename)
+            file_path = self.get_upload_path(
+                upload_kind=normalized_kind,
+                group=normalized_group,
+                filename=safe_filename,
+            )
             self.storage.save(file_path, file)
 
             if content_type is None:
@@ -150,14 +160,7 @@ class FileUploadService:
 
     def delete_file(self, file_path: str) -> bool:
         try:
-            path = Path(file_path)
-            if not path.is_absolute():
-                cleaned_path = str(path).replace("\\", "/").lstrip("/")
-                base_upload_dir = self.get_base_upload_dir()
-                uploads_prefix = f"{base_upload_dir.name}/"
-                if cleaned_path.startswith(uploads_prefix):
-                    cleaned_path = cleaned_path[len(uploads_prefix) :]
-                path = base_upload_dir / cleaned_path
+            path = self.settings.resolve_storage_path(fast_domain_config.data_path, file_path)
 
             return self.storage.delete(path)
         except Exception:

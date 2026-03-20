@@ -201,6 +201,7 @@ async def restore_asset_item(item_id: int, session: AsyncSession = Depends(get_a
 async def create_asset_item_audio(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
+    group: str = Form("general"),
     duration_ms: int = Form(0),
     note: str = Form(""),
     meta: str = Form("{}"),
@@ -214,6 +215,7 @@ async def create_asset_item_audio(
         note=note,
         metadata=parse_meta_field(meta),
         file=file,
+        group=group,
         duration_ms=duration_ms,
     )
 
@@ -222,6 +224,7 @@ async def create_asset_item_audio(
 async def create_asset_item_video(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
+    group: str = Form("general"),
     width: int = Form(0),
     height: int = Form(0),
     fps: int = Form(0),
@@ -239,6 +242,7 @@ async def create_asset_item_video(
         note=note,
         metadata=parse_meta_field(meta),
         file=file,
+        group=group,
         width=width,
         height=height,
         fps=fps,
@@ -251,6 +255,7 @@ async def create_asset_item_video(
 async def create_asset_item_image(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
+    group: str = Form("general"),
     width: int = Form(0),
     height: int = Form(0),
     note: str = Form(""),
@@ -265,6 +270,7 @@ async def create_asset_item_image(
         note=note,
         metadata=parse_meta_field(meta),
         file=file,
+        group=group,
         width=width,
         height=height,
     )

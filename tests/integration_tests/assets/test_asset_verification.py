@@ -36,7 +36,7 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
 
     uploads_root = tmp_path / "uploads"
     uploads_root.mkdir(parents=True, exist_ok=True)
-    stored_file = uploads_root / "audio" / "sample.mp3"
+    stored_file = uploads_root / "assets" / "general" / "sample.mp3"
     stored_file.parent.mkdir(parents=True, exist_ok=True)
     stored_file.write_bytes(b"fake audio")
 
@@ -62,7 +62,7 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
     asset = make_test_asset_item(
         title="verify-audio",
         type=AssetType.AUDIO,
-        storage_path="audio/sample.mp3",
+        storage_path="assets/general/sample.mp3",
         size_bytes=10,
         note="",
     )

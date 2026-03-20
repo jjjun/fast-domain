@@ -30,6 +30,7 @@ class AudioStrategy(AssetTypeStrategy):
         from fast_domain.files import file_upload_service
 
         file: UploadFile = type_specific_params.get("file")
+        group: str | None = type_specific_params.get("group")
         duration_ms: int = type_specific_params.get("duration_ms", 0)
 
         if not file:
@@ -60,7 +61,8 @@ class AudioStrategy(AssetTypeStrategy):
         try:
             file_info = await file_upload_service.upload_file(
                 file=file,
-                category="asset_audio",
+                upload_kind="asset",
+                group=group,
             )
             file_path = file_info["file_path"]
 

@@ -30,6 +30,7 @@ class VideoStrategy(AssetTypeStrategy):
         from fast_domain.files import file_upload_service
 
         file: UploadFile = type_specific_params.get("file")
+        group: str | None = type_specific_params.get("group")
         width: int = type_specific_params.get("width", 0)
         height: int = type_specific_params.get("height", 0)
         fps: int = type_specific_params.get("fps", 0)
@@ -67,7 +68,8 @@ class VideoStrategy(AssetTypeStrategy):
         try:
             file_info = await file_upload_service.upload_file(
                 file=file,
-                category="asset_video",
+                upload_kind="asset",
+                group=group,
             )
             file_path = file_info["file_path"]
 

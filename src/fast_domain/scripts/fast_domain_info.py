@@ -58,8 +58,20 @@ def display_config() -> None:
         f"{fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)}"
     )
     print(
-        "  Upload General    : "
-        f"{fast_domain_config.files.resolve_upload_general_path(fast_domain_config.data_path)}"
+        "  File Upload Root  : "
+        f"{fast_domain_config.files.resolve_upload_kind_path(fast_domain_config.data_path, 'file')}"
+    )
+    print(
+        "  Asset Upload Root : "
+        f"{fast_domain_config.files.resolve_upload_kind_path(fast_domain_config.data_path, 'asset')}"
+    )
+    print(
+        "  File Default Path : "
+        f"{fast_domain_config.files.resolve_upload_group_path(fast_domain_config.data_path, upload_kind='file', group=fast_domain_config.files.default_group)}"
+    )
+    print(
+        "  Asset Default Path: "
+        f"{fast_domain_config.files.resolve_upload_group_path(fast_domain_config.data_path, upload_kind='asset', group=fast_domain_config.files.default_group)}"
     )
     print()
 

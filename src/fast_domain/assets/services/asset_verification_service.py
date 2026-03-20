@@ -16,7 +16,6 @@ from fast_domain.assets.models.asset_item import (
 from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.config import config as fast_domain_config
-from fast_domain.files import file_upload_service
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -244,10 +243,10 @@ class AssetVerificationService:
 
     @staticmethod
     def _resolve_storage_path(storage_path: str) -> Path:
-        path = Path(storage_path)
-        if path.is_absolute():
-            return path
-        return file_upload_service.get_base_upload_dir() / storage_path
+        return fast_domain_config.files.resolve_storage_path(
+            fast_domain_config.data_path,
+            storage_path,
+        )
 
     @staticmethod
     def _build_client_metadata(asset: AssetItemModel) -> dict[str, Any]:

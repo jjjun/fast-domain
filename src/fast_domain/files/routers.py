@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from fast_domain.config import config as fast_domain_config
@@ -16,12 +16,12 @@ router = APIRouter()
 @router.post("/files/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    category: str = "general",
+    group: str = Form("general"),
     service: FileUploadService = Depends(lambda: file_upload_service),
 ):
     """Upload a single file and return metadata."""
 
-    return await service.upload_file(file, category=category)
+    return await service.upload_file(file, upload_kind="file", group=group)
 
 
 @router.get("/files/{file_path:path}")

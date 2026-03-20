@@ -17,6 +17,7 @@ def _post_audio_asset(
     assets_api_client,
     *,
     title: str | None = "Sample Audio",
+    group: str = "general",
     audio_bytes: bytes = b"fake audio data",
     duration_ms: str = "1234",
     note: str = "Sample note",
@@ -26,6 +27,7 @@ def _post_audio_asset(
         "file": ("sample.mp3", io.BytesIO(audio_bytes), "audio/mpeg"),
     }
     data = {
+        "group": group,
         "duration_ms": duration_ms,
         "note": note,
         "meta": json.dumps(meta or {"language": "ja"}),
@@ -39,6 +41,7 @@ def _post_video_asset(
     assets_api_client,
     *,
     title: str | None = "Sample Video",
+    group: str = "general",
     video_bytes: bytes = b"fake video data",
     width: str = "1920",
     height: str = "1080",
@@ -52,6 +55,7 @@ def _post_video_asset(
         "file": ("sample.mp4", io.BytesIO(video_bytes), "video/mp4"),
     }
     data = {
+        "group": group,
         "width": width,
         "height": height,
         "fps": fps,
@@ -80,10 +84,12 @@ async def test_create_audio_asset_upload(
     assert item["type"] == "audio"
     assert item["size_bytes"] == len(audio_bytes)
     assert item["duration_ms"] == 1234
+    assert item["storage_path"].startswith("assets/general/")
 
     repo = AssetItemRepository(session=async_db_test)
     stored_item = await repo.get_by_title("Sample Audio")
     assert stored_item is not None
+    assert stored_item.storage_path.startswith("assets/general/")
 
     audio_repo = AssetItemAudioRepository(session=async_db_test)
     stored_audio_records = await audio_repo.get_by("asset_item_id", stored_item.id)
@@ -110,6 +116,7 @@ async def test_create_video_asset_upload(
     assert item["fps"] == 30
     assert item["duration_ms"] == 5432
     assert item["codec"] == "h264"
+    assert item["storage_path"].startswith("assets/general/")
 
     repo = AssetItemRepository(session=async_db_test)
     stored_item = await repo.get_by_title("Sample Video")
@@ -123,6 +130,20 @@ async def test_create_video_asset_upload(
     assert stored_video_records[0].fps == 30
     assert stored_video_records[0].duration_ms == 5432
     assert stored_video_records[0].codec == "h264"
+
+
+def test_create_audio_asset_upload_with_group_override(
+    assets_api_client,
+    configure_upload_dirs,
+) -> None:
+    response = _post_audio_asset(
+        assets_api_client,
+        group="anime",
+        audio_bytes=b"grouped audio data",
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["storage_path"].startswith("assets/anime/")
 
 
 @pytest.mark.asyncio
