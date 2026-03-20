@@ -26,3 +26,15 @@ class TestLoadTasksFromConfig:
             assert len(collection.collections) == 0
         finally:
             config.tasks.task_packages = original_packages
+
+    def test_load_tasks_from_config_includes_assets_task_package_from_config(self):
+        """fast-domain の既定 task_packages に assets tasks が含まれる"""
+        from fast_domain.config import FastDomainConfig
+        from fast_domain.config_hook import hook_config
+
+        cfg = FastDomainConfig()
+        cfg = hook_config(cfg)
+
+        packages = cfg.tasks.get_task_packages()
+
+        assert packages == ["fast_domain.tasks", "fast_domain.assets.tasks"]
