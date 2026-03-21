@@ -4,6 +4,7 @@
 - **作成日**: 2026-03-20
 - **優先度**: 中
 - **複雑度**: 高
+- **進捗**: 実装ほぼ完了。残りは `purge / verify` の確認
 
 ## 問題説明
 
@@ -19,15 +20,15 @@
 
 ## 現状調査
 
-### 1. 保存先の基点は `config.files` に集約されている
+### 実装前の論点整理
 
 - `src/fast_domain/files/config.py`
   - `resolve_upload_path(data_path)` のデフォルトは `<data_path>/uploads`
   - `resolve_upload_general_path(data_path)` のデフォルトは `<upload_path>/general`
 - `src/fast_domain/config.py`
-  - `init()` で自動作成されるのは `upload_path` と `upload_general_path` のみ
+  - 旧実装では `upload_path` と `upload_general_path` 前提だった
 
-### 2. 通常アップロードも asset 作成も同じ `FileUploadService` を使っている
+### 旧実装で問題だった点
 
 - 通常アップロード
   - `src/fast_domain/files/routers.py`
@@ -38,7 +39,7 @@
   - `src/fast_domain/assets/strategies/video_strategy.py`
   - それぞれ `category="asset_audio"`, `asset_image`, `asset_video` を渡して同じ `upload_file()` を呼ぶ
 
-### 3. 現行の `category` は「保存先ディレクトリ切替」にはなっていない
+### `category` ベース実装の限界
 
 - `src/fast_domain/files/config.py`
   - `get_category_dir(..., category)` は `category` を使わず、常に `upload_general_path` を返す
@@ -53,7 +54,7 @@
 - `category="anime/asset_audio"` のように `/` を含めても、先頭要素はパスに使われず、`general/asset_audio/...` になる
 - つまり「共通グループ名として `anime` を先頭に付ける」用途も現状では実現できない
 
-### 4. asset 側の purge / verify も通常 upload ルート前提で解決している
+### purge / verify も旧ルート前提だった
 
 - `src/fast_domain/assets/services/asset_purge_service.py`
   - `storage_path` を `config.files.resolve_upload_path(...)` 起点で解決して削除する
@@ -62,7 +63,7 @@
 
 このため、asset 専用ルートを導入する場合は、create だけでなく purge / verify / delete の解決方式も揃えて変更する必要がある。
 
-### 5. テストも単一 upload ルート前提
+### テストも単一 upload ルート前提だった
 
 - `tests/integration_tests/assets/conftest.py`
   - `config.files.upload_path`
@@ -237,17 +238,68 @@
 7. `mine-py` 側移行前提で、新 path 仕様のみをサポートする
 8. unit / integration テストを追加して保存先分離とグループ共有を検証する
 
+## 進捗更新（2026-03-21）
+
+### 完了済み
+
+1. upload path 解決を `upload_kind + group` ベースへ移行
+   - `FileConfig` に `upload_file_path`, `upload_asset_path`, `default_group` を追加済み
+   - `resolve_upload_kind_path`, `resolve_upload_group_path`, `build_relative_path` を追加済み
+2. `FileUploadService.upload_file()` を新仕様へ移行
+   - `category` ではなく `upload_kind` / `group` を受け取る
+   - 保存相対 path は `files/<group>/...` / `assets/<group>/...`
+3. 通常 upload API を更新
+   - `POST /files/upload` は `group` を受け取る
+   - 通常 upload は `files/<group>/...` に保存する
+4. asset create 系を更新
+   - image / video / audio strategies は `upload_kind="asset"` を使う
+   - asset の `storage_path` は `assets/<group>/...` を保存する
+5. path 解決責務を `config.files` に集約
+   - サービス層は物理 path ではなく `upload_kind` / `group` を渡す形に整理済み
+6. file serving の新 path 仕様を導入
+   - `GET /files/{file_path}` は `uploads` 直下の相対 path を安全に解決する
+7. テスト整備
+   - unit / integration テストは新しい `files/...` / `assets/...` 形式へ更新済み
+   - 保存先分離とグループ共有の主要回帰は実装済み
+8. mine-py 側移行前提の方針を確定
+   - fast-domain 側では旧 path 後方互換を持たない前提で整理済み
+
+### 残タスク
+
+1. purge の確認
+   - `asset_purge_service` が新 `storage_path` 形式で期待どおり削除できるか確認する
+2. verify の確認
+   - `asset_verification_service` が新 `storage_path` 形式で期待どおり解決・検証できるか確認する
+3. 必要なら最終 issue 整理
+   - 上記確認後、issue を `completed` へ移す
+
+### 現時点の判断
+
+- 保存先分離そのものの設計と実装は完了している
+- `files/<group>/...` / `assets/<group>/...` 形式への移行方針も完了している
+- 残っているのは運用系の最終確認としての `purge / verify` のみ
+
 ## 完了基準
 
-- 通常アップロードと asset ファイルが異なるディレクトリツリーに保存される仕様が決まっている
-- 任意の論理グループ名を共有できる API / config 方式が決まっている
+- 通常アップロードと asset ファイルが異なるディレクトリツリーに保存される
+  - 完了
+- 任意の論理グループ名を共有できる API / config 方式がある
+  - 完了
 - `ani_wiki` / `ani_video` / `ani_dani` が `anime` グループを共有する例を仕様に落とし込めている
-- サービスは `upload_kind` / `group` のみを宣言し、物理パスは中央 resolver が決める責務分離が決まっている
-- `storage_path` の保存形式が `files/<group>/...` / `assets/<group>/...` に決まっている
-- asset の `storage_path` は `assets/...` を保存する仕様で決まっている
-- `fast-domain` 側では後方互換を持たず `mine-py` 側で移行する方針が決まっている
-- purge / verify / file serving の path 解決仕様が決まっている
+  - 完了
+- サービスは `upload_kind` / `group` のみを宣言し、物理パスは中央 resolver が決める
+  - 完了
+- `storage_path` の保存形式が `files/<group>/...` / `assets/<group>/...` になっている
+  - 完了
+- asset の `storage_path` は `assets/...` を保存する
+  - 完了
+- `fast-domain` 側では後方互換を持たず `mine-py` 側で移行する方針になっている
+  - 完了
+- purge / verify / file serving の path 解決仕様が実装・確認されている
+  - file serving は完了
+  - `purge / verify` の確認は未完了
 - 必要な実装タスクが分解されている
+  - 完了
 
 ## 関連ドキュメント
 
