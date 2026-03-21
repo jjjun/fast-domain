@@ -2,9 +2,10 @@
 
 ## ステータス
 - **作成日**: 2026-03-20
+- **完了日**: 2026-03-21
 - **優先度**: 中
 - **複雑度**: 高
-- **進捗**: 実装ほぼ完了。残りは `purge / verify` の確認
+- **進捗**: Completed
 
 ## 問題説明
 
@@ -264,20 +265,30 @@
 8. mine-py 側移行前提の方針を確定
    - fast-domain 側では旧 path 後方互換を持たない前提で整理済み
 
-### 残タスク
+### 追加確認（2026-03-21）
 
-1. purge の確認
-   - `asset_purge_service` が新 `storage_path` 形式で期待どおり削除できるか確認する
-2. verify の確認
-   - `asset_verification_service` が新 `storage_path` 形式で期待どおり解決・検証できるか確認する
-3. 必要なら最終 issue 整理
-   - 上記確認後、issue を `completed` へ移す
+Issue #033 の standalone runtime-check 導線を使って、`purge / verify` の成功系まで確認した。
 
-### 現時点の判断
+1. verify 成功系
+   - standalone SQLite に audio asset と実 WAV ファイルを投入
+   - `poetry run python -m fast_domain.scripts.asset_runtime_check verify --asset-ids 1 --mode all`
+   - `asset_id=1 status=verified`
 
-- 保存先分離そのものの設計と実装は完了している
-- `files/<group>/...` / `assets/<group>/...` 形式への移行方針も完了している
-- 残っているのは運用系の最終確認としての `purge / verify` のみ
+2. purge 成功系
+   - standalone SQLite に soft-delete 済み image asset と実ファイルを投入
+   - `poetry run python -m fast_domain.scripts.asset_runtime_check purge --asset-id 2`
+   - `status=purged`, `file_deleted=True`
+
+3. 事後確認
+   - verify 対象 asset は DB に残り、`verification_status=verified`
+   - purge 対象 asset は DB から削除され、実ファイルも削除済み
+
+### 最終判断
+
+- 保存先分離そのものの設計と実装は完了
+- `files/<group>/...` / `assets/<group>/...` 形式への移行方針も完了
+- `purge / verify / file serving` の path 解決仕様は実装・確認済み
+- この issue は完了
 
 ## 完了基準
 
@@ -296,8 +307,7 @@
 - `fast-domain` 側では後方互換を持たず `mine-py` 側で移行する方針になっている
   - 完了
 - purge / verify / file serving の path 解決仕様が実装・確認されている
-  - file serving は完了
-  - `purge / verify` の確認は未完了
+  - 完了
 - 必要な実装タスクが分解されている
   - 完了
 

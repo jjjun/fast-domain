@@ -53,8 +53,6 @@ Fast Domain プロジェクトの問題管理。
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
 - [#030: 依存関係の脆弱性通知確認と対応方針整理](active/030_dependency_vulnerability_review.md)
-- [#032: assets と通常ファイルアップロードの保存先分離とグループ指定対応](active/032_separate_asset_and_file_upload_locations.md)
-- [#033: standalone runtime check と SQLite bootstrap の整理](active/033_standalone_runtime_check_and_sqlite_bootstrap.md)
 - [#034: startup_hooks と lifespan の責務整理](active/034_startup_hooks_and_lifespan_policy.md)
 
 ## ✅ Completed Issues
@@ -87,6 +85,8 @@ Fast Domain プロジェクトの問題管理。
 - [#026: integrate-authenticated-test-client](completed/026_integrate-authenticated-test-client.md)
 - [#027: repom-test-db-url-configuration](completed/027_repom-test-db-url-configuration.md)
 - [#031: repom_reusable_sync_transaction_migration](completed/031_repom_reusable_sync_transaction_migration.md)
+- [#032: assets と通常ファイルアップロードの保存先分離とグループ指定対応](completed/032_separate_asset_and_file_upload_locations.md)
+- [#033: standalone runtime check と SQLite bootstrap の整理](completed/033_standalone_runtime_check_and_sqlite_bootstrap.md)
 
 
 
