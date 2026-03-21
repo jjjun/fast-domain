@@ -2,9 +2,46 @@
 
 ## ステータス
 - **作成日**: 2026-03-21
+- **完了日**: 2026-03-21
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（方針確定 / 実装未完了）
+- **状態**: Completed
+
+## 実装結果
+
+この issue で次を完了した。
+
+1. `src/fast_domain/config_hook.py`
+- `hook_config_runtime_check(config)` を追加
+- standalone runtime check 用に SQLite 固定、pgAdmin 無効化、Arq/Tasks の standalone 向け抑止を実装
+
+2. `src/fast_domain/scripts/asset_runtime_check.py`
+- `bootstrap` サブコマンドを追加
+- runtime helper が通常の `hook_config` を検出した場合は `hook_config_runtime_check` に切り替える導線を追加
+- `fast_domain.config` / DB 依存を遅延 import 化し、`python -m fast_domain.scripts.asset_runtime_check ...` で standalone hook を先に確定できるようにした
+- DB 未初期化時に `bootstrap` を案内する fail-fast メッセージを追加
+
+3. hook loader
+- `src/fast_domain/_/config_hook.py`
+- `submod/repom/repom/_/config_hook.py`
+- hook 解決失敗時に黙って継続せず `ConfigHookLoadError` で停止するよう更新
+
+4. import 副作用の整理
+- `src/fast_domain/__init__.py` を遅延 import 化
+- `src/fast_domain/files/__init__.py` の循環 import を lazy export へ変更
+
+5. テスト・ドキュメント
+- `tests/unit_tests/test_asset_runtime_check.py`
+- `tests/unit_tests/test_config_hook_standalone.py`
+- `docs/guides/testing/assets_testing.md`
+- standalone runtime check の導線、bootstrap、hook fail-fast、DB エラー案内を反映
+
+## 実行確認
+
+- `poetry run pytest tests/unit_tests/test_asset_runtime_check.py tests/unit_tests/test_config_hook_standalone.py --no-cov`
+- `poetry run python -m fast_domain.scripts.asset_runtime_check bootstrap`
+- `poetry run python -m fast_domain.scripts.asset_runtime_check info`
+- `poetry run python -m fast_domain.scripts.asset_runtime_check list`
 
 ## 背景
 

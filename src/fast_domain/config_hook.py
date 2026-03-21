@@ -14,13 +14,16 @@ def apply_model_settings(config: dataclass) -> None:
     """
     # モデル検索パス（将来のドメインモデル実装用）
     if hasattr(config, 'model_locations'):
-        config.model_locations.extend([
+        for location in [
             # 'src.models',
             'fast_domain.auth',
             'fast_domain.invoke',
-        ])
+        ]:
+            if location not in config.model_locations:
+                config.model_locations.append(location)
         if hasattr(config, 'assets') and config.assets.enable:
-            config.model_locations.append(config.assets.model_location)
+            if config.assets.model_location not in config.model_locations:
+                config.model_locations.append(config.assets.model_location)
 
     # インポート許可パッケージ
     if hasattr(config, 'allowed_package_prefixes'):
@@ -113,5 +116,23 @@ def hook_config(config: dataclass) -> dataclass:
         config.redis.container.container_name = "fast_domain_redis"
         config.redis.port = 6381
         # config.redis.password = 'your_redis_password'  # 必要に応じて
+
+    return config
+
+
+def hook_config_runtime_check(config: dataclass) -> dataclass:
+    """SQLite-backed standalone runtime check 用の設定フック。"""
+    config = hook_config(config)
+
+    if config.package_name == 'fast_domain':
+        config.assets.enable = True
+        config.tasks.enable = False
+        config.arq.enable = False
+        config.arq.redis_docker_auto_start = False
+        config.arq.cron_enabled = False
+        apply_model_settings(config)
+    elif config.package_name == 'repom':
+        config.db_type = 'sqlite'
+        config.pgadmin.container.enabled = False
 
     return config

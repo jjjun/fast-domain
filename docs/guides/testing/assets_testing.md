@@ -148,6 +148,30 @@ For unit tests, prefer local model builders such as `tests/fixtures/assets.py`.
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
+## Runtime Check Helper
+
+`asset_runtime_check.py` is a manual runtime-check helper, not a pytest replacement.
+
+Use it when you need to confirm environment-dependent behavior that is awkward to prove in regular tests, for example:
+
+- standalone SQLite bootstrap
+- real `ffprobe` resolution from `PATH`
+- local verify and purge behavior against a real runtime setup
+
+Recommended standalone flow:
+
+```bash
+poetry run python -m fast_domain.scripts.asset_runtime_check bootstrap
+poetry run python -m fast_domain.scripts.asset_runtime_check info
+poetry run python -m fast_domain.scripts.asset_runtime_check list
+```
+
+Notes:
+
+- the helper defaults to `fast_domain.config_hook:hook_config_runtime_check` when the normal project hook is active
+- `bootstrap` uses `Base.metadata.create_all()` for a local confirmation DB and is not a migration substitute
+- if `list`, `verify`, or `purge` fails because the DB or schema is missing, the helper now tells you to run `bootstrap`
+
 ## Related Pages
 
 - [Testing README](./README.md)

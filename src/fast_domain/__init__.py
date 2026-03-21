@@ -10,15 +10,7 @@ from contextlib import asynccontextmanager
 from importlib import import_module
 from typing import Callable, Iterable
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.routing import APIRouter
-
-from fast_domain.shared import include_shared_routes
-from fast_domain.config import config
 from fast_domain.logging import get_logger
-
-logger = get_logger(__name__)
 
 
 DEFAULT_CORS_ORIGINS = [
@@ -27,8 +19,20 @@ DEFAULT_CORS_ORIGINS = [
 ]
 
 
-def configure_middleware(app: FastAPI) -> None:
+def _get_config():
+    from fast_domain.config import config
+
+    return config
+
+
+def _get_logger() -> logging.Logger:
+    return get_logger(__name__)
+
+
+def configure_middleware(app) -> None:
     """Attach shared middleware to the FastAPI application."""
+    from fastapi.middleware.cors import CORSMiddleware
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=DEFAULT_CORS_ORIGINS,
@@ -39,7 +43,7 @@ def configure_middleware(app: FastAPI) -> None:
     )
 
 
-def include_routers(app: FastAPI, routers: Iterable[APIRouter]) -> None:
+def include_routers(app, routers: Iterable) -> None:
     """Register a sequence of routers with the FastAPI application."""
     for router in routers:
         app.include_router(router)
@@ -54,8 +58,11 @@ def create_app(
     redoc_url: str | None = "/redoc",
     openapi_url: str | None = "/openapi.json",
     lifespan: Callable | None = None,
-) -> FastAPI:
+) -> "FastAPI":
     """Application factory used by uvicorn entry points."""
+    from fastapi import FastAPI
+    from fast_domain.shared import include_shared_routes
+
     app = FastAPI(
         docs_url=docs_url,
         redoc_url=redoc_url,
@@ -78,7 +85,7 @@ def create_app(
         ConnectionResetError (WinError 10054) が発生する。
         ファイル転送自体は成功しているため、この例外は無視して良い。
         """
-        logger.debug(f"ConnectionResetError suppressed for {request.url.path}")
+        _get_logger().debug(f"ConnectionResetError suppressed for {request.url.path}")
         return None
 
     if include_shared:
@@ -105,7 +112,7 @@ def load_routers() -> tuple[APIRouter, ...] | None:
         routers = discover_routers()
         return routers if routers else None
     except Exception as e:
-        logger.warning(f"Failed to load routers: {e}")
+        _get_logger().warning(f"Failed to load routers: {e}")
         return None
 
 
@@ -126,10 +133,10 @@ def _auto_register_repom_lifecycle() -> list[Callable]:
     try:
         from repom.database import _db_manager
 
-        logger.info("✅ Auto-registered repom lifecycle (DB cleanup)")
+        _get_logger().info("✅ Auto-registered repom lifecycle (DB cleanup)")
         return [_db_manager.lifespan_context]
     except ImportError:
-        logger.debug("repom not installed, skipping auto-registration")
+        _get_logger().debug("repom not installed, skipping auto-registration")
         return []
 
 
@@ -148,7 +155,7 @@ def load_lifecycle_hooks() -> Callable | None:
         ImportError: モジュールまたは関数が見つからない場合
         ValueError: lifecycle_hook の形式が不正な場合
     """
-    from fast_domain.config import config
+    config = _get_config()
 
     lifecycle_funcs = []
 
@@ -160,9 +167,9 @@ def load_lifecycle_hooks() -> Callable | None:
         try:
             from fast_domain.arq.lifespan import arq_lifespan
             lifecycle_funcs.append(arq_lifespan)
-            logger.info("✅ Auto-registered arq lifecycle: arq_lifespan")
+            _get_logger().info("✅ Auto-registered arq lifecycle: arq_lifespan")
         except ImportError as e:
-            logger.error(
+            _get_logger().error(
                 f"Failed to load arq_lifespan: {e}. "
                 f"Install arq with: pip install fast-domain[arq]"
             )
@@ -183,9 +190,9 @@ def load_lifecycle_hooks() -> Callable | None:
             lifecycle_func = getattr(module, func_name)
 
             lifecycle_funcs.append(lifecycle_func)
-            logger.info(f"Loaded lifecycle hook: {hook}")
+            _get_logger().info(f"Loaded lifecycle hook: {hook}")
         except Exception as e:
-            logger.error(
+            _get_logger().error(
                 f"Failed to load lifecycle hook '{hook}': {e}",
                 exc_info=True
             )
@@ -230,14 +237,14 @@ def _combine_lifecycle_hooks(
 
             await ctx.__aenter__()
             contexts.append(ctx)
-            logger.debug(f"Lifecycle startup: {lifecycle_func.__name__}")
+            _get_logger().debug(f"Lifecycle startup: {lifecycle_func.__name__}")
 
         yield
 
         # Shutdown: 逆順で実行（LIFO）
         for ctx in reversed(contexts):
             await ctx.__aexit__(None, None, None)
-            logger.debug("Lifecycle shutdown completed")
+            _get_logger().debug("Lifecycle shutdown completed")
 
     return combined_lifespan
 
@@ -254,9 +261,9 @@ def __getattr__(name: str):
             try:
                 from repom.utility import load_models
                 load_models(context="app_initialization")
-                logger.info("✅ Models loaded before router discovery")
+                _get_logger().info("✅ Models loaded before router discovery")
             except ImportError:
-                logger.debug("repom not installed, skipping model loading")
+                _get_logger().debug("repom not installed, skipping model loading")
 
             # 2. ライフサイクルフックをロード
             lifespan_func = load_lifecycle_hooks()

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fast_domain.assets.models.asset_item import AssetType
+from types import SimpleNamespace
+
+from sqlalchemy.exc import OperationalError
 
 
 def test_parse_asset_ids_accepts_csv() -> None:
@@ -21,21 +23,68 @@ def test_parse_asset_ids_rejects_non_positive() -> None:
         raise AssertionError("Expected ValueError")
 
 
+def test_ensure_runtime_hook_env_sets_default(monkeypatch) -> None:
+    from fast_domain.scripts.asset_runtime_check import (
+        DEFAULT_RUNTIME_CONFIG_HOOK,
+        _ensure_runtime_hook_env,
+    )
+
+    monkeypatch.delenv("CONFIG_HOOK", raising=False)
+
+    hook_path = _ensure_runtime_hook_env()
+
+    assert hook_path == DEFAULT_RUNTIME_CONFIG_HOOK
+
+
+def test_ensure_runtime_hook_env_keeps_existing_value(monkeypatch) -> None:
+    from fast_domain.scripts.asset_runtime_check import _ensure_runtime_hook_env
+
+    monkeypatch.setenv("CONFIG_HOOK", "custom.module:hook")
+
+    assert _ensure_runtime_hook_env() == "custom.module:hook"
+
+
+def test_ensure_runtime_hook_env_replaces_default_project_hook(monkeypatch) -> None:
+    from fast_domain.scripts.asset_runtime_check import (
+        DEFAULT_RUNTIME_CONFIG_HOOK,
+        _ensure_runtime_hook_env,
+    )
+
+    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
+
+    assert _ensure_runtime_hook_env() == DEFAULT_RUNTIME_CONFIG_HOOK
+
+
 def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
     from fast_domain.scripts import asset_runtime_check
 
+    fake_config = SimpleNamespace(
+        data_path="C:/tmp/data",
+        assets=SimpleNamespace(
+            verification_ffprobe_binary="ffprobe",
+            purge_retention_days=3,
+        ),
+        files=SimpleNamespace(resolve_upload_path=lambda _data_path: "C:/tmp/data/uploads"),
+    )
+    runtime = SimpleNamespace(config=fake_config)
+
+    monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
     monkeypatch.setattr(asset_runtime_check.shutil, "which", lambda _binary: "C:/ffprobe.exe")
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "_ensure_runtime_hook_env",
+        lambda: "fast_domain.config_hook:hook_config_runtime_check",
+    )
 
     asset_runtime_check.print_runtime_info()
     out = capsys.readouterr().out
 
     assert "[Asset Runtime]" in out
+    assert "config_hook         : fast_domain.config_hook:hook_config_runtime_check" in out
     assert "ffprobe_resolved    : C:/ffprobe.exe" in out
 
 
 def test_collect_assets_filters_non_file_backed(monkeypatch):
-    from types import SimpleNamespace
-
     from fast_domain.scripts import asset_runtime_check
 
     class FakeQuery:
@@ -49,7 +98,7 @@ def test_collect_assets_filters_non_file_backed(monkeypatch):
             return [
                 SimpleNamespace(
                     id=1,
-                    type=AssetType.IMAGE,
+                    type=SimpleNamespace(value="image"),
                     title="thumb",
                     storage_path="assets/general/thumb.jpg",
                     deleted_at=None,
@@ -57,7 +106,7 @@ def test_collect_assets_filters_non_file_backed(monkeypatch):
                 ),
                 SimpleNamespace(
                     id=2,
-                    type=AssetType.LINK,
+                    type=SimpleNamespace(value="link"),
                     title="link",
                     storage_path="",
                     deleted_at=None,
@@ -76,13 +125,78 @@ def test_collect_assets_filters_non_file_backed(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return False
 
-    monkeypatch.setattr(
-        asset_runtime_check,
-        "get_reusable_sync_transaction",
-        lambda: FakeTransaction(),
+    runtime = SimpleNamespace(
+        asset_item_model=SimpleNamespace(
+            id=SimpleNamespace(asc=lambda: "id_asc"),
+            deleted_at=SimpleNamespace(is_=lambda _value: "deleted_filter"),
+        ),
+        get_reusable_sync_transaction=lambda: FakeTransaction(),
     )
+
+    monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
 
     rows = asset_runtime_check._collect_assets(include_deleted=False, only_file_backed=True)
 
     assert len(rows) == 1
     assert rows[0].asset_id == 1
+
+
+def test_run_bootstrap_creates_schema(monkeypatch, capsys) -> None:
+    from fast_domain.scripts import asset_runtime_check
+
+    calls: list[object] = []
+
+    class FakeEngine:
+        def dispose(self) -> None:
+            calls.append("dispose")
+
+    engine = FakeEngine()
+    bootstrap = SimpleNamespace(
+        base=SimpleNamespace(
+            metadata=SimpleNamespace(create_all=lambda bind: calls.append(bind))
+        ),
+        get_sync_engine=lambda: engine,
+        repom_config=SimpleNamespace(
+            db_url="sqlite:///C:/tmp/data/repom/fast_domain_dev.sqlite3",
+            sqlite=SimpleNamespace(db_file_path="C:/tmp/data/repom/fast_domain_dev.sqlite3"),
+        ),
+    )
+
+    monkeypatch.setattr(asset_runtime_check, "_get_bootstrap_context", lambda: bootstrap)
+    monkeypatch.setattr(asset_runtime_check, "_import_bootstrap_models", lambda: calls.append("import_models"))
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "_ensure_runtime_hook_env",
+        lambda: "fast_domain.config_hook:hook_config_runtime_check",
+    )
+
+    exit_code = asset_runtime_check.run_bootstrap()
+    out = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert calls == ["import_models", engine, "dispose"]
+    assert "[Bootstrap]" in out
+    assert "status              : completed" in out
+
+
+def test_main_reports_db_bootstrap_hint(monkeypatch, capsys) -> None:
+    from fast_domain.scripts import asset_runtime_check
+
+    parser = asset_runtime_check.build_parser()
+    args = parser.parse_args(["list"])
+
+    monkeypatch.setattr(asset_runtime_check, "build_parser", lambda: parser)
+    monkeypatch.setattr(asset_runtime_check.argparse.ArgumentParser, "parse_args", lambda _self: args)
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "print_assets",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            OperationalError("select 1", {}, Exception("no such table"))
+        ),
+    )
+
+    exit_code = asset_runtime_check.main()
+    err = capsys.readouterr().err
+
+    assert exit_code == 1
+    assert "asset-runtime-check bootstrap" in err
