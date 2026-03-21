@@ -163,27 +163,27 @@ def _collect_assets(*, include_deleted: bool, only_file_backed: bool) -> list[As
     runtime = _get_runtime_context()
     asset_item_model = runtime.asset_item_model
 
+    rows: list[AssetRow] = []
     with runtime.get_reusable_sync_transaction() as session:
         query = session.query(asset_item_model).order_by(asset_item_model.id.asc())
         if not include_deleted:
             query = query.filter(asset_item_model.deleted_at.is_(None))
         assets = query.all()
 
-    rows: list[AssetRow] = []
-    for asset in assets:
-        asset_type = _normalize_asset_type(asset.type)
-        if only_file_backed and asset_type not in FILE_BACKED_TYPES:
-            continue
-        rows.append(
-            AssetRow(
-                asset_id=asset.id,
-                asset_type=asset_type,
-                title=asset.title,
-                storage_path=asset.storage_path,
-                is_deleted=bool(asset.deleted_at),
-                verification_status=_normalize_verification_status(asset.verification_status),
+        for asset in assets:
+            asset_type = _normalize_asset_type(asset.type)
+            if only_file_backed and asset_type not in FILE_BACKED_TYPES:
+                continue
+            rows.append(
+                AssetRow(
+                    asset_id=asset.id,
+                    asset_type=asset_type,
+                    title=asset.title,
+                    storage_path=asset.storage_path,
+                    is_deleted=bool(asset.deleted_at),
+                    verification_status=_normalize_verification_status(asset.verification_status),
+                )
             )
-        )
     return rows
 
 
