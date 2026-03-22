@@ -165,12 +165,17 @@ def load_lifecycle_hooks() -> Callable | None:
     # 2. Auto-register arq lifecycle (if enabled)
     if config.arq.enable:
         try:
+            from fast_domain.arq.bootstrap import redis_bootstrap_lifespan
             from fast_domain.arq.lifespan import arq_lifespan
+            lifecycle_funcs.append(redis_bootstrap_lifespan)
             lifecycle_funcs.append(arq_lifespan)
-            _get_logger().info("✅ Auto-registered arq lifecycle: arq_lifespan")
+            _get_logger().info(
+                "✅ Auto-registered arq lifecycles: "
+                "redis_bootstrap_lifespan -> arq_lifespan"
+            )
         except ImportError as e:
             _get_logger().error(
-                f"Failed to load arq_lifespan: {e}. "
+                f"Failed to load arq lifecycles: {e}. "
                 f"Install arq with: pip install fast-domain[arq]"
             )
             raise

@@ -27,6 +27,22 @@ class TestLoadLifecycleHooks:
 
         assert result is None
 
+    @patch('fast_domain._auto_register_repom_lifecycle')
+    @patch('fast_domain.config.config')
+    def test_load_lifecycle_hooks_auto_registers_arq_bootstrap_and_pool(self, mock_config, mock_repom_register):
+        """Arq 有効時に bootstrap -> pool lifecycle を自動登録する"""
+        from fast_domain import load_lifecycle_hooks
+
+        mock_config.lifecycle_hooks = []
+        mock_config.arq.enable = True
+        mock_repom_register.return_value = []
+
+        with patch('fast_domain.arq.bootstrap.redis_bootstrap_lifespan') as mock_bootstrap:
+            with patch('fast_domain.arq.lifespan.arq_lifespan') as mock_arq_lifespan:
+                result = load_lifecycle_hooks()
+
+        assert result is not None
+
     @patch('fast_domain.import_module')
     @patch('fast_domain.config.config')
     def test_load_lifecycle_hooks_single(self, mock_config, mock_import):
@@ -246,3 +262,46 @@ class TestLifecycleHooksIntegration:
             assert execution_log == ['startup']
 
         assert execution_log == ['startup', 'shutdown']
+
+    @patch('fast_domain._auto_register_repom_lifecycle')
+    @patch('fast_domain.config.config')
+    @pytest.mark.asyncio
+    async def test_auto_registered_arq_lifecycle_order(self, mock_config, mock_repom_register):
+        """Arq 自動登録時に bootstrap が先、shutdown は逆順になる"""
+        from fast_domain import load_lifecycle_hooks
+        from fastapi import FastAPI
+
+        execution_log = []
+
+        @asynccontextmanager
+        async def bootstrap_lifespan(app: FastAPI):
+            execution_log.append('bootstrap_start')
+            yield
+            execution_log.append('bootstrap_stop')
+
+        @asynccontextmanager
+        async def arq_lifespan(app: FastAPI):
+            execution_log.append('arq_start')
+            yield
+            execution_log.append('arq_stop')
+
+        mock_config.lifecycle_hooks = []
+        mock_config.arq.enable = True
+        mock_repom_register.return_value = []
+
+        with patch('fast_domain.arq.bootstrap.redis_bootstrap_lifespan', bootstrap_lifespan):
+            with patch('fast_domain.arq.lifespan.arq_lifespan', arq_lifespan):
+                combined = load_lifecycle_hooks()
+
+        assert combined is not None
+
+        app = FastAPI()
+        async with combined(app):
+            assert execution_log == ['bootstrap_start', 'arq_start']
+
+        assert execution_log == [
+            'bootstrap_start',
+            'arq_start',
+            'arq_stop',
+            'bootstrap_stop',
+        ]
