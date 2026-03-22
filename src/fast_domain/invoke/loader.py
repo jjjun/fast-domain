@@ -60,7 +60,7 @@ def load_tasks_from_config() -> Collection | Program:
         config.tasks.task_packages = ["myapp.tasks"]
         ns = load_tasks_from_config()
     """
-    from fast_domain import config
+    from fast_domain.config import config
 
     # Issue #011: タスクファイルインポート前にモデルをロード
     _ensure_models_loaded_for_tasks()

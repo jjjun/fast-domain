@@ -9,7 +9,7 @@ class TestLoadTasksFromConfig:
 
     def test_load_tasks_from_config_without_task_packages(self):
         """task_packages が設定されていない場合は空のコレクションを返す"""
-        from fast_domain import config
+        from fast_domain.config import config
 
         original_packages = config.tasks.task_packages
         config.tasks.task_packages = None
