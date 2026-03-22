@@ -2,9 +2,10 @@
 
 ## ステータス
 - **作成日**: 2026-03-21
+- **完了日**: 2026-03-22
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active
+- **状態**: Completed
 
 ## 背景
 
@@ -153,13 +154,40 @@
 4. 関連テストが新方針に合わせて更新されている
 5. docs / issue 上で起動ポリシーが明文化されている
 
+## 実装結果
+
+### 完了した内容
+
+1. Redis bootstrap を `run.py` から除外した
+- `run.py` は `uvicorn` 起動専任に整理した
+
+2. Redis bootstrap を app lifecycle に移した
+- `src/fast_domain/arq/bootstrap.py` を追加した
+- `redis_bootstrap_lifespan` を `arq_lifespan` の前に自動登録する構成へ変更した
+
+3. Redis 起動ロジックを bootstrap 側へ統合した
+- `startup_hooks.py` は削除した
+- `ensure_redis_running()` は `arq/bootstrap.py` に移した
+- compose 生成後に Redis 起動を行うようにした
+
+4. テストを更新した
+- bootstrap lifespan の unit test を追加した
+- lifecycle 自動登録順序の test を追加した
+- 既存の Redis startup test を新構成に合わせて更新した
+
+### Issue #034 として残さないもの
+
+- `redis_docker_start_timeout` の活用は未対応
+- ただしこれは「責務整理」ではなく Redis manager API 拡張側の論点であり、本 issue の完了条件には含めない
+
 ## 関連ファイル
 
 - `src/fast_domain/run.py`
-- `src/fast_domain/startup_hooks.py`
+- `src/fast_domain/arq/bootstrap.py`
 - `src/fast_domain/arq/lifespan.py`
 - `src/fast_domain/__init__.py`
 - `tests/unit_tests/test_arq_redis_startup.py`
+- `tests/unit_tests/arq/test_bootstrap.py`
 - `tests/unit_tests/arq/test_lifespan.py`
 - `tests/unit_tests/test_lifecycle_hooks.py`
 - `docs/issue/completed/016_arq_redis_docker_automation.md`
