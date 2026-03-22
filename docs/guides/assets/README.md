@@ -94,6 +94,7 @@ Asset item responses now include `deleted_at`.
 - [Usage](./usage.md)
 - [Configuration](./configuration.md)
 - [API And Lifecycle](./api_and_lifecycle.md)
+- [Upload Field Resolution](./upload_field_resolution.md)
 
 ## Recommended Reading Order
 
@@ -101,6 +102,7 @@ Asset item responses now include `deleted_at`.
 2. Read [Usage](./usage.md) for consumer-side enablement and operational expectations.
 3. Read [Configuration](./configuration.md) to understand how the feature is enabled and extended.
 4. Read [API And Lifecycle](./api_and_lifecycle.md) for request flows, endpoint behavior, delete/purge semantics, and tags.
+5. Read [Upload Field Resolution](./upload_field_resolution.md) when client and server teams need a shared understanding of which upload fields are client-provided, server-derived, or later verified.
 
 ## Related Material
 
