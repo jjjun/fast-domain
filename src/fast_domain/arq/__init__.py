@@ -3,6 +3,7 @@
 Arq (Redis-based job queue) integration with automatic lifecycle management.
 
 Features:
+    - Optional Redis bootstrap before Arq pool initialization
     - Automatic Redis Pool initialization on FastAPI startup
     - Automatic Redis Pool cleanup on FastAPI shutdown
     - Simple API for enqueueing jobs
@@ -42,7 +43,8 @@ Configuration:
     - config.arq.timeout: Connection timeout (default: 10)
 
 Note:
-    - Arq lifecycle is automatically registered when config.arq.enable = True
+    - When config.arq.enable = True, fast-domain auto-registers
+      redis_bootstrap_lifespan -> arq_lifespan
     - Redis Pool is shared across the application (singleton pattern)
     - Jobs are queued in Redis, not in the database
 """

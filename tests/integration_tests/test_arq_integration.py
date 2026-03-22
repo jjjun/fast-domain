@@ -178,32 +178,51 @@ class TestArqIntegration:
 
     @pytest.mark.asyncio
     async def test_lifecycle_auto_registration_when_enabled(self):
-        """config.arq.enable=True の場合に lifecycle が自動登録されることを確認"""
+        """config.arq.enable=True の場合に bootstrap -> arq が自動登録されることを確認"""
         from fast_domain.config import config
+        from contextlib import asynccontextmanager
+        from fastapi import FastAPI
         from unittest.mock import patch
 
-        # Setup
         original_enable = config.arq.enable
 
         try:
-            # Test: Arq を有効化
             config.arq.enable = True
 
-            # Mock: arq_lifespan のインポート
-            def mock_arq_lifespan(app): return None
+            execution_log = []
 
-            with patch("fast_domain.load_lifecycle_hooks") as mock_load:
-                # Simulate lifecycle loading
-                from fast_domain import load_lifecycle_hooks
+            @asynccontextmanager
+            async def mock_bootstrap(app: FastAPI):
+                execution_log.append("bootstrap_start")
+                yield
+                execution_log.append("bootstrap_stop")
 
-                # Mock the arq import
-                with patch.dict("sys.modules", {"fast_domain.arq.lifespan": type("Module", (), {"arq_lifespan": mock_arq_lifespan})}):
-                    # This would be called during app initialization
-                    # Just verify the config is enabled
-                    assert config.arq.enable is True
+            @asynccontextmanager
+            async def mock_arq_lifespan(app: FastAPI):
+                execution_log.append("arq_start")
+                yield
+                execution_log.append("arq_stop")
 
+            with patch("fast_domain._auto_register_repom_lifecycle", return_value=[]):
+                with patch("fast_domain.arq.bootstrap.redis_bootstrap_lifespan", mock_bootstrap):
+                    with patch("fast_domain.arq.lifespan.arq_lifespan", mock_arq_lifespan):
+                        from fast_domain import load_lifecycle_hooks
+
+                        combined = load_lifecycle_hooks()
+
+            assert combined is not None
+
+            app = FastAPI()
+            async with combined(app):
+                assert execution_log == ["bootstrap_start", "arq_start"]
+
+            assert execution_log == [
+                "bootstrap_start",
+                "arq_start",
+                "arq_stop",
+                "bootstrap_stop",
+            ]
         finally:
-            # Restore
             config.arq.enable = original_enable
 
 

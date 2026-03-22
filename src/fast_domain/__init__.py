@@ -145,7 +145,8 @@ def load_lifecycle_hooks() -> Callable | None:
 
     Automatically includes:
         - repom.database:get_lifespan_manager (if repom is installed)
-        - fast_domain.arq:arq_lifespan (if config.arq.enable=True)
+        - fast_domain.arq.bootstrap:redis_bootstrap_lifespan
+          followed by fast_domain.arq:arq_lifespan (if config.arq.enable=True)
         - User-defined hooks from config.lifecycle_hooks
 
     Returns:
@@ -162,7 +163,7 @@ def load_lifecycle_hooks() -> Callable | None:
     # 1. Auto-register repom lifecycle (if available)
     lifecycle_funcs.extend(_auto_register_repom_lifecycle())
 
-    # 2. Auto-register arq lifecycle (if enabled)
+    # 2. Auto-register arq bootstrap and pool lifecycle (if enabled)
     if config.arq.enable:
         try:
             from fast_domain.arq.bootstrap import redis_bootstrap_lifespan

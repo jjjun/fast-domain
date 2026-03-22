@@ -101,5 +101,5 @@ config.lifecycle_hooks = [
 - [Issue #006](../issue/completed/006_lifespan_configuration.md)
 
 補足:
-- `config.arq.enable = True` の場合、`fast_domain.arq.lifespan:arq_lifespan` は自動登録されます。
+- `config.arq.enable = True` の場合、`fast_domain.arq.bootstrap:redis_bootstrap_lifespan` と `fast_domain.arq.lifespan:arq_lifespan` がこの順で自動登録されます。
 - repom が利用可能な場合、DB cleanup 用 lifecycle も自動登録されます。
