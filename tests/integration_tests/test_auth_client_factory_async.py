@@ -24,6 +24,7 @@ class TestAuthClientFactoryAsync:
             json={
                 "email": "new@test.com",
                 "password": "password123",
+                "display_name": "New Async User",
             },
         )
         assert response.status_code == 201

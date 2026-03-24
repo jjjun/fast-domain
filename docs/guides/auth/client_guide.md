@@ -517,6 +517,8 @@ export interface User {
   id: number;
   email: string;
   role: 'admin' | 'user' | 'guest';
+  display_name: string;
+  avatar_url: string | null;
   is_active: boolean;
   is_verified: boolean;
   is_superuser: boolean;
@@ -530,7 +532,14 @@ export interface LoginRequest {
 export interface RegisterRequest {
   email: string;
   password: string;
+  display_name: string;
+  avatar_url?: string | null;
   role?: string;
+}
+
+export interface ProfileUpdateRequest {
+  display_name?: string;
+  avatar_url?: string | null;
 }
 ```
 

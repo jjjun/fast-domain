@@ -1,8 +1,4 @@
-"""Pydantic schemas for User model.
-
-FastAPI Usersの基本スキーマを拡張し、ロール情報を含める。
-認証エンドポイント用の明示的なリクエスト・レスポンススキーマも提供。
-"""
+"""Pydantic schemas for authentication."""
 
 from __future__ import annotations
 
@@ -14,27 +10,18 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from fast_domain.auth.models import UserRole
 
 
-# =============================================================================
-# 認証エンドポイント用の明示的なスキーマ
-# =============================================================================
-
-
 class LoginRequest(BaseModel):
-    """ログインリクエスト
-
-    OpenAPI スキーマを明示的に定義することで、
-    クライアント開発者が迷わずに使えるようにする。
-    """
+    """Explicit login request schema for OpenAPI."""
 
     username: EmailStr = Field(
         ...,
-        description="ログインID（メールアドレス）",
+        description="Login identifier (email address).",
         examples=["user@example.com"],
     )
     password: str = Field(
         ...,
         min_length=8,
-        description="パスワード（8文字以上）",
+        description="Plain text password.",
         examples=["password123"],
     )
 
@@ -49,26 +36,15 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    """認証トークンレスポンス
+    """Token response returned by login."""
 
-    JWT トークンを返す標準的なレスポンス形式。
-    """
-
-    access_token: str = Field(
-        ...,
-        description="JWT アクセストークン",
-        examples=["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."],
-    )
-    token_type: str = Field(
-        default="bearer",
-        description="トークンタイプ（常に bearer）",
-        examples=["bearer"],
-    )
+    access_token: str = Field(..., description="JWT access token.")
+    token_type: str = Field(default="bearer", description="Token type.")
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
-                "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+                "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
                 "token_type": "bearer",
             }
         }
@@ -76,21 +52,10 @@ class TokenResponse(BaseModel):
 
 
 class LogoutResponse(BaseModel):
-    """ログアウトレスポンス
+    """Logout response."""
 
-    ログアウト成功を示すレスポンス。
-    """
-
-    success: bool = Field(
-        default=True,
-        description="ログアウトが成功したか",
-        examples=[True],
-    )
-    message: str = Field(
-        default="Successfully logged out",
-        description="成功メッセージ",
-        examples=["Successfully logged out"],
-    )
+    success: bool = Field(default=True, description="Whether logout succeeded.")
+    message: str = Field(default="Successfully logged out", description="Result message.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -103,17 +68,21 @@ class LogoutResponse(BaseModel):
 
 
 class MeResponse(BaseModel):
-    """現在のユーザー情報レスポンス
+    """Current user response schema."""
 
-    /auth/me エンドポイントで返されるユーザー情報。
-    """
-
-    id: int = Field(..., description="ユーザーID", examples=[1])
-    email: EmailStr = Field(..., description="メールアドレス", examples=["user@example.com"])
-    role: str = Field(..., description="ユーザーロール", examples=["user"])
-    is_active: bool = Field(..., description="アクティブか", examples=[True])
-    is_superuser: bool = Field(..., description="スーパーユーザーか", examples=[False])
-    is_verified: bool = Field(..., description="メール検証済みか", examples=[True])
+    id: int = Field(..., description="User id.", examples=[1])
+    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    role: str = Field(..., description="User role.", examples=["user"])
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(
+        default=None,
+        max_length=500,
+        description="Profile image URL.",
+        examples=["https://example.com/avatar.png", None],
+    )
+    is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
+    is_superuser: bool = Field(..., description="Whether the user is a superuser.", examples=[False])
+    is_verified: bool = Field(..., description="Whether the user is verified.", examples=[True])
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -122,6 +91,8 @@ class MeResponse(BaseModel):
                 "id": 1,
                 "email": "user@example.com",
                 "role": "user",
+                "display_name": "John Doe",
+                "avatar_url": "https://example.com/avatar.png",
                 "is_active": True,
                 "is_superuser": False,
                 "is_verified": True,
@@ -131,16 +102,9 @@ class MeResponse(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """エラーレスポンス
+    """Error response schema."""
 
-    認証エラー時に返される標準的なエラーフォーマット。
-    """
-
-    detail: str = Field(
-        ...,
-        description="エラーの詳細メッセージ",
-        examples=["Invalid credentials", "User not found"],
-    )
+    detail: str = Field(..., description="Error detail.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -151,37 +115,32 @@ class ErrorResponse(BaseModel):
     )
 
 
-# =============================================================================
-# FastAPI Users 用の基本スキーマ
-# =============================================================================
-
-
 class UserRead(schemas.BaseUser[int]):
-    """ユーザ読み取りスキーマ（レスポンス用）
+    """User read schema for FastAPI Users."""
 
-    パスワード情報を含まない、安全なユーザ情報。
-    """
-
-    role: str = Field(default=UserRole.USER.value, description="ユーザロール")
+    role: str = Field(default=UserRole.USER.value, description="User role.")
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class UserCreate(schemas.BaseUserCreate):
-    """ユーザ作成スキーマ（リクエスト用）
-
-    新規ユーザ登録時に使用。
-    """
+    """User create schema for FastAPI Users."""
 
     email: EmailStr
-    password: str = Field(min_length=8, description="パスワード（8文字以上）")
-    role: Optional[str] = Field(default=None, description="ユーザロール（未指定時はデフォルト）")
+    password: str = Field(min_length=8, description="Plain text password.")
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    role: Optional[str] = Field(default=None, description="User role.")
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
                 "email": "user@example.com",
                 "password": "strongpassword123",
+                "display_name": "John Doe",
+                "avatar_url": "https://example.com/avatar.png",
                 "role": "user",
             }
         }
@@ -189,14 +148,18 @@ class UserCreate(schemas.BaseUserCreate):
 
 
 class UserUpdate(schemas.BaseUserUpdate):
-    """ユーザ更新スキーマ（リクエスト用）
+    """User update schema for FastAPI Users."""
 
-    ユーザ情報の更新に使用。
-    """
-
-    password: Optional[str] = Field(default=None, min_length=8, description="新しいパスワード（8文字以上）")
-    email: Optional[EmailStr] = Field(default=None, description="新しいメールアドレス")
-    role: Optional[str] = Field(default=None, description="新しいロール")
+    password: Optional[str] = Field(default=None, min_length=8, description="New password.")
+    email: Optional[EmailStr] = Field(default=None, description="New email.")
+    role: Optional[str] = Field(default=None, description="New role.")
+    display_name: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="New public display name.",
+    )
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -204,6 +167,50 @@ class UserUpdate(schemas.BaseUserUpdate):
                 "email": "newemail@example.com",
                 "password": "newpassword123",
                 "role": "admin",
+                "display_name": "Updated Name",
+                "avatar_url": "https://example.com/new-avatar.png",
+            }
+        }
+    )
+
+
+class ProfileResponse(BaseModel):
+    """Profile response schema."""
+
+    id: int = Field(..., description="User id.", examples=[1])
+    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_schema_extra={
+            "example": {
+                "id": 1,
+                "email": "user@example.com",
+                "display_name": "John Doe",
+                "avatar_url": "https://example.com/avatar.png",
+            }
+        },
+    )
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Profile update payload."""
+
+    display_name: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="New public display name.",
+    )
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "display_name": "Updated Name",
+                "avatar_url": "https://example.com/new-avatar.png",
             }
         }
     )

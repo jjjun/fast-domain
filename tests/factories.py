@@ -130,6 +130,8 @@ class UserFactory(BaseFactory):
             'email': kwargs.get('email', fake.email()),
             'hashed_password': pwd_context.hash(password),
             'role': kwargs.get('role', 'user'),
+            'display_name': kwargs.get('display_name', fake.name()),
+            'avatar_url': kwargs.get('avatar_url', None),
             'is_active': kwargs.get('is_active', True),
             'is_verified': kwargs.get('is_verified', True),
             'is_superuser': kwargs.get('is_superuser', False),

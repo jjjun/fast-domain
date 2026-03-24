@@ -498,6 +498,8 @@ def create_test_user_with_role(
     email: str = "test@example.com",
     password: str = "testpass123",
     role: Optional[str] = None,
+    display_name: str = "Test User",
+    avatar_url: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a test user and return login credentials with token.
 
@@ -546,6 +548,9 @@ def create_test_user_with_role(
         json={
             "email": email,
             "password": password,
+            "display_name": display_name,
+            "avatar_url": avatar_url,
+            "role": role,
             "is_superuser": False,
             "is_verified": True,
         }
@@ -555,12 +560,6 @@ def create_test_user_with_role(
         f"Registration failed: {register_response.json()}"
 
     user_data = register_response.json()
-
-    # Update role if specified
-    if role:
-        # Note: This requires a role update endpoint or direct DB manipulation
-        # For now, we'll include it in the response for future implementation
-        user_data["role"] = role
 
     # Login to get token
     try:
@@ -753,6 +752,8 @@ async def create_db_test_users(
             is_superuser=False,
             is_verified=True,
             role=role,
+            display_name=f"{email_prefix}{i}",
+            avatar_url=None,
         )
         session.add(user)
         users.append(user)
@@ -860,6 +861,8 @@ def create_db_test_users_sync(
             is_superuser=False,
             is_verified=True,
             role=role,
+            display_name=f"{email_prefix}{i}",
+            avatar_url=None,
         )
         session.add(user)
         users.append(user)

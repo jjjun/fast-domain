@@ -343,7 +343,8 @@ class TestAuthApiClient:
             "/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123"
+                "password": "testpass123",
+                "display_name": "Test User",
             }
         )
 
@@ -375,7 +376,8 @@ class TestAuthHelpers:
             "/auth/register",
             json={
                 "email": "test@example.com",
-                "password": "testpass123"
+                "password": "testpass123",
+                "display_name": "Test User",
             }
         )
 

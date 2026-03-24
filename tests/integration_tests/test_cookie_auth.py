@@ -75,6 +75,7 @@ class TestCookieAuthenticationEnabled:
             json={
                 "email": "withcookie@example.com",
                 "password": "password123",
+                "display_name": "Cookie User",
                 "role": "user"
             }
         )
@@ -121,6 +122,7 @@ class TestCookieAuthenticationEnabled:
             json={
                 "email": "logout_test@example.com",
                 "password": "password123",
+                "display_name": "Logout User",
                 "role": "user"
             }
         )
@@ -158,6 +160,7 @@ class TestBearerAndCookieTogether:
             json={
                 "email": "dual@example.com",
                 "password": "password123",
+                "display_name": "Dual User",
                 "role": "user"
             }
         )
@@ -216,6 +219,7 @@ class TestCookieSecuritySettings:
             json={
                 "email": "config_test@example.com",
                 "password": "password123",
+                "display_name": "Config User",
                 "role": "user"
             }
         )

@@ -57,10 +57,14 @@ response = requests.post(
     json={
         "email": "user@example.com",
         "password": "securepassword123",
+        "display_name": "John Doe",
+        "avatar_url": "https://example.com/avatar.png",
         "role": "user"  # "admin", "user", "guest"
     }
 )
 ```
+
+`display_name` は必須です。`avatar_url` は任意で、URL 文字列のみを保持します。画像 upload 自体はこの API には含まれません。
 
 ### 3. ログイン
 
@@ -143,6 +147,25 @@ const meResponse = await fetch("http://localhost:8000/auth/me", {
     credentials: "include"  // Cookie を送信
 });
 ```
+
+`GET /auth/me` は `email`, `role` に加えて `display_name` と `avatar_url` を返します。
+
+### プロフィール更新
+
+プロフィール表示用の情報は専用 endpoint で更新します。
+
+```python
+response = requests.patch(
+    "http://localhost:8000/auth/profile",
+    headers={"Authorization": f"Bearer {token}"},
+    json={
+        "display_name": "Updated Name",
+        "avatar_url": "https://example.com/new-avatar.png",
+    },
+)
+```
+
+`PATCH /auth/profile` は認証済みユーザー自身の `display_name` と `avatar_url` を更新します。`avatar_url` は `null` を送るとクリアできます。
 
 ### Bearer と Cookie の併用
 
@@ -481,7 +504,7 @@ config.enable_auth = False
 # この場合:
 # - @require_role と @require_auth は何もチェックしない
 # - User モデルは読み込まれない（メモリ節約）
-# - 認証エンドポイント (/auth/*) も登録されない
+# - 認証エンドポイント (/auth/*) も利用できない
 ```
 
 ## エンドポイント一覧
@@ -493,6 +516,7 @@ POST   /auth/register      # ユーザー登録
 POST   /auth/login         # ログイン（JWT トークン取得）
 POST   /auth/logout        # ログアウト
 GET    /auth/me            # 現在のユーザー情報
+PATCH  /auth/profile       # display_name / avatar_url の更新
 PATCH  /auth/me            # 現在のユーザー情報の更新
 GET    /auth/{id}          # 特定ユーザーの情報（管理者のみ）
 PATCH  /auth/{id}          # 特定ユーザーの情報更新（管理者のみ）

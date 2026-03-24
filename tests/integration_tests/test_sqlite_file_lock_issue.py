@@ -155,6 +155,7 @@ class TestFileBased:
                 json={
                     "email": "newuser@example.com",
                     "password": "SecurePassword123!",
+                    "display_name": "Locked User",
                     "role": "user"
                 }
             )
