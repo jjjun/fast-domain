@@ -16,6 +16,7 @@ from fast_domain.assets.services.asset_verification_service import (
     AssetVerificationResult,
     AssetVerificationService,
 )
+from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
 
 __all__ = [
     "AssetCreateService",
@@ -30,4 +31,5 @@ __all__ = [
     "AssetVerificationDispatcher",
     "AssetVerificationResult",
     "AssetVerificationService",
+    "SyncAssetIngestionService",
 ]

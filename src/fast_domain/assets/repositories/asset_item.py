@@ -79,6 +79,24 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
     allowed_order_columns = BaseRepository.allowed_order_columns + ["deleted_at"]
     default_order_by = "id:asc"
 
+    def get_by_identity(
+        self,
+        identity_type: str,
+        identity_key: str,
+        *,
+        include_deleted: bool = False,
+    ) -> Optional[AssetItemModel]:
+        if not identity_type or not identity_key:
+            return None
+
+        query = self.session.query(self.model).filter(
+            self.model.identity_type == identity_type,
+            self.model.identity_key == identity_key,
+        )
+        if not include_deleted and hasattr(self.model, "deleted_at"):
+            query = query.filter(self.model.deleted_at.is_(None))
+        return query.order_by(self.model.id.asc()).first()
+
     def list_purge_candidate_ids(
         self,
         *,

@@ -214,3 +214,49 @@ generic core 側で持つもの:
 - [README.md](./README.md)
 - [configuration.md](./configuration.md)
 - [api_and_lifecycle.md](./api_and_lifecycle.md)
+
+## task / worker からの image ingestion
+
+HTTP API を通さず sync task / worker / CLI から image asset を取り込みたい場合は
+`SyncAssetIngestionService` を使う。
+
+```python
+from repom.database import get_reusable_sync_transaction
+
+from fast_domain.assets.services import SyncAssetIngestionService
+
+
+with get_reusable_sync_transaction() as session:
+    service = SyncAssetIngestionService(session=session)
+    asset = service.create_or_link_image_from_bytes(
+        content=image_bytes,
+        filename="cover.png",
+        group="anime",
+        metadata={
+            "source_domain": "ani_dani",
+            "source_kind": "detail_key_visual",
+            "source_ref_id": 123,
+            "ingested_by": "task:ani-dani.sync-assets",
+        },
+    )
+```
+
+URL 起点の場合:
+
+```python
+with get_reusable_sync_transaction() as session:
+    service = SyncAssetIngestionService(session=session)
+    asset = service.create_or_link_image_from_url(
+        url="https://example.com/cover.png",
+        group="anime",
+        metadata={"source_domain": "ani_dani"},
+    )
+```
+
+この service の現在の挙動:
+
+- active duplicate は既存 asset を再利用する
+- soft-deleted duplicate は restore せずエラーにする
+- URL ingestion では timeout / retry / redirect / size / content-type を検証する
+- 新規作成時は `uploads/assets/<group>/...` に保存する
+- DB 永続化失敗時は best-effort で orphan file を削除する

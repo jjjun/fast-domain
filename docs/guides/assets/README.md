@@ -73,6 +73,47 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Restore and purge tasks: `src/fast_domain/assets/tasks/assets.py`
 - Verification worker: `src/fast_domain/assets/tasks/arq_worker.py`
 
+## Sync Task Ingestion
+
+For task, worker, and CLI flows that need to ingest image assets without going
+through the HTTP API, use:
+
+- `fast_domain.assets.services.sync_asset_ingestion_service.SyncAssetIngestionService`
+
+Current scope:
+
+- image ingestion from `bytes`
+- image ingestion from URL with standard download guards
+- create-or-link behavior for active duplicates
+- `upload_kind="asset"` and `group` aware storage paths
+
+Current duplicate policy:
+
+- active duplicate: reuse the existing asset
+- soft-deleted duplicate: reject until the old row is purged
+
+This service is intentionally generic. Project-specific relation creation still
+belongs in the consumer project.
+
+## Recommended Metadata Keys For Task Ingestion
+
+`meta` remains an open JSON object, but task-based ingestion should prefer
+stable keys when the source system needs later searchability or traceability.
+
+Recommended keys:
+
+```json
+{
+  "source_domain": "ani_dani",
+  "source_kind": "detail_key_visual | episode_thumbnail",
+  "source_ref_type": "ani_dani_item_detail | ani_dani_item_episode",
+  "source_ref_id": 123,
+  "source_url": "https://...",
+  "ingest_run_id": "optional",
+  "ingested_by": "task:ani-dani.sync-assets"
+}
+```
+
 ## Current List Semantics
 
 `GET /assets/items` defaults to active assets only.

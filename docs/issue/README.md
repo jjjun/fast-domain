@@ -55,6 +55,7 @@ Fast Domain プロジェクトの問題管理。
 - [#030: 依存関係の脆弱性通知確認と対応方針整理](active/030_dependency_vulnerability_review.md)
 - [#034: startup_hooks と lifespan の責務整理](active/034_startup_hooks_and_lifespan_policy.md)
 - [#035: auth_users の公開プロフィール最小拡張](active/035_auth_user_profile_extension.md)
+- [#036: task 向け sync asset ingestion service の整備](active/036_sync_asset_ingestion_service_for_tasks.md)
 
 ## ✅ Completed Issues
 
