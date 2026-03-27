@@ -117,13 +117,13 @@ poetry run arq fast_domain.assets.tasks.arq_worker.WorkerSettings
 
 ```bash
 # config の worker_module を使用（既定で cron 有効）
-poetry run invoke arq.worker-start
+poetry run invoke tasks.worker-start
 
 # cron 無効で起動（緊急退避用）
-poetry run invoke arq.worker-start-no-cron
+poetry run invoke tasks.worker-start-no-cron
 ```
 
-`arq.worker-start*` は内部で Arq CLI を実行します。
+`tasks.worker-start*` は内部で Arq CLI を実行します。
 invoke タスクの実装本体は `src/fast_domain/arq/tasks/tasks.py` にあり、`src/fast_domain/arq/tasks/__init__.py` を入口にして `assets.tasks` と同じ構成に揃えています。`fast_domain.tasks.arq` は task discovery 互換の入口として残しています。
 
 ## Config 設定項目
@@ -215,10 +215,10 @@ FastAPI 終了時に以下が実行されます：
 ### 常駐プロセスとしての基本方針
 
 - 実行本体は `poetry run arq <worker_module>`
-- オペレーション導線は `poetry run invoke arq.worker-start*`
+- オペレーション導線は `poetry run invoke tasks.worker-start*`
 - invoke タスク実装は `src/fast_domain/arq/tasks/tasks.py` に配置し、`src/fast_domain/arq/tasks/__init__.py` を入口にして既存 discovery のため `fast_domain.tasks.arq` から再公開する
-- `arq.worker-start` は既定で `cron_enabled=true` を設定する
-- `arq.worker-start-no-cron` は cron を止めたいときの退避用導線として残す
+- `tasks.worker-start` は既定で `cron_enabled=true` を設定する
+- `tasks.worker-start-no-cron` は cron を止めたいときの退避用導線として残す
 - `cron_enabled` は環境別に切り替える（local/CI は `false`、production は `true` 推奨）
 
 ### 再起動・監視
