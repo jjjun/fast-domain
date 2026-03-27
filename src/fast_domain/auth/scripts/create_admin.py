@@ -1,4 +1,4 @@
-"""CLI helpers for creating admin users."""
+"""CLI helpers for creating the initial admin user."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def _create_user_in_session(
 
 
 def create_admin_user_sync() -> None:
-    """Poetry entrypoint for creating the default admin user."""
+    """CLI entrypoint for creating the default admin user."""
     try:
         from repom.utility import load_models
 
@@ -128,10 +128,10 @@ def create_admin_user_sync() -> None:
     except ValueError as exc:
         print(f"Error: {exc}")
         print(f"  User '{email}' already exists. Skipping creation.")
-        exit(1)
+        raise SystemExit(1) from exc
     except RuntimeError as exc:
         print(f"Error: {exc}")
-        exit(1)
+        raise SystemExit(1) from exc
     except Exception as exc:
         print(f"Unexpected error: {exc}")
         raise
@@ -139,3 +139,4 @@ def create_admin_user_sync() -> None:
 
 if __name__ == "__main__":
     create_admin_user_sync()
+

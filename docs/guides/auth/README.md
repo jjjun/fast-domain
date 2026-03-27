@@ -33,10 +33,10 @@ config.auth.secret_key = "your-secret-key-here"  # 本番環境では環境変�
 
 ```bash
 # Poetry Scripts を使用（推奨）
-poetry run create-admin
+poetry run invoke auth.create-admin
 
 # または、config の値を指定して作成
-poetry run python -c "from fast_domain.scripts.create_user import create_admin_user_sync; create_admin_user_sync()"
+poetry run python -c "from fast_domain.auth.scripts.create_admin import create_admin_user_sync; create_admin_user_sync()"
 ```
 
 デフォルトでは以下の管理者が作成されます：

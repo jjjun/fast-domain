@@ -24,6 +24,7 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
         name="auth",
         enabled_attr="auth.enable",
         router_path="fast_domain.auth",
+        task_packages=("fast_domain.auth.tasks",),
         model_locations=("fast_domain.auth",),
     ),
     FeatureDeclaration(

@@ -195,6 +195,20 @@ def test_get_task_packages_includes_assets_tasks_when_enabled():
     assert "fast_domain.assets.tasks" in result
 
 
+def test_get_task_packages_includes_auth_tasks_when_enabled():
+    """auth.enable=True -> fast_domain.auth.tasks is auto-appended."""
+    config = FastDomainConfig()
+    config.tasks.enable = False
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+    config.auth.enable = True
+
+    result = config.get_task_packages()
+    assert "fast_domain.auth.tasks" in result
+
+
 def test_get_task_packages_includes_arq_tasks_when_enabled():
     """arq.enable=True → fast_domain.arq.tasks is auto-appended."""
     config = FastDomainConfig()

@@ -52,6 +52,8 @@ Fast Domain プロジェクトの問題管理。
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
+- [#039: Invoke 一覧で Arq worker タスクが二重表示される](active/039_invoke_arq_task_duplicate_discovery.md)
+- [#040: assets 関連 Invoke タスクが task discovery に載らない](active/040_assets_invoke_tasks_not_registered.md)
 
 ## ✅ Completed Issues
 
@@ -95,6 +97,7 @@ Fast Domain プロジェクトの問題管理。
 - [#037-C: Model location 自動登録基盤](completed/037C_model_location_auto_registration.md)
 - [#037-D: config_hook 手書き削減と互換整理](completed/037D_config_hook_manual_cleanup_and_compat.md)
 - [#037: info ルーター自動登録と機能別ルーティング登録基盤の整理](completed/037_auto_router_registration_for_info_and_feature_policy.md)
+- [#038: create_user スクリプトの auth 配下移設と Invoke タスク化](completed/038_auth_create_admin_task_relocation.md)
 
 
 

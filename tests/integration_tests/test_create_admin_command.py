@@ -27,7 +27,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_success(self, db_test, test_config):
         """管理者ユーザーが正常に作成される"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -56,7 +56,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_with_default_values(self, db_test, test_config):
         """デフォルト値でユーザーが作成される"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -76,7 +76,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_duplicate_email_fails(self, db_test, test_config):
         """重複メールアドレスでエラーが発生する"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
         from fast_domain.auth.models import User
         from passlib.context import CryptContext
 
@@ -111,7 +111,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_auth_disabled_fails(self, db_test, test_config):
         """認証が無効な場合にエラーが発生する"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を無効化
         test_config.auth.enable = False
@@ -127,7 +127,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_with_custom_role(self, db_test, test_config):
         """カスタムロールでユーザーが作成される"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -152,7 +152,7 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_password_is_hashed(self, db_test, test_config):
         """パスワードが正しくハッシュ化される"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
         from passlib.context import CryptContext
 
         # 認証を有効化
@@ -193,7 +193,7 @@ class TestCreateAdminUserSync:
 
     def test_create_admin_user_sync_uses_config(self, db_test, test_config):
         """config から設定を読み込んでユーザーを作成する"""
-        from fast_domain.scripts.create_user import create_admin_user_sync
+        from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -206,7 +206,7 @@ class TestCreateAdminUserSync:
 
         # ユーザー作成
         # create_admin_user_sync は session を受け取れないので、直接 create_admin_user を呼ぶ
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
         create_admin_user(
             email=test_config.auth.default_admin_email,
             password=test_config.auth.default_admin_password,
@@ -225,14 +225,14 @@ class TestCreateAdminUserSync:
 
     def test_create_admin_user_sync_with_default_config(self, db_test, test_config):
         """デフォルト config でユーザーを作成する"""
-        from fast_domain.scripts.create_user import create_admin_user_sync
+        from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 
         # 認証を有効化（デフォルト config を使用）
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
 
         # ユーザー作成（デフォルト値）
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
         create_admin_user(session=db_test)
 
         # 検証
@@ -249,7 +249,7 @@ class TestCreateAdminUserSync:
         Note: session.add() + session.flush() により、session.query() で既存ユーザーが見つかる。
         create_admin_user() の重複チェックロジックが正しく動作することを確認。
         """
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
         from fast_domain.auth.models import User
         from passlib.context import CryptContext
 
@@ -279,7 +279,7 @@ class TestCreateAdminUserSync:
 
     def test_create_admin_user_sync_exits_on_auth_disabled(self, db_test, test_config):
         """認証無効時に RuntimeError が発生することを確認"""
-        from fast_domain.scripts.create_user import create_admin_user
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を無効化
         test_config.auth.enable = False
