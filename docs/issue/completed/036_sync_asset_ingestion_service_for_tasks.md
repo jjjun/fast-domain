@@ -2,10 +2,11 @@
 
 ## ステータス
 - **作成日**: 2026-03-26
+- **完了日**: 2026-03-27
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active
-- **最終更新**: 2026-03-26
+- **状態**: Completed
+- **最終更新**: 2026-03-27
 
 ## 背景
 
@@ -154,13 +155,13 @@ strict schema は導入せず、assets guide に「task ingestion 用推奨 meta
 
 ## 完了基準
 
-- [ ] sync task から image asset を create-or-link できる
-- [ ] 同一 bytes 入力で active duplicate asset を増やさない
-- [ ] 新規作成時は `upload_kind="asset"` と `group` が保存パスへ反映される
-- [ ] DB 永続化失敗時に orphan file を残さない
-- [ ] URL ingestion に timeout / retry / size 上限 / redirect / content-type 検証が入る
-- [ ] `meta` の推奨キーがガイドに明記される
-- [ ] 関連 unit / integration tests が追加される
+- [x] sync task から image asset を create-or-link できる
+- [x] 同一 bytes 入力で active duplicate asset を増やさない
+- [x] 新規作成時は `upload_kind="asset"` と `group` が保存パスへ反映される
+- [x] DB 永続化失敗時に orphan file を残さない
+- [x] URL ingestion に timeout / retry / size 上限 / redirect / content-type 検証が入る
+- [x] `meta` の推奨キーがガイドに明記される
+- [x] 関連 unit / integration tests が追加される
 
 ## スコープ外
 
