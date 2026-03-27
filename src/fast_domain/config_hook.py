@@ -12,18 +12,22 @@ def apply_model_settings(config: dataclass) -> None:
     Args:
         config: FastDomainConfig または MineDbConfig インスタンス
     """
-    # モデル検索パス（将来のドメインモデル実装用）
+    # モデル検索パス
+    # FastDomainConfig は feature 宣言ベースで解決し、
+    # その他の config は従来の最小互換（auth/invoke/assets）を維持する。
     if hasattr(config, 'model_locations'):
-        for location in [
-            # 'src.models',
-            'fast_domain.auth',
-            'fast_domain.invoke',
-        ]:
-            if location not in config.model_locations:
-                config.model_locations.append(location)
-        if hasattr(config, 'assets') and config.assets.enable:
-            if config.assets.model_location not in config.model_locations:
-                config.model_locations.append(config.assets.model_location)
+        if hasattr(config, 'get_model_locations') and callable(getattr(config, 'get_model_locations')):
+            config.model_locations = config.get_model_locations()
+        else:
+            for location in [
+                'fast_domain.auth',
+                'fast_domain.invoke',
+            ]:
+                if location not in config.model_locations:
+                    config.model_locations.append(location)
+            if hasattr(config, 'assets') and config.assets.enable:
+                if config.assets.model_location not in config.model_locations:
+                    config.model_locations.append(config.assets.model_location)
 
     # インポート許可パッケージ
     if hasattr(config, 'allowed_package_prefixes'):
@@ -61,17 +65,9 @@ def hook_config(config: dataclass) -> dataclass:
     config.root_path = str(root_path)
     config.project_name = 'fast_domain'
 
-    apply_model_settings(config)
-
     if config.package_name == 'fast_domain':
         config.auth.enable = True
         config.tasks.enable = True
-        config.add_router_path("fast_domain.info")
-        config.tasks.task_packages = [
-            "fast_domain.tasks",
-            "fast_domain.assets.tasks",
-            "fast_domain.info.tasks",
-        ]
         config.arq.enable = True
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
@@ -119,6 +115,8 @@ def hook_config(config: dataclass) -> dataclass:
         config.redis.port = 6381
         # config.redis.password = 'your_redis_password'  # 必要に応じて
 
+    apply_model_settings(config)
+
     return config
 
 
@@ -132,6 +130,7 @@ def hook_config_runtime_check(config: dataclass) -> dataclass:
         config.arq.enable = False
         config.arq.redis_docker_auto_start = False
         config.arq.cron_enabled = False
+        config.model_locations = []
         apply_model_settings(config)
     elif config.package_name == 'repom':
         config.db_type = 'sqlite'

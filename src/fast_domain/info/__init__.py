@@ -1,5 +1,7 @@
-"""Runtime information package for fast-domain."""
+"""Runtime information package for fast-domain.
 
-from fast_domain.info.routes import router
+Import concrete modules directly (for example, fast_domain.info.routes)
+to avoid side effects during package import.
+"""
 
-__all__ = ["router"]
+# Keep package import side-effect free to prevent circular imports.

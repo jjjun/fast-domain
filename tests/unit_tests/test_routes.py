@@ -18,22 +18,26 @@ def test_discover_routers_empty():
     Note: auth.enable=True の場合、fast_domain.auth が自動追加されるため、
     auth も無効化する必要があります。
     tasks.enable=True の場合、fast_domain.invoke も自動追加されます。
+    info.enable=True の場合、fast_domain.info も自動追加されます。
     """
     from fast_domain.config import config
 
     original_paths = config.router_paths
     original_auth_enable = config.auth.enable
     original_tasks_enable = config.tasks.enable
+    original_info_enable = config.info.enable
     try:
         config.router_paths = None
         config.auth.enable = False  # 認証ルーターの自動追加を防ぐ
         config.tasks.enable = False  # invoke ルーターの自動追加を防ぐ
+        config.info.enable = False  # info ルーターの自動追加を防ぐ
         routers = discover_routers()
         assert routers == ()
     finally:
         config.router_paths = original_paths
         config.auth.enable = original_auth_enable
         config.tasks.enable = original_tasks_enable
+        config.info.enable = original_info_enable
 
 
 def test_iter_router_attributes_with_router():

@@ -1,0 +1,54 @@
+"""Shared feature declarations for config-driven auto registration."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class FeatureDeclaration:
+    """Minimal declaration used by router/task/model auto-resolution phases."""
+
+    name: str
+    enabled_attr: str
+    router_path: str | None = None
+    router_path_attr: str | None = None
+    task_packages: tuple[str, ...] = field(default_factory=tuple)
+    task_packages_attr: str | None = None
+    model_locations: tuple[str, ...] = field(default_factory=tuple)
+    model_locations_attr: str | None = None
+
+
+DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
+    FeatureDeclaration(
+        name="auth",
+        enabled_attr="auth.enable",
+        router_path="fast_domain.auth",
+        model_locations=("fast_domain.auth",),
+    ),
+    FeatureDeclaration(
+        name="tasks",
+        enabled_attr="tasks.enable",
+        router_path="fast_domain.invoke",
+        task_packages=("fast_domain.tasks",),
+        model_locations=("fast_domain.invoke",),
+    ),
+    FeatureDeclaration(
+        name="arq",
+        enabled_attr="arq.enable",
+        task_packages=("fast_domain.arq.tasks",),
+    ),
+    FeatureDeclaration(
+        name="assets",
+        enabled_attr="assets.enable",
+        router_path_attr="assets.router_path",
+        task_packages_attr="assets.task_packages",
+        model_locations_attr="assets.model_location",
+    ),
+    FeatureDeclaration(
+        name="info",
+        enabled_attr="info.enable",
+        router_path_attr="info.router_path",
+        task_packages=("fast_domain.info.tasks",),
+    ),
+)

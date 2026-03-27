@@ -52,6 +52,9 @@ Fast Domain プロジェクトの問題管理。
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
+- [#037: info ルーター自動登録と機能別ルーティング登録基盤の整理](active/037_auto_router_registration_for_info_and_feature_policy.md)
+- [#037-C: Model location 自動登録基盤](active/037C_model_location_auto_registration.md)
+- [#037-D: config_hook 手書き削減と互換整理](active/037D_config_hook_manual_cleanup_and_compat.md)
 - [#030: 依存関係の脆弱性通知確認と対応方針整理](active/030_dependency_vulnerability_review.md)
 - [#034: startup_hooks と lifespan の責務整理](active/034_startup_hooks_and_lifespan_policy.md)
 

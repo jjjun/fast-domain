@@ -9,6 +9,8 @@ from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
 from fast_domain.files.config import FileConfig
+from fast_domain.feature_registry import DEFAULT_FEATURE_DECLARATIONS, FeatureDeclaration
+from fast_domain.info.config import InfoConfig
 from fast_domain.invoke.config import TaskConfig
 
 
@@ -23,6 +25,7 @@ class FastDomainConfig(Config):
     tasks: TaskConfig = field(default_factory=TaskConfig)
     assets: AssetConfig = field(default_factory=AssetConfig)
     files: FileConfig = field(default_factory=FileConfig)
+    info: InfoConfig = field(default_factory=InfoConfig)
 
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
     model_excluded_dirs: Set[str] = field(default_factory=set, init=False, repr=False)
@@ -76,7 +79,7 @@ class FastDomainConfig(Config):
         self._server_port = value
 
     def get_router_paths(self) -> list[str]:
-        paths = []
+        paths: list[str] = []
 
         if self.router_paths:
             if isinstance(self.router_paths, str):
@@ -87,20 +90,81 @@ class FastDomainConfig(Config):
             else:
                 paths = list(self.router_paths)
 
-        if self.auth.enable:
-            auth_router = "fast_domain.auth"
-            if auth_router not in paths:
-                paths.append(auth_router)
+        for declaration in DEFAULT_FEATURE_DECLARATIONS:
+            if not self._is_feature_enabled(declaration):
+                continue
 
-        if self.tasks.enable:
-            invoke_router = "fast_domain.invoke"
-            if invoke_router not in paths:
-                paths.append(invoke_router)
-
-        if self.assets.enable and self.assets.router_path not in paths:
-            paths.append(self.assets.router_path)
+            router_path = self._resolve_declaration_router_path(declaration)
+            if router_path and router_path not in paths:
+                paths.append(router_path)
 
         return paths
+
+    def get_task_packages(self) -> list[str]:
+        from repom._.discovery import normalize_paths
+
+        packages: list[str] = list(self.tasks.get_task_packages())
+
+        for declaration in DEFAULT_FEATURE_DECLARATIONS:
+            if not self._is_feature_enabled(declaration):
+                continue
+
+            feature_packages: list[str] = []
+            if declaration.task_packages_attr:
+                raw = self._resolve_attr_path(declaration.task_packages_attr)
+                feature_packages = normalize_paths(raw)
+            elif declaration.task_packages:
+                feature_packages = list(declaration.task_packages)
+
+            for pkg in feature_packages:
+                if pkg not in packages:
+                    packages.append(pkg)
+
+        return packages
+
+    def get_model_locations(self) -> list[str]:
+        from repom._.discovery import normalize_paths
+
+        locations: list[str] = list(normalize_paths(self.model_locations))
+
+        for declaration in DEFAULT_FEATURE_DECLARATIONS:
+            if not self._is_feature_enabled(declaration):
+                continue
+
+            feature_locations: list[str] = []
+            if declaration.model_locations_attr:
+                raw = self._resolve_attr_path(declaration.model_locations_attr)
+                feature_locations = normalize_paths(raw)
+            elif declaration.model_locations:
+                feature_locations = list(declaration.model_locations)
+
+            for location in feature_locations:
+                if location not in locations:
+                    locations.append(location)
+
+        return locations
+
+    def _is_feature_enabled(self, declaration: FeatureDeclaration) -> bool:
+        return bool(self._resolve_attr_path(declaration.enabled_attr))
+
+    def _resolve_declaration_router_path(
+        self, declaration: FeatureDeclaration
+    ) -> str | None:
+        if declaration.router_path_attr:
+            resolved = self._resolve_attr_path(declaration.router_path_attr)
+            if isinstance(resolved, str) and resolved:
+                return resolved
+            return None
+
+        return declaration.router_path
+
+    def _resolve_attr_path(self, attr_path: str):
+        current = self
+        for part in attr_path.split("."):
+            current = getattr(current, part, None)
+            if current is None:
+                return None
+        return current
 
     def add_router_path(self, path: str) -> None:
         if not self.router_paths:

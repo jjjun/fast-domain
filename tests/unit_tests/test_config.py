@@ -22,7 +22,7 @@ def test_router_paths_single():
     config.router_paths = "src.routes"
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes"]
+    assert paths == ["src.routes", "fast_domain.info"]
 
 
 def test_router_paths_multiple():
@@ -31,7 +31,7 @@ def test_router_paths_multiple():
     config.router_paths = ["src.routes", "myapp.api"]
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes", "myapp.api"]
+    assert paths == ["src.routes", "myapp.api", "fast_domain.info"]
 
 
 def test_router_paths_comma_separated():
@@ -40,7 +40,7 @@ def test_router_paths_comma_separated():
     config.router_paths = "src.routes, myapp.api, test.routes"
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes", "myapp.api", "test.routes"]
+    assert paths == ["src.routes", "myapp.api", "test.routes", "fast_domain.info"]
 
 
 def test_add_router_path():
@@ -48,14 +48,56 @@ def test_add_router_path():
     config = FastDomainConfig()
 
     config.add_router_path("src.routes")
-    assert config.get_router_paths() == ["src.routes"]
+    assert config.get_router_paths() == ["src.routes", "fast_domain.info"]
 
     config.add_router_path("myapp.api")
-    assert config.get_router_paths() == ["src.routes", "myapp.api"]
+    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info"]
 
     # Should not add duplicate
     config.add_router_path("src.routes")
-    assert config.get_router_paths() == ["src.routes", "myapp.api"]
+    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info"]
+
+
+def test_info_router_is_auto_registered_by_default():
+    """Info router should be available by default even without manual router_paths."""
+    config = FastDomainConfig()
+
+    paths = config.get_router_paths()
+
+    assert "fast_domain.info" in paths
+
+
+def test_manual_router_paths_take_priority_over_feature_auto_paths():
+    """Manual paths should come first; feature auto paths are appended without duplicates."""
+    config = FastDomainConfig()
+    config.router_paths = ["custom.routes", "fast_domain.info"]
+    config.auth.enable = True
+
+    paths = config.get_router_paths()
+
+    assert paths == ["custom.routes", "fast_domain.info", "fast_domain.auth"]
+
+
+def test_info_router_is_not_added_when_disabled():
+    """Info auto registration should respect info.enable flag."""
+    config = FastDomainConfig()
+    config.info.enable = False
+
+    paths = config.get_router_paths()
+
+    assert "fast_domain.info" not in paths
+
+
+def test_assets_router_uses_configured_router_path():
+    """Asset router path should be resolved from feature config."""
+    config = FastDomainConfig()
+    config.assets.enable = True
+    config.assets.router_path = "custom.assets.routes"
+
+    paths = config.get_router_paths()
+
+    assert "custom.assets.routes" in paths
+    assert "fast_domain.assets" not in paths
 
 
 def test_upload_paths():
@@ -104,3 +146,165 @@ def test_server_port_validation():
     # Invalid type
     with pytest.raises(ValueError, match="Server port must be an integer"):
         config.server_port = "invalid"
+
+
+# ---------------------------------------------------------------------------
+# get_task_packages() tests (Issue #037-B)
+# ---------------------------------------------------------------------------
+
+
+def test_get_task_packages_returns_empty_when_nothing_configured():
+    """Nothing enabled and no manual packages → empty list."""
+    config = FastDomainConfig()
+    config.tasks.enable = False
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert result == []
+
+
+def test_get_task_packages_manual_package_takes_priority():
+    """Manual task_packages appear first, feature auto-additions come after."""
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = ["myapp.tasks"]
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert result[0] == "myapp.tasks"
+
+
+def test_get_task_packages_includes_assets_tasks_when_enabled():
+    """assets.enable=True → assets.task_packages is auto-appended."""
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = True
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert "fast_domain.assets.tasks" in result
+
+
+def test_get_task_packages_includes_arq_tasks_when_enabled():
+    """arq.enable=True → fast_domain.arq.tasks is auto-appended."""
+    config = FastDomainConfig()
+    config.tasks.task_packages = None
+    config.arq.enable = True
+    config.assets.enable = False
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert "fast_domain.arq.tasks" in result
+
+
+def test_get_task_packages_includes_info_tasks_when_enabled():
+    """info.enable=True → fast_domain.info.tasks is auto-appended."""
+    config = FastDomainConfig()
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = True
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert "fast_domain.info.tasks" in result
+
+
+def test_get_task_packages_deduplicates():
+    """If a package appears in both manual and auto, it is not duplicated."""
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = ["fast_domain.assets.tasks"]
+    config.arq.enable = False
+    config.assets.enable = True
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert result.count("fast_domain.assets.tasks") == 1
+
+
+def test_get_task_packages_assets_custom_path_is_respected():
+    """config.assets.task_packages override is reflected in get_task_packages()."""
+    config = FastDomainConfig()
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = True
+    config.assets.task_packages = "myapp.assets.tasks"
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert "myapp.assets.tasks" in result
+    assert "fast_domain.assets.tasks" not in result
+
+
+# ---------------------------------------------------------------------------
+# get_model_locations() tests (Issue #037-C)
+# ---------------------------------------------------------------------------
+
+
+def test_get_model_locations_returns_manual_only_when_features_disabled():
+    config = FastDomainConfig()
+    config.model_locations = ["myapp.models"]
+    config.auth.enable = False
+    config.tasks.enable = False
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+
+    result = config.get_model_locations()
+    assert result == ["myapp.models"]
+
+
+def test_get_model_locations_includes_auth_and_invoke_when_enabled():
+    config = FastDomainConfig()
+    config.model_locations = []
+    config.auth.enable = True
+    config.tasks.enable = True
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+
+    result = config.get_model_locations()
+    assert "fast_domain.auth" in result
+    assert "fast_domain.invoke" in result
+
+
+def test_get_model_locations_uses_assets_custom_model_location():
+    config = FastDomainConfig()
+    config.model_locations = []
+    config.auth.enable = False
+    config.tasks.enable = False
+    config.arq.enable = False
+    config.assets.enable = True
+    config.assets.model_location = "myapp.assets.models"
+    config.info.enable = False
+
+    result = config.get_model_locations()
+    assert "myapp.assets.models" in result
+    assert "fast_domain.assets" not in result
+
+
+def test_get_model_locations_deduplicates_manual_and_feature_locations():
+    config = FastDomainConfig()
+    config.model_locations = ["fast_domain.auth"]
+    config.auth.enable = True
+    config.tasks.enable = False
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+
+    result = config.get_model_locations()
+    assert result.count("fast_domain.auth") == 1

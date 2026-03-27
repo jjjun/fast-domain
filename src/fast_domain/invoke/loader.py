@@ -66,11 +66,7 @@ def load_tasks_from_config() -> Collection | Program:
     _ensure_models_loaded_for_tasks()
 
     # パッケージベース（repom discovery を使用）
-    task_packages = config.tasks.get_task_packages()
-    if getattr(config, "assets", None) and config.assets.enable:
-        for package_name in config.assets.get_task_packages():
-            if package_name not in task_packages:
-                task_packages.append(package_name)
+    task_packages = config.get_task_packages()
     if not task_packages:
         logger.warning("No task_packages configured. No tasks loaded.")
         return Collection()
