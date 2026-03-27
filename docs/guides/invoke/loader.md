@@ -124,7 +124,7 @@ ns = result.namespace if isinstance(result, Program) else result
 ```
 
 **動作:**
-1. `config.tasks.task_packages` からパッケージ名を取得
+1. `config.get_task_packages()` から解決済みパッケージ名を取得
 2. repom の `import_from_packages()` でパッケージをインポート
 3. `sys.modules` から Task オブジェクトを収集
 4. `config.tasks.namespace_name` で名前空間を設定
@@ -136,19 +136,19 @@ ns = result.namespace if isinstance(result, Program) else result
 
 ### get_task_packages()
 
-`TaskConfig` から正規化されたタスクパッケージリストを取得します。
+`FastDomainConfig` から解決済みタスクパッケージリストを取得します。
 
 ```python
 from fast_domain.config import config
 
-packages = config.tasks.get_task_packages()
-# 例: ["myapp.tasks", "shared.tasks"]
+packages = config.get_task_packages()
+# 例: ["myapp.tasks", "fast_domain.tasks", "fast_domain.arq.tasks"]
 ```
 
 **動作:**
-- `task_packages` が文字列の場合はリストに変換
-- `task_packages` がリストの場合はそのまま返す
-- 未設定の場合は空リストを返す
+- 手動 `config.tasks.task_packages` を先に採用
+- feature 宣言から自動追加（`tasks` / `arq` / `assets` / `info` など）
+- 重複排除した最終リストを返す
 
 ## 設定例
 
@@ -295,7 +295,7 @@ No tasks found in collection!
 ```python
 # config を確認
 from fast_domain.config import config
-packages = config.tasks.get_task_packages()
+packages = config.get_task_packages()
 print(f"Task packages: {packages}")
 
 # パッケージが存在するか確認

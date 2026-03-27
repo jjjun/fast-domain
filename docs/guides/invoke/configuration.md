@@ -392,14 +392,14 @@ def setup_test_task_packages():
 from fast_domain.config import config
 
 print(f"Enable: {config.tasks.enable}")
-print(f"Task packages: {config.tasks.get_task_packages()}")
+print(f"Task packages: {config.get_task_packages()}")
 print(f"Enable tracking: {config.tasks.enable_tracking}")
 print(f"Namespace: {config.tasks.namespace_name}")
 print(f"Root path: {config.root_path}")
 
 # パッケージがインポート可能か確認
 import importlib
-for pkg in config.tasks.get_task_packages():
+for pkg in config.get_task_packages():
     try:
         mod = importlib.import_module(pkg)
         print(f"✓ {pkg}: {mod.__file__}")
@@ -506,7 +506,7 @@ print(f"CONFIG_HOOK: {os.getenv('CONFIG_HOOK')}")
 
 # config を確認
 from fast_domain.config import config
-print(f"Task packages: {config.tasks.get_task_packages()}")
+print(f"Task packages: {config.get_task_packages()}")
 print(f"Enable tracking: {config.tasks.enable_tracking}")
 ```
 

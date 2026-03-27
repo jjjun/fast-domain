@@ -36,6 +36,20 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 
 **config_hook 関連の変更を行う前に、このガイドを読まずに判断しないでください。**
 
+### 新機能追加に関する作業を行う場合
+
+**必ず `docs/guides/feature/feature_declaration_guide.md` を最初に読んでください。**
+
+このガイドには以下の重要な情報があります:
+- Feature Declaration とは何か（設計思想）
+- `FeatureDeclaration` の構造と各フィールドの役割
+- Static route vs Dynamic route の使い分け（`router_path` vs `router_path_attr` など）
+- `get_router_paths()`, `get_task_packages()`, `get_model_locations()` の仕組み
+- マージ規則（手動 → 自動 → 重複排除）の詳細
+- **新機能をfastdomainに追加する手順と実装例**
+
+**新機能を追加する前に、このガイドを必ず読んでください。**
+
 ### デコレータに関する作業を行う場合
 
 **必ず `docs/guides/decorators/README.md` を最初に読んでください。**
@@ -74,6 +88,10 @@ docs/
 │   │   └── async_testing.md
 │   ├── architecture_vision.md        # プロジェクトの設計思想
 │   ├── lifecycle_hooks_guide.md
+│   ├── config_hook.md                # 実行時設定カスタマイズ
+│   ├── feature/
+│   │   ├── README.md                 ⭐ 機能追加はまずこれを読む
+│   │   └── feature_declaration_guide.md
 │   ├── assets/
 │   │   ├── README.md                 ⭐ アセット関連はまずこれを読む
 │   │   ├── usage.md
@@ -340,8 +358,9 @@ poetry run pytest -x
 1. **[Testing Guide](docs/guides/testing/README.md)** ⭐ 最重要
 2. **[Decorators Guide](docs/guides/decorators/README.md)** ⭐ 最重要
 3. **[Config Hook Guide](docs/guides/config_hook.md)** ⭐ 設定処理はまずこれ
-4. **[repom Config Hook Guide](submod/repom/docs/guides/features/config_hook_guide.md)** ⭐ 基盤仕様
-5. **[Architecture Vision](docs/guides/architecture_vision.md)**
+4. **[Feature Declaration Guide](docs/guides/feature/feature_declaration_guide.md)** ⭐ 機能追加はまずこれ
+5. **[repom Config Hook Guide](submod/repom/docs/guides/features/config_hook_guide.md)** ⭐ 基盤仕様
+6. **[Architecture Vision](docs/guides/architecture_vision.md)**
 
 ### 外部リソース
 
@@ -360,7 +379,8 @@ poetry run pytest -x
 1. **テストコードを書く前に `docs/guides/testing/README.md` を必ず読む**
 2. **デコレータを使う前に `docs/guides/decorators/README.md` を必ず読む**
 3. **設定処理を触る前に `docs/guides/config_hook.md` と `submod/repom/docs/guides/features/config_hook_guide.md` を必ず読む**
-4. **アセット機能を触る前に `docs/guides/assets/README.md` を必ず読む**
+4. **新機能を追加する前に `docs/guides/feature/feature_declaration_guide.md` を必ず読む**
+5. **アセット機能を触る前に `docs/guides/assets/README.md` を必ず読む**
 5. Mock と実DB の使い分けを理解する
 6. Transaction Rollback パターンを理解する
 7. Optional Result Pattern を理解する

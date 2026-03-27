@@ -12,6 +12,10 @@
 - `src/fast_domain/_/config_hook.py`
 - `src/fast_domain/config_hook.py`
 
+## 関連ガイド
+
+- **[Feature Declaration Guide](./feature/feature_declaration_guide.md)** - router / task / model の自動登録システム
+
 ## file 関連の設定
 
 file 関連の設定は `config.files` 配下にあります。
@@ -77,6 +81,37 @@ hook では、shared root と split root の両方を上書きできます。
 
 `config.init()` は hook 適用後の値を前提に directory を作成します。
 
+## feature 解決のマージ規則（router / task / model）
+
+`FastDomainConfig` では、router / task / model の解決が共通方針で動作します。
+
+- 手動設定を先に採用
+- feature 自動追加を後で適用
+- 重複は追加しない（deduplicate）
+
+対応メソッド:
+
+- `config.get_router_paths()`
+- `config.get_task_packages()`
+- `config.get_model_locations()`
+
+### router
+
+- 手動: `config.router_paths`
+- 自動: `feature_registry.py` の `router_path` / `router_path_attr`
+
+### task
+
+- 手動: `config.tasks.task_packages`
+- 自動: `feature_registry.py` の `task_packages` / `task_packages_attr`
+
+### model
+
+- 手動: `config.model_locations`
+- 自動: `feature_registry.py` の `model_locations` / `model_locations_attr`
+
+実務上は、値の最終形を直接組み立てるより、上記 `get_*` メソッドで解決後の値を確認してください。
+
 ## 中央ポリシー前提
 
 現在の設計方針は次です。
@@ -114,6 +149,7 @@ runtime 設定を確認するときは:
 
 - `config.py` の default を最終値だと見なさない
 - `config.files.*` を見る
+- `config.get_router_paths()` / `config.get_task_packages()` / `config.get_model_locations()` を使って最終解決値を確認する
 - raw 属性だけでなく `resolve_*` helper を優先する
 
 ## 環境変数例

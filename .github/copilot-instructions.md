@@ -25,18 +25,26 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
    - `src/fast_domain/config_hook.py` による fast-domain / repom 設定統合
    - `router_paths`, `lifecycle_hooks`, `data_path`, `auth`, `arq`, `tasks` の決定箇所
 
-4. **[Assets Guide](../docs/guides/assets/README.md)**
+4. **[Feature Declaration Guide](../docs/guides/feature/feature_declaration_guide.md)** ⭐ 新機能追加はまずこれ
+   - Feature Declaration とは何か（設計思想）
+   - `FeatureDeclaration` の構造と各フィールドの役割
+   - Static route vs Dynamic route の使い分け（`router_path` vs `router_path_attr` など）
+   - `get_router_paths()`, `get_task_packages()`, `get_model_locations()` の仕組み
+   - マージ規則（手動 → 自動 → 重複排除）の詳細
+   - **新機能をfastdomainに追加する手順と実装例**
+
+5. **[Assets Guide](../docs/guides/assets/README.md)**
    - アセット機能の責務と対象外
    - サポートされているアセット種別
    - delete / restore / purge の意味の違い
    - identity ルールと主要コンポーネント
    - 関連資料: `../docs/guides/assets/` 配下（`usage.md`, `configuration.md`, `api_and_lifecycle.md`）
 
-5. **[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)**
+6. **[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)**
    - `CONFIG_HOOK` の基盤仕様
    - `module:function` 形式と `return config` の要件
 
-6. **[Architecture Vision](../docs/guides/architecture_vision.md)**
+7. **[Architecture Vision](../docs/guides/architecture_vision.md)**
    - プロジェクトの設計思想
    - 将来の拡張計画
 
@@ -80,6 +88,16 @@ fast-domain は **repom** を基盤としたCRUDアプリケーションフレ�
 - `router_paths`, `lifecycle_hooks`, `data_path` は hook の影響を受ける
 - fast-domain の認証、Invoke、Arq の有効化は標準 hook に依存する
 - 設定変更時は `src/fast_domain/config.py` と `src/fast_domain/config_hook.py` を分けて読む
+
+### 新機能を追加するとき
+
+**必ず `../docs/guides/feature/feature_declaration_guide.md` を参照してください。**
+
+重要なポイント:
+- Feature Declaration を使って設定を自動登録する
+- Static route（固定パス）と Dynamic route（ユーザー設定）の使い分けを理解する
+- マージ規則（手動 → 自動 → 重複排除）を理解する
+- `get_router_paths()`, `get_task_packages()`, `get_model_locations()` の使い方を確認する
 
 ### アセット機能を扱うとき
 
@@ -154,11 +172,27 @@ fast-domain/
 6. **テスト実行** → `poetry run pytest`
 7. **カバレッジ確認** → `htmlcov/index.html`
 
+## 新機能追加の流れ
+
+新しい機能を fast-domain に追加する場合は、以下の手順に従います:
+
+1. **要件確認** → Issue を確認して機能要件を把握
+2. **Feature Declaration 設計** → `../docs/guides/feature/feature_declaration_guide.md` を読んで Feature Declaration を設計
+   - Static vs Dynamic route を判断
+   - enabled_attr, router_path, task_packages, model_locations の値を決定
+3. **Config クラス追加** → 必要に応じて `src/fast_domain/config.py` に設定クラスを追加
+4. **Feature Declaration 実装** → `src/fast_domain/feature_registry.py` の `DEFAULT_FEATURE_DECLARATIONS` に追加
+5. **テスト設計・実装** → `../docs/guides/testing/README.md` を参照してテスト追加
+6. **本体実装** → 機能の実装
+7. **検証** → `poetry run pytest` で全テスト実行
+8. **ドキュメント更新** → 必要に応じてガイド更新
+
 ## 注意事項
 
 - **必ず testing/README.md を読んでからテストを書く**
 - **必ず decorators/ を読んでからデコレータを使う**
 - **必ず config_hook ガイドを読んでから設定処理を判断する**
+- **必ず feature/feature_declaration_guide.md を読んでから新機能を追加する**
 - **必ず assets/README.md を読んでからアセット機能の仕様を判断する**
 - repom への依存を理解する
 - Transaction Rollback パターンを理解する
@@ -166,4 +200,4 @@ fast-domain/
 
 ---
 
-**最終更新:** 2026-03-14
+**最終更新:** 2026-03-27

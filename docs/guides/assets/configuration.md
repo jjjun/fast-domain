@@ -45,7 +45,7 @@ AssetConfig(
 ## What Each Field Means
 
 `enable`
-: Enables the feature. When true, `FastDomainConfig.get_router_paths()` appends `config.assets.router_path`, and `fast_domain.config_hook.apply_model_settings()` appends `config.assets.model_location` to `model_locations`.
+: Enables the feature. When true, `FastDomainConfig.get_router_paths()` resolves and appends `config.assets.router_path`, and `FastDomainConfig.get_model_locations()` resolves and appends `config.assets.model_location`.
 
 `router_path`
 : Package path scanned for routers. The default package exposes the `/assets` router.
@@ -101,7 +101,7 @@ When enabled:
 
 - router discovery includes `config.assets.router_path`
 - model discovery includes `config.assets.model_location`
-- task discovery can include `config.assets.task_packages`
+- task discovery includes resolved `config.get_task_packages()` (feature auto-add + deduplicate)
 
 This means `config.py` alone is not the whole story. Final behavior depends on the config hook flow described in [Config Hook Guide](../config_hook.md).
 

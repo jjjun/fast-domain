@@ -16,6 +16,11 @@ This directory contains first-party guides for fast-domain features and extensio
 - [Logging Guide](./logging_guide.md)
 - [Config Hook Guide](./config_hook.md)
 
+### Feature
+
+- [Feature Guide](./feature/README.md)
+- [Feature Declaration Guide](./feature/feature_declaration_guide.md)
+
 ### Assets
 
 - [Assets Guide](./assets/README.md)
@@ -57,8 +62,9 @@ This directory contains first-party guides for fast-domain features and extensio
 1. [Architecture Vision](./architecture_vision.md)
 2. [Repository Pattern Guide](./repository_pattern_guide.md)
 3. [Config Hook Guide](./config_hook.md)
-4. Feature-specific guides such as [Assets Guide](./assets/README.md) or [Decorators Guide](./decorators/README.md)
-5. [Testing Guide](./testing/README.md) before writing tests
+4. **[Feature Declaration Guide](./feature/feature_declaration_guide.md)** - 新機能追加時の基盤
+5. Feature-specific guides such as [Assets Guide](./assets/README.md) or [Decorators Guide](./decorators/README.md)
+6. [Testing Guide](./testing/README.md) before writing tests
 
 ## Related repom Docs
 
@@ -85,6 +91,9 @@ docs/guides/
 |-- arq/
 |-- auth/
 |-- decorators/
+|-- feature/
+|   |-- README.md
+|   `-- feature_declaration_guide.md
 `-- testing/
     |-- README.md
     |-- basic_testing.md
@@ -92,4 +101,4 @@ docs/guides/
     `-- assets_testing.md
 ```
 
-Last updated: 2026-03-12
+Last updated: 2026-03-27

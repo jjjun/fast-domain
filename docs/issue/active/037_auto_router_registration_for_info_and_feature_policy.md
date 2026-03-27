@@ -4,7 +4,7 @@
 - **作成日**: 2026-03-27
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（Router/Task 完了・Model Phase 着手）
+- **状態**: Active（実装完了・完了移行待ち）
 
 ## 背景
 
@@ -162,9 +162,9 @@
 - [x] task packages が feature 宣言ベースで解決され、手書き列挙依存が減る
 - [x] model locations が feature 宣言ベースで解決される
 - [x] `config_hook.py` の手書き追加が最小化される
-- [ ] 手動 `router_paths` 指定との優先順位/マージ仕様が文書化される
-- [ ] 関連 Unit/Integration テストが追加され、既存テストが通る
-- [ ] 設定・設計ドキュメントに反映される
+- [x] 手動 `router_paths` 指定との優先順位/マージ仕様が文書化される
+- [x] 関連 Unit/Integration テストが追加され、既存テストが通る
+- [x] 設定・設計ドキュメントに反映される
 
 ## 実装進捗ログ
 
@@ -225,6 +225,13 @@
 - `tests/unit_tests/invoke/test_loader.py` の前提コメントと無効化条件を更新
 
 検証結果: 557 tests passed（再確認）。
+
+### 2026-03-27 ドキュメント反映
+
+- `docs/guides/config_hook.md` に router/task/model の優先順位・マージ仕様を追記
+- `docs/guides/invoke/loader.md` を `config.get_task_packages()` ベースに更新
+- `docs/guides/invoke/configuration.md` を `config.get_task_packages()` ベースに更新
+- `docs/guides/assets/configuration.md` の model/task 解決説明を feature 解決仕様へ更新
 
 ## 子 Issue 作成ガイド（推奨）
 
