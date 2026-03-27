@@ -1,5 +1,7 @@
 """Task package for fast_domain.arq."""
 
-from fast_domain.arq.tasks.tasks import worker_start, worker_start_no_cron
+# Import submodules so package-based discovery can collect namespaced tasks
+# without also exposing duplicate top-level tasks from this package root.
+import fast_domain.arq.tasks.tasks  # noqa: F401
 
-__all__ = ["worker_start", "worker_start_no_cron"]
+__all__: list[str] = []

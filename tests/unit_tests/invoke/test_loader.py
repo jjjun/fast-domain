@@ -57,3 +57,37 @@ class TestLoadTasksFromConfig:
         assert packages.index("fast_domain.auth.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.info.tasks")
+
+    def test_arq_tasks_are_only_registered_under_tasks_namespace(self):
+        """Arq worker tasks should not be duplicated at the collection root."""
+        from fast_domain.config import config
+        from invoke import Program
+
+        original_packages = config.tasks.task_packages
+        original_tasks_enable = config.tasks.enable
+        original_auth_enable = config.auth.enable
+        original_arq_enable = config.arq.enable
+        original_info_enable = config.info.enable
+        original_assets_enable = config.assets.enable
+        config.tasks.task_packages = None
+        config.tasks.enable = True
+        config.auth.enable = True
+        config.arq.enable = True
+        config.info.enable = True
+        config.assets.enable = False
+
+        try:
+            ns = load_tasks_from_config()
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
+            assert "worker-start" not in collection.task_names
+            assert "worker-start-no-cron" not in collection.task_names
+            assert "tasks.worker-start" in collection.task_names
+            assert "tasks.worker-start-no-cron" in collection.task_names
+        finally:
+            config.tasks.task_packages = original_packages
+            config.tasks.enable = original_tasks_enable
+            config.auth.enable = original_auth_enable
+            config.arq.enable = original_arq_enable
+            config.info.enable = original_info_enable
+            config.assets.enable = original_assets_enable
