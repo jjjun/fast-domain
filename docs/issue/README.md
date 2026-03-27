@@ -52,11 +52,6 @@ Fast Domain プロジェクトの問題管理。
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
-- [#037: info ルーター自動登録と機能別ルーティング登録基盤の整理](active/037_auto_router_registration_for_info_and_feature_policy.md)
-- [#037-C: Model location 自動登録基盤](active/037C_model_location_auto_registration.md)
-- [#037-D: config_hook 手書き削減と互換整理](active/037D_config_hook_manual_cleanup_and_compat.md)
-- [#030: 依存関係の脆弱性通知確認と対応方針整理](active/030_dependency_vulnerability_review.md)
-- [#034: startup_hooks と lifespan の責務整理](active/034_startup_hooks_and_lifespan_policy.md)
 
 ## ✅ Completed Issues
 
@@ -87,11 +82,19 @@ Fast Domain プロジェクトの問題管理。
 - [#025: fast_domain_redis_repom_integration](completed/025_fast_domain_redis_repom_integration.md)
 - [#026: integrate-authenticated-test-client](completed/026_integrate-authenticated-test-client.md)
 - [#027: repom-test-db-url-configuration](completed/027_repom-test-db-url-configuration.md)
+- [#030: 依存関係の脆弱性通知確認と対応方針整理](completed/030_dependency_vulnerability_review.md)
 - [#031: repom_reusable_sync_transaction_migration](completed/031_repom_reusable_sync_transaction_migration.md)
 - [#032: assets と通常ファイルアップロードの保存先分離とグループ指定対応](completed/032_separate_asset_and_file_upload_locations.md)
 - [#033: standalone runtime check と SQLite bootstrap の整理](completed/033_standalone_runtime_check_and_sqlite_bootstrap.md)
+- [#034: startup_hooks と lifespan の責務整理](completed/034_startup_hooks_and_lifespan_policy.md)
 - [#035: auth_users の公開プロフィール最小拡張](completed/035_auth_user_profile_extension.md)
+- [#036: runtime info 基盤の整備](completed/036_runtime_info_foundation.md)
 - [#036: task 向け sync asset ingestion service の整備](completed/036_sync_asset_ingestion_service_for_tasks.md)
+- [#037-A: Router 自動登録基盤](completed/037A_router_auto_registration_completed.md)
+- [#037-B: Task package 自動登録基盤](completed/037B_task_package_auto_registration.md)
+- [#037-C: Model location 自動登録基盤](completed/037C_model_location_auto_registration.md)
+- [#037-D: config_hook 手書き削減と互換整理](completed/037D_config_hook_manual_cleanup_and_compat.md)
+- [#037: info ルーター自動登録と機能別ルーティング登録基盤の整理](completed/037_auto_router_registration_for_info_and_feature_policy.md)
 
 
 
