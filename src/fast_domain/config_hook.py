@@ -66,9 +66,11 @@ def hook_config(config: dataclass) -> dataclass:
     if config.package_name == 'fast_domain':
         config.auth.enable = True
         config.tasks.enable = True
+        config.add_router_path("fast_domain.info")
         config.tasks.task_packages = [
             "fast_domain.tasks",
             "fast_domain.assets.tasks",
+            "fast_domain.info.tasks",
         ]
         config.arq.enable = True
         config.arq.redis_docker_auto_start = True

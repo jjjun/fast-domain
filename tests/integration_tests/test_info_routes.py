@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+)
+
+
+@pytest.fixture
+def info_api_client(db_test, async_db_test) -> TestClient:
+    from fast_domain import create_app
+    from fast_domain.info.routes import router as info_router
+    from fast_domain.testing import create_test_client
+    from repom.database import get_async_db_session
+
+    app = create_app(routers=[info_router])
+    client = create_test_client(app, db_test)
+
+    async def override_get_async_db_session():
+        yield async_db_test
+
+    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    try:
+        yield client
+    finally:
+        if hasattr(app, "dependency_overrides"):
+            app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_get_info_returns_runtime_information(
+    info_api_client,
+    async_db_test,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    from fast_domain.config import config
+
+    uploads_root = tmp_path / "uploads"
+    asset_root = uploads_root / "assets" / "general"
+    asset_root.mkdir(parents=True)
+    (asset_root / "sample.bin").write_bytes(b"x" * 300)
+
+    original_assets_enable = config.assets.enable
+    original_upload_path = config.files.upload_path
+    original_upload_general_path = config.files.upload_general_path
+    original_upload_file_path = config.files.upload_file_path
+    original_upload_asset_path = config.files.upload_asset_path
+
+    config.assets.enable = True
+    monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
+    monkeypatch.setattr(config.files, "upload_general_path", None)
+    monkeypatch.setattr(config.files, "upload_file_path", None)
+    monkeypatch.setattr(config.files, "upload_asset_path", None)
+
+    async_db_test.add(
+        AssetItemModel(
+            title="Active Asset",
+            type=AssetType.IMAGE,
+            identity_type="content_hash",
+            identity_key="active-key",
+            meta={},
+            storage_path="assets/general/active.bin",
+            size_bytes=100,
+            note="",
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            verification_error="",
+        )
+    )
+    async_db_test.add(
+        AssetItemModel(
+            title="Deleted Asset",
+            type=AssetType.AUDIO,
+            identity_type="content_hash",
+            identity_key="deleted-key",
+            meta={},
+            storage_path="assets/general/deleted.bin",
+            size_bytes=50,
+            note="",
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            verification_error="",
+            deleted_at=datetime.now(timezone.utc),
+        )
+    )
+    await async_db_test.commit()
+
+    try:
+        response = info_api_client.get("/info")
+        assert response.status_code == 200
+
+        data = response.json()
+        assert data["app"]["assets_enabled"] is True
+        assert data["database"]["backend"] in {"sqlite", "postgres"}
+        assert data["assets"]["enabled"] is True
+        assert data["assets"]["filesystem_file_count"] == 1
+        assert data["assets"]["filesystem_size_bytes"] == 300
+        assert data["assets"]["logical_total_size_bytes"] == 150
+        assert data["assets"]["active_total_size_bytes"] == 100
+        assert data["assets"]["deleted_total_size_bytes"] == 50
+        assert data["assets"]["by_type"]["image"] == 100
+        assert data["assets"]["by_type"]["audio"] == 50
+    finally:
+        config.assets.enable = original_assets_enable
+        config.files.upload_path = original_upload_path
+        config.files.upload_general_path = original_upload_general_path
+        config.files.upload_file_path = original_upload_file_path
+        config.files.upload_asset_path = original_upload_asset_path

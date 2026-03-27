@@ -3,7 +3,10 @@
 Testing Guide: docs/guides/testing/README.md
 - Mock-based fast unit tests
 """
+
 from __future__ import annotations
+
+from fast_domain.info.service import AppInfo, AssetInfo, DatabaseInfo, RuntimeInfo
 
 
 def _snapshot_arq_config():
@@ -28,9 +31,43 @@ def _restore_arq_config(snapshot):
     config.arq.timeout = snapshot["timeout"]
 
 
-def test_display_config_with_arq_enabled(monkeypatch, capsys):
-    """display_config should show Arq configuration and redis connection status."""
-    from fast_domain.scripts import fast_domain_info
+def _sample_runtime_info() -> RuntimeInfo:
+    return RuntimeInfo(
+        app=AppInfo(
+            root_path="/test/root",
+            data_path="/test/data",
+            tasks_enabled=True,
+            assets_enabled=True,
+            auth_enabled=True,
+            arq_enabled=True,
+        ),
+        database=DatabaseInfo(
+            backend="sqlite",
+            target="/test/data/db.sqlite3",
+            size_bytes=4096,
+            size_text="4.00 KB",
+            status="ok",
+        ),
+        assets=AssetInfo(
+            enabled=True,
+            upload_root="/test/data/uploads/assets",
+            filesystem_size_bytes=3072,
+            filesystem_size_text="3.00 KB",
+            filesystem_file_count=2,
+            logical_total_size_bytes=2048,
+            logical_total_size_text="2.00 KB",
+            active_total_size_bytes=1024,
+            active_total_size_text="1.00 KB",
+            deleted_total_size_bytes=1024,
+            deleted_total_size_text="1.00 KB",
+            by_type={"audio": 1024, "image": 1024},
+            status="ok",
+        ),
+    )
+
+
+def test_display_info_with_arq_enabled(monkeypatch, capsys):
+    from fast_domain.info import cli
     from fast_domain.config import config
 
     snapshot = _snapshot_arq_config()
@@ -41,37 +78,41 @@ def test_display_config_with_arq_enabled(monkeypatch, capsys):
         config.arq.redis_database = 0
         config.arq.timeout = 10
 
-        monkeypatch.setattr(fast_domain_info, "test_redis_connection", lambda: "✓ Connected")
+        monkeypatch.setattr(cli, "collect_runtime_info_sync", _sample_runtime_info)
+        monkeypatch.setattr(cli, "test_redis_connection", lambda: "Connected")
 
-        fast_domain_info.display_config()
+        cli.display_info()
         out = capsys.readouterr().out
 
+        assert "fast-domain Runtime Information" in out
+        assert "[Database]" in out
+        assert "Backend           : sqlite" in out
+        assert "[Assets]" in out
+        assert "Logical Total     : 2.00 KB" in out
         assert "[Arq Configuration]" in out
-        assert "Enable                   : True" in out
-        assert "Redis Host               : localhost" in out
-        assert "Redis Port               : 6379" in out
-        assert "Redis Connection Status  : ✓ Connected" in out
-        assert "[Environment]" in out
+        assert "Redis Status      : Connected" in out
     finally:
         _restore_arq_config(snapshot)
 
 
-def test_display_config_with_arq_disabled(monkeypatch, capsys):
-    """display_config should handle Arq disabled."""
-    from fast_domain.scripts import fast_domain_info
+def test_display_info_with_arq_disabled(monkeypatch, capsys):
+    from fast_domain.info import cli
     from fast_domain.config import config
 
     snapshot = _snapshot_arq_config()
     try:
         config.arq.enable = False
+        runtime_info = _sample_runtime_info()
+        runtime_info.app.arq_enabled = False
 
-        monkeypatch.setattr(fast_domain_info, "test_redis_connection", lambda: "✗ Not enabled")
+        monkeypatch.setattr(cli, "collect_runtime_info_sync", lambda: runtime_info)
+        monkeypatch.setattr(cli, "test_redis_connection", lambda: "Not enabled")
 
-        fast_domain_info.display_config()
+        cli.display_info()
         out = capsys.readouterr().out
 
         assert "[Arq Configuration]" in out
-        assert "Enable                   : False" in out
-        assert "Redis Connection Status  : ✗ Not enabled" in out
+        assert "Enable            : False" in out
+        assert "Redis Status      : Not enabled" in out
     finally:
         _restore_arq_config(snapshot)

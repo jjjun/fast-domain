@@ -50,7 +50,7 @@ build-backend = "poetry.core.masonry.api"
 [tool.poetry.scripts]
 server = "fast_domain.run:main"
 create-admin = "fast_domain.scripts.create_user:create_admin_user_sync"
-fast-domain-info = "fast_domain.scripts.fast_domain_info:main"
+fast-domain-info = "fast_domain.info.cli:main"
 asset-runtime-check = "fast_domain.scripts.asset_runtime_check:main"
 
 [tool.pytest.ini_options]

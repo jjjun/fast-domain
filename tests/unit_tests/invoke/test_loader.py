@@ -37,4 +37,8 @@ class TestLoadTasksFromConfig:
 
         packages = cfg.tasks.get_task_packages()
 
-        assert packages == ["fast_domain.tasks", "fast_domain.assets.tasks"]
+        assert packages == [
+            "fast_domain.tasks",
+            "fast_domain.assets.tasks",
+            "fast_domain.info.tasks",
+        ]
