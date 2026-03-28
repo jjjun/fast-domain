@@ -101,7 +101,6 @@ def load_test_models():
             AssetItemTagLinkModel,
             AssetItemTagModel,
             AssetItemVideoModel,
-            AssetItemVoiceModel,
             AssetItemYoutubeModel,
         )
 

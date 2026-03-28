@@ -24,7 +24,7 @@ DEFAULT_PROJECT_CONFIG_HOOKS = {
     "fast_domain.config_hook",
     "fast_domain.config_hook:hook_config",
 }
-FILE_BACKED_TYPES = {"audio", "image", "video", "voice"}
+FILE_BACKED_TYPES = {"audio", "image", "video"}
 VERIFY_SUPPORTED_TYPES = {"audio", "video"}
 
 

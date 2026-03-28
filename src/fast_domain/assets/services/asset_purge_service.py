@@ -105,7 +105,6 @@ class AssetPurgeService:
         if asset.type not in {
             AssetType.VIDEO,
             AssetType.AUDIO,
-            AssetType.VOICE,
             AssetType.IMAGE,
         }:
             return False

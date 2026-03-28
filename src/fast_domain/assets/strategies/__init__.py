@@ -9,7 +9,6 @@ from fast_domain.config import config as fast_domain_config
 _STRATEGY_SPECS = {
     "audio": ("fast_domain.assets.strategies.audio_strategy", "AudioStrategy"),
     "video": ("fast_domain.assets.strategies.video_strategy", "VideoStrategy"),
-    "voice": ("fast_domain.assets.strategies.voice_strategy", "VoiceStrategy"),
     "image": ("fast_domain.assets.strategies.image_strategy", "ImageStrategy"),
     "youtube": ("fast_domain.assets.strategies.youtube_strategy", "YoutubeStrategy"),
     "link": ("fast_domain.assets.strategies.link_strategy", "LinkStrategy"),
@@ -34,7 +33,7 @@ class StrategyFactory:
 
     @classmethod
     def _build_default_strategy(cls, asset_type: str) -> AssetTypeStrategy:
-        if asset_type in {"audio", "video", "voice", "image", "link"}:
+        if asset_type in {"audio", "video", "image", "link"}:
             return cls._instantiate_strategy(asset_type)
         if asset_type == "youtube":
             strategy_cls = cls._load_strategy_class(asset_type)

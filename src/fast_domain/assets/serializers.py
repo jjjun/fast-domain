@@ -45,12 +45,6 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["duration_ms"] = asset.video.duration_ms
         data["codec"] = asset.video.codec
         data["type_id"] = asset.video.id
-    elif asset.type == AssetType.VOICE and asset.voice:
-        data["actor_name"] = asset.voice.actor_name
-        data["character_name"] = asset.voice.character_name
-        data["text"] = asset.voice.text
-        data["duration_ms"] = asset.voice.duration_ms
-        data["type_id"] = asset.voice.id
     elif asset.type == AssetType.IMAGE and asset.image:
         data["width"] = asset.image.width
         data["height"] = asset.image.height

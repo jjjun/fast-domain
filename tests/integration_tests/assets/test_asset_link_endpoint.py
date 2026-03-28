@@ -341,7 +341,6 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     assert schema["anyOf"][1]["type"] == "null"
     assert deleted_only_param["schema"]["type"] == "boolean"
     assert data["components"]["schemas"]["AssetType"]["enum"] == [
-        "voice",
         "audio",
         "video",
         "image",

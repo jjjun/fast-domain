@@ -153,18 +153,6 @@ class AssetItemVideoResponse(AssetItemBaseResponse):
     tags: List["AssetItemTagResponse"] | None = None
 
 
-class AssetItemVoiceResponse(AssetItemBaseResponse):
-    """Voice asset response."""
-
-    type: Literal["voice"]
-    actor_name: str | None = None
-    character_name: str | None = None
-    text: str | None = None
-    duration_ms: int | None = None
-    type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
-
-
 class AssetItemImageResponse(AssetItemBaseResponse):
     """Image asset response."""
 
@@ -204,7 +192,6 @@ AssetItemResponse = Annotated[
     Union[
         AssetItemAudioResponse,
         AssetItemVideoResponse,
-        AssetItemVoiceResponse,
         AssetItemImageResponse,
         AssetItemYoutubeResponse,
         AssetItemLinkResponse,

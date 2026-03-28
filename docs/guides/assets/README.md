@@ -28,7 +28,6 @@ The core model supports these asset types:
 - `audio`
 - `video`
 - `image`
-- `voice`
 - `youtube`
 - `link`
 
@@ -39,8 +38,6 @@ Current generic create endpoints exist for:
 - `image`
 - `youtube`
 - `link`
-
-`voice` is present in the generic model and update schema, but a generic create endpoint is not exposed in `src/fast_domain/assets/api/asset_routes.py` today.
 
 ## Design Rules
 
@@ -56,7 +53,7 @@ The current implementation follows these rules:
 
 Identity rules:
 
-- File-backed assets (`audio`, `video`, `image`, `voice`): `content_hash`
+- File-backed assets (`audio`, `video`, `image`): `content_hash`
 - `youtube`: `video_id`
 - `link`: `normalized_url`
 

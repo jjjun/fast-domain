@@ -7,7 +7,6 @@ from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
 from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
 from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
-from fast_domain.assets.models.asset_item_voice import AssetItemVoiceModel
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 
@@ -21,7 +20,6 @@ __all__ = [
     "AssetItemAudioModel",
     "AssetItemVideoModel",
     "AssetItemVerificationLogModel",
-    "AssetItemVoiceModel",
     "AssetItemYoutubeModel",
     "AssetItemLinkModel",
 ]

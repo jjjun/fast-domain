@@ -29,7 +29,7 @@ class AssetIdentityService:
     @classmethod
     def build_file_identity_from_bytes(cls, content: bytes) -> tuple[str, str]:
         if not content:
-            raise ValidationError("audio_data is required for voice asset identity")
+            raise ValidationError("content is required for file asset identity")
         return "content_hash", hashlib.sha256(content).hexdigest()
 
     @classmethod
@@ -48,7 +48,7 @@ class AssetIdentityService:
 
     @classmethod
     def build_identity_for_asset(cls, asset: AssetItemModel) -> tuple[str, str]:
-        if asset.type in {AssetType.AUDIO, AssetType.IMAGE, AssetType.VIDEO, AssetType.VOICE}:
+        if asset.type in {AssetType.AUDIO, AssetType.IMAGE, AssetType.VIDEO}:
             if asset.identity_type and asset.identity_key:
                 return asset.identity_type, asset.identity_key
             raise ValidationError("file asset identity must be assigned before save")

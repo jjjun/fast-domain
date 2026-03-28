@@ -203,7 +203,6 @@ purge は HTTP API ではなく `AssetPurgeService` と `purge_assets` task が�
 
 - `audio`
 - `video`
-- `voice`
 - `image`
 
 ## request 例
@@ -231,7 +230,6 @@ curl -X POST http://localhost:8110/assets/audios \
 
 ## 現在の制約
 
-- `voice` 用の generic HTTP create endpoint はない
 - purge は task / service 経由で、HTTP endpoint はない
 - restore は generic asset の deleted state だけを戻す
 - project 側 relation の復元までは generic core では保証しない

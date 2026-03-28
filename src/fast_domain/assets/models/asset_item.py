@@ -17,14 +17,12 @@ if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
     from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
     from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
-    from fast_domain.assets.models.asset_item_voice import AssetItemVoiceModel
     from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 
 class AssetType(str, Enum):
     """Enumeration of supported generic asset types."""
 
-    VOICE = "voice"
     AUDIO = "audio"
     VIDEO = "video"
     IMAGE = "image"
@@ -119,12 +117,6 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Latest verification error message"},
     )
 
-    voice: Mapped[Optional["AssetItemVoiceModel"]] = relationship(
-        back_populates="asset_item",
-        cascade="all, delete-orphan",
-        lazy="selectin",
-        uselist=False,
-    )
     audio: Mapped[Optional["AssetItemAudioModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",

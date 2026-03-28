@@ -4,7 +4,7 @@
 - **作成日**: 2026-03-28
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（docs 修復完了、設計整理中）
+- **状態**: Active（`voice` 撤去完了、create pipeline 設計待ち）
 
 ## 背景
 
@@ -44,7 +44,7 @@ UTF-8 として正常に読めない状態だった入口文書を、現行実�
 
 ### 3. `voice` は generic core に残すより consumer project 側責務に寄せる方が自然
 
-現行コードでは `voice` 型は model / serializer / purge 対象には残っているが、generic HTTP create endpoint は存在しない。
+実装着手前は `voice` 型が model / serializer / purge 対象には残っていたが、generic HTTP create endpoint は存在しなかった。
 
 `voice` が必要とする情報は、音声ファイル本体だけでなく次のような project-specific 情報を伴いやすい。
 
@@ -56,6 +56,20 @@ UTF-8 として正常に読めない状態だった入口文書を、現行実�
 - 話者やキャラクターの意味付け
 
 このため、fast-domain 側は generic `audio` に留め、consumer project 側で `asset_items.id` に紐づく付随テーブルまたは中間テーブルを持つ方針で整理する。
+
+### 4. `voice` 撤去の初回実装は完了した
+
+実施内容:
+
+- `AssetType` から `voice` を削除
+- `AssetItemVoiceModel` と `VoiceStrategy` を削除
+- serializer / response schema / purge 対象 / runtime check から `voice` を除去
+- OpenAPI の enum 期待値と test loader を更新
+
+検証:
+
+- `poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov`
+- 結果: `131 passed, 1 skipped`
 
 ## 現在の合意事項
 
@@ -154,7 +168,8 @@ assets 機能は現時点で壊れてはいないが、今後の安全なリフ�
 - [x] assets guide の主要説明が現行 API / config / lifecycle / testing と一致する
 - [x] `voice` を generic core から外す方針が合意される
 - [x] consumer project 向け移行メモが追加される
-- [ ] `voice` 撤去の段階的実装計画が固まる
+- [x] `voice` 撤去の段階的実装計画が固まる
+- [x] `voice` の初回撤去実装が完了する
 - [ ] file-backed create 共通パイプラインの設計が固まる
 - [ ] strategy の責務縮小案がコード構成レベルで整理される
 - [ ] `SyncAssetIngestionService` との責務境界が文書化される
