@@ -5,15 +5,11 @@ from typing import Any, Dict, Optional
 from fastapi import UploadFile
 
 from fast_domain.assets.models.asset_item import (
-    AssetItemModel,
     AssetType,
     AssetVerificationStatus,
 )
 from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
-from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
-from fast_domain.exceptions import ValidationError
 
 
 class AudioStrategy(AssetTypeStrategy):
@@ -26,71 +22,21 @@ class AudioStrategy(AssetTypeStrategy):
         note: str = "",
         metadata: Optional[Dict[str, Any]] = None,
         **type_specific_params,
-    ) -> AssetItemModel:
-        from fast_domain.files import file_upload_service
-
-        file: UploadFile = type_specific_params.get("file")
-        group: str | None = type_specific_params.get("group")
-        duration_ms: int = type_specific_params.get("duration_ms", 0)
-
-        if not file:
-            raise ValidationError("file is required for audio asset")
-
-        title = AssetTitleService.resolve_upload_title(
-            provided_title=title,
-            file=file,
+    ):
+        return await service.create_file_backed_asset(
+            strategy=self,
+            asset_type=AssetType.AUDIO,
             asset_label="Audio",
+            verification_status=AssetVerificationStatus.PENDING,
+            file=type_specific_params.get("file"),
+            group=type_specific_params.get("group"),
+            title=title,
+            note=note,
+            metadata=metadata,
+            type_data={
+                "duration_ms": type_specific_params.get("duration_ms", 0),
+            },
         )
-        metadata = metadata or {}
-        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(file)
-        await AssetIdentityService.ensure_unique_identity(
-            service.asset_repo,
-            identity_type,
-            identity_key,
-        )
-
-        self.validate_create(
-            {
-                "title": title,
-                "duration_ms": duration_ms,
-            }
-        )
-
-        file_path = None
-
-        try:
-            file_info = await file_upload_service.upload_file(
-                file=file,
-                upload_kind="asset",
-                group=group,
-            )
-            file_path = file_info["file_path"]
-
-            audio_model = AssetItemAudioModel(duration_ms=duration_ms)
-            asset_item = AssetItemModel(
-                title=title,
-                type=AssetType.AUDIO,
-                identity_type=identity_type,
-                identity_key=identity_key,
-                meta=metadata,
-                storage_path=file_info["relative_path"],
-                size_bytes=file_info["file_size"],
-                note=note,
-                verification_status=AssetVerificationStatus.PENDING,
-            )
-
-            return await self._persist_asset_with_detail(
-                service=service,
-                asset_item=asset_item,
-                detail_model=audio_model,
-            )
-        except Exception as exc:
-            await self._rollback_with_optional_cleanup(
-                service=service,
-                exc=exc,
-                message="Failed to create audio asset",
-                cleanup=((lambda: file_upload_service.delete_file(file_path)) if file_path else None),
-            )
 
     def validate_create(self, data: Dict[str, Any]) -> None:
         title = data.get("title", "").strip()
@@ -100,3 +46,6 @@ class AudioStrategy(AssetTypeStrategy):
         duration_ms = data.get("duration_ms", 0)
         if duration_ms < 0:
             raise ValueError("duration_ms must be non-negative")
+
+    def build_detail_model(self, data: Dict[str, Any]) -> Any:
+        return AssetItemAudioModel(duration_ms=data.get("duration_ms", 0))

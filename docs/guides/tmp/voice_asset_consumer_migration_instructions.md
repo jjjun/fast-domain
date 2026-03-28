@@ -1,17 +1,17 @@
 # Voice Asset Consumer Migration Instructions
 
-この文書は、`fast_domain.assets` の generic core から `voice` を段階的に外す前提で、
-consumer project 側で必要になる修正方針を整理した一時メモです。
+この文書は、`fast_domain.assets` の generic core から `voice` を撤去したことに伴い、
+consumer project 側で必要になる修正をまとめた移行メモです。
 
-## 結論
+## 要点
 
-- fast-domain 側では generic `audio` を使う
-- voice 生成に固有の意味や追加情報は consumer project 側で持つ
-- consumer project 側では `asset_items.id` に紐づく付随テーブルまたは中間テーブルを作る
+- fast-domain 側では generic `audio` のみを保持する
+- `voice` 固有の生成情報や業務文脈は consumer project 側で持つ
+- consumer project 側では `asset_items.id` に紐づく拡張テーブルを追加する
 
-## なぜ `voice` を generic core に置かないのか
+## なぜ `voice` を generic core に残さないのか
 
-voice 生成は単なる音声ファイルではなく、次のような project-specific 情報を伴います。
+音声生成は単なる audio file ではなく、次のような project-specific 情報を伴います。
 
 - provider
 - external voice ID
@@ -19,37 +19,37 @@ voice 生成は単なる音声ファイルではなく、次のような project
 - source text
 - prompt / instruction
 - generation parameters
-- 話者やキャラクターの意味付け
-- 利用フロー上の状態
+- speaker / character などの意味情報
+- 生成 workflow 上の状態
 
-これらは generic asset の責務ではなく、consumer project の業務データです。
+これらは generic asset の責務ではなく、consumer project の設計責務です。
 
 ## 推奨構成
 
 ### fast-domain 側
 
-- `audio` asset を generic に保持する
-- 音声ファイル本体の保存、identity、purge、verification を担当する
+- generic `audio` asset を提供する
+- file identity / storage / verification / purge を担当する
 
 ### consumer project 側
 
-- project-specific な voice 拡張テーブルを持つ
-- `asset_items.id` に foreign key で紐づける
+- `voice` 用の project-specific テーブルを持つ
+- `asset_items.id` を外部キーとして参照する
 - provider や generation metadata を保持する
 
-## 紐付け先
+## 関連付け先
 
-推奨は `asset_item_audio.id` ではなく `asset_items.id` です。
+関連付けは `asset_item_audio.id` ではなく `asset_items.id` を基準にします。
 
 理由:
 
-- generic core の detail 実装に依存しすぎない
-- 将来 `audio` detail の持ち方が変わっても影響が小さい
-- project-specific 拡張の主語を「asset item」にできる
+- generic core の detail model に依存しすぎない
+- 将来 `audio` detail の持ち方が変わっても影響を受けにくい
+- project-specific な主語を asset item に保ちやすい
 
-## 典型的な保持項目
+## 最低限の想定カラム
 
-consumer project 側の table には、例えば次を持たせる。
+consumer project 側の voice テーブルには、まず次の項目があれば十分です。
 
 - `asset_item_id`
 - `provider`
@@ -64,17 +64,17 @@ consumer project 側の table には、例えば次を持たせる。
 - `character_name`
 - `status`
 
-## 移行方針
+## 移行手順
 
-1. consumer project 側に新しい voice 拡張 table を追加する
-2. 既存の voice データがある場合は `audio` asset と新 table に移送する
-3. project 側コードで `voice` ではなく `audio + voice extension` を参照するように切り替える
-4. fast-domain 側から generic `voice` を段階的に撤去する
+1. consumer project 側に新しい voice 拡張テーブルを追加する
+2. 既存の voice データがある場合は `audio` asset と新テーブルへ移す
+3. project 側コードを `voice` 参照から `audio + voice extension` 参照へ切り替える
+4. fast-domain 側の generic `voice` を前提にしたコードを削除する
 
-## 注意点
+## 参照先
 
-- fast-domain 側に provider 固有 field を追加しない
-- `voice` の role や speaker 意味付けを generic enum にしない
-- 生成依存 workflow は consumer project 側に置く
+- `docs/guides/tmp/project_specific_voice_asset_extension.md`
+- `docs/guides/tmp/assets_refactor_consumer_change_log_2026-03-28.md`
+- `docs/guides/tmp/assets_refactor_docs_index.md`
 
 Last updated: 2026-03-28

@@ -46,6 +46,31 @@ class AssetTypeStrategy(ABC):
         """Validate create-time payload data for this asset type."""
         pass
 
+    async def prepare_file_backed_create_data(
+        self,
+        *,
+        title: str,
+        file: Any,
+        type_data: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Normalize file-backed create input before upload."""
+        prepared = dict(type_data)
+        prepared["title"] = title
+        return prepared
+
+    def finalize_file_backed_create_data(
+        self,
+        data: Dict[str, Any],
+        *,
+        file_info: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Apply post-upload adjustments that depend on stored file info."""
+        return data
+
+    def build_detail_model(self, data: Dict[str, Any]) -> Any:
+        """Build the type-specific detail model for persistence."""
+        raise NotImplementedError("This strategy does not use file-backed detail model construction")
+
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
         """Fetch metadata synchronously when the strategy supports it."""
         return None

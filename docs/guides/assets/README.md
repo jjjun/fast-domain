@@ -92,6 +92,18 @@ Current duplicate policy:
 This service is intentionally generic. Project-specific relation creation still
 belongs in the consumer project.
 
+Current responsibility split:
+
+- `SyncAssetIngestionService`
+  - task / worker / CLI entry point
+  - download guards for URL ingestion
+  - create-or-link policy for duplicates
+- image strategy / lower-level create flow
+  - image validation rules
+  - dimension resolution
+  - detail-model construction
+  - persistence of the new image asset
+
 ## Recommended Metadata Keys For Task Ingestion
 
 `meta` remains an open JSON object, but task-based ingestion should prefer

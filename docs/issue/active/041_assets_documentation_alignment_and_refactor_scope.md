@@ -4,7 +4,7 @@
 - **作成日**: 2026-03-28
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（`voice` 撤去完了、create pipeline 設計待ち）
+- **状態**: Active（主要リファクタリング論点の初回実装完了）
 
 ## 背景
 
@@ -139,6 +139,62 @@ strategy は次に寄せる。
 - consumer project 側での project-specific voice 拡張
 - `voice` 廃止に伴う移行手順
 
+### 6. file-backed create 共通 pipeline の初回実装が入った
+
+実施内容:
+
+- `AssetCreateService` に file-backed create pipeline を追加
+- `audio` / `video` / `image` の strategy から upload / identity / persist / cleanup の重複を削減
+- strategy は主に型固有 validation、前処理、detail model 構築へ寄せた
+
+現時点の境界:
+
+- `AssetCreateService`
+  - title fallback
+  - identity 計算
+  - duplicate check
+  - upload
+  - persist
+  - rollback cleanup
+- 各 strategy
+  - 型固有 validation
+  - 必要な create 前処理
+  - 必要な create 後チェック
+  - detail model 構築
+
+検証:
+
+- `poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov`
+- 結果: `131 passed, 1 skipped`
+
+### 7. `SyncAssetIngestionService` の内部責務整理を完了した
+
+実施内容:
+
+- create-or-link の入口責務を `SyncAssetIngestionService` に残した
+- image 作成処理を
+  - create 前準備
+  - duplicate 判定
+  - 新規 asset 永続化
+  の段階へ分離した
+- image validation と detail model 構築は `ImageStrategy` に揃えた
+
+現時点の境界:
+
+- `SyncAssetIngestionService`
+  - task / worker / CLI 入口
+  - URL ダウンロード
+  - duplicate policy
+- 下流 image create
+  - prepared data 作成
+  - detail model 構築
+  - persistence
+
+検証:
+
+- `poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov`
+- 結果: `131 passed, 1 skipped`
+
 ## 問題説明
 
 assets 機能は現時点で壊れてはいないが、今後の安全なリファクタリングや機能追加に向けて、generic core と consumer project の責務境界を明確にし直す必要がある。
@@ -170,9 +226,9 @@ assets 機能は現時点で壊れてはいないが、今後の安全なリフ�
 - [x] consumer project 向け移行メモが追加される
 - [x] `voice` 撤去の段階的実装計画が固まる
 - [x] `voice` の初回撤去実装が完了する
-- [ ] file-backed create 共通パイプラインの設計が固まる
-- [ ] strategy の責務縮小案がコード構成レベルで整理される
-- [ ] `SyncAssetIngestionService` との責務境界が文書化される
+- [x] file-backed create 共通パイプラインの初回設計と実装が入る
+- [x] strategy の責務縮小案がコード構成レベルで初回反映される
+- [x] `SyncAssetIngestionService` との責務境界が文書化される
 
 ## 関連ドキュメント
 

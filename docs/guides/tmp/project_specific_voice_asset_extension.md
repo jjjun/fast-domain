@@ -1,21 +1,19 @@
 # Project-Specific Voice Asset Extension
 
-この文書は、consumer project 側で `audio` asset に voice 固有情報をぶら下げるための設計メモです。
+この文書は、consumer project 側で `audio` asset に voice 固有情報を紐づける設計メモです。
 
 ## 目的
 
-generic asset と project-specific voice 情報を分離する。
+generic asset と project-specific voice 情報を分離します。
 
 - fast-domain:
-  - 汎用 audio asset を保持する
+  - 汎用的な audio asset を保持する
 - consumer project:
   - voice 生成文脈を保持する
 
 ## 推奨モデル
 
-推奨は `asset_items.id` を参照する付随テーブルです。
-
-例:
+関連付けは `asset_items.id` を基準にする 1:1 もしくは 1:N テーブルです。
 
 ```text
 asset_items
@@ -44,18 +42,16 @@ project_voice_assets
 
 ## 1:1 と 1:N
 
-次のどちらでもよいが、まずは 1:1 が扱いやすい。
+多くのケースでは 1:1 で十分です。
 
 - 1:1
-  - 1 つの audio asset が 1 つの voice 生成レコードに対応する
+  - 1 つの audio asset に 1 つの voice 生成レコードを対応させる
 - 1:N
-  - 同じ audio asset を複数の voice 文脈から参照したい場合に使う
+  - 同じ audio asset に対して複数の生成履歴や派生管理を持たせたい場合に使う
 
-ElevenLabs のような生成結果をファイル単位で扱うなら、通常は 1:1 から始める方が自然。
+ElevenLabs のような生成結果ファイルを主語に管理するなら、まずは 1:1 から始めるのが自然です。
 
-## generic core と分離する情報
-
-consumer project 側へ置くべき情報:
+## consumer project 側に置く情報
 
 - provider 名
 - provider 側 voice ID
@@ -63,33 +59,39 @@ consumer project 側へ置くべき情報:
 - source text
 - prompt
 - model / option / parameter
-- speaker や character の意味付け
+- speaker / character の意味情報
 - workflow 状態
 
-fast-domain 側へ置く情報:
+## fast-domain 側に置く情報
 
-- 音声ファイル自体
-- content hash identity
+- audio file 自体
+- content-hash identity
 - title / note / meta
 - verification 対象の duration
 - soft delete / purge
 
 ## relation cleanup
 
-voice 拡張 table を持つ場合は、assets の cleanup hook で project 側 relation cleanup を入れる設計が合う。
+voice 拡張テーブルを持つ場合は、assets 側の relation cleanup hook と整合させます。
 
-- soft delete 時:
-  - project 側 relation をどう扱うか consumer project で決める
-- purge 時:
-  - FK cascade または明示 cleanup を使う
+- soft delete 時
+  - project 側 relation をどう扱うかは consumer project で決める
+- purge 時
+  - FK cascade もしくは明示 cleanup のどちらかに揃える
 
-## docs に残すべき事項
+## docs に残すべき内容
 
-consumer project 側では最低限、次を自前 docs に残す。
+consumer project 側 docs では次を明記しておくのがよいです。
 
-- `audio + voice extension` を正式構成とすること
-- `asset_item_id` を主な参照キーとすること
-- provider 依存 metadata の schema
-- delete / restore / purge 時の relation ポリシー
+- `audio + voice extension` を正規構成とすること
+- `asset_item_id` を主な関連キーとすること
+- provider metadata の schema
+- delete / restore / purge 時の relation policy
+
+## 参照先
+
+- `docs/guides/tmp/voice_asset_consumer_migration_instructions.md`
+- `docs/guides/tmp/assets_refactor_consumer_change_log_2026-03-28.md`
+- `docs/guides/assets/README.md`
 
 Last updated: 2026-03-28

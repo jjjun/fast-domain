@@ -278,6 +278,13 @@ with get_reusable_sync_transaction() as session:
 - 新規作成時は `uploads/assets/<group>/...` に保存する
 - DB 失敗時の orphan file cleanup は best-effort で行う
 
+責務境界:
+
+- sync ingestion service は task / worker / CLI の入口として振る舞う
+- URL ダウンロードと duplicate policy は sync ingestion service 側で扱う
+- image の validation と detail model 構築は image strategy に揃える
+- 新規 asset 永続化は service 内の下流 create 処理へまとめる
+
 ## 関連ページ
 
 - [README.md](./README.md)

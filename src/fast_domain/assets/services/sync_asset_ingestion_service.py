@@ -22,6 +22,7 @@ from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
+from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.files import file_upload_service
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
@@ -39,6 +40,7 @@ class SyncAssetIngestionService:
         max_download_size_bytes: int | None = None,
         max_redirects: int = 3,
         request_session: requests.Session | None = None,
+        image_strategy: ImageStrategy | None = None,
     ):
         self.session = session
         self.asset_repo = asset_repo or SyncAssetItemRepository(AssetItemModel, session=session)
@@ -51,6 +53,7 @@ class SyncAssetIngestionService:
         )
         self.max_redirects = max_redirects
         self.request_session = request_session or requests.Session()
+        self.image_strategy = image_strategy or ImageStrategy()
 
     def create_or_link_image_from_bytes(
         self,
@@ -76,79 +79,32 @@ class SyncAssetIngestionService:
             filename=clean_filename,
             content_type=resolved_content_type,
         )
-
         identity_type, identity_key = AssetIdentityService.build_file_identity_from_bytes(content)
-        existing = self.asset_repo.get_by_identity(
+        existing = self._get_existing_asset_by_identity(
             identity_type=identity_type,
             identity_key=identity_key,
-            include_deleted=True,
         )
         if existing is not None:
-            if getattr(existing, "is_deleted", False):
-                raise DuplicateResourceError(
-                    f"Asset identity already exists in deleted state: {identity_type}={identity_key}"
-                )
             return existing
 
-        resolved_width, resolved_height = self._resolve_image_dimensions(
+        prepared = self._prepare_image_create_data(
             content=content,
+            filename=clean_filename,
+            title=title,
             width=width,
             height=height,
+            content_type=resolved_content_type,
+            identity_type=identity_type,
+            identity_key=identity_key,
         )
-        resolved_title = title.strip() if title and title.strip() else Path(clean_filename).stem.strip()
-        if not resolved_title:
-            upload_file = type("UploadLike", (), {"filename": clean_filename})()
-            resolved_title = AssetTitleService.resolve_upload_title(
-                provided_title=title,
-                file=upload_file,
-                asset_label="Image",
-            )
 
-        file_info = None
-        try:
-            file_info = self._run_upload_file(
-                content,
-                upload_kind="asset",
-                group=group,
-                filename=clean_filename,
-                content_type=resolved_content_type,
-            )
-            asset = AssetItemModel(
-                title=resolved_title,
-                type=AssetType.IMAGE,
-                identity_type=identity_type,
-                identity_key=identity_key,
-                meta=dict(metadata or {}),
-                storage_path=file_info["relative_path"],
-                size_bytes=file_info["file_size"],
-                note=note,
-                verification_status=AssetVerificationStatus.NOT_REQUIRED,
-            )
-            image_detail = AssetItemImageModel(
-                width=resolved_width,
-                height=resolved_height,
-            )
-
-            self.session.add(asset)
-            self.session.flush()
-            image_detail.asset_item_id = asset.id
-            asset.image = image_detail
-            self.session.add(image_detail)
-            self.session.flush()
-            self.session.expunge(image_detail)
-            self.session.expunge(asset)
-            self.session.commit()
-            return asset
-        except Exception as exc:
-            self.session.rollback()
-            if file_info is not None:
-                try:
-                    file_upload_service.delete_file(file_info["file_path"])
-                except Exception:
-                    pass
-            if isinstance(exc, (ValidationError, DuplicateResourceError, ServiceError)):
-                raise
-            raise ServiceError(f"Failed to ingest image asset: {exc}") from exc
+        return self._persist_new_image_asset(
+            content=content,
+            group=group,
+            note=note,
+            metadata=metadata,
+            prepared=prepared,
+        )
 
     def create_or_link_image_from_url(
         self,
@@ -197,6 +153,107 @@ class SyncAssetIngestionService:
                 if isinstance(exc, ValidationError):
                     break
         raise ServiceError(f"Failed to download image from URL: {last_error}") from last_error
+
+    def _prepare_image_create_data(
+        self,
+        *,
+        content: bytes,
+        filename: str,
+        title: str | None,
+        width: int,
+        height: int,
+        content_type: str | None,
+        identity_type: str,
+        identity_key: str,
+    ) -> dict[str, Any]:
+        resolved_width, resolved_height = self._resolve_image_dimensions(
+            content=content,
+            width=width,
+            height=height,
+        )
+        clean_filename = filename.strip()
+        resolved_content_type = content_type or mimetypes.guess_type(clean_filename)[0]
+        resolved_title = title.strip() if title and title.strip() else Path(clean_filename).stem.strip()
+        if not resolved_title:
+            upload_file = type("UploadLike", (), {"filename": clean_filename})()
+            resolved_title = AssetTitleService.resolve_upload_title(
+                provided_title=title,
+                file=upload_file,
+                asset_label="Image",
+            )
+
+        prepared = {
+            "title": resolved_title,
+            "width": resolved_width,
+            "height": resolved_height,
+            "filename": clean_filename,
+            "content_type": resolved_content_type,
+            "identity_type": identity_type,
+            "identity_key": identity_key,
+        }
+        self.image_strategy.validate_create(prepared)
+        return prepared
+
+    def _get_existing_asset_by_identity(
+        self,
+        *,
+        identity_type: str,
+        identity_key: str,
+    ) -> AssetItemModel | None:
+        existing = self.asset_repo.get_by_identity(
+            identity_type=identity_type,
+            identity_key=identity_key,
+            include_deleted=True,
+        )
+        if existing is None:
+            return None
+        if getattr(existing, "is_deleted", False):
+            raise DuplicateResourceError(
+                f"Asset identity already exists in deleted state: {identity_type}={identity_key}"
+            )
+        return existing
+
+    def _persist_new_image_asset(
+        self,
+        *,
+        content: bytes,
+        group: str | None,
+        note: str,
+        metadata: dict[str, Any] | None,
+        prepared: dict[str, Any],
+    ) -> AssetItemModel:
+        file_info = None
+        try:
+            file_info = self._run_upload_file(
+                content,
+                upload_kind="asset",
+                group=group,
+                filename=prepared["filename"],
+                content_type=prepared["content_type"],
+            )
+            asset = AssetItemModel(
+                title=prepared["title"],
+                type=AssetType.IMAGE,
+                identity_type=prepared["identity_type"],
+                identity_key=prepared["identity_key"],
+                meta=dict(metadata or {}),
+                storage_path=file_info["relative_path"],
+                size_bytes=file_info["file_size"],
+                note=note,
+                verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            )
+            image_detail = self.image_strategy.build_detail_model(prepared)
+            return self._persist_asset_with_detail(asset=asset, detail=image_detail)
+        except Exception as exc:
+            self.session.rollback()
+            if file_info is not None:
+                try:
+                    file_upload_service.delete_file(file_info["file_path"])
+                except Exception:
+                    pass
+            if isinstance(exc, (ValidationError, DuplicateResourceError, ServiceError)):
+                raise
+            raise ServiceError(f"Failed to ingest image asset: {exc}") from exc
 
     def _read_image_bytes_from_response(self, response: Response, *, url: str) -> tuple[bytes, str, str]:
         if len(getattr(response, "history", [])) > self.max_redirects:
@@ -249,6 +306,23 @@ class SyncAssetIngestionService:
             width if width > 0 else detected_width,
             height if height > 0 else detected_height,
         )
+
+    def _persist_asset_with_detail(
+        self,
+        *,
+        asset: AssetItemModel,
+        detail: AssetItemImageModel,
+    ) -> AssetItemModel:
+        self.session.add(asset)
+        self.session.flush()
+        detail.asset_item_id = asset.id
+        asset.image = detail
+        self.session.add(detail)
+        self.session.flush()
+        self.session.expunge(detail)
+        self.session.expunge(asset)
+        self.session.commit()
+        return asset
 
     @staticmethod
     def _run_upload_file(content: bytes, **kwargs: Any) -> dict[str, Any]:
