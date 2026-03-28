@@ -1,8 +1,9 @@
 # Authentication Guide
 
-`fast_domain.auth` は FastAPI Users を使った認証機能です。Bearer と Cookie の両方をサポートし、`/auth` 配下の認証 API、`current_user` 系 dependency、`require_auth()` / `require_role(...)` decorator を提供します。
+`fast_domain.auth` は FastAPI Users をベースにした認証機能です。Bearer / Cookie backend、`/auth` 配下の認証 API、`current_user` dependency、`require_auth()` / `require_role(...)` decorator を提供します。
 
 ## 関連実装
+
 - config: `src/fast_domain/auth/config.py`
 - backend: `src/fast_domain/auth/backend.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
@@ -11,7 +12,8 @@
 - models: `src/fast_domain/auth/models.py`
 
 ## 基本設定
-auth は `config.auth.*` で設定します。
+
+auth の設定は `config.auth.*` で行います。
 
 ```python
 def hook_config(config):
@@ -22,7 +24,7 @@ def hook_config(config):
     return config
 ```
 
-主に使う設定:
+主な設定:
 
 - `config.auth.enable`
 - `config.auth.secret_key`
@@ -40,9 +42,8 @@ def hook_config(config):
 - `config.auth.default_admin_password`
 - `config.auth.default_admin_role`
 
-`config.auth.backend`、`config.auth.enable_rbac`、`config.auth.require_email_verification` は現状の auth runtime では主要な切替として使っていません。設定項目として存在していても、現行運用判断は実装参照のうえで行ってください。
+## 認証エンドポイント
 
-## 提供されるエンドポイント
 デフォルトの `base_path` は `/auth` です。
 
 - `POST /auth/login`
@@ -52,19 +53,21 @@ def hook_config(config):
 - `PATCH /auth/profile`
 - `GET /auth/users/*`
 
-パスは `config.auth.base_path` で変更できます。
+`config.auth.base_path` で変更できます。
 
 ## Bearer / Cookie
-auth backend は app 構築時に現在の config から再構成されます。`config.auth.enable_bearer` と `config.auth.enable_cookie` の組み合わせに応じて backend が有効化されます。
+
+auth backend は app 構築時の config から再構成されます。`config.auth.enable_bearer` と `config.auth.enable_cookie` の組み合わせで有効な backend が決まります。
 
 ```python
 config.auth.enable_bearer = True
 config.auth.enable_cookie = True
 ```
 
-Cookie を使う場合は `cookie_secure`、`cookie_httponly`、`cookie_samesite` を環境に応じて調整します。
+Cookie を使う場合は `cookie_secure`、`cookie_httponly`、`cookie_samesite` も合わせて設定します。
 
 ## 認証・認可の使い方
+
 主な dependency / decorator:
 
 - `require_auth()`
@@ -72,7 +75,7 @@ Cookie を使う場合は `cookie_secure`、`cookie_httponly`、`cookie_samesite
 - `get_current_active_user`
 - `get_optional_user`
 
-`require_auth()` / `require_role(...)` は decorator として使えますが、内部実装は FastAPI dependency ベースです。
+`require_auth()` / `require_role(...)` は decorator として書けますが、内部実装は FastAPI dependency ベースです。
 
 ```python
 @router.get("/tasks")
@@ -82,7 +85,7 @@ def list_tasks():
     pass
 ```
 
-`current_user` 引数がある endpoint では、認証済みユーザーが自動注入されます。
+`current_user` 引数がある endpoint では、自動注入されたユーザーをそのまま使えます。
 
 ```python
 @router.get("/users")
@@ -92,21 +95,21 @@ def list_users(current_user: User):
     return {"email": current_user.email}
 ```
 
-`current_user` 引数が無い endpoint では、認証・認可チェックのみ行われます。
+`current_user` 引数が無い endpoint では、認証・認可チェックだけが行われます。`get_optional_user` は optional auth endpoint 用です。
 
-`get_optional_user` は認証任意の endpoint 用です。認証されていない場合は `None` を返します。
+## default admin の作成
 
-## default admin 作成
-default admin の作成は Invoke task で行います。
+default admin は Invoke task で作成します。
 
 ```bash
 poetry run invoke auth.create-admin
 ```
 
-この task は `config.auth.default_admin_*` を参照します。詳細は [Default User Creation](./default_user_creation.md) を参照してください。
+詳細は [Default User Creation](./default_user_creation.md) を参照してください。
 
-## テスト
-auth のテストでは次を参照します。
+## 認証付き API のテスト
+
+認証付き API のテストでは、次を入口にします。
 
 - `docs/guides/testing/README.md`
 - `tests/conftest.py`
@@ -116,20 +119,16 @@ auth のテストでは次を参照します。
 
 - `auth_client_factory`
 - `auth_api_client`
-- `auth_client_factory_async`
-- `auth_api_client_async`
 
 Cookie auth と decorator enforcement は integration test で確認します。`create_auth_test_client()` は test 用 config を適用したあとに auth backend を再構成するため、Bearer / Cookie 切替を test ごとに扱えます。
 
-### admin 限定 API の標準パターン
+### Admin 限定 API の標準パターン
 
-consumer project が admin 限定 endpoint を test するときは、まず次の 3 パターンを固定します。
+consumer project が admin 限定 endpoint を test するときは、次の 3 パターンを標準にします。
 
 - 未認証: `401`
-- 認証済み user: `403`
+- 認証済み一般 user: `403`
 - 認証済み admin: `200` / `201`
-
-標準例:
 
 ```python
 def test_admin_only_endpoint_requires_auth(auth_api_client):
@@ -171,11 +170,9 @@ def test_admin_only_endpoint_allows_admin(auth_api_client):
     assert response.status_code == 200
 ```
 
-このパターンは `Info`、`assets`、`Tasks`、`/files/upload`、`/files/{path}` の admin 限定 endpoint でも共通です。
+このパターンは `Info`、`assets`、`Tasks`、`/files/upload`、`/files/{path}` でも実例があります。
 
-### Bearer / Cookie 切替の標準例
-
-認証 backend の切替は `auth_client_factory(app, auth_config={...})` を使って test ごとに固定します。
+### Bearer / Cookie 切替
 
 ```python
 client = auth_client_factory(
@@ -198,15 +195,27 @@ client = auth_client_factory(
 )
 ```
 
-Bearer を明示したい test では `authenticated_request(...)` を使い、Cookie を明示したい test では login 後の client cookie をそのまま使います。
+Bearer を使う test では `authenticated_request(...)` を使い、Cookie を使う test では login 後の client cookie をそのまま使います。
 
-## 注意
-- auth 設定は `config.auth.*` を基準に読みます
-- custom path を使う場合は `config.auth.base_path` を確認します
-- `config.py` の直書きだけでなく `config_hook` 適用後の値で判断します
-- `require_auth()` / `require_role(...)` は CRUD decorator を置き換えるものではなく、上に重ねる認可レイヤーです
+### Transaction Dependency を使う project
+
+consumer project の write endpoint が `repom.database.get_db_transaction` のような transaction dependency を使う場合は、`sync_db_session` と `transaction_dependency` を opt-in で渡します。
+
+```python
+from repom.database import get_db_transaction
+
+client = auth_client_factory(
+    app,
+    sync_db_session=db_test,
+    transaction_dependency=get_db_transaction,
+)
+```
+
+`create_auth_test_client(...)` でも同じ指定ができます。  
+auth helper が共通で面倒を見るのは auth 関連 dependency と DB session までで、project 固有の write transaction dependency は明示指定する前提です。
 
 ## 関連ドキュメント
+
 - [Client Guide](./client_guide.md)
 - [Default User Creation](./default_user_creation.md)
 - [Implementation Check](./implementation_check.md)

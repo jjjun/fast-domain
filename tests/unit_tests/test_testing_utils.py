@@ -31,6 +31,10 @@ def _build_app() -> FastAPI:
     return app
 
 
+def custom_transaction_dependency():
+    raise RuntimeError("override required")
+
+
 class TestCreateTestClient:
     def test_overrides_default_dependency(self, db_test):
         app = _build_app()
@@ -237,6 +241,42 @@ class TestCreateAuthTestClient:
         config.auth.enable = False
         app.dependency_overrides.clear()
 
+    @pytest.mark.asyncio
+    async def test_transaction_dependency_override_when_provided(
+        self, async_db_test, db_test
+    ):
+        """Test custom transaction dependency is overridden when provided."""
+        from fastapi import APIRouter, Depends
+        from fast_domain import create_app
+        from fast_domain.config import config
+
+        test_router = APIRouter()
+
+        @test_router.post("/transaction-session-id")
+        def write_with_transaction(
+            session: Session = Depends(custom_transaction_dependency)
+        ) -> dict[str, int]:
+            return {"session_id": id(session)}
+
+        app = create_app(routers=[])
+        app.include_router(test_router)
+
+        client = create_auth_test_client(
+            app,
+            async_db_test,
+            sync_db_session=db_test,
+            transaction_dependency=custom_transaction_dependency,
+        )
+
+        assert custom_transaction_dependency in app.dependency_overrides
+
+        response = client.post("/transaction-session-id")
+        assert response.status_code == 200
+        assert response.json()["session_id"] == id(db_test)
+
+        config.auth.enable = False
+        app.dependency_overrides.clear()
+
 
 class TestAuthClientFactory:
     """Tests for auth_client_factory fixture."""
@@ -318,6 +358,57 @@ class TestAuthClientFactory:
         )
 
         assert config.auth.access_token_expire_minutes == 120
+
+    @pytest.mark.asyncio
+    async def test_factory_accepts_transaction_dependency(
+        self, auth_client_factory, db_test
+    ):
+        """Test factory overrides custom transaction dependency."""
+        test_router = APIRouter()
+
+        @test_router.post("/factory-transaction-session-id")
+        def write_with_transaction(
+            session: Session = Depends(custom_transaction_dependency)
+        ) -> dict[str, int]:
+            return {"session_id": id(session)}
+
+        app = FastAPI()
+        app.include_router(test_router)
+
+        client = auth_client_factory(
+            app,
+            sync_db_session=db_test,
+            transaction_dependency=custom_transaction_dependency,
+        )
+
+        response = client.post("/factory-transaction-session-id")
+        assert response.status_code == 200
+        assert response.json()["session_id"] == id(db_test)
+
+    @pytest.mark.asyncio
+    async def test_clear_auth_overrides_removes_extra_dependencies(
+        self, async_db_test, db_test
+    ):
+        """Test cleanup removes explicit extra dependency overrides."""
+        from fast_domain import create_app, load_routers
+        from fast_domain.testing import _clear_auth_overrides, create_auth_test_client
+
+        app = create_app(routers=load_routers())
+        create_auth_test_client(
+            app,
+            async_db_test,
+            sync_db_session=db_test,
+            transaction_dependency=custom_transaction_dependency,
+        )
+
+        assert custom_transaction_dependency in app.dependency_overrides
+
+        _clear_auth_overrides(
+            app,
+            extra_dependencies=[custom_transaction_dependency],
+        )
+
+        assert custom_transaction_dependency not in app.dependency_overrides
 
 
 class TestAuthApiClient:

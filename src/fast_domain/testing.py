@@ -71,6 +71,7 @@ except ImportError as exc:  # pragma: no cover
 
 SessionDependency = Callable[[], Generator[Session, None, None]]
 AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
+GenericDependency = Callable[..., Any]
 
 
 def create_test_client(
@@ -169,6 +170,7 @@ def create_auth_test_client(
     async_db_session: AsyncSession,
     auth_config: Optional[dict[str, Any]] = None,
     sync_db_session: Optional[Any] = None,
+    transaction_dependency: Optional[GenericDependency] = None,
 ) -> TestClient:
     """Create a ``TestClient`` with authentication enabled.
 
@@ -177,6 +179,7 @@ def create_auth_test_client(
     - ``get_user_db``: For FastAPI Users authentication (uses async_db_session)
     - ``get_async_db_session``: For async business logic endpoints
     - ``get_db_session``: For sync business logic endpoints (if sync_db_session provided)
+    - Optional custom transaction dependency for write endpoints
 
     This ensures that both authentication and business logic endpoints use the
     same test database session, which is essential for transaction isolation
@@ -196,6 +199,10 @@ def create_auth_test_client(
             this session, ensuring sync and async operations share the same
             transaction context. This is essential for SQLite and prevents
             "database is locked" errors.
+        transaction_dependency: Optional dependency function to override with
+            ``sync_db_session``. Use this when consumer project write endpoints
+            depend on a transaction dependency such as
+            ``repom.database.get_db_transaction``.
 
     Returns:
         Configured ``TestClient`` instance with authentication enabled.
@@ -303,10 +310,21 @@ def create_auth_test_client(
             # repom is not installed; skip sync session override
             pass
 
+        if transaction_dependency is not None:
+            def override_get_db_transaction():
+                yield sync_db_session
+
+            app.dependency_overrides[transaction_dependency] = (
+                override_get_db_transaction
+            )
+
     return TestClient(app)
 
 
-def _clear_auth_overrides(app: FastAPI) -> None:
+def _clear_auth_overrides(
+    app: FastAPI,
+    extra_dependencies: Optional[list[GenericDependency]] = None,
+) -> None:
     """Clear authentication-related dependency overrides and config."""
     from fast_domain.config import config
 
@@ -337,6 +355,13 @@ def _clear_auth_overrides(app: FastAPI) -> None:
         # repom not installed or other error; safe to ignore
         pass
 
+    for dependency in extra_dependencies or []:
+        try:
+            if app.dependency_overrides.get(dependency):
+                del app.dependency_overrides[dependency]
+        except Exception:
+            pass
+
     # Disable auth
     config.auth.enable = False
 
@@ -345,7 +370,10 @@ def _clear_auth_overrides(app: FastAPI) -> None:
 def auth_client_factory(
     async_db_test: AsyncSession,
     db_test: Optional[Any] = None,
-) -> Callable[[FastAPI, Optional[dict[str, Any]], Optional[Any]], TestClient]:
+) -> Callable[
+    [FastAPI, Optional[dict[str, Any]], Optional[Any], Optional[GenericDependency]],
+    TestClient,
+]:
     """Pytest fixture that produces authenticated ``TestClient`` instances.
 
     This factory creates TestClient instances with authentication enabled,
@@ -386,12 +414,13 @@ def auth_client_factory(
                 client = auth_client_factory(app)
     """
 
-    created_apps: list[FastAPI] = []
+    created_apps: list[tuple[FastAPI, Optional[GenericDependency]]] = []
 
     def _factory(
         app: FastAPI,
         auth_config: Optional[dict[str, Any]] = None,
         sync_db_session: Optional[Any] = None,
+        transaction_dependency: Optional[GenericDependency] = None,
     ) -> TestClient:
         # Use provided sync_db_session, or fall back to db_test from fixture
         session_to_use = sync_db_session if sync_db_session is not None else db_test
@@ -399,14 +428,18 @@ def auth_client_factory(
             app,
             async_db_test,
             auth_config,
-            sync_db_session=session_to_use
+            sync_db_session=session_to_use,
+            transaction_dependency=transaction_dependency,
         )
-        created_apps.append(app)
+        created_apps.append((app, transaction_dependency))
         return client
 
     def _teardown() -> None:
-        for app in created_apps:
-            _clear_auth_overrides(app)
+        for app, transaction_dependency in created_apps:
+            extra_dependencies = (
+                [transaction_dependency] if transaction_dependency is not None else None
+            )
+            _clear_auth_overrides(app, extra_dependencies=extra_dependencies)
 
     try:
         yield _factory

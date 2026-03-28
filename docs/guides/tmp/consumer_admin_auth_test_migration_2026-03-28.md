@@ -2,8 +2,7 @@
 
 最終更新: 2026-03-28
 
-このメモは、consumer project が `fast-domain` の admin 限定 API テストへ移行するときの参照用資料です。
-`mine-py` 側では、この文書を入口にして必要な guide へリンクしてください。
+このメモは、consumer project が `fast-domain` の admin 限定 API テストへ移行するときの参照用資料です。`mine-py` 側では、この文書を入口にして必要な guide へリンクしてください。
 
 ## 基本パターン
 
@@ -75,6 +74,22 @@ backend の切替は `auth_client_factory(app, auth_config={...})` で行いま�
 
 Bearer を使う test では `authenticated_request(...)` を使い、Cookie を使う test では login 後の client cookie をそのまま使います。
 
+## Transaction Dependency を使う project
+
+write endpoint が `repom.database.get_db_transaction` のような transaction dependency を使う場合は、`sync_db_session` と `transaction_dependency` を opt-in で指定します。
+
+```python
+from repom.database import get_db_transaction
+
+client = auth_client_factory(
+    app,
+    sync_db_session=db_test,
+    transaction_dependency=get_db_transaction,
+)
+```
+
+この指定を使うと、project 側 `conftest.py` で auth helper を包むための重複 wrapper を減らせます。
+
 ## fast-domain 側の代表例
 
 現在の admin 限定 endpoint の代表例は次です。
@@ -123,7 +138,9 @@ Bearer を使う test では `authenticated_request(...)` を使い、Cookie を
   `docs/guides/auth/README.md`
 - test の書き方:
   `docs/guides/testing/README.md`
-- 自分たちが参考にする実例テスト:
+- transaction dependency を使う project 向け指定:
+  `sync_db_session` / `transaction_dependency`
+- 参考にする実例テスト:
   上記の integration test 一式
 
 必要なら、このメモは今後 `tmp/` から正式 guide へ昇格させます。

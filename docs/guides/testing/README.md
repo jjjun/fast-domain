@@ -1,66 +1,69 @@
 # Fast Domain Testing Guide
 
-この guide は fast-domain のテスト方針の入口です。
-テストを書く前に、まずこのページでテストの層と使う fixture を確認してください。
+fast-domain のテスト方針と、共通 fixture / helper の入口です。
 
 ## 読み順
 
-1. まずこの `README.md` を読む
-2. 基本方針を確認したい場合は [Basic Testing](./basic_testing.md) を読む
-3. async repository / async service を触る場合は [Async Testing](./async_testing.md) を読む
-4. `fast_domain.assets` を触る場合は [Assets Testing](./assets_testing.md) を読む
+1. この `README.md`
+2. 基本的な CRUD / API テスト:
+   [Basic Testing](./basic_testing.md)
+3. async repository / async service を扱う場合:
+   [Async Testing](./async_testing.md)
+4. assets を扱う場合:
+   [Assets Testing](./assets_testing.md)
 
 ## 最初に決めること
 
-この guide では、最初に次を決める前提です。
-
-- Unit Test と Integration Test のどちらで扱うか
+- Unit Test と Integration Test のどちらで確認するか
 - `db_test` と `async_db_test` のどちらを使うか
-- `test_config` や `auth_client_factory` が必要か
-- auth を含むテストで sync / async のどちらを使うか
-- assets 変更なら assets 専用ルールに従うか
+- auth 付き API かどうか
+- sync / async / mixed のどれか
 
-## テストの層
+## テスト種別
 
 ### Unit Test
 
-次のような内部契約を確認するときに使います。
+単体のロジックを確認するときに使います。
 
-- decorator や service の分岐
-- serializer の出力
-- validation ロジック
-- duplicate check や identity の計算
-- エラーハンドリング
+- decorator
+- service
+- serializer
+- validation
+- duplicate check
 
 ### Integration Test
 
-次のような実 DB や API 境界を確認するときに使います。
+DB や API の接続を含めて確認するときに使います。
 
-- DB 永続化
 - endpoint の request / response
+- DB 永続化
 - file upload
 - purge / restore
-- 関連 model や cascade の挙動
+- 関連モデルの cascade
 
-## よく使う fixture
+## 共通 fixture
 
 - `db_test`
-  - sync DB を使うテスト
+  - sync DB セッション
 - `async_db_test`
-  - async DB を使うテスト
+  - async DB セッション
 - `test_config`
-  - テスト専用 config を組み立てたいとき
+  - テスト用 config
+- `test_client_factory`
+  - sync API 向け `TestClient`
+- `api_client`
+  - デフォルト app 向け client
 - `auth_client_factory`
-  - 認証付き TestClient を組みたいとき
+  - auth 有効な `TestClient` を作る factory
 - `auth_api_client`
-  - 認証済み API クライアントが必要なとき
+  - auth 有効なデフォルト app client
 
-## auth 付き API テストの標準パターン
+## Admin 限定 API の auth test
 
-admin 限定 endpoint を test するときは、まず次の 3 パターンを揃えます。
+admin 限定 endpoint では、次の 3 パターンを標準にします。
 
 - 未認証: `401`
-- 認証済み user: `403`
+- 認証済み一般 user: `403`
 - 認証済み admin: `200` / `201`
 
 主に使う helper:
@@ -97,7 +100,7 @@ def test_admin_only_endpoint(auth_api_client):
     assert allowed.status_code == 200
 ```
 
-multipart upload endpoint でも考え方は同じです。
+multipart upload の例:
 
 ```python
 response = authenticated_request(
@@ -110,14 +113,55 @@ response = authenticated_request(
 )
 ```
 
-Bearer / Cookie を切り替えたい場合は、`auth_client_factory(app, auth_config={...})` で backend 構成を test ごとに固定します。
+## Bearer / Cookie 切替
 
-## 注意点
+auth backend の切替は `auth_client_factory(app, auth_config={...})` を使います。
 
-- auth を使うテストでは sync / async セッションを混在させない
-- `create_db_test_users_sync()` は sync repository 用
-- `create_db_test_users()` は async repository 用
-- 古い `docs/guides/testing_guide.md` ではなく、この `README.md` を入口として使う
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": True, "enable_cookie": False},
+)
+```
+
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": False, "enable_cookie": True},
+)
+```
+
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": True, "enable_cookie": True},
+)
+```
+
+Bearer を使う test では `authenticated_request(...)` を使い、Cookie を使う test では login 後の client cookie をそのまま使います。
+
+## Transaction Dependency を使う project
+
+consumer project の write endpoint が project 独自の transaction dependency を使う場合は、`sync_db_session` と `transaction_dependency` を明示して opt-in します。
+
+```python
+from repom.database import get_db_transaction
+
+client = auth_client_factory(
+    app,
+    sync_db_session=db_test,
+    transaction_dependency=get_db_transaction,
+)
+```
+
+`create_auth_test_client(...)` でも同じ指定ができます。  
+fast-domain 側が共通で面倒を見るのは auth 関連 dependency と DB session までで、project 固有の write transaction dependency は opt-in で追加する前提です。
+
+## 補足
+
+- auth を使う test では sync / async セッションのどちらを使うかを先に決める
+- `create_db_test_users_sync()` は sync repository 向け
+- `create_db_test_users()` は async repository 向け
 
 ## よく使うコマンド
 
@@ -135,6 +179,7 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 - [Async Testing](./async_testing.md)
 - [Assets Testing](./assets_testing.md)
 - [Decorators Guide](../decorators/README.md)
+- [Authentication Guide](../auth/README.md)
 - [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md)
 
 Last updated: 2026-03-28

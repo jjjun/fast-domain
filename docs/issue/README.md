@@ -59,6 +59,7 @@ Fast Domain プロジェクトの問題管理。
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
 - [#041: assets ドキュメント整合性確認とリファクタリング範囲整理](active/041_assets_documentation_alignment_and_refactor_scope.md)
 - [#043: auth テスト標準化と consumer project 向け helper / guide 整理](active/043_auth_testing_standardization_for_consumer_projects.md)
+- [#044: auth test client の transaction dependency 対応](active/044_auth_test_client_transaction_dependency_support.md)
 
 ## ✅ Completed Issues
 
