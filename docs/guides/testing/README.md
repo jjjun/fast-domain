@@ -180,6 +180,7 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 - [Assets Testing](./assets_testing.md)
 - [Decorators Guide](../decorators/README.md)
 - [Authentication Guide](../auth/README.md)
+- [Consumer Project Admin Auth Test Migration](../tmp/consumer_admin_auth_test_migration_2026-03-28.md)
 - [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md)
 
 Last updated: 2026-03-28

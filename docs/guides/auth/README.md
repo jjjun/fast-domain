@@ -220,4 +220,5 @@ auth helper が共通で面倒を見るのは auth 関連 dependency と DB sess
 - [Default User Creation](./default_user_creation.md)
 - [Implementation Check](./implementation_check.md)
 - [Testing Guide](../testing/README.md)
+- [Consumer Project Admin Auth Test Migration](../tmp/consumer_admin_auth_test_migration_2026-03-28.md)
 - [Config Hook Guide](../config_hook.md)
