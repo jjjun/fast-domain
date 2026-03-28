@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth.backend import current_active_user, fastapi_users, get_jwt_strategy
+from fast_domain.auth.backend import (
+    configure_auth,
+    current_active_user,
+    get_fastapi_users,
+    get_jwt_strategy,
+)
 from fast_domain.auth.manager import get_user_manager, normalize_display_name
 from fast_domain.auth.models import User
 from fast_domain.auth.schemas import (
@@ -27,6 +32,9 @@ router = APIRouter()
 
 def create_auth_router() -> APIRouter:
     """Create the authentication router."""
+    configure_auth()
+    fastapi_users = get_fastapi_users()
+
     try:
         from fast_domain.config import config
 

@@ -58,6 +58,7 @@ Fast Domain プロジェクトの問題管理。
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
 - [#041: assets ドキュメント整合性確認とリファクタリング範囲整理](active/041_assets_documentation_alignment_and_refactor_scope.md)
+- [#042: auth ドキュメント整合性確認とリファクタリング範囲整理](active/042_auth_documentation_alignment_and_refactor_scope.md)
 
 ## ✅ Completed Issues
 

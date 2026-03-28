@@ -102,16 +102,33 @@ class TestCookieAuthenticationEnabled:
 
     @pytest.mark.asyncio
     async def test_protected_endpoint_with_cookie(self, auth_api_client):
-        """Protected endpoint accepts Cookie authentication.
-
-        Note: This test requires Cookie backend to be initialized at import time.
-        Run this test file in isolation to verify Cookie functionality:
-            poetry run pytest tests/integration_tests/test_cookie_auth.py::TestCookieAuthenticationEnabled::test_protected_endpoint_with_cookie -v
-        """
-        pytest.skip(
-            "Cookie authentication requires backend initialization at import time. "
-            "Run this test file in isolation for verification."
+        """Protected endpoint accepts Cookie authentication."""
+        register_response = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "cookie_only@example.com",
+                "password": "password123",
+                "display_name": "Cookie Only User",
+                "role": "user",
+            }
         )
+        assert register_response.status_code == 201
+
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": "cookie_only@example.com",
+                "password": "password123"
+            }
+        )
+        assert login_response.status_code == 200
+        assert "access_token" in login_response.cookies
+
+        response = auth_api_client.get("/auth/me")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["email"] == "cookie_only@example.com"
 
     @pytest.mark.asyncio
     async def test_logout_clears_cookie(self, auth_api_client):
@@ -187,18 +204,33 @@ class TestBearerAndCookieTogether:
 
     @pytest.mark.asyncio
     async def test_bearer_takes_priority_over_cookie(self, auth_api_client):
-        """When both Bearer and Cookie are present, Bearer takes priority.
-
-        This is the default behavior of FastAPI Users with multiple backends.
-
-        Note: This test requires Cookie backend to be initialized at import time.
-        Run this test file in isolation to verify:
-            poetry run pytest tests/integration_tests/test_cookie_auth.py::TestBearerAndCookieTogether::test_bearer_takes_priority_over_cookie -v
-        """
-        pytest.skip(
-            "Cookie authentication requires backend initialization at import time. "
-            "Run this test file in isolation for verification."
+        """When both Bearer and Cookie are present, Bearer takes priority."""
+        create_test_user_with_role(
+            auth_api_client,
+            email="cookie_priority@example.com",
+            password="password123",
+            role="user"
         )
+        cookie_token = auth_api_client.cookies.get("access_token")
+
+        bearer_auth = create_test_user_with_role(
+            auth_api_client,
+            email="bearer_priority@example.com",
+            password="password123",
+            role="user"
+        )
+
+        assert cookie_token is not None
+        auth_api_client.cookies.set("access_token", cookie_token)
+
+        response = auth_api_client.get(
+            "/auth/me",
+            headers={"Authorization": f"Bearer {bearer_auth['access_token']}"}
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["email"] == "bearer_priority@example.com"
 
 
 class TestCookieSecuritySettings:

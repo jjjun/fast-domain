@@ -1,30 +1,28 @@
 # Authentication Guide
 
-`fast_domain.auth` は、FastAPI Users を基盤にした認証機能です。  
-現在は Bearer と Cookie の両方をサポートし、`/auth` 配下の API と role ベースの decorator を提供します。
+`fast_domain.auth` は FastAPI Users を使った認証機能です。Bearer と Cookie の両方をサポートし、`/auth` 配下の認証 API、`current_user` 系 dependency、`require_auth()` / `require_role(...)` decorator を提供します。
 
 ## 関連実装
-
 - config: `src/fast_domain/auth/config.py`
-- routes: `src/fast_domain/auth/routes.py`
 - backend: `src/fast_domain/auth/backend.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 - decorators: `src/fast_domain/auth/decorators.py`
+- routes: `src/fast_domain/auth/routes.py`
 - models: `src/fast_domain/auth/models.py`
 
-## 有効化
+## 基本設定
+auth は `config.auth.*` で設定します。
 
 ```python
 def hook_config(config):
     config.auth.enable = True
     config.auth.secret_key = "your-secret-key"
+    config.auth.enable_bearer = True
+    config.auth.enable_cookie = True
     return config
 ```
 
-主な設定は `config.auth.*` 配下にあります。  
-旧来の `config.enable_auth` や `config.auth_secret_key` では判断しないでください。
-
-## 主な設定項目
+主に使う設定:
 
 - `config.auth.enable`
 - `config.auth.secret_key`
@@ -42,8 +40,9 @@ def hook_config(config):
 - `config.auth.default_admin_password`
 - `config.auth.default_admin_role`
 
-## 現在のエンドポイント
+`config.auth.backend`、`config.auth.enable_rbac`、`config.auth.require_email_verification` は現状の auth runtime では主要な切替として使っていません。設定項目として存在していても、現行運用判断は実装参照のうえで行ってください。
 
+## 提供されるエンドポイント
 デフォルトの `base_path` は `/auth` です。
 
 - `POST /auth/login`
@@ -53,66 +52,82 @@ def hook_config(config):
 - `PATCH /auth/profile`
 - `GET /auth/users/*`
 
-実際の path は `config.auth.base_path` によって変わります。
+パスは `config.auth.base_path` で変更できます。
 
 ## Bearer / Cookie
-
-現在の `AuthConfig` では、Bearer と Cookie の両方が有効です。
+auth backend は app 構築時に現在の config から再構成されます。`config.auth.enable_bearer` と `config.auth.enable_cookie` の組み合わせに応じて backend が有効化されます。
 
 ```python
 config.auth.enable_bearer = True
 config.auth.enable_cookie = True
 ```
 
-ブラウザ向けに Cookie を使う場合は、`cookie_secure` などの設定を明示的に確認してください。
+Cookie を使う場合は `cookie_secure`、`cookie_httponly`、`cookie_samesite` を環境に応じて調整します。
 
-## role ベースアクセス
+## 認証・認可の使い方
+主な dependency / decorator:
 
-主な decorator / dependency:
-
-- `require_role(...)`
 - `require_auth()`
+- `require_role(...)`
 - `get_current_active_user`
 - `get_optional_user`
 
-`get_optional_user` は認証任意の endpoint 用です。  
-トークンがない、または無効な場合でも `None` を返します。
+`require_auth()` / `require_role(...)` は decorator として使えますが、内部実装は FastAPI dependency ベースです。
 
-## 初期管理者ユーザー
+```python
+@router.get("/tasks")
+@require_auth()
+@list_endpoint(TaskRepository)
+def list_tasks():
+    pass
+```
 
-初期管理者作成の正規導線は Invoke タスクです。
+`current_user` 引数がある endpoint では、認証済みユーザーが自動注入されます。
+
+```python
+@router.get("/users")
+@require_role("admin")
+@list_endpoint(UserRepository)
+def list_users(current_user: User):
+    return {"email": current_user.email}
+```
+
+`current_user` 引数が無い endpoint では、認証・認可チェックのみ行われます。
+
+`get_optional_user` は認証任意の endpoint 用です。認証されていない場合は `None` を返します。
+
+## default admin 作成
+default admin の作成は Invoke task で行います。
 
 ```bash
 poetry run invoke auth.create-admin
 ```
 
-このタスクは `config.auth.default_admin_*` を参照します。  
-詳細は [Default User Creation](./default_user_creation.md) を参照してください。
+この task は `config.auth.default_admin_*` を参照します。詳細は [Default User Creation](./default_user_creation.md) を参照してください。
 
 ## テスト
-
-認証テストでは次を確認してください。
+auth のテストでは次を参照します。
 
 - `docs/guides/testing/README.md`
 - `tests/conftest.py`
 - `src/fast_domain/testing.py`
 
-代表的な fixture:
+主な fixture:
 
 - `auth_client_factory`
 - `auth_api_client`
 - `auth_client_factory_async`
 - `auth_api_client_async`
 
-## 実装上の注意
+Cookie auth と decorator enforcement は integration test で確認します。`create_auth_test_client()` は test 用 config を適用したあとに auth backend を再構成するため、Bearer / Cookie 切替を test ごとに扱えます。
 
-- 認証バックエンドは config に依存するため、`config.auth.*` を基準に読む
-- custom path を使う場合は `config.auth.base_path` を見る
-- `config.py` 単体ではなく、`CONFIG_HOOK` 適用後の最終設定で判断する
-- 初期管理者作成の説明は、旧 Poetry script 前提ではなく Invoke 前提で考える
+## 注意
+- auth 設定は `config.auth.*` を基準に読みます
+- custom path を使う場合は `config.auth.base_path` を確認します
+- `config.py` の直書きだけでなく `config_hook` 適用後の値で判断します
+- `require_auth()` / `require_role(...)` は CRUD decorator を置き換えるものではなく、上に重ねる認可レイヤーです
 
 ## 関連ドキュメント
-
 - [Client Guide](./client_guide.md)
 - [Default User Creation](./default_user_creation.md)
 - [Implementation Check](./implementation_check.md)

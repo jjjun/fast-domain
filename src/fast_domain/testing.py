@@ -260,6 +260,10 @@ def create_auth_test_client(
             if hasattr(config.auth, key):
                 setattr(config.auth, key, value)
 
+    from fast_domain.auth.backend import configure_auth
+
+    configure_auth()
+
     # Override get_user_db dependency to provide async_db_test
     from fast_domain.auth.manager import get_user_db
 

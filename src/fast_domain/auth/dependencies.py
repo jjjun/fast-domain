@@ -11,10 +11,10 @@ from fastapi import Depends, HTTPException, status
 
 from fast_domain.auth.backend import (
     current_active_user,
+    current_user_optional,
     current_superuser,
     current_user,
     current_verified_user,
-    fastapi_users,
 )
 from fast_domain.auth.models import User, UserRole
 
@@ -24,10 +24,6 @@ get_current_user = current_user
 get_current_active_user = current_active_user
 get_current_verified_user = current_verified_user
 get_current_superuser = current_superuser
-
-# Optional authentication (認証任意)
-current_user_optional = fastapi_users.current_user(optional=True)
-
 
 def get_current_user_with_role(required_role: str | UserRole):
     """指定されたロールを持つユーザを要求する依存関数ファクトリ
