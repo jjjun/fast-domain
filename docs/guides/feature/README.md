@@ -1,30 +1,33 @@
-# Feature ガイド
+# Feature Guide
 
-fast-domain の機能別設定システムに関するドキュメントです。
+fast-domain の feature 追加・有効化・自動登録の入口です。
 
-## 📚 ドキュメント一覧
+## 最重要ドキュメント
 
-### [Feature Declaration Guide](./feature_declaration_guide.md) ⭐ 最重要
+### [Feature Declaration Guide](./feature_declaration_guide.md)
 
-Feature-based auto-registration システムの詳細説明です。以下を学べます：
+feature-based auto-registration の仕様を確認するときは、まずこの guide を読んでください。
+
+主に次を説明しています。
 
 - Feature Declaration とは何か
-- `FeatureDeclaration` の構造と各フィールドの意味
-- `DEFAULT_FEATURE_DECLARATIONS` の全機能解説
-- Static vs Dynamic declaration の使い分け
-- `get_router_paths()`, `get_task_packages()`, `get_model_locations()` の仕組み
-- マージ規則（manual → auto → dedup）の詳細
-- **新機能追加時の手順と実装例**
+- `FeatureDeclaration` の項目と責務
+- `DEFAULT_FEATURE_DECLARATIONS` に含まれる feature
+- static declaration と dynamic declaration の違い
+- `get_router_paths()`, `get_task_packages()`, `get_model_locations()` の解決方法
+- manual 追加と auto 追加の共存
+- deduplicate の方針
 
-## 🎯 クイックリンク
+新機能追加の前に、まず declaration ベースで解決されることを理解する前提です。
 
-新機能を追加する際は、[Feature Declaration Guide](./feature_declaration_guide.md) の **「新機能追加ガイド」** セクションを参照してください。
+## クイックリンク
 
-## 📝 関連ドキュメント
+新機能を追加するときは、まず [Feature Declaration Guide](./feature_declaration_guide.md) の
+「新機能追加ガイド」を確認してください。
 
-- [Config Hook Guide](../config_hook.md) - 実行時設定カスタマイズ
-- [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md) - 基盤仕様
+## 関連ドキュメント
 
----
+- [Config Hook Guide](../config_hook.md)
+- [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md)
 
-**最終更新:** 2026-03-27
+Last updated: 2026-03-28

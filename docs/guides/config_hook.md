@@ -1,10 +1,11 @@
-# fast-domain 向け Config Hook ガイド
+# fast-domain Config Hook Guide
 
 ## 概要
 
-`fast_domain.config` は `FastDomainConfig` を生成し、その後に `CONFIG_HOOK` を適用し、最後に `config.init()` を実行します。
+`fast_domain.config` は `FastDomainConfig` を組み立てた後に `CONFIG_HOOK` を適用し、
+その後に `config.init()` を実行します。
 
-そのため、`config.py` だけを見ても最終的な runtime 設定は確定しません。
+つまり、`config.py` の生値だけでは最終的な runtime 設定は判断できません。
 
 関連ファイル:
 
@@ -14,13 +15,16 @@
 
 ## 関連ガイド
 
-- **[Feature Declaration Guide](./feature/feature_declaration_guide.md)** - router / task / model の自動登録システム
+- [Feature Declaration Guide](./feature/feature_declaration_guide.md)
 
-## file 関連の設定
+router / task / model の最終解決は feature declaration によるため、
+config hook を読むときも declaration ベースの挙動を前提にしてください。
 
-file 関連の設定は `config.files` 配下にあります。
+## files 設定の扱い
 
-重要な項目:
+file 関連設定は `config.files` に集約されています。
+
+主な項目:
 
 - `config.files.upload_path`
 - `config.files.upload_general_path`
@@ -32,7 +36,7 @@ file 関連の設定は `config.files` 配下にあります。
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
 
-明示設定がない場合は `data_path` から自動解決されます。
+実際の path 解決は `data_path` を踏まえて helper で行います。
 
 例:
 
@@ -41,11 +45,9 @@ file 関連の設定は `config.files` 配下にあります。
 - `config.files.resolve_upload_kind_path(config.data_path, "asset")`
 - `config.files.resolve_upload_general_path(config.data_path)`
 
-## 現在の upload レイアウト
+## 現在の upload layout
 
-現在は `upload_path` 配下が用途別に分かれます。
-
-物理レイアウト:
+upload root 配下は用途別に分かれます。
 
 ```text
 uploads/
@@ -60,7 +62,7 @@ uploads/
 - 通常 file upload: `uploads/files/<group>/...`
 - file-backed asset: `uploads/assets/<group>/...`
 
-明示 override がないときの default:
+override がなければ default は次です。
 
 - file root: `<data_path>/uploads/files`
 - asset root: `<data_path>/uploads/assets`
@@ -68,9 +70,9 @@ uploads/
 
 ## hook で override できるもの
 
-hook では、shared root と split root の両方を上書きできます。
+hook では shared root と split root のどちらも構成できます。
 
-よく使う例:
+よく調整する項目:
 
 - `config.data_path`
 - `config.files.upload_path`
@@ -79,17 +81,17 @@ hook では、shared root と split root の両方を上書きできます。
 - `config.files.default_group`
 - `config.log_path`
 
-`config.init()` は hook 適用後の値を前提に directory を作成します。
+`config.init()` は hook 適用後の値を使って directory を解決します。
 
-## feature 解決のマージ規則（router / task / model）
+## feature 解決の考え方
 
-`FastDomainConfig` では、router / task / model の解決が共通方針で動作します。
+`FastDomainConfig` では router / task / model の解決が複数ソースから行われます。
 
-- 手動設定を先に採用
-- feature 自動追加を後で適用
-- 重複は追加しない（deduplicate）
+- 明示設定を先に読む
+- feature による自動追加を後で適用する
+- 重複は除去する
 
-対応メソッド:
+確認すべきメソッド:
 
 - `config.get_router_paths()`
 - `config.get_task_packages()`
@@ -97,31 +99,27 @@ hook では、shared root と split root の両方を上書きできます。
 
 ### router
 
-- 手動: `config.router_paths`
-- 自動: `feature_registry.py` の `router_path` / `router_path_attr`
+- 生値: `config.router_paths`
+- 自動追加: `feature_registry.py` の `router_path` / `router_path_attr`
 
 ### task
 
-- 手動: `config.tasks.task_packages`
-- 自動: `feature_registry.py` の `task_packages` / `task_packages_attr`
+- 生値: `config.tasks.task_packages`
+- 自動追加: `feature_registry.py` の `task_packages` / `task_packages_attr`
 
 ### model
 
-- 手動: `config.model_locations`
-- 自動: `feature_registry.py` の `model_locations` / `model_locations_attr`
+- 生値: `config.model_locations`
+- 自動追加: `feature_registry.py` の `model_locations` / `model_locations_attr`
 
-実務上は、値の最終形を直接組み立てるより、上記 `get_*` メソッドで解決後の値を確認してください。
+最終的な挙動を確認したい場合は、生値ではなく `get_*` メソッドの結果で判断してください。
 
-## 中央ポリシー前提
+## 中間 service のポリシー
 
-現在の設計方針は次です。
+upload 系 service では、`upload_kind` と `group` の意味を service 側で解釈します。
+中間設定が保存先を決めるため、service 利用側で `"uploads/..."` を直接組み立てないでください。
 
-- service は `upload_kind` と `group` の意味だけを宣言する
-- 中央設定が物理保存先を決める
-
-つまり service 側で `"uploads/..."` を直接組み立てる前提ではありません。
-
-## hook の例
+## hook 例
 
 ```python
 def hook_config(config):
@@ -133,7 +131,7 @@ def hook_config(config):
     return config
 ```
 
-split root を個別に上書きすることもできます。
+split root の例:
 
 ```python
 def hook_config(config):
@@ -143,17 +141,17 @@ def hook_config(config):
     return config
 ```
 
-## 実務上の注意
+## 注意点
 
-runtime 設定を確認するときは:
-
-- `config.py` の default を最終値だと見なさない
-- `config.files.*` を見る
-- `config.get_router_paths()` / `config.get_task_packages()` / `config.get_model_locations()` を使って最終解決値を確認する
-- raw 属性だけでなく `resolve_*` helper を優先する
+- `config.py` の default だけで runtime を判断しない
+- `config.files.*` は helper 経由で読む
+- `config.get_router_paths()` / `config.get_task_packages()` / `config.get_model_locations()` を使って最終解決結果を確認する
+- raw path 文字列だけでなく `resolve_*` helper も確認する
 
 ## 環境変数例
 
 ```env
 CONFIG_HOOK=myproject.config_hook:hook_config
 ```
+
+Last updated: 2026-03-28

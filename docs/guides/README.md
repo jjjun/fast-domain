@@ -1,11 +1,14 @@
 # fast-domain Guides
 
-`docs/guides/` は、fast-domain の一次情報をまとめる入口です。  
-設定・機能・テスト方針・運用ルールのうち、実装事実に近い説明はここを基準に管理します。
+`docs/guides/` は fast-domain の現行実装を確認するための入口です。
+仕様判断や設定判断を行うときは、まずこの配下の guide を確認してください。
 
-## 作業別の入口
+このディレクトリは、実装事実・推奨運用・テスト方針を整理する場所です。
+古いメモや断片的なコードだけで判断せず、関連 guide を先に読む前提で使います。
 
-### 最初に全体像を掴む
+## 最初に読む guide
+
+### 全体像を掴む
 
 - [Architecture Vision](./architecture_vision.md)
 - [Config Hook Guide](./config_hook.md)
@@ -23,7 +26,7 @@
 - [Async Testing](./testing/async_testing.md)
 - [Assets Testing](./testing/assets_testing.md)
 
-### 設定や `CONFIG_HOOK` を触る
+### 設定や `config_hook` を触る
 
 - [Config Hook Guide](./config_hook.md)
 - [Feature Declaration Guide](./feature/feature_declaration_guide.md)
@@ -80,14 +83,14 @@
 - [Runtime Info Guide](./info/README.md)
 - [Files Guide](./files/README.md)
 
-### repository / async / lifecycle / logging を確認する
+### 横断的な仕組みを確認する
 
 - [Repository Pattern Guide](./repository_pattern_guide.md)
 - [Async Support Guide](./async_support_guide.md)
 - [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)
 - [Logging Guide](./logging_guide.md)
 
-## feature 一覧
+## 主要 feature
 
 - `auth`
 - `tasks` / `invoke`
@@ -96,17 +99,17 @@
 - `info`
 - `files`
 
-## 関連する repom docs
+## あわせて読む repom docs
 
 - [repom Repository Guide](../../submod/repom/docs/guides/repository/README.md)
 - [repom Session Patterns](../../submod/repom/docs/guides/repository/repository_session_patterns.md)
 - [repom Testing Guide](../../submod/repom/docs/guides/testing/README.md)
 - [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md)
 
-## 運用メモ
+## メモ
 
-- エージェント向け指示ファイルには、実装事実を長文で重複記載しない
-- 実装に依存する説明は、まず `docs/guides/` を更新する
-- 文字化けがあるファイルは、部分修正より UTF-8 での再作成を優先してよい
+- 実装事実を確認するときは、関係する guide を優先してください。
+- 設定値は `config.py` の生値だけでなく、`config_hook` や feature declaration の解決結果まで含めて確認してください。
+- 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の文書として修復してください。
 
 Last updated: 2026-03-28

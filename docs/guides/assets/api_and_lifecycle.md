@@ -1,6 +1,7 @@
-# Assets API とライフサイクル
+# Assets API And Lifecycle
 
-このページでは、`src/fast_domain/assets/api/asset_routes.py` と関連 service に基づく現行挙動を整理します。
+このページは、`src/fast_domain/assets/api/asset_routes.py` と関連 service が提供している
+現在の API 契約と lifecycle をまとめたものです。
 
 ## API 一覧
 
@@ -19,7 +20,7 @@ asset item endpoint:
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
 
-型別 create endpoint:
+create endpoint:
 
 - `POST /assets/audios`
 - `POST /assets/videos`
@@ -40,24 +41,28 @@ tag endpoint:
 
 ## create フロー
 
-すべての create endpoint は `AssetCreateService` を通り、`StrategyFactory` が選ぶ strategy に処理を委譲します。
+すべての create endpoint は `AssetCreateService` から `StrategyFactory` 経由で
+asset type ごとの strategy を呼びます。
 
-高レベルの流れ:
+大まかな流れ:
 
 1. request payload を parse する
-2. canonical identity を構築する
-3. 論理削除済み row を含めて duplicate identity を拒否する
-4. 型固有の入力を検証する
-5. file-backed asset の場合は `upload_kind="asset"` と `group` から保存先を解決する
-6. `AssetItemModel` を作る
-7. 型固有 detail row を作る
-8. audio / video では `verification_status = "pending"` で初期化する
-9. commit して serialize した response を返す
-10. audio / video では Arq 有効時に `verify_asset_job` を enqueue する
+2. canonical identity を作る
+3. active / deleted 両方を含めて duplicate identity を検査する
+4. create payload を validation する
+5. file-backed asset は `upload_kind="asset"` と `group` で保存先を解決する
+6. `AssetItemModel` を作成する
+7. detail row を作成する
+8. audio / video は `verification_status = "pending"` で作成する
+9. commit 後に response を serialize する
+10. audio / video は ARQ 有効時に `verify_asset_job` を enqueue する
 
-file-backed asset では、strategy 自体は物理パスを組み立てません。保存先は中央 resolver によって決まり、`storage_path` には `assets/<group>/...` が保存されます。
+file-backed asset の保存先:
 
-## 型別 create 挙動
+- 実ファイル: `uploads/assets/<group>/...`
+- DB `storage_path`: `assets/<group>/...`
+
+## asset type ごとの create 契約
 
 ### Audio
 
@@ -65,14 +70,10 @@ file-backed asset では、strategy 自体は物理パスを組み立てませ�
 - 必須: `file`
 - 任意: `group`, `title`, `duration_ms`, `note`, `meta`
 - identity: SHA-256 content hash
-- `title` を省略すると filename から fallback title を作る
-- 保存挙動:
-  - `group` の default は `general`
-  - 保存先は `uploads/assets/<group>/...`
-  - `storage_path` は `assets/<group>/...`
+- title 未指定時は filename stem から fallback
 - verification:
   - create 時点の metadata は provisional
-  - response は `verification_status = "pending"` で始まる
+  - response は `verification_status = "pending"`
 
 ### Video
 
@@ -80,15 +81,11 @@ file-backed asset では、strategy 自体は物理パスを組み立てませ�
 - 必須: `file`
 - 任意: `group`, `title`, `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
 - identity: SHA-256 content hash
-- 現在は `.mp4` のみ受け付ける
-- `title` を省略すると filename から fallback title を作る
-- 保存挙動:
-  - `group` の default は `general`
-  - 保存先は `uploads/assets/<group>/...`
-  - `storage_path` は `assets/<group>/...`
+- file extension は `.mp4` のみ許可
+- title 未指定時は filename stem から fallback
 - verification:
   - create 時点の metadata は provisional
-  - response は `verification_status = "pending"` で始まる
+  - response は `verification_status = "pending"`
 
 ### Image
 
@@ -96,22 +93,17 @@ file-backed asset では、strategy 自体は物理パスを組み立てませ�
 - 必須: `file`
 - 任意: `group`, `title`, `width`, `height`, `note`, `meta`
 - identity: SHA-256 content hash
-- `title` を省略すると filename から fallback title を作る
-- `width == 0` または `height == 0` の場合は画像から自動検出する
-- 保存挙動:
-  - `group` の default は `general`
-  - 保存先は `uploads/assets/<group>/...`
-  - `storage_path` は `assets/<group>/...`
-- verification:
-  - generic image asset は現状 `not_required`
+- title 未指定時は filename stem から fallback
+- `width == 0` または `height == 0` の場合は server が画像を読んで両方の寸法を確定する
+- verification status は `not_required`
 
 ### YouTube
 
 - request type: JSON
 - 必須: `youtube_url`
 - 任意: `title`, `note`, `meta`
-- identity: 抽出した `video_id`
-- file-backed ではないため `storage_path` は空
+- identity: `video_id`
+- file-backed ではないので `storage_path` は空文字
 
 ### Link
 
@@ -119,29 +111,44 @@ file-backed asset では、strategy 自体は物理パスを組み立てませ�
 - 必須: `url`
 - 任意: `title`, `link_type`, `site_name`, `description`, `note`, `meta`
 - identity: `normalized_url`
-- file-backed ではないため `storage_path` は空
+- file-backed ではないので `storage_path` は空文字
 
-## update 挙動
+## update 契約
 
-`PATCH` / `PUT /assets/items/{item_id}` では、共通項目のみ更新できます。
+`PATCH` / `PUT /assets/items/{item_id}` で更新できるのは共通フィールドだけです。
 
-現在更新可能なのは:
+現在更新可能な項目:
 
 - `title`
 - `note`
 
-型固有の detail field は generic update API では受け付けません。
+detail field は generic update API では更新できません。
 
-## verification ライフサイクル
+## list 契約
 
-audio / video は二段階 metadata モデルを使います。
+`GET /assets/items` は default で active asset のみ返します。
 
-1. create では client 提供 metadata を一旦受け取る
+現在の list mode:
+
+- default: active assets only
+- `deleted_only=true`: soft-deleted assets only
+
+generic な `include_deleted` mode はありません。
+
+response には `deleted_at` が含まれます。
+
+## verification lifecycle
+
+audio / video では technical metadata を server 側で検証します。
+
+流れ:
+
+1. create 時に client 提供 metadata を一旦保存する
 2. background verification が保存済みファイルから server-side metadata を計算する
-3. 差分があれば detail row を server-side 値で上書きする
-4. 各 verification 試行は `asset_item_verification_logs` に監査ログを書き込む
+3. 差分があれば detail row を server-side の値で更新する
+4. 結果を `asset_item_verification_logs` に記録する
 
-status 値:
+status:
 
 - `not_required`
 - `pending`
@@ -149,17 +156,17 @@ status 値:
 - `mismatch`
 - `verification_failed`
 
-verification 時の file 解決は、保存された `assets/<group>/...` path を使います。
+verification 対象 file の解決には、保存済みの `assets/<group>/...` path を使います。
 
 ## delete / restore / purge
 
 ### Soft Delete
 
-`DELETE /assets/items/{item_id}` は論理削除です。
+`DELETE /assets/items/{item_id}` は soft delete です。
 
-現在の挙動:
+流れ:
 
-1. asset を読む
+1. active asset を取得する
 2. deleted 状態にする
 3. 必要なら `soft_delete_relation_cleanup` を呼ぶ
 4. commit する
@@ -167,43 +174,41 @@ verification 時の file 解決は、保存された `assets/<group>/...` path �
 影響:
 
 - row は DB に残る
-- duplicate identity 判定からも見え続ける
-- 所有ファイルはこの時点では消さない
+- duplicate identity 判定では引き続き見える
+- 所有ファイルはこの時点では削除しない
 
 ### Restore
 
-`POST /assets/items/{item_id}/restore` は論理削除済み asset を restore します。
+`POST /assets/items/{item_id}/restore` は soft-deleted asset を restore します。
 
-現在の挙動:
+流れ:
 
-1. deleted row を含めて asset を読む
-2. active な asset なら reject
-3. `deleted_at` をクリアする
+1. deleted row を含めて asset を取得する
+2. active asset だった場合は reject する
+3. `deleted_at` を clear する
 4. commit する
 
 ### Purge
 
 purge は HTTP API ではなく `AssetPurgeService` と `purge_assets` task が担当します。
 
-現在の挙動:
+流れ:
 
 1. retention cutoff より古い soft-deleted asset を探す
 2. 必要なら `purge_relation_cleanup` を呼ぶ
-3. file-backed asset の所有ファイルがあれば削除する
+3. file-backed asset の所有ファイルを削除する
 4. asset row を hard delete する
 
-ファイル削除対象:
+所有ファイル削除の対象:
 
 - `audio`
 - `video`
 - `voice`
 - `image`
 
-file-backed asset の purge では、保存された `assets/<group>/...` path から物理ファイルを解決します。
-
 ## request 例
 
-image を作成:
+image:
 
 ```bash
 curl -X POST http://localhost:8110/assets/images \
@@ -215,7 +220,7 @@ curl -X POST http://localhost:8110/assets/images \
   -F "meta={\"role\":\"cover\"}"
 ```
 
-audio を作成:
+audio:
 
 ```bash
 curl -X POST http://localhost:8110/assets/audios \
@@ -224,8 +229,11 @@ curl -X POST http://localhost:8110/assets/audios \
   -F "title=PV Audio"
 ```
 
-## 現在のギャップ
+## 現在の制約
 
-- `voice` 用の generic HTTP create endpoint はまだない
+- `voice` 用の generic HTTP create endpoint はない
 - purge は task / service 経由で、HTTP endpoint はない
-- restore は soft delete hook で外された project 側 relation を再構築しない
+- restore は generic asset の deleted state だけを戻す
+- project 側 relation の復元までは generic core では保証しない
+
+Last updated: 2026-03-28

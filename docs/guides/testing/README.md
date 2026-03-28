@@ -1,64 +1,68 @@
 # Fast Domain Testing Guide
 
-このディレクトリは、fast-domain のテスト方針の入口です。  
-テストを書くときは、このファイルを最初に読んでください。
+この guide は fast-domain のテスト方針の入口です。
+テストを書く前に、まずこのページでテストの層と使う fixture を確認してください。
 
 ## 読み順
 
 1. まずこの `README.md` を読む
-2. 基本方針を確認するために [Basic Testing](./basic_testing.md) を読む
-3. async repository / async service を扱う場合は [Async Testing](./async_testing.md) を読む
+2. 基本方針を確認したい場合は [Basic Testing](./basic_testing.md) を読む
+3. async repository / async service を触る場合は [Async Testing](./async_testing.md) を読む
 4. `fast_domain.assets` を触る場合は [Assets Testing](./assets_testing.md) を読む
 
-## 何を判断するためのガイドか
+## 最初に決めること
 
-このガイド群では、主に次を判断します。
+この guide では、最初に次を決める前提です。
 
-- Unit Test と Integration Test のどちらを書くべきか
-- `db_test` と `async_db_test` のどちらを使うべきか
-- `test_config` や `auth_client_factory` を使うべきか
-- auth を含むテストで sync / async をどう揃えるか
-- assets の責務分離に沿って、どの層をテストするか
+- Unit Test と Integration Test のどちらで扱うか
+- `db_test` と `async_db_test` のどちらを使うか
+- `test_config` や `auth_client_factory` が必要か
+- auth を含むテストで sync / async のどちらを使うか
+- assets 変更なら assets 専用ルールに従うか
 
-## クイックルール
+## テストの層
 
-### Unit Test を使う場面
+### Unit Test
 
-- デコレータや service の分岐
+次のような内部契約を確認するときに使います。
+
+- decorator や service の分岐
 - serializer の出力
 - validation ロジック
-- duplicate check や identity 正規化
-- 例外変換やエラーハンドリング
+- duplicate check や identity の計算
+- エラーハンドリング
 
-### Integration Test を使う場面
+### Integration Test
 
-- 実 DB 永続化
-- endpoint の request / response 契約
+次のような実 DB や API 境界を確認するときに使います。
+
+- DB 永続化
+- endpoint の request / response
 - file upload
 - purge / restore
-- 関連モデルや cascade の確認
+- 関連 model や cascade の挙動
 
 ## よく使う fixture
 
 - `db_test`
-  - sync DB の統合テスト
+  - sync DB を使うテスト
 - `async_db_test`
-  - async DB の統合テスト
+  - async DB を使うテスト
 - `test_config`
-  - config 依存のテスト
+  - テスト専用 config を組み立てたいとき
 - `auth_client_factory`
-  - 認証付き TestClient を複数作る
+  - 認証付き TestClient を組みたいとき
 - `auth_api_client`
-  - 認証付きの基本クライアント
+  - 認証済み API クライアントが必要なとき
 
-## 実装上の注意
+## 注意点
 
-- auth を含むテストでは、sync / async のセッションを混在させない
-- `create_db_test_users_sync()` は sync repository 前提
-- `create_db_test_users()` は async repository 前提
-- `docs/guides/testing_guide.md` は旧パスであり、現在の入口はこの `README.md`
+- auth を使うテストでは sync / async セッションを混在させない
+- `create_db_test_users_sync()` は sync repository 用
+- `create_db_test_users()` は async repository 用
+- 古い `docs/guides/testing_guide.md` ではなく、この `README.md` を入口として使う
 
-## 実行コマンド
+## よく使うコマンド
 
 ```bash
 poetry run pytest -v
@@ -68,7 +72,7 @@ poetry run pytest tests/integration_tests/ -v
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
-## 関連ドキュメント
+## 関連ガイド
 
 - [Basic Testing](./basic_testing.md)
 - [Async Testing](./async_testing.md)
