@@ -1,5 +1,7 @@
 # Issue: テスト内でDBを自動準備する運用の確立
 
+> 履歴注記: この文書は完了当時の記録です。現行のテスト入口は `docs/guides/testing/README.md` を優先してください。
+
 ## ステータス
 - **作成日**: 2026-02-04
 - **完了日**: 2026-02-05
@@ -59,4 +61,4 @@
 
 ## 関連ドキュメント
 - docs/guides/testing/README.md
-- submod/repom/docs/guides/testing/testing_guide.md
+- submod/repom/docs/guides/testing/README.md

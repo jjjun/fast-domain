@@ -1,5 +1,7 @@
 # Issue #001: テスト環境の改善
 
+> 履歴注記: この文書は完了当時の記録です。現行のテスト方針は `docs/guides/testing/README.md` を優先してください。
+
 ## ステータス
 - **作成日**: 2025-11-17
 - **完了日**: 2025-11-17
@@ -446,7 +448,7 @@ Phase 3（CRUDテスト + factory-boy）は **Issue #002** として分離しま
 ## 関連ドキュメント
 
 - [Architecture Vision](../guides/architecture_vision.md) - プロジェクトゴール
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing/testing_guide.md) - Transaction Rollbackパターン
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollbackパターン
 - [SQLAlchemy Documentation](https://docs.sqlalchemy.org/en/20/) - メタデータ管理
 
 ---

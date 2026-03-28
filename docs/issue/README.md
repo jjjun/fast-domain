@@ -10,6 +10,11 @@ Fast Domain プロジェクトの問題管理。
 ### completed/ - 完了済み
 完了したタスクを連番で管理（001, 002, ...）。
 
+注意:
+- `completed/` は当時の実装・判断を残す履歴です
+- 現行仕様の判断は `docs/guides/` を優先してください
+- 誤参照を防ぐため、明確なリンク切れや旧入口への参照のみ最小修正することがあります
+
 ## 🔄 ワークフロー
 
 ```
@@ -98,6 +103,7 @@ Fast Domain プロジェクトの問題管理。
 - [#038: create_user スクリプトの auth 配下移設と Invoke タスク化](completed/038_auth_create_admin_task_relocation.md)
 - [#039: Invoke 一覧で Arq worker タスクが二重表示される](completed/039_invoke_arq_task_duplicate_discovery.md)
 - [#040: assets 関連 Invoke タスクが task discovery に載らない](completed/040_assets_invoke_tasks_not_registered.md)
+- [#041: guides / エージェント向け指示の整合性監査と再編](completed/041_guides_and_agent_instructions_consistency_audit.md)
 
 
 

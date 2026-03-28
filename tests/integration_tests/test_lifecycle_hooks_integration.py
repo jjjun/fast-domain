@@ -1,6 +1,6 @@
 """Integration tests for lifecycle hooks with real FastAPI app.
 
-Testing Guide 参照: docs/guides/testing_guide.md
+Testing Guide 参照: docs/guides/testing/README.md
 - 実際のアプリケーション起動をテスト
 - 複数 lifecycle hooks の動作確認
 - 起動・終了の順序検証

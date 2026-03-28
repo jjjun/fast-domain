@@ -1,54 +1,64 @@
 # Fast Domain Testing Guide
 
-This directory documents the testing rules used in `fast-domain`.
+このディレクトリは、fast-domain のテスト方針の入口です。  
+テストを書くときは、このファイルを最初に読んでください。
 
-## Reading Order
+## 読み順
 
-1. Read [basic_testing.md](./basic_testing.md) first.
-2. Read [async_testing.md](./async_testing.md) when the target code uses async repositories or async services.
-3. Read [assets_testing.md](./assets_testing.md) when working on `fast_domain.assets`.
-4. Use [repository_pattern_guide.md](../repository_pattern_guide.md) as background when the repository pattern choice affects the test design.
+1. まずこの `README.md` を読む
+2. 基本方針を確認するために [Basic Testing](./basic_testing.md) を読む
+3. async repository / async service を扱う場合は [Async Testing](./async_testing.md) を読む
+4. `fast_domain.assets` を触る場合は [Assets Testing](./assets_testing.md) を読む
 
-## What Each Page Covers
+## 何を判断するためのガイドか
 
-- [basic_testing.md](./basic_testing.md)
-  Covers the overall Unit Test vs Integration Test split, fixture usage, factory usage, and mock vs real DB decisions.
-- [async_testing.md](./async_testing.md)
-  Covers async test patterns, async repository setup, and transaction-aware async testing.
-- [assets_testing.md](./assets_testing.md)
-  Covers the assets-specific test split, metadata patching rules, serializer vs API responsibilities, and current best practices.
+このガイド群では、主に次を判断します。
 
-## Quick Decision Rules
+- Unit Test と Integration Test のどちらを書くべきか
+- `db_test` と `async_db_test` のどちらを使うべきか
+- `test_config` や `auth_client_factory` を使うべきか
+- auth を含むテストで sync / async をどう揃えるか
+- assets の責務分離に沿って、どの層をテストするか
 
-Use unit tests when you are testing:
+## クイックルール
 
-- strategy validation logic
-- service branching and error handling
-- serializer output
-- identity normalization or duplicate checks
+### Unit Test を使う場面
 
-Use integration tests when you are testing:
+- デコレータや service の分岐
+- serializer の出力
+- validation ロジック
+- duplicate check や identity 正規化
+- 例外変換やエラーハンドリング
 
-- endpoint request and response contracts
-- real DB persistence
-- file upload behavior
-- purge behavior
-- model relationships and cascade delete behavior
+### Integration Test を使う場面
 
-## Common Fixtures
+- 実 DB 永続化
+- endpoint の request / response 契約
+- file upload
+- purge / restore
+- 関連モデルや cascade の確認
+
+## よく使う fixture
 
 - `db_test`
-  For sync DB integration tests
+  - sync DB の統合テスト
 - `async_db_test`
-  For async DB integration tests
+  - async DB の統合テスト
 - `test_config`
-  For config-aware tests
+  - config 依存のテスト
 - `auth_client_factory`
-  For authenticated API tests
-- `assets_api_client`
-  For `/assets` endpoint tests
+  - 認証付き TestClient を複数作る
+- `auth_api_client`
+  - 認証付きの基本クライアント
 
-## Common Commands
+## 実装上の注意
+
+- auth を含むテストでは、sync / async のセッションを混在させない
+- `create_db_test_users_sync()` は sync repository 前提
+- `create_db_test_users()` は async repository 前提
+- `docs/guides/testing_guide.md` は旧パスであり、現在の入口はこの `README.md`
+
+## 実行コマンド
 
 ```bash
 poetry run pytest -v
@@ -58,7 +68,7 @@ poetry run pytest tests/integration_tests/ -v
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
-## Related Guides
+## 関連ドキュメント
 
 - [Basic Testing](./basic_testing.md)
 - [Async Testing](./async_testing.md)
@@ -66,4 +76,4 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 - [Decorators Guide](../decorators/README.md)
 - [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md)
 
-Last updated: 2026-03-12
+Last updated: 2026-03-28

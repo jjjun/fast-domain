@@ -2,7 +2,7 @@
 
 このドキュメントは fast-domain の認証機能の実装位置と主要導線を確認するためのメモです。
 
-最終更新: 2026-03-27
+最終更新: 2026-03-28
 
 ## 現行構成
 
@@ -43,6 +43,12 @@
 - `auth.default_admin_password`
 - `auth.default_admin_role`
 - `auth.base_path`
+
+現状の default admin 既定値:
+
+- `auth.default_admin_email = "admin@localhost"`
+- `auth.default_admin_password = "admin123"`
+- `auth.default_admin_role = "admin"`
 
 ## 自動登録の前提
 

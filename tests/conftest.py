@@ -429,7 +429,7 @@ def auth_client_factory_async(async_db_test):
     Note:
         - auth_client_factory (既存) + create_db_test_users_sync(): Sync Repository 用
         - auth_client_factory_async (新規) + create_db_test_users(): Async Repository 用
-        - 詳細は docs/guides/testing_guide.md を参照
+        - 詳細は docs/guides/testing/README.md と docs/guides/testing/async_testing.md を参照
 
     See Also:
         - auth_client_factory: Sync Repository 用のファクトリ

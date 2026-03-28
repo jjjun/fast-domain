@@ -45,7 +45,7 @@ def require_role(required_role: str | UserRole) -> Callable[[F], F]:
         @wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             # 認証が無効な場合はチェックをスキップ
-            if not config.enable_auth:
+            if not config.auth.enable:
                 return await func(*args, **kwargs)
 
             # current_user を取得（依存関数を手動で呼び出し）
@@ -84,7 +84,7 @@ def require_auth() -> Callable[[F], F]:
         @wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             # 認証が無効な場合はチェックをスキップ
-            if not config.enable_auth:
+            if not config.auth.enable:
                 return await func(*args, **kwargs)
 
             # 認証チェックは get_current_active_user 依存関数で行われる

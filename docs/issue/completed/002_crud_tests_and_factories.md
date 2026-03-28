@@ -1,5 +1,7 @@
 # Issue #002: CRUDテストとファクトリの導入
 
+> 履歴注記: この文書は完了当時の記録です。現行のテスト方針は `docs/guides/testing/README.md` を優先してください。
+
 ## ステータス
 - **作成日**: 2025-11-17
 - **完了日**: 2025-11-18
@@ -270,7 +272,7 @@ poetry run pytest tests/ -v
 
 - [Issue #001: テスト環境の改善](./001_test_environment_improvements.md) - 前提条件
 - [Architecture Vision](../guides/architecture_vision.md) - 将来のドメインモデル設計
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing/testing_guide.md) - Transaction Rollbackパターン
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollbackパターン
 - [factory-boy Documentation](https://factoryboy.readthedocs.io/) - テストファクトリの使用方法
 
 ---

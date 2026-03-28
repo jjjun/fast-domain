@@ -54,8 +54,8 @@ class AuthConfig:
     require_email_verification: bool = field(default=False)
 
     # 初期管理者ユーザー設定（create-admin コマンド用）
-    default_admin_email: str = field(default="admin@a-yack.com")
-    default_admin_password: str = field(default="admin")
+    default_admin_email: str = field(default="admin@localhost")
+    default_admin_password: str = field(default="admin123")
     default_admin_role: str = field(default="admin")
 
     # パスワードハッシュ化アルゴリズム

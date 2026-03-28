@@ -1,5 +1,7 @@
 ﻿# Issue #025: fast-domain の Redis 管理を repom に統合
 
+> 履歴注記: この文書は完了当時の記録です。参照先 guide は現行 path に合わせて最小修正しています。
+
 **ステータス:** ✅ 完了
 
 **作成日:** 2026-02-23
@@ -298,7 +300,7 @@ fast-domain は現在独自に Redis Docker 管理を行っていますが、rep
 - **Issue #043**: Docker Compose プロジェクト名の分離（repom）
 - [docker_manager_guide.md](../../submod/repom/docs/guides/features/docker_manager_guide.md)
 - [redis_manager_guide.md](../../submod/repom/docs/guides/redis/redis_manager_guide.md)
-- [repom testing_guide.md](../../../submod/repom/docs/guides/testing/testing_guide.md)
+- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md)
 
 ---
 

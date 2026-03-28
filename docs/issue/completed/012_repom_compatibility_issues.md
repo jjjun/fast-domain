@@ -1,4 +1,6 @@
 ﻿ # Issue #012: repom 互換性問題（API 変更とバグ）
+ 
+> 履歴注記: この文書は完了当時の記録です。現行の testing guide 参照先は `submod/repom/docs/guides/testing/README.md` です。
 
 ## ステータス
 - **作成日**: 2025-12-27
@@ -98,7 +100,7 @@ def get_config_from_hook(config: dataclass) -> dataclass:
 > 
 > **対処方法**: トランザクション分離をテストしたい場合は、ファイルベースDBを使用
 
-参照: `submod/repom/docs/guides/testing/testing_guide.md` (line 666-690)
+参照: `submod/repom/docs/guides/testing/README.md`
 
 **修正内容（2025-12-28）**:
 

@@ -726,7 +726,7 @@ async def create_db_test_users(
     Note:
         - API エンドポイントのテストには `create_test_user_with_role()` を使用
         - Repository から User 参照が必要な場合にこの関数を使用
-        - 詳細は docs/guides/testing_guide.md を参照
+        - 詳細は docs/guides/testing/README.md を参照
 
     See Also:
         - create_test_user_with_role: API テスト用のユーザー作成
@@ -835,7 +835,7 @@ def create_db_test_users_sync(
     Note:
         - **auth_client_factory と組み合わせる場合はこの関数を使用**
         - auth_client_factory_async と組み合わせる場合は create_db_test_users() を使用
-        - 詳細は docs/guides/testing_guide.md の「セッション使い分けガイド」を参照
+        - 詳細は docs/guides/testing/README.md と docs/guides/testing/async_testing.md を参照
 
     See Also:
         - create_db_test_users: Async 版（auth_client_factory_async 用）

@@ -1,6 +1,6 @@
 """Unit tests for lifecycle hooks functionality.
 
-Testing Guide 参照: docs/guides/testing_guide.md
+Testing Guide 参照: docs/guides/testing/README.md
 - Mock を使用した高速なロジックテスト
 - load_lifecycle_hooks() のエラーハンドリング
 - _combine_lifecycle_hooks() の順序検証

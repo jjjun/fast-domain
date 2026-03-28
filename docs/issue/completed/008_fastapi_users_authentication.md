@@ -1,5 +1,9 @@
 # Issue #008: ユーザ管理と認証機能の実装（FastAPI Users統合）
 
+> 履歴注記: この文書は完了当時の記録です。認証設定の現行名称・運用は `docs/guides/auth/README.md` と `src/fast_domain/auth/config.py` を優先してください。
+
+> 補足: 本文中の `config.enable_auth` などの旧設定名は当時の表記です。現行実装では `config.auth.enable` など `config.auth.*` 配下を使用します。
+
 ## ステータス
 - **作成日**: 2025-12-14
 - **完了日**: 2025-12-14
