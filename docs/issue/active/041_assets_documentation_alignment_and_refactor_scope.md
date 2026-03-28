@@ -4,22 +4,25 @@
 - **作成日**: 2026-03-28
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（調査完了、実施方針待ち）
+- **状態**: Active（docs 修復完了、設計整理中）
 
 ## 背景
 
 assets 機能には直近で修正が多く入っており、現行 guide と実装の乖離確認を優先して行った。
 
-今回の調査では、API・設定・verification・purge・sync ingestion の挙動自体には大きな乖離は見つからなかった。`tests/unit_tests/assets` と `tests/integration_tests/assets` も green で、現行契約は概ね維持されている。
+初回調査では、API・設定・verification・purge・sync ingestion の挙動自体には大きな乖離は見つからなかった。`tests/unit_tests/assets` と `tests/integration_tests/assets` も green で、現行契約は概ね維持されている。
 
-一方で、次の 2 点は明確な改善対象だった。
+その後、入口 guide の文字化け修復を行い、assets のリファクタリング方針について次の合意が得られた。
 
-1. guide の一部が文字化けしており、guide-first 運用を阻害している
-2. assets の create 系実装が戦略クラス、作成 service、sync ingestion service に分散しており、今後の保守・拡張コストが高い
+1. `voice` は generic core から段階的に外す
+2. file-backed create は共通パイプライン化する
+3. strategy の責務は型固有ロジックへ縮小する
+4. `SyncAssetIngestionService` は入口責務に寄せ、下流処理は create pipeline と共有する
+5. task / worker からの画像ダウンロード経由 ingestion についても guide を補強する
 
 ## 確認できた事実
 
-### 1. 挙動面の大きな乖離は現時点では見つかっていない
+### 1. 現状挙動に大きな破綻はない
 
 - `src/fast_domain/assets/api/asset_routes.py` の公開 API は guide 記述と概ね一致
 - `src/fast_domain/assets/config.py` と `src/fast_domain/config_hook.py` の有効化方針は `docs/guides/assets/configuration.md` と整合
@@ -28,57 +31,133 @@ assets 機能には直近で修正が多く入っており、現行 guide と実
   - `poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov`
   - 結果: `131 passed, 1 skipped`
 
-### 2. ドキュメントの可読性に問題がある
+### 2. docs 修復は完了した
 
-以下は UTF-8 として読めず、内容確認の入口として機能していない。
+UTF-8 として正常に読めない状態だった入口文書を、現行実装に合わせて修復済み。
 
 - `docs/guides/README.md`
 - `docs/guides/testing/README.md`
 - `docs/guides/assets/usage.md`
 - `docs/guides/assets/api_and_lifecycle.md`
+- `docs/guides/feature/README.md`
+- `docs/guides/config_hook.md`
 
-assets の英語パートだけを追えば現状把握は可能だが、日本語説明の多くが崩れているため、仕様確認コストが高い。
+### 3. `voice` は generic core に残すより consumer project 側責務に寄せる方が自然
 
-### 3. create 系の責務が分散している
+現行コードでは `voice` 型は model / serializer / purge 対象には残っているが、generic HTTP create endpoint は存在しない。
 
-現状の create 系ロジックは次のように分かれている。
+`voice` が必要とする情報は、音声ファイル本体だけでなく次のような project-specific 情報を伴いやすい。
 
-- API 層: multipart / JSON の入力解決
-- `AssetCreateService`: strategy 呼び出しと verification enqueue
-- 各 strategy: title fallback、identity、upload、model 永続化、rollback cleanup
-- `SyncAssetIngestionService`: image 専用の別 create-or-link 実装
+- provider
+- external voice ID
+- external generation ID
+- source text / prompt
+- generation parameters
+- 話者やキャラクターの意味付け
 
-特に file-backed assets（audio/video/image）で似た処理が各 strategy に重複しており、sync ingestion 側でも近い責務を再実装している。
+このため、fast-domain 側は generic `audio` に留め、consumer project 側で `asset_items.id` に紐づく付随テーブルまたは中間テーブルを持つ方針で整理する。
 
-この状態だと、今後 `voice` の扱い見直し、file-backed type の追加、ingestion 経路追加、verification 仕様変更を行う際に修正点が分散しやすい。
+## 現在の合意事項
+
+### 1. `voice` を generic core から段階的に外す
+
+方針:
+
+- fast-domain は generic `audio` を提供する
+- consumer project 側で project-specific な voice 拡張テーブルを持つ
+- 紐付け先は `asset_item_audio.id` ではなく `asset_items.id` を優先する
+- `voice` の provider 依存 metadata や業務意味付けは fast-domain に持ち込まない
+
+移行用の補助資料:
+
+- `docs/guides/tmp/voice_asset_consumer_migration_instructions.md`
+- `docs/guides/tmp/project_specific_voice_asset_extension.md`
+
+### 2. file-backed create を共通パイプライン化する
+
+対象:
+
+- `audio`
+- `video`
+- `image`
+
+現状は各 strategy に次の処理が重複している。
+
+- title fallback
+- identity 計算
+- duplicate check
+- upload
+- `AssetItemModel` 作成
+- rollback cleanup
+
+これらを service 層または専用 pipeline に集約する。
+
+### 3. strategy の責務を縮小する
+
+strategy は次に寄せる。
+
+- 型固有 validation
+- 型固有 detail model の構築
+- 型固有 metadata / verification 初期値の定義
+
+逆に、共通化する責務:
+
+- upload
+- persist
+- commit / rollback cleanup
+- file-backed create の共通 orchestration
+
+### 4. `SyncAssetIngestionService` の責務境界を整理する
+
+今後は `SyncAssetIngestionService` を次の責務に寄せる。
+
+- URL から bytes を得る
+- create-or-link policy を決める
+- task / worker / CLI の入口として振る舞う
+
+一方で、下流の identity / upload / persist は file-backed create pipeline と共有する。
+
+### 5. docs 追加が必要
+
+特に補強すべき対象:
+
+- task / worker からの画像ダウンロード経由 ingestion
+- consumer project 側での project-specific voice 拡張
+- `voice` 廃止に伴う移行手順
 
 ## 問題説明
 
-assets 機能は現時点で壊れてはいないが、ドキュメント入口の破損と create 系責務の分散により、今後の安全なリファクタリングや機能追加がやりにくい。
+assets 機能は現時点で壊れてはいないが、今後の安全なリファクタリングや機能追加に向けて、generic core と consumer project の責務境界を明確にし直す必要がある。
 
-特に guide-first を前提にするこのリポジトリでは、guide の文字化けは運用上の実害がある。
+特に `voice` は generic asset として固定仕様化するより、consumer project 側で voice 生成文脈を持つ設計に寄せた方が一貫性が高い。
 
 ## 期待される状態
 
 - assets 関連 guide が UTF-8 で正常に読める
-- guide の主要説明が現行コードと一対一で対応する
-- create 系処理が共通パイプラインとして整理され、strategy は asset type 固有責務に寄せられる
+- `voice` の位置付けが明確になり、consumer project での持ち方が整理される
+- file-backed create が共通パイプラインとして整理される
+- strategy が型固有ロジックに集中する
 - sync ingestion と HTTP create が共有できる責務境界が明確になる
 
 ## 実装計画案
 
-1. 文字化けしている guide を UTF-8 で再整備し、assets の入口文書を復旧する
-2. assets create フローを棚卸しし、共通化可能な責務を分類する
-3. file-backed create 共通処理を service 層または専用 pipeline に抽出する
-4. sync ingestion service が共有すべき処理と専用の create-or-link ポリシーを分離する
-5. 必要なら `voice` の generic core 上の位置付けを再定義する
+1. `voice` 廃止方針と consumer project 側移行ガイドを整備する
+2. `voice` を generic core から外す段階的移行計画を作る
+3. file-backed create pipeline の責務一覧を作る
+4. `audio` / `video` / `image` の create 実装を pipeline へ寄せる
+5. `SyncAssetIngestionService` の下流処理を pipeline 共有へ寄せる
+6. task / worker ingestion guide を追加または拡張する
 
 ## 完了基準
 
-- [ ] `docs/guides/README.md` と assets 関連 guide が文字化けなく読める
-- [ ] assets guide の説明が現行 API / config / lifecycle / testing と一致する
-- [ ] create 系責務の分割案が文書化される
-- [ ] 少なくとも file-backed create の共通化方針が決まり、実装着手できる状態になる
+- [x] 入口 guide の文字化けが修復される
+- [x] assets guide の主要説明が現行 API / config / lifecycle / testing と一致する
+- [x] `voice` を generic core から外す方針が合意される
+- [x] consumer project 向け移行メモが追加される
+- [ ] `voice` 撤去の段階的実装計画が固まる
+- [ ] file-backed create 共通パイプラインの設計が固まる
+- [ ] strategy の責務縮小案がコード構成レベルで整理される
+- [ ] `SyncAssetIngestionService` との責務境界が文書化される
 
 ## 関連ドキュメント
 
@@ -88,6 +167,8 @@ assets 機能は現時点で壊れてはいないが、ドキュメント入口�
 - `docs/guides/assets/usage.md`
 - `docs/guides/assets/api_and_lifecycle.md`
 - `docs/guides/testing/assets_testing.md`
+- `docs/guides/tmp/voice_asset_consumer_migration_instructions.md`
+- `docs/guides/tmp/project_specific_voice_asset_extension.md`
 - `src/fast_domain/assets/api/asset_routes.py`
 - `src/fast_domain/assets/services/asset_create_service.py`
 - `src/fast_domain/assets/services/sync_asset_ingestion_service.py`
