@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from invoke import Collection, task as invoke_task
 
+from fast_domain.auth.dependencies import get_current_active_user
+from fast_domain.auth.models import User
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.routes import create_task_router
 from fast_domain.invoke.service import (
@@ -46,6 +48,20 @@ def app():
     app = FastAPI()
     router = create_task_router()
     app.include_router(router)
+
+    async def override_get_current_active_user():
+        return User(
+            id=1,
+            email="admin@example.com",
+            hashed_password="hashed",
+            role="admin",
+            display_name="Admin User",
+            is_active=True,
+            is_verified=True,
+            is_superuser=False,
+        )
+
+    app.dependency_overrides[get_current_active_user] = override_get_current_active_user
     return app
 
 

@@ -6,11 +6,12 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config as fast_domain_config
 from fast_domain.files import file_upload_service
 from fast_domain.files.service import FileUploadService
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user_with_role("admin"))])
 
 
 @router.post("/files/upload")

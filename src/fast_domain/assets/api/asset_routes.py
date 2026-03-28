@@ -6,6 +6,7 @@ from repom.database import get_async_db_session
 from repom import build_order_by_query_depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType
@@ -51,7 +52,11 @@ from fast_domain.exceptions import (
     ValidationError,
 )
 
-router = APIRouter(prefix="/assets", tags=["assets"])
+router = APIRouter(
+    prefix="/assets",
+    tags=["assets"],
+    dependencies=[Depends(get_current_user_with_role("admin"))],
+)
 
 
 def parse_meta_field(meta: str) -> dict:

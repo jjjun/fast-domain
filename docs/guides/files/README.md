@@ -14,6 +14,8 @@ assets 用ファイル保存とは分離され、`files/<group>/...` を基準�
 
 ### `POST /files/upload`
 
+現在は admin 限定 endpoint です。
+
 multipart upload を受け取り、通常ファイルとして保存します。
 
 入力:
@@ -25,8 +27,16 @@ multipart upload を受け取り、通常ファイルとして保存します。
 
 ### `GET /files/{file_path:path}`
 
+現在は admin 限定 endpoint です。
+
 保存済みファイルを返します。  
 path traversal を避けるため、upload root 配下かどうかを検証します。
+
+期待値:
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200`
 
 ## 保存レイアウト
 

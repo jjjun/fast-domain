@@ -7,6 +7,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def _build_admin_user():
+    from fast_domain.auth.models import User
+
+    return User(
+        id=1,
+        email="admin@example.com",
+        hashed_password="hashed",
+        role="admin",
+        display_name="Admin User",
+        is_active=True,
+        is_verified=True,
+        is_superuser=False,
+    )
+
+
 @pytest.fixture(autouse=True)
 def enable_assets_feature():
     from fast_domain.config import config
@@ -38,6 +53,7 @@ def enable_assets_feature():
 def assets_api_client(db_test, async_db_test) -> TestClient:
     from fast_domain import create_app
     from fast_domain.assets.api.asset_routes import router as assets_router
+    from fast_domain.auth.dependencies import get_current_active_user
     from fast_domain.testing import create_test_client
     from repom.database import get_async_db_session
 
@@ -47,7 +63,11 @@ def assets_api_client(db_test, async_db_test) -> TestClient:
     async def override_get_async_db_session():
         yield async_db_test
 
+    async def override_get_current_active_user():
+        return _build_admin_user()
+
     app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    app.dependency_overrides[get_current_active_user] = override_get_current_active_user
     try:
         yield client
     finally:

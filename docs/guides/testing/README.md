@@ -55,6 +55,63 @@
 - `auth_api_client`
   - 認証済み API クライアントが必要なとき
 
+## auth 付き API テストの標準パターン
+
+admin 限定 endpoint を test するときは、まず次の 3 パターンを揃えます。
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200` / `201`
+
+主に使う helper:
+
+- `create_auth_test_client()`
+- `auth_client_factory`
+- `auth_api_client`
+- `create_test_user_with_role(...)`
+- `authenticated_request(...)`
+
+最小例:
+
+```python
+def test_admin_only_endpoint(auth_api_client):
+    response = auth_api_client.get("/admin/endpoint")
+    assert response.status_code == 401
+
+    user_auth = create_test_user_with_role(auth_api_client, role="user")
+    forbidden = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/admin/endpoint",
+        user_auth["access_token"],
+    )
+    assert forbidden.status_code == 403
+
+    admin_auth = create_test_user_with_role(auth_api_client, role="admin")
+    allowed = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/admin/endpoint",
+        admin_auth["access_token"],
+    )
+    assert allowed.status_code == 200
+```
+
+multipart upload endpoint でも考え方は同じです。
+
+```python
+response = authenticated_request(
+    auth_api_client,
+    "POST",
+    "/files/upload",
+    admin_auth["access_token"],
+    files={"file": ("poster.png", b"bytes", "image/png")},
+    data={"group": "anime"},
+)
+```
+
+Bearer / Cookie を切り替えたい場合は、`auth_client_factory(app, auth_config={...})` で backend 構成を test ごとに固定します。
+
 ## 注意点
 
 - auth を使うテストでは sync / async セッションを混在させない

@@ -15,6 +15,14 @@ def hook_config(config):
 
 API 一覧や API 実行の対象になるのは `@task(api_enabled=True)` のタスクだけです。
 
+現在の task API は admin 限定です。
+
+期待値:
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200`
+
 ```python
 from fast_domain.invoke import task
 

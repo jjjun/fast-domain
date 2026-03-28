@@ -39,6 +39,18 @@ Current generic create endpoints exist for:
 - `youtube`
 - `link`
 
+## API Access Policy
+
+現在の generic `/assets` API は admin 限定です。
+
+期待値:
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200` / `201`
+
+この方針は read / create / update / delete / restore / tag 操作を含む `/assets/*` 全体に適用します。
+
 ## Design Rules
 
 The current implementation follows these rules:

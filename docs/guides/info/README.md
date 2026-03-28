@@ -24,6 +24,14 @@ feature declaration により、`config.info.enable = True` のとき `config.in
 
 ### `GET /info`
 
+現在は admin 限定 endpoint です。
+
+期待値:
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200`
+
 返却内容の中心:
 
 - app
@@ -67,6 +75,7 @@ poetry run invoke info.fast-domain-info
 ## 関連テスト
 
 - `tests/integration_tests/test_info_routes.py`
+- `tests/integration_tests/test_info_auth_routes.py`
 - `tests/unit_tests/test_fast_domain_info.py`
 
 ## 関連ガイド

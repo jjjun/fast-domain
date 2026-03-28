@@ -16,6 +16,8 @@ from fast_domain.assets.models.asset_item import (
 @pytest.fixture
 def info_api_client(db_test, async_db_test) -> TestClient:
     from fast_domain import create_app
+    from fast_domain.auth.dependencies import get_current_active_user
+    from fast_domain.auth.models import User
     from fast_domain.info.routes import router as info_router
     from fast_domain.testing import create_test_client
     from repom.database import get_async_db_session
@@ -26,7 +28,20 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     async def override_get_async_db_session():
         yield async_db_test
 
+    async def override_get_current_active_user():
+        return User(
+            id=1,
+            email="admin@example.com",
+            hashed_password="hashed",
+            role="admin",
+            display_name="Admin User",
+            is_active=True,
+            is_verified=True,
+            is_superuser=False,
+        )
+
     app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    app.dependency_overrides[get_current_active_user] = override_get_current_active_user
     try:
         yield client
     finally:

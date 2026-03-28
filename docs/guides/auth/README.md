@@ -121,6 +121,85 @@ auth のテストでは次を参照します。
 
 Cookie auth と decorator enforcement は integration test で確認します。`create_auth_test_client()` は test 用 config を適用したあとに auth backend を再構成するため、Bearer / Cookie 切替を test ごとに扱えます。
 
+### admin 限定 API の標準パターン
+
+consumer project が admin 限定 endpoint を test するときは、まず次の 3 パターンを固定します。
+
+- 未認証: `401`
+- 認証済み user: `403`
+- 認証済み admin: `200` / `201`
+
+標準例:
+
+```python
+def test_admin_only_endpoint_requires_auth(auth_api_client):
+    response = auth_api_client.get("/admin/endpoint")
+    assert response.status_code == 401
+```
+
+```python
+def test_admin_only_endpoint_forbids_regular_user(auth_api_client):
+    auth = create_test_user_with_role(
+        auth_api_client,
+        email="user@example.com",
+        role="user",
+    )
+
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/admin/endpoint",
+        auth["access_token"],
+    )
+    assert response.status_code == 403
+```
+
+```python
+def test_admin_only_endpoint_allows_admin(auth_api_client):
+    auth = create_test_user_with_role(
+        auth_api_client,
+        email="admin@example.com",
+        role="admin",
+    )
+
+    response = authenticated_request(
+        auth_api_client,
+        "GET",
+        "/admin/endpoint",
+        auth["access_token"],
+    )
+    assert response.status_code == 200
+```
+
+このパターンは `Info`、`assets`、`Tasks`、`/files/upload`、`/files/{path}` の admin 限定 endpoint でも共通です。
+
+### Bearer / Cookie 切替の標準例
+
+認証 backend の切替は `auth_client_factory(app, auth_config={...})` を使って test ごとに固定します。
+
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": True, "enable_cookie": False},
+)
+```
+
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": False, "enable_cookie": True},
+)
+```
+
+```python
+client = auth_client_factory(
+    app,
+    auth_config={"enable_bearer": True, "enable_cookie": True},
+)
+```
+
+Bearer を明示したい test では `authenticated_request(...)` を使い、Cookie を明示したい test では login 後の client cookie をそのまま使います。
+
 ## 注意
 - auth 設定は `config.auth.*` を基準に読みます
 - custom path を使う場合は `config.auth.base_path` を確認します
