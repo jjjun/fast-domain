@@ -62,16 +62,18 @@ def get_logger(name: str) -> logging.Logger:
             # config.log_file_path を使ってデフォルト設定
             from fast_domain.config import config
 
-            if config.log_file_path:
+            log_file_path = config.log_file_path
+
+            if isinstance(log_file_path, (str, Path)) and log_file_path:
                 # ログディレクトリを作成
-                log_path = Path(config.log_file_path)
+                log_path = Path(log_file_path)
                 log_path.parent.mkdir(parents=True, exist_ok=True)
 
                 # ログレベルを設定
                 package_root_logger.setLevel(logging.DEBUG)
 
                 # FileHandler を追加
-                file_handler = logging.FileHandler(config.log_file_path, encoding='utf-8')
+                file_handler = logging.FileHandler(log_file_path, encoding='utf-8')
                 file_handler.setLevel(logging.DEBUG)
                 file_handler.setFormatter(
                     logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')

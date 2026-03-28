@@ -1,5 +1,7 @@
 """Tests for hybrid logging configuration."""
 import logging
+from unittest.mock import MagicMock
+
 from fast_domain.logging import get_logger
 
 
@@ -59,3 +61,19 @@ class TestHybridLogging:
         # fast_domain のサブロガー
         assert logger1.parent.name == "fast_domain"
         assert logger2.parent.name == "fast_domain"
+
+    def test_get_logger_ignores_non_pathlike_log_file_path(self, monkeypatch):
+        """log_file_path が path-like でない場合はハンドラーを追加しない"""
+        fast_domain_logger = logging.getLogger('fast_domain')
+
+        from fast_domain.config import config
+        monkeypatch.setattr(
+            config.__class__,
+            'log_file_path',
+            property(lambda self: MagicMock()),
+        )
+
+        logger = get_logger("test_invalid_path")
+
+        assert logger.name == "fast_domain.test_invalid_path"
+        assert len(fast_domain_logger.handlers) == 0
