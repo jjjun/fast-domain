@@ -35,7 +35,8 @@
 - decorator は FastAPI dependency ベースへ移行済み
 - `current_user` 自動注入 / check-only の両パターンを test で固定済み
 - auth backend は `configure_auth()` による再構成方式へ移行済み
-- 残作業は Cookie auth 周辺の確認と guide の最終整合
+- Cookie auth の skip は解消済み
+- auth guide / implementation check / mine-py 向け通知メモを更新済み
 
 ## 関連ドキュメント
 - [Authentication Guide](../../guides/auth/README.md)

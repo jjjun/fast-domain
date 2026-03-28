@@ -58,7 +58,6 @@ Fast Domain プロジェクトの問題管理。
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
 - [#041: assets ドキュメント整合性確認とリファクタリング範囲整理](active/041_assets_documentation_alignment_and_refactor_scope.md)
-- [#042: auth ドキュメント整合性確認とリファクタリング範囲整理](active/042_auth_documentation_alignment_and_refactor_scope.md)
 
 ## ✅ Completed Issues
 
@@ -106,6 +105,7 @@ Fast Domain プロジェクトの問題管理。
 - [#039: Invoke 一覧で Arq worker タスクが二重表示される](completed/039_invoke_arq_task_duplicate_discovery.md)
 - [#040: assets 関連 Invoke タスクが task discovery に載らない](completed/040_assets_invoke_tasks_not_registered.md)
 - [#041: guides / エージェント向け指示の整合性監査と再編](completed/041_guides_and_agent_instructions_consistency_audit.md)
+- [#042: auth ドキュメント整合性確認とリファクタリング範囲整理](completed/042_auth_documentation_alignment_and_refactor_scope.md)
 
 
 
