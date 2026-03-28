@@ -32,7 +32,7 @@ def hook_config(config: dataclass) -> dataclass:
 
 ## 有効化されるもの
 
-`config.assets.enable = True` のとき、次が有効になります。
+assets は default では無効です。`config.assets.enable = True` のとき、次が有効になります。
 
 - `config.assets.router_path` を通じた `/assets` ルート
 - `config.assets.model_location` を通じた asset model

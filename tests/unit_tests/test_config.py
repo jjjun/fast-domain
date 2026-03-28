@@ -19,6 +19,7 @@ def test_config_initialization():
 def test_router_paths_single():
     """Test setting single router path."""
     config = FastDomainConfig()
+    config.assets.enable = False
     config.router_paths = "src.routes"
 
     paths = config.get_router_paths()
@@ -28,6 +29,7 @@ def test_router_paths_single():
 def test_router_paths_multiple():
     """Test setting multiple router paths."""
     config = FastDomainConfig()
+    config.assets.enable = False
     config.router_paths = ["src.routes", "myapp.api"]
 
     paths = config.get_router_paths()
@@ -37,6 +39,7 @@ def test_router_paths_multiple():
 def test_router_paths_comma_separated():
     """Test setting router paths with comma-separated string."""
     config = FastDomainConfig()
+    config.assets.enable = False
     config.router_paths = "src.routes, myapp.api, test.routes"
 
     paths = config.get_router_paths()
@@ -46,6 +49,7 @@ def test_router_paths_comma_separated():
 def test_add_router_path():
     """Test adding router path."""
     config = FastDomainConfig()
+    config.assets.enable = False
 
     config.add_router_path("src.routes")
     assert config.get_router_paths() == ["src.routes", "fast_domain.info"]
@@ -67,9 +71,19 @@ def test_info_router_is_auto_registered_by_default():
     assert "fast_domain.info" in paths
 
 
+def test_assets_router_is_not_auto_registered_by_default():
+    """Assets router should stay disabled until the feature is enabled."""
+    config = FastDomainConfig()
+
+    paths = config.get_router_paths()
+
+    assert "fast_domain.assets" not in paths
+
+
 def test_manual_router_paths_take_priority_over_feature_auto_paths():
     """Manual paths should come first; feature auto paths are appended without duplicates."""
     config = FastDomainConfig()
+    config.assets.enable = False
     config.router_paths = ["custom.routes", "fast_domain.info"]
     config.auth.enable = True
 
@@ -81,6 +95,7 @@ def test_manual_router_paths_take_priority_over_feature_auto_paths():
 def test_info_router_is_not_added_when_disabled():
     """Info auto registration should respect info.enable flag."""
     config = FastDomainConfig()
+    config.assets.enable = False
     config.info.enable = False
 
     paths = config.get_router_paths()
@@ -179,6 +194,19 @@ def test_get_task_packages_manual_package_takes_priority():
 
     result = config.get_task_packages()
     assert result[0] == "myapp.tasks"
+
+
+def test_get_task_packages_does_not_include_assets_tasks_by_default():
+    """Assets task package should stay disabled until the feature is enabled."""
+    config = FastDomainConfig()
+    config.tasks.enable = False
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_task_packages()
+    assert result == []
 
 
 def test_get_task_packages_includes_assets_tasks_when_enabled():
@@ -294,6 +322,18 @@ def test_get_model_locations_includes_auth_and_invoke_when_enabled():
     result = config.get_model_locations()
     assert "fast_domain.auth" in result
     assert "fast_domain.invoke" in result
+
+
+def test_get_model_locations_does_not_include_assets_by_default():
+    config = FastDomainConfig()
+    config.model_locations = []
+    config.auth.enable = False
+    config.tasks.enable = False
+    config.arq.enable = False
+    config.info.enable = False
+
+    result = config.get_model_locations()
+    assert "fast_domain.assets" not in result
 
 
 def test_get_model_locations_uses_assets_custom_model_location():

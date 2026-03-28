@@ -95,7 +95,9 @@ def cleanup(session: Session, asset_id: int) -> None:
 
 ## How Enabling Works
 
-The assets feature is not enabled by default. Consumer projects are expected to set `config.assets.enable = True` in their config hook.
+The generic assets feature is not enabled by default at the config object level.
+
+Consumer projects can enable it in their config hook. `fast-domain` itself also enables it from its own `hook_config()` so the built-in runtime exposes the assets router, models, and tasks.
 
 When enabled:
 
@@ -104,6 +106,8 @@ When enabled:
 - task discovery includes resolved `config.get_task_packages()` (feature auto-add + deduplicate)
 
 This means `config.py` alone is not the whole story. Final behavior depends on the config hook flow described in [Config Hook Guide](../config_hook.md).
+
+Consumer projects can override the setting in their config hook when they want to enable the feature or customize related callbacks.
 
 ## Example Consumer Hook
 
@@ -183,4 +187,4 @@ The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and c
 
 For create-time async verification, run an ARQ worker that imports `src/fast_domain/assets/tasks/arq_worker.py` and listens for `verify_asset_job`.
 
-If a consumer project wants this task loaded through the task system, it should ensure assets task packages are included in the effective task discovery config.
+When assets are enabled, `fast-domain` will load these tasks through the effective task discovery config.

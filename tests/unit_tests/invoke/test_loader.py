@@ -40,8 +40,8 @@ class TestLoadTasksFromConfig:
             config.assets.enable = original_assets_enable
             config.info.enable = original_info_enable
 
-    def test_get_task_packages_auto_includes_auth_arq_and_info_when_enabled(self):
-        """hook_config should auto-register built-in auth/arq/info task packages."""
+    def test_get_task_packages_auto_includes_assets_auth_arq_and_info_when_enabled(self):
+        """hook_config should enable built-in assets/auth/arq/info task packages for fast-domain."""
         from fast_domain.config import FastDomainConfig
         from fast_domain.config_hook import hook_config
 
@@ -50,6 +50,7 @@ class TestLoadTasksFromConfig:
 
         packages = cfg.get_task_packages()
 
+        assert "fast_domain.assets.tasks" in packages
         assert "fast_domain.tasks" in packages
         assert "fast_domain.auth.tasks" in packages
         assert "fast_domain.arq.tasks" in packages
@@ -57,6 +58,39 @@ class TestLoadTasksFromConfig:
         assert packages.index("fast_domain.auth.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.info.tasks")
+
+    def test_assets_tasks_are_registered_under_assets_namespace(self):
+        """Assets lifecycle tasks should be discoverable under the assets namespace."""
+        from fast_domain.config import config
+        from invoke import Program
+
+        original_packages = config.tasks.task_packages
+        original_tasks_enable = config.tasks.enable
+        original_auth_enable = config.auth.enable
+        original_arq_enable = config.arq.enable
+        original_info_enable = config.info.enable
+        original_assets_enable = config.assets.enable
+        config.tasks.task_packages = None
+        config.tasks.enable = False
+        config.auth.enable = False
+        config.arq.enable = False
+        config.info.enable = False
+        config.assets.enable = True
+
+        try:
+            ns = load_tasks_from_config()
+            collection = ns.namespace if isinstance(ns, Program) else ns
+
+            assert "assets.purge-assets" in collection.task_names
+            assert "assets.restore-assets" in collection.task_names
+            assert "assets.verify-assets" in collection.task_names
+        finally:
+            config.tasks.task_packages = original_packages
+            config.tasks.enable = original_tasks_enable
+            config.auth.enable = original_auth_enable
+            config.arq.enable = original_arq_enable
+            config.info.enable = original_info_enable
+            config.assets.enable = original_assets_enable
 
     def test_arq_tasks_are_only_registered_under_tasks_namespace(self):
         """Arq worker tasks should not be duplicated at the collection root."""

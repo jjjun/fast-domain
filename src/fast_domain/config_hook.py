@@ -69,6 +69,7 @@ def hook_config(config: dataclass) -> dataclass:
         config.auth.enable = True
         config.tasks.enable = True
         config.arq.enable = True
+        config.assets.enable = True
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
         config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
