@@ -55,8 +55,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -86,6 +84,7 @@ Fast Domain プロジェクトの問題管理。
 - [#025: fast_domain_redis_repom_integration](completed/025_fast_domain_redis_repom_integration.md)
 - [#026: integrate-authenticated-test-client](completed/026_integrate-authenticated-test-client.md)
 - [#027: repom-test-db-url-configuration](completed/027_repom-test-db-url-configuration.md)
+- [#028: Invoke と Arq の統合（現行実装ベース）](completed/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](completed/029_create_invoke_task_for_arq_bridge.md)
 - [#030: 依存関係の脆弱性通知確認と対応方針整理](completed/030_dependency_vulnerability_review.md)
 - [#031: repom_reusable_sync_transaction_migration](completed/031_repom_reusable_sync_transaction_migration.md)

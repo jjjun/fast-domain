@@ -4,7 +4,7 @@
 - **作成日**: 2025-12-29
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（Phase 1-3 実装済み / Phase 4 は将来拡張）
+- **状態**: Completed（Phase 4 は将来拡張）
 - **最終更新**: 2026-03-17
 
 ## 背景
@@ -156,8 +156,8 @@ Issue #013（運用設計完了）から、次を本 issue で実装する。
 - **Issue #022: TaskLogManager 統合（完了）**
   - [024_tasklog_manager_refactor_to_unify_cli_and_api.md](../completed/024_tasklog_manager_refactor_to_unify_cli_and_api.md)
 
-- **Issue #023: create_invoke_task による Invoke-Arq ブリッジ（進行中）**
-  - [029_create_invoke_task_for_arq_bridge.md](./029_create_invoke_task_for_arq_bridge.md)
+- **Issue #023: create_invoke_task による Invoke-Arq ブリッジ（完了）**
+  - [029_create_invoke_task_for_arq_bridge.md](../completed/029_create_invoke_task_for_arq_bridge.md)
 
 ## 関連ファイル
 
