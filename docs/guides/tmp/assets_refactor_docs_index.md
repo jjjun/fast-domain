@@ -21,7 +21,7 @@ consumer project へ通知するときの資料入口です。
 
 ## 設計論点の記録
 
-- `docs/issue/active/041_assets_documentation_alignment_and_refactor_scope.md`
+- `docs/issue/completed/047_assets_documentation_alignment_and_refactor_scope.md`
 
 ## 通知時の使い分け
 

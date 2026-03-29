@@ -104,7 +104,7 @@ Fast Domain プロジェクトの問題管理。
 - [#039: Invoke 一覧で Arq worker タスクが二重表示される](completed/039_invoke_arq_task_duplicate_discovery.md)
 - [#040: assets 関連 Invoke タスクが task discovery に載らない](completed/040_assets_invoke_tasks_not_registered.md)
 - [#041: guides / エージェント向け指示の整合性監査と再編](completed/041_guides_and_agent_instructions_consistency_audit.md)
-- [#041: assets ドキュメント整合性確認とリファクタリング範囲整理](completed/041_assets_documentation_alignment_and_refactor_scope.md)
+- [#047: assets ドキュメント整合性確認とリファクタリング範囲整理](completed/047_assets_documentation_alignment_and_refactor_scope.md)
 - [#042: auth ドキュメント整合性確認とリファクタリング範囲整理](completed/042_auth_documentation_alignment_and_refactor_scope.md)
 - [#043: auth テスト標準化と consumer project 向け helper / guide 整理](completed/043_auth_testing_standardization_for_consumer_projects.md)
 - [#044: auth test client の transaction dependency 対応](completed/044_auth_test_client_transaction_dependency_support.md)

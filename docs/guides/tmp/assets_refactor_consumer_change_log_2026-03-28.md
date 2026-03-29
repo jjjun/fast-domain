@@ -43,7 +43,7 @@
 
 参照:
 
-- `docs/issue/active/041_assets_documentation_alignment_and_refactor_scope.md`
+- `docs/issue/completed/047_assets_documentation_alignment_and_refactor_scope.md`
 
 ### 4. `SyncAssetIngestionService` の責務境界を整理
 
