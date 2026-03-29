@@ -44,6 +44,10 @@ poetry run invoke tasks.worker-start-no-cron
 実行本体は Arq CLI で、既定の worker module は
 `fast_domain.assets.tasks.arq_worker.WorkerSettings` です。
 
+`config.arq.redis_docker_auto_start = True` の場合、
+この invoke task は Arq CLI 実行前に Redis bootstrap を試みます。
+Redis が未起動でも、API 起動時と同じ helper を使って Docker 起動を行います。
+
 ### アプリケーション側の利用
 
 FastAPI 側では `config.arq.enable = True` のとき、Redis bootstrap と

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fast_domain.arq.bootstrap import ensure_redis_running
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
 
@@ -28,6 +29,8 @@ def worker_start(c, worker_module: str = None, cron_enabled: str = None):
 
     if worker_module:
         env["FAST_DOMAIN_ARQ_WORKER_MODULE"] = worker_module
+
+    ensure_redis_running()
 
     print(f"Starting arq worker: {module_path}")
     if env:

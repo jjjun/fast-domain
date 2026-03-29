@@ -110,6 +110,7 @@ Fast Domain プロジェクトの問題管理。
 - [#044: auth test client の transaction dependency 対応](completed/044_auth_test_client_transaction_dependency_support.md)
 - [#045: arq 資料の運用導線と現行実装の整合性確認](completed/045_arq_documentation_alignment_and_operator_paths.md)
 - [#046: ArqConfig の未使用設定と runtime 表示の整理](completed/046_arq_config_dead_fields_and_runtime_cleanup.md)
+- [#048: tasks.worker-start の Redis 自動起動対応](completed/048_worker_start_redis_auto_bootstrap.md)
 
 
 

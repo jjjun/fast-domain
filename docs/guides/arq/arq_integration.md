@@ -63,8 +63,10 @@ poetry run invoke tasks.worker-start-no-cron
 - `tasks.worker-start`
   - 既定の `worker_module` を使う
   - `FAST_DOMAIN_ARQ_CRON_ENABLED=1` を設定して起動する
+  - `config.arq.redis_docker_auto_start = True` なら起動前に Redis bootstrap を試みる
 - `tasks.worker-start-no-cron`
   - 同じ worker を cron 無効で起動する
+  - Redis bootstrap 方針は `tasks.worker-start` と同じ
 
 実行本体はどちらも次の形式です。
 
