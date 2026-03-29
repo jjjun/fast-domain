@@ -4,12 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons
-from fast_domain.arq.worker_registry import WorkerRegistry
+from fast_domain.arq.worker_builder import build_registry
 from fast_domain.config import config
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog
-from fast_domain.invoke.tasks.task_logs import cleanup_task_logs
 from repom.database import _db_manager
 
 
@@ -69,10 +67,9 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
 
         monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
 
-        registry = WorkerRegistry()
-        register_invoke_task_crons(
-            registry,
-            tasks=[("task-logs.cleanup-task-logs", cleanup_task_logs)],
+        registry = build_registry(
+            module_names=[],
+            task_package_names=["fast_domain.invoke.tasks"],
         )
 
         assert len(registry.cron_jobs) == 1

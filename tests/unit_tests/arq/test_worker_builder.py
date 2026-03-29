@@ -7,7 +7,10 @@ from fast_domain.config import config
 
 
 def test_build_registry_loads_assets_arq_defs():
-    registry = build_registry(["fast_domain.assets.tasks.arq_defs"])
+    registry = build_registry(
+        ["fast_domain.assets.tasks.arq_defs"],
+        ["fast_domain.assets.tasks"],
+    )
 
     assert [job.name for job in registry.jobs] == ["verify_asset_job"]
     assert [job.name for job in registry.cron_jobs] == [
@@ -20,7 +23,10 @@ def test_build_worker_settings_cron_disabled_returns_no_cron_jobs():
     original = config.arq.cron_enabled
     config.arq.cron_enabled = False
     try:
-        worker_settings = build_worker_settings(["fast_domain.assets.tasks.arq_defs"])
+        worker_settings = build_worker_settings(
+            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.tasks"],
+        )
         assert worker_settings.cron_jobs == []
     finally:
         config.arq.cron_enabled = original
@@ -30,7 +36,10 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
     original = config.arq.cron_enabled
     config.arq.cron_enabled = True
     try:
-        worker_settings = build_worker_settings(["fast_domain.assets.tasks.arq_defs"])
+        worker_settings = build_worker_settings(
+            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.tasks"],
+        )
         assert len(worker_settings.cron_jobs) == 2
         assert [function.name for function in worker_settings.functions] == [
             "verify_asset_job",
@@ -55,7 +64,7 @@ def test_build_registry_loads_models_before_importing_arq_defs(monkeypatch):
 
     monkeypatch.setattr("fast_domain.arq.worker_builder.importlib.import_module", fake_import_module)
 
-    build_registry(["tests.fixtures.fake.tasks.arq_defs"])
+    build_registry(["tests.fixtures.fake.tasks.arq_defs"], [])
 
     load_models.assert_called_once_with(context="arq_worker")
     assert import_calls == ["tests.fixtures.fake.tasks.arq_defs"]
@@ -77,7 +86,25 @@ def test_build_registry_skips_model_loading_when_repom_missing(monkeypatch):
         lambda module_name: types.SimpleNamespace(register_arq=lambda registry: None, __name__=module_name),
     )
 
-    registry = build_registry(["tests.fixtures.fake.tasks.arq_defs"])
+    registry = build_registry(["tests.fixtures.fake.tasks.arq_defs"], [])
 
     assert registry.jobs == []
     assert registry.cron_jobs == []
+
+
+def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monkeypatch):
+    register = Mock()
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_crons",
+        register,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.load_arq_definition_modules",
+        lambda module_names: [],
+    )
+
+    build_registry(["tests.fixtures.fake.tasks.arq_defs"], ["project.tasks"])
+
+    register.assert_called_once()
+    assert register.call_args.kwargs["package_names"] == ["project.tasks"]

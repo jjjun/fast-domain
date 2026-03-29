@@ -7,7 +7,7 @@
 3. FastAPI 側の Redis pool / enqueue 利用
 
 加えて、現在は `assets` の job / cron と、
-invoke `@task(..., arq_cron=...)` を cron に載せるための bridge を持ちます。
+invoke `@task(..., arq_cron=...)` を worker build 時に自動で cron に載せる仕組みを持ちます。
 
 ## 主要ファイル
 
@@ -16,7 +16,6 @@ invoke `@task(..., arq_cron=...)` を cron に載せるための bridge を持�
 - [`src/fast_domain/arq/worker.py`](../../../src/fast_domain/arq/worker.py)
 - [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
 - [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py)
-- [`src/fast_domain/tasks/arq_defs.py`](../../../src/fast_domain/tasks/arq_defs.py)
 
 ## 設定
 
@@ -73,10 +72,11 @@ builder entrypoint です。
 0. worker build 前に `load_models(context="arq_worker")` を試みる
 1. `config.get_arq_definition_packages()` で `*.arq_defs` を解決する
 2. 各 `arq_defs` の `register_arq(registry)` を呼ぶ
-3. registry / builder で最終 `WorkerSettings` を生成する
+3. `config.get_task_packages()` から `arq_cron` 付き invoke task を自動登録する
+4. registry / builder で最終 `WorkerSettings` を生成する
 
 このため、feature や consumer project は custom `WorkerSettings` を
-直接書くのではなく、`arq_defs.py` を追加して worker に参加します。
+直接書くのではなく、通常 Arq job が必要な場合だけ `arq_defs.py` を追加します。
 
 詳細は [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) を参照してください。
 
@@ -86,9 +86,8 @@ builder entrypoint です。
 
 - `fast_domain.assets.tasks.arq_defs`
   - `verify_asset_job` を通常 Arq job として登録
-  - assets task package の `arq_cron` 付き task を bridge 登録
-- `fast_domain.tasks.arq_defs`
-  - 組み込み invoke task 用の cron bridge
+- task packages resolved by `config.get_task_packages()`
+  - `arq_cron` 付き invoke task を自動で cron 登録
 
 `cron_enabled=True` の場合のみ `cron_jobs` が有効になります。
 
@@ -125,15 +124,8 @@ def nightly_cleanup(c):
 
 この metadata を実際の worker 登録へ橋渡しするのが
 [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
-です。`arq_defs.py` 側では `register_invoke_task_crons(...)` を呼びます。
-
-```python
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons
-
-
-def register_arq(registry):
-    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
-```
+です。worker build 時に `config.get_task_packages()` を対象として自動登録されるため、
+`arq_defs.py` 側で追加の bridge を書く必要はありません。
 
 ## FastAPI 側での利用
 

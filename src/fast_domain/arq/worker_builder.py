@@ -8,6 +8,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func as arq_func
 
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
@@ -42,22 +43,40 @@ def load_arq_definition_modules(module_names: list[str]) -> list[ModuleType]:
     return modules
 
 
-def build_registry(module_names: list[str] | None = None) -> WorkerRegistry:
+def build_registry(
+    module_names: list[str] | None = None,
+    task_package_names: list[str] | None = None,
+) -> WorkerRegistry:
     _ensure_models_loaded_for_arq_worker()
     registry = WorkerRegistry()
-    for module in load_arq_definition_modules(
-        module_names or fast_domain_config.get_arq_definition_packages()
-    ):
+    resolved_module_names = (
+        module_names
+        if module_names is not None
+        else fast_domain_config.get_arq_definition_packages()
+    )
+    for module in load_arq_definition_modules(resolved_module_names):
         register = getattr(module, "register_arq", None)
         if register is None:
             logger.debug("Skipping %s because register_arq() is not defined", module.__name__)
             continue
         register(registry)
+    resolved_task_package_names = (
+        task_package_names
+        if task_package_names is not None
+        else ([] if module_names is not None else fast_domain_config.get_task_packages())
+    )
+    register_invoke_task_crons(
+        registry,
+        package_names=resolved_task_package_names,
+    )
     return registry
 
 
-def build_worker_settings(module_names: list[str] | None = None) -> type:
-    registry = build_registry(module_names)
+def build_worker_settings(
+    module_names: list[str] | None = None,
+    task_package_names: list[str] | None = None,
+) -> type:
+    registry = build_registry(module_names, task_package_names)
 
     class WorkerSettings:
         functions = _build_functions(registry.jobs, registry.cron_jobs)

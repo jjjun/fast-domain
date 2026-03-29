@@ -120,7 +120,7 @@ def verify_stale_assets(c):
     ...
 ```
 
-These tasks are discovered from the assets task package and registered into the worker through `register_invoke_task_crons(...)`.
+These tasks are discovered from the assets task package and automatically registered into the worker when `arq_cron` metadata is present.
 
 ## Why This Split Exists
 

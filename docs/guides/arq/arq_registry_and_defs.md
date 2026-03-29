@@ -23,8 +23,9 @@ invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します�
 1. `config.get_task_packages()` で task package を解決する
 2. 各 package に対して `.arq_defs` を付けた module path を組み立てる
 3. 各 `arq_defs` module の `register_arq(registry)` を呼ぶ
-4. `registry.job(...)` / `registry.cron(...)` で定義を集約する
-5. builder が最終 `WorkerSettings` を作る
+4. `config.get_task_packages()` から `arq_cron` 付き invoke task を自動収集する
+5. `registry.job(...)` / `registry.cron(...)` で定義を集約する
+6. builder が最終 `WorkerSettings` を作る
 
 例:
 
@@ -201,17 +202,8 @@ def nightly_cleanup(c):
 
 ### invoke task cron を Arq に登録する
 
-invoke task 側の metadata は、そのままでは worker に載りません。
-`arq_defs.py` で `register_invoke_task_crons(...)` を使って、
-task package 内の `arq_cron` 付き task を `registry.cron(...)` に橋渡しします。
-
-```python
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons
-
-
-def register_arq(registry):
-    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
-```
+invoke task 側の metadata は、worker build 時に自動で worker に載ります。
+対象は `config.get_task_packages()` で解決される task package です。
 
 この helper は次を行います。
 
@@ -223,10 +215,9 @@ def register_arq(registry):
 ## job と task cron を併用する例
 
 consumer project で最も現実的なのは、
-「queue-driven な job」と「運用用の定期 task」を同じ `arq_defs.py` で併用する形です。
+「queue-driven な job」と「運用用の定期 task」を同じ task package で併用する形です。
 
 ```python
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons
 from fast_domain.invoke import task
 
 
@@ -241,7 +232,6 @@ def cleanup_old_exports(c):
 
 def register_arq(registry):
     registry.job(rebuild_search_index_job)
-    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
 ```
 
 この形では責務が明確です。
@@ -253,19 +243,12 @@ def register_arq(registry):
 
 ## `fast_domain` 本体の例
 
-### built-in invoke task cron
-
-組み込み task 用の bridge 登録は
-[`src/fast_domain/tasks/arq_defs.py`](../../../src/fast_domain/tasks/arq_defs.py)
-にあります。
-
 ### assets の使い分け
 
 assets は、通常 job と task cron の責務分離の具体例です。
 
 - [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py)
   - `verify_asset_job` を通常 Arq job として登録
-  - assets task package の `arq_cron` 付き task を bridge 登録
 - [`src/fast_domain/assets/tasks/assets.py`](../../../src/fast_domain/assets/tasks/assets.py)
   - `verify_failed_assets`
   - `verify_stale_assets`
@@ -302,10 +285,11 @@ Arq 定義は読み込まれません。
 module が import されても `register_arq()` がなければ、その module は
 Arq 定義 module として扱われません。
 
-### invoke task に `arq_cron` を付けただけで満足している
+### task package が解決対象に入っていない
 
-`@task(..., arq_cron=...)` だけでは worker には載りません。
-必ず `arq_defs.py` で `register_invoke_task_crons(...)` を呼んでください。
+`@task(..., arq_cron=...)` は自動登録されますが、
+対象は `config.get_task_packages()` で解決された task package だけです。
+cron を載せたい task package がそこに含まれていることを確認してください。
 
 ### `tasks.enable` を無効にしている
 
