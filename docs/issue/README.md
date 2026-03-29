@@ -56,8 +56,6 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
-- [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
-- [#049: Arq worker 定義の feature 合成基盤](active/049_arq_worker_registry_for_feature_composition.md)
 
 ## ✅ Completed Issues
 
@@ -88,6 +86,7 @@ Fast Domain プロジェクトの問題管理。
 - [#025: fast_domain_redis_repom_integration](completed/025_fast_domain_redis_repom_integration.md)
 - [#026: integrate-authenticated-test-client](completed/026_integrate-authenticated-test-client.md)
 - [#027: repom-test-db-url-configuration](completed/027_repom-test-db-url-configuration.md)
+- [#029: create_invoke_task による Invoke-Arq ブリッジ](completed/029_create_invoke_task_for_arq_bridge.md)
 - [#030: 依存関係の脆弱性通知確認と対応方針整理](completed/030_dependency_vulnerability_review.md)
 - [#031: repom_reusable_sync_transaction_migration](completed/031_repom_reusable_sync_transaction_migration.md)
 - [#032: assets と通常ファイルアップロードの保存先分離とグループ指定対応](completed/032_separate_asset_and_file_upload_locations.md)
@@ -112,6 +111,7 @@ Fast Domain プロジェクトの問題管理。
 - [#045: arq 資料の運用導線と現行実装の整合性確認](completed/045_arq_documentation_alignment_and_operator_paths.md)
 - [#046: ArqConfig の未使用設定と runtime 表示の整理](completed/046_arq_config_dead_fields_and_runtime_cleanup.md)
 - [#048: tasks.worker-start の Redis 自動起動対応](completed/048_worker_start_redis_auto_bootstrap.md)
+- [#049: Arq worker 定義の feature 合成基盤](completed/049_arq_worker_registry_for_feature_composition.md)
 
 
 
