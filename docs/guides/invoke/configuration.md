@@ -77,7 +77,7 @@ def hook_config(config):
     return config
 ```
 
-`enable=True` の場合、`fast_domain.invoke` ルーターが自動的に登録され、
+`enable=True` の場合、`fast_domain.invoke.api` ルーターが自動的に登録され、
 REST API 経由でタスクを実行できるようになります。
 
 ### API エンドポイント（公開パス）

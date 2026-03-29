@@ -70,7 +70,7 @@
 ## feature declaration
 auth feature の宣言対象:
 
-- router: `fast_domain.auth`
+- router: `fast_domain.auth.api`
 - task package: `fast_domain.auth.tasks`
 - model location: `fast_domain.auth`
 

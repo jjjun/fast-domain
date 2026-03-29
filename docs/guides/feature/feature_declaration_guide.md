@@ -63,7 +63,7 @@ class FeatureDeclaration:
 FeatureDeclaration(
     name="auth",
     enabled_attr="auth.enable",
-    router_path="fast_domain.auth",  # 固定パス
+    router_path="fast_domain.auth.api",  # 固定パス
     model_locations=("fast_domain.auth",),  # 固定位置
 )
 ```
@@ -107,14 +107,14 @@ FeatureDeclaration(
 FeatureDeclaration(
     name="auth",
     enabled_attr="auth.enable",
-    router_path="fast_domain.auth",
+    router_path="fast_domain.auth.api",
     task_packages=("fast_domain.auth.tasks",),
     model_locations=("fast_domain.auth",),
 )
 ```
 
 **説明:**
-- ルーター: `fast_domain.auth` （固定）
+- ルーター: `fast_domain.auth.api` （固定）
 - モデル位置: `fast_domain.auth` パッケージ配下（固定）
 - 有効化: `config.auth.enable == True`
 
@@ -124,14 +124,14 @@ FeatureDeclaration(
 FeatureDeclaration(
     name="tasks",
     enabled_attr="tasks.enable",
-    router_path="fast_domain.invoke",
-    task_packages=("fast_domain.tasks",),
+    router_path="fast_domain.invoke.api",
+    task_packages=("fast_domain.tasks", "fast_domain.invoke.tasks"),
     model_locations=("fast_domain.invoke",),
 )
 ```
 
 **説明:**
-- ルーター: `fast_domain.invoke` （固定）
+- ルーター: `fast_domain.invoke.api` （固定）
 - タスクパッケージ: `fast_domain.tasks` （固定）
 - モデル位置: `fast_domain.invoke` パッケージ配下（固定）
 - 有効化: `config.tasks.enable == True`
@@ -225,7 +225,7 @@ config.router_paths = ["myapp.routes"]
 
 # 実行時に呼び出し
 all_paths = config.get_router_paths()
-# → ["myapp.routes", "fast_domain.auth", "fast_domain.invoke", ...]
+# → ["myapp.routes", "fast_domain.auth.api", "fast_domain.invoke.api", ...]
 ```
 
 ### 2. `config.get_task_packages()` - タスク解決
@@ -279,7 +279,7 @@ config.tasks.task_packages = "myapp.tasks"
 
 # 実行時に呼び出し
 all_packages = config.get_task_packages()
-# → ["myapp.tasks", "fast_domain.tasks", "fast_domain.invoke", ...]
+# → ["myapp.tasks", "fast_domain.tasks", "fast_domain.invoke.tasks", ...]
 ```
 
 ### 3. `config.get_model_locations()` - モデル位置解決
@@ -337,13 +337,13 @@ all_locations = config.get_model_locations()
 ```python
 # 設定
 config.router_paths = ["myapp.routes", "shared.routes"]
-config.auth.enable = True        # router_path = "fast_domain.auth"
-config.tasks.enable = True       # router_path = "fast_domain.invoke"
+config.auth.enable = True        # router_path = "fast_domain.auth.api"
+config.tasks.enable = True       # router_path = "fast_domain.invoke.api"
 config.assets.enable = False     # 無効 → 追加されない
 
 # 結果
 config.get_router_paths()
-# → ["myapp.routes", "shared.routes", "fast_domain.auth", "fast_domain.invoke"]
+# → ["myapp.routes", "shared.routes", "fast_domain.auth.api", "fast_domain.invoke.api"]
 ```
 
 ## 🚀 新機能追加ガイド
@@ -533,10 +533,10 @@ FeatureDeclaration(
 
 ```python
 # NG: 重複する値
-config.router_paths = ["myapp.routes", "fast_domain.auth"]
-# とFeatureDeclaration で "fast_domain.auth" も宣言されていると...
+config.router_paths = ["myapp.routes", "fast_domain.auth.api"]
+# とFeatureDeclaration で "fast_domain.auth.api" も宣言されていると...
 config.get_router_paths()
-# → ["myapp.routes", "fast_domain.auth"]  # 後の "fast_domain.auth" は除外される
+# → ["myapp.routes", "fast_domain.auth.api"]  # 後の "fast_domain.auth.api" は除外される
 ```
 
 ## 📚 関連ドキュメント

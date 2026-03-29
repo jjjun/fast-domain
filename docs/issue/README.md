@@ -55,8 +55,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [feature 配下ディレクトリ構成の棚卸しと整理方針策定](active/feature_directory_structure_inventory_and_plan.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -114,6 +112,7 @@ Fast Domain プロジェクトの問題管理。
 - [#048: tasks.worker-start の Redis 自動起動対応](completed/048_worker_start_redis_auto_bootstrap.md)
 - [#049: Arq worker 定義の feature 合成基盤](completed/049_arq_worker_registry_for_feature_composition.md)
 - [#050: TaskLog retention cleanup を Arq cron で定期実行する](completed/050_tasklog_retention_cleanup_with_arq_cron.md)
+- [#051: feature 配下ディレクトリ構成の棚卸しと整理方針策定](completed/051_feature_directory_structure_inventory_and_plan.md)
 
 
 

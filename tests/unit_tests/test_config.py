@@ -23,7 +23,7 @@ def test_router_paths_single():
     config.router_paths = "src.routes"
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes", "fast_domain.info"]
+    assert paths == ["src.routes", "fast_domain.info.api"]
 
 
 def test_router_paths_multiple():
@@ -33,7 +33,7 @@ def test_router_paths_multiple():
     config.router_paths = ["src.routes", "myapp.api"]
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes", "myapp.api", "fast_domain.info"]
+    assert paths == ["src.routes", "myapp.api", "fast_domain.info.api"]
 
 
 def test_router_paths_comma_separated():
@@ -43,7 +43,7 @@ def test_router_paths_comma_separated():
     config.router_paths = "src.routes, myapp.api, test.routes"
 
     paths = config.get_router_paths()
-    assert paths == ["src.routes", "myapp.api", "test.routes", "fast_domain.info"]
+    assert paths == ["src.routes", "myapp.api", "test.routes", "fast_domain.info.api"]
 
 
 def test_add_router_path():
@@ -52,14 +52,14 @@ def test_add_router_path():
     config.assets.enable = False
 
     config.add_router_path("src.routes")
-    assert config.get_router_paths() == ["src.routes", "fast_domain.info"]
+    assert config.get_router_paths() == ["src.routes", "fast_domain.info.api"]
 
     config.add_router_path("myapp.api")
-    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info"]
+    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info.api"]
 
     # Should not add duplicate
     config.add_router_path("src.routes")
-    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info"]
+    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info.api"]
 
 
 def test_info_router_is_auto_registered_by_default():
@@ -68,7 +68,7 @@ def test_info_router_is_auto_registered_by_default():
 
     paths = config.get_router_paths()
 
-    assert "fast_domain.info" in paths
+    assert "fast_domain.info.api" in paths
 
 
 def test_assets_router_is_not_auto_registered_by_default():
@@ -84,12 +84,12 @@ def test_manual_router_paths_take_priority_over_feature_auto_paths():
     """Manual paths should come first; feature auto paths are appended without duplicates."""
     config = FastDomainConfig()
     config.assets.enable = False
-    config.router_paths = ["custom.routes", "fast_domain.info"]
+    config.router_paths = ["custom.routes", "fast_domain.info.api"]
     config.auth.enable = True
 
     paths = config.get_router_paths()
 
-    assert paths == ["custom.routes", "fast_domain.info", "fast_domain.auth"]
+    assert paths == ["custom.routes", "fast_domain.info.api", "fast_domain.auth.api"]
 
 
 def test_info_router_is_not_added_when_disabled():
@@ -100,7 +100,7 @@ def test_info_router_is_not_added_when_disabled():
 
     paths = config.get_router_paths()
 
-    assert "fast_domain.info" not in paths
+    assert "fast_domain.info.api" not in paths
 
 
 def test_assets_router_uses_configured_router_path():
