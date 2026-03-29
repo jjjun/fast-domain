@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import importlib
+import logging
+from types import ModuleType
+
+from arq import cron
+from arq.connections import RedisSettings
+from arq.worker import func as arq_func
+
+from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
+from fast_domain.arq.worker_registry import WorkerRegistry
+from fast_domain.config import config as fast_domain_config
+
+logger = logging.getLogger(__name__)
+
+
+def load_arq_definition_modules(module_names: list[str]) -> list[ModuleType]:
+    modules: list[ModuleType] = []
+
+    for module_name in module_names:
+        try:
+            modules.append(importlib.import_module(module_name))
+        except ModuleNotFoundError as exc:
+            # Ignore only when the requested arq_defs module itself does not exist.
+            if exc.name == module_name:
+                logger.debug("Arq definition module not found: %s", module_name)
+                continue
+            raise
+
+    return modules
+
+
+def build_registry(module_names: list[str] | None = None) -> WorkerRegistry:
+    registry = WorkerRegistry()
+    for module in load_arq_definition_modules(
+        module_names or fast_domain_config.get_arq_definition_packages()
+    ):
+        register = getattr(module, "register_arq", None)
+        if register is None:
+            logger.debug("Skipping %s because register_arq() is not defined", module.__name__)
+            continue
+        register(registry)
+    return registry
+
+
+def build_worker_settings(module_names: list[str] | None = None) -> type:
+    registry = build_registry(module_names)
+
+    class WorkerSettings:
+        functions = _build_functions(registry.jobs, registry.cron_jobs)
+        cron_jobs = _build_cron_jobs(registry.cron_jobs)
+        redis_settings = RedisSettings(
+            host=fast_domain_config.arq.redis_host,
+            port=fast_domain_config.arq.redis_port,
+            database=fast_domain_config.arq.redis_database,
+        )
+
+    return WorkerSettings
+
+
+def _build_functions(
+    jobs: list[JobDefinition],
+    cron_jobs: list[CronDefinition],
+) -> list:
+    functions: list = []
+    names: set[str] = set()
+
+    for job in jobs:
+        functions.append(_build_job_function(job))
+        names.add(job.name)
+
+    for cron_job in cron_jobs:
+        if cron_job.name in names:
+            continue
+        functions.append(_build_job_function_from_cron(cron_job))
+        names.add(cron_job.name)
+
+    return functions
+
+
+def _build_job_function(job: JobDefinition):
+    return arq_func(
+        job.func,
+        name=job.name,
+        timeout=job.timeout,
+        max_tries=job.max_tries,
+    )
+
+
+def _build_job_function_from_cron(cron_job: CronDefinition):
+    return arq_func(
+        cron_job.func,
+        name=cron_job.name,
+        timeout=cron_job.timeout,
+        max_tries=cron_job.max_tries,
+    )
+
+
+def _build_cron_jobs(cron_jobs: list[CronDefinition]) -> list:
+    if not fast_domain_config.arq.cron_enabled:
+        return []
+
+    return [
+        cron(
+            cron_job.func,
+            name=cron_job.name,
+            hour=cron_job.hour,
+            minute=cron_job.minute,
+            timeout=cron_job.timeout,
+            max_tries=cron_job.max_tries,
+        )
+        for cron_job in cron_jobs
+    ]

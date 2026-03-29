@@ -43,6 +43,13 @@ class TestArqConfigIntegration:
         assert isinstance(fast_domain_config.arq.redis_docker_start_timeout, int)
         assert fast_domain_config.arq.redis_docker_start_timeout > 0
 
+    def test_arq_worker_module_uses_builder_entrypoint(self):
+        """Arq worker module should point to the builder-backed entrypoint."""
+        assert (
+            fast_domain_config.arq.worker_module
+            == "fast_domain.arq.worker.WorkerSettings"
+        )
+
     def test_fast_domain_config_root_path_set(self):
         """fast-domain の root_path が正しく設定されているか"""
         assert fast_domain_config.root_path is not None

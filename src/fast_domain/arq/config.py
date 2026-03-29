@@ -13,5 +13,6 @@ class ArqConfig:
     redis_database: int = field(default=0)
     redis_docker_auto_start: bool = field(default=False)
     redis_docker_start_timeout: int = field(default=30)
-    worker_module: str = field(default="fast_domain.assets.tasks.arq_worker.WorkerSettings")
+    worker_module: str = field(default="fast_domain.arq.worker.WorkerSettings")
     cron_enabled: bool = field(default=False)
+    definition_packages: str | list[str] | None = field(default=None)

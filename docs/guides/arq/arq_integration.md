@@ -13,7 +13,8 @@
 
 - `src/fast_domain/arq/`
 - `src/fast_domain/arq/tasks/tasks.py`
-- `src/fast_domain/assets/tasks/arq_worker.py`
+- `src/fast_domain/arq/worker.py`
+- `src/fast_domain/assets/tasks/arq_defs.py`
 - `src/fast_domain/config_hook.py`
 
 ## 現行の運用像
@@ -27,7 +28,7 @@ def hook_config(config):
     if config.package_name == "fast_domain":
         config.arq.enable = True
         config.arq.redis_port = 6381
-        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        config.arq.worker_module = "fast_domain.arq.worker.WorkerSettings"
         config.arq.cron_enabled = False
     return config
 ```
@@ -35,6 +36,7 @@ def hook_config(config):
 補足:
 
 - `worker_module` は worker 起動時に使う `WorkerSettings` の import path
+- 正準では builder entrypoint を指す
 - `cron_enabled` は worker 側の `cron_jobs` を有効化するフラグ
 - worker 起動 task は `FAST_DOMAIN_ARQ_*` 環境変数で一時的に上書きできる
 
@@ -77,12 +79,16 @@ poetry run arq <worker_module>
 CLI 直打ちの例:
 
 ```bash
-poetry run arq fast_domain.assets.tasks.arq_worker.WorkerSettings
+poetry run arq fast_domain.arq.worker.WorkerSettings
 ```
 
 ### 4. worker 実装
 
-既定 worker は `fast_domain.assets.tasks.arq_worker.WorkerSettings` です。
+既定 worker は `fast_domain.arq.worker.WorkerSettings` です。
+
+この entrypoint は `config.get_arq_definition_packages()` で解決した
+`*.arq_defs` module を読み込み、registry / builder 経由で
+最終 `WorkerSettings` を組み立てます。
 
 現状の責務:
 

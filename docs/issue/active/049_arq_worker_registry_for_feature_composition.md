@@ -4,7 +4,7 @@
 - **作成日**: 2026-03-29
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active（設計再整理）
+- **状態**: Active（Phase 2-3 の最小実装まで完了）
 - **最終更新**: 2026-03-29
 
 ## 背景
@@ -13,7 +13,7 @@
 `WorkerSettings` import path を指定し、Arq CLI からその 1 クラスを起動する
 方式になっている。
 
-現状の既定 worker は次に集約されている。
+従来の既定 worker は次に集約されていた。
 
 - `src/fast_domain/assets/tasks/arq_worker.py`
   - `verify_asset_job`
@@ -21,6 +21,10 @@
   - `verify_stale_assets_job`
   - `cron_jobs`
   - `redis_settings`
+
+現在はこの構成から移行し、builder entrypoint
+`src/fast_domain/arq/worker.py` と
+`src/fast_domain/assets/tasks/arq_defs.py` を正準導線としている。
 
 この方式は最小構成としては分かりやすいが、次の課題がある。
 
@@ -310,18 +314,18 @@ decorator は最終目標としては有効。
 - [x] `config.arq.worker_module` の正準導線を builder entrypoint に寄せる方針を決める
 
 ### Phase 2: 基盤追加
-- [ ] worker registry を実装する
-- [ ] worker builder を実装する
-- [ ] build 結果から `WorkerSettings` を生成する共通 entrypoint を作る
-- [ ] 既存 assets worker を registry/builder ベースへ移行する
-- [ ] builder entrypoint を既定の `config.arq.worker_module` にする
+- [x] worker registry を実装する
+- [x] worker builder を実装する
+- [x] build 結果から `WorkerSettings` を生成する共通 entrypoint を作る
+- [x] 既存 assets worker を registry/builder ベースへ移行する
+- [x] builder entrypoint を既定の `config.arq.worker_module` にする
 
 ### Phase 3: discovery 追加
-- [ ] Arq definition packages の設定項目を追加する
-- [ ] feature declaration と統合した解決 API を追加する
+- [x] Arq definition packages の設定項目を追加する
+- [x] feature declaration と統合した解決 API を追加する
 - [ ] consumer project から追加定義をマージできるようにする
-- [ ] `tasks.worker-start*` を新導線に合わせる
-- [ ] guide 上の正準 worker module を builder entrypoint に更新する
+- [x] `tasks.worker-start*` を新導線に合わせる
+- [x] guide 上の正準 worker module を builder entrypoint に更新する
 
 ### Phase 4: decorator 追加
 - [ ] `arq_job` / `arq_cron` decorator を追加する
@@ -336,26 +340,26 @@ decorator は最終目標としては有効。
 ## テスト計画
 
 ### Unit Test
-- [ ] registry が job / cron metadata を収集できる
-- [ ] builder が `cron_enabled` に応じて `cron_jobs` を切り替える
-- [ ] job 名重複時に fail-fast する
+- [x] registry が job / cron metadata を収集できる
+- [x] builder が `cron_enabled` に応じて `cron_jobs` を切り替える
+- [x] job 名重複時に fail-fast する
 - [ ] consumer project 由来の定義がマージされる
 - [ ] decorator 付与 metadata が正しく収集される
-- [ ] builder entrypoint の `WorkerSettings` が設定どおりに構築される
+- [x] builder entrypoint の `WorkerSettings` が設定どおりに構築される
 
 ### Integration Test
-- [ ] registry/builder ベースの `WorkerSettings` を Arq worker として起動できる
-- [ ] 既存 assets cron が新導線でも動作する
+- [x] registry/builder ベースの `WorkerSettings` を Arq worker として起動できる
+- [x] 既存 assets cron が新導線でも動作する
 - [ ] consumer project 追加 job / cron が worker に載る
-- [ ] `tasks.worker-start` / `tasks.worker-start-no-cron` が新設計でも成立する
-- [ ] `poetry run arq <builder entrypoint>` が正準導線として成立する
+- [x] `tasks.worker-start` / `tasks.worker-start-no-cron` が新設計でも成立する
+- [x] `poetry run arq <builder entrypoint>` が正準導線として成立する
 
 ## 完了基準
 
 - [ ] feature ごとに Arq job / cron を宣言する標準導線が定義されている
 - [ ] fast-domain 既定 job と consumer project job / cron を合成できる
-- [ ] 最終 worker が builder 経由で一貫して生成される
-- [ ] 正準 worker 起動導線が builder entrypoint に統一されている
+- [x] 最終 worker が builder 経由で一貫して生成される
+- [x] 正準 worker 起動導線が builder entrypoint に統一されている
 - [ ] decorator は registry/builder 前提の薄い層として導入されている
 - [ ] invoke と同じく「宣言と discovery の分離」が guide と実装で一致している
 - [ ] Issue #029 と責務境界が整理されている
@@ -386,3 +390,4 @@ decorator は最終目標としては有効。
 - 2026-03-29 決定: job 名は関数名を既定とし、重複は fail-fast とする
 - 2026-03-29 決定: discovery 対象 module 名は `arq_defs` に固定する
 - 2026-03-29 決定: `config.arq.worker_module` の正準導線は任意差し替えではなく builder entrypoint に寄せる
+- 2026-03-29 進捗: Phase 2-3 の最小実装として registry / builder / builder entrypoint / assets `arq_defs` 移行 / guide 更新 / 基本テストを完了

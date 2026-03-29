@@ -57,6 +57,7 @@ Fast Domain プロジェクトの問題管理。
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
+- [#049: Arq worker 定義の feature 合成基盤](active/049_arq_worker_registry_for_feature_composition.md)
 
 ## ✅ Completed Issues
 

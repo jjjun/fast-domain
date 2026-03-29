@@ -72,7 +72,7 @@ def hook_config(config: dataclass) -> dataclass:
         config.assets.enable = True
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
-        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        config.arq.worker_module = "fast_domain.arq.worker.WorkerSettings"
         config.arq.cron_enabled = False
         # Note: arq と repom は同じ Redis コンテナを共有します。
         # ポート番号を変更する場合は、両方を同じ値に設定してください。

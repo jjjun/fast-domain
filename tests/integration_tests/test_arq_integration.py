@@ -240,7 +240,7 @@ class TestArqConfigValidation:
         assert config.redis_port == 6379
         assert config.redis_database == 0
         assert config.redis_docker_start_timeout == 30
-        assert config.worker_module == "fast_domain.assets.tasks.arq_worker.WorkerSettings"
+        assert config.worker_module == "fast_domain.arq.worker.WorkerSettings"
         assert config.cron_enabled is False
 
     def test_fast_domain_config_has_arq(self):

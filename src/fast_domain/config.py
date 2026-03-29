@@ -144,6 +144,23 @@ class FastDomainConfig(Config):
 
         return locations
 
+    def get_arq_definition_packages(self) -> list[str]:
+        from repom._.discovery import normalize_paths
+
+        packages: list[str] = []
+
+        manual_packages = normalize_paths(self.arq.definition_packages)
+        for package in manual_packages:
+            if package not in packages:
+                packages.append(package)
+
+        for task_package in self.get_task_packages():
+            candidate = f"{task_package}.arq_defs"
+            if candidate not in packages:
+                packages.append(candidate)
+
+        return packages
+
     def _is_feature_enabled(self, declaration: FeatureDeclaration) -> bool:
         return bool(self._resolve_attr_path(declaration.enabled_attr))
 

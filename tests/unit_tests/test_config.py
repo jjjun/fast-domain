@@ -292,6 +292,32 @@ def test_get_task_packages_assets_custom_path_is_respected():
     assert "fast_domain.assets.tasks" not in result
 
 
+def test_get_arq_definition_packages_uses_task_packages_with_fixed_module_name():
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = ["myapp.tasks"]
+    config.arq.enable = False
+    config.assets.enable = True
+    config.info.enable = False
+    config.auth.enable = False
+
+    result = config.get_arq_definition_packages()
+
+    assert "myapp.tasks.arq_defs" in result
+    assert "fast_domain.assets.tasks.arq_defs" in result
+
+
+def test_get_arq_definition_packages_manual_packages_take_priority():
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = ["myapp.tasks"]
+    config.arq.definition_packages = ["custom.arq_defs"]
+
+    result = config.get_arq_definition_packages()
+
+    assert result[0] == "custom.arq_defs"
+
+
 # ---------------------------------------------------------------------------
 # get_model_locations() tests (Issue #037-C)
 # ---------------------------------------------------------------------------
