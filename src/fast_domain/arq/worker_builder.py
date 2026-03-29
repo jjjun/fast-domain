@@ -15,6 +15,17 @@ from fast_domain.config import config as fast_domain_config
 logger = logging.getLogger(__name__)
 
 
+def _ensure_models_loaded_for_arq_worker() -> None:
+    try:
+        from repom.utility import load_models
+
+        load_models(context="arq_worker")
+    except ImportError:
+        logger.debug("repom not available, skipping model loading")
+    except Exception as exc:
+        logger.warning("Failed to load models for arq worker: %s", exc)
+
+
 def load_arq_definition_modules(module_names: list[str]) -> list[ModuleType]:
     modules: list[ModuleType] = []
 
@@ -32,6 +43,7 @@ def load_arq_definition_modules(module_names: list[str]) -> list[ModuleType]:
 
 
 def build_registry(module_names: list[str] | None = None) -> WorkerRegistry:
+    _ensure_models_loaded_for_arq_worker()
     registry = WorkerRegistry()
     for module in load_arq_definition_modules(
         module_names or fast_domain_config.get_arq_definition_packages()

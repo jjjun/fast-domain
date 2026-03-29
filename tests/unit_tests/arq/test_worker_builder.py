@@ -1,3 +1,7 @@
+import sys
+import types
+from unittest.mock import Mock
+
 from fast_domain.arq.worker_builder import build_registry, build_worker_settings
 from fast_domain.config import config
 
@@ -35,3 +39,45 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
         ]
     finally:
         config.arq.cron_enabled = original
+
+
+def test_build_registry_loads_models_before_importing_arq_defs(monkeypatch):
+    load_models = Mock()
+    fake_utility = types.SimpleNamespace(load_models=load_models)
+    monkeypatch.setitem(sys.modules, "repom.utility", fake_utility)
+
+    import_calls: list[str] = []
+
+    def fake_import_module(module_name: str):
+        import_calls.append(module_name)
+        module = types.SimpleNamespace(register_arq=lambda registry: None, __name__=module_name)
+        return module
+
+    monkeypatch.setattr("fast_domain.arq.worker_builder.importlib.import_module", fake_import_module)
+
+    build_registry(["tests.fixtures.fake.tasks.arq_defs"])
+
+    load_models.assert_called_once_with(context="arq_worker")
+    assert import_calls == ["tests.fixtures.fake.tasks.arq_defs"]
+
+
+def test_build_registry_skips_model_loading_when_repom_missing(monkeypatch):
+    monkeypatch.delitem(sys.modules, "repom.utility", raising=False)
+
+    real_import = __import__
+
+    def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "repom.utility":
+            raise ImportError("repom missing")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr("builtins.__import__", fake_import)
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.importlib.import_module",
+        lambda module_name: types.SimpleNamespace(register_arq=lambda registry: None, __name__=module_name),
+    )
+
+    registry = build_registry(["tests.fixtures.fake.tasks.arq_defs"])
+
+    assert registry.jobs == []
+    assert registry.cron_jobs == []

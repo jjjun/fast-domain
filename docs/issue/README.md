@@ -55,6 +55,9 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [ARQ worker build 前に model preload を行う](active/arq_worker_model_preload_for_task_package_imports.md)
+- [`arq_defs.py` 不在確認のために親 task package を import しない](active/arq_definition_module_probe_should_not_import_parent_task_package.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)

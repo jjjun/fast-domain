@@ -70,6 +70,7 @@ builder entrypoint です。
 
 内部では次を行います。
 
+0. worker build 前に `load_models(context="arq_worker")` を試みる
 1. `config.get_arq_definition_packages()` で `*.arq_defs` を解決する
 2. 各 `arq_defs` の `register_arq(registry)` を呼ぶ
 3. registry / builder で最終 `WorkerSettings` を生成する
