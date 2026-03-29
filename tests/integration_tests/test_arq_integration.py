@@ -239,9 +239,7 @@ class TestArqConfigValidation:
         assert config.redis_host == "localhost"
         assert config.redis_port == 6379
         assert config.redis_database == 0
-        assert config.timeout == 10
-        assert config.pool_min_size is None
-        assert config.pool_max_size is None
+        assert config.redis_docker_start_timeout == 30
         assert config.worker_module == "fast_domain.assets.tasks.arq_worker.WorkerSettings"
         assert config.cron_enabled is False
 

@@ -90,7 +90,7 @@ def display_info() -> None:
     print(f"  Redis Host        : {fast_domain_config.arq.redis_host}")
     print(f"  Redis Port        : {fast_domain_config.arq.redis_port}")
     print(f"  Redis Database    : {fast_domain_config.arq.redis_database}")
-    print(f"  Timeout           : {fast_domain_config.arq.timeout}")
+    print(f"  Docker Start Wait : {fast_domain_config.arq.redis_docker_start_timeout}")
     print(f"  Redis Status      : {test_redis_connection()}")
     print()
 

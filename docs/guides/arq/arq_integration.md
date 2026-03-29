@@ -136,9 +136,9 @@ async def enqueue_job():
 
 注意:
 
-- `worker_module` と `cron_enabled` は現行の運用で実際に使用しています
-- そのほか一部の設定項目には、実装への反映範囲を再整理すべきものがあります
-- その整理は [Issue #046](../../issue/active/046_arq_config_dead_fields_and_runtime_cleanup.md) で扱います
+- この表には、現行コードで実際に参照されている設定項目だけを載せています
+- `worker_module` と `cron_enabled` は worker 起動導線で使用されます
+- `redis_docker_start_timeout` は Redis bootstrap 時の readiness wait に使用されます
 
 ## 環境別の使い分け
 

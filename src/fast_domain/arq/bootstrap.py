@@ -12,6 +12,18 @@ from fast_domain.config import config
 logger = logging.getLogger(__name__)
 
 
+def _start_redis_manager(manager) -> None:
+    """Start the Redis manager using the configured readiness timeout."""
+    readiness_timeout = config.arq.redis_docker_start_timeout
+    original_wait_for_service = manager.wait_for_service
+
+    def wait_for_service_with_timeout(max_retries: int = readiness_timeout):
+        return original_wait_for_service(max_retries=readiness_timeout)
+
+    manager.wait_for_service = wait_for_service_with_timeout
+    manager.start()
+
+
 def ensure_redis_running() -> None:
     """Ensure Redis is running if auto-start is enabled."""
     if not config.arq.enable:
@@ -35,7 +47,7 @@ def ensure_redis_running() -> None:
     logger.info("Redis auto-start enabled; starting container")
     try:
         generate()
-        manager.start()
+        _start_redis_manager(manager)
     except (TimeoutError, SystemExit) as exc:
         raise RuntimeError(f"Failed to start Redis via Docker: {exc}") from exc
 

@@ -17,7 +17,7 @@ def _snapshot_arq_config():
         "redis_host": config.arq.redis_host,
         "redis_port": config.arq.redis_port,
         "redis_database": config.arq.redis_database,
-        "timeout": config.arq.timeout,
+        "redis_docker_start_timeout": config.arq.redis_docker_start_timeout,
     }
 
 
@@ -28,7 +28,7 @@ def _restore_arq_config(snapshot):
     config.arq.redis_host = snapshot["redis_host"]
     config.arq.redis_port = snapshot["redis_port"]
     config.arq.redis_database = snapshot["redis_database"]
-    config.arq.timeout = snapshot["timeout"]
+    config.arq.redis_docker_start_timeout = snapshot["redis_docker_start_timeout"]
 
 
 def _sample_runtime_info() -> RuntimeInfo:
@@ -76,7 +76,7 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         config.arq.redis_host = "localhost"
         config.arq.redis_port = 6379
         config.arq.redis_database = 0
-        config.arq.timeout = 10
+        config.arq.redis_docker_start_timeout = 10
 
         monkeypatch.setattr(cli, "collect_runtime_info_sync", _sample_runtime_info)
         monkeypatch.setattr(cli, "test_redis_connection", lambda: "Connected")
@@ -90,6 +90,7 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "[Assets]" in out
         assert "Logical Total     : 2.00 KB" in out
         assert "[Arq Configuration]" in out
+        assert "Docker Start Wait : 10" in out
         assert "Redis Status      : Connected" in out
     finally:
         _restore_arq_config(snapshot)

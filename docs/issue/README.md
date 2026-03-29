@@ -57,7 +57,6 @@ Fast Domain プロジェクトの問題管理。
 
 - [#028: Invoke と Arq の統合（現行実装ベース）](active/028_invoke_arq_integration.md)
 - [#029: create_invoke_task による Invoke-Arq ブリッジ](active/029_create_invoke_task_for_arq_bridge.md)
-- [#046: ArqConfig の未使用設定と runtime 表示の整理](active/046_arq_config_dead_fields_and_runtime_cleanup.md)
 
 ## ✅ Completed Issues
 
@@ -110,6 +109,7 @@ Fast Domain プロジェクトの問題管理。
 - [#043: auth テスト標準化と consumer project 向け helper / guide 整理](completed/043_auth_testing_standardization_for_consumer_projects.md)
 - [#044: auth test client の transaction dependency 対応](completed/044_auth_test_client_transaction_dependency_support.md)
 - [#045: arq 資料の運用導線と現行実装の整合性確認](completed/045_arq_documentation_alignment_and_operator_paths.md)
+- [#046: ArqConfig の未使用設定と runtime 表示の整理](completed/046_arq_config_dead_fields_and_runtime_cleanup.md)
 
 
 
