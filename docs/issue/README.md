@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理](active/055_worker_related_refactor_inventory_and_alignment.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)

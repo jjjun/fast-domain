@@ -1,48 +1,15 @@
-from fast_domain.assets.arq.arq_defs import (
-    verify_asset_job,
-)
+from fast_domain.assets.arq.arq_defs import register_arq, verify_asset_job
 from fast_domain.assets.tasks.assets import verify_failed_assets, verify_stale_assets
-from fast_domain.arq.worker_builder import build_worker_settings
-from fast_domain.config import config
+from fast_domain.arq.worker_registry import WorkerRegistry
 
 
-def test_worker_settings_functions_include_verification_jobs():
-    worker_settings = build_worker_settings(
-        ["fast_domain.assets.arq.arq_defs"],
-        ["fast_domain.assets.tasks"],
-    )
+def test_assets_arq_defs_register_verify_asset_job():
+    registry = WorkerRegistry()
 
-    function_names = [function.name for function in worker_settings.functions]
-    assert function_names == [
-        "verify_asset_job",
-        "assets.verify-failed-assets",
-        "assets.verify-stale-assets",
-    ]
+    register_arq(registry)
 
-
-def test_build_cron_jobs_disabled_returns_empty():
-    original = config.arq.cron_enabled
-    config.arq.cron_enabled = False
-    try:
-        assert build_worker_settings(
-            ["fast_domain.assets.arq.arq_defs"],
-            ["fast_domain.assets.tasks"],
-        ).cron_jobs == []
-    finally:
-        config.arq.cron_enabled = original
-
-
-def test_build_cron_jobs_enabled_returns_two_jobs():
-    original = config.arq.cron_enabled
-    config.arq.cron_enabled = True
-    try:
-        jobs = build_worker_settings(
-            ["fast_domain.assets.arq.arq_defs"],
-            ["fast_domain.assets.tasks"],
-        ).cron_jobs
-        assert len(jobs) == 2
-    finally:
-        config.arq.cron_enabled = original
+    assert [job.name for job in registry.jobs] == ["verify_asset_job"]
+    assert registry.cron_jobs == []
 
 
 def test_arq_defs_functions_keep_expected_names():

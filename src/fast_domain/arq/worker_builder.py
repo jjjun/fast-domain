@@ -34,6 +34,24 @@ def build_registry(
     module_names: list[str] | None = None,
     task_package_names: list[str] | None = None,
 ) -> WorkerRegistry:
+    """Build the worker registry from arq definitions and invoke cron tasks.
+
+    Override semantics are intentionally asymmetric:
+
+    - `module_names=None`
+      - use `config.get_arq_definition_packages()`
+    - `module_names` is any explicit list, including `[]`
+      - use that list as-is
+    - `task_package_names=None` with `module_names=None`
+      - use `config.get_arq_task_packages()`
+    - `task_package_names=None` with explicit `module_names`
+      - do not auto-resolve task packages
+    - `task_package_names` is any explicit list, including `[]`
+      - use that list as-is
+
+    This keeps production default behavior simple while allowing tests to opt out
+    of invoke cron auto-registration when they only want to exercise arq_defs loading.
+    """
     _ensure_models_loaded_for_arq_worker()
     registry = WorkerRegistry()
     resolved_module_names = (
@@ -50,6 +68,8 @@ def build_registry(
     resolved_task_package_names = (
         task_package_names
         if task_package_names is not None
+        # Explicit module overrides are commonly used by tests that want only
+        # arq_defs loading without the default invoke cron auto-registration.
         else ([] if module_names is not None else fast_domain_config.get_arq_task_packages())
     )
     register_invoke_task_crons(

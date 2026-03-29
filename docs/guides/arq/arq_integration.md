@@ -75,10 +75,9 @@ builder entrypoint です。
 3. `config.get_arq_task_packages()` から `arq_cron` 付き invoke task を自動登録する
 4. registry / builder で最終 `WorkerSettings` を生成する
 
-このため、feature や consumer project は custom `WorkerSettings` を
-直接書くのではなく、通常 Arq job が必要な場合だけ Arq definition module を追加します。
-
-詳細は [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) を参照してください。
+この guide では「worker がどう動くか」の概要だけを扱います。
+`register_arq(registry)` や consumer project 側の拡張方法は
+[Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) を参照してください。
 
 ## built-in job / cron
 
@@ -110,9 +109,8 @@ assets は、job と task cron の責務分離の具体例です。
 個別 queue 処理は job として明示的に残せます。
 
 consumer project でも同じ考え方を取ります。
-
-- 通常 Arq job は `config.arq.definition_packages` で worker に参加させる
-- `@task(..., arq_cron=...)` は task package に置けば既定で worker cron に載る
+通常 Arq job は `config.arq.definition_packages` に寄せ、
+運用用の定期処理は task package 上の `@task(..., arq_cron=...)` に寄せます。
 
 ## invoke task との統合
 
@@ -130,7 +128,10 @@ def nightly_cleanup(c):
 この metadata を実際の worker 登録へ橋渡しするのが
 [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
 です。worker build 時に `config.get_arq_task_packages()` を対象として自動登録されるため、
-`arq_defs.py` 側で追加の bridge を書く必要はありません。
+通常は `arq_defs.py` 側で追加の bridge を書く必要はありません。
+
+worker 側の解決モデルや extension point の詳細は
+[Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) に寄せます。
 
 ## FastAPI 側での利用
 
@@ -175,6 +176,8 @@ async def enqueue_job():
 - `tests/unit_tests/assets/test_arq_worker.py`
 - `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
 - `tests/integration_tests/invoke/test_arq_cron_bridge.py`
+
+テスト種別の考え方は [Testing Guide](../testing/README.md) を参照してください。
 
 ## 関連ガイド
 

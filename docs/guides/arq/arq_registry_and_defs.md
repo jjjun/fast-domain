@@ -7,15 +7,15 @@ Arq definition module を読み込み、`register_arq(registry)` から
 job / cron を集約して最終 `WorkerSettings` を組み立てます。
 
 この guide では、consumer project を含めた Arq 登録方法と、
-invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します。
+invoke `@task(..., arq_cron=...)` を cron に載せる worker build 側の解決方法を説明します。
+Redis 起動や worker 運用導線は [Arq Integration](./arq_integration.md) と
+[Redis Docker](./redis_docker.md) を参照してください。
 
 ## 前提
 
 - `config.tasks.task_packages` に task package が設定されている
 - 通常 Arq job を追加する場合は `config.arq.definition_packages` で
   Arq definition module が解決される
-- Arq worker は `poetry run invoke tasks.worker-start` または
-  `poetry run invoke tasks.worker-start-no-cron` で起動する
 - `worker_module` の正準値は `fast_domain.arq.worker.WorkerSettings`
   で、[`src/fast_domain/arq/config.py`](../../../src/fast_domain/arq/config.py)
   の default として設定されている
@@ -141,6 +141,19 @@ config.arq.definition_packages = ["custom.arq_defs"]
 consumer project でも同様に、通常 Arq job は
 `config.arq.definition_packages` に explicit に載せるのが正準です。
 
+## invoke cron package の解決ルール
+
+invoke task cron の自動登録対象は `config.get_arq_task_packages()` です。
+現行実装では、これは `config.get_task_packages()` と連動します。
+
+つまり既定の worker では次が成立します。
+
+1. task package を `config.tasks.task_packages` で解決する
+2. その package にある invoke task を列挙する
+3. `arq_cron` metadata を持つものだけを cron 登録する
+
+この guide では、この coupling を現行 worker の正準挙動として扱います。
+
 ## consumer project の最小例
 
 ### 推奨ディレクトリ構成
@@ -192,18 +205,6 @@ def register_arq(registry):
     registry.cron(nightly_cleanup_job, hour=2, minute=30)
 ```
 
-### 起動
-
-```bash
-poetry run invoke tasks.worker-start
-```
-
-cron を無効にしたい場合:
-
-```bash
-poetry run invoke tasks.worker-start-no-cron
-```
-
 ## invoke `@task(..., arq_cron=...)`
 
 invoke task と統合するのは、現状では cron のみです。
@@ -236,7 +237,7 @@ invoke task 側の metadata は、worker build 時に自動で worker に載り�
 
 1. `config.tasks.task_packages = "my_project.tasks"` を設定する
 2. task package に `@task(..., arq_cron=...)` を書く
-3. `tasks.worker-start` で worker を起動する
+3. worker を起動する
 
 通常 Arq job が必要なときだけ、別途 `config.arq.definition_packages` と
 `my_project.arq.arq_defs` を追加します。

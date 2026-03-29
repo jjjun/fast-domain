@@ -172,6 +172,13 @@ class FastDomainConfig(Config):
         return packages
 
     def get_arq_task_packages(self) -> list[str]:
+        """Return invoke task packages that should be scanned for `arq_cron`.
+
+        Current worker behavior intentionally couples arq cron auto-registration
+        to the resolved invoke task packages. This preserves the UX where
+        `@task(..., arq_cron=...)` on a normal task package becomes visible to
+        the default worker without separate package configuration.
+        """
         return self.get_task_packages()
 
     def _is_feature_enabled(self, declaration: FeatureDeclaration) -> bool:

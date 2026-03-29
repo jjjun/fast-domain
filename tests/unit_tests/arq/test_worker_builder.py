@@ -134,3 +134,27 @@ def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
 
     register.assert_called_once()
     assert register.call_args.kwargs["package_names"] == ["project.tasks"]
+
+
+def test_build_registry_with_explicit_module_names_disables_default_task_package_resolution(
+    monkeypatch,
+):
+    register = Mock()
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_crons",
+        register,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.load_arq_definition_modules",
+        lambda module_names: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
+        lambda: ["project.tasks"],
+    )
+
+    build_registry(["project.arq.arq_defs"])
+
+    register.assert_called_once()
+    assert register.call_args.kwargs["package_names"] == []
