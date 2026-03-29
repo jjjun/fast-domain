@@ -184,6 +184,19 @@ config.tasks.block_without_psutil = False
 - `True`: 直近の `is_running=True` レコードがあると実行をブロック
 - `False`: 警告を出しつつ実行を続行
 
+## TaskLog retention cleanup
+
+`TaskConfig` 縺ｫ `task_log_retention_days` 繧貞ｿｽ蜉縺吶ｋ縺ｨ縲∫樟蝨ｨ縺ｮ retention cleanup task
+`task-logs.cleanup-task-logs` 縺後％縺ｮ蛟､繧剃ｽｿ逕ｨ縺励∪縺吶・
+
+```python
+config.tasks.task_log_retention_days = 30
+config.tasks.task_log_retention_days = 15
+```
+
+CLI 縺九ｉ縺ｯ `--retention-days` 縺ｧ荳譎ゅせ繝ｼ繝舌・繝ｩ繧､繝峨〒縺阪∪縺吶・
+`--include-running` 縺ｯ CLI 縺九ｉ縺ｮ譌｢闡苓ｧ九〒縺・∝ｮ壹・ cron 螳溯｡後〒縺ｯ蠑墓焚譌｢謖・ｮ壹・縺励∪縺帙ｓ縲・
+
 ### namespace_name
 
 最上位の名前空間名を指定します。

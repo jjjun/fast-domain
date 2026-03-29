@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [TaskLog retention cleanup を Arq cron で定期実行する](active/tasklog_retention_cleanup_with_arq_cron.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)

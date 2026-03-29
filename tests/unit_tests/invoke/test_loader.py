@@ -121,6 +121,7 @@ class TestLoadTasksFromConfig:
             assert "worker-start-no-cron" not in collection.task_names
             assert "tasks.worker-start" in collection.task_names
             assert "tasks.worker-start-no-cron" in collection.task_names
+            assert "task-logs.cleanup-task-logs" in collection.task_names
         finally:
             config.tasks.task_packages = original_packages
             config.tasks.enable = original_tasks_enable

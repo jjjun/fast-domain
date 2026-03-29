@@ -1,11 +1,12 @@
 """Task logging repository."""
 import os
+from datetime import datetime
 from typing import Optional, List
 
 from fastapi import Query
 from pydantic import Field
 from repom import BaseRepository, FilterParams
-from sqlalchemy import and_
+from sqlalchemy import and_, delete
 
 from fast_domain.invoke.models import TaskLog
 
@@ -77,6 +78,28 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             filters=filters,
             order_by=TaskLog.id.desc()
         )
+
+    def purge_older_than(
+        self,
+        cutoff: datetime,
+        *,
+        include_running: bool = False,
+    ) -> int:
+        """Delete TaskLog records older than cutoff.
+
+        Args:
+            cutoff: Delete rows where created_at is older than this timestamp
+            include_running: When True, also delete rows marked as running
+
+        Returns:
+            int: Number of deleted rows
+        """
+        stmt = delete(TaskLog).where(TaskLog.created_at < cutoff)
+        if not include_running:
+            stmt = stmt.where(TaskLog.is_running.is_(False))
+
+        result = self.session.execute(stmt)
+        return int(result.rowcount or 0)
 
     def _build_filters(self, params: Optional[TaskLogFilterParams]) -> list:
         """FilterParams から SQLAlchemy フィルタを構築

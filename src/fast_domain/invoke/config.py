@@ -25,6 +25,7 @@ class TaskConfig:
     enable_message_logging: bool = field(default=True)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
+    task_log_retention_days: int = field(default=30)
 
     def get_task_packages(self) -> list[str]:
         """タスクパッケージを取得（repom discovery 用）
