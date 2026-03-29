@@ -184,6 +184,7 @@ docs を読むときは、`worker` 系と `pool/lifespan` 系の責務が分か�
 ## 関連資料
 
 - [Redis Docker](./redis_docker.md)
+- [Arq Registry / arq_defs Guide](./arq_registry_and_defs.md)
 - [Invoke Guide](../invoke/README.md)
 - [Assets Guide](../assets/README.md)
 - [Arq Documentation](https://arq-docs.helpmanual.io/)

@@ -13,6 +13,7 @@
 
 1. [Arq Integration](./arq_integration.md)
 2. [Redis Docker](./redis_docker.md)
+3. [Arq Registry / arq_defs Guide](./arq_registry_and_defs.md)
 
 ## 現行の正準導線
 
@@ -60,3 +61,4 @@ Arq pool lifespan が自動登録されます。
 - [Invoke Guide](../invoke/README.md)
 - [Assets Guide](../assets/README.md)
 - [Config Hook Guide](../config_hook.md)
+- [Arq Registry / arq_defs Guide](./arq_registry_and_defs.md)
