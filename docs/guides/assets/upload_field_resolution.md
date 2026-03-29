@@ -8,7 +8,7 @@ It is intended as a shared reference for client-side and server-side implementer
 
 The current asset create flow spans multiple layers:
 
-- HTTP endpoint parsing in `src/fast_domain/assets/api/asset_routes.py`
+- HTTP endpoint parsing in `src/fast_domain/assets/api/routes.py`
 - asset-type-specific create logic in `src/fast_domain/assets/strategies/`
 - file storage in `src/fast_domain/files/service.py`
 - post-create verification in `src/fast_domain/assets/services/asset_verification_service.py`
@@ -296,7 +296,7 @@ For shared implementation discussions, the current codebase supports this contra
 
 ## Code References
 
-- Endpoint parsing: `src/fast_domain/assets/api/asset_routes.py`
+- Endpoint parsing: `src/fast_domain/assets/api/routes.py`
 - Create orchestration: `src/fast_domain/assets/services/asset_create_service.py`
 - File identity: `src/fast_domain/assets/services/asset_identity_service.py`
 - Title fallback: `src/fast_domain/assets/services/asset_title_service.py`

@@ -19,8 +19,8 @@ def _build_png_bytes(color: str = "red") -> bytes:
 
 @pytest.fixture
 def assets_auth_client(auth_client_factory, async_db_test) -> TestClient:
-    from fast_domain.assets.api.asset_routes import router as assets_router
-    from fast_domain.auth.routes import create_auth_router
+    from fast_domain.assets.api.routes import router as assets_router
+    from fast_domain.auth.api.routes import create_auth_router
     from repom.database import get_async_db_session
 
     app = FastAPI()

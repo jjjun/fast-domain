@@ -18,7 +18,7 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     from fast_domain import create_app
     from fast_domain.auth.dependencies import get_current_active_user
     from fast_domain.auth.models import User
-    from fast_domain.info.routes import router as info_router
+    from fast_domain.info.api.routes import router as info_router
     from fast_domain.testing import create_test_client
     from repom.database import get_async_db_session
 

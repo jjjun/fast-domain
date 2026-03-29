@@ -9,9 +9,9 @@ from fast_domain.testing import authenticated_request, create_test_user_with_rol
 @pytest.fixture
 def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestClient, object]:
     from fastapi import FastAPI
-    from fast_domain.auth.routes import create_auth_router
+    from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
-    from fast_domain.files.routers import router as files_router
+    from fast_domain.files.api.routes import router as files_router
 
     uploads_root = tmp_path / "uploads"
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))

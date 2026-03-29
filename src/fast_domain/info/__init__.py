@@ -1,6 +1,6 @@
 """Runtime information package for fast-domain.
 
-Import concrete modules directly (for example, fast_domain.info.routes)
+Import concrete modules directly (for example, fast_domain.info.api.routes)
 to avoid side effects during package import.
 """
 

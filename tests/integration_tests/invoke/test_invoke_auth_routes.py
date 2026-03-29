@@ -14,8 +14,8 @@ from repom.database import _db_manager
 
 @pytest.fixture
 def invoke_auth_app():
-    from fast_domain.auth.routes import create_auth_router
-    from fast_domain.invoke.routes import create_task_router
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.invoke.api.routes import create_task_router
 
     app = FastAPI()
     app.include_router(create_auth_router())
@@ -114,7 +114,7 @@ def test_task_run_requires_admin_user(invoke_auth_client: TestClient):
         role="user",
     )
 
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         forbidden = authenticated_request(
             invoke_auth_client,
             "POST",
@@ -131,7 +131,7 @@ def test_task_run_requires_admin_user(invoke_auth_client: TestClient):
         role="admin",
     )
 
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         mock_execute.return_value = TaskExecutionResult(
             status="success",
             stdout="ok",

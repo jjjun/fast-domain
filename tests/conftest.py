@@ -378,7 +378,7 @@ def auth_api_client(auth_client_factory):
 
     # create_auth_router() は既に prefix="/auth" を設定しているので
     # ここでは prefix を指定しない
-    from fast_domain.auth.routes import create_auth_router
+    from fast_domain.auth.api.routes import create_auth_router
     auth_router = create_auth_router()
     app.include_router(auth_router)
 
@@ -492,7 +492,7 @@ def auth_api_client_async(auth_client_factory_async):
 
     # create_auth_router() は既に prefix="/auth" を設定しているので
     # ここでは prefix を指定しない
-    from fast_domain.auth.routes import create_auth_router
+    from fast_domain.auth.api.routes import create_auth_router
     auth_router = create_auth_router()
     app.include_router(auth_router)
 

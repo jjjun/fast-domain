@@ -9,7 +9,7 @@
 - schema: `src/fast_domain/auth/schemas.py`
 - backend: `src/fast_domain/auth/backend.py`
 - manager: `src/fast_domain/auth/manager.py`
-- routes: `src/fast_domain/auth/routes.py`
+- API: `src/fast_domain/auth/api/routes.py`
 - decorators: `src/fast_domain/auth/decorators.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 

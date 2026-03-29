@@ -6,14 +6,14 @@ from sqlalchemy.exc import OperationalError
 
 
 def test_parse_asset_ids_accepts_csv() -> None:
-    from fast_domain.scripts.asset_runtime_check import _parse_asset_ids
+    from fast_domain.assets.manual_tests.asset_runtime_check import _parse_asset_ids
 
     assert _parse_asset_ids("1, 2,3") == [1, 2, 3]
     assert _parse_asset_ids("") == []
 
 
 def test_parse_asset_ids_rejects_non_positive() -> None:
-    from fast_domain.scripts.asset_runtime_check import _parse_asset_ids
+    from fast_domain.assets.manual_tests.asset_runtime_check import _parse_asset_ids
 
     try:
         _parse_asset_ids("0")
@@ -24,7 +24,7 @@ def test_parse_asset_ids_rejects_non_positive() -> None:
 
 
 def test_ensure_runtime_hook_env_sets_default(monkeypatch) -> None:
-    from fast_domain.scripts.asset_runtime_check import (
+    from fast_domain.assets.manual_tests.asset_runtime_check import (
         DEFAULT_RUNTIME_CONFIG_HOOK,
         _ensure_runtime_hook_env,
     )
@@ -37,7 +37,7 @@ def test_ensure_runtime_hook_env_sets_default(monkeypatch) -> None:
 
 
 def test_ensure_runtime_hook_env_keeps_existing_value(monkeypatch) -> None:
-    from fast_domain.scripts.asset_runtime_check import _ensure_runtime_hook_env
+    from fast_domain.assets.manual_tests.asset_runtime_check import _ensure_runtime_hook_env
 
     monkeypatch.setenv("CONFIG_HOOK", "custom.module:hook")
 
@@ -45,7 +45,7 @@ def test_ensure_runtime_hook_env_keeps_existing_value(monkeypatch) -> None:
 
 
 def test_ensure_runtime_hook_env_replaces_default_project_hook(monkeypatch) -> None:
-    from fast_domain.scripts.asset_runtime_check import (
+    from fast_domain.assets.manual_tests.asset_runtime_check import (
         DEFAULT_RUNTIME_CONFIG_HOOK,
         _ensure_runtime_hook_env,
     )
@@ -56,7 +56,7 @@ def test_ensure_runtime_hook_env_replaces_default_project_hook(monkeypatch) -> N
 
 
 def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
-    from fast_domain.scripts import asset_runtime_check
+    from fast_domain.assets.manual_tests import asset_runtime_check
 
     fake_config = SimpleNamespace(
         data_path="C:/tmp/data",
@@ -85,7 +85,7 @@ def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
 
 
 def test_collect_assets_filters_non_file_backed(monkeypatch):
-    from fast_domain.scripts import asset_runtime_check
+    from fast_domain.assets.manual_tests import asset_runtime_check
 
     class FakeQuery:
         def order_by(self, *_args, **_kwargs):
@@ -142,7 +142,7 @@ def test_collect_assets_filters_non_file_backed(monkeypatch):
 
 
 def test_run_bootstrap_creates_schema(monkeypatch, capsys) -> None:
-    from fast_domain.scripts import asset_runtime_check
+    from fast_domain.assets.manual_tests import asset_runtime_check
 
     calls: list[object] = []
 
@@ -180,7 +180,7 @@ def test_run_bootstrap_creates_schema(monkeypatch, capsys) -> None:
 
 
 def test_main_reports_db_bootstrap_hint(monkeypatch, capsys) -> None:
-    from fast_domain.scripts import asset_runtime_check
+    from fast_domain.assets.manual_tests import asset_runtime_check
 
     parser = asset_runtime_check.build_parser()
     args = parser.parse_args(["list"])

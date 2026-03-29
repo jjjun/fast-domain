@@ -150,7 +150,7 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 
 ## Runtime Check Helper
 
-`asset_runtime_check.py` is a manual runtime-check helper, not a pytest replacement.
+`asset_runtime_check.py` is a manual runtime-check helper under `src/fast_domain/assets/manual_tests/`, not a pytest replacement.
 
 Use it when you need to confirm environment-dependent behavior that is awkward to prove in regular tests, for example:
 
@@ -161,9 +161,9 @@ Use it when you need to confirm environment-dependent behavior that is awkward t
 Recommended standalone flow:
 
 ```bash
-poetry run python -m fast_domain.scripts.asset_runtime_check bootstrap
-poetry run python -m fast_domain.scripts.asset_runtime_check info
-poetry run python -m fast_domain.scripts.asset_runtime_check list
+poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check bootstrap
+poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check info
+poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check list
 ```
 
 Notes:

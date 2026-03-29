@@ -23,15 +23,15 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
     FeatureDeclaration(
         name="auth",
         enabled_attr="auth.enable",
-        router_path="fast_domain.auth",
+        router_path="fast_domain.auth.api",
         task_packages=("fast_domain.auth.tasks",),
         model_locations=("fast_domain.auth",),
     ),
     FeatureDeclaration(
         name="tasks",
         enabled_attr="tasks.enable",
-        router_path="fast_domain.invoke",
-        task_packages=("fast_domain.tasks",),
+        router_path="fast_domain.invoke.api",
+        task_packages=("fast_domain.tasks", "fast_domain.invoke.tasks"),
         model_locations=("fast_domain.invoke",),
     ),
     FeatureDeclaration(

@@ -17,7 +17,7 @@ class AssetConfig:
     """Feature settings for fast_domain.assets."""
 
     enable: bool = field(default=False)
-    router_path: str = field(default="fast_domain.assets")
+    router_path: str = field(default="fast_domain.assets.api")
     model_location: str = field(default="fast_domain.assets")
     task_packages: str | list[str] | None = field(default="fast_domain.assets.tasks")
     purge_retention_days: int = field(default=3)

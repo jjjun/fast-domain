@@ -50,7 +50,7 @@ build-backend = "poetry.core.masonry.api"
 [tool.poetry.scripts]
 server = "fast_domain.run:main"
 fast-domain-info = "fast_domain.info.cli:main"
-asset-runtime-check = "fast_domain.scripts.asset_runtime_check:main"
+asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

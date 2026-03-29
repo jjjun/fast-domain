@@ -8,7 +8,7 @@
 - backend: `src/fast_domain/auth/backend.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 - decorators: `src/fast_domain/auth/decorators.py`
-- routes: `src/fast_domain/auth/routes.py`
+- API: `src/fast_domain/auth/api/routes.py`
 - models: `src/fast_domain/auth/models.py`
 
 ## 基本設定

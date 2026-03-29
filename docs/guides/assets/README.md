@@ -74,7 +74,7 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`
-- API: `src/fast_domain/assets/api/asset_routes.py`
+- API: `src/fast_domain/assets/api/routes.py`
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`

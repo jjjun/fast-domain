@@ -9,7 +9,7 @@ from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog
-from fast_domain.tasks.task_logs import cleanup_task_logs
+from fast_domain.invoke.tasks.task_logs import cleanup_task_logs
 from repom.database import _db_manager
 
 

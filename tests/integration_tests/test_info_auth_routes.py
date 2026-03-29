@@ -9,8 +9,8 @@ from fast_domain.testing import authenticated_request, create_test_user_with_rol
 
 @pytest.fixture
 def info_auth_client(auth_client_factory, async_db_test) -> TestClient:
-    from fast_domain.auth.routes import create_auth_router
-    from fast_domain.info.routes import router as info_router
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.info.api.routes import router as info_router
     from repom.database import get_async_db_session
 
     app = FastAPI()

@@ -6,7 +6,7 @@
 ## 現在の構成
 
 - config: `src/fast_domain/info/config.py`
-- routes: `src/fast_domain/info/routes.py`
+- API: `src/fast_domain/info/api/routes.py`
 - service: `src/fast_domain/info/service.py`
 - tasks: `src/fast_domain/info/tasks/`
 

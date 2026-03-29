@@ -11,7 +11,7 @@ from invoke import Collection, task as invoke_task
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.invoke.models import TaskLog
-from fast_domain.invoke.routes import create_task_router
+from fast_domain.invoke.api.routes import create_task_router
 from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskNotFoundError,
@@ -372,7 +372,7 @@ def test_openapi_exposes_task_logs_order_by_enum(client):
 
 def test_post_invoke_tasks_run_success(client):
     """タスク実行エンドポイント - 成功ケース"""
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         # 成功時のレスポンス
         mock_execute.return_value = TaskExecutionResult(
             status="success",
@@ -398,7 +398,7 @@ def test_post_invoke_tasks_run_success(client):
 
 def test_post_invoke_tasks_run_not_found(client):
     """タスク実行エンドポイント - タスク未見つかり（404）"""
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         mock_execute.side_effect = TaskNotFoundError("Task 'nonexistent' not found")
 
         response = client.post(
@@ -413,7 +413,7 @@ def test_post_invoke_tasks_run_not_found(client):
 
 def test_post_invoke_tasks_run_api_disabled(client):
     """タスク実行エンドポイント - API 未対応（403）"""
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         mock_execute.side_effect = TaskNotApiEnabledError(
             "Task 'disabled-task' is not API-enabled"
         )
@@ -430,7 +430,7 @@ def test_post_invoke_tasks_run_api_disabled(client):
 
 def test_post_invoke_tasks_run_with_parameters(client):
     """タスク実行エンドポイント - パラメータ付き実行"""
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         mock_execute.return_value = TaskExecutionResult(
             status="success",
             stdout="Backup type: full, destination: /backups",
@@ -461,7 +461,7 @@ def test_post_invoke_tasks_run_with_parameters(client):
 
 def test_post_invoke_tasks_run_error(client):
     """タスク実行エンドポイント - 実行エラー（500）"""
-    with patch("fast_domain.invoke.routes.execute_invoke_task") as mock_execute:
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
         mock_execute.side_effect = RuntimeError("Database connection failed")
 
         response = client.post(

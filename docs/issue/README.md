@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [feature 配下ディレクトリ構成の棚卸しと整理方針策定](active/feature_directory_structure_inventory_and_plan.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)

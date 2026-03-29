@@ -1,6 +1,6 @@
 # Assets API And Lifecycle
 
-このページは、`src/fast_domain/assets/api/asset_routes.py` と関連 service が提供している
+このページは、`src/fast_domain/assets/api/routes.py` と関連 service が提供している
 現在の API 契約と lifecycle をまとめたものです。
 
 ## API 一覧

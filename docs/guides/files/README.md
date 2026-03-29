@@ -6,7 +6,7 @@ assets 用ファイル保存とは分離され、`files/<group>/...` を基準�
 ## 現在の構成
 
 - config: `src/fast_domain/files/config.py`
-- routers: `src/fast_domain/files/routers.py`
+- API: `src/fast_domain/files/api/routes.py`
 - service: `src/fast_domain/files/service.py`
 - storage: `src/fast_domain/files/storage/`
 

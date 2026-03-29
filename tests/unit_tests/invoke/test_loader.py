@@ -55,11 +55,13 @@ class TestLoadTasksFromConfig:
 
         assert "fast_domain.assets.tasks" in packages
         assert "fast_domain.tasks" in packages
+        assert "fast_domain.invoke.tasks" in packages
         assert "fast_domain.auth.tasks" in packages
         assert "fast_domain.arq.tasks" in packages
         assert "fast_domain.info.tasks" in packages
         assert packages.index("fast_domain.auth.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.arq.tasks")
+        assert packages.index("fast_domain.invoke.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.info.tasks")
 
     def test_assets_tasks_are_registered_under_assets_namespace(self):
