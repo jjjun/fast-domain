@@ -1,6 +1,6 @@
 # Arq Registry / `arq_defs` Guide
 
-`fast-domain` の Arq worker は、正準では
+`fast-domain` の Arq worker は正準では
 `fast_domain.arq.worker.WorkerSettings` を起動します。
 この worker は `config.get_arq_definition_packages()` で解決した
 `*.arq_defs` module を読み込み、`register_arq(registry)` から
@@ -12,7 +12,7 @@ invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します�
 ## 前提
 
 - `config.tasks.task_packages` に task package が設定されている
-- Arq worker は `poetry run invoke tasks.worker-start` か
+- Arq worker は `poetry run invoke tasks.worker-start` または
   `poetry run invoke tasks.worker-start-no-cron` で起動する
 - `worker_module` の正準値は `fast_domain.arq.worker.WorkerSettings`
   で、[`src/fast_domain/arq/config.py`](../../../src/fast_domain/arq/config.py)
@@ -220,11 +220,67 @@ def register_arq(registry):
 3. invoke task を Arq 用 async wrapper に変換する
 4. `registry.cron(...)` に登録する
 
-### `fast_domain` 本体の例
+## job と task cron を併用する例
+
+consumer project で最も現実的なのは、
+「queue-driven な job」と「運用用の定期 task」を同じ `arq_defs.py` で併用する形です。
+
+```python
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons
+from fast_domain.invoke import task
+
+
+async def rebuild_search_index_job(ctx, tenant_id: int):
+    ...
+
+
+@task(track=True, arq_cron={"hour": 2, "minute": 30})
+def cleanup_old_exports(c):
+    ...
+
+
+def register_arq(registry):
+    registry.job(rebuild_search_index_job)
+    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
+```
+
+この形では責務が明確です。
+
+- `rebuild_search_index_job`
+  - 外から enqueue される通常 job
+- `cleanup_old_exports`
+  - 手動実行もできる定期メンテ task
+
+## `fast_domain` 本体の例
+
+### built-in invoke task cron
 
 組み込み task 用の bridge 登録は
 [`src/fast_domain/tasks/arq_defs.py`](../../../src/fast_domain/tasks/arq_defs.py)
 にあります。
+
+### assets の使い分け
+
+assets は、通常 job と task cron の責務分離の具体例です。
+
+- [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py)
+  - `verify_asset_job` を通常 Arq job として登録
+  - assets task package の `arq_cron` 付き task を bridge 登録
+- [`src/fast_domain/assets/tasks/assets.py`](../../../src/fast_domain/assets/tasks/assets.py)
+  - `verify_failed_assets`
+  - `verify_stale_assets`
+
+この split は次の考え方に基づきます。
+
+- `verify_asset_job`
+  - 個別 asset を対象に enqueue される
+  - job のままが自然
+- `verify_failed_assets`
+  - 定期メンテ処理
+  - task cron に向いている
+- `verify_stale_assets`
+  - 定期メンテ処理
+  - task cron に向いている
 
 ## 現時点の制約
 
@@ -262,3 +318,4 @@ invoke task cron を載せたいなら task package 側が解決対象に入る�
 - [Arq Integration](./arq_integration.md)
 - [Invoke Guide](../invoke/README.md)
 - [Feature Declaration Guide](../feature/feature_declaration_guide.md)
+- [Assets Guide](../assets/README.md)

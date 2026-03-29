@@ -174,6 +174,8 @@ The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and c
 - `purge_assets`
 - `restore_assets`
 - `verify_assets`
+- `verify_failed_assets`
+- `verify_stale_assets`
 
 `purge_assets` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
@@ -185,6 +187,18 @@ The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and c
 - `mode=pending|failed|stale|all`
 - optional `limit`
 
-For create-time async verification, run an ARQ worker that imports `src/fast_domain/assets/tasks/arq_worker.py` and listens for `verify_asset_job`.
+For create-time async verification, run the standard Arq worker entrypoint
+`fast_domain.arq.worker.WorkerSettings`.
+
+The current split is:
+
+- `verify_asset_job`
+  - normal Arq job for per-asset queue execution
+- `verify_failed_assets`
+  - invoke task with `arq_cron`
+- `verify_stale_assets`
+  - invoke task with `arq_cron`
+
+Assets registers these through `src/fast_domain/assets/tasks/arq_defs.py`.
 
 When assets are enabled, `fast-domain` will load these tasks through the effective task discovery config.

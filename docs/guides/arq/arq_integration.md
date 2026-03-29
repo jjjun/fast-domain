@@ -84,11 +84,30 @@ builder entrypoint です。
 現状の built-in 登録は主に次です。
 
 - `fast_domain.assets.tasks.arq_defs`
-  - asset verification job / cron
+  - `verify_asset_job` を通常 Arq job として登録
+  - assets task package の `arq_cron` 付き task を bridge 登録
 - `fast_domain.tasks.arq_defs`
-  - invoke task cron bridge
+  - 組み込み invoke task 用の cron bridge
 
 `cron_enabled=True` の場合のみ `cron_jobs` が有効になります。
+
+## assets の使い分け
+
+assets は、job と task cron の責務分離の具体例です。
+
+- `verify_asset_job`
+  - 個別 asset を対象に queue される
+  - application code から `enqueue_job("verify_asset_job", asset_id=...)` で使う
+  - 通常 Arq job のまま
+- `verify_failed_assets`
+  - 失敗済みレコードの定期再確認
+  - invoke task + `arq_cron`
+- `verify_stale_assets`
+  - stale レコードの定期再確認
+  - invoke task + `arq_cron`
+
+この split により、定期メンテ処理は task としても手動実行でき、
+個別 queue 処理は job として明示的に残せます。
 
 ## invoke task との統合
 
@@ -155,7 +174,9 @@ async def enqueue_job():
 - `tests/unit_tests/arq/test_worker_builder.py`
 - `tests/unit_tests/arq/test_invoke_bridge.py`
 - `tests/unit_tests/tasks/test_arq_tasks.py`
+- `tests/unit_tests/assets/test_arq_worker.py`
 - `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
+- `tests/integration_tests/invoke/test_arq_cron_bridge.py`
 
 ## 関連ガイド
 

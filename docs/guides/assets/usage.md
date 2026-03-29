@@ -212,7 +212,18 @@ restore:
 verification:
 
 - `fast_domain.assets.tasks.assets.verify_assets`
-- `fast_domain.assets.tasks.arq_worker.verify_asset_job`
+- `fast_domain.assets.tasks.arq_defs.verify_asset_job`
+- `fast_domain.assets.tasks.assets.verify_failed_assets`
+- `fast_domain.assets.tasks.assets.verify_stale_assets`
+
+The current runtime split is:
+
+- `verify_asset_job`
+  - per-asset queue job used for create-time async verification
+- `verify_failed_assets`
+  - scheduled maintenance task registered through `arq_cron`
+- `verify_stale_assets`
+  - scheduled maintenance task registered through `arq_cron`
 
 ## consumer project 側で持つべき責務
 

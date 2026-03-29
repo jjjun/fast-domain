@@ -41,15 +41,15 @@ Current generic create endpoints exist for:
 
 ## API Access Policy
 
-現在の generic `/assets` API は admin 限定です。
+The generic `/assets` API is currently admin-only.
 
-期待値:
+Expected behavior:
 
-- 未認証: `401`
-- 認証済み user: `403`
-- 認証済み admin: `200` / `201`
+- unauthenticated: `401`
+- authenticated non-admin user: `403`
+- authenticated admin: `200` / `201`
 
-この方針は read / create / update / delete / restore / tag 操作を含む `/assets/*` 全体に適用します。
+This applies to the generic `/assets/*` read / create / update / delete / restore / tag flows.
 
 ## Design Rules
 
@@ -79,13 +79,74 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
-- Restore and purge tasks: `src/fast_domain/assets/tasks/assets.py`
-- Verification worker: `src/fast_domain/assets/tasks/arq_worker.py`
+- Invoke tasks: `src/fast_domain/assets/tasks/assets.py`
+- Arq definitions: `src/fast_domain/assets/tasks/arq_defs.py`
+
+## Verification Runtime Split
+
+The current verification runtime is intentionally split between one normal Arq job and two invoke task cron jobs.
+
+### Normal job: per-asset verification
+
+`verify_asset_job` remains a normal Arq job.
+
+Use this path when a specific asset should be verified after create or update, for example:
+
+- upload completed
+- a single asset needs to be re-checked
+- application code wants `enqueue_job("verify_asset_job", asset_id=...)`
+
+This is registered from [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py).
+
+### Task cron: maintenance verification
+
+`verify_failed_assets` and `verify_stale_assets` are now invoke tasks with `arq_cron` metadata.
+
+They are used for scheduled maintenance because they are operational tasks rather than per-item queue jobs.
+
+Current shape:
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_cron={"minute": 0})
+def verify_failed_assets(c):
+    ...
+
+
+@task(track=True, arq_cron={"hour": 3, "minute": 30})
+def verify_stale_assets(c):
+    ...
+```
+
+These tasks are discovered from the assets task package and registered into the worker through `register_invoke_task_crons(...)`.
+
+## Why This Split Exists
+
+This split is the intended pattern for consumer projects too.
+
+- Use a normal Arq job when the unit of work is queue-driven and parameterized.
+- Use invoke task cron when the unit of work is scheduled maintenance and also useful as a manual operational task.
+
+For assets specifically:
+
+- `verify_asset_job`
+  - queue-driven
+  - takes `asset_id`
+  - stays as Arq job
+- `verify_failed_assets`
+  - periodic retry of failed records
+  - no external enqueue contract
+  - better as task cron
+- `verify_stale_assets`
+  - periodic refresh of stale records
+  - no external enqueue contract
+  - better as task cron
 
 ## Sync Task Ingestion
 
-For task, worker, and CLI flows that need to ingest image assets without going
-through the HTTP API, use:
+For task, worker, and CLI flows that need to ingest image assets without going through the HTTP API, use:
 
 - `fast_domain.assets.services.sync_asset_ingestion_service.SyncAssetIngestionService`
 
@@ -101,8 +162,7 @@ Current duplicate policy:
 - active duplicate: reuse the existing asset
 - soft-deleted duplicate: reject until the old row is purged
 
-This service is intentionally generic. Project-specific relation creation still
-belongs in the consumer project.
+This service is intentionally generic. Project-specific relation creation still belongs in the consumer project.
 
 Current responsibility split:
 
@@ -118,8 +178,7 @@ Current responsibility split:
 
 ## Recommended Metadata Keys For Task Ingestion
 
-`meta` remains an open JSON object, but task-based ingestion should prefer
-stable keys when the source system needs later searchability or traceability.
+`meta` remains an open JSON object, but task-based ingestion should prefer stable keys when the source system needs later searchability or traceability.
 
 Recommended keys:
 
@@ -157,6 +216,8 @@ Asset item responses now include `deleted_at`.
 - [Configuration](./configuration.md)
 - [API And Lifecycle](./api_and_lifecycle.md)
 - [Upload Field Resolution](./upload_field_resolution.md)
+- [Arq Guide](../arq/README.md)
+- [Arq Registry / `arq_defs` Guide](../arq/arq_registry_and_defs.md)
 
 ## Recommended Reading Order
 
@@ -164,7 +225,8 @@ Asset item responses now include `deleted_at`.
 2. Read [Usage](./usage.md) for consumer-side enablement and operational expectations.
 3. Read [Configuration](./configuration.md) to understand how the feature is enabled and extended.
 4. Read [API And Lifecycle](./api_and_lifecycle.md) for request flows, endpoint behavior, delete/purge semantics, and tags.
-5. Read [Upload Field Resolution](./upload_field_resolution.md) when client and server teams need a shared understanding of which upload fields are client-provided, server-derived, or later verified.
+5. Read [Arq Registry / `arq_defs` Guide](../arq/arq_registry_and_defs.md) when extending asset background work.
+6. Read [Upload Field Resolution](./upload_field_resolution.md) when client and server teams need a shared understanding of which upload fields are client-provided, server-derived, or later verified.
 
 ## Related Material
 
