@@ -1,226 +1,147 @@
-# Redis Docker 自動化ガイド
+# Redis Docker
 
-**⚠️ Important:** fast-domain は **repom** の Redis 管理機能に完全に依存しています。Docker コンテナの起動・停止・設定はすべて repom が管理します。このドキュメントは、fast-domain 側での Arq 設定と、repom タスクの実行方法を説明しています。
+`fast-domain` の Arq は `repom` が管理する Redis Docker 設定を利用します。  
+Redis コンテナの生成・起動・停止は `repom.redis.*` task を正準とします。
 
-**詳細は [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) をご参照ください。**
+## 前提
 
----
+- Redis コンテナ名は `fast_domain_redis`
+- `fast_domain` 側は `config.arq.*` で接続する
+- `repom` 側は `config.redis.*` で Docker と接続情報を管理する
+- 両者の port は揃えて扱う
 
-## アーキテクチャ
+## 基本操作
 
-fast-domain と repom は同じ Redis コンテナを共有します：
-
-```
-┌─────────────────────────────────────────┐
-│         fast-domain (Arq)               │
-│  - Arq タスク実行エンジン                 │
-│  - Redis 接続設定（config.arq.*）       │
-└─────────────┬───────────────────────────┘
-              │ 接続
-              ▼
-┌─────────────────────────────────────────┐
-│           Redis Container               │
-│    Port: 6381 (fast_domain_redis)       │
-│    Management: repom が管理              │
-└█─────────────────────────────────────────┘
-              │
-┌─────────────┴───────────────────────────┐
-│         repom (Database)                │
-│  - Redis 接続管理（config.redis.*）      │
-│  - Docker コンテナ起動・停止             │
-│  - PostgreSQL, pgAdmin も管理           │
-└──────────────────────────────────────────┘
-```
-
----
-
-## クイックスタート
-
-### 初回実行時（docker-compose.yml 生成）
-
-repom のタスクで Docker Compose ファイルを生成します：
+### compose 生成
 
 ```bash
-# repom の Docker Compose ファイルを生成（初回必須）
-poetry run invoke redis.generate
+poetry run invoke repom.redis.generate
 ```
 
-このコマンドで以下が生成されます（repom 管理）：
-- `data/redis/docker-compose.generated.yml` - Docker Compose 設定
-- `data/redis/redis_init/redis.conf` - Redis 設定ファイル
+生成物:
 
-### 2回目以降（起動・停止）
+- `data/redis/docker-compose.generated.yml`
+- `data/redis/redis_init/redis.conf`
+
+### 起動
 
 ```bash
-# Redis を起動（repom タスク経由）
-poetry run invoke redis.start
-
-# Redis を停止
-poetry run invoke redis.stop
-
-# Redis を完全削除（コンテナ/ボリューム）
-poetry run invoke redis.remove
+poetry run invoke repom.redis.start
 ```
 
----
+### 停止
 
-## fast-domain 側の設定
+```bash
+poetry run invoke repom.redis.stop
+```
 
-### Arq 有効化
+### 削除
 
-Arq を有効にするには、親プロジェクトの `config_hook.py` で以下を設定します：
+```bash
+poetry run invoke repom.redis.remove
+```
+
+## config の考え方
+
+`fast_domain` 側:
 
 ```python
-def hook_config(config: dataclass) -> dataclass:
-    if config.package_name == 'fast_domain':
-        # Arq を有効化
+def hook_config(config):
+    if config.package_name == "fast_domain":
         config.arq.enable = True
-        
-        # Docker 自動起動（オプション）
+        config.arq.redis_port = 6381
         config.arq.redis_docker_auto_start = True
-        config.arq.redis_docker_start_timeout = 6  # 秒
-        
-        # Redis 接続設定（repom と共有）
-        config.arq.redis_port = 6381  # ⚠️ repom と同じポート必須
-    
-    # repom 側の設定（Docker コンテナ管理）
-    elif config.package_name == 'repom':
-        # Redis コンテナ名
-        config.redis.container.container_name = "fast_domain_redis"
-        # Redis ポート
-        config.redis.port = 6381
-    
+        config.arq.redis_docker_start_timeout = 6
     return config
 ```
 
-**⚠️ 重要:** `config.arq.redis_port` と `config.redis.port` は **必ず同じ値** に設定してください。
-
-### ポート番号変更
-
-Redis のポート番号を変更する場合は、fast-domain と repom **両方** の設定を変更する必要があります：
+`repom` 側:
 
 ```python
-# fast-domain 側
-config.arq.redis_port = 6380  # 変更例
-
-# repom 側
-config.redis.port = 6380  # 同じ値必須
-config.redis.container.host_port = 6380
+def hook_config(config):
+    if config.package_name == "repom":
+        config.redis.container.container_name = "fast_domain_redis"
+        config.redis.port = 6381
+    return config
 ```
 
----
+重要:
 
-## API 起動時の自動起動
+- `config.arq.redis_port` と `config.redis.port` は同じ値にする
+- port を変えるなら `fast_domain` 側と `repom` 側を同時に直す
 
-`poetry run server` 実行時に Redis が自動起動されるようにできます（オプション）。
+## API 起動時の auto start
+
+`config.arq.redis_docker_auto_start = True` の場合、アプリ lifecycle 内で
+Redis 起動を試みます。
 
 ```python
-# config_hook.py
 config.arq.redis_docker_auto_start = True
-config.arq.redis_docker_start_timeout = 30  # タイムアウト秒数
+config.arq.redis_docker_start_timeout = 30
 ```
 
-設定時の動作：
-- API 起動前に Redis コンテナを自動起動
-- 既に起動している場合は、再起動しません
-- Docker がない場合は明確なエラーメッセージで起動が失敗
+これは `poetry run server` や `uvicorn fast_domain:app` のように
+app lifecycle を通る起動で有効です。
 
----
+## 確認方法
 
-## fast-domain-info
+### invoke 一覧
 
-Arq と Redis の接続状態を確認できます：
+```bash
+poetry run invoke --list
+```
+
+確認したい task:
+
+- `repom.redis.generate`
+- `repom.redis.start`
+- `repom.redis.stop`
+- `repom.redis.remove`
+
+### runtime info
 
 ```bash
 poetry run fast-domain-info
 ```
 
-出力例（抜粋）:
-
-```
-[Arq Configuration]
-  Enable            : True
-  Redis Host        : localhost
-  Redis Port        : 6381
-  Redis Database    : 0
-  Timeout           : 10
-
-[Redis Connection Test]
-  Status            : ✓ Connected
-```
-
----
-
-## トラブルシューティング
-
-### Port 6381 already allocated
-
-別のサービスが同じポートを使用しています。以下の対応をしてください：
-
-1. **既存 Redis を停止:**
-   ```bash
-   poetry run invoke redis.stop
-   ```
-
-2. **ポート番号を変更:**
-   ```python
-   # config_hook.py
-   config.arq.redis_port = 6382  # fast-domain側
-   config.redis.port = 6382      # repom側
-   config.redis.container.host_port = 6382
-   ```
-
-### Docker not found
-
-Docker Desktop をインストールしてください：
-https://www.docker.com/products/docker-desktop
-
-`docker --version` でインストール確認が可能です。
-
-### Redis fails to start
-
-repom のコンテナログを確認してください：
+### コンテナログ
 
 ```bash
 docker logs fast_domain_redis
 ```
 
-### docker-compose.generated.yml が見つからない
+## トラブルシューティング
 
-初回実行時に以下を実行してください：
+### Port 6381 already allocated
 
-```bash
-poetry run invoke redis.generate
-```
-
-これが失敗する場合は、repom のドキュメント [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) を確認してください。
-
----
-
-## 関連コマンド
-
-### repom Redis タスク一覧
+既存 Redis を止めるか、port を変更します。
 
 ```bash
-poetry run invoke -l | grep redis
+poetry run invoke repom.redis.stop
 ```
 
-出力例：
+port 変更例:
+
+```python
+config.arq.redis_port = 6382
+config.redis.port = 6382
+config.redis.container.host_port = 6382
 ```
-  redis.generate         Redis docker-compose.yml を生成（初回実行必須）
-  redis.remove           Redis の Docker コンテナを削除
-  redis.start            Redis を Docker で起動
-  redis.stop             Redis を Docker で停止
+
+### compose ファイルがない
+
+まず生成を実行します。
+
+```bash
+poetry run invoke repom.redis.generate
 ```
 
-### さらに詳しい設定
+### Docker not found
 
-Redis の詳細設定は [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md) をご参照ください。
-
----
+Docker Desktop を導入し、`docker --version` が通ることを確認します。
 
 ## 関連資料
 
-- [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md) - Redis 管理の詳細
-- [Arq Integration Guide](./arq_integration.md) - fast-domain 側の Arq 統合
-- [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md) - Redis 設定リファレンス
+- [Arq Integration](./arq_integration.md)
+- [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md)
+- [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md)

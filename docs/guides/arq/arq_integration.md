@@ -1,305 +1,181 @@
-# Arq Redis Pool 統合ガイド
+# Arq Integration
 
-fast-domain での Arq (Redis-based job queue) の使い方
+`fast-domain` の `arq` integration は、単なる Redis pool 利用だけではなく、
+次の運用を前提にしています。
 
-## 概要
+- FastAPI 起動時の Redis bootstrap
+- FastAPI lifespan での Arq Redis pool 初期化
+- `assets` worker による job 実行
+- cron による定期再検証
+- invoke task 経由の worker 起動
 
-fast-domain は Arq Redis Pool の自動ライフサイクル管理を提供します。config で有効化するだけで、FastAPI 起動時に Redis Pool が自動的に初期化され、終了時にクローズされます。
+実装事実は主に次を参照します。
 
-### 主な機能
+- `src/fast_domain/arq/`
+- `src/fast_domain/arq/tasks/tasks.py`
+- `src/fast_domain/assets/tasks/arq_worker.py`
+- `src/fast_domain/config_hook.py`
 
-- ✅ **自動ライフサイクル管理**: FastAPI 起動/終了時に Redis Pool を管理
-- ✅ **Config ベース**: `config.arq.enable = True` で有効化
-- ✅ **シンプルな API**: `get_redis_pool()` で Redis Pool を取得
-- ✅ **オプショナル**: arq を使わないプロジェクトには影響なし
-- ✅ **Docker 自動化**: Redis の起動/停止と自動起動（オプション）
+## 現行の運用像
 
-Redis の Docker 管理は別ガイドにまとめています:
-- [Redis Docker Automation Guide](./redis_docker.md)
+### 1. 設定
 
-## インストール
-
-### 1. arq パッケージのインストール
-
-```bash
-pip install fast-domain[arq]
-# または
-poetry add arq
-```
-
-### 2. fakeredis のインストール（テスト用）
-
-```bash
-poetry add --group dev fakeredis
-```
-
-## 基本的な使い方
-
-### 1. Config で有効化
-
-`config_hook.py` で Arq を有効化：
+`config_hook.py` で `arq` を有効化します。
 
 ```python
-# config_hook.py
-
 def hook_config(config):
-    if config.package_name == 'fast_domain':
+    if config.package_name == "fast_domain":
         config.arq.enable = True
-        config.arq.redis_port = 6381  # repom と共有
+        config.arq.redis_port = 6381
         config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
-        config.arq.cron_enabled = False  # 初期値。worker 起動時に切替可
-
+        config.arq.cron_enabled = False
     return config
 ```
 
-これだけで、FastAPI 起動時に Redis Pool が自動的に初期化されます。
+補足:
 
-### 2. ルートでジョブをエンキュー
+- `worker_module` は worker 起動時に使う `WorkerSettings` の import path
+- `cron_enabled` は worker 側の `cron_jobs` を有効化するフラグ
+- worker 起動 task は `FAST_DOMAIN_ARQ_*` 環境変数で一時的に上書きできる
 
-```python
-# src/routes/jobs.py
+### 2. Redis の起動
 
-from fastapi import APIRouter
-from fast_domain.arq import get_redis_pool
-from pydantic import BaseModel
+Redis の Docker 管理は `repom.redis.*` を使います。
 
-router = APIRouter(prefix="/jobs", tags=["Jobs"])
-
-
-class JobRequest(BaseModel):
-    data: str
-
-
-@router.post("/enqueue")
-async def enqueue_job(request: JobRequest):
-    """ジョブを Arq キューに投入"""
-    redis = await get_redis_pool()
-    
-    # ジョブをエンキュー
-    job = await redis.enqueue_job(
-        "my_task",  # タスク名
-        data=request.data,
-    )
-    
-    return {
-        "job_id": job.job_id,
-        "status": "enqueued"
-    }
-
-
-@router.get("/status/{job_id}")
-async def get_job_status(job_id: str):
-    """ジョブの状態を取得"""
-    redis = await get_redis_pool()
-    
-    # ジョブの結果を取得
-    result = await redis.job_result(job_id)
-    
-    return {
-        "job_id": job_id,
-        "result": result
-    }
+```bash
+poetry run invoke repom.redis.generate
+poetry run invoke repom.redis.start
 ```
 
-### 3. ワーカーの実装と起動
+詳細は [Redis Docker](./redis_docker.md) を参照してください。
 
-assets verification では、標準 worker 実装として `fast_domain.assets.tasks.arq_worker.WorkerSettings` を利用できます。
+### 3. worker の起動
 
-起動方法は 2 系統あります。
+Arq worker の正準導線は次です。
 
-1. 正準コマンド（Arq CLI）
+```bash
+poetry run invoke tasks.worker-start
+poetry run invoke tasks.worker-start-no-cron
+```
+
+意味:
+
+- `tasks.worker-start`
+  - 既定の `worker_module` を使う
+  - `FAST_DOMAIN_ARQ_CRON_ENABLED=1` を設定して起動する
+- `tasks.worker-start-no-cron`
+  - 同じ worker を cron 無効で起動する
+
+実行本体はどちらも次の形式です。
+
+```bash
+poetry run arq <worker_module>
+```
+
+CLI 直打ちの例:
 
 ```bash
 poetry run arq fast_domain.assets.tasks.arq_worker.WorkerSettings
 ```
 
-2. fast-domain の統一導線（invoke タスク）
+### 4. worker 実装
 
-```bash
-# config の worker_module を使用（既定で cron 有効）
-poetry run invoke tasks.worker-start
+既定 worker は `fast_domain.assets.tasks.arq_worker.WorkerSettings` です。
 
-# cron 無効で起動（緊急退避用）
-poetry run invoke tasks.worker-start-no-cron
-```
+現状の責務:
 
-`tasks.worker-start*` は内部で Arq CLI を実行します。
-invoke タスクの実装本体は `src/fast_domain/arq/tasks/tasks.py` にあり、`src/fast_domain/arq/tasks/__init__.py` を入口にして `assets.tasks` と同じ構成に揃えています。`fast_domain.tasks.arq` は task discovery 互換の入口として残しています。
+- `verify_asset_job`
+  - asset 作成直後の個別検証
+- `verify_failed_assets_job`
+  - 失敗済みレコードの再試行
+- `verify_stale_assets_job`
+  - stale レコードの再検証
 
-## Config 設定項目
+`cron_enabled=True` の場合のみ `cron_jobs` を組み込みます。
 
-### ArqConfig
+## FastAPI 側の挙動
 
-| 設定項目 | 型 | デフォルト | 説明 |
-|---------|------|-----------|------|
-| `enable` | `bool` | `False` | Arq 機能を有効化 |
-| `redis_host` | `str` | `"localhost"` | Redis サーバーのホスト |
-| `redis_port` | `int` | `6379` | Redis サーバーのポート（config_hook.py で上書き可） |
-| `redis_database` | `int` | `0` | Redis データベース番号 |
-| `pool_min_size` | `int \| None` | `None` | 最小接続プール数（オプション） |
-| `pool_max_size` | `int \| None` | `None` | 最大接続プール数（オプション） |
-| `timeout` | `int` | `10` | 接続タイムアウト（秒） |
-| `redis_docker_auto_start` | `bool` | `False` | Redis を Docker で自動起動 |
-| `redis_docker_start_timeout` | `int` | `30` | Redis 起動待機タイムアウト（秒） |
-| `worker_module` | `str` | `"fast_domain.assets.tasks.arq_worker.WorkerSettings"` | worker 起動時に使用する WorkerSettings パス |
-| `cron_enabled` | `bool` | `False` | worker の `cron_jobs` を有効化するか |
+### lifecycle
 
-### 設定例
+`config.arq.enable = True` のとき、app lifecycle に次が登録されます。
+
+1. Redis bootstrap lifespan
+2. Arq pool lifespan
+
+このため、`poetry run server` でも `uvicorn fast_domain:app` でも、
+アプリ lifecycle を通る起動であれば Arq 側の初期化が動きます。
+
+### Redis pool の利用
+
+アプリケーションコードからは `get_redis_pool()` を使います。
 
 ```python
-# config_hook.py
+from fast_domain.arq import get_redis_pool
 
-def hook_config(config):
-    if config.package_name == 'fast_domain':
-        config.arq.enable = True
-        config.arq.redis_port = 6381  # repom と同じポート
-        
-        # オプション
-        config.arq.pool_min_size = 1
-        config.arq.pool_max_size = 10
-        config.arq.timeout = 30
-        config.arq.worker_module = "fast_domain.assets.tasks.arq_worker.WorkerSettings"
-        config.arq.cron_enabled = False
-    
-    return config
+
+async def enqueue_job():
+    redis = await get_redis_pool()
+    job = await redis.enqueue_job("verify_asset_job", asset_id=1)
+    return {"job_id": job.job_id}
 ```
 
-## 動作の仕組み
+## 設定項目
 
-### 1. ライフサイクル自動登録
+`ArqConfig` の主要項目:
 
-`config.arq.enable = True` の場合、`arq_lifespan` が自動的に登録されます：
+| 項目 | 型 | 役割 |
+|---|---|---|
+| `enable` | `bool` | Arq integration の有効化 |
+| `redis_host` | `str` | Redis host |
+| `redis_port` | `int` | Redis port |
+| `redis_database` | `int` | Redis database |
+| `redis_docker_auto_start` | `bool` | API 起動時に Redis Docker 起動を試みるか |
+| `redis_docker_start_timeout` | `int` | Redis 起動待機用の設定値 |
+| `worker_module` | `str` | worker 起動時に使う `WorkerSettings` path |
+| `cron_enabled` | `bool` | worker の `cron_jobs` を有効化するか |
 
-```python
-# fast_domain/__init__.py (内部処理)
+注意:
 
-def load_lifecycle_hooks():
-    lifecycle_funcs = []
-    
-    # 1. repom lifecycle (auto)
-    lifecycle_funcs.extend(_auto_register_repom_lifecycle())
-    
-    # 2. arq lifecycle (auto) ← 自動登録
-    if config.arq.enable:
-        from fast_domain.arq.lifespan import arq_lifespan
-        lifecycle_funcs.append(arq_lifespan)
-    
-    # 3. user-defined hooks
-    for hook in config.lifecycle_hooks:
-        # ...
-    
-    return _combine_lifecycle_hooks(lifecycle_funcs)
-```
+- `worker_module` と `cron_enabled` は現行の運用で実際に使用しています
+- そのほか一部の設定項目には、実装への反映範囲を再整理すべきものがあります
+- その整理は [Issue #046](../../issue/active/046_arq_config_dead_fields_and_runtime_cleanup.md) で扱います
 
-### 2. 起動時処理
+## 環境別の使い分け
 
-FastAPI 起動時に以下が実行されます：
+### local / CI
 
-```
-1. Redis Pool を作成
-2. Redis に ping して接続確認
-3. ログ出力: "✅ Arq Redis Pool initialized successfully"
-```
+- Redis は必要時だけ `repom.redis.start`
+- worker は `tasks.worker-start-no-cron` を基本にする
+- cron を見たいときだけ `tasks.worker-start` を使う
 
-### 3. 終了時処理
+### production
 
-FastAPI 終了時に以下が実行されます：
+- Redis は常駐管理
+- worker はプロセスマネージャ配下で常駐
+- cron は `tasks.worker-start` 相当で有効化する
 
-```
-1. Redis Pool をクローズ
-2. ログ出力: "✅ Arq Redis Pool closed successfully"
-```
+## テスト観点
 
-## Worker 運用メモ
+現状の主なテスト:
 
-### 常駐プロセスとしての基本方針
+- `tests/unit_tests/assets/test_arq_worker.py`
+- `tests/unit_tests/tasks/test_arq_tasks.py`
+- `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
+- `tests/unit_tests/arq/test_dependencies.py`
+- `tests/unit_tests/arq/test_bootstrap.py`
+- `tests/unit_tests/arq/test_lifespan.py`
 
-- 実行本体は `poetry run arq <worker_module>`
-- オペレーション導線は `poetry run invoke tasks.worker-start*`
-- invoke タスク実装は `src/fast_domain/arq/tasks/tasks.py` に配置し、`src/fast_domain/arq/tasks/__init__.py` を入口にして既存 discovery のため `fast_domain.tasks.arq` から再公開する
-- `tasks.worker-start` は既定で `cron_enabled=true` を設定する
-- `tasks.worker-start-no-cron` は cron を止めたいときの退避用導線として残す
-- `cron_enabled` は環境別に切り替える（local/CI は `false`、production は `true` 推奨）
+docs を読むときは、`worker` 系と `pool/lifespan` 系の責務が分かれている前提で読むと追いやすいです。
 
-### 再起動・監視
+## 関連 Issue
 
-- Docker 運用時: `restart: unless-stopped` 等のポリシーを設定
-- プロセス監視: worker の標準出力ログを収集し、例外頻度を監視
-- 失敗再試行: `verify_failed_assets_job` が毎時実行されるため、継続失敗件数を監視対象にする
+- [#028: Invoke と Arq の統合（現行実装ベース）](../../issue/active/028_invoke_arq_integration.md)
+- [#029: create_invoke_task による Invoke-Arq ブリッジ](../../issue/active/029_create_invoke_task_for_arq_bridge.md)
+- [#039: Invoke 一覧で Arq worker タスクが二重表示される](../../issue/completed/039_invoke_arq_task_duplicate_discovery.md)
 
-## テスト
+## 関連資料
 
-### Unit Tests（Mock 使用）
-
-テスト環境では `config.arq.enable = False` に設定されるため、get_redis_pool() の呼び出しをテストする場合は Mock を使用します：
-
-```python
-# tests/unit_tests/test_my_routes.py
-
-import pytest
-from unittest.mock import AsyncMock, patch
-
-@pytest.mark.asyncio
-async def test_enqueue_job():
-    """ジョブをエンキューできることを確認"""
-    mock_pool = AsyncMock()
-    mock_job = AsyncMock()
-    mock_job.job_id = "test-job-id"
-    mock_pool.enqueue_job = AsyncMock(return_value=mock_job)
-    
-    with patch("fast_domain.arq.get_redis_pool", return_value=mock_pool):
-        from src.routes.jobs import enqueue_job, JobRequest
-        result = await enqueue_job(JobRequest(data="test"))
-        
-        assert result["job_id"] == "test-job-id"
-        assert result["status"] == "enqueued"
-```
-
-詳細は [Testing Guide](../testing/README.md) をご参照ください。
-
-## よくある質問
-
-### Q1: ジョブデータは DB に入る？
-
-**A**: いいえ。Arq は Redis のみを使用します。
-
-- **Redis**: ジョブキュー、実行状態、結果（TTL）
-- **DB（オプション）**: 履歴、監査ログ（親プロジェクトの責任）
-
-### Q2: 複数のワーカーを起動できる？
-
-**A**: はい。Arq ワーカーは複数起動可能です：
-
-```bash
-poetry run arq src.workers.worker1.WorkerSettings
-poetry run arq src.workers.worker2.WorkerSettings
-```
-
-### Q3: arq がインストールされていない場合は？
-
-**A**: ImportError が発生します。`pip install fast-domain[arq]` でインストールしてください。
-
-### Q4: Redis の接続が失敗したら？
-
-**A**: FastAPI の起動が中断されます。
-
-ログ例：
-```
-❌ Failed to initialize Arq Redis Pool: [Errno 111] Connection refused
-```
-
-## まとめ
-
-1. ✅ `pip install fast-domain[arq]` でインストール
-2. ✅ `config.arq.enable = True` で有効化
-3. ✅ `get_redis_pool()` で Redis Pool を取得
-4. ✅ ワーカーは親プロジェクトで実装
-5. ✅ テストは fakeredis で簡単
-
-fast-domain が Redis Pool のライフサイクルを自動管理するので、アプリケーションコードに集中できます。
-
-## 参考資料
-
+- [Redis Docker](./redis_docker.md)
+- [Invoke Guide](../invoke/README.md)
+- [Assets Guide](../assets/README.md)
 - [Arq Documentation](https://arq-docs.helpmanual.io/)
-- [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
-- [fakeredis Documentation](https://fakeredis.readthedocs.io/)
