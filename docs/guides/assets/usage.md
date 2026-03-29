@@ -212,7 +212,7 @@ restore:
 verification:
 
 - `fast_domain.assets.tasks.assets.verify_assets`
-- `fast_domain.assets.tasks.arq_defs.verify_asset_job`
+- `fast_domain.assets.arq.arq_defs.verify_asset_job`
 - `fast_domain.assets.tasks.assets.verify_failed_assets`
 - `fast_domain.assets.tasks.assets.verify_stale_assets`
 

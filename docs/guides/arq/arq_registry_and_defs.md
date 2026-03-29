@@ -3,7 +3,7 @@
 `fast-domain` の Arq worker は正準では
 `fast_domain.arq.worker.WorkerSettings` を起動します。
 この worker は `config.get_arq_definition_packages()` で解決した
-`*.arq_defs` module を読み込み、`register_arq(registry)` から
+Arq definition module を読み込み、`register_arq(registry)` から
 job / cron を集約して最終 `WorkerSettings` を組み立てます。
 
 この guide では、consumer project を含めた Arq 登録方法と、
@@ -20,17 +20,16 @@ invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します�
 
 ## 全体の流れ
 
-1. `config.get_task_packages()` で task package を解決する
-2. 各 package に対して `.arq_defs` を付けた module path を組み立てる
-3. 各 `arq_defs` module の `register_arq(registry)` を呼ぶ
-4. `config.get_task_packages()` から `arq_cron` 付き invoke task を自動収集する
+1. `config.get_arq_definition_packages()` で Arq definition packages を解決する
+2. 各 definition module の `register_arq(registry)` を呼ぶ
+3. `config.get_arq_task_packages()` から `arq_cron` 付き invoke task を自動収集する
 5. `registry.job(...)` / `registry.cron(...)` で定義を集約する
 6. builder が最終 `WorkerSettings` を作る
 
 例:
 
-- `fast_domain.assets.tasks` -> `fast_domain.assets.tasks.arq_defs`
-- `my_project.tasks` -> `my_project.tasks.arq_defs`
+- `fast_domain.assets.arq.arq_defs`
+- `my_project.arq_defs`
 
 ## `register_arq(registry)`
 
@@ -111,19 +110,18 @@ def register_arq(registry):
     registry.cron(job_b, name="shared", minute=0)  # error
 ```
 
-## `arq_defs` の解決ルール
+## Arq definition package の解決ルール
 
 正準では `config.get_arq_definition_packages()` が次の順で module を解決します。
 
 1. `config.arq.definition_packages`
-2. `config.get_task_packages()` の各 package に `.arq_defs` を付けたもの
+2. feature declaration 側の Arq definition packages
 3. 重複は除外
 
 例:
 
 ```python
 config.arq.definition_packages = ["custom.arq_defs"]
-config.tasks.task_packages = ["my_project.tasks", "shared.tasks"]
 ```
 
 解決結果:
@@ -131,12 +129,12 @@ config.tasks.task_packages = ["my_project.tasks", "shared.tasks"]
 ```python
 [
     "custom.arq_defs",
-    "my_project.tasks.arq_defs",
-    "shared.tasks.arq_defs",
+    "fast_domain.assets.arq.arq_defs",
 ]
 ```
 
-module 名は現状 `arq_defs` で固定です。
+組み込み feature では `arq_defs` 命名を使いますが、
+解決は task package 推測ではなく explicit package ベースです。
 
 ## consumer project の最小例
 
@@ -147,6 +145,7 @@ def hook_config(config):
     config.tasks.enable = True
     config.arq.enable = True
     config.tasks.task_packages = "my_project.tasks"
+    config.arq.definition_packages = "my_project.tasks.arq_defs"
     return config
 ```
 
@@ -203,7 +202,8 @@ def nightly_cleanup(c):
 ### invoke task cron を Arq に登録する
 
 invoke task 側の metadata は、worker build 時に自動で worker に載ります。
-対象は `config.get_task_packages()` で解決される task package です。
+対象は `config.get_arq_task_packages()` で解決される task package です。
+現行の既定では、これは `config.get_task_packages()` と連動します。
 
 この helper は次を行います。
 
@@ -247,7 +247,7 @@ def register_arq(registry):
 
 assets は、通常 job と task cron の責務分離の具体例です。
 
-- [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py)
+- [`src/fast_domain/assets/arq/arq_defs.py`](../../../src/fast_domain/assets/arq/arq_defs.py)
   - `verify_asset_job` を通常 Arq job として登録
 - [`src/fast_domain/assets/tasks/assets.py`](../../../src/fast_domain/assets/tasks/assets.py)
   - `verify_failed_assets`

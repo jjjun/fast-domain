@@ -154,12 +154,25 @@ class FastDomainConfig(Config):
             if package not in packages:
                 packages.append(package)
 
-        for task_package in self.get_task_packages():
-            candidate = f"{task_package}.arq_defs"
-            if candidate not in packages:
-                packages.append(candidate)
+        for declaration in DEFAULT_FEATURE_DECLARATIONS:
+            if not self._is_feature_enabled(declaration):
+                continue
+
+            feature_packages: list[str] = []
+            if declaration.arq_definition_packages_attr:
+                raw = self._resolve_attr_path(declaration.arq_definition_packages_attr)
+                feature_packages = normalize_paths(raw)
+            elif declaration.arq_definition_packages:
+                feature_packages = list(declaration.arq_definition_packages)
+
+            for package in feature_packages:
+                if package not in packages:
+                    packages.append(package)
 
         return packages
+
+    def get_arq_task_packages(self) -> list[str]:
+        return self.get_task_packages()
 
     def _is_feature_enabled(self, declaration: FeatureDeclaration) -> bool:
         return bool(self._resolve_attr_path(declaration.enabled_attr))

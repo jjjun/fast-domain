@@ -39,6 +39,8 @@ class FeatureDeclaration:
     router_path_attr: str | None = None              # ルーターを動的に取得する属性パス
     task_packages: tuple[str, ...] = (...)           # タスクの静的パッケージ
     task_packages_attr: str | None = None            # タスクを動的に取得する属性パス
+    arq_definition_packages: tuple[str, ...] = (...) # Arq definition package
+    arq_definition_packages_attr: str | None = None  # Arq definition package を動的に取得
     model_locations: tuple[str, ...] = (...)         # モデルの静的位置
     model_locations_attr: str | None = None          # モデルを動的に取得する属性パス
 ```
@@ -188,7 +190,8 @@ FeatureDeclaration(
 
 ## 🔄 解決メカニズム
 
-Feature Declaration システムは 3 つの解決メソッドを提供します。
+Feature Declaration システムは router / task / Arq definition / model の
+解決メソッドを提供します。
 
 ### 1. `config.get_router_paths()` - ルーター解決
 

@@ -80,7 +80,7 @@ Because identity uniqueness checks include soft-deleted rows, re-creating an ass
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
 - Invoke tasks: `src/fast_domain/assets/tasks/assets.py`
-- Arq definitions: `src/fast_domain/assets/tasks/arq_defs.py`
+- Arq definitions: `src/fast_domain/assets/arq/arq_defs.py`
 
 ## Verification Runtime Split
 
@@ -96,7 +96,7 @@ Use this path when a specific asset should be verified after create or update, f
 - a single asset needs to be re-checked
 - application code wants `enqueue_job("verify_asset_job", asset_id=...)`
 
-This is registered from [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py).
+This is registered from [`src/fast_domain/assets/arq/arq_defs.py`](../../../src/fast_domain/assets/arq/arq_defs.py).
 
 ### Task cron: maintenance verification
 

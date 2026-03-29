@@ -199,6 +199,6 @@ The current split is:
 - `verify_stale_assets`
   - invoke task with `arq_cron`
 
-Assets registers these through `src/fast_domain/assets/tasks/arq_defs.py`.
+Assets registers these through `src/fast_domain/assets/arq/arq_defs.py`.
 
 When assets are enabled, `fast-domain` will load these tasks through the effective task discovery config.

@@ -292,7 +292,7 @@ def test_get_task_packages_assets_custom_path_is_respected():
     assert "fast_domain.assets.tasks" not in result
 
 
-def test_get_arq_definition_packages_uses_task_packages_with_fixed_module_name():
+def test_get_arq_definition_packages_uses_feature_declared_packages():
     config = FastDomainConfig()
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
@@ -303,19 +303,50 @@ def test_get_arq_definition_packages_uses_task_packages_with_fixed_module_name()
 
     result = config.get_arq_definition_packages()
 
-    assert "myapp.tasks.arq_defs" in result
-    assert "fast_domain.assets.tasks.arq_defs" in result
+    assert "fast_domain.assets.arq.arq_defs" in result
+    assert "myapp.tasks.arq_defs" not in result
+
+
+def test_get_arq_definition_packages_uses_assets_override():
+    config = FastDomainConfig()
+    config.assets.enable = True
+    config.assets.arq_definition_packages = "myapp.assets.arq_defs"
+    config.info.enable = False
+    config.auth.enable = False
+    config.tasks.enable = False
+    config.arq.enable = False
+
+    result = config.get_arq_definition_packages()
+
+    assert result == ["myapp.assets.arq_defs"]
 
 
 def test_get_arq_definition_packages_manual_packages_take_priority():
     config = FastDomainConfig()
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
+    config.assets.enable = True
     config.arq.definition_packages = ["custom.arq_defs"]
 
     result = config.get_arq_definition_packages()
 
     assert result[0] == "custom.arq_defs"
+    assert "fast_domain.assets.arq.arq_defs" in result
+
+
+def test_get_arq_task_packages_tracks_task_packages():
+    config = FastDomainConfig()
+    config.tasks.enable = True
+    config.tasks.task_packages = ["myapp.tasks"]
+    config.assets.enable = True
+    config.auth.enable = False
+    config.info.enable = False
+    config.arq.enable = False
+
+    result = config.get_arq_task_packages()
+
+    assert "myapp.tasks" in result
+    assert "fast_domain.assets.tasks" in result
 
 
 # ---------------------------------------------------------------------------

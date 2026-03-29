@@ -1,4 +1,4 @@
-from fast_domain.assets.tasks.arq_defs import (
+from fast_domain.assets.arq.arq_defs import (
     verify_asset_job,
 )
 from fast_domain.assets.tasks.assets import verify_failed_assets, verify_stale_assets
@@ -8,7 +8,7 @@ from fast_domain.config import config
 
 def test_worker_settings_functions_include_verification_jobs():
     worker_settings = build_worker_settings(
-        ["fast_domain.assets.tasks.arq_defs"],
+        ["fast_domain.assets.arq.arq_defs"],
         ["fast_domain.assets.tasks"],
     )
 
@@ -25,7 +25,7 @@ def test_build_cron_jobs_disabled_returns_empty():
     config.arq.cron_enabled = False
     try:
         assert build_worker_settings(
-            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         ).cron_jobs == []
     finally:
@@ -37,7 +37,7 @@ def test_build_cron_jobs_enabled_returns_two_jobs():
     config.arq.cron_enabled = True
     try:
         jobs = build_worker_settings(
-            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         ).cron_jobs
         assert len(jobs) == 2

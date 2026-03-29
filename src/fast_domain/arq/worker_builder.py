@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 import logging
-from types import ModuleType
 
 from arq import cron
 from arq.connections import RedisSettings
@@ -27,20 +26,8 @@ def _ensure_models_loaded_for_arq_worker() -> None:
         logger.warning("Failed to load models for arq worker: %s", exc)
 
 
-def load_arq_definition_modules(module_names: list[str]) -> list[ModuleType]:
-    modules: list[ModuleType] = []
-
-    for module_name in module_names:
-        try:
-            modules.append(importlib.import_module(module_name))
-        except ModuleNotFoundError as exc:
-            # Ignore only when the requested arq_defs module itself does not exist.
-            if exc.name == module_name:
-                logger.debug("Arq definition module not found: %s", module_name)
-                continue
-            raise
-
-    return modules
+def load_arq_definition_modules(module_names: list[str]) -> list:
+    return [importlib.import_module(module_name) for module_name in module_names]
 
 
 def build_registry(
@@ -63,7 +50,7 @@ def build_registry(
     resolved_task_package_names = (
         task_package_names
         if task_package_names is not None
-        else ([] if module_names is not None else fast_domain_config.get_task_packages())
+        else ([] if module_names is not None else fast_domain_config.get_arq_task_packages())
     )
     register_invoke_task_crons(
         registry,

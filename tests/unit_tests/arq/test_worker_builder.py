@@ -8,7 +8,7 @@ from fast_domain.config import config
 
 def test_build_registry_loads_assets_arq_defs():
     registry = build_registry(
-        ["fast_domain.assets.tasks.arq_defs"],
+        ["fast_domain.assets.arq.arq_defs"],
         ["fast_domain.assets.tasks"],
     )
 
@@ -24,7 +24,7 @@ def test_build_worker_settings_cron_disabled_returns_no_cron_jobs():
     config.arq.cron_enabled = False
     try:
         worker_settings = build_worker_settings(
-            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         )
         assert worker_settings.cron_jobs == []
@@ -37,7 +37,7 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
     config.arq.cron_enabled = True
     try:
         worker_settings = build_worker_settings(
-            ["fast_domain.assets.tasks.arq_defs"],
+            ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         )
         assert len(worker_settings.cron_jobs) == 2
@@ -105,6 +105,32 @@ def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monk
     )
 
     build_registry(["tests.fixtures.fake.tasks.arq_defs"], ["project.tasks"])
+
+    register.assert_called_once()
+    assert register.call_args.kwargs["package_names"] == ["project.tasks"]
+
+
+def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
+    register = Mock()
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_crons",
+        register,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.load_arq_definition_modules",
+        lambda module_names: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_definition_packages",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
+        lambda: ["project.tasks"],
+    )
+
+    build_registry()
 
     register.assert_called_once()
     assert register.call_args.kwargs["package_names"] == ["project.tasks"]

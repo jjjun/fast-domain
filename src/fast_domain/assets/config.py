@@ -20,6 +20,9 @@ class AssetConfig:
     router_path: str = field(default="fast_domain.assets.api")
     model_location: str = field(default="fast_domain.assets")
     task_packages: str | list[str] | None = field(default="fast_domain.assets.tasks")
+    arq_definition_packages: str | list[str] | None = field(
+        default="fast_domain.assets.arq.arq_defs"
+    )
     purge_retention_days: int = field(default=3)
     verification_stale_after_hours: int = field(default=24 * 30)
     verification_ffprobe_binary: str = field(default="ffprobe")

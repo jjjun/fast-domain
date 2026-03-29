@@ -15,6 +15,8 @@ class FeatureDeclaration:
     router_path_attr: str | None = None
     task_packages: tuple[str, ...] = field(default_factory=tuple)
     task_packages_attr: str | None = None
+    arq_definition_packages: tuple[str, ...] = field(default_factory=tuple)
+    arq_definition_packages_attr: str | None = None
     model_locations: tuple[str, ...] = field(default_factory=tuple)
     model_locations_attr: str | None = None
 
@@ -44,6 +46,7 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
         enabled_attr="assets.enable",
         router_path_attr="assets.router_path",
         task_packages_attr="assets.task_packages",
+        arq_definition_packages_attr="assets.arq_definition_packages",
         model_locations_attr="assets.model_location",
     ),
     FeatureDeclaration(
