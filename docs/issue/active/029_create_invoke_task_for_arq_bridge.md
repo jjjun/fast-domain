@@ -46,7 +46,6 @@ Arq cron に載せる bridge を実装対象にする。
 ### 未完了
 
 - [ ] 実行元別の logging / source 表現を厳密に整理する
-- [ ] invoke task cron の integration test を追加する
 - [ ] 必要なら task 引数付き cron の扱いを別 issue で整理する
 
 ## 実装方針
@@ -85,7 +84,7 @@ def register_arq(registry):
 - [x] cron 向け invoke-Arq bridge の最小仕様が文書化されている
 - [x] 最小実装が unit test で検証されている
 - [x] `@task(..., arq_cron=...)` を worker 登録へ接続できる
-- [ ] cron 実行シナリオの integration test がある
+- [x] cron 実行シナリオの integration test がある
 
 ## 関連 Issue
 

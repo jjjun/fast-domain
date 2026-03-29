@@ -5,14 +5,10 @@ from fast_domain.config import config
 def test_build_registry_loads_assets_arq_defs():
     registry = build_registry(["fast_domain.assets.tasks.arq_defs"])
 
-    assert [job.name for job in registry.jobs] == [
-        "verify_asset_job",
-        "verify_failed_assets_job",
-        "verify_stale_assets_job",
-    ]
+    assert [job.name for job in registry.jobs] == ["verify_asset_job"]
     assert [job.name for job in registry.cron_jobs] == [
-        "verify_failed_assets_job",
-        "verify_stale_assets_job",
+        "assets.verify-failed-assets",
+        "assets.verify-stale-assets",
     ]
 
 
@@ -34,8 +30,8 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
         assert len(worker_settings.cron_jobs) == 2
         assert [function.name for function in worker_settings.functions] == [
             "verify_asset_job",
-            "verify_failed_assets_job",
-            "verify_stale_assets_job",
+            "assets.verify-failed-assets",
+            "assets.verify-stale-assets",
         ]
     finally:
         config.arq.cron_enabled = original

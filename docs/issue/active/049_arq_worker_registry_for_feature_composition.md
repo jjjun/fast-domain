@@ -83,7 +83,7 @@ registry.cron(func, *, name=None, hour=None, minute=None, timeout=None, max_trie
 - [x] `register_invoke_task_crons(...)` を実装
 - [x] `fast_domain.tasks.arq_defs` から built-in invoke task cron を登録できるようにした
 - [x] bridge の unit test を追加
-- [ ] invoke task cron の integration test を追加
+- [x] invoke task cron の integration test を追加
 
 ## 現在の使い方
 
@@ -121,7 +121,6 @@ def register_arq(registry):
 
 ## 残課題
 
-- invoke task cron の integration test
 - consumer project 側の end-to-end サンプル強化
 - 実行元別 logging / source 表現の整理
 - 必要なら `arq_cron` の schema 拡張
@@ -132,7 +131,7 @@ def register_arq(registry):
 - [x] worker の正準導線が builder entrypoint に統一されている
 - [x] assets の built-in job / cron が registry / builder に移行済み
 - [x] cron を invoke `@task` から登録できる
-- [ ] invoke task cron の integration test まで揃っている
+- [x] invoke task cron の integration test まで揃っている
 
 ## 関連ガイド
 

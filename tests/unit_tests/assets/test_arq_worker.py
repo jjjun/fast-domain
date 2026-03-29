@@ -1,8 +1,7 @@
 from fast_domain.assets.tasks.arq_defs import (
     verify_asset_job,
-    verify_failed_assets_job,
-    verify_stale_assets_job,
 )
+from fast_domain.assets.tasks.assets import verify_failed_assets, verify_stale_assets
 from fast_domain.arq.worker_builder import build_worker_settings
 from fast_domain.config import config
 
@@ -13,8 +12,8 @@ def test_worker_settings_functions_include_verification_jobs():
     function_names = [function.name for function in worker_settings.functions]
     assert function_names == [
         "verify_asset_job",
-        "verify_failed_assets_job",
-        "verify_stale_assets_job",
+        "assets.verify-failed-assets",
+        "assets.verify-stale-assets",
     ]
 
 
@@ -39,5 +38,8 @@ def test_build_cron_jobs_enabled_returns_two_jobs():
 
 def test_arq_defs_functions_keep_expected_names():
     assert verify_asset_job.__name__ == "verify_asset_job"
-    assert verify_failed_assets_job.__name__ == "verify_failed_assets_job"
-    assert verify_stale_assets_job.__name__ == "verify_stale_assets_job"
+
+
+def test_assets_maintenance_tasks_expose_arq_cron_metadata():
+    assert verify_failed_assets.arq_cron == {"minute": 0}
+    assert verify_stale_assets.arq_cron == {"hour": 3, "minute": 30}

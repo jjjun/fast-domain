@@ -1,0 +1,59 @@
+import pytest
+
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons
+from fast_domain.arq.worker_registry import WorkerRegistry
+from fast_domain.invoke import task
+from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.models import TaskLog
+from repom.database import _db_manager
+
+
+@pytest.fixture
+def setup_task_logs_table():
+    with _db_manager.get_sync_transaction() as session:
+        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+    yield
+    with _db_manager.get_sync_transaction() as session:
+        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+
+
+@pytest.mark.asyncio
+async def test_invoke_task_cron_registration_executes_and_tracks(
+    setup_task_logs_table,
+    monkeypatch,
+):
+    @task(track=True, arq_cron={"hour": 3, "minute": 15})
+    def nightly_cleanup(c):
+        print("nightly cleanup")
+
+    async def run_inline(func, /, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+
+    registry = WorkerRegistry()
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.nightly-cleanup", nightly_cleanup)],
+    )
+
+    assert len(registry.cron_jobs) == 1
+    cron_job = registry.cron_jobs[0]
+    assert cron_job.name == "ops.nightly-cleanup"
+    assert cron_job.hour == 3
+    assert cron_job.minute == 15
+
+    result = await cron_job.func({})
+
+    assert result["status"] == "success"
+    assert "nightly cleanup" in result["stdout"]
+    assert result["task_log_id"] is not None
+
+    with TaskLogManager._get_db_session() as session:
+        task_log = session.get(TaskLog, result["task_log_id"])
+        assert task_log is not None
+        assert task_log.task_name == "ops.nightly-cleanup"
+        assert task_log.is_running is False
+        assert task_log.error_type == ""
+        assert "nightly cleanup" in task_log.message

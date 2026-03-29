@@ -1,5 +1,4 @@
 import sys
-
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
 from repom.database import get_reusable_sync_transaction
@@ -197,4 +196,24 @@ def verify_assets(c, asset_ids: str = None, limit: int = None, mode: str = "pend
         limit=limit,
         mode=_parse_verification_mode(mode),
         source="manual",
+    )
+
+
+@task(track=True, arq_cron={"minute": 0})
+def verify_failed_assets(c):
+    """Retry failed asset verification records on a schedule."""
+    return _execute_verify_assets(
+        limit=50,
+        mode="failed",
+        source="arq-cron",
+    )
+
+
+@task(track=True, arq_cron={"hour": 3, "minute": 30})
+def verify_stale_assets(c):
+    """Re-check stale verified asset records on a schedule."""
+    return _execute_verify_assets(
+        limit=100,
+        mode="stale",
+        source="arq-cron",
     )
