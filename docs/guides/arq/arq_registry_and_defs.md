@@ -12,6 +12,8 @@ invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します�
 ## 前提
 
 - `config.tasks.task_packages` に task package が設定されている
+- 通常 Arq job を追加する場合は `config.arq.definition_packages` で
+  Arq definition module が解決される
 - Arq worker は `poetry run invoke tasks.worker-start` または
   `poetry run invoke tasks.worker-start-no-cron` で起動する
 - `worker_module` の正準値は `fast_domain.arq.worker.WorkerSettings`
@@ -29,7 +31,7 @@ invoke `@task(..., arq_cron=...)` を cron に載せる方法を説明します�
 例:
 
 - `fast_domain.assets.arq.arq_defs`
-- `my_project.arq_defs`
+- `my_project.arq.arq_defs`
 
 ## `register_arq(registry)`
 
@@ -136,7 +138,32 @@ config.arq.definition_packages = ["custom.arq_defs"]
 組み込み feature では `arq_defs` 命名を使いますが、
 解決は task package 推測ではなく explicit package ベースです。
 
+consumer project でも同様に、通常 Arq job は
+`config.arq.definition_packages` に explicit に載せるのが正準です。
+
 ## consumer project の最小例
+
+### 推奨ディレクトリ構成
+
+consumer project でも、責務を次のように分けるのが正準です。
+
+```text
+my_project/
+  arq/
+    __init__.py
+    arq_defs.py
+  tasks/
+    __init__.py
+    maintenance.py
+```
+
+- `my_project.tasks`
+  - invoke task / CLI / API 用 task
+- `my_project.arq.arq_defs`
+  - `register_arq(registry)` を持つ通常 Arq job 定義
+
+`@task(..., arq_cron=...)` を付けた invoke task は、
+`my_project.tasks` に置くだけで既定の worker cron 対象になります。
 
 ### `config_hook.py`
 
@@ -145,11 +172,11 @@ def hook_config(config):
     config.tasks.enable = True
     config.arq.enable = True
     config.tasks.task_packages = "my_project.tasks"
-    config.arq.definition_packages = "my_project.tasks.arq_defs"
+    config.arq.definition_packages = "my_project.arq.arq_defs"
     return config
 ```
 
-### `my_project/tasks/arq_defs.py`
+### `my_project/arq/arq_defs.py`
 
 ```python
 async def sync_catalog_job(ctx):
@@ -204,6 +231,15 @@ def nightly_cleanup(c):
 invoke task 側の metadata は、worker build 時に自動で worker に載ります。
 対象は `config.get_arq_task_packages()` で解決される task package です。
 現行の既定では、これは `config.get_task_packages()` と連動します。
+
+つまり consumer project では、通常は追加設定なしで次が成立します。
+
+1. `config.tasks.task_packages = "my_project.tasks"` を設定する
+2. task package に `@task(..., arq_cron=...)` を書く
+3. `tasks.worker-start` で worker を起動する
+
+通常 Arq job が必要なときだけ、別途 `config.arq.definition_packages` と
+`my_project.arq.arq_defs` を追加します。
 
 この helper は次を行います。
 
@@ -277,8 +313,9 @@ assets は、通常 job と task cron の責務分離の具体例です。
 
 ### `arq_defs.py` を置いていない
 
-`task_packages` を設定していても、その package 配下に `arq_defs.py` がなければ
-Arq 定義は読み込まれません。
+`config.arq.definition_packages` に設定した module が存在しなければ、
+通常 Arq job は worker に載りません。
+`@task(..., arq_cron=...)` の自動登録とは別経路です。
 
 ### `register_arq(registry)` を定義していない
 
@@ -288,12 +325,12 @@ Arq 定義 module として扱われません。
 ### task package が解決対象に入っていない
 
 `@task(..., arq_cron=...)` は自動登録されますが、
-対象は `config.get_task_packages()` で解決された task package だけです。
+対象は `config.get_arq_task_packages()` で解決された task package だけです。
 cron を載せたい task package がそこに含まれていることを確認してください。
 
 ### `tasks.enable` を無効にしている
 
-invoke task package を `config.get_task_packages()` から解決するため、
+invoke task package を `config.get_arq_task_packages()` から解決するため、
 invoke task cron を載せたいなら task package 側が解決対象に入る必要があります。
 
 ## 関連ガイド

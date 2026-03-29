@@ -86,7 +86,7 @@ builder entrypoint です。
 
 - `fast_domain.assets.arq.arq_defs`
   - `verify_asset_job` を通常 Arq job として登録
-- task packages resolved by `config.get_task_packages()`
+- task packages resolved by `config.get_arq_task_packages()`
   - `arq_cron` 付き invoke task を自動で cron 登録
 
 `cron_enabled=True` の場合のみ `cron_jobs` が有効になります。
@@ -108,6 +108,11 @@ assets は、job と task cron の責務分離の具体例です。
 
 この split により、定期メンテ処理は task としても手動実行でき、
 個別 queue 処理は job として明示的に残せます。
+
+consumer project でも同じ考え方を取ります。
+
+- 通常 Arq job は `config.arq.definition_packages` で worker に参加させる
+- `@task(..., arq_cron=...)` は task package に置けば既定で worker cron に載る
 
 ## invoke task との統合
 

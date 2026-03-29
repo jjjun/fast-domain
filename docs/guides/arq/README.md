@@ -49,6 +49,11 @@ poetry run invoke tasks.worker-start-no-cron
 この invoke task は Arq CLI 実行前に Redis bootstrap を試みます。
 Redis が未起動でも、API 起動時と同じ helper を使って Docker 起動を行います。
 
+consumer project でも worker module の正準値は同じです。
+通常 Arq job は `config.arq.definition_packages` で worker に参加させ、
+`@task(..., arq_cron=...)` を付けた invoke task は既定で
+`config.tasks.task_packages` に連動して cron 登録されます。
+
 ### アプリケーション側の利用
 
 FastAPI 側では `config.arq.enable = True` のとき、Redis bootstrap と

@@ -152,6 +152,10 @@ FeatureDeclaration(
 - タスクパッケージのみ宣言（ルーターなし）
 - 有効化: `config.arq.enable == True`
 
+Arq worker definition package は、必要に応じて
+`arq_definition_packages` / `arq_definition_packages_attr` で宣言できます。
+現行の組み込み feature では `assets` がこの拡張を使っています。
+
 ### `assets` - アセット機能（拡張可能）
 
 ```python
@@ -160,6 +164,7 @@ FeatureDeclaration(
     enabled_attr="assets.enable",
     router_path_attr="assets.router_path",
     task_packages_attr="assets.task_packages",
+    arq_definition_packages_attr="assets.arq_definition_packages",
     model_locations_attr="assets.model_location",
 )
 ```
@@ -168,6 +173,7 @@ FeatureDeclaration(
 - 全て動的（ユーザーがカスタマイズ可能）
 - ルーター: `config.assets.router_path` から取得
 - タスクパッケージ: `config.assets.task_packages` から取得
+- Arq definition package: `config.assets.arq_definition_packages` から取得
 - モデル位置: `config.assets.model_location` から取得
 - 有効化: `config.assets.enable == True`
 
