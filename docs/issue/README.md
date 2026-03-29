@@ -5,10 +5,10 @@ Fast Domain プロジェクトの問題管理。
 ## 📋 Issue ステータス
 
 ### active/ - 作業中・未着手
-現在進行中または計画中のタスク。
+現在進行中または計画中のタスク。active の時点で連番を付与して管理します。
 
 ### completed/ - 完了済み
-完了したタスクを連番で管理（001, 002, ...）。
+完了したタスクを active と同じ連番のまま管理します。
 
 注意:
 - `completed/` は当時の実装・判断を残す履歴です
@@ -18,9 +18,9 @@ Fast Domain プロジェクトの問題管理。
 ## 🔄 ワークフロー
 
 ```
-1. 問題発見 → active/XXX_name.md 作成
+1. 問題発見 → active/NNN_name.md 作成
 2. 実装作業
-3. 完了 → completed/NNN_name.md へ移動（連番付与）
+3. 完了 → completed/NNN_name.md へ移動（連番維持）
 4. このREADME.mdを更新
 ```
 
@@ -55,8 +55,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [ARQ worker build 前に model preload を行う](active/arq_worker_model_preload_for_task_package_imports.md)
-- [`arq_defs.py` 不在確認のために親 task package を import しない](active/arq_definition_module_probe_should_not_import_parent_task_package.md)
+- [#053: `arq_defs.py` 不在確認のために親 task package を import しない](active/053_arq_definition_module_probe_should_not_import_parent_task_package.md)
 
 ## ✅ Completed Issues
 
@@ -116,6 +115,7 @@ Fast Domain プロジェクトの問題管理。
 - [#049: Arq worker 定義の feature 合成基盤](completed/049_arq_worker_registry_for_feature_composition.md)
 - [#050: TaskLog retention cleanup を Arq cron で定期実行する](completed/050_tasklog_retention_cleanup_with_arq_cron.md)
 - [#051: feature 配下ディレクトリ構成の棚卸しと整理方針策定](completed/051_feature_directory_structure_inventory_and_plan.md)
+- [#052: ARQ worker build 前に model preload を行う](completed/052_arq_worker_model_preload_for_task_package_imports.md)
 
 
 
