@@ -151,3 +151,29 @@ class TestTaskDecorator:
         assert comprehensive_task.api_enabled is True
         assert comprehensive_task.name == "backup-db"
         assert comprehensive_task.help == "Backup database"
+
+    def test_task_with_arq_cron_metadata(self):
+        @task(arq_cron={"hour": 3, "minute": 0})
+        def cron_task(c):
+            pass
+
+        assert cron_task.arq_cron == {"hour": 3, "minute": 0}
+
+    def test_task_without_arq_cron_sets_none(self):
+        @task
+        def regular_task(c):
+            pass
+
+        assert regular_task.arq_cron is None
+
+    def test_task_with_invalid_arq_cron_type_raises(self):
+        with pytest.raises(TypeError, match="arq_cron must be a dict"):
+            @task(arq_cron="invalid")
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_cron_key_raises(self):
+        with pytest.raises(TypeError, match="unsupported keys"):
+            @task(arq_cron={"day": 1})
+            def invalid_task(c):
+                pass

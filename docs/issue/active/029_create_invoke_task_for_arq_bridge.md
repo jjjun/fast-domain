@@ -1,77 +1,93 @@
-﻿# Issue #029: create_invoke_task による Invoke-Arq ブリッジ
+# Issue #029: Invoke task から Arq cron へ橋渡しする bridge
 
 ## ステータス
-- **作成日**: 2026-03-17
-- **優先度**: 中
-- **複雑度**: 中
-- **状態**: Active（要件整理中）
+
+- 作成日: 2026-03-17
+- 優先度: 中
+- 複雑度: 中
+- 状態: Active
+- 最終更新: 2026-03-29
 
 ## 背景
 
-Issue #012 では Arq cron 統合を進めるが、`create_invoke_task()` のような汎用ブリッジ機能は設計複雑度が高く、スコープ外とした。
+invoke task と Arq を統合したいが、job 全般を task に寄せると
+引数や `enqueue_job()` の責務まで混ざって複雑になる。
 
-一方で要件としては、次を同時に満たしたい。
+一方で cron は、引数なしの定期実行という性質上、
+invoke task と統合しやすい。
 
-- invoke タスクを手動実行できる
-- 同じタスクを定期実行（Arq cron）にも載せられる
-
-このため、Invoke タスクを Arq 実行関数へ安全に変換する専用設計が必要。
+このため、まずは `@task(..., arq_cron=...)` で定義した invoke task を
+Arq cron に載せる bridge を実装対象にする。
 
 ## 目的
 
-- `create_invoke_task()` の仕様を定義する
-- 引数・エラー・ログ・TaskLog 連携の責務境界を明確化する
-- 実装可否を検証し、段階的実装計画を作る
+- invoke task に `arq_cron` metadata を持たせる
+- その task を Arq 用 async wrapper に変換する
+- `register_arq(registry)` から `registry.cron(...)` へ登録できるようにする
+- TaskLog / stdout / stderr / error の扱いを既存 invoke service と揃える
 
-## 検討項目
+## 今回の実装範囲
 
-1. 実行インターフェース
-- 入力: task name / parameters / task package
-- 出力: status / stdout / stderr / error
+### 完了
 
-2. 実行方式
-- Arq から invoke を直接呼ぶか
-- invoke service 層を経由して共通化するか
+- [x] `@task(..., arq_cron=...)` を追加
+- [x] `arq_cron` の最小 schema を定義
+  - `name`
+  - `hour`
+  - `minute`
+  - `timeout`
+  - `max_tries`
+- [x] invoke task object に `arq_cron` metadata を保持
+- [x] `execute_task_object(...)` を追加して invoke task 実行を共通化
+- [x] `create_invoke_cron_task(...)` を実装
+- [x] `register_invoke_task_crons(...)` を実装
+- [x] bridge の unit test を追加
 
-3. TaskLog 連携
-- CLI / API / Arq でログ意味を揃えるか
-- 実行元（source=cli/api/arq）をどう記録するか
+### 未完了
 
-4. エラーハンドリング
-- invoke 側バリデーションエラーの扱い
-- タイムアウト / リトライ境界
+- [ ] 実行元別の logging / source 表現を厳密に整理する
+- [ ] invoke task cron の integration test を追加する
+- [ ] 必要なら task 引数付き cron の扱いを別 issue で整理する
 
-5. セキュリティ・公開範囲
-- `api_enabled` と Arq 実行可否を連動させるか
-- 内部タスクの実行ガード
+## 実装方針
 
-## 実装計画（案）
+### task 側
 
-### Phase 1: 仕様確定
-- [ ] 関数シグネチャ確定
-- [ ] 実行元別（CLI/API/Arq）の責務表を作成
-- [ ] エラー分類を定義
+```python
+from fast_domain.invoke import task
 
-### Phase 2: 最小実装
-- [ ] `create_invoke_task()` 実装
-- [ ] 単体テスト（正常/異常）
-- [ ] 既存 TaskLog 連携への統合
 
-### Phase 3: Arq 統合
-- [ ] 012 Phase 3 worker での利用例を追加
-- [ ] cron 実行シナリオの統合テスト
-- [ ] ガイド追記
+@task(track=True, arq_cron={"hour": 3, "minute": 0})
+def nightly_cleanup(c):
+    print("cleanup")
+```
+
+### bridge 側
+
+```python
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons
+
+
+def register_arq(registry):
+    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
+```
+
+### 実行の流れ
+
+1. invoke task loader で task package を列挙する
+2. `arq_cron` metadata を持つ task だけを抽出する
+3. `create_invoke_cron_task()` で Arq 用 async wrapper に変換する
+4. wrapper を `registry.cron(...)` に登録する
+5. 実行時は `execute_task_object(...)` を通して stdout/stderr と TaskLog を扱う
 
 ## 完了基準
 
-- [ ] `create_invoke_task()` の仕様が文書化される
-- [ ] 最小実装が unit test で検証される
-- [ ] Arq worker で cron 実行可能であることを確認する
-- [ ] 012 から参照される正式な依存 issue になる
+- [x] cron 向け invoke-Arq bridge の最小仕様が文書化されている
+- [x] 最小実装が unit test で検証されている
+- [x] `@task(..., arq_cron=...)` を worker 登録へ接続できる
+- [ ] cron 実行シナリオの integration test がある
 
 ## 関連 Issue
 
 - [028_invoke_arq_integration.md](./028_invoke_arq_integration.md)
-- [014_asset_verification_runtime_design.md](../completed/014_asset_verification_runtime_design.md)
-
-
+- [049_arq_worker_registry_for_feature_composition.md](./049_arq_worker_registry_for_feature_composition.md)

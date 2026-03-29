@@ -32,6 +32,7 @@ def task(
     *,
     track: bool = False,
     api_enabled: bool = False,
+    arq_cron: Optional[dict[str, Any]] = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -62,6 +63,10 @@ def task(
         api_enabled (bool): API 経由での実行を許可するか（デフォルト: False）
             - False: API に公開しない（デフォルト、CLI のみ）
             - True: API 一覧に表示、API 経由で実行可能
+
+        arq_cron (dict, optional): Arq cron 登録用 metadata
+            - 例: {"hour": 3, "minute": 0}
+            - 使用時は invoke Task -> Arq cron bridge で解釈される
 
         name (str): タスク名（デフォルト: 関数名）
         aliases (tuple): タスクのエイリアス
@@ -143,6 +148,7 @@ def task(
 
         # api_enabled=True の場合のみ、API 一覧・実行の対象となる
         task_obj.api_enabled = api_enabled
+        task_obj.arq_cron = _normalize_arq_cron(arq_cron)
 
         return task_obj
 
@@ -153,3 +159,19 @@ def task(
     else:
         # @task(...) 形式（パラメータあり）
         return decorator
+
+
+def _normalize_arq_cron(arq_cron: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if arq_cron is None:
+        return None
+
+    if not isinstance(arq_cron, dict):
+        raise TypeError("arq_cron must be a dict when provided")
+
+    allowed_keys = {"name", "hour", "minute", "timeout", "max_tries"}
+    unknown_keys = set(arq_cron.keys()) - allowed_keys
+    if unknown_keys:
+        unknown = ", ".join(sorted(unknown_keys))
+        raise TypeError(f"arq_cron contains unsupported keys: {unknown}")
+
+    return dict(arq_cron)

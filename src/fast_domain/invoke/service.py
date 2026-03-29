@@ -299,45 +299,58 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
         TaskNotFoundError: タスクが見つからない場合
         TaskNotApiEnabledError: タスクが API 実行未対応の場合
     """
+    task = get_task_by_name(task_name)
+    if task is None:
+        raise TaskNotFoundError(f"Task '{task_name}' not found")
+
+    return execute_task_object(
+        task,
+        task_name=task_name,
+        kwargs=kwargs,
+        require_api_enabled=True,
+        tracking_mode="api",
+    )
+
+
+def execute_task_object(
+    task: Task,
+    *,
+    task_name: str,
+    kwargs: Optional[dict[str, Any]] = None,
+    require_api_enabled: bool,
+    tracking_mode: str,
+) -> TaskExecutionResult:
     stdout_capture = io.StringIO()
     stderr_capture = io.StringIO()
     task_log_id: Optional[int] = None
     should_track = False
     tracking_settings = _get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
+    kwargs = kwargs or {}
 
     try:
-        # タスク取得
-        task = get_task_by_name(task_name)
-        if task is None:
-            raise TaskNotFoundError(f"Task '{task_name}' not found")
-
-        # api_enabled チェック
-        api_enabled = getattr(task, "api_enabled", False)
-        if not api_enabled:
+        if require_api_enabled and not getattr(task, "api_enabled", False):
             raise TaskNotApiEnabledError(
                 f"Task '{task_name}' is not API-enabled (api_enabled=False)"
             )
 
-        # API 経由は常に TaskLog を作成（セキュリティ・監査目的）
-        # track 属性は CLI のみに影響し、API では無視される
-        # ただし、グローバル設定 enable_tracking=False の場合は作成しない
-        should_track = bool(tracking_settings["enable_tracking"])
+        if tracking_mode == "api":
+            should_track = bool(tracking_settings["enable_tracking"])
+        else:
+            should_track = bool(tracking_settings["enable_tracking"]) and bool(
+                getattr(task, "should_track", False)
+            )
 
         if should_track:
             task_log_id = task_log_manager.create(task_name)
 
-        # Config を作成（シンプルなConfig）
         config = Config()
 
-        # Context を構築
         try:
             context = Context(config=config, **kwargs)
         except TypeError:
-            # kwargs に不正なパラメータがある場合は、空でコンテキスト作成
             context = Context(config=config)
 
-        # stdout/stderr をリダイレクト
         import sys
 
         old_stdout = sys.stdout
@@ -345,10 +358,7 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
         try:
             sys.stdout = stdout_capture
             sys.stderr = stderr_capture
-
-            # タスク実行
             task.body(context)
-
         finally:
             sys.stdout = old_stdout
             sys.stderr = old_stderr
@@ -359,7 +369,6 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
                 stdout_capture.getvalue() + stderr_capture.getvalue(),
             )
 
-        # 実行結果を構築
         return TaskExecutionResult(
             status="success",
             stdout=stdout_capture.getvalue(),
@@ -368,10 +377,6 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
             error_message="",
             task_log_id=task_log_id,
         )
-
-    except TaskNotFoundError as e:
-        logger.error(f"Task not found: {e}")
-        raise
 
     except TaskNotApiEnabledError as e:
         logger.error(f"Task not API-enabled: {e}")

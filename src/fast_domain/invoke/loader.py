@@ -88,6 +88,33 @@ def load_tasks_from_config() -> Collection | Program:
     return collection
 
 
+def list_tasks_from_config() -> list[tuple[str, Task]]:
+    from fast_domain.config import config
+
+    _ensure_models_loaded_for_tasks()
+    task_packages = config.get_task_packages()
+    if not task_packages:
+        return []
+
+    return list_tasks_from_packages(
+        package_names=task_packages,
+        namespace_name=config.tasks.namespace_name,
+    )
+
+
+def list_tasks_from_packages(
+    package_names: list[str],
+    namespace_name: Optional[str] = None,
+) -> list[tuple[str, Task]]:
+    collection = _load_tasks_from_packages(
+        package_names=package_names,
+        namespace_name=namespace_name,
+    )
+    tasks_found: list[tuple[str, Task]] = []
+    _collect_tasks_from_collection(collection, "", tasks_found)
+    return tasks_found
+
+
 def _load_tasks_from_packages(
     package_names: list[str],
     namespace_name: Optional[str] = None,
@@ -230,3 +257,17 @@ def _ensure_namespace_collection(root_collection: Collection, namespace: str) ->
         current_collection = new_collection
 
     return current_collection
+
+
+def _collect_tasks_from_collection(
+    collection: Collection,
+    prefix: str,
+    result: list[tuple[str, Task]],
+) -> None:
+    for task_name, task_obj in collection.tasks.items():
+        full_name = f"{prefix}.{task_name}" if prefix else task_name
+        result.append((full_name, task_obj))
+
+    for namespace_name, sub_collection in collection.collections.items():
+        new_prefix = f"{prefix}.{namespace_name}" if prefix else namespace_name
+        _collect_tasks_from_collection(sub_collection, new_prefix, result)

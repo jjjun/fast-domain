@@ -1,59 +1,46 @@
 # Arq Integration
 
-`fast-domain` の `arq` integration は、単なる Redis pool 利用だけではなく、
-次の運用を前提にしています。
+`fast-domain` の Arq integration は、主に次の 3 層で構成されます。
 
-- FastAPI 起動時の Redis bootstrap
-- FastAPI lifespan での Arq Redis pool 初期化
-- `assets` worker による job 実行
-- cron による定期再検証
-- invoke task 経由の worker 起動
+1. Redis bootstrap
+2. Arq worker 起動
+3. FastAPI 側の Redis pool / enqueue 利用
 
-実装事実は主に次を参照します。
+加えて、現在は `assets` の job / cron と、
+invoke `@task(..., arq_cron=...)` を cron に載せるための bridge を持ちます。
 
-- `src/fast_domain/arq/`
-- `src/fast_domain/arq/tasks/tasks.py`
-- `src/fast_domain/arq/worker.py`
-- `src/fast_domain/assets/tasks/arq_defs.py`
-- `src/fast_domain/config_hook.py`
+## 主要ファイル
 
-## 現行の運用像
+- [`src/fast_domain/arq/`](../../../src/fast_domain/arq)
+- [`src/fast_domain/arq/tasks/tasks.py`](../../../src/fast_domain/arq/tasks/tasks.py)
+- [`src/fast_domain/arq/worker.py`](../../../src/fast_domain/arq/worker.py)
+- [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
+- [`src/fast_domain/assets/tasks/arq_defs.py`](../../../src/fast_domain/assets/tasks/arq_defs.py)
+- [`src/fast_domain/tasks/arq_defs.py`](../../../src/fast_domain/tasks/arq_defs.py)
 
-### 1. 設定
+## 設定
 
-`config_hook.py` で `arq` を有効化します。
+Arq の主要設定は `ArqConfig` にあります。
 
-```python
-def hook_config(config):
-    if config.package_name == "fast_domain":
-        config.arq.enable = True
-        config.arq.redis_port = 6381
-        config.arq.worker_module = "fast_domain.arq.worker.WorkerSettings"
-        config.arq.cron_enabled = False
-    return config
-```
+| key | type | description |
+|---|---|---|
+| `enable` | `bool` | Arq integration を有効にする |
+| `redis_host` | `str` | Redis host |
+| `redis_port` | `int` | Redis port |
+| `redis_database` | `int` | Redis database |
+| `redis_docker_auto_start` | `bool` | worker 起動時に Redis Docker bootstrap を試みる |
+| `redis_docker_start_timeout` | `int` | Redis bootstrap の待機秒数 |
+| `worker_module` | `str` | Arq CLI が import する `WorkerSettings` path |
+| `cron_enabled` | `bool` | worker の `cron_jobs` を有効にする |
 
-補足:
+正準の `worker_module` は
+`fast_domain.arq.worker.WorkerSettings` です。
+これは [`src/fast_domain/arq/config.py`](../../../src/fast_domain/arq/config.py)
+の default として定義されています。
 
-- `worker_module` は worker 起動時に使う `WorkerSettings` の import path
-- 正準では builder entrypoint を指す
-- `cron_enabled` は worker 側の `cron_jobs` を有効化するフラグ
-- worker 起動 task は `FAST_DOMAIN_ARQ_*` 環境変数で一時的に上書きできる
+## worker 起動
 
-### 2. Redis の起動
-
-Redis の Docker 管理は `repom.redis.*` を使います。
-
-```bash
-poetry run invoke repom.redis.generate
-poetry run invoke repom.redis.start
-```
-
-詳細は [Redis Docker](./redis_docker.md) を参照してください。
-
-### 3. worker の起動
-
-Arq worker の正準導線は次です。
+通常は invoke task から起動します。
 
 ```bash
 poetry run invoke tasks.worker-start
@@ -65,57 +52,77 @@ poetry run invoke tasks.worker-start-no-cron
 - `tasks.worker-start`
   - 既定の `worker_module` を使う
   - `FAST_DOMAIN_ARQ_CRON_ENABLED=1` を設定して起動する
-  - `config.arq.redis_docker_auto_start = True` なら起動前に Redis bootstrap を試みる
+  - 必要なら Redis bootstrap を試みる
 - `tasks.worker-start-no-cron`
-  - 同じ worker を cron 無効で起動する
-  - Redis bootstrap 方針は `tasks.worker-start` と同じ
+  - cron を無効にして起動する
+  - Redis bootstrap の流れは同じ
 
-実行本体はどちらも次の形式です。
-
-```bash
-poetry run arq <worker_module>
-```
-
-CLI 直打ちの例:
+直接 Arq CLI を使う場合の例:
 
 ```bash
 poetry run arq fast_domain.arq.worker.WorkerSettings
 ```
 
-### 4. worker 実装
+## worker の組み立て
 
-既定 worker は `fast_domain.arq.worker.WorkerSettings` です。
+`fast_domain.arq.worker.WorkerSettings` は固定の巨大 class ではなく、
+builder entrypoint です。
 
-この entrypoint は `config.get_arq_definition_packages()` で解決した
-`*.arq_defs` module を読み込み、registry / builder 経由で
-最終 `WorkerSettings` を組み立てます。
+内部では次を行います。
 
-現状の責務:
+1. `config.get_arq_definition_packages()` で `*.arq_defs` を解決する
+2. 各 `arq_defs` の `register_arq(registry)` を呼ぶ
+3. registry / builder で最終 `WorkerSettings` を生成する
 
-- `verify_asset_job`
-  - asset 作成直後の個別検証
-- `verify_failed_assets_job`
-  - 失敗済みレコードの再試行
-- `verify_stale_assets_job`
-  - stale レコードの再検証
+このため、feature や consumer project は custom `WorkerSettings` を
+直接書くのではなく、`arq_defs.py` を追加して worker に参加します。
 
-`cron_enabled=True` の場合のみ `cron_jobs` を組み込みます。
+詳細は [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) を参照してください。
 
-## FastAPI 側の挙動
+## built-in job / cron
 
-### lifecycle
+現状の built-in 登録は主に次です。
 
-`config.arq.enable = True` のとき、app lifecycle に次が登録されます。
+- `fast_domain.assets.tasks.arq_defs`
+  - asset verification job / cron
+- `fast_domain.tasks.arq_defs`
+  - invoke task cron bridge
+
+`cron_enabled=True` の場合のみ `cron_jobs` が有効になります。
+
+## invoke task との統合
+
+invoke task と Arq の統合は、現時点では cron のみです。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_cron={"hour": 3, "minute": 0})
+def nightly_cleanup(c):
+    print("cleanup")
+```
+
+この metadata を実際の worker 登録へ橋渡しするのが
+[`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
+です。`arq_defs.py` 側では `register_invoke_task_crons(...)` を呼びます。
+
+```python
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons
+
+
+def register_arq(registry):
+    register_invoke_task_crons(registry, package_names=["my_project.tasks"])
+```
+
+## FastAPI 側での利用
+
+`config.arq.enable = True` の場合、app lifecycle に次が入ります。
 
 1. Redis bootstrap lifespan
 2. Arq pool lifespan
 
-このため、`poetry run server` でも `uvicorn fast_domain:app` でも、
-アプリ lifecycle を通る起動であれば Arq 側の初期化が動きます。
-
-### Redis pool の利用
-
-アプリケーションコードからは `get_redis_pool()` を使います。
+application code からは `get_redis_pool()` で enqueue できます。
 
 ```python
 from fast_domain.arq import get_redis_pool
@@ -127,64 +134,33 @@ async def enqueue_job():
     return {"job_id": job.job_id}
 ```
 
-## 設定項目
-
-`ArqConfig` の主要項目:
-
-| 項目 | 型 | 役割 |
-|---|---|---|
-| `enable` | `bool` | Arq integration の有効化 |
-| `redis_host` | `str` | Redis host |
-| `redis_port` | `int` | Redis port |
-| `redis_database` | `int` | Redis database |
-| `redis_docker_auto_start` | `bool` | API 起動時に Redis Docker 起動を試みるか |
-| `redis_docker_start_timeout` | `int` | Redis 起動待機用の設定値 |
-| `worker_module` | `str` | worker 起動時に使う `WorkerSettings` path |
-| `cron_enabled` | `bool` | worker の `cron_jobs` を有効化するか |
-
-注意:
-
-- この表には、現行コードで実際に参照されている設定項目だけを載せています
-- `worker_module` と `cron_enabled` は worker 起動導線で使用されます
-- `redis_docker_start_timeout` は Redis bootstrap 時の readiness wait に使用されます
-
-## 環境別の使い分け
+## 運用の基本
 
 ### local / CI
 
-- Redis は必要時だけ `repom.redis.start`
-- worker は `tasks.worker-start-no-cron` を基本にする
-- cron を見たいときだけ `tasks.worker-start` を使う
+- Redis は `repom.redis.start`
+- worker は通常 `tasks.worker-start-no-cron`
+- cron も見たいときだけ `tasks.worker-start`
 
 ### production
 
-- Redis は常駐管理
-- worker はプロセスマネージャ配下で常駐
-- cron は `tasks.worker-start` 相当で有効化する
+- Redis は常設
+- worker は process manager から起動
+- cron を使う worker のみ `cron_enabled` を有効にする
 
-## テスト観点
+## テスト
 
-現状の主なテスト:
+主な関連テスト:
 
-- `tests/unit_tests/assets/test_arq_worker.py`
+- `tests/unit_tests/arq/test_worker_builder.py`
+- `tests/unit_tests/arq/test_invoke_bridge.py`
 - `tests/unit_tests/tasks/test_arq_tasks.py`
 - `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
-- `tests/unit_tests/arq/test_dependencies.py`
-- `tests/unit_tests/arq/test_bootstrap.py`
-- `tests/unit_tests/arq/test_lifespan.py`
 
-docs を読むときは、`worker` 系と `pool/lifespan` 系の責務が分かれている前提で読むと追いやすいです。
-
-## 関連 Issue
-
-- [#028: Invoke と Arq の統合（現行実装ベース）](../../issue/active/028_invoke_arq_integration.md)
-- [#029: create_invoke_task による Invoke-Arq ブリッジ](../../issue/active/029_create_invoke_task_for_arq_bridge.md)
-- [#039: Invoke 一覧で Arq worker タスクが二重表示される](../../issue/completed/039_invoke_arq_task_duplicate_discovery.md)
-
-## 関連資料
+## 関連ガイド
 
 - [Redis Docker](./redis_docker.md)
-- [Arq Registry / arq_defs Guide](./arq_registry_and_defs.md)
+- [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md)
 - [Invoke Guide](../invoke/README.md)
 - [Assets Guide](../assets/README.md)
 - [Arq Documentation](https://arq-docs.helpmanual.io/)

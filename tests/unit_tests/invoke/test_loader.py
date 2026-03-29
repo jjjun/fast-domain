@@ -1,6 +1,9 @@
 """Unit tests for the invoke task loader."""
 
-from fast_domain.invoke.loader import load_tasks_from_config
+from invoke import Collection
+
+from fast_domain.invoke import task
+from fast_domain.invoke.loader import load_tasks_from_config, list_tasks_from_config
 
 
 class TestLoadTasksFromConfig:
@@ -125,3 +128,25 @@ class TestLoadTasksFromConfig:
             config.arq.enable = original_arq_enable
             config.info.enable = original_info_enable
             config.assets.enable = original_assets_enable
+
+    def test_list_tasks_from_config_returns_namespaced_tasks(self):
+        @task
+        def nightly_cleanup(c):
+            pass
+
+        collection = Collection()
+        sub_collection = Collection()
+        sub_collection.add_task(nightly_cleanup, name="nightly-cleanup")
+        collection.add_collection(sub_collection, name="cronified")
+
+        from unittest.mock import patch
+
+        with patch(
+            "fast_domain.invoke.loader._load_tasks_from_packages",
+            return_value=collection,
+        ):
+            tasks = list_tasks_from_config()
+
+        task_names = [name for name, _task in tasks]
+
+        assert "cronified.nightly-cleanup" in task_names
