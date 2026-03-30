@@ -1,6 +1,6 @@
 """Unit Tests for Arq Config integration with Repom."""
 
-import pytest
+from fast_domain.arq.config import ArqConfig
 from fast_domain.config import config as fast_domain_config
 from repom.config import config as repom_config
 
@@ -49,6 +49,18 @@ class TestArqConfigIntegration:
             fast_domain_config.arq.worker_module
             == "fast_domain.arq.worker.WorkerSettings"
         )
+
+    def test_arq_config_defaults(self):
+        """ArqConfig defaults should match the documented worker entrypoint."""
+        config = ArqConfig()
+
+        assert config.enable is False
+        assert config.redis_host == "localhost"
+        assert config.redis_port == 6379
+        assert config.redis_database == 0
+        assert config.redis_docker_start_timeout == 30
+        assert config.worker_module == "fast_domain.arq.worker.WorkerSettings"
+        assert config.cron_enabled is False
 
     def test_fast_domain_config_root_path_set(self):
         """fast-domain の root_path が正しく設定されているか"""

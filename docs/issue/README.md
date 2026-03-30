@@ -55,8 +55,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理](active/055_worker_related_refactor_inventory_and_alignment.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -117,6 +115,7 @@ Fast Domain プロジェクトの問題管理。
 - [#051: feature 配下ディレクトリ構成の棚卸しと整理方針策定](completed/051_feature_directory_structure_inventory_and_plan.md)
 - [#052: ARQ worker build 前に model preload を行う](completed/052_arq_worker_model_preload_for_task_package_imports.md)
 - [#053: Arq worker 解決を feature_registry ベースへ整理しつつ cron UX を維持する](completed/053_arq_definition_module_probe_should_not_import_parent_task_package.md)
+- [#055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理](completed/055_worker_related_refactor_inventory_and_alignment.md)
 
 
 

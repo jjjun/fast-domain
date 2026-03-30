@@ -2,9 +2,10 @@
 
 ## ステータス
 - 作成日: 2026-03-30
+- 完了日: 2026-03-30
 - 優先度: 中
 - 複雑度: 中
-- 状態: Active
+- 状態: Completed
 - 最終更新: 2026-03-30
 
 ## 背景
@@ -216,7 +217,7 @@ builder API としては直感的でない。
 - [x] `build_registry()` の override ルールをコードと test で明確化する
 - [x] `module_names` / `task_package_names` の `None` と空リストの意味を整理する
 - [x] `get_arq_task_packages()` の意図をコードコメントまたは guide に反映する
-- [ ] 必要なら test helper と production API の責務を分ける
+- [x] 必要なら test helper と production API の責務を分ける
 
 完了条件:
 
@@ -225,10 +226,10 @@ builder API としては直感的でない。
 
 ### Phase 4: 残テスト整理と仕上げ
 
-- [ ] `tests/integration_tests/test_arq_pool_creation.py` の再分類または統合を行う
-- [ ] `tests/integration_tests/test_arq_integration.py` の unit / integration 混在を解消する
-- [ ] 変更後の guide / tests / 実装の整合性を最終確認する
-- [ ] issue を completed へ移せる状態にする
+- [x] `tests/integration_tests/test_arq_pool_creation.py` の再分類または統合を行う
+- [x] `tests/integration_tests/test_arq_integration.py` の unit / integration 混在を解消する
+- [x] 変更後の guide / tests / 実装の整合性を最終確認する
+- [x] issue を completed へ移せる状態にする
 
 完了条件:
 
@@ -264,7 +265,6 @@ builder API としては直感的でない。
 - `tests/unit_tests/arq/test_invoke_bridge.py`
 - `tests/unit_tests/assets/test_arq_worker.py`
 - `tests/integration_tests/test_arq_integration.py`
-- `tests/integration_tests/test_arq_pool_creation.py`
 - `tests/integration_tests/arq/test_worker_builder_model_preload.py`
 - `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
 - `tests/integration_tests/invoke/test_arq_cron_bridge.py`
@@ -301,6 +301,31 @@ builder API としては直感的でない。
   - explicit `module_names` 指定時は default task package 解決を使わないことを固定する test を追加
 - `src/fast_domain/config.py` に `get_arq_task_packages()` の意図を追記
   - 現行 worker が invoke task package 解決と連動する設計であることをコード上でも読めるようにした
+- production API と test helper の分離は追加しない判断にした
+  - 現状は docstring と unit test で契約が読め、責務分離のための追加 helper は不要と判断した
+
+### 2026-03-30 Phase 4
+
+- `tests/integration_tests/test_arq_pool_creation.py` を削除
+  - 内容が config assertion 中心で、`tests/unit_tests/test_arq_config_integration.py` に吸収可能だったため
+- `tests/unit_tests/test_arq_config_integration.py` に `ArqConfig` default test を追加
+- `tests/integration_tests/test_arq_integration.py` を real Redis 専用 integration test に整理
+  - mock ベースの dependency / lifespan / lifecycle test は既存 unit test に責務を寄せた
+- 以下を対象にテスト確認済み
+  - `tests/unit_tests/test_arq_config_integration.py`
+  - `tests/unit_tests/arq/test_dependencies.py`
+  - `tests/unit_tests/arq/test_lifespan.py`
+  - `tests/unit_tests/test_lifecycle_hooks.py`
+  - `tests/integration_tests/test_arq_integration.py`
+- worker 関連の広めの回帰確認も実施済み
+  - `tests/unit_tests/arq`
+  - `tests/unit_tests/assets/test_arq_worker.py`
+  - `tests/unit_tests/test_arq_config_integration.py`
+  - `tests/unit_tests/test_lifecycle_hooks.py`
+  - `tests/integration_tests/arq`
+  - `tests/integration_tests/assets`
+  - `tests/integration_tests/invoke`
+  - `tests/integration_tests/test_arq_integration.py`
 
 ## 調査メモ
 
@@ -312,8 +337,7 @@ builder API としては直感的でない。
 - `tests/unit_tests/assets/test_arq_worker.py`
   - assets 固有契約に加えて builder 契約まで重複確認している
 - `tests/integration_tests/test_arq_pool_creation.py`
-  - 実 Redis / 実 import / 実 worker build を伴わず、config assertion が中心
 - `tests/integration_tests/test_arq_integration.py`
-  - env 依存の実 Redis テストと mock ベースのテストが混在している
+  - real Redis を使う integration test に整理済み
 - `tests/integration_tests/test_arq_redis_lifecycle.py`
   - 全体 skip のまま旧 `redis.*` コマンド名を保持している
