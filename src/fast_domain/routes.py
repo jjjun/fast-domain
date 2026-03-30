@@ -95,8 +95,19 @@ def discover_routers() -> RouterTuple:
                 )
                 discovery_index += 1
 
+    # 同一 APIRouter が package __init__ と routes module の両方から
+    # 発見されることがあるため、インスタンス単位で重複排除する。
+    unique_discovered: list[_RouterEntry] = []
+    seen_router_ids: set[int] = set()
+    for entry in discovered:
+        router_id = id(entry.router)
+        if router_id in seen_router_ids:
+            continue
+        seen_router_ids.add(router_id)
+        unique_discovered.append(entry)
+
     # ルーターをソート
-    ordered_entries = sorted(discovered, key=_router_entry_sort_key)
+    ordered_entries = sorted(unique_discovered, key=_router_entry_sort_key)
 
     logger.info(
         f"Router discovery completed: {len(ordered_entries)} router(s) found"

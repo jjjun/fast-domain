@@ -135,3 +135,52 @@ def test_router_discovery_with_import_failures(tmp_path, caplog):
             f"{package_dir.name}.bad",
         ):
             sys.modules.pop(module_name, None)
+
+
+def test_discover_routers_deduplicates_same_router_from_package_and_routes_module(tmp_path):
+    """The same APIRouter exposed via package __init__ and routes.py should be included once."""
+    from fast_domain.config import config
+
+    package_dir = tmp_path / "dup_routes"
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text(
+        "from .routes import router\nROUTERS = (router,)\n",
+        encoding="utf-8",
+    )
+    (package_dir / "routes.py").write_text(
+        "from fastapi import APIRouter\nrouter = APIRouter()\n",
+        encoding="utf-8",
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    original_paths = config.router_paths
+    original_auth_enable = config.auth.enable
+    original_tasks_enable = config.tasks.enable
+    original_assets_enable = config.assets.enable
+    original_info_enable = config.info.enable
+    original_allowed_prefixes = config.allowed_package_prefixes
+
+    try:
+        config.router_paths = [package_dir.name]
+        config.auth.enable = False
+        config.tasks.enable = False
+        config.assets.enable = False
+        config.info.enable = False
+        config.allowed_package_prefixes = config.allowed_package_prefixes | {package_dir.name}
+
+        routers = discover_routers()
+
+        assert len(routers) == 1
+    finally:
+        config.router_paths = original_paths
+        config.auth.enable = original_auth_enable
+        config.tasks.enable = original_tasks_enable
+        config.assets.enable = original_assets_enable
+        config.info.enable = original_info_enable
+        config.allowed_package_prefixes = original_allowed_prefixes
+        sys.path.remove(str(tmp_path))
+        for module_name in (
+            package_dir.name,
+            f"{package_dir.name}.routes",
+        ):
+            sys.modules.pop(module_name, None)
