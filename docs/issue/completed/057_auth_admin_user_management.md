@@ -3,8 +3,9 @@
 ## ステータス
 
 - 作成日: 2026-03-30
+- 完了日: 2026-03-30
 - 優先度: 高
-- 進捗: 実装済み、残りは consumer project 影響確認と次設計
+- 進捗: Completed
 
 ## 背景
 
@@ -112,7 +113,7 @@
 - [x] `default_user_role` 正規化を適用
 - [x] `POST /auth/register` と `POST /auth/admin/users` を分離
 - [x] admin 作成 API で `is_superuser` を受け付けない
-- [ ] consumer project 影響の棚卸し
+- [x] consumer project 影響の棚卸し
 - [x] register の制約を docs に反映
 
 ### Phase 3: admin ユーザ管理 API 実装
@@ -170,7 +171,7 @@
 - [x] 公開 register から権限昇格できない
 - [x] admin 向けの作成 / 一覧 / 更新 / 削除 API が role ベースで提供されている
 - [x] `401/403/正常系` の integration test が通っている
-- [ ] consumer project 影響の棚卸しが完了している
+- [x] consumer project 影響の棚卸しが完了している
 
 ## 関連ドキュメント
 

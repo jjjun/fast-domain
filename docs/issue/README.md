@@ -55,8 +55,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#056: assets の visibility 導入と asset-aware media 配信 endpoint 整備](active/056_asset_visibility_and_media_delivery.md)
-- [#057: auth の admin 向けユーザ管理と権限モデル整理](active/057_auth_admin_user_management.md)
+
 
 ## ✅ Completed Issues
 
@@ -119,6 +118,8 @@ Fast Domain プロジェクトの問題管理。
 - [#052: ARQ worker build 前に model preload を行う](completed/052_arq_worker_model_preload_for_task_package_imports.md)
 - [#053: Arq worker 解決を feature_registry ベースへ整理しつつ cron UX を維持する](completed/053_arq_definition_module_probe_should_not_import_parent_task_package.md)
 - [#055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理](completed/055_worker_related_refactor_inventory_and_alignment.md)
+- [#056: assets の visibility 導入と asset-aware media 配信 endpoint 整備](completed/056_asset_visibility_and_media_delivery.md)
+- [#057: auth の admin 向けユーザ管理と role ベース認可への整理](completed/057_auth_admin_user_management.md)
 
 
 
