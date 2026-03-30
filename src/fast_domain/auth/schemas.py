@@ -81,8 +81,6 @@ class MeResponse(BaseModel):
         examples=["https://example.com/avatar.png", None],
     )
     is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
-    is_superuser: bool = Field(..., description="Whether the user is a superuser.", examples=[False])
-    is_verified: bool = Field(..., description="Whether the user is verified.", examples=[True])
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -94,8 +92,6 @@ class MeResponse(BaseModel):
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
                 "is_active": True,
-                "is_superuser": False,
-                "is_verified": True,
             }
         },
     )
@@ -125,6 +121,31 @@ class UserRead(schemas.BaseUser[int]):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ManagedUserRead(BaseModel):
+    """Read schema for managed user APIs without FastAPI Users internals."""
+
+    id: int = Field(..., description="User id.", examples=[1])
+    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    role: str = Field(..., description="User role.", examples=["user"])
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_schema_extra={
+            "example": {
+                "id": 1,
+                "email": "user@example.com",
+                "role": "user",
+                "display_name": "John Doe",
+                "avatar_url": "https://example.com/avatar.png",
+                "is_active": True,
+            }
+        },
+    )
+
+
 class UserCreate(schemas.BaseUserCreate):
     """User create schema for FastAPI Users."""
 
@@ -147,7 +168,7 @@ class UserCreate(schemas.BaseUserCreate):
     )
 
 
-class PublicUserCreate(schemas.BaseUserCreate):
+class PublicUserCreate(BaseModel):
     """Public registration schema for general users."""
 
     email: EmailStr
@@ -167,7 +188,7 @@ class PublicUserCreate(schemas.BaseUserCreate):
     )
 
 
-class AdminUserCreate(schemas.BaseUserCreate):
+class AdminUserCreate(BaseModel):
     """Admin-only user creation schema."""
 
     email: EmailStr
@@ -178,6 +199,7 @@ class AdminUserCreate(schemas.BaseUserCreate):
     is_active: bool = Field(default=True, description="Whether the user is active.")
 
     model_config = ConfigDict(
+        extra="forbid",
         json_schema_extra={
             "example": {
                 "email": "editor@example.com",
@@ -232,6 +254,7 @@ class AdminUserUpdate(BaseModel):
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
 
     model_config = ConfigDict(
+        extra="forbid",
         json_schema_extra={
             "example": {
                 "display_name": "Updated Name",

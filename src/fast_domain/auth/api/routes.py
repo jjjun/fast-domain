@@ -21,6 +21,7 @@ from fast_domain.auth.schemas import (
     AdminUserUpdate,
     ErrorResponse,
     LogoutResponse,
+    ManagedUserRead,
     MeResponse,
     ProfileResponse,
     ProfileUpdateRequest,
@@ -109,8 +110,8 @@ def create_auth_router() -> APIRouter:
 
         return LogoutResponse(success=True, message="Successfully logged out")
 
-    def _to_user_read(user: User) -> UserRead:
-        return UserRead.model_validate(user)
+    def _to_managed_user_read(user: User) -> ManagedUserRead:
+        return ManagedUserRead.model_validate(user)
 
     def _normalize_role(role: str) -> str:
         normalized = role.strip()
@@ -125,7 +126,7 @@ def create_auth_router() -> APIRouter:
     if allow_registration:
         @auth_router.post(
             "/register",
-            response_model=UserRead,
+            response_model=ManagedUserRead,
             status_code=status.HTTP_201_CREATED,
             responses={400: {"model": ErrorResponse, "description": "User registration failed"}},
             summary="Register",
@@ -134,7 +135,7 @@ def create_auth_router() -> APIRouter:
         async def register(
             payload: PublicUserCreate,
             user_manager=Depends(get_user_manager),
-        ) -> UserRead:
+        ) -> ManagedUserRead:
             create_payload = UserCreate(
                 email=payload.email,
                 password=payload.password,
@@ -151,11 +152,11 @@ def create_auth_router() -> APIRouter:
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-            return _to_user_read(user)
+            return _to_managed_user_read(user)
 
     @auth_router.post(
         "/admin/users",
-        response_model=UserRead,
+        response_model=ManagedUserRead,
         status_code=status.HTTP_201_CREATED,
         responses={
             400: {"model": ErrorResponse, "description": "Invalid admin create payload"},
@@ -170,7 +171,7 @@ def create_auth_router() -> APIRouter:
         _: User = Depends(require_admin),
         user_manager=Depends(get_user_manager),
         session: AsyncSession = Depends(get_async_db_session),
-    ) -> UserRead:
+    ) -> ManagedUserRead:
         create_payload = UserCreate(
             email=payload.email,
             password=payload.password,
@@ -193,11 +194,11 @@ def create_auth_router() -> APIRouter:
         session.add(user)
         await session.commit()
         await session.refresh(user)
-        return _to_user_read(user)
+        return _to_managed_user_read(user)
 
     @auth_router.get(
         "/admin/users",
-        response_model=list[UserRead],
+        response_model=list[ManagedUserRead],
         status_code=status.HTTP_200_OK,
         responses={
             401: {"model": ErrorResponse, "description": "Not authenticated"},
@@ -209,14 +210,14 @@ def create_auth_router() -> APIRouter:
     async def admin_list_users(
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
-    ) -> list[UserRead]:
+    ) -> list[ManagedUserRead]:
         result = await session.execute(select(User).order_by(User.id.asc()))
         users = result.scalars().all()
-        return [_to_user_read(user) for user in users]
+        return [_to_managed_user_read(user) for user in users]
 
     @auth_router.patch(
         "/admin/users/{user_id}",
-        response_model=UserRead,
+        response_model=ManagedUserRead,
         status_code=status.HTTP_200_OK,
         responses={
             400: {"model": ErrorResponse, "description": "Invalid admin update payload"},
@@ -232,7 +233,7 @@ def create_auth_router() -> APIRouter:
         payload: AdminUserUpdate,
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
-    ) -> UserRead:
+    ) -> ManagedUserRead:
         result = await session.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         if user is None:
@@ -256,7 +257,7 @@ def create_auth_router() -> APIRouter:
         session.add(user)
         await session.commit()
         await session.refresh(user)
-        return _to_user_read(user)
+        return _to_managed_user_read(user)
 
     @auth_router.delete(
         "/admin/users/{user_id}",
@@ -303,8 +304,6 @@ def create_auth_router() -> APIRouter:
             display_name=user.display_name,
             avatar_url=user.avatar_url,
             is_active=user.is_active,
-            is_superuser=user.is_superuser,
-            is_verified=user.is_verified,
         )
 
     @auth_router.patch(

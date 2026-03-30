@@ -197,6 +197,8 @@ class TestExplicitSchemas:
         assert "display_name" in data
         assert "avatar_url" in data
         assert data["display_name"] == test_user.display_name
+        assert "is_superuser" not in data
+        assert "is_verified" not in data
 
     @pytest.mark.asyncio
     async def test_profile_endpoint_updates_display_name_and_avatar(self, auth_api_client, test_user):
@@ -310,6 +312,26 @@ class TestAdminUserManagement:
         assert login_response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_admin_create_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "invalid-admin-flags@example.com",
+                "password": "password123",
+                "display_name": "Invalid Flags",
+                "role": "editor",
+                "is_superuser": True,
+                "is_verified": True,
+            },
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
     async def test_admin_list_users_requires_admin(self, auth_api_client, admin_user):
         create_test_user_with_role(
             auth_api_client,
@@ -382,6 +404,27 @@ class TestAdminUserManagement:
         assert login_response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_admin_update_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        managed_user = create_test_user_with_role(
+            auth_api_client,
+            email="managed-user-invalid-update@example.com",
+            role="user",
+        )
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            f"/auth/admin/users/{managed_user['user']['id']}",
+            admin_token,
+            json={
+                "is_superuser": True,
+                "is_verified": True,
+            },
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
     async def test_admin_delete_user_forbids_self_delete(self, auth_api_client, admin_user):
         admin_token = self._login_as_admin(auth_api_client, admin_user)
 
@@ -418,3 +461,38 @@ class TestAdminUserManagement:
             },
         )
         assert login_response.status_code == 400
+
+
+class TestAuthOpenAPIContract:
+    def test_admin_create_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
+        response = auth_api_client.get("/openapi.json")
+        assert response.status_code == 200
+
+        schema = response.json()
+        admin_create = schema["components"]["schemas"]["AdminUserCreate"]
+        properties = admin_create["properties"]
+
+        assert "is_superuser" not in properties
+        assert "is_verified" not in properties
+
+    def test_admin_update_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
+        response = auth_api_client.get("/openapi.json")
+        assert response.status_code == 200
+
+        schema = response.json()
+        admin_update = schema["components"]["schemas"]["AdminUserUpdate"]
+        properties = admin_update["properties"]
+
+        assert "is_superuser" not in properties
+        assert "is_verified" not in properties
+
+    def test_me_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
+        response = auth_api_client.get("/openapi.json")
+        assert response.status_code == 200
+
+        schema = response.json()
+        me_schema = schema["components"]["schemas"]["MeResponse"]
+        properties = me_schema["properties"]
+
+        assert "is_superuser" not in properties
+        assert "is_verified" not in properties
