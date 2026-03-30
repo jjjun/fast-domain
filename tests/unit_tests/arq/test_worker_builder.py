@@ -2,6 +2,7 @@ import sys
 import types
 from unittest.mock import Mock
 
+from fast_domain.arq.config import ArqConfig
 from fast_domain.arq.worker_builder import build_registry, build_worker_settings
 from fast_domain.config import config
 
@@ -17,6 +18,10 @@ def test_build_registry_loads_assets_arq_defs():
         "assets.verify-failed-assets",
         "assets.verify-stale-assets",
     ]
+
+
+def test_arq_config_defaults_cron_enabled():
+    assert ArqConfig().cron_enabled is True
 
 
 def test_build_worker_settings_cron_disabled_returns_no_cron_jobs():

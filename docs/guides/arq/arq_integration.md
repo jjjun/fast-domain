@@ -50,6 +50,7 @@ poetry run invoke tasks.worker-start-no-cron
 
 - `tasks.worker-start`
   - 既定の `worker_module` を使う
+  - 既定で cron 有効の worker として起動する
   - `FAST_DOMAIN_ARQ_CRON_ENABLED=1` を設定して起動する
   - 必要なら Redis bootstrap を試みる
 - `tasks.worker-start-no-cron`
@@ -157,8 +158,8 @@ async def enqueue_job():
 ### local / CI
 
 - Redis は `repom.redis.start`
-- worker は通常 `tasks.worker-start-no-cron`
-- cron も見たいときだけ `tasks.worker-start`
+- worker は通常 `tasks.worker-start`
+- cron を止めたいときだけ `tasks.worker-start-no-cron`
 
 ### production
 

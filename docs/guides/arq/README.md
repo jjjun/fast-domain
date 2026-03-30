@@ -44,6 +44,7 @@ poetry run invoke tasks.worker-start-no-cron
 ```
 
 worker module の正準値は `fast_domain.arq.worker.WorkerSettings` です。
+既定では cron 有効で起動し、止めたい場合のみ `tasks.worker-start-no-cron` を使います。
 
 ## 関連資料
 
