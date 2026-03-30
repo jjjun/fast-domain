@@ -502,7 +502,7 @@ class TestAuthHelpers:
         response = authenticated_request(
             auth_api_client,
             "POST",
-            "/auth/users/me",  # Invalid endpoint, but that's ok for this test
+            "/auth/me",  # Invalid method, but that's ok for this test
             token,
             json={"data": "test"}
         )

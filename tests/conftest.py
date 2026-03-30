@@ -362,7 +362,7 @@ def auth_api_client(auth_client_factory):
             response = authenticated_request(
                 auth_api_client,
                 "GET",
-                "/auth/users/me",
+                "/auth/me",
                 auth_data["access_token"]
             )
             assert response.status_code == 200

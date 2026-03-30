@@ -4,13 +4,13 @@
 
 - 作成日: 2026-03-30
 - 優先度: 高
-- 進捗: 実装済み、残りは周辺影響の棚卸し
+- 進捗: 実装済み、残りは consumer project 影響確認と次設計
 
 ## 背景
 
 `auth` にはユーザ追加機能があるが、admin ユーザ向けの一覧、任意ユーザの更新、削除が不足していた。
 
-あわせて、admin 判定が以下の 2 系統に分かれていた。
+また、admin 判定が次の 2 系統に分かれていた。
 
 - FastAPI Users の `is_superuser`
 - fast-domain 独自の `role="admin"`
@@ -145,7 +145,16 @@
 - [x] `docs/guides/auth/implementation_check.md`
 - [x] `docs/guides/auth/client_guide.md`
 - [x] `current_superuser` 廃止方針を docs に反映
-- [ ] `/auth/users/*` 前提の追加棚卸し
+- [x] `/auth/users/*` 前提の追加棚卸し
+
+## `/auth/users/*` 棚卸し結果
+
+- 現行コードと現行テストから `/auth/users/*` 前提の利用は除去済み
+- 現在残る参照は次に限定される
+  - `docs/guides/auth/implementation_check.md`
+    - FastAPI Users 標準 router は main admin API ではない、という説明
+  - `docs/issue/completed/035_auth_user_profile_extension.md`
+    - 過去 issue の履歴記述
 
 ## オープン項目
 
@@ -168,6 +177,7 @@
 - [auth/README.md](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/auth/README.md)
 - [auth/implementation_check.md](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/auth/implementation_check.md)
 - [auth/client_guide.md](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/auth/client_guide.md)
+- [tmp/mine_py_auth_admin_user_management_migration_2026-03-30.md](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/tmp/mine_py_auth_admin_user_management_migration_2026-03-30.md)
 - [testing/README.md](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/testing/README.md)
 - [routes.py](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/auth/api/routes.py)
 - [models.py](C:/Users/jj/Desktop/workspace_main/projects/fast-domain/src/fast_domain/auth/models.py)
