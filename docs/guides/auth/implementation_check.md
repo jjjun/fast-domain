@@ -1,32 +1,66 @@
 # Authentication Implementation Check
 
-この文書は、auth 実装の現状確認ポイントをまとめたものです。最終更新: 2026-03-28
+Last updated: 2026-03-30
 
-## 実装構成
+## Current Structure
 
-### core auth
+### Core auth
 - User model: `src/fast_domain/auth/models.py`
-- schema: `src/fast_domain/auth/schemas.py`
+- schemas: `src/fast_domain/auth/schemas.py`
 - backend: `src/fast_domain/auth/backend.py`
 - manager: `src/fast_domain/auth/manager.py`
 - API: `src/fast_domain/auth/api/routes.py`
 - decorators: `src/fast_domain/auth/decorators.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 
-### default admin 作成
-- script 本体: `src/fast_domain/auth/scripts/create_admin.py`
+### Default admin creation
+- script: `src/fast_domain/auth/scripts/create_admin.py`
 - Invoke task: `src/fast_domain/auth/tasks/auth.py`
-- Invoke 名: `auth.create-admin`
+- Invoke name: `auth.create-admin`
 - guide: [default_user_creation.md](./default_user_creation.md)
 
-補足:
-- Poetry script の `create-admin` は現状使わない
-- 旧 `src/fast_domain/scripts/create_user.py` は現行入口ではない
+## Current Auth Policy
 
-## AuthConfig の実装参照
-設定定義は `src/fast_domain/auth/config.py` にありますが、運用時は実際に参照されている項目を優先して判断します。
+### Authentication
 
-### 現在の主要設定
+`fast_domain.auth` uses FastAPI Users for:
+
+- login
+- token and cookie transport
+- current user dependencies
+- password hashing and user manager flow
+
+### Authorization
+
+Authorization is now centered on fast-domain's `role` field.
+
+- `User.role` is the primary authorization source
+- `require_role(...)` and `require_admin()` are the main enforcement helpers
+- `is_superuser` remains on the model for DB / FastAPI Users compatibility
+- new fast-domain authorization logic must not depend on `is_superuser`
+
+### Public registration
+
+Public registration is limited to general users.
+
+- endpoint: `POST /auth/register`
+- request schema: `PublicUserCreate`
+- role input is not accepted as part of the public contract
+- created users are normalized to `config.auth.default_user_role`
+
+### Admin user management
+
+Admin-managed user operations are exposed through fast-domain specific endpoints.
+
+- `POST /auth/admin/users`
+- `GET /auth/admin/users`
+- `PATCH /auth/admin/users/{user_id}`
+- `DELETE /auth/admin/users/{user_id}`
+
+These endpoints are protected by `require_admin()` and therefore follow role-based authorization.
+
+## AuthConfig Fields In Active Use
+
 - `auth.enable`
 - `auth.secret_key`
 - `auth.algorithm`
@@ -44,55 +78,54 @@
 - `auth.default_admin_role`
 - `auth.base_path`
 
-### 定義はあるが主要 runtime 切替としては未整理
-- `auth.backend`
-- `auth.enable_rbac`
-- `auth.require_email_verification`
-- `auth.user_model_location`
-- `auth.password_hash_scheme`
+## Dependency Usage
 
-これらは guide で「現行の有効設定」と断定せず、コード参照前提で扱うこと。
+- `get_current_active_user`
+  - authenticated user required
+- `get_current_user_with_role(...)`
+  - role-based enforcement
+- `require_admin()`
+  - admin-only fast-domain routes
+- `get_optional_user`
+  - optional auth flows such as media delivery
 
-## decorator / dependency の現状
-- `require_auth()` は認証済みユーザーを要求する
-- `require_role(...)` は認証済みかつ必要 role を満たすユーザーを要求する
-- 内部実装は FastAPI dependency ベース
-- endpoint に `current_user` 引数があれば自動注入される
-- `current_user` 引数が無ければ check-only で動作する
-- `get_optional_user` は認証任意の endpoint で `None` を返せる
+## Router Notes
 
-## backend 初期化の現状
-- auth backend は `configure_auth()` で再構成される
-- `create_auth_router()` は router 構築時に `configure_auth()` を呼ぶ
-- `create_auth_test_client()` も test 用 config 適用後に `configure_auth()` を呼ぶ
-- そのため Bearer / Cookie の有効化設定は app 構築時・test 構築時の config に追従する
+- `create_auth_router()` calls `configure_auth()` during router creation
+- `create_auth_test_client()` also refreshes auth configuration for test-specific config
+- Bearer and Cookie backends are both supported
+- FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 
-## feature declaration
-auth feature の宣言対象:
+## Tests That Cover Current Auth Behavior
+
+- `tests/unit_tests/test_auth_models.py`
+- `tests/unit_tests/test_auth_schemas.py`
+- `tests/unit_tests/test_auth_decorators.py`
+- `tests/integration_tests/test_auth_integration.py`
+- `tests/integration_tests/test_cookie_auth.py`
+- `tests/integration_tests/test_optional_auth.py`
+- `tests/integration_tests/test_create_admin_command.py`
+
+Main verified behaviors:
+
+1. public registration creates a general user role
+2. public registration cannot escalate to admin by passing `role`
+3. role-based admin endpoints return `401/403/success` as expected
+4. profile update works independently from admin management
+5. Bearer and Cookie auth continue to work together
+
+## Feature Declaration
+
+auth feature declaration:
 
 - router: `fast_domain.auth.api`
 - task package: `fast_domain.auth.tasks`
 - model location: `fast_domain.auth`
 
-`config.auth.enable = True` のとき、auth router と `auth.create-admin` が feature declaration 側で解決される前提で確認すること。
+With `config.auth.enable = True`, the auth router and `auth.create-admin` task are resolved through feature declaration.
 
-## テスト確認ポイント
-主な auth テスト:
+## Related Documents
 
-- `tests/unit_tests/test_auth_decorators.py`
-- `tests/integration_tests/test_auth_decorator_crud_integration.py`
-- `tests/integration_tests/test_cookie_auth.py`
-- `tests/integration_tests/test_optional_auth.py`
-- `tests/integration_tests/test_create_admin_command.py`
-
-最低限の確認観点:
-1. `require_auth()` が未認証で `401` を返す
-2. `require_role(...)` が権限不足で `403` を返す
-3. `current_user` 自動注入あり・なしの両パターンが通る
-4. Bearer / Cookie の両 backend が保護 endpoint で使える
-5. Cookie auth 関連テストに import-time 前提の skip が残っていない
-
-## 関連ドキュメント
 - [Authentication Guide](./README.md)
 - [Default User Creation](./default_user_creation.md)
 - [Testing Guide](../testing/README.md)

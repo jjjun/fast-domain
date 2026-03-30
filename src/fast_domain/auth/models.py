@@ -53,9 +53,6 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         if isinstance(required_role, UserRole):
             required_role = required_role.value
 
-        if self.is_superuser:
-            return True
-
         role_hierarchy = {
             UserRole.ADMIN.value: 3,
             UserRole.USER.value: 2,

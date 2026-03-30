@@ -254,8 +254,8 @@ class TestRoleHierarchy:
         assert not user.has_role("user")
         assert not user.has_role("admin")
 
-    def test_superuser_bypasses_role_check(self):
+    def test_superuser_does_not_bypass_role_check(self):
         user = _build_user(user_id=4, role="guest", is_superuser=True)
-        assert user.has_role("admin")
-        assert user.has_role("user")
+        assert not user.has_role("admin")
+        assert not user.has_role("user")
         assert user.has_role("guest")

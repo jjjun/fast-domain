@@ -61,7 +61,7 @@ class TestUserModel:
         assert guest.has_role("user") is False
         assert guest.has_role("admin") is False
 
-    def test_has_role_superuser_has_all_roles(self):
+    def test_has_role_superuser_does_not_bypass_role_hierarchy(self):
         superuser = User(
             id=1,
             email="super@example.com",
@@ -70,7 +70,7 @@ class TestUserModel:
             display_name="Super User",
             is_superuser=True,
         )
-        assert superuser.has_role("admin") is True
+        assert superuser.has_role("admin") is False
         assert superuser.has_role("user") is True
         assert superuser.has_role("guest") is True
 

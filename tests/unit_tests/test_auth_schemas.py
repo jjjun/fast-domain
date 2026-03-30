@@ -4,12 +4,15 @@ import pytest
 from pydantic import ValidationError
 
 from fast_domain.auth.schemas import (
+    AdminUserCreate,
+    AdminUserUpdate,
     ErrorResponse,
     LoginRequest,
     LogoutResponse,
     MeResponse,
     ProfileResponse,
     ProfileUpdateRequest,
+    PublicUserCreate,
     TokenResponse,
     UserCreate,
     UserRead,
@@ -112,6 +115,25 @@ class TestProfileSchemas:
 
 
 class TestUserSchemas:
+    def test_public_user_create_omits_role(self):
+        schema = PublicUserCreate.model_json_schema()
+        assert "role" not in schema["properties"]
+
+    def test_admin_user_create_requires_role(self):
+        payload = AdminUserCreate(
+            email="admin@example.com",
+            password="password123",
+            display_name="Admin User",
+            role="admin",
+        )
+        assert payload.role == "admin"
+        assert payload.is_active is True
+
+    def test_admin_user_update_includes_role_and_is_active(self):
+        schema = AdminUserUpdate.model_json_schema()
+        assert "role" in schema["properties"]
+        assert "is_active" in schema["properties"]
+
     def test_user_create_requires_display_name(self):
         with pytest.raises(ValidationError):
             UserCreate(email="user@example.com", password="password123")

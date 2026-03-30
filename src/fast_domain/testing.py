@@ -579,24 +579,68 @@ def create_test_user_with_role(
             )
             assert response.status_code == 200
     """
-    # Register user
-    register_response = client.post(
-        "/auth/register",
-        json={
-            "email": email,
-            "password": password,
-            "display_name": display_name,
-            "avatar_url": avatar_url,
-            "role": role,
-            "is_superuser": False,
-            "is_verified": True,
-        }
-    )
+    normalized_role = role.strip() if isinstance(role, str) else role
 
-    assert register_response.status_code == 201, \
-        f"Registration failed: {register_response.json()}"
+    if normalized_role in (None, "", "user"):
+        register_response = client.post(
+            "/auth/register",
+            json={
+                "email": email,
+                "password": password,
+                "display_name": display_name,
+                "avatar_url": avatar_url,
+            }
+        )
 
-    user_data = register_response.json()
+        assert register_response.status_code == 201, \
+            f"Registration failed: {register_response.json()}"
+
+        user_data = register_response.json()
+    else:
+        from anyio import run as run_async
+        from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
+        from repom.database import get_async_db_session
+
+        async_override = client.app.dependency_overrides.get(get_async_db_session)
+        if async_override is None:
+            raise AssertionError("create_test_user_with_role requires get_async_db_session override for custom roles")
+
+        async def _create_custom_role_user() -> dict[str, Any]:
+            session_gen = async_override()
+            session = await anext(session_gen)
+            try:
+                password_helper = get_password_helper()
+                user = User(
+                    email=email,
+                    hashed_password=password_helper.hash(password),
+                    role=normalized_role,
+                    display_name=display_name.strip(),
+                    avatar_url=avatar_url,
+                    is_active=True,
+                    is_verified=True,
+                    is_superuser=False,
+                )
+                session.add(user)
+                await session.commit()
+                await session.refresh(user)
+                return {
+                    "id": user.id,
+                    "email": user.email,
+                    "role": user.role,
+                    "display_name": user.display_name,
+                    "avatar_url": user.avatar_url,
+                    "is_active": user.is_active,
+                    "is_superuser": user.is_superuser,
+                    "is_verified": user.is_verified,
+                }
+            finally:
+                try:
+                    await session_gen.aclose()
+                except Exception:
+                    pass
+
+        user_data = run_async(_create_custom_role_user)
 
     # Login to get token
     try:

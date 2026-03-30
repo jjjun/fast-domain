@@ -25,6 +25,36 @@ Main endpoints:
 - `POST /auth/register`
 - `GET /auth/me`
 - `PATCH /auth/profile`
+- `POST /auth/admin/users`
+- `GET /auth/admin/users`
+- `PATCH /auth/admin/users/{user_id}`
+- `DELETE /auth/admin/users/{user_id}`
+
+## Authorization Policy
+
+Authentication uses FastAPI Users.
+
+Authorization uses fast-domain's `role` field.
+
+Current policy:
+
+- public registration creates a general user role
+- admin-only business endpoints are protected with `require_admin()` / `get_current_user_with_role(...)`
+- `is_superuser` remains on the user model for compatibility, but new fast-domain authorization logic should not depend on it
+
+## Public Register And Admin Create
+
+`POST /auth/register` is the public self-registration endpoint.
+
+- it is for general users only
+- client-provided role escalation is not part of the public contract
+- the created role is normalized to `config.auth.default_user_role`
+
+Admin-managed user creation is separate:
+
+- `POST /auth/admin/users`
+- admin only
+- accepts explicit role selection for managed users
 
 ## Bearer And Cookie
 
@@ -72,6 +102,7 @@ Main dependencies:
 
 - `get_current_active_user`
 - `get_current_user_with_role(...)`
+- `require_admin()`
 - `get_optional_user`
 
 `get_optional_user` is the key dependency for endpoints that allow both anonymous and authenticated access depending on business rules, such as media delivery with `public` / `authenticated` / `admin` visibility.

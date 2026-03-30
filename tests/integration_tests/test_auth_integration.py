@@ -2,7 +2,7 @@
 
 import pytest
 
-from fast_domain.testing import authenticated_request
+from fast_domain.testing import authenticated_request, create_test_user_with_role
 
 
 class TestAuthenticationEndpoints:
@@ -14,7 +14,6 @@ class TestAuthenticationEndpoints:
                 "email": "newuser@example.com",
                 "password": "SecurePassword123!",
                 "display_name": "New User",
-                "role": "user",
             },
         )
         assert response.status_code == 201
@@ -44,10 +43,24 @@ class TestAuthenticationEndpoints:
                 "email": test_user.email,
                 "password": "Password2!",
                 "display_name": "Duplicate User",
-                "role": "user",
             },
         )
         assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_register_ignores_admin_role_input(self, auth_api_client):
+        response = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "role-escalation@example.com",
+                "password": "SecurePassword123!",
+                "display_name": "Escalation User",
+                "role": "admin",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["role"] == "user"
 
     @pytest.mark.asyncio
     async def test_login_with_valid_credentials(self, auth_api_client, test_user):
@@ -216,3 +229,192 @@ class TestExplicitSchemas:
         me_data = me_response.json()
         assert me_data["display_name"] == "Updated User"
         assert me_data["avatar_url"] == "https://example.com/updated.png"
+
+
+class TestAdminUserManagement:
+    @staticmethod
+    def _login_as_admin(auth_api_client, admin_user) -> str:
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": admin_user.email,
+                "password": "adminpass123",
+            },
+        )
+        assert login_response.status_code == 200
+        return login_response.json()["access_token"]
+
+    @pytest.mark.asyncio
+    async def test_admin_create_user_requires_admin(self, auth_api_client):
+        regular_user = create_test_user_with_role(
+            auth_api_client,
+            email="regular-admin-create@example.com",
+            role="user",
+        )
+        auth_api_client.cookies.clear()
+
+        unauthenticated = auth_api_client.post(
+            "/auth/admin/users",
+            json={
+                "email": "new-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Created User",
+                "role": "editor",
+            },
+        )
+        assert unauthenticated.status_code == 401
+
+        forbidden = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            regular_user["access_token"],
+            json={
+                "email": "new-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Created User",
+                "role": "editor",
+            },
+        )
+        assert forbidden.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_admin_can_create_user_with_role(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "editor-created@example.com",
+                "password": "password123",
+                "display_name": "Editor Created",
+                "role": "editor",
+                "is_active": False,
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["email"] == "editor-created@example.com"
+        assert data["role"] == "editor"
+
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": "editor-created@example.com",
+                "password": "password123",
+            },
+        )
+        assert login_response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_admin_list_users_requires_admin(self, auth_api_client, admin_user):
+        create_test_user_with_role(
+            auth_api_client,
+            email="list-regular@example.com",
+            role="user",
+        )
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        regular_user = create_test_user_with_role(
+            auth_api_client,
+            email="list-user@example.com",
+            role="user",
+        )
+        auth_api_client.cookies.clear()
+
+        unauthenticated = auth_api_client.get("/auth/admin/users")
+        assert unauthenticated.status_code == 401
+
+        forbidden = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/auth/admin/users",
+            regular_user["access_token"],
+        )
+        assert forbidden.status_code == 403
+
+        allowed = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/auth/admin/users",
+            admin_token,
+        )
+        assert allowed.status_code == 200
+        emails = {item["email"] for item in allowed.json()}
+        assert admin_user.email in emails
+        assert "list-user@example.com" in emails
+
+    @pytest.mark.asyncio
+    async def test_admin_can_update_user_role_fields(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        managed_user = create_test_user_with_role(
+            auth_api_client,
+            email="managed-user@example.com",
+            role="user",
+        )
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            f"/auth/admin/users/{managed_user['user']['id']}",
+            admin_token,
+            json={
+                "display_name": "Managed Editor",
+                "role": "support",
+                "is_active": False,
+                "avatar_url": "https://example.com/support.png",
+            },
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["display_name"] == "Managed Editor"
+        assert data["role"] == "support"
+
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": "managed-user@example.com",
+                "password": "testpass123",
+            },
+        )
+        assert login_response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_admin_delete_user_forbids_self_delete(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{admin_user.id}",
+            admin_token,
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_admin_can_delete_other_user(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        managed_user = create_test_user_with_role(
+            auth_api_client,
+            email="delete-me@example.com",
+            role="user",
+        )
+
+        response = authenticated_request(
+            auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{managed_user['user']['id']}",
+            admin_token,
+        )
+        assert response.status_code == 204
+
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": "delete-me@example.com",
+                "password": "testpass123",
+            },
+        )
+        assert login_response.status_code == 400

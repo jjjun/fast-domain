@@ -147,6 +147,50 @@ class UserCreate(schemas.BaseUserCreate):
     )
 
 
+class PublicUserCreate(schemas.BaseUserCreate):
+    """Public registration schema for general users."""
+
+    email: EmailStr
+    password: str = Field(min_length=8, description="Plain text password.")
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "email": "user@example.com",
+                "password": "strongpassword123",
+                "display_name": "John Doe",
+                "avatar_url": "https://example.com/avatar.png",
+            }
+        }
+    )
+
+
+class AdminUserCreate(schemas.BaseUserCreate):
+    """Admin-only user creation schema."""
+
+    email: EmailStr
+    password: str = Field(min_length=8, description="Plain text password.")
+    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
+    role: str = Field(..., min_length=1, max_length=50, description="User role.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    is_active: bool = Field(default=True, description="Whether the user is active.")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "email": "editor@example.com",
+                "password": "strongpassword123",
+                "display_name": "Editor User",
+                "role": "editor",
+                "avatar_url": "https://example.com/avatar.png",
+                "is_active": True,
+            }
+        }
+    )
+
+
 class UserUpdate(schemas.BaseUserUpdate):
     """User update schema for FastAPI Users."""
 
@@ -168,6 +212,31 @@ class UserUpdate(schemas.BaseUserUpdate):
                 "password": "newpassword123",
                 "role": "admin",
                 "display_name": "Updated Name",
+                "avatar_url": "https://example.com/new-avatar.png",
+            }
+        }
+    )
+
+
+class AdminUserUpdate(BaseModel):
+    """Admin-only user update schema."""
+
+    display_name: Optional[str] = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="New public display name.",
+    )
+    role: Optional[str] = Field(default=None, min_length=1, max_length=50, description="New role.")
+    is_active: Optional[bool] = Field(default=None, description="Whether the user is active.")
+    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "display_name": "Updated Name",
+                "role": "support",
+                "is_active": True,
                 "avatar_url": "https://example.com/new-avatar.png",
             }
         }

@@ -76,7 +76,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         request: Optional[Request] = None,
     ) -> User:
         """Create a user while applying fast-domain defaults."""
-        if not user_create.role:
+        if not getattr(user_create, "role", None):
             try:
                 from fast_domain.config import config
 
