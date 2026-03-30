@@ -279,7 +279,7 @@ async def admin_user(async_db_test):
         password="adminpass123",
         email="admin@test.com",
         role="admin",
-        is_superuser=True,
+        is_superuser=False,
     )
     async_db_test.add(user)
     await async_db_test.commit()

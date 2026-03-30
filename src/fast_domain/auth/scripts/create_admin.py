@@ -21,7 +21,6 @@ def create_admin_user(
     email: str = "admin@localhost",
     password: str = "admin123",
     role: str = "admin",
-    is_superuser: bool = True,
     display_name: Optional[str] = None,
     avatar_url: Optional[str] = None,
     session=None,
@@ -46,7 +45,6 @@ def create_admin_user(
                 email=email,
                 hashed_password=hashed_password,
                 role=role,
-                is_superuser=is_superuser,
                 display_name=display_name,
                 avatar_url=avatar_url,
             )
@@ -58,7 +56,6 @@ def create_admin_user(
         email=email,
         hashed_password=hashed_password,
         role=role,
-        is_superuser=is_superuser,
         display_name=display_name,
         avatar_url=avatar_url,
     )
@@ -69,7 +66,6 @@ def _create_user_in_session(
     email: str,
     hashed_password: str,
     role: str,
-    is_superuser: bool,
     display_name: Optional[str],
     avatar_url: Optional[str],
 ):
@@ -88,7 +84,7 @@ def _create_user_in_session(
         avatar_url=avatar_url.strip() if isinstance(avatar_url, str) and avatar_url.strip() else None,
         is_active=True,
         is_verified=True,
-        is_superuser=is_superuser,
+        is_superuser=False,
     )
 
     session.add(new_user)
@@ -97,7 +93,7 @@ def _create_user_in_session(
     print("Admin user created successfully!")
     print(f"  Email: {email}")
     print(f"  Role: {role}")
-    print(f"  Superuser: {is_superuser}")
+    print("  Superuser: False")
 
 
 def create_admin_user_sync() -> None:
@@ -123,7 +119,6 @@ def create_admin_user_sync() -> None:
             email=email,
             password=password,
             role=role,
-            is_superuser=True,
         )
     except ValueError as exc:
         print(f"Error: {exc}")
@@ -139,4 +134,3 @@ def create_admin_user_sync() -> None:
 
 if __name__ == "__main__":
     create_admin_user_sync()
-

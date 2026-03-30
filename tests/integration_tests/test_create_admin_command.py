@@ -38,7 +38,6 @@ class TestCreateAdminUser:
             email="test-admin@example.com",
             password="testpass123",
             role="admin",
-            is_superuser=True,
             session=db_test,
         )
 
@@ -49,7 +48,7 @@ class TestCreateAdminUser:
         assert user is not None
         assert user.email == "test-admin@example.com"
         assert user.role == "admin"
-        assert user.is_superuser is True
+        assert user.is_superuser is False
         assert user.is_active is True
         assert user.is_verified is True
         assert user.hashed_password != "testpass123"  # パスワードはハッシュ化されている
@@ -72,7 +71,7 @@ class TestCreateAdminUser:
         assert user is not None
         assert user.email == "admin@localhost"
         assert user.role == "admin"
-        assert user.is_superuser is True
+        assert user.is_superuser is False
 
     def test_create_admin_user_duplicate_email_fails(self, db_test, test_config):
         """重複メールアドレスでエラーが発生する"""
@@ -138,7 +137,6 @@ class TestCreateAdminUser:
             email="moderator@example.com",
             password="modpass123",
             role="moderator",
-            is_superuser=False,
             session=db_test,
         )
 
@@ -221,7 +219,7 @@ class TestCreateAdminUserSync:
         assert user is not None
         assert user.email == "config-admin@example.com"
         assert user.role == "super-admin"
-        assert user.is_superuser is True
+        assert user.is_superuser is False
 
     def test_create_admin_user_sync_with_default_config(self, db_test, test_config):
         """デフォルト config でユーザーを作成する"""
@@ -266,7 +264,7 @@ class TestCreateAdminUserSync:
             display_name="admin",
             is_active=True,
             is_verified=True,
-            is_superuser=True,
+            is_superuser=False,
         )
         db_test.add(existing_user)
         db_test.flush()  # session.query() で見えるようにする

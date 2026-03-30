@@ -116,7 +116,7 @@ class UserFactory(BaseFactory):
 
         Example:
             user = UserFactory.with_password("testpass123", email="test@test.com")
-            user = UserFactory.with_password("admin123", role="admin", is_superuser=True)
+            user = UserFactory.with_password("admin123", role="admin", is_superuser=False)
         """
         from fast_domain.auth.models import User
         from passlib.context import CryptContext
