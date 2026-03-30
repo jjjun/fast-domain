@@ -164,7 +164,7 @@ def _parse_verification_mode(mode: str) -> str:
     return normalized
 
 
-@task(track=True, api_enabled=True)
+@task(track=True, api_enabled=True, arq_cron={"hour": 12, "minute": 4})
 def purge_assets(c, limit: int = None):
     """Purge retained soft-deleted assets and delete owned files when present."""
     result = _execute_purge_assets(limit=limit)

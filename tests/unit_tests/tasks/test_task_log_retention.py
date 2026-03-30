@@ -108,6 +108,6 @@ def test_cleanup_task_logs_allows_cli_override_for_retention_and_include_running
         config.tasks.task_log_retention_days = original_days
 
 
-def test_cleanup_task_logs_declares_daily_nine_am_cron_metadata():
+def test_cleanup_task_logs_declares_noon_six_cron_metadata():
     assert cleanup_task_logs.should_track is True
-    assert cleanup_task_logs.arq_cron == {"hour": 9, "minute": 0}
+    assert cleanup_task_logs.arq_cron == {"hour": 12, "minute": 6}

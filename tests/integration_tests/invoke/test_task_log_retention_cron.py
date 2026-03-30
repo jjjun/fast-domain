@@ -75,8 +75,8 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
         assert len(registry.cron_jobs) == 1
         cron_job = registry.cron_jobs[0]
         assert cron_job.name == "task-logs.cleanup-task-logs"
-        assert cron_job.hour == 9
-        assert cron_job.minute == 0
+        assert cron_job.hour == 12
+        assert cron_job.minute == 6
 
         result = await cron_job.func({})
 

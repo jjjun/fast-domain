@@ -60,7 +60,7 @@ class TestArqConfigIntegration:
         assert config.redis_database == 0
         assert config.redis_docker_start_timeout == 30
         assert config.worker_module == "fast_domain.arq.worker.WorkerSettings"
-        assert config.cron_enabled is False
+        assert config.cron_enabled is True
 
     def test_fast_domain_config_root_path_set(self):
         """fast-domain の root_path が正しく設定されているか"""

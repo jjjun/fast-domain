@@ -106,7 +106,7 @@ def _exec_backup():
     db_backup_main()
 
 
-@task(track=True)
+@task(track=True, arq_cron={"hour": 12, "minute": 0})
 def backup(c):
     """データベースのバックアップを実行する"""
     _exec_backup()
@@ -128,7 +128,7 @@ def _exec_master_data_sync():
     db_sync_master_main()
 
 
-@task(track=True)
+@task(track=True, arq_cron={"hour": 12, "minute": 2})
 def master_data_sync(c):
     """マスターデータを同期（Upsert）"""
     _exec_master_data_sync()
