@@ -105,6 +105,11 @@ Main dependencies:
 - `require_admin()`
 - `get_optional_user`
 
+Legacy `get_current_superuser` is removed.
+
+- fast-domain authorization should use `role` based dependencies only
+- do not add new endpoint protection based on `is_superuser`
+
 `get_optional_user` is the key dependency for endpoints that allow both anonymous and authenticated access depending on business rules, such as media delivery with `public` / `authenticated` / `admin` visibility.
 
 ## Testing Notes

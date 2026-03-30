@@ -24,7 +24,6 @@ _fastapi_users: FastAPIUsers[User, int] | None = None
 _current_user_dependency: Callable | None = None
 _current_active_user_dependency: Callable | None = None
 _current_verified_user_dependency: Callable | None = None
-_current_superuser_dependency: Callable | None = None
 _current_optional_user_dependency: Callable | None = None
 
 
@@ -157,7 +156,6 @@ def configure_auth() -> FastAPIUsers[User, int]:
     global _current_user_dependency
     global _current_active_user_dependency
     global _current_verified_user_dependency
-    global _current_superuser_dependency
     global _current_optional_user_dependency
 
     _auth_backends = get_auth_backends()
@@ -165,13 +163,11 @@ def configure_auth() -> FastAPIUsers[User, int]:
     _current_user_dependency = _fastapi_users.current_user()
     _current_active_user_dependency = _fastapi_users.current_user(active=True)
     _current_verified_user_dependency = _fastapi_users.current_user(active=True, verified=True)
-    _current_superuser_dependency = _fastapi_users.current_user(active=True, superuser=True)
     _current_optional_user_dependency = _fastapi_users.current_user(optional=True)
 
     current_user.refresh()
     current_active_user.refresh()
     current_verified_user.refresh()
-    current_superuser.refresh()
     current_user_optional.refresh()
 
     return _fastapi_users
@@ -193,11 +189,6 @@ def get_current_active_user_dependency() -> Callable:
 def get_current_verified_user_dependency() -> Callable:
     return _current_verified_user_dependency or configure_auth().current_user(active=True, verified=True)
 
-
-def get_current_superuser_dependency() -> Callable:
-    return _current_superuser_dependency or configure_auth().current_user(active=True, superuser=True)
-
-
 def get_current_optional_user_dependency() -> Callable:
     return _current_optional_user_dependency or configure_auth().current_user(optional=True)
 
@@ -205,7 +196,6 @@ def get_current_optional_user_dependency() -> Callable:
 current_user = DynamicDependency(get_current_user_dependency)
 current_active_user = DynamicDependency(get_current_active_user_dependency)
 current_verified_user = DynamicDependency(get_current_verified_user_dependency)
-current_superuser = DynamicDependency(get_current_superuser_dependency)
 current_user_optional = DynamicDependency(get_current_optional_user_dependency)
 
 configure_auth()

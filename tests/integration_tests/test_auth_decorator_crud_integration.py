@@ -10,7 +10,7 @@ from fast_domain.auth.decorators import require_auth, require_role
 from fast_domain.auth.models import User as AuthUser
 from fast_domain.decorators import list_endpoint
 from fast_domain.dependencies import pagination_params
-from fast_domain.testing import authenticated_request
+from fast_domain.testing import authenticated_request, create_test_user_with_role
 from repom.database import get_db_session
 from repom.repositories.base_repository import BaseRepository
 from tests.fixtures.test_models.user import User as SampleUser
@@ -111,40 +111,26 @@ def test_require_role_works_with_list_endpoint_without_current_user_parameter(
     _seed_test_users(db_test)
     auth_api_client.app.include_router(_build_router())
 
-    auth_api_client.post(
-        "/auth/register",
-        json={
-            "email": "member@example.com",
-            "password": "password123",
-            "display_name": "Member",
-            "role": "user",
-        },
+    member_auth = create_test_user_with_role(
+        auth_api_client,
+        email="member@example.com",
+        password="password123",
+        display_name="Member",
+        role="user",
     )
-    user_login = auth_api_client.post(
-        "/auth/login",
-        data={"username": "member@example.com", "password": "password123"},
-    )
-    user_token = user_login.json()["access_token"]
+    user_token = member_auth["access_token"]
 
     forbidden = authenticated_request(auth_api_client, "GET", "/protected/admin/users", user_token)
     assert forbidden.status_code == 403
 
-    admin_register = auth_api_client.post(
-        "/auth/register",
-        json={
-            "email": "admin-only@example.com",
-            "password": "password123",
-            "display_name": "Admin",
-            "role": "admin",
-        },
+    admin_auth = create_test_user_with_role(
+        auth_api_client,
+        email="admin-only@example.com",
+        password="password123",
+        display_name="Admin",
+        role="admin",
     )
-    assert admin_register.status_code == 201
-
-    admin_login = auth_api_client.post(
-        "/auth/login",
-        data={"username": "admin-only@example.com", "password": "password123"},
-    )
-    admin_token = admin_login.json()["access_token"]
+    admin_token = admin_auth["access_token"]
 
     allowed = authenticated_request(auth_api_client, "GET", "/protected/admin/users", admin_token)
     assert allowed.status_code == 200
