@@ -57,6 +57,8 @@ class AssetItemService:
 
             if hasattr(update_model, "note") and update_model.note is not None:
                 asset.note = update_model.note
+            if hasattr(update_model, "visibility") and update_model.visibility is not None:
+                asset.visibility = update_model.visibility
 
             identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
             await AssetIdentityService.ensure_unique_identity(

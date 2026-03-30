@@ -48,6 +48,18 @@ class AssetVerificationStatus(str, Enum):
         return [e.value for e in enum_class]
 
 
+class AssetVisibility(str, Enum):
+    """Delivery visibility for asset media."""
+
+    PUBLIC = "public"
+    AUTHENTICATED = "authenticated"
+    ADMIN = "admin"
+
+    @staticmethod
+    def get_values(enum_class):
+        return [e.value for e in enum_class]
+
+
 class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use_updated_at=True):
     """Core model representing a generic asset item."""
 
@@ -115,6 +127,12 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         nullable=False,
         default="",
         info={"description": "Latest verification error message"},
+    )
+    visibility: Mapped[AssetVisibility] = mapped_column(
+        SQLEnum(AssetVisibility, values_callable=AssetVisibility.get_values),
+        nullable=False,
+        default=AssetVisibility.AUTHENTICATED,
+        info={"description": "Visibility policy for media delivery"},
     )
 
     audio: Mapped[Optional["AssetItemAudioModel"]] = relationship(

@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
+    AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
 from fast_domain.assets.strategies.base import AssetTypeStrategy
@@ -39,6 +40,7 @@ class VideoStrategy(AssetTypeStrategy):
                 "duration_ms": type_specific_params.get("duration_ms", 0),
                 "codec": type_specific_params.get("codec", ""),
             },
+            visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
         )
 
     def validate_create(self, data: Dict[str, Any]) -> None:

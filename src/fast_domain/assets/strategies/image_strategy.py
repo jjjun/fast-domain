@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
+    AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.strategies.base import AssetTypeStrategy
@@ -35,6 +36,7 @@ class ImageStrategy(AssetTypeStrategy):
                 "width": type_specific_params.get("width", 0),
                 "height": type_specific_params.get("height", 0),
             },
+            visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
         )
 
     def validate_create(self, data: Dict[str, Any]) -> None:

@@ -1,17 +1,18 @@
 # Assets API And Lifecycle
 
-このページは、`src/fast_domain/assets/api/routes.py` と関連 service が提供している
-現在の API 契約と lifecycle をまとめたものです。
+This page describes the current API surface implemented in `src/fast_domain/assets/api/routes.py`.
 
-## API 一覧
+## API Surface
 
-base prefix:
+### Admin API
+
+Base prefix:
 
 ```text
 /assets
 ```
 
-asset item endpoint:
+Asset item endpoints:
 
 - `GET /assets/items`
 - `GET /assets/items/{item_id}`
@@ -20,7 +21,7 @@ asset item endpoint:
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
 
-create endpoint:
+Create endpoints:
 
 - `POST /assets/audios`
 - `POST /assets/videos`
@@ -28,7 +29,7 @@ create endpoint:
 - `POST /assets/youtubes`
 - `POST /assets/links`
 
-tag endpoint:
+Tag endpoints:
 
 - `GET /assets/tags`
 - `GET /assets/tags/{tag_id}`
@@ -39,175 +40,160 @@ tag endpoint:
 - `POST /assets/items/{item_id}/tags`
 - `DELETE /assets/items/{item_id}/tags/{tag_id}`
 
-## create フロー
+### Media API
 
-すべての create endpoint は `AssetCreateService` から `StrategyFactory` 経由で
-asset type ごとの strategy を呼びます。
+Base prefix:
 
-大まかな流れ:
+```text
+/media
+```
 
-1. request payload を parse する
-2. canonical identity を作る
-3. active / deleted 両方を含めて duplicate identity を検査する
-4. create payload を validation する
-5. file-backed asset は `upload_kind="asset"` と `group` で保存先を解決する
-6. `AssetItemModel` を作成する
-7. detail row を作成する
-8. audio / video は `verification_status = "pending"` で作成する
-9. commit 後に response を serialize する
-10. audio / video は ARQ 有効時に `verify_asset_job` を enqueue する
+Current endpoint:
 
-file-backed asset の保存先:
+- `GET /media/assets/{item_id}`
 
-- 実ファイル: `uploads/assets/<group>/...`
-- DB `storage_path`: `assets/<group>/...`
+This endpoint serves `audio`, `video`, and `image` assets only.
 
-## asset type ごとの create 契約
+## Create Flow
 
-### Audio
+All create endpoints go through `AssetCreateService` and a type strategy.
 
-- request type: `multipart/form-data`
-- 必須: `file`
-- 任意: `group`, `title`, `duration_ms`, `note`, `meta`
-- identity: SHA-256 content hash
-- title 未指定時は filename stem から fallback
-- verification:
-  - create 時点の metadata は provisional
-  - response は `verification_status = "pending"`
+High-level flow:
 
-### Video
+1. parse request payload
+2. build canonical identity
+3. check duplicate identity across active and soft-deleted rows
+4. validate type-specific rules
+5. for file-backed assets, upload the file under `upload_kind="asset"`
+6. create `AssetItemModel`
+7. create detail row
+8. commit
+9. serialize response
+10. enqueue verification for audio and video when needed
 
-- request type: `multipart/form-data`
-- 必須: `file`
-- 任意: `group`, `title`, `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
-- identity: SHA-256 content hash
-- file extension は `.mp4` のみ許可
-- title 未指定時は filename stem から fallback
-- verification:
-  - create 時点の metadata は provisional
-  - response は `verification_status = "pending"`
+## Visibility
 
-### Image
+`AssetItemModel.visibility` controls media delivery.
 
-- request type: `multipart/form-data`
-- 必須: `file`
-- 任意: `group`, `title`, `width`, `height`, `note`, `meta`
-- identity: SHA-256 content hash
-- title 未指定時は filename stem から fallback
-- `width == 0` または `height == 0` の場合は server が画像を読んで両方の寸法を確定する
-- verification status は `not_required`
+Current values:
 
-### YouTube
+- `public`
+- `authenticated`
+- `admin`
 
-- request type: JSON
-- 必須: `youtube_url`
-- 任意: `title`, `note`, `meta`
-- identity: `video_id`
-- file-backed ではないので `storage_path` は空文字
+Default on create:
 
-### Link
+- `authenticated`
 
-- request type: JSON
-- 必須: `url`
-- 任意: `title`, `link_type`, `site_name`, `description`, `note`, `meta`
-- identity: `normalized_url`
-- file-backed ではないので `storage_path` は空文字
+Current create contract:
 
-## update 契約
+- multipart create endpoints accept `visibility` as a form field
+- JSON create endpoints accept `visibility` in the request body
 
-`PATCH` / `PUT /assets/items/{item_id}` で更新できるのは共通フィールドだけです。
+Current update contract:
 
-現在更新可能な項目:
+- `PATCH` / `PUT /assets/items/{id}` may update:
+  - `title`
+  - `note`
+  - `visibility`
 
-- `title`
-- `note`
+## Media Delivery Flow
 
-detail field は generic update API では更新できません。
+`GET /media/assets/{id}` does the following:
 
-## list 契約
+1. load asset by id
+2. reject missing or non-file-backed assets
+3. evaluate `visibility`
+4. resolve the internal `storage_path`
+5. validate the resolved path stays under the upload root
+6. return `FileResponse`
 
-`GET /assets/items` は default で active asset のみ返します。
+Current access behavior:
 
-現在の list mode:
+- `public`
+  - no auth required
+- `authenticated`
+  - active logged-in user required
+- `admin`
+  - active admin required
 
-- default: active assets only
-- `deleted_only=true`: soft-deleted assets only
+This endpoint is designed for cookie-based browser requests.
 
-generic な `include_deleted` mode はありません。
+## Response Shape
 
-response には `deleted_at` が含まれます。
+Asset responses now expose:
 
-## verification lifecycle
+- `content_url`
+- `visibility`
 
-audio / video では technical metadata を server 側で検証します。
+They no longer expose:
 
-流れ:
+- `storage_path`
 
-1. create 時に client 提供 metadata を一旦保存する
-2. background verification が保存済みファイルから server-side metadata を計算する
-3. 差分があれば detail row を server-side の値で更新する
-4. 結果を `asset_item_verification_logs` に記録する
+Rules:
 
-status:
+- file-backed active assets return `content_url = "/media/assets/{id}"`
+- non-file-backed assets return `content_url = null`
 
-- `not_required`
-- `pending`
-- `verified`
-- `mismatch`
-- `verification_failed`
+## Storage Layout
 
-verification 対象 file の解決には、保存済みの `assets/<group>/...` path を使います。
+File-backed assets are stored under:
 
-## delete / restore / purge
+```text
+<upload_root>/
+  assets/
+    <group>/
+```
+
+Examples:
+
+- `uploads/assets/general/poster.png`
+- `uploads/assets/anime/pv.mp4`
+
+Internal DB `storage_path` examples:
+
+- `assets/general/poster.png`
+- `assets/anime/pv.mp4`
+
+This internal path is no longer part of the API contract.
+
+## Removed Endpoint
+
+The legacy direct file delivery endpoint has been removed:
+
+- `GET /files/{path}`
+
+Client code must use `content_url` and `GET /media/assets/{id}` instead.
+
+## Delete / Restore / Purge
 
 ### Soft Delete
 
-`DELETE /assets/items/{item_id}` は soft delete です。
+`DELETE /assets/items/{item_id}` marks the asset as deleted.
 
-流れ:
+Effects:
 
-1. active asset を取得する
-2. deleted 状態にする
-3. 必要なら `soft_delete_relation_cleanup` を呼ぶ
-4. commit する
-
-影響:
-
-- row は DB に残る
-- duplicate identity 判定では引き続き見える
-- 所有ファイルはこの時点では削除しない
+- DB row remains
+- duplicate identity stays reserved
+- file is not removed yet
+- media delivery returns no `content_url` for deleted assets
 
 ### Restore
 
-`POST /assets/items/{item_id}/restore` は soft-deleted asset を restore します。
-
-流れ:
-
-1. deleted row を含めて asset を取得する
-2. active asset だった場合は reject する
-3. `deleted_at` を clear する
-4. commit する
+`POST /assets/items/{item_id}/restore` clears the soft-delete state.
 
 ### Purge
 
-purge は HTTP API ではなく `AssetPurgeService` と `purge_assets` task が担当します。
+Purge is handled by service and task code, not by an HTTP endpoint.
 
-流れ:
+Effects:
 
-1. retention cutoff より古い soft-deleted asset を探す
-2. 必要なら `purge_relation_cleanup` を呼ぶ
-3. file-backed asset の所有ファイルを削除する
-4. asset row を hard delete する
+- owned file is removed for file-backed assets
+- DB row is physically removed
 
-所有ファイル削除の対象:
+## Examples
 
-- `audio`
-- `video`
-- `image`
-
-## request 例
-
-image:
+Image create:
 
 ```bash
 curl -X POST http://localhost:8110/assets/images \
@@ -216,22 +202,11 @@ curl -X POST http://localhost:8110/assets/images \
   -F "title=Cover" \
   -F "width=0" \
   -F "height=0" \
-  -F "meta={\"role\":\"cover\"}"
+  -F "visibility=authenticated"
 ```
 
-audio:
+Browser usage:
 
-```bash
-curl -X POST http://localhost:8110/assets/audios \
-  -F "file=@pv.mp3" \
-  -F "group=anime" \
-  -F "title=PV Audio"
+```html
+<img src="/media/assets/123" alt="cover">
 ```
-
-## 現在の制約
-
-- purge は task / service 経由で、HTTP endpoint はない
-- restore は generic asset の deleted state だけを戻す
-- project 側 relation の復元までは generic core では保証しない
-
-Last updated: 2026-03-28

@@ -8,7 +8,7 @@ import httpx
 import requests
 from bs4 import BeautifulSoup
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, VALID_LINK_TYPES
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
@@ -99,6 +99,7 @@ class LinkStrategy(AssetTypeStrategy):
                 storage_path="",
                 size_bytes=0,
                 note=note,
+                visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
             )
 
             service.session.add(asset_item)

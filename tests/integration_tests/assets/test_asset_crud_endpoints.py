@@ -84,7 +84,8 @@ async def test_create_audio_asset_upload(
     assert item["type"] == "audio"
     assert item["size_bytes"] == len(audio_bytes)
     assert item["duration_ms"] == 1234
-    assert item["storage_path"].startswith("assets/general/")
+    assert item["content_url"] == f"/media/assets/{item['id']}"
+    assert item["visibility"] == "authenticated"
 
     repo = AssetItemRepository(session=async_db_test)
     stored_item = await repo.get_by_title("Sample Audio")
@@ -116,7 +117,8 @@ async def test_create_video_asset_upload(
     assert item["fps"] == 30
     assert item["duration_ms"] == 5432
     assert item["codec"] == "h264"
-    assert item["storage_path"].startswith("assets/general/")
+    assert item["content_url"] == f"/media/assets/{item['id']}"
+    assert item["visibility"] == "authenticated"
 
     repo = AssetItemRepository(session=async_db_test)
     stored_item = await repo.get_by_title("Sample Video")
@@ -143,7 +145,8 @@ def test_create_audio_asset_upload_with_group_override(
     )
 
     assert response.status_code == 200
-    assert response.json()["item"]["storage_path"].startswith("assets/anime/")
+    item = response.json()["item"]
+    assert item["content_url"] == f"/media/assets/{item['id']}"
 
 
 @pytest.mark.asyncio
@@ -285,7 +288,8 @@ async def test_create_youtube_asset(
     item = response.json()["item"]
     assert item["title"] == "My YouTube Video"
     assert item["type"] == "youtube"
-    assert item["storage_path"] == ""
+    assert item["content_url"] is None
+    assert item["visibility"] == "authenticated"
     assert item["video_id"] == "dQw4w9WgXcQ"
     assert item["youtube_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     assert item["channel_name"] == "Test Channel"

@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING, Optional, Dict, Any, Union, Literal, List, Ann
 
 from pydantic import BaseModel, ConfigDict, field_validator, Field
 
+from fast_domain.assets.models.asset_item import AssetVisibility
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 
 
@@ -17,6 +18,7 @@ class AssetItemUpdate(BaseModel):
 
     title: Optional[str] = Field(None, description="Asset title")
     note: Optional[str] = Field(None, description="Free-form note")
+    visibility: Optional[AssetVisibility] = Field(None, description="Media visibility")
 
     @field_validator("title")
     @classmethod
@@ -43,6 +45,10 @@ class AssetItemYoutubeCreate(BaseModel):
     youtube_url: str = Field(..., description="YouTube URL")
     note: str = Field(default="", description="Free-form note")
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
+    visibility: AssetVisibility = Field(
+        default=AssetVisibility.AUTHENTICATED,
+        description="Media visibility",
+    )
 
 
 class AssetItemLinkCreate(BaseModel):
@@ -55,6 +61,10 @@ class AssetItemLinkCreate(BaseModel):
     description: Optional[str] = Field(None, description="Optional description override")
     note: str = Field(default="", description="Free-form note")
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
+    visibility: AssetVisibility = Field(
+        default=AssetVisibility.AUTHENTICATED,
+        description="Media visibility",
+    )
 
 
 # =============================================================================
@@ -121,7 +131,7 @@ class AssetItemBaseResponse(BaseModel):
     identity_key: str
     note: str
     meta: Dict[str, Any]
-    storage_path: str
+    content_url: str | None
     size_bytes: int
     created_at: str | None
     updated_at: str | None
@@ -129,6 +139,7 @@ class AssetItemBaseResponse(BaseModel):
     verification_status: str
     verified_at: str | None
     verification_error: str
+    visibility: str
 
 
 class AssetItemAudioResponse(AssetItemBaseResponse):

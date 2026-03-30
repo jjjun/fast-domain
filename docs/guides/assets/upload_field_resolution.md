@@ -92,6 +92,7 @@ For file-backed assets, the server always decides:
 
 - `storage_path`
 - `size_bytes`
+- `content_url`
 
 The file service normalizes `group` and stores files under:
 
@@ -109,6 +110,12 @@ If `group` is omitted, the default is `general`.
 
 `group` must be a single path segment. Empty values, `.` / `..`, and nested paths are rejected.
 
+Client contract note:
+
+- `storage_path` is internal and is not returned to the client
+- file-backed asset responses expose `content_url = "/media/assets/{id}"`
+- create requests may also set `visibility`
+
 ## Field Resolution by Asset Type
 
 ### Audio
@@ -118,7 +125,7 @@ Endpoint: `POST /assets/audios`
 Client input:
 
 - required: `file`
-- optional: `title`, `group`, `duration_ms`, `note`, `meta`
+- optional: `title`, `group`, `duration_ms`, `note`, `meta`, `visibility`
 
 Server-derived at create time:
 
@@ -127,6 +134,7 @@ Server-derived at create time:
 - `identity_key=<sha256 of uploaded file>`
 - `storage_path`
 - `size_bytes`
+- `content_url`
 - `verification_status="pending"`
 
 Server behavior after create:
@@ -149,7 +157,7 @@ Endpoint: `POST /assets/videos`
 Client input:
 
 - required: `file`
-- optional: `title`, `group`, `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`
+- optional: `title`, `group`, `width`, `height`, `fps`, `duration_ms`, `codec`, `note`, `meta`, `visibility`
 
 Server-derived at create time:
 
@@ -158,6 +166,7 @@ Server-derived at create time:
 - `identity_key=<sha256 of uploaded file>`
 - `storage_path`
 - `size_bytes`
+- `content_url`
 - `verification_status="pending"`
 - extension validation: only `.mp4` is accepted
 
@@ -180,7 +189,7 @@ Endpoint: `POST /assets/images`
 Client input:
 
 - required: `file`
-- optional: `title`, `group`, `width`, `height`, `note`, `meta`
+- optional: `title`, `group`, `width`, `height`, `note`, `meta`, `visibility`
 
 Server-derived at create time:
 
@@ -189,6 +198,7 @@ Server-derived at create time:
 - `identity_key=<sha256 of uploaded file>`
 - `storage_path`
 - `size_bytes`
+- `content_url`
 - `verification_status="not_required"`
 
 Conditional server behavior:
@@ -208,7 +218,7 @@ Endpoint: `POST /assets/youtubes`
 Client input:
 
 - required: `youtube_url`
-- optional: `title`, `note`, `meta`
+- optional: `title`, `note`, `meta`, `visibility`
 
 Server-derived at create time:
 
@@ -220,6 +230,7 @@ Server-derived at create time:
 - `meta.created_at`
 - `meta.source="youtube"`
 - `storage_path=""`
+- `content_url=null`
 - `size_bytes=0`
 
 Metadata source:
@@ -239,7 +250,7 @@ Endpoint: `POST /assets/links`
 Client input:
 
 - required: `url`
-- optional: `title`, `link_type`, `site_name`, `description`, `note`, `meta`
+- optional: `title`, `link_type`, `site_name`, `description`, `note`, `meta`, `visibility`
 
 Server-derived at create time:
 
@@ -252,6 +263,7 @@ Server-derived at create time:
 - `meta.created_at`
 - `meta.source="link"`
 - `storage_path=""`
+- `content_url=null`
 - `size_bytes=0`
 
 URL normalization removes fragment values, lowercases scheme and host, trims trailing slash from non-root paths, and removes `utm_` query parameters before duplicate checking.
@@ -267,8 +279,9 @@ Final at create response time:
 
 - `identity_type`
 - `identity_key`
-- `storage_path`
 - `size_bytes`
+- `content_url`
+- `visibility`
 - `title` after fallback resolution
 - `image.width` and `image.height` only when server auto-detection was used
 - most `youtube` and `link` fields returned by the create response

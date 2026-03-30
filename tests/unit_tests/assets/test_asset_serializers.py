@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
@@ -51,6 +51,8 @@ def test_serialize_asset_item_includes_link_fields_and_tags():
     assert data["verification_status"] == "not_required"
     assert data["verified_at"] is None
     assert data["verification_error"] == ""
+    assert data["content_url"] is None
+    assert data["visibility"] == AssetVisibility.AUTHENTICATED.value
     assert data["tags"] == [
         {"id": 1, "name": "featured"},
         {"id": 2, "name": "external"},
@@ -74,3 +76,21 @@ def test_serialize_asset_item_includes_deleted_at():
 
     assert data["deleted_at"] == deleted_at.isoformat()
     assert data["verification_status"] == "not_required"
+
+
+def test_serialize_asset_item_includes_content_url_for_file_backed_assets():
+    asset = make_test_asset_item(
+        id=12,
+        title="Poster",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/poster.png",
+        size_bytes=123,
+        note="",
+        meta={},
+        visibility=AssetVisibility.PUBLIC,
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["content_url"] == "/media/assets/12"
+    assert data["visibility"] == AssetVisibility.PUBLIC.value

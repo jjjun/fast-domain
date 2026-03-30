@@ -1,15 +1,18 @@
 import json
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from repom.database import get_async_db_session
 from repom import build_order_by_query_depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth.dependencies import get_current_user_with_role
+from fast_domain.auth.dependencies import get_current_user_with_role, get_optional_user
+from fast_domain.auth.models import User
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
-from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
@@ -57,6 +60,7 @@ router = APIRouter(
     tags=["assets"],
     dependencies=[Depends(get_current_user_with_role("admin"))],
 )
+media_router = APIRouter(prefix="/media", tags=["media"])
 
 
 def parse_meta_field(meta: str) -> dict:
@@ -107,6 +111,57 @@ def asset_filter_params(
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
 ):
     return AssetItemFilterParams(q=q, type=type)
+
+
+def _ensure_asset_media_access(asset, current_user: User | None) -> None:
+    if asset.visibility == AssetVisibility.PUBLIC:
+        return
+    if current_user is None or not current_user.is_active:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if asset.visibility == AssetVisibility.AUTHENTICATED:
+        return
+    if asset.visibility == AssetVisibility.ADMIN and current_user.has_role("admin"):
+        return
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+@media_router.get("/assets/{item_id}")
+async def serve_asset_media(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type not in {AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}:
+        raise HTTPException(status_code=404, detail="Asset media not found")
+    if not asset.storage_path:
+        raise HTTPException(status_code=404, detail="Asset media not found")
+
+    _ensure_asset_media_access(asset, current_user)
+
+    upload_root_str = fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)
+    if upload_root_str is None:
+        raise HTTPException(status_code=500, detail="Upload path is not configured")
+
+    upload_root = Path(upload_root_str)
+    full_path = fast_domain_config.files.resolve_storage_path(
+        fast_domain_config.data_path,
+        asset.storage_path,
+    )
+    try:
+        full_path.resolve().relative_to(upload_root.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Access denied") from exc
+
+    if not full_path.exists() or not full_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    headers = {
+        "Cache-Control": "public, max-age=3600",
+        "Vary": "Origin, Cookie",
+    }
+    return FileResponse(full_path, headers=headers)
 
 
 @router.get("/items", response_model=AssetItemListResponse)
@@ -210,6 +265,7 @@ async def create_asset_item_audio(
     duration_ms: int = Form(0),
     note: str = Form(""),
     meta: str = Form("{}"),
+    visibility: AssetVisibility = Form(AssetVisibility.AUTHENTICATED),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload an audio file using the generic assets flow."""
@@ -222,6 +278,7 @@ async def create_asset_item_audio(
         file=file,
         group=group,
         duration_ms=duration_ms,
+        visibility=visibility,
     )
 
 
@@ -237,6 +294,7 @@ async def create_asset_item_video(
     codec: str = Form(""),
     note: str = Form(""),
     meta: str = Form("{}"),
+    visibility: AssetVisibility = Form(AssetVisibility.AUTHENTICATED),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload a video file using the generic assets flow."""
@@ -253,6 +311,7 @@ async def create_asset_item_video(
         fps=fps,
         duration_ms=duration_ms,
         codec=codec,
+        visibility=visibility,
     )
 
 
@@ -265,6 +324,7 @@ async def create_asset_item_image(
     height: int = Form(0),
     note: str = Form(""),
     meta: str = Form("{}"),
+    visibility: AssetVisibility = Form(AssetVisibility.AUTHENTICATED),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload an image file. Zero width or height triggers auto-detection."""
@@ -278,6 +338,7 @@ async def create_asset_item_image(
         group=group,
         width=width,
         height=height,
+        visibility=visibility,
     )
 
 
@@ -294,6 +355,7 @@ async def create_asset_item_youtube(
         note=request.note,
         metadata=request.meta,
         youtube_url=request.youtube_url,
+        visibility=request.visibility,
     )
 
 
@@ -313,6 +375,7 @@ async def create_asset_item_link(
         link_type=request.link_type,
         site_name=request.site_name,
         description=request.description,
+        visibility=request.visibility,
     )
 
 

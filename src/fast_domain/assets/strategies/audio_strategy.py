@@ -7,6 +7,7 @@ from fastapi import UploadFile
 from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
+    AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
 from fast_domain.assets.strategies.base import AssetTypeStrategy
@@ -36,6 +37,7 @@ class AudioStrategy(AssetTypeStrategy):
             type_data={
                 "duration_ms": type_specific_params.get("duration_ms", 0),
             },
+            visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
         )
 
     def validate_create(self, data: Dict[str, Any]) -> None:

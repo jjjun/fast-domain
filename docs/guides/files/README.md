@@ -1,46 +1,58 @@
 # Files Guide
 
-`fast_domain.files` は、通常ファイル upload と配信のための共通機能です。  
-assets 用ファイル保存とは分離され、`files/<group>/...` を基準に扱います。
+`fast_domain.files` owns generic file upload storage and path resolution.
 
-## 現在の構成
+## What This Feature Owns
 
-- config: `src/fast_domain/files/config.py`
-- API: `src/fast_domain/files/api/routes.py`
-- service: `src/fast_domain/files/service.py`
-- storage: `src/fast_domain/files/storage/`
+- upload path resolution
+- upload validation
+- generic file upload service
+- `POST /files/upload`
 
-## 現在の API
+## What This Feature Does Not Own
+
+- browser media delivery for assets
+- asset-level visibility policy
+- direct public serving of uploaded paths
+
+Asset delivery is now owned by the assets media endpoint:
+
+- `GET /media/assets/{id}`
+
+## Current API
 
 ### `POST /files/upload`
 
-現在は admin 限定 endpoint です。
+This endpoint is admin-only.
 
-multipart upload を受け取り、通常ファイルとして保存します。
+Expected behavior:
 
-入力:
+- unauthenticated: `401`
+- authenticated non-admin user: `403`
+- authenticated admin: `200`
 
-- `file`: 必須
-- `group`: 任意
+Payload:
 
-`group` 未指定時は `config.files.default_group` が使われます。
+- `file`
+- `group`
 
-### `GET /files/{file_path:path}`
+Returned data includes the internal relative path for the uploaded general file.
 
-現在は admin 限定 endpoint です。
+## Removed API
 
-保存済みファイルを返します。  
-path traversal を避けるため、upload root 配下かどうかを検証します。
+The old direct file delivery endpoint has been removed:
 
-期待値:
+- `GET /files/{path}`
 
-- 未認証: `401`
-- 認証済み user: `403`
-- 認証済み admin: `200`
+Reasons:
 
-## 保存レイアウト
+- it bypassed asset-aware visibility checks
+- it encouraged clients to depend on internal storage paths
+- media rendering should go through the canonical asset delivery endpoint
 
-通常ファイルは次のレイアウトで管理します。
+## Storage Layout
+
+General files are stored under:
 
 ```text
 <upload_root>/
@@ -48,12 +60,7 @@ path traversal を避けるため、upload root 配下かどうかを検証し�
     <group>/
 ```
 
-相対 path の例:
-
-- `files/general/manual.pdf`
-- `files/anime/poster.png`
-
-assets は別レイアウトです。
+Asset uploads are stored separately under:
 
 ```text
 <upload_root>/
@@ -61,36 +68,8 @@ assets は別レイアウトです。
     <group>/
 ```
 
-この分離は `config.files.resolve_upload_kind_path(...)` で解決されます。
+## Related Guides
 
-## 関連設定
-
-`config.files` 配下の主な項目:
-
-- `upload_path`
-- `upload_general_path`
-- `upload_file_path`
-- `upload_asset_path`
-- `default_group`
-- `max_file_size`
-- `max_files_per_upload`
-- `allowed_extensions`
-- `allowed_mime_types`
-
-詳細な path 解決の考え方は [Config Hook Guide](../config_hook.md) も参照してください。
-
-## 実装上の注意
-
-- ファイル保存先は `config.files.*` と `config.data_path` の両方に依存する
-- 旧来の `config.upload_path` 前提では判断しない
-- assets 用の保存先とは分離されるため、`upload_kind="file"` と `upload_kind="asset"` を混同しない
-
-## 関連テスト
-
-- `tests/integration_tests/test_file_upload_routes.py`
-- `tests/unit_tests/test_config.py`
-
-## 関連ガイド
-
-- [Config Hook Guide](../config_hook.md)
 - [Assets Guide](../assets/README.md)
+- [Auth Guide](../auth/README.md)
+- [Config Hook Guide](../config_hook.md)

@@ -41,7 +41,8 @@ def test_create_image_asset_with_dimensions(assets_api_client, configure_upload_
     assert item["width"] == 100
     assert item["height"] == 100
     assert item["note"] == "Test note"
-    assert item["storage_path"].startswith("assets/general/")
+    assert item["content_url"] == f"/media/assets/{item['id']}"
+    assert item["visibility"] == "authenticated"
     assert item["size_bytes"] > 0
 
 
@@ -103,7 +104,8 @@ def test_create_image_asset_with_group_override(
     )
 
     assert response.status_code == 200
-    assert response.json()["item"]["storage_path"].startswith("assets/anime/")
+    item = response.json()["item"]
+    assert item["content_url"] == f"/media/assets/{item['id']}"
 
 
 def test_create_image_asset_duplicate_title(assets_api_client, configure_upload_dirs, sample_image):

@@ -4,8 +4,22 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVerificationStatus
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+)
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+
+
+def build_asset_content_url(asset: AssetItemModel) -> str | None:
+    if asset.deleted_at is not None:
+        return None
+    if not asset.storage_path:
+        return None
+    if asset.type not in {AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}:
+        return None
+    return f"/media/assets/{asset.id}"
 
 
 def serialize_asset_tag(tag: AssetItemTagModel) -> Dict[str, Any]:
@@ -25,7 +39,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "identity_key": asset.identity_key,
         "note": asset.note,
         "meta": asset.meta if asset.meta else {},
-        "storage_path": asset.storage_path,
+        "content_url": build_asset_content_url(asset),
         "size_bytes": asset.size_bytes,
         "created_at": asset.created_at.isoformat() if asset.created_at else None,
         "updated_at": asset.updated_at.isoformat() if asset.updated_at else None,
@@ -33,6 +47,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "verification_status": verification_status.value,
         "verified_at": asset.verified_at.isoformat() if asset.verified_at else None,
         "verification_error": asset.verification_error or "",
+        "visibility": asset.visibility.value,
     }
 
     if asset.type == AssetType.AUDIO and asset.audio:

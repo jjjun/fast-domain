@@ -1,6 +1,11 @@
 """Assets domain models"""
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVerificationStatus
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+    AssetVisibility,
+)
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
@@ -14,6 +19,7 @@ __all__ = [
     "AssetItemModel",
     "AssetType",
     "AssetVerificationStatus",
+    "AssetVisibility",
     "AssetItemTagModel",
     "AssetItemTagLinkModel",
     "AssetItemImageModel",

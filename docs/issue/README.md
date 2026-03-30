@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#056: assets の visibility 導入と asset-aware media 配信 endpoint 整備](active/056_asset_visibility_and_media_delivery.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)

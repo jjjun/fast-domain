@@ -4,7 +4,12 @@ from fastapi import UploadFile
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVerificationStatus
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+    AssetVisibility,
+)
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
@@ -55,6 +60,7 @@ class AssetCreateService:
         note: str,
         metadata: dict[str, Any] | None,
         type_data: dict[str, Any],
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
     ) -> AssetItemModel:
         from fast_domain.files import file_upload_service
 
@@ -107,6 +113,7 @@ class AssetCreateService:
                 size_bytes=file_info["file_size"],
                 note=note,
                 verification_status=verification_status,
+                visibility=visibility,
             )
             return await strategy._persist_asset_with_detail(
                 service=self,
