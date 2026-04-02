@@ -1,5 +1,5 @@
 """
-Invoke タスクの自動読み込み機能
+Invoke task loading utilities.
 """
 
 from __future__ import annotations
@@ -15,73 +15,48 @@ logger = logging.getLogger(__name__)
 
 def _ensure_models_loaded_for_tasks() -> None:
     """
-    Invoke タスク実行前にモデルをロード（Issue #011）
-
-    タスクファイルがトップレベルで models をインポートする場合、
-    spec.loader.exec_module() 前にモデルロードが必要です。
-
-    Note:
-        - タイミング: load_tasks_from_config() の最初に実行
-        - コンテキスト: "invoke_tasks"
-        - ログ: モデルロード完了を記録
+    Load models before task discovery so task modules can import model types safely.
     """
     try:
         from repom.utility import load_models
+
         load_models(context="invoke_tasks")
-        logger.info("✅ Models loaded for Invoke tasks")
+        logger.info("Models loaded for Invoke tasks")
     except ImportError:
         logger.debug("repom not available, skipping model loading")
     except Exception as e:
         logger.warning(f"Failed to load models for Invoke tasks: {e}")
 
 
-def load_tasks_from_config() -> Collection | Program:
-    """
-    fast-domain の config から invoke タスクを自動読み込み
-
-    config.tasks の設定を使用してタスクを読み込みます。
-    config_hook により、親プロジェクト（mine-py など）の設定を使用できます。
-
-    **パッケージベース読み込み:**
-    - repom discovery を使用
-    - セキュリティ検証あり
-    - 複数パッケージ対応
-    - 例: config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
-
-    enable_tracking が True の場合、TrackedExecutor でラップした Program を返します。
-
-    Returns:
-        invoke.Collection または invoke.Program - タスクコレクション（tracking 有効時は Program）
-
-    Note:
-        Issue #011: モデルはタスクファイルのインポート前にロードする必要があります。
-
-    Example:
-        config.tasks.task_packages = ["myapp.tasks"]
-        ns = load_tasks_from_config()
-    """
+def load_task_collection_from_config() -> Collection:
     from fast_domain.config import config
 
-    # Issue #011: タスクファイルインポート前にモデルをロード
     _ensure_models_loaded_for_tasks()
 
-    # パッケージベース（repom discovery を使用）
     task_packages = config.get_task_packages()
     if not task_packages:
         logger.warning("No task_packages configured. No tasks loaded.")
         return Collection()
 
     logger.info(f"Loading tasks from {len(task_packages)} package(s): {task_packages}")
-    collection = _load_tasks_from_packages(
+    return _load_tasks_from_packages(
         package_names=task_packages,
         namespace_name=config.tasks.namespace_name,
     )
 
-    # タスク追跡が有効な場合は TrackedExecutor でラップ
+
+def load_tasks_from_config() -> Collection | Program:
+    """
+    Load invoke tasks from the configured task packages.
+    """
+    from fast_domain.config import config
+
+    collection = load_task_collection_from_config()
+
     if config.tasks.enable_tracking:
         from fast_domain.invoke.executor import TrackedExecutor
+
         logger.info("Task tracking enabled, using TrackedExecutor")
-        # Collection に config を保存（TrackedExecutor が参照する）
         collection._fast_domain_config = config
         return Program(namespace=collection, executor_class=TrackedExecutor)
 
@@ -119,41 +94,31 @@ def _load_tasks_from_packages(
     package_names: list[str],
     namespace_name: Optional[str] = None,
 ) -> Collection:
-    """
-    repom discovery を使用してパッケージからタスクを読み込み
-
-    Args:
-        package_names: タスクパッケージ名のリスト
-        namespace_name: 最上位の名前空間名（オプション）
-
-    Returns:
-        invoke.Collection - タスクコレクション
-
-    Note:
-        repom の import_from_packages() を使用してパッケージをインポートし、
-        sys.modules から Task オブジェクトを収集します。
-    """
     from repom._.discovery import import_from_packages
 
-    # repom discovery を使用してパッケージをインポート
     failures = import_from_packages(
         package_names=package_names,
-        allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.', 'tasks', 'tests.'},
-        fail_on_error=False
+        allowed_prefixes={
+            "fast_domain.",
+            "src.",
+            "app.",
+            "myapp.",
+            "mine_py.",
+            "tasks",
+            "tests.",
+        },
+        fail_on_error=False,
     )
 
-    # 失敗をログ出力
     if failures:
         for f in failures:
             logger.error(
-                f"✗ Failed to import task package '{f.target}': {f.exception_type}: {f.message}",
+                f"Failed to import task package '{f.target}': {f.exception_type}: {f.message}",
                 extra={"task_discovery_failure": f.to_dict()},
             )
 
-    # 最上位のコレクション
     root_collection = Collection(namespace_name) if namespace_name else Collection()
 
-    # sys.modules からインポート済みのモジュールを走査してタスクを収集
     task_count = 0
     for package_name in package_names:
         for module_name in list(sys.modules.keys()):
@@ -161,23 +126,19 @@ def _load_tasks_from_packages(
                 continue
 
             module = sys.modules[module_name]
-            if not hasattr(module, '__file__'):
-                continue  # ビルトインモジュールはスキップ
+            if not hasattr(module, "__file__"):
+                continue
 
-            # モジュールからタスクを収集
             tasks_found = _collect_tasks(module)
             if not tasks_found:
                 continue
 
-            # モジュール名から名前空間を構築
-            # 例: myapp.tasks.db → db
-            relative_name = module_name.replace(package_name, '').lstrip('.')
+            relative_name = module_name.replace(package_name, "").lstrip(".")
 
             if relative_name:
-                # サブモジュールの場合は名前空間を作成
-                parts = relative_name.split('.')
+                parts = relative_name.split(".")
                 module_basename = parts[-1]
-                sub_namespace = '.'.join(parts[:-1]) if len(parts) > 1 else None
+                sub_namespace = ".".join(parts[:-1]) if len(parts) > 1 else None
 
                 _add_tasks_to_collection(
                     root_collection=root_collection,
@@ -186,27 +147,27 @@ def _load_tasks_from_packages(
                     tasks_found=tasks_found,
                 )
             else:
-                # パッケージのトップレベル（__init__.py）の場合
                 for task_name, task_obj in tasks_found:
-                    kebab_name = task_name.replace('_', '-')
+                    kebab_name = task_name.replace("_", "-")
                     root_collection.add_task(task_obj, name=kebab_name)
 
             task_count += len(tasks_found)
-            logger.info(
-                f"Loaded {len(tasks_found)} tasks from {module_name}: "
-                f"{', '.join(t[0] for t in tasks_found)}"
+            logger.debug(
+                "Loaded %s tasks from %s: %s",
+                len(tasks_found),
+                module_name,
+                ", ".join(t[0] for t in tasks_found),
             )
 
-    logger.info(f"Package-based loading completed: {task_count} task(s) found")
+    logger.info("Package-based loading completed: %s task(s) found", task_count)
     return root_collection
 
 
 def _collect_tasks(module: object) -> list[tuple[str, Task]]:
-    """モジュールから Task オブジェクトを収集"""
     tasks_found: list[tuple[str, Task]] = []
 
     for attr_name in dir(module):
-        if attr_name.startswith('_'):
+        if attr_name.startswith("_"):
             continue
 
         attr = getattr(module, attr_name)
@@ -224,30 +185,23 @@ def _add_tasks_to_collection(
     sub_namespace: Optional[str],
     tasks_found: list[tuple[str, Task]],
 ) -> None:
-    """タスクをコレクションに追加（名前空間を考慮）"""
     file_collection = Collection()
 
     for task_name, task_obj in tasks_found:
-        # タスク名をケバブケースに変換（snake_case -> kebab-case）
-        kebab_name = task_name.replace('_', '-')
+        kebab_name = task_name.replace("_", "-")
         file_collection.add_task(task_obj, name=kebab_name)
 
     if sub_namespace:
-        # サブディレクトリがある場合
-        # 例: subdir/cleanup.py -> subdir.cleanup
         current_collection = _ensure_namespace_collection(root_collection, sub_namespace)
-        current_collection.add_collection(file_collection, name=module_name)
+        _add_or_merge_collection(current_collection, file_collection, module_name)
     else:
-        # サブディレクトリがない場合
-        # 例: cleanup.py -> cleanup
-        root_collection.add_collection(file_collection, name=module_name)
+        _add_or_merge_collection(root_collection, file_collection, module_name)
 
 
 def _ensure_namespace_collection(root_collection: Collection, namespace: str) -> Collection:
-    """名前空間のネストしたコレクションを作成/取得"""
     current_collection = root_collection
 
-    for part in namespace.split('.'):
+    for part in namespace.split("."):
         if part in current_collection.collections:
             current_collection = current_collection.collections[part]
             continue
@@ -257,6 +211,24 @@ def _ensure_namespace_collection(root_collection: Collection, namespace: str) ->
         current_collection = new_collection
 
     return current_collection
+
+
+def _add_or_merge_collection(
+    parent_collection: Collection,
+    child_collection: Collection,
+    name: str,
+) -> None:
+    if name not in parent_collection.collections:
+        parent_collection.add_collection(child_collection, name=name)
+        return
+
+    existing = parent_collection.collections[name]
+
+    for task_name, task_obj in child_collection.tasks.items():
+        existing.add_task(task_obj, name=task_name)
+
+    for nested_name, nested_collection in child_collection.collections.items():
+        _add_or_merge_collection(existing, nested_collection, nested_name)
 
 
 def _collect_tasks_from_collection(

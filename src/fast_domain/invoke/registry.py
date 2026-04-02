@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+import inspect
+import threading
+from typing import Optional
+
+from invoke import Collection, Task
+
+from fast_domain.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class CachedTaskMetadata:
+    name: str
+    doc: Optional[str]
+    track: bool
+    api_enabled: bool
+
+
+@dataclass(frozen=True)
+class TaskRegistrySnapshot:
+    collection: Collection
+    tasks_by_name: dict[str, Task]
+    api_metadata: list[CachedTaskMetadata]
+
+
+class TaskRegistryNotReadyError(RuntimeError):
+    """Raised when the API task registry has not been built yet."""
+
+
+_registry_lock = threading.RLock()
+_registry_snapshot: TaskRegistrySnapshot | None = None
+
+
+def _normalize_task_doc(task_obj: Task) -> Optional[str]:
+    help_value = getattr(task_obj, "help", None)
+
+    if isinstance(help_value, str):
+        return help_value or None
+
+    body = getattr(task_obj, "body", None)
+    docstring = inspect.getdoc(body) if body is not None else None
+    if docstring:
+        return docstring
+
+    if isinstance(help_value, dict):
+        help_lines = [
+            f"{key}: {value}"
+            for key, value in help_value.items()
+            if isinstance(key, str) and isinstance(value, str)
+        ]
+        return "\n".join(help_lines) or None
+
+    if help_value is None:
+        return None
+
+    return str(help_value)
+
+
+def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
+    tasks_by_name: dict[str, Task] = {}
+    api_metadata: list[CachedTaskMetadata] = []
+
+    def _walk(current: Collection, prefix: str) -> None:
+        for task_name, task_obj in current.tasks.items():
+            full_name = f"{prefix}.{task_name}" if prefix else task_name
+            tasks_by_name[full_name] = task_obj
+
+            api_enabled = bool(getattr(task_obj, "api_enabled", False))
+            if api_enabled:
+                api_metadata.append(
+                    CachedTaskMetadata(
+                        name=full_name,
+                        doc=_normalize_task_doc(task_obj),
+                        track=bool(getattr(task_obj, "should_track", False)),
+                        api_enabled=True,
+                    )
+                )
+
+        for namespace_name, sub_collection in current.collections.items():
+            new_prefix = f"{prefix}.{namespace_name}" if prefix else namespace_name
+            _walk(sub_collection, new_prefix)
+
+    _walk(collection, "")
+    return TaskRegistrySnapshot(
+        collection=collection,
+        tasks_by_name=tasks_by_name,
+        api_metadata=api_metadata,
+    )
+
+
+def build_task_registry() -> TaskRegistrySnapshot:
+    from fast_domain.invoke.loader import load_task_collection_from_config
+
+    collection = load_task_collection_from_config()
+    snapshot = _collect_snapshot_from_collection(collection)
+    logger.info(
+        "Task registry built: %s task(s), %s API-enabled task(s)",
+        len(snapshot.tasks_by_name),
+        len(snapshot.api_metadata),
+    )
+    return snapshot
+
+
+def refresh_task_registry() -> TaskRegistrySnapshot:
+    snapshot = build_task_registry()
+    global _registry_snapshot
+
+    with _registry_lock:
+        _registry_snapshot = snapshot
+
+    return snapshot
+
+
+def get_task_registry() -> TaskRegistrySnapshot:
+    with _registry_lock:
+        snapshot = _registry_snapshot
+
+    if snapshot is None:
+        raise TaskRegistryNotReadyError("Task registry has not been built yet")
+
+    return snapshot
+
+
+def clear_task_registry() -> None:
+    global _registry_snapshot
+    with _registry_lock:
+        _registry_snapshot = None
+
+
+@asynccontextmanager
+async def task_registry_lifespan(app):
+    refresh_task_registry()
+    yield

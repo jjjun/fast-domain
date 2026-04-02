@@ -66,12 +66,13 @@ def test_task_list_allows_admin_user(invoke_auth_client: TestClient):
         role="admin",
     )
 
-    response = authenticated_request(
-        invoke_auth_client,
-        "GET",
-        "/tasks",
-        admin_auth["access_token"],
-    )
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks", return_value=[]):
+        response = authenticated_request(
+            invoke_auth_client,
+            "GET",
+            "/tasks",
+            admin_auth["access_token"],
+        )
     assert response.status_code == 200
 
 

@@ -181,7 +181,14 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise
 
-    # 3. Load user-defined lifecycle hooks
+    # 3. Auto-register task registry warmup (if enabled)
+    if config.tasks.enable:
+        from fast_domain.invoke.registry import task_registry_lifespan
+
+        lifecycle_funcs.append(task_registry_lifespan)
+        _get_logger().info("Auto-registered task registry lifecycle")
+
+    # 4. Load user-defined lifecycle hooks
     for hook in config.lifecycle_hooks:
         try:
             # 'module:function' 形式をパース
@@ -204,7 +211,7 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise  # 起動を中断
 
-    # 4. Return combined lifecycle or None if empty
+    # 5. Return combined lifecycle or None if empty
     if not lifecycle_funcs:
         return None
 

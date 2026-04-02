@@ -15,6 +15,7 @@ from fast_domain.invoke.schemas import (
     TaskLogResponse,
     TaskMetadataResponse,
 )
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
@@ -33,8 +34,14 @@ def create_task_router() -> APIRouter:
 
     @router.get("/tasks", response_model=List[TaskMetadataResponse])
     def list_invoke_tasks():
-        tasks = get_api_enabled_tasks()
-        return [task.to_dict() for task in tasks]
+        try:
+            tasks = get_api_enabled_tasks()
+            return [task.to_dict() for task in tasks]
+        except TaskRegistryNotReadyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            )
 
     @router.post(
         "/tasks/{task_name}/run",
@@ -45,6 +52,11 @@ def create_task_router() -> APIRouter:
         try:
             result = execute_invoke_task(task_name, **(request.parameters or {}))
             return result.to_dict()
+        except TaskRegistryNotReadyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            )
         except TaskNotFoundError:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

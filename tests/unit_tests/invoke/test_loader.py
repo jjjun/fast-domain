@@ -3,7 +3,11 @@
 from invoke import Collection
 
 from fast_domain.invoke import task
-from fast_domain.invoke.loader import load_tasks_from_config, list_tasks_from_config
+from fast_domain.invoke.loader import (
+    load_task_collection_from_config,
+    load_tasks_from_config,
+    list_tasks_from_config,
+)
 
 
 class TestLoadTasksFromConfig:
@@ -123,6 +127,7 @@ class TestLoadTasksFromConfig:
             assert "worker-start-no-cron" not in collection.task_names
             assert "tasks.worker-start" in collection.task_names
             assert "tasks.worker-start-no-cron" in collection.task_names
+            assert "tasks.refresh-registry" in collection.task_names
             assert "task-logs.cleanup-task-logs" in collection.task_names
         finally:
             config.tasks.task_packages = original_packages
@@ -153,3 +158,7 @@ class TestLoadTasksFromConfig:
         task_names = [name for name, _task in tasks]
 
         assert "cronified.nightly-cleanup" in task_names
+
+    def test_load_task_collection_from_config_returns_collection(self):
+        collection = load_task_collection_from_config()
+        assert isinstance(collection, Collection)
