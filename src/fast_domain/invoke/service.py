@@ -184,7 +184,7 @@ def execute_task_object(
         logger.error(f"Task not API-enabled: {e}")
         raise
 
-    except Exception as e:
+    except BaseException as e:
         logger.error(f"Task execution failed: {e}", exc_info=True)
 
         if should_track and task_log_id is not None:

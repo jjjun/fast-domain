@@ -128,6 +128,23 @@ class TestExecuteInvokeTask:
         assert result.error_type == "RuntimeError"
         assert "Database error" in result.error_message
 
+    def test_execute_api_task_system_exit_is_normalized_to_error(self):
+        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
+            "fast_domain.invoke.service.Context"
+        ) as mock_context:
+            mock_task = Mock()
+            mock_task.api_enabled = True
+            mock_task.should_track = False
+            mock_task.body = Mock(side_effect=SystemExit(7))
+            mock_get.return_value = mock_task
+            mock_context.return_value = Mock()
+
+            result = execute_invoke_task("test-task")
+
+        assert result.status == "error"
+        assert result.error_type == "SystemExit"
+        assert result.error_message == "7"
+
     def test_execute_api_task_tracking_disabled_globally(self):
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
             "fast_domain.invoke.service.Context"

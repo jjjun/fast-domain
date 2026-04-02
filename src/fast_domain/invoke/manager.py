@@ -137,7 +137,7 @@ class TaskLogManager:
                 log.message = message
 
     def update_error(
-        self, task_log_id: int, exception: Exception, message: str
+        self, task_log_id: int, exception: BaseException, message: str
     ) -> None:
         """Update TaskLog on failed execution.
 

@@ -57,3 +57,40 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         assert task_log.is_running is False
         assert task_log.error_type == ""
         assert "nightly cleanup" in task_log.message
+
+
+@pytest.mark.asyncio
+async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalizes(
+    setup_task_logs_table,
+    monkeypatch,
+):
+    @task(track=True, arq_cron={"hour": 3, "minute": 15})
+    def nightly_cleanup(c):
+        raise SystemExit(7)
+
+    async def run_inline(func, /, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+
+    registry = WorkerRegistry()
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.nightly-cleanup", nightly_cleanup)],
+    )
+
+    cron_job = registry.cron_jobs[0]
+    result = await cron_job.func({})
+
+    assert result["status"] == "error"
+    assert result["error_type"] == "SystemExit"
+    assert result["error_message"] == "7"
+    assert result["task_log_id"] is not None
+
+    with TaskLogManager._get_db_session() as session:
+        task_log = session.get(TaskLog, result["task_log_id"])
+        assert task_log is not None
+        assert task_log.task_name == "ops.nightly-cleanup"
+        assert task_log.is_running is False
+        assert task_log.error_type == "SystemExit"
+        assert "traceback" in (task_log.option_json or {})
