@@ -3,11 +3,13 @@ from unittest.mock import Mock, patch
 
 from fast_domain.invoke.registry import CachedTaskMetadata
 from fast_domain.invoke.service import (
+    CronTaskMetadata,
     TaskExecutionResult,
     TaskMetadata,
     TaskNotApiEnabledError,
     TaskNotFoundError,
     execute_invoke_task,
+    get_cron_configured_tasks,
     get_api_enabled_tasks,
 )
 
@@ -27,6 +29,25 @@ class TestTaskMetadata:
             "track": True,
             "api_enabled": True,
             "is_running": False,
+        }
+
+
+class TestCronTaskMetadata:
+    def test_cron_task_metadata_to_dict(self):
+        metadata = CronTaskMetadata(
+            name="assets.purge-assets",
+            doc="Purge assets",
+            track=True,
+            api_enabled=True,
+            arq_cron={"hour": 12, "minute": 4},
+        )
+
+        assert metadata.to_dict() == {
+            "name": "assets.purge-assets",
+            "doc": "Purge assets",
+            "track": True,
+            "api_enabled": True,
+            "arq_cron": {"hour": 12, "minute": 4},
         }
 
 
@@ -60,6 +81,53 @@ class TestGetApiEnabledTasks:
                 is_running=True,
             )
         ]
+
+
+class TestGetCronConfiguredTasks:
+    def test_get_cron_configured_tasks_filters_tasks_with_arq_cron(self):
+        cron_task = Mock()
+        cron_task.should_track = True
+        cron_task.api_enabled = False
+        cron_task.arq_cron = {"hour": 3, "minute": 15}
+
+        regular_task = Mock()
+        regular_task.should_track = False
+        regular_task.api_enabled = True
+        regular_task.arq_cron = None
+
+        with patch(
+            "fast_domain.config.config.get_arq_task_packages",
+            return_value=["project.tasks"],
+        ), patch(
+            "fast_domain.invoke.service.list_tasks_from_packages",
+            return_value=[
+                ("ops.nightly-cleanup", cron_task),
+                ("ops.manual-task", regular_task),
+            ],
+        ), patch(
+            "fast_domain.invoke.registry._normalize_task_doc",
+            side_effect=["Nightly cleanup.", "Manual task."],
+        ):
+            tasks = get_cron_configured_tasks()
+
+        assert tasks == [
+            CronTaskMetadata(
+                name="ops.nightly-cleanup",
+                doc="Nightly cleanup.",
+                track=True,
+                api_enabled=False,
+                arq_cron={"hour": 3, "minute": 15},
+            )
+        ]
+
+    def test_get_cron_configured_tasks_returns_empty_when_no_packages(self):
+        with patch(
+            "fast_domain.config.config.get_arq_task_packages",
+            return_value=[],
+        ):
+            tasks = get_cron_configured_tasks()
+
+        assert tasks == []
 
 
 class TestTaskExecutionResult:

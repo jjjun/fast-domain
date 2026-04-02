@@ -8,6 +8,7 @@ from typing import Optional, List, Dict, Any
 
 from invoke import Task, Context, Config
 
+from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.registry import get_task_registry
 from fast_domain.logging import get_logger
@@ -38,6 +39,24 @@ class TaskMetadata:
             "track": self.track,
             "api_enabled": self.api_enabled,
             "is_running": self.is_running,
+        }
+
+
+@dataclass
+class CronTaskMetadata:
+    name: str
+    doc: Optional[str] = None
+    track: bool = False
+    api_enabled: bool = False
+    arq_cron: Optional[Dict[str, Any]] = None
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "doc": self.doc,
+            "track": self.track,
+            "api_enabled": self.api_enabled,
+            "arq_cron": dict(self.arq_cron or {}),
         }
 
 
@@ -78,6 +97,39 @@ def get_api_enabled_tasks() -> List[TaskMetadata]:
 
     logger.info(f"Found {len(tasks_metadata)} API-enabled task(s)")
     return tasks_metadata
+
+
+def get_cron_configured_tasks() -> List[CronTaskMetadata]:
+    from fast_domain.config import config
+    from fast_domain.invoke.registry import _normalize_task_doc
+
+    task_packages = config.get_arq_task_packages()
+    if not task_packages:
+        logger.info("No arq task packages configured. No cron-configured invoke tasks found.")
+        return []
+
+    tasks = list_tasks_from_packages(
+        package_names=task_packages,
+        namespace_name=config.tasks.namespace_name,
+    )
+    cron_tasks = [
+        CronTaskMetadata(
+            name=task_name,
+            doc=_normalize_task_doc(task_obj),
+            track=bool(getattr(task_obj, "should_track", False)),
+            api_enabled=bool(getattr(task_obj, "api_enabled", False)),
+            arq_cron=dict(getattr(task_obj, "arq_cron", None) or {}),
+        )
+        for task_name, task_obj in tasks
+        if getattr(task_obj, "arq_cron", None)
+    ]
+    logger.info(
+        "Resolved %s task package(s), scanned %s task(s), found %s cron-configured task(s)",
+        len(task_packages),
+        len(tasks),
+        len(cron_tasks),
+    )
+    return cron_tasks
 
 
 def get_task_by_name(task_name: str) -> Optional[Task]:
