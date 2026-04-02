@@ -1,12 +1,12 @@
 # タスクローダーガイド
 
-fast-domain は repom discovery を使用して、指定パッケージから invoke タスクを自動的に検出・読み込む機能を提供します。
+fast-domain は repom discovery を使って task package を読み込み、invoke task を `Collection` として組み立てます。
+
+このガイドは、CLI 用ローダーと API 用 registry build の役割を整理したものです。
 
 ## 基本的な使い方
 
-### 1. パッケージベース（推奨）
-
-**repom discovery を使用した安全で柔軟な方法です。**
+### 1. task package を設定する
 
 ```python
 # config_hook.py
@@ -15,105 +15,117 @@ def hook_config(config):
     return config
 ```
 
-```python
-# tasks.py (プロジェクトルート)
-from fast_domain.invoke import load_tasks_from_config
-
-ns = load_tasks_from_config()
-```
-
-### 2. タスクファイルの作成
-
-Python パッケージとしてタスクファイルを配置：
+### 2. task を定義する
 
 ```python
-# src/myapp/tasks/__init__.py
-# 空でOK
-
 # src/myapp/tasks/dev.py
 from fast_domain.invoke import task
 
+
 @task
 def test(c, verbose=False):
-    """テストを実行"""
+    """テストを実行する"""
     cmd = "poetry run pytest"
     if verbose:
         cmd += " -v"
     c.run(cmd)
 ```
 
-### 3. タスクの実行
+### 3. invoke から実行する
 
 ```bash
-$ poetry run invoke --list
-Available tasks:
-  dev.test    テストを実行
-
-$ poetry run invoke dev.test --verbose
+poetry run invoke --list
+poetry run invoke dev.test --verbose
 ```
 
-## タスク名の変換
+## task 名の決まり
 
-Python の関数名（snake_case）は自動的にケバブケース（kebab-case）に変換されます：
+Python 関数名の `snake_case` は invoke では `kebab-case` に変換されます。
 
 ```python
 @task
 def old_files(c):  # -> old-files
     pass
 
+
 @task
 def send_email(c):  # -> send-email
     pass
 ```
 
-実行時：
+実行例:
+
 ```bash
 poetry run invoke cleanup.old-files
 poetry run invoke report.send-email
 ```
 
-## ディレクトリ構造とタスク名
+## ディレクトリ構成
 
-### パッケージベース（推奨）
+### package ベース
 
-```
+```text
 src/
-└── myapp/
-    └── tasks/                  # タスクパッケージ
-        ├── __init__.py         # 空でOK
-        ├── db.py               # db.migrate, db.rollback
-        ├── dev.py              # dev.test, dev.lint
-        └── ops/                # サブパッケージ
-            ├── __init__.py     # 空でOK
-            └── deploy.py       # ops.deploy.staging, ops.deploy.production
+└─ myapp/
+   └─ tasks/
+      ├─ __init__.py
+      ├─ db.py
+      ├─ dev.py
+      └─ ops/
+         ├─ __init__.py
+         └─ deploy.py
 ```
 
-タスク名: `{モジュール名}.{関数名}` または `{サブパッケージ}.{モジュール名}.{関数名}`
+この場合の task 名は:
 
-**設定:**
+- `db.migrate`
+- `dev.test`
+- `ops.deploy.staging`
+
+設定例:
+
 ```python
 config.tasks.task_packages = "myapp.tasks"
 ```
 
-### プロジェクトルートのパッケージ
+### project root 配下
 
-```
-tasks/                  # プロジェクトルートのパッケージ
-├── __init__.py         # 空でOK
-├── db.py               # db.migrate, db.rollback
-└── dev.py              # dev.test, dev.lint
+```text
+tasks/
+├─ __init__.py
+├─ db.py
+└─ dev.py
 ```
 
-**設定:**
+設定例:
+
 ```python
 config.tasks.task_packages = "tasks"
 ```
 
-## API リファレンス
+## ローダー API
 
-### load_tasks_from_config()
+### `load_task_collection_from_config()`
 
-設定ベースでタスクを読み込みます（**推奨**）。
+設定を元に task package を読み込み、`Collection` を構築します。CLI と API registry build の共通基盤です。
+
+```python
+from fast_domain.invoke.loader import load_task_collection_from_config
+
+ns = load_task_collection_from_config()
+```
+
+主な処理:
+
+1. `config.get_task_packages()` から package 一覧を解決
+2. repom の `import_from_packages()` で package を import
+3. `sys.modules` から `Task` オブジェクトを収集
+4. namespace ごとに `Collection` を組み立てる
+5. 同一 namespace は merge する
+
+### `load_tasks_from_config()`
+
+CLI 用の entry point です。
 
 ```python
 from fast_domain.invoke import load_tasks_from_config
@@ -123,218 +135,77 @@ result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
 
-**動作:**
-1. `config.get_task_packages()` から解決済みパッケージ名を取得
-2. repom の `import_from_packages()` でパッケージをインポート
-3. `sys.modules` から Task オブジェクトを収集
-4. `config.tasks.namespace_name` で名前空間を設定
-5. `config.tasks.enable_tracking=True` の場合は `TrackedExecutor` でラップした `Program` を返す
+返り値:
 
-**戻り値:**
 - `Collection`: `enable_tracking=False` の場合
-- `Program`: `enable_tracking=True` の場合（TrackedExecutor 使用）
+- `Program`: `enable_tracking=True` の場合
 
-### get_task_packages()
+## API 側の使い方
 
-`FastDomainConfig` から解決済みタスクパッケージリストを取得します。
+API は request ごとに `load_tasks_from_config()` を呼びません。startup 時に registry を build し、その snapshot を参照します。
+
+流れ:
+
+1. startup lifecycle で `refresh_task_registry()` を実行
+2. `load_task_collection_from_config()` から `Collection` を構築
+3. API 用 metadata と `task_name -> Task` index を snapshot 化
+4. `GET /tasks` と `POST /tasks/{task_name}/run` はその snapshot を利用
+
+### 手動 refresh
+
+task 定義を変更した後は、次を実行して registry を更新します。
+
+```bash
+poetry run invoke tasks.refresh-registry
+```
+
+## `get_task_packages()`
+
+`FastDomainConfig` から解決済み task package 一覧を返します。
 
 ```python
 from fast_domain.config import config
 
 packages = config.get_task_packages()
-# 例: ["myapp.tasks", "fast_domain.tasks", "fast_domain.arq.tasks"]
 ```
 
-**動作:**
-- 手動 `config.tasks.task_packages` を先に採用
-- feature 宣言から自動追加（`tasks` / `arq` / `assets` / `info` など）
-- 重複排除した最終リストを返す
+考慮されるもの:
 
-## 設定例
+- 明示指定した `config.tasks.task_packages`
+- feature declaration 由来の追加 package
+- 重複除去後の最終 package 一覧
 
-### 例1: 単一パッケージ（推奨）
+## よくあるトラブル
 
-```python
-# config_hook.py
-def hook_config(config):
-    config.tasks.task_packages = "myapp.tasks"
-    return config
-```
-
-### 例2: 複数パッケージ
-
-```python
-# config_hook.py
-def hook_config(config):
-    config.tasks.task_packages = [
-        "myapp.tasks",
-        "shared.tasks",
-        "ops.maintenance"
-    ]
-    return config
-```
-
-### 例3: プロジェクトルートのパッケージ
-
-```python
-# config_hook.py
-def hook_config(config):
-    # プロジェクトルートの tasks/ パッケージ
-    config.tasks.task_packages = "tasks"
-    return config
-```
-
-### 例3: 環境変数での設定
+### task が見つからない
 
 ```bash
-# .env
-CONFIG_HOOK=mine_py.config_hook:hook_config
-```
-
-## 高度な使い方
-
-### 複数パッケージの統合
-
-```python
-from fast_domain.invoke import load_tasks_from_config
-from fast_domain.config import config
-
-# 複数パッケージを設定
-config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
-
-# 一括読み込み
-ns = load_tasks_from_config()
-```
-
-### 条件付きタスク読み込み
-
-```python
-from fast_domain.invoke import load_tasks_from_config
-from fast_domain.config import config
-
-# 基本パッケージ
-packages = ["myapp.tasks"]
-
-# 開発環境でのみ追加パッケージを読み込み
-if config.exec_env == 'dev':
-    packages.append("myapp.debug_tasks")
-
-config.tasks.task_packages = packages
-ns = load_tasks_from_config()
-```
-
-## セキュリティ
-
-### パッケージ検証
-
-repom discovery はセキュリティ検証を実施します：
-
-```python
-# loader.py 内部
-failures = import_from_packages(
-    package_names=package_names,
-    allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'},
-    fail_on_error=False
-)
-```
-
-**検証内容:**
-- `allowed_prefixes` で許可されたパッケージのみインポート
-- 不正なパッケージはエラーとしてログに記録
-- セキュリティリスクの高い動的インポートを防止
-
-### カスタム許可プレフィックス
-
-```python
-# config_hook.py
-def hook_config(config):
-    # カスタムプレフィックスを追加したい場合は、
-    # loader.py の allowed_prefixes を編集する必要があります
-    config.tasks.task_packages = "mycompany.tasks"
-    return config
-```
-
-## 除外ルール
-
-以下のファイル/モジュールは自動的に除外されます：
-
-1. **`_` で始まる属性**: プライベート属性・関数
-2. **非 Task オブジェクト**: `isinstance(attr, Task)` でチェック
-3. **`__file__` がないモジュール**: ビルトインモジュール
-
-```python
-# myapp/tasks/dev.py
-from fast_domain.invoke import task
-
-def _helper():  # 除外される（プライベート）
-    pass
-
-@task
-def test(c):  # 読み込まれる
-    pass
-
-some_variable = 42  # 除外される（Task ではない）
-```
-
-## トラブルシューティング
-
-### タスクが見つからない
-
-```bash
-$ poetry run invoke --list
+poetry run invoke --list
 No tasks found in collection!
 ```
 
-**原因:**
-- `task_packages` が設定されていない
-- パッケージ名が間違っている
-- タスクファイルに `@task` デコレータがない
-- パッケージに `__init__.py` がない
+確認点:
 
-**解決策:**
-```python
-# config を確認
-from fast_domain.config import config
-packages = config.get_task_packages()
-print(f"Task packages: {packages}")
+- `task_packages` が設定されているか
+- package path が import 可能か
+- task 関数に `@task` が付いているか
+- package に `__init__.py` があるか
 
-# パッケージが存在するか確認
-import importlib
-for pkg in packages:
-    try:
-        mod = importlib.import_module(pkg)
-        print(f"✓ {pkg}: {mod.__file__}")
-    except ImportError as e:
-        print(f"✗ {pkg}: {e}")
+### import error
+
+例:
+
+```text
+Failed to import task package 'myapp.tasks': ModuleNotFoundError
 ```
 
-### インポートエラー
+確認点:
 
-```
-✗ Failed to import task package 'myapp.tasks': ModuleNotFoundError: No module named 'myapp'
-```
+- package がインストール対象か
+- `PYTHONPATH` や package 配置が正しいか
+- loader の `allowed_prefixes` に合う package か
 
-**原因:**
-- パッケージがインストールされていない
-- PYTHONPATH が正しく設定されていない
-- `allowed_prefixes` で許可されていない
-
-**解決策:**
-```bash
-# パッケージをインストール
-poetry install
-
-# または開発モードでインストール
-poetry install --with dev
-```
-
-```python
-# allowed_prefixes を確認（loader.py）
-allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'}
-# 'mycompany.' を使いたい場合は loader.py を編集
-```
-
-### タスク名が重複している
+### task 名の衝突
 
 ```python
 # myapp/tasks/db.py
@@ -342,54 +213,28 @@ allowed_prefixes={'fast_domain.', 'src.', 'app.', 'myapp.', 'mine_py.'}
 def migrate(c):
     pass
 
+
 # myapp/tasks/schema.py
 @task
-def migrate(c):  # 重複！
+def migrate(c):
     pass
 ```
 
-**解決策:**
-- 関数名を変更（`migrate` → `migrate_schema`）
-- サブパッケージで分離（`db/migrate.py` と `schema/migrate.py`）
+対策:
 
-## パフォーマンス
+- 関数名を分ける
+- namespace を分ける
 
-### 大規模プロジェクト
+## パフォーマンスと cache
 
-数百のタスクファイルがある場合：
+- CLI は都度ローダーで task collection を組み立てる
+- API は startup 時 build の registry を再利用する
+- task 定義変更後は `tasks.refresh-registry` を手動実行する
+- module 単位の task load ログは `DEBUG` で出力される
 
-```python
-# config_hook.py
-def hook_config(config):
-    # よく使うパッケージのみ指定
-    config.tasks.task_packages = [
-        "myapp.tasks.common",  # 頻繁に使用
-        "myapp.tasks.db",      # よく使う
-    ]
-    # myapp.tasks.experimental は除外
-    return config
-```
+## 関連ガイド
 
-### キャッシング
-
-invoke と Python のインポートシステムは自動的にモジュールをキャッシュします。
-変更を反映するには Python プロセスを再起動：
-
-```bash
-poetry run invoke dev.test
-# タスクファイルを編集...
-poetry run invoke dev.test  # 変更が反映される
-```
-
-## パッケージベース運用（推奨）
-
-```python
-# ✅ 推奨
-config.tasks.task_packages = "myapp.tasks"
-```
-
-**メリット:**
-- ✅ repom discovery によるセキュリティ検証
-- ✅ Python のインポートシステムを活用
-- ✅ 複数パッケージに対応
-- ✅ パッケージの依存関係を明示化
+- [Invoke タスク機能ガイド](./README.md)
+- [Invoke API ガイド](./api.md)
+- [設定ガイド](./configuration.md)
+- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issue/completed/058_task_api_registry_cache_for_list_endpoint.md)

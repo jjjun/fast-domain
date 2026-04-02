@@ -1,8 +1,8 @@
 # Invoke API ガイド
 
-このガイドでは、invoke タスクを HTTP API 経由で参照・実行・確認する方法を説明します。
+このガイドでは、invoke task の HTTP API 公開と実行の前提、仕様、運用を説明します。
 
-## 前提条件
+## 前提設定
 
 API を使うには、少なくとも次の設定が必要です。
 
@@ -13,15 +13,7 @@ def hook_config(config):
     return config
 ```
 
-API 一覧や API 実行の対象になるのは `@task(api_enabled=True)` のタスクだけです。
-
-現在の task API は admin 限定です。
-
-期待値:
-
-- 未認証: `401`
-- 認証済み user: `403`
-- 認証済み admin: `200`
+API 一覧と API 実行の対象になるのは `@task(api_enabled=True)` の task だけです。
 
 ```python
 from fast_domain.invoke import task
@@ -29,7 +21,7 @@ from fast_domain.invoke import task
 
 @task(track=True, api_enabled=True)
 def backup(c, destination="/tmp/backup"):
-    """バックアップを実行"""
+    """バックアップを実行する"""
     c.run(f"echo backup to {destination}")
 
 
@@ -41,18 +33,18 @@ def internal_maintenance(c):
 
 この例では:
 
-- `backup` は API 一覧に表示され、API 実行も可能
-- `internal_maintenance` は API には表示されず、API 実行も不可
+- `backup` は API 一覧に表示され、API 実行できる
+- `internal_maintenance` は API には表示されず、CLI 専用
 
 ## エンドポイント一覧
 
 ### `GET /tasks`
 
-API 公開対象のタスク一覧を返します。
+API 公開対象 task の一覧を返します。
 
 返却対象:
 
-- `api_enabled=True` のタスクのみ
+- `api_enabled=True` の task のみ
 
 レスポンス例:
 
@@ -60,16 +52,17 @@ API 公開対象のタスク一覧を返します。
 [
   {
     "name": "backup",
-    "doc": "バックアップを実行",
+    "doc": "バックアップを実行する",
     "track": true,
-    "api_enabled": true
+    "api_enabled": true,
+    "is_running": false
   }
 ]
 ```
 
 ### `POST /tasks/{task_name}/run`
 
-指定したタスクを API 経由で実行します。
+指定した task を API 経由で実行します。
 
 リクエスト例:
 
@@ -78,8 +71,6 @@ curl -X POST http://localhost:8000/tasks/backup/run \
   -H "Content-Type: application/json" \
   -d '{"parameters": {"destination": "/var/backups"}}'
 ```
-
-リクエストボディ:
 
 ```json
 {
@@ -117,9 +108,9 @@ TaskLog 一覧を返します。
 
 主な用途:
 
-- どのタスクが実行されたかを確認する
-- 実行中タスクを確認する
-- エラーになったタスクを確認する
+- どの task が実行されたかを確認する
+- 実行中 task を確認する
+- エラーになった task を確認する
 
 利用例:
 
@@ -133,7 +124,7 @@ curl "http://localhost:8000/tasks/logs?order_by=id:desc"
 
 ### `GET /tasks/logs/{log_id}`
 
-TaskLog の詳細を返します。
+TaskLog 詳細を返します。
 
 ```bash
 curl "http://localhost:8000/tasks/logs/123"
@@ -141,14 +132,21 @@ curl "http://localhost:8000/tasks/logs/123"
 
 ## エラー仕様
 
+### `GET /tasks`
+
+- `503`
+  - task registry が未初期化
+
 ### `POST /tasks/{task_name}/run`
 
 - `404`
-  - タスクが存在しない
+  - task が存在しない
 - `403`
-  - タスクは存在するが `api_enabled=False`
+  - task は存在するが `api_enabled=False`
+- `503`
+  - task registry が未初期化
 - `500`
-  - 実行中に例外が発生した
+  - 実行中に予期しない例外が発生
 
 ### `GET /tasks/logs/{log_id}`
 
@@ -158,61 +156,52 @@ curl "http://localhost:8000/tasks/logs/123"
 ## `api_enabled` と `track` の関係
 
 - `api_enabled`
-  - **API から見えるか、API 実行できるか（デフォルト: False）**
-  - `True` のタスクのみ `GET /tasks` に表示され、`POST /tasks/{task_name}/run` で実行可能
-  
+  - API から見えるか、API 実行できるかを決める
 - `track`
-  - **CLI 実行時にタスク実行ログを記録するか（デフォルト: False）**
-  - API 実行時の動作は異なる（詳細は下表参照）
+  - TaskLog 記録対象かどうかを決める
 
-### 実行方式による `track` の扱い
+### 実行時の挙動
 
-| track 属性 | CLI 実行 | API 実行 | config.tasks.enable_tracking=False |
+| track 設定 | CLI 実行 | API 実行 | config.tasks.enable_tracking=False |
 |---|---|---|---|
-| `track=False` | 記録なし | **記録される** | 記録なし |
-| `track=True` | 記録される | 記録される | 記録なし |
+| `track=False` | TaskLog 記録なし | TaskLog 記録なし | TaskLog 記録なし |
+| `track=True` | TaskLog 記録あり | TaskLog 記録あり | TaskLog 記録なし |
 
-#### 重要な設計原則
+## API 実行と registry の挙動
 
-**API 実行は外部公開エンドポイントであるため、セキュリティ・監査・重複チェックの観点から以下を保証します：**
+API は task package を毎回再探索せず、startup 時に build した task registry を参照します。
 
-1. **API 実行は `track` 属性に関わらず常に記録される**（`enable_tracking=True` の場合）
-2. `config.tasks.enable_tracking=False` が設定された場合のみ、API 実行でも記録されない
-3. 重複実行チェック（`check_duplicate`）も API 実行で常に適用
+- `GET /tasks` は cached metadata を返す
+- `POST /tasks/{task_name}/run` は cached task lookup を使う
+- startup に失敗して registry が無い場合は `503` を返す
 
-#### 設定値の効果
+### registry refresh
 
-| 設定 | CLI | API |
-|---|---|---|
-| `enable_tracking=True`（デフォルト） | track 属性に従う | **常に記録** |
-| `enable_tracking=False` | 記録なし | 記録なし |
-| `check_duplicate=True`（デフォルト） | 適用 | 適用 |
-| `enable_message_logging=True`（デフォルト） | 適用 | 適用 |
+task 定義を変更した後は、次の task を手動実行して registry を更新します。
 
-## CLI 実行と API 実行の違い
+```bash
+poetry run invoke tasks.refresh-registry
+```
+
+この方針は開発環境と本番環境で共通です。
+
+## CLI 実行との違い
 
 ### CLI 実行
 
-- `load_tasks_from_config()` が `TrackedExecutor` を組み込んだ `Program` を返す
-- `track=True` のタスクは `TaskLog` に記録される
-- 重複実行チェックや `psutil` 判定が働く
+- `load_tasks_from_config()` が task collection を構築する
+- `enable_tracking=True` の場合は `TrackedExecutor` を使う
+- `track=True` の task は `TaskLog` に記録される
 
-### API 実行（新設計）
+### API 実行
 
-- `execute_invoke_task()` が task を取得して直接実行する
-- `api_enabled=True` チェックが必須（API 非公開タスク実行は許可されない）
-- **`track` 属性の値に関わらず常に `TaskLog` を作成・更新**（`enable_tracking=True` の場合）
-- `config.tasks.check_duplicate` / `block_without_psutil` / `enable_message_logging` の設定を API 実行でも適用する
-- 監査とセキュリティの観点から、外部公開エンドポイント（API）では記録を強制する
-
-#### なぜ API は常に記録するのか？
-
-1. **監査ログ**: 外部からのタスク実行を全て記録する必要がある
-2. **重複チェック**: 同時実行を防ぐため
-3. **セキュリティ**: 実行履歴なしによる悪用防止
+- startup 時に build 済みの registry を使う
+- `api_enabled=True` の task だけが API 実行対象
+- `track=True` かつ `enable_tracking=True` の場合は `TaskLog` を記録する
+- duplicate check や message logging などの実行時制御も API 実行で適用される
 
 ## 関連ガイド
 
-- [Invoke 概要ガイド](./README.md)
+- [Invoke タスク機能ガイド](./README.md)
 - [TaskLog / Tracking ガイド](./tracked_task.md)
 - [設定ガイド](./configuration.md)

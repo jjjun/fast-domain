@@ -1,19 +1,19 @@
-# Invoke タスクランナー統合ガイド
+# Invoke タスク機能ガイド
 
-fast-domain は [invoke](https://www.pyinvoke.org/) を使ったタスク定義、CLI 実行、TaskLog 記録、API 公開をサポートします。
+fast-domain は [invoke](https://www.pyinvoke.org/) を使ってタスクを定義し、CLI 実行、TaskLog 記録、HTTP API 公開を提供します。
 
 ## できること
 
-1. Python パッケージから invoke タスクを自動ロードする
-2. `@task(track=True)` のタスク実行を `TaskLog` に記録する
-3. `@task(api_enabled=True)` のタスクだけを API 経由で公開する
+1. Python 関数を invoke task として登録する
+2. `@task(track=True)` の task を TaskLog に記録する
+3. `@task(api_enabled=True)` の task を `/tasks` API から公開する
 
 ## 基本フロー
 
-1. タスクを `fast_domain.invoke.task` で定義する
-2. `config.tasks.task_packages` でタスクパッケージを設定する
-3. CLI では `tasks.py` から `load_tasks_from_config()` を呼ぶ
-4. API を使う場合は `config.tasks.enable = True` を設定する
+1. `fast_domain.invoke.task` で task を定義する
+2. `config.tasks.task_packages` または feature declaration で task package を解決する
+3. CLI では `load_tasks_from_config()` で `Collection` / `Program` を構築する
+4. API では startup 時に task registry を build し、`/tasks` と `/tasks/{task_name}/run` から参照する
 
 ## タスク定義例
 
@@ -23,28 +23,28 @@ from fast_domain.invoke import task
 
 @task
 def info(c):
-    """設定情報を表示"""
+    """設定情報を表示する"""
     print("system info")
 
 
 @task(track=True, api_enabled=True)
 def backup(c, destination="/tmp/backup"):
-    """バックアップを実行"""
+    """バックアップを実行する"""
     c.run(f"echo backup to {destination}")
 ```
 
 ## API エンドポイント一覧
 
-`config.tasks.enable = True` の場合、invoke ルーターが有効になります。
+`config.tasks.enable = True` の場合、invoke API が有効になります。
 
 - `GET /tasks`
-  - `@task(api_enabled=True)` のタスク一覧を返す
+  - `@task(api_enabled=True)` の task 一覧を返す
 - `POST /tasks/{task_name}/run`
-  - 指定したタスクを API 経由で実行する
+  - 指定 task を API 経由で実行する
 - `GET /tasks/logs`
-  - `TaskLog` 一覧を返す
+  - TaskLog 一覧を返す
 - `GET /tasks/logs/{log_id}`
-  - `TaskLog` 詳細を返す
+  - TaskLog 詳細を返す
 
 詳細は [API ガイド](./api.md) を参照してください。
 
@@ -64,36 +64,47 @@ poetry run invoke --list
 poetry run invoke backup --destination=/var/backups
 ```
 
-## `track` と `api_enabled` の動作
+## `track` と `api_enabled` の違い
 
-### `track` 属性（CLI 実行に影響）
+### `track`
+
 - `track=True`
-  - CLI 実行時に `TrackedExecutor` が `TaskLog` を作成・更新する
-  - **API 実行時は無視される**（API は常に記録）
+  - CLI 実行時は `TrackedExecutor` 経由で `TaskLog` を記録する
+  - API 実行時も `TaskLog` 記録対象になる
 
-### `api_enabled` 属性（API 公開に影響）
+### `api_enabled`
+
 - `api_enabled=True`
-  - `GET /tasks` に表示され、`POST /tasks/{task_name}/run` で実行可能になる
-  - API からのみ見える
+  - `GET /tasks` に表示され、`POST /tasks/{task_name}/run` から実行可能になる
+- `api_enabled=False`
+  - CLI 専用 task になる
 
-### 設計の組み合わせ
+### 組み合わせ
 
 | track | api_enabled | CLI | API |
 |---|---|---|---|
-| False | False | 記録なし | 実行不可 |
-| True | False | 記録する | 実行不可 |
-| False | True | 記録なし | **記録される** |
-| True | True | 記録する | 記録される |
+| False | False | 実行可 | 非公開 |
+| True | False | TaskLog 記録あり | 非公開 |
+| False | True | 実行可 | 実行可 |
+| True | True | TaskLog 記録あり | 実行可 |
 
-**重要**: API 実行は外部公開エンドポイントであるため、`track` 属性に関わらず常に記録される（監査・重複チェック・セキュリティのため）
+## API の task registry
 
-## 注意点（新設計）
+API は毎回 task package を再探索せず、startup 時に build した task registry を参照します。
 
-- API から実行できるのは `@task(api_enabled=True)` のタスクのみです
-- **API 実行は `track` 属性に関わらず `TaskLog` を常に記録します**（`enable_tracking=True` の場合）
-  - 理由: 外部公開エンドポイントは監査ログ・重複チェック・セキュリティが必須
-- `config.tasks.enable_tracking=False` でグローバルに記録を無効化できます
-- 重複実行チェック（`check_duplicate`）は API でも常に適用されます
+- `GET /tasks` は cached metadata を返す
+- `POST /tasks/{task_name}/run` は cached task lookup を使う
+- registry が未初期化のままなら API は `503 Service Unavailable` を返す
+
+### registry 更新
+
+task 定義を変更した後は、手動で registry refresh task を実行します。
+
+```bash
+poetry run invoke tasks.refresh-registry
+```
+
+この task は API が参照する registry を再構築します。開発環境と本番環境で挙動は分岐しません。
 
 ## 関連ガイド
 
@@ -104,5 +115,6 @@ poetry run invoke backup --destination=/var/backups
 
 ## 関連 Issue
 
-- [Issue #017: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする](../../issue/completed/017_task_level_invoke_tracking_control.md)
-- [Issue #020: Invoke タスクの API 公開・実行可否をタスク定義で制御する](../../issue/completed/020_invoke_api_task_exposure_control.md)
+- [Issue #019: task 単位で TaskLog 記録 on/off を切り替えられるようにする](../../issue/completed/019_task_level_invoke_tracking_control.md)
+- [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issue/completed/022_invoke_api_task_exposure_control.md)
+- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issue/completed/058_task_api_registry_cache_for_list_endpoint.md)
