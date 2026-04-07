@@ -2,7 +2,7 @@
 
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
 
 from fast_domain.auth.dependencies import get_current_user_with_role
@@ -33,9 +33,14 @@ def create_task_router() -> APIRouter:
     )
 
     @router.get("/tasks", response_model=List[TaskMetadataResponse])
-    def list_invoke_tasks():
+    def list_invoke_tasks(
+        include_running: bool = Query(
+            True,
+            description="When false, skip running-state check based on TaskLog and process probes.",
+        ),
+    ):
         try:
-            tasks = get_api_enabled_tasks()
+            tasks = get_api_enabled_tasks(include_running=include_running)
             return [task.to_dict() for task in tasks]
         except TaskRegistryNotReadyError as exc:
             raise HTTPException(
@@ -81,6 +86,10 @@ def create_task_router() -> APIRouter:
         pagination: dict = Depends(pagination_params),
         order_params: dict = Depends(build_order_by_query_depends(TaskLogRepository)),
         filter_params: TaskLogFilterParams = Depends(TaskLogFilterParams.as_query_depends()),
+        include_count: bool = Query(
+            True,
+            description="When false, skip total count query for faster list retrieval.",
+        ),
     ):
         pass
 

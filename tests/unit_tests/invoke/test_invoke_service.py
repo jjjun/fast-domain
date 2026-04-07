@@ -82,6 +82,36 @@ class TestGetApiEnabledTasks:
             )
         ]
 
+    def test_get_api_enabled_tasks_can_skip_running_lookup(self):
+        snapshot = Mock()
+        snapshot.api_metadata = [
+            CachedTaskMetadata(
+                name="backup",
+                doc="Backup database.",
+                track=True,
+                api_enabled=True,
+            )
+        ]
+
+        with patch(
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
+        ), patch(
+            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
+        ) as mock_running:
+            tasks = get_api_enabled_tasks(include_running=False)
+
+        mock_running.assert_not_called()
+        assert tasks == [
+            TaskMetadata(
+                name="backup",
+                doc="Backup database.",
+                track=True,
+                api_enabled=True,
+                is_running=False,
+            )
+        ]
+
 
 class TestGetCronConfiguredTasks:
     def test_get_cron_configured_tasks_filters_tasks_with_arq_cron(self):

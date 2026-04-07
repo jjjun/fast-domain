@@ -80,9 +80,9 @@ class TaskExecutionResult:
         }
 
 
-def get_api_enabled_tasks() -> List[TaskMetadata]:
+def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]:
     snapshot = get_task_registry()
-    running_names = TaskLogManager.get_running_task_names()
+    running_names = TaskLogManager.get_running_task_names() if include_running else set()
 
     tasks_metadata = [
         TaskMetadata(
@@ -95,7 +95,11 @@ def get_api_enabled_tasks() -> List[TaskMetadata]:
         for metadata in snapshot.api_metadata
     ]
 
-    logger.info(f"Found {len(tasks_metadata)} API-enabled task(s)")
+    logger.info(
+        "Found %s API-enabled task(s) include_running=%s",
+        len(tasks_metadata),
+        include_running,
+    )
     return tasks_metadata
 
 

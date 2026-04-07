@@ -124,6 +124,15 @@ def test_list_task_logs_filter_by_error_type(client, sample_task_logs):
     assert len(data["items"]) >= 1
 
 
+def test_list_task_logs_can_skip_count_query(client, sample_task_logs):
+    response = client.get("/tasks/logs?include_count=false")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["items"]) == 4
+    assert data["total"] is None
+
+
 def test_list_task_logs_order_by(client, sample_task_logs):
     response = client.get("/tasks/logs?order_by=id:asc")
 
@@ -173,6 +182,16 @@ def test_get_invoke_tasks_returns_list(client):
     assert isinstance(data, list)
     assert data[0]["name"] == "backup"
     assert data[0]["api_enabled"] is True
+    mock_list.assert_called_once_with(include_running=True)
+
+
+def test_get_invoke_tasks_can_skip_running_state(client):
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
+        mock_list.return_value = []
+        response = client.get("/tasks?include_running=false")
+
+    assert response.status_code == 200
+    mock_list.assert_called_once_with(include_running=False)
 
 
 def test_get_invoke_tasks_api_enabled_only(client):

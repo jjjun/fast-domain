@@ -196,6 +196,33 @@ class TestListEndpointAsync:
             call_kwargs = mock_find.call_args[1]
             assert call_kwargs["include_count"] is True
 
+    @pytest.mark.asyncio
+    async def test_async_list_can_override_include_count_from_endpoint_query(self, mock_async_repository):
+        """Endpoint query include_count should override decorator default."""
+        mock_repo_class = Mock(return_value=mock_async_repository)
+
+        @list_endpoint(mock_repo_class, include_count=True)
+        async def endpoint(
+            pagination: dict,
+            order_params: dict,
+            filter_params: TaskFilterParams,
+            include_count: bool = True,
+        ):
+            pass
+
+        with patch('fast_domain.endpoints.list.async_find_and_serialize') as mock_find:
+            mock_find.return_value = {"items": [], "total": None}
+
+            await endpoint(
+                pagination={},
+                order_params={},
+                filter_params=TaskFilterParams(),
+                include_count=False,
+            )
+
+            call_kwargs = mock_find.call_args[1]
+            assert call_kwargs["include_count"] is False
+
 
 # --- read_endpoint Tests (Async) ---
 

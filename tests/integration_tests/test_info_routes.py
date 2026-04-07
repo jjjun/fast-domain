@@ -127,3 +127,39 @@ async def test_get_info_returns_runtime_information(
         config.files.upload_general_path = original_upload_general_path
         config.files.upload_file_path = original_upload_file_path
         config.files.upload_asset_path = original_upload_asset_path
+
+
+@pytest.mark.asyncio
+async def test_get_info_can_skip_assets_filesystem_scan(
+    info_api_client,
+    async_db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async_db_test.add(
+        AssetItemModel(
+            title="Logical Only Asset",
+            type=AssetType.IMAGE,
+            identity_type="content_hash",
+            identity_key="logical-only",
+            meta={},
+            storage_path="assets/general/logical-only.bin",
+            size_bytes=64,
+            note="",
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            verification_error="",
+        )
+    )
+    await async_db_test.commit()
+
+    def _raise_if_called(_: str):
+        raise AssertionError("filesystem scan must be skipped when include_assets_fs=false")
+
+    monkeypatch.setattr("fast_domain.info.service._collect_directory_stats", _raise_if_called)
+
+    response = info_api_client.get("/info?include_assets_fs=false")
+    assert response.status_code == 200
+
+    data = response.json()
+    assert data["assets"]["filesystem_file_count"] == 0
+    assert data["assets"]["filesystem_size_bytes"] == 0
+    assert data["assets"]["logical_total_size_bytes"] >= 64

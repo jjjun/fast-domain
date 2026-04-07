@@ -70,6 +70,7 @@ def list_endpoint(
                 order_params = kwargs.get("order_params")
                 filter_params = kwargs.get("filter_params")
                 session = kwargs.get("session")
+                runtime_include_count = kwargs.get("include_count", include_count)
 
                 if default_order_by and not order_params.get("order_by"):
                     await _apply_default_order_by_async(
@@ -83,7 +84,7 @@ def list_endpoint(
                     order_params,
                     record_modifier=None,
                     query_modifier=query_modifier,
-                    include_count=include_count,
+                    include_count=runtime_include_count,
                     session=session,
                 )
 
@@ -100,6 +101,7 @@ def list_endpoint(
             order_params = kwargs.get("order_params")
             filter_params = kwargs.get("filter_params")
             session = kwargs.get("session")
+            runtime_include_count = kwargs.get("include_count", include_count)
 
             if default_order_by and not order_params.get("order_by"):
                 _apply_default_order_by_sync(
@@ -113,7 +115,7 @@ def list_endpoint(
                 order_params,
                 record_modifier=None,
                 query_modifier=query_modifier,
-                include_count=include_count,
+                include_count=runtime_include_count,
                 session=session,
             )
 

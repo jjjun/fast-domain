@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -9,6 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.config import config as fast_domain_config
+from fast_domain.logging import get_logger
+
+logger = get_logger(__name__)
+
+_FS_STATS_CACHE_TTL_SECONDS = 60.0
+_fs_stats_cache: dict[str, tuple[float, int, int]] = {}
 
 
 @dataclass
@@ -335,7 +343,129 @@ async def _collect_asset_info_async(session: AsyncSession | None) -> AssetInfo:
     )
 
 
-async def collect_runtime_info(session: AsyncSession | None = None) -> RuntimeInfo:
+async def _collect_directory_stats_async(
+    path_str: str,
+    *,
+    include_assets_fs: bool,
+) -> tuple[int, int, float]:
+    phase_start = time.perf_counter()
+    if not include_assets_fs:
+        return 0, 0, (time.perf_counter() - phase_start) * 1000
+
+    now = time.monotonic()
+    cached = _fs_stats_cache.get(path_str)
+    if cached and (now - cached[0]) < _FS_STATS_CACHE_TTL_SECONDS:
+        return cached[1], cached[2], (time.perf_counter() - phase_start) * 1000
+
+    total_size, file_count = await asyncio.to_thread(_collect_directory_stats, path_str)
+    _fs_stats_cache[path_str] = (now, total_size, file_count)
+    return total_size, file_count, (time.perf_counter() - phase_start) * 1000
+
+
+async def _collect_asset_info_with_phase_async(
+    session: AsyncSession | None,
+    *,
+    include_assets_fs: bool,
+) -> tuple[AssetInfo, float, float]:
+    upload_root = fast_domain_config.files.resolve_upload_kind_path(
+        fast_domain_config.data_path,
+        "asset",
+    ) or ""
+
+    filesystem_size, file_count, filesystem_elapsed_ms = await _collect_directory_stats_async(
+        upload_root,
+        include_assets_fs=include_assets_fs,
+    )
+
+    assets_start = time.perf_counter()
+
+    if not fast_domain_config.assets.enable:
+        asset_info = _empty_asset_info(
+            enabled=False,
+            upload_root=upload_root,
+            status="disabled",
+        )
+        asset_info.filesystem_size_bytes = filesystem_size
+        asset_info.filesystem_size_text = format_size(filesystem_size)
+        asset_info.filesystem_file_count = file_count
+        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+
+    if session is None:
+        asset_info = _empty_asset_info(
+            enabled=True,
+            upload_root=upload_root,
+            status="unavailable",
+            error="Async session is not available",
+        )
+        asset_info.filesystem_size_bytes = filesystem_size
+        asset_info.filesystem_size_text = format_size(filesystem_size)
+        asset_info.filesystem_file_count = file_count
+        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+
+    try:
+        total_result = await session.execute(
+            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0))
+        )
+        active_result = await session.execute(
+            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
+                AssetItemModel.deleted_at.is_(None)
+            )
+        )
+        deleted_result = await session.execute(
+            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
+                AssetItemModel.deleted_at.is_not(None)
+            )
+        )
+        by_type_result = await session.execute(
+            select(
+                AssetItemModel.type,
+                func.coalesce(func.sum(AssetItemModel.size_bytes), 0),
+            ).group_by(AssetItemModel.type)
+        )
+    except Exception as exc:
+        asset_info = _empty_asset_info(
+            enabled=True,
+            upload_root=upload_root,
+            status="unavailable",
+            error=str(exc),
+        )
+        asset_info.filesystem_size_bytes = filesystem_size
+        asset_info.filesystem_size_text = format_size(filesystem_size)
+        asset_info.filesystem_file_count = file_count
+        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+
+    by_type = {asset_type.value: 0 for asset_type in AssetType}
+    for asset_type, total in by_type_result.all():
+        key = asset_type.value if isinstance(asset_type, AssetType) else str(asset_type)
+        by_type[key] = int(total or 0)
+
+    logical_total = int(total_result.scalar_one() or 0)
+    active_total = int(active_result.scalar_one() or 0)
+    deleted_total = int(deleted_result.scalar_one() or 0)
+    asset_info = AssetInfo(
+        enabled=True,
+        upload_root=upload_root,
+        filesystem_size_bytes=filesystem_size,
+        filesystem_size_text=format_size(filesystem_size),
+        filesystem_file_count=file_count,
+        logical_total_size_bytes=logical_total,
+        logical_total_size_text=format_size(logical_total),
+        active_total_size_bytes=active_total,
+        active_total_size_text=format_size(active_total),
+        deleted_total_size_bytes=deleted_total,
+        deleted_total_size_text=format_size(deleted_total),
+        by_type=by_type,
+        status="ok",
+    )
+    return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+
+
+async def collect_runtime_info(
+    session: AsyncSession | None = None,
+    *,
+    include_assets_fs: bool = True,
+) -> RuntimeInfo:
+    total_start = time.perf_counter()
     app_info = AppInfo(
         root_path=str(fast_domain_config.root_path),
         data_path=str(fast_domain_config.data_path),
@@ -344,8 +474,25 @@ async def collect_runtime_info(session: AsyncSession | None = None) -> RuntimeIn
         auth_enabled=bool(fast_domain_config.auth.enable),
         arq_enabled=bool(fast_domain_config.arq.enable),
     )
+
+    database_start = time.perf_counter()
     database_info = await _collect_database_info_async(session)
-    asset_info = await _collect_asset_info_async(session)
+    database_elapsed_ms = (time.perf_counter() - database_start) * 1000
+
+    asset_info, assets_filesystem_elapsed_ms, assets_elapsed_ms = await _collect_asset_info_with_phase_async(
+        session,
+        include_assets_fs=include_assets_fs,
+    )
+
+    total_elapsed_ms = (time.perf_counter() - total_start) * 1000
+    logger.info("endpoint=/info phase=database elapsed_ms=%.2f", database_elapsed_ms)
+    logger.info(
+        "endpoint=/info phase=assets_filesystem elapsed_ms=%.2f",
+        assets_filesystem_elapsed_ms,
+    )
+    logger.info("endpoint=/info phase=assets elapsed_ms=%.2f", assets_elapsed_ms)
+    logger.info("endpoint=/info phase=total elapsed_ms=%.2f", total_elapsed_ms)
+
     return RuntimeInfo(app=app_info, database=database_info, assets=asset_info)
 
 

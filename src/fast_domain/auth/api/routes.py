@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from fastapi.security import OAuth2PasswordRequestForm
@@ -30,9 +32,11 @@ from fast_domain.auth.schemas import (
     UserCreate,
     UserRead,
 )
+from fast_domain.logging import get_logger
 from repom.database import get_async_db_session
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
 def create_auth_router() -> APIRouter:
@@ -211,9 +215,34 @@ def create_auth_router() -> APIRouter:
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
     ) -> list[ManagedUserRead]:
+        total_start = time.perf_counter()
+
+        db_query_start = time.perf_counter()
         result = await session.execute(select(User).order_by(User.id.asc()))
         users = result.scalars().all()
-        return [_to_managed_user_read(user) for user in users]
+        db_query_elapsed_ms = (time.perf_counter() - db_query_start) * 1000
+
+        serialize_start = time.perf_counter()
+        serialized = [_to_managed_user_read(user) for user in users]
+        serialize_elapsed_ms = (time.perf_counter() - serialize_start) * 1000
+        total_elapsed_ms = (time.perf_counter() - total_start) * 1000
+
+        logger.info(
+            "endpoint=/auth/admin/users phase=db_query elapsed_ms=%.2f rows=%s",
+            db_query_elapsed_ms,
+            len(users),
+        )
+        logger.info(
+            "endpoint=/auth/admin/users phase=serialize elapsed_ms=%.2f rows=%s",
+            serialize_elapsed_ms,
+            len(users),
+        )
+        logger.info(
+            "endpoint=/auth/admin/users phase=total elapsed_ms=%.2f rows=%s",
+            total_elapsed_ms,
+            len(users),
+        )
+        return serialized
 
     @auth_router.patch(
         "/admin/users/{user_id}",

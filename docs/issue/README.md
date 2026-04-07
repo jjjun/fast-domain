@@ -55,8 +55,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -120,6 +118,7 @@ Fast Domain プロジェクトの問題管理。
 - [#055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理](completed/055_worker_related_refactor_inventory_and_alignment.md)
 - [#056: assets の visibility 導入と asset-aware media 配信 endpoint 整備](completed/056_asset_visibility_and_media_delivery.md)
 - [#057: auth の admin 向けユーザ管理と role ベース認可への整理](completed/057_auth_admin_user_management.md)
+- [#061: dashboard 同時アクセス時の API 遅延改善と phase 計測基盤](completed/061_dashboard_concurrent_api_latency_and_phase_instrumentation.md)
 
 
 
