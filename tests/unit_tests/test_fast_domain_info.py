@@ -6,6 +6,9 @@ Testing Guide: docs/guides/testing/README.md
 
 from __future__ import annotations
 
+import pytest
+from types import SimpleNamespace
+
 from fast_domain.info.service import AppInfo, AssetInfo, DatabaseInfo, RuntimeInfo
 
 
@@ -117,3 +120,21 @@ def test_display_info_with_arq_disabled(monkeypatch, capsys):
         assert "Redis Status      : Not enabled" in out
     finally:
         _restore_arq_config(snapshot)
+
+
+@pytest.mark.asyncio
+async def test_collect_database_info_async_unsupported_backend_uses_db_url(monkeypatch):
+    from fast_domain.info.service import _collect_database_info_async
+
+    fake_config = SimpleNamespace(
+        db_type="unsupported-backend",
+        db_url="unsupported://db.example.local/test",
+    )
+    monkeypatch.setattr("repom.config.config", fake_config)
+
+    info = await _collect_database_info_async(session=None)
+
+    assert info.backend == "unsupported-backend"
+    assert info.target == "unsupported://db.example.local/test"
+    assert info.status == "unsupported"
+    assert "Unsupported database backend" in info.error

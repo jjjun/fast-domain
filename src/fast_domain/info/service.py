@@ -229,7 +229,7 @@ async def _collect_database_info_async(session: AsyncSession | None) -> Database
 
     return DatabaseInfo(
         backend=str(repom_config.db_type),
-        target=db_url,
+        target=str(repom_config.db_url),
         size_bytes=None,
         size_text="N/A",
         status="unsupported",
