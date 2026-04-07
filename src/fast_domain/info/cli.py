@@ -5,7 +5,7 @@ import os
 import sys
 
 from fast_domain.config import config as fast_domain_config
-from fast_domain.info.service import collect_runtime_info_sync, format_size
+from fast_domain.info.service import collect_runtime_info_sync
 
 
 async def _test_redis_connection() -> str:
@@ -74,15 +74,9 @@ def display_info() -> None:
     print(f"  Filesystem Size   : {info.assets.filesystem_size_text}")
     print(f"  Filesystem Bytes  : {info.assets.filesystem_size_bytes}")
     print(f"  File Count        : {info.assets.filesystem_file_count}")
-    print(f"  Logical Total     : {info.assets.logical_total_size_text}")
-    print(f"  Active Total      : {info.assets.active_total_size_text}")
-    print(f"  Deleted Total     : {info.assets.deleted_total_size_text}")
     print(f"  Status            : {info.assets.status}")
     if info.assets.error:
         print(f"  Error             : {info.assets.error}")
-    print("  By Type:")
-    for asset_type, total_size in sorted(info.assets.by_type.items()):
-        print(f"    {asset_type:<16} {format_size(total_size)} ({total_size} bytes)")
     print()
 
     print("[Arq Configuration]")

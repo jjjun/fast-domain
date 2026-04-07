@@ -116,11 +116,10 @@ async def test_get_info_returns_runtime_information(
         assert data["assets"]["enabled"] is True
         assert data["assets"]["filesystem_file_count"] == 1
         assert data["assets"]["filesystem_size_bytes"] == 300
-        assert data["assets"]["logical_total_size_bytes"] == 150
-        assert data["assets"]["active_total_size_bytes"] == 100
-        assert data["assets"]["deleted_total_size_bytes"] == 50
-        assert data["assets"]["by_type"]["image"] == 100
-        assert data["assets"]["by_type"]["audio"] == 50
+        assert "logical_total_size_bytes" not in data["assets"]
+        assert "active_total_size_bytes" not in data["assets"]
+        assert "deleted_total_size_bytes" not in data["assets"]
+        assert "by_type" not in data["assets"]
     finally:
         config.assets.enable = original_assets_enable
         config.files.upload_path = original_upload_path
@@ -162,4 +161,4 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     data = response.json()
     assert data["assets"]["filesystem_file_count"] == 0
     assert data["assets"]["filesystem_size_bytes"] == 0
-    assert data["assets"]["logical_total_size_bytes"] >= 64
+    assert "logical_total_size_bytes" not in data["assets"]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class AppInfoResponse(BaseModel):
@@ -27,13 +27,6 @@ class AssetInfoResponse(BaseModel):
     filesystem_size_bytes: int
     filesystem_size_text: str
     filesystem_file_count: int
-    logical_total_size_bytes: int
-    logical_total_size_text: str
-    active_total_size_bytes: int
-    active_total_size_text: str
-    deleted_total_size_bytes: int
-    deleted_total_size_text: str
-    by_type: dict[str, int] = Field(default_factory=dict)
     status: str
     error: str = ""
 

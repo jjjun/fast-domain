@@ -57,13 +57,6 @@ def _sample_runtime_info() -> RuntimeInfo:
             filesystem_size_bytes=3072,
             filesystem_size_text="3.00 KB",
             filesystem_file_count=2,
-            logical_total_size_bytes=2048,
-            logical_total_size_text="2.00 KB",
-            active_total_size_bytes=1024,
-            active_total_size_text="1.00 KB",
-            deleted_total_size_bytes=1024,
-            deleted_total_size_text="1.00 KB",
-            by_type={"audio": 1024, "image": 1024},
             status="ok",
         ),
     )
@@ -91,7 +84,8 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "[Database]" in out
         assert "Backend           : sqlite" in out
         assert "[Assets]" in out
-        assert "Logical Total     : 2.00 KB" in out
+        assert "Filesystem Size   : 3.00 KB" in out
+        assert "Logical Total" not in out
         assert "[Arq Configuration]" in out
         assert "Docker Start Wait : 10" in out
         assert "Redis Status      : Connected" in out

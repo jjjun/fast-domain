@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.config import config as fast_domain_config
 from fast_domain.logging import get_logger
 
@@ -36,13 +35,6 @@ class AssetInfo:
     filesystem_size_bytes: int
     filesystem_size_text: str
     filesystem_file_count: int
-    logical_total_size_bytes: int
-    logical_total_size_text: str
-    active_total_size_bytes: int
-    active_total_size_text: str
-    deleted_total_size_bytes: int
-    deleted_total_size_text: str
-    by_type: dict[str, int] = field(default_factory=dict)
     status: str = "ok"
     error: str = ""
 
@@ -244,102 +236,8 @@ def _empty_asset_info(*, enabled: bool, upload_root: str, status: str, error: st
         filesystem_size_bytes=0,
         filesystem_size_text=format_size(0),
         filesystem_file_count=0,
-        logical_total_size_bytes=0,
-        logical_total_size_text=format_size(0),
-        active_total_size_bytes=0,
-        active_total_size_text=format_size(0),
-        deleted_total_size_bytes=0,
-        deleted_total_size_text=format_size(0),
-        by_type={asset_type.value: 0 for asset_type in AssetType},
         status=status,
         error=error,
-    )
-
-
-async def _collect_asset_info_async(session: AsyncSession | None) -> AssetInfo:
-    upload_root = fast_domain_config.files.resolve_upload_kind_path(
-        fast_domain_config.data_path,
-        "asset",
-    ) or ""
-    filesystem_size, file_count = _collect_directory_stats(upload_root)
-
-    if not fast_domain_config.assets.enable:
-        asset_info = _empty_asset_info(
-            enabled=False,
-            upload_root=upload_root,
-            status="disabled",
-        )
-        asset_info.filesystem_size_bytes = filesystem_size
-        asset_info.filesystem_size_text = format_size(filesystem_size)
-        asset_info.filesystem_file_count = file_count
-        return asset_info
-
-    if session is None:
-        asset_info = _empty_asset_info(
-            enabled=True,
-            upload_root=upload_root,
-            status="unavailable",
-            error="Async session is not available",
-        )
-        asset_info.filesystem_size_bytes = filesystem_size
-        asset_info.filesystem_size_text = format_size(filesystem_size)
-        asset_info.filesystem_file_count = file_count
-        return asset_info
-
-    try:
-        total_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0))
-        )
-        active_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                AssetItemModel.deleted_at.is_(None)
-            )
-        )
-        deleted_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                AssetItemModel.deleted_at.is_not(None)
-            )
-        )
-        by_type_result = await session.execute(
-            select(
-                AssetItemModel.type,
-                func.coalesce(func.sum(AssetItemModel.size_bytes), 0),
-            ).group_by(AssetItemModel.type)
-        )
-    except Exception as exc:
-        asset_info = _empty_asset_info(
-            enabled=True,
-            upload_root=upload_root,
-            status="unavailable",
-            error=str(exc),
-        )
-        asset_info.filesystem_size_bytes = filesystem_size
-        asset_info.filesystem_size_text = format_size(filesystem_size)
-        asset_info.filesystem_file_count = file_count
-        return asset_info
-
-    by_type = {asset_type.value: 0 for asset_type in AssetType}
-    for asset_type, total in by_type_result.all():
-        key = asset_type.value if isinstance(asset_type, AssetType) else str(asset_type)
-        by_type[key] = int(total or 0)
-
-    logical_total = int(total_result.scalar_one() or 0)
-    active_total = int(active_result.scalar_one() or 0)
-    deleted_total = int(deleted_result.scalar_one() or 0)
-    return AssetInfo(
-        enabled=True,
-        upload_root=upload_root,
-        filesystem_size_bytes=filesystem_size,
-        filesystem_size_text=format_size(filesystem_size),
-        filesystem_file_count=file_count,
-        logical_total_size_bytes=logical_total,
-        logical_total_size_text=format_size(logical_total),
-        active_total_size_bytes=active_total,
-        active_total_size_text=format_size(active_total),
-        deleted_total_size_bytes=deleted_total,
-        deleted_total_size_text=format_size(deleted_total),
-        by_type=by_type,
-        status="ok",
     )
 
 
@@ -378,6 +276,7 @@ async def _collect_asset_info_with_phase_async(
     )
 
     assets_start = time.perf_counter()
+    _ = session
 
     if not fast_domain_config.assets.enable:
         asset_info = _empty_asset_info(
@@ -390,71 +289,12 @@ async def _collect_asset_info_with_phase_async(
         asset_info.filesystem_file_count = file_count
         return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
 
-    if session is None:
-        asset_info = _empty_asset_info(
-            enabled=True,
-            upload_root=upload_root,
-            status="unavailable",
-            error="Async session is not available",
-        )
-        asset_info.filesystem_size_bytes = filesystem_size
-        asset_info.filesystem_size_text = format_size(filesystem_size)
-        asset_info.filesystem_file_count = file_count
-        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
-
-    try:
-        total_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0))
-        )
-        active_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                AssetItemModel.deleted_at.is_(None)
-            )
-        )
-        deleted_result = await session.execute(
-            select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                AssetItemModel.deleted_at.is_not(None)
-            )
-        )
-        by_type_result = await session.execute(
-            select(
-                AssetItemModel.type,
-                func.coalesce(func.sum(AssetItemModel.size_bytes), 0),
-            ).group_by(AssetItemModel.type)
-        )
-    except Exception as exc:
-        asset_info = _empty_asset_info(
-            enabled=True,
-            upload_root=upload_root,
-            status="unavailable",
-            error=str(exc),
-        )
-        asset_info.filesystem_size_bytes = filesystem_size
-        asset_info.filesystem_size_text = format_size(filesystem_size)
-        asset_info.filesystem_file_count = file_count
-        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
-
-    by_type = {asset_type.value: 0 for asset_type in AssetType}
-    for asset_type, total in by_type_result.all():
-        key = asset_type.value if isinstance(asset_type, AssetType) else str(asset_type)
-        by_type[key] = int(total or 0)
-
-    logical_total = int(total_result.scalar_one() or 0)
-    active_total = int(active_result.scalar_one() or 0)
-    deleted_total = int(deleted_result.scalar_one() or 0)
     asset_info = AssetInfo(
         enabled=True,
         upload_root=upload_root,
         filesystem_size_bytes=filesystem_size,
         filesystem_size_text=format_size(filesystem_size),
         filesystem_file_count=file_count,
-        logical_total_size_bytes=logical_total,
-        logical_total_size_text=format_size(logical_total),
-        active_total_size_bytes=active_total,
-        active_total_size_text=format_size(active_total),
-        deleted_total_size_bytes=deleted_total,
-        deleted_total_size_text=format_size(deleted_total),
-        by_type=by_type,
         status="ok",
     )
     return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
@@ -512,61 +352,12 @@ def collect_runtime_info_sync() -> RuntimeInfo:
             fast_domain_config.data_path,
             "asset",
         ) or "",
-        status="disabled" if not fast_domain_config.assets.enable else "unavailable",
-        error="" if not fast_domain_config.assets.enable else "Use API or async context for logical asset stats",
+        status="disabled" if not fast_domain_config.assets.enable else "ok",
+        error="",
     )
     filesystem_size, file_count = _collect_directory_stats(asset_info.upload_root)
     asset_info.filesystem_size_bytes = filesystem_size
     asset_info.filesystem_size_text = format_size(filesystem_size)
     asset_info.filesystem_file_count = file_count
-
-    if fast_domain_config.assets.enable:
-        from repom.database import _db_manager
-
-        try:
-            with _db_manager.get_sync_transaction() as session:
-                logical_total = int(
-                    session.execute(
-                        select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0))
-                    ).scalar_one()
-                )
-                active_total = int(
-                    session.execute(
-                        select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                            AssetItemModel.deleted_at.is_(None)
-                        )
-                    ).scalar_one()
-                )
-                deleted_total = int(
-                    session.execute(
-                        select(func.coalesce(func.sum(AssetItemModel.size_bytes), 0)).where(
-                            AssetItemModel.deleted_at.is_not(None)
-                        )
-                    ).scalar_one()
-                )
-                by_type_result = session.execute(
-                    select(
-                        AssetItemModel.type,
-                        func.coalesce(func.sum(AssetItemModel.size_bytes), 0),
-                    ).group_by(AssetItemModel.type)
-                )
-                by_type_rows = by_type_result.all()
-            by_type = {asset_type.value: 0 for asset_type in AssetType}
-            for asset_type, total in by_type_rows:
-                key = asset_type.value if isinstance(asset_type, AssetType) else str(asset_type)
-                by_type[key] = int(total or 0)
-
-            asset_info.logical_total_size_bytes = logical_total
-            asset_info.logical_total_size_text = format_size(logical_total)
-            asset_info.active_total_size_bytes = active_total
-            asset_info.active_total_size_text = format_size(active_total)
-            asset_info.deleted_total_size_bytes = deleted_total
-            asset_info.deleted_total_size_text = format_size(deleted_total)
-            asset_info.by_type = by_type
-            asset_info.status = "ok"
-            asset_info.error = ""
-        except Exception as exc:
-            asset_info.status = "unavailable"
-            asset_info.error = str(exc)
 
     return RuntimeInfo(app=app_info, database=database_info, assets=asset_info)

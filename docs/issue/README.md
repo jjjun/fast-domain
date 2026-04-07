@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#062: /info の phase 深掘りと軽量レスポンス最適化](active/062_info_endpoint_phase_deep_dive_and_lightweight_response.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
