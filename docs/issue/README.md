@@ -55,8 +55,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#062: /info の phase 深掘りと軽量レスポンス最適化](active/062_info_endpoint_phase_deep_dive_and_lightweight_response.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -121,6 +119,7 @@ Fast Domain プロジェクトの問題管理。
 - [#056: assets の visibility 導入と asset-aware media 配信 endpoint 整備](completed/056_asset_visibility_and_media_delivery.md)
 - [#057: auth の admin 向けユーザ管理と role ベース認可への整理](completed/057_auth_admin_user_management.md)
 - [#061: dashboard 同時アクセス時の API 遅延改善と phase 計測基盤](completed/061_dashboard_concurrent_api_latency_and_phase_instrumentation.md)
+- [#062: /info の phase 深掘りと軽量レスポンス最適化](completed/062_info_endpoint_phase_deep_dive_and_lightweight_response.md)
 
 
 
