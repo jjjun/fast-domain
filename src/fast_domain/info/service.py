@@ -180,7 +180,11 @@ def _collect_database_info_sync() -> DatabaseInfo:
     )
 
 
-async def _collect_database_info_async(session: AsyncSession | None) -> DatabaseInfo:
+async def _collect_database_info_async(
+    session: AsyncSession | None,
+    *,
+    include_database_size: bool = False,
+) -> DatabaseInfo:
     from repom.config import config as repom_config
 
     if repom_config.db_type == "sqlite":
@@ -196,6 +200,14 @@ async def _collect_database_info_async(session: AsyncSession | None) -> Database
                 size_text="N/A",
                 status="unavailable",
                 error="Async session is not available",
+            )
+        if not include_database_size:
+            return DatabaseInfo(
+                backend="postgres",
+                target=target,
+                size_bytes=None,
+                size_text="N/A (skipped)",
+                status="ok",
             )
         try:
             result = await session.execute(
@@ -304,6 +316,7 @@ async def collect_runtime_info(
     session: AsyncSession | None = None,
     *,
     include_assets_fs: bool = True,
+    include_database_size: bool = False,
 ) -> RuntimeInfo:
     total_start = time.perf_counter()
     app_info = AppInfo(
@@ -316,7 +329,10 @@ async def collect_runtime_info(
     )
 
     database_start = time.perf_counter()
-    database_info = await _collect_database_info_async(session)
+    database_info = await _collect_database_info_async(
+        session,
+        include_database_size=include_database_size,
+    )
     database_elapsed_ms = (time.perf_counter() - database_start) * 1000
 
     asset_info, assets_filesystem_elapsed_ms, assets_elapsed_ms = await _collect_asset_info_with_phase_async(

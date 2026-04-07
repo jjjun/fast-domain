@@ -21,6 +21,14 @@ async def get_runtime_info(
         True,
         description="When false, skip filesystem scan for asset upload directories.",
     ),
+    include_database_size: bool = Query(
+        False,
+        description="When true, include PostgreSQL database size query in the response.",
+    ),
 ):
-    info = await collect_runtime_info(session, include_assets_fs=include_assets_fs)
+    info = await collect_runtime_info(
+        session,
+        include_assets_fs=include_assets_fs,
+        include_database_size=include_database_size,
+    )
     return info.to_dict()

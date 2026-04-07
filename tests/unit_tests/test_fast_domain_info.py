@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from fast_domain.info.service import AppInfo, AssetInfo, DatabaseInfo, RuntimeInfo
 
@@ -132,3 +133,30 @@ async def test_collect_database_info_async_unsupported_backend_uses_db_url(monke
     assert info.target == "unsupported://db.example.local/test"
     assert info.status == "unsupported"
     assert "Unsupported database backend" in info.error
+
+
+@pytest.mark.asyncio
+async def test_collect_database_info_async_postgres_skips_size_query_by_default(monkeypatch):
+    from fast_domain.info.service import _collect_database_info_async
+
+    fake_config = SimpleNamespace(
+        db_type="postgres",
+        db_name="app_db",
+        postgres_db="",
+        db_url="postgresql+psycopg://user:pass@localhost:5432/app_db",
+    )
+    mock_session = Mock()
+
+    monkeypatch.setattr("repom.config.config", fake_config)
+
+    info = await _collect_database_info_async(
+        session=mock_session,
+        include_database_size=False,
+    )
+
+    mock_session.execute.assert_not_called()
+    assert info.backend == "postgres"
+    assert info.target == "app_db"
+    assert info.size_bytes is None
+    assert info.size_text == "N/A (skipped)"
+    assert info.status == "ok"

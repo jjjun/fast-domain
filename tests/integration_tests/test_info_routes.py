@@ -162,3 +162,12 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     assert data["assets"]["filesystem_file_count"] == 0
     assert data["assets"]["filesystem_size_bytes"] == 0
     assert "logical_total_size_bytes" not in data["assets"]
+
+
+@pytest.mark.asyncio
+async def test_get_info_accepts_include_database_size_query(info_api_client):
+    response = info_api_client.get("/info?include_database_size=false")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "database" in data
