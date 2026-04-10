@@ -6,16 +6,19 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.config import config as fast_domain_config
+from fast_domain.invoke.models import TaskLog
 from fast_domain.logging import get_logger
 
 logger = get_logger(__name__)
 
 _FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _fs_stats_cache: dict[str, tuple[float, int, int]] = {}
+_TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
+_task_log_count_cache: tuple[float, int] | None = None
 
 
 @dataclass
@@ -47,6 +50,7 @@ class AppInfo:
     assets_enabled: bool
     auth_enabled: bool
     arq_enabled: bool
+    task_log_count: int | None
 
 
 @dataclass
@@ -253,6 +257,63 @@ def _empty_asset_info(*, enabled: bool, upload_root: str, status: str, error: st
     )
 
 
+def _get_cached_task_log_count(now: float | None = None) -> int | None:
+    global _task_log_count_cache
+
+    if _task_log_count_cache is None:
+        return None
+
+    current = time.monotonic() if now is None else now
+    cached_at, cached_value = _task_log_count_cache
+    if (current - cached_at) >= _TASK_LOG_COUNT_CACHE_TTL_SECONDS:
+        return None
+
+    return cached_value
+
+
+def _set_cached_task_log_count(value: int, now: float | None = None) -> None:
+    global _task_log_count_cache
+    current = time.monotonic() if now is None else now
+    _task_log_count_cache = (current, value)
+
+
+async def _collect_task_log_count_async(session: AsyncSession | None) -> int | None:
+    cached_value = _get_cached_task_log_count()
+    if cached_value is not None:
+        return cached_value
+
+    if session is None:
+        return None
+
+    try:
+        result = await session.execute(select(func.count()).select_from(TaskLog))
+        count = int(result.scalar_one())
+    except Exception as exc:
+        logger.warning("Failed to collect task log count: %s", exc)
+        return None
+
+    _set_cached_task_log_count(count)
+    return count
+
+
+def _collect_task_log_count_sync() -> int | None:
+    from repom.database import get_reusable_sync_transaction
+
+    cached_value = _get_cached_task_log_count()
+    if cached_value is not None:
+        return cached_value
+
+    try:
+        with get_reusable_sync_transaction() as session:
+            count = int(session.query(TaskLog).count())
+    except Exception as exc:
+        logger.warning("Failed to collect task log count: %s", exc)
+        return None
+
+    _set_cached_task_log_count(count)
+    return count
+
+
 async def _collect_directory_stats_async(
     path_str: str,
     *,
@@ -319,6 +380,10 @@ async def collect_runtime_info(
     include_database_size: bool = False,
 ) -> RuntimeInfo:
     total_start = time.perf_counter()
+    task_log_count_start = time.perf_counter()
+    task_log_count = await _collect_task_log_count_async(session)
+    task_log_count_elapsed_ms = (time.perf_counter() - task_log_count_start) * 1000
+
     app_info = AppInfo(
         root_path=str(fast_domain_config.root_path),
         data_path=str(fast_domain_config.data_path),
@@ -326,6 +391,7 @@ async def collect_runtime_info(
         assets_enabled=bool(fast_domain_config.assets.enable),
         auth_enabled=bool(fast_domain_config.auth.enable),
         arq_enabled=bool(fast_domain_config.arq.enable),
+        task_log_count=task_log_count,
     )
 
     database_start = time.perf_counter()
@@ -341,6 +407,7 @@ async def collect_runtime_info(
     )
 
     total_elapsed_ms = (time.perf_counter() - total_start) * 1000
+    logger.info("endpoint=/info phase=task_log_count elapsed_ms=%.2f", task_log_count_elapsed_ms)
     logger.info("endpoint=/info phase=database elapsed_ms=%.2f", database_elapsed_ms)
     logger.info(
         "endpoint=/info phase=assets_filesystem elapsed_ms=%.2f",
@@ -360,6 +427,7 @@ def collect_runtime_info_sync() -> RuntimeInfo:
         assets_enabled=bool(fast_domain_config.assets.enable),
         auth_enabled=bool(fast_domain_config.auth.enable),
         arq_enabled=bool(fast_domain_config.arq.enable),
+        task_log_count=_collect_task_log_count_sync(),
     )
     database_info = _collect_database_info_sync()
     asset_info = _empty_asset_info(

@@ -11,6 +11,7 @@ from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
 )
+from fast_domain.invoke.models import TaskLog
 
 
 @pytest.fixture
@@ -47,6 +48,17 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     finally:
         if hasattr(app, "dependency_overrides"):
             app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def clear_info_service_caches():
+    from fast_domain.info import service
+
+    service._task_log_count_cache = None
+    service._fs_stats_cache.clear()
+    yield
+    service._task_log_count_cache = None
+    service._fs_stats_cache.clear()
 
 
 @pytest.mark.asyncio
@@ -104,6 +116,24 @@ async def test_get_info_returns_runtime_information(
             deleted_at=datetime.now(timezone.utc),
         )
     )
+    async_db_test.add(
+        TaskLog(
+            task_name="repom.backup",
+            error_type="",
+            message="ok",
+            is_running=False,
+            pid=1234,
+        )
+    )
+    async_db_test.add(
+        TaskLog(
+            task_name="task-logs.cleanup-task-logs",
+            error_type="",
+            message="ok",
+            is_running=False,
+            pid=1235,
+        )
+    )
     await async_db_test.commit()
 
     try:
@@ -112,6 +142,7 @@ async def test_get_info_returns_runtime_information(
 
         data = response.json()
         assert data["app"]["assets_enabled"] is True
+        assert data["app"]["task_log_count"] == 2
         assert data["database"]["backend"] in {"sqlite", "postgres"}
         assert data["assets"]["enabled"] is True
         assert data["assets"]["filesystem_file_count"] == 1

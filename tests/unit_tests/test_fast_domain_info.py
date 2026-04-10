@@ -8,9 +8,20 @@ from __future__ import annotations
 
 import pytest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 from fast_domain.info.service import AppInfo, AssetInfo, DatabaseInfo, RuntimeInfo
+
+
+@pytest.fixture(autouse=True)
+def clear_info_service_caches():
+    from fast_domain.info import service
+
+    service._task_log_count_cache = None
+    service._fs_stats_cache.clear()
+    yield
+    service._task_log_count_cache = None
+    service._fs_stats_cache.clear()
 
 
 def _snapshot_arq_config():
@@ -44,6 +55,7 @@ def _sample_runtime_info() -> RuntimeInfo:
             assets_enabled=True,
             auth_enabled=True,
             arq_enabled=True,
+            task_log_count=12,
         ),
         database=DatabaseInfo(
             backend="sqlite",
@@ -87,6 +99,7 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "[Assets]" in out
         assert "Filesystem Size   : 3.00 KB" in out
         assert "Logical Total" not in out
+        assert "Task Log Count    : 12" in out
         assert "[Arq Configuration]" in out
         assert "Docker Start Wait : 10" in out
         assert "Redis Status      : Connected" in out
@@ -160,3 +173,40 @@ async def test_collect_database_info_async_postgres_skips_size_query_by_default(
     assert info.size_bytes is None
     assert info.size_text == "N/A (skipped)"
     assert info.status == "ok"
+
+
+@pytest.mark.asyncio
+async def test_collect_task_log_count_async_uses_12h_cache(monkeypatch):
+    from fast_domain.info import service
+
+    first_result = Mock()
+    first_result.scalar_one.return_value = 7
+
+    session = AsyncMock()
+    session.execute.return_value = first_result
+
+    first = await service._collect_task_log_count_async(session)
+    second = await service._collect_task_log_count_async(session)
+
+    assert first == 7
+    assert second == 7
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
+    from fast_domain.info import service
+
+    second_result = Mock()
+    second_result.scalar_one.return_value = 9
+
+    session = AsyncMock()
+    session.execute.return_value = second_result
+
+    expired_now = service.time.monotonic() - service._TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
+    service._task_log_count_cache = (expired_now, 7)
+
+    refreshed = await service._collect_task_log_count_async(session)
+
+    assert refreshed == 9
+    session.execute.assert_awaited_once()

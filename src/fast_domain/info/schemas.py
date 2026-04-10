@@ -10,6 +10,7 @@ class AppInfoResponse(BaseModel):
     assets_enabled: bool
     auth_enabled: bool
     arq_enabled: bool
+    task_log_count: int | None
 
 
 class DatabaseInfoResponse(BaseModel):

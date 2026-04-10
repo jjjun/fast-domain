@@ -56,6 +56,7 @@ def display_info() -> None:
     print(f"  Assets Enabled    : {info.app.assets_enabled}")
     print(f"  Auth Enabled      : {info.app.auth_enabled}")
     print(f"  Arq Enabled       : {info.app.arq_enabled}")
+    print(f"  Task Log Count    : {info.app.task_log_count}")
     print()
 
     print("[Database]")
