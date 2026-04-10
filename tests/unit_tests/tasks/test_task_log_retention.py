@@ -110,4 +110,5 @@ def test_cleanup_task_logs_allows_cli_override_for_retention_and_include_running
 
 def test_cleanup_task_logs_declares_noon_six_cron_metadata():
     assert cleanup_task_logs.should_track is True
+    assert cleanup_task_logs.api_enabled is True
     assert cleanup_task_logs.arq_cron == {"hour": 12, "minute": 6}

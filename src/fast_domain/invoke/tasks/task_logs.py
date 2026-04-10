@@ -49,7 +49,7 @@ def _cleanup_task_logs(
     }
 
 
-@task(track=True, arq_cron={"hour": 12, "minute": 6})
+@task(track=True, api_enabled=True, arq_cron={"hour": 12, "minute": 6})
 def cleanup_task_logs(c, retention_days: int = None, include_running: bool = False):
     """Delete old TaskLog records using the configured retention window."""
     result = _cleanup_task_logs(
