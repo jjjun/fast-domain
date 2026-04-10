@@ -14,7 +14,7 @@ from fast_domain.logging import get_logger
 
 logger = get_logger(__name__)
 
-_FS_STATS_CACHE_TTL_SECONDS = 60.0
+_FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _fs_stats_cache: dict[str, tuple[float, int, int]] = {}
 
 

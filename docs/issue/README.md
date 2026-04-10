@@ -55,6 +55,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#063: /info の応答項目見直しによる遅延削減](active/063_info_endpoint_response_scope_reduction_for_latency.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
