@@ -71,7 +71,7 @@ class MeResponse(BaseModel):
     """Current user response schema."""
 
     id: int = Field(..., description="User id.", examples=[1])
-    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    email: str = Field(..., description="User email.", examples=["user@example.com"])
     role: str = Field(..., description="User role.", examples=["user"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(
@@ -125,7 +125,7 @@ class ManagedUserRead(BaseModel):
     """Read schema for managed user APIs without FastAPI Users internals."""
 
     id: int = Field(..., description="User id.", examples=[1])
-    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    email: str = Field(..., description="User email.", examples=["user@example.com"])
     role: str = Field(..., description="User role.", examples=["user"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
@@ -270,7 +270,7 @@ class ProfileResponse(BaseModel):
     """Profile response schema."""
 
     id: int = Field(..., description="User id.", examples=[1])
-    email: EmailStr = Field(..., description="User email.", examples=["user@example.com"])
+    email: str = Field(..., description="User email.", examples=["user@example.com"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
 
