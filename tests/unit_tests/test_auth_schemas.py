@@ -9,6 +9,7 @@ from fast_domain.auth.schemas import (
     ErrorResponse,
     LoginRequest,
     LogoutResponse,
+    ManagedUserRead,
     MeResponse,
     ProfileResponse,
     ProfileUpdateRequest,
@@ -97,6 +98,17 @@ class TestMeResponse:
         )
         assert response.display_name == user.display_name
 
+    def test_accepts_legacy_localhost_email(self):
+        response = MeResponse(
+            id=1,
+            email="admin@localhost",
+            role="admin",
+            display_name="Local Admin",
+            avatar_url=None,
+            is_active=True,
+        )
+        assert response.email == "admin@localhost"
+
 
 class TestProfileSchemas:
     def test_profile_update_request(self):
@@ -112,6 +124,28 @@ class TestProfileSchemas:
             avatar_url=None,
         )
         assert response.display_name == "Updated Name"
+
+    def test_profile_response_accepts_legacy_localhost_email(self):
+        response = ProfileResponse(
+            id=1,
+            email="admin@localhost",
+            display_name="Updated Name",
+            avatar_url=None,
+        )
+        assert response.email == "admin@localhost"
+
+
+class TestManagedUserRead:
+    def test_accepts_legacy_localhost_email(self):
+        response = ManagedUserRead(
+            id=1,
+            email="admin@localhost",
+            role="admin",
+            display_name="Local Admin",
+            avatar_url=None,
+            is_active=True,
+        )
+        assert response.email == "admin@localhost"
 
 
 class TestUserSchemas:
