@@ -34,6 +34,7 @@ class AssetInfoResponse(BaseModel):
 
 
 class RuntimeInfoResponse(BaseModel):
+    response_cache_refresh_at: str | None = None
     app: AppInfoResponse
     database: DatabaseInfoResponse
     assets: AssetInfoResponse

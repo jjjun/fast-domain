@@ -50,6 +50,7 @@ def _restore_arq_config(snapshot):
 
 def _sample_runtime_info() -> RuntimeInfo:
     return RuntimeInfo(
+        response_cache_refresh_at="2026-04-11T01:00:00+00:00",
         app=AppInfo(
             root_path="/test/root",
             data_path="/test/data",
@@ -333,6 +334,7 @@ async def test_collect_runtime_info_uses_response_cache_for_same_query(monkeypat
     )
 
     assert first is second
+    assert first.response_cache_refresh_at is not None
     assert task_calls == 1
     assert database_calls == 1
     assert assets_calls == 1
@@ -403,10 +405,14 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
     from fast_domain.info import service
 
     monotonic_now = 1000.0
+    wall_clock_now = 1_700_000_000.0
     task_calls = 0
 
     def fake_monotonic():
         return monotonic_now
+
+    def fake_time():
+        return wall_clock_now
 
     async def fake_task_log_count(_: object):
         nonlocal task_calls
@@ -438,6 +444,7 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
         )
 
     monkeypatch.setattr(service.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(service.time, "time", fake_time)
     monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
     monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
@@ -448,6 +455,7 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
         include_database_size=False,
     )
     monotonic_now += service._RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
+    wall_clock_now += service._RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
     second = await service.collect_runtime_info(
         session=None,
         include_assets_fs=True,
@@ -455,5 +463,6 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
     )
 
     assert first is not second
+    assert first.response_cache_refresh_at != second.response_cache_refresh_at
     assert first.app.task_log_count == 1
     assert second.app.task_log_count == 2

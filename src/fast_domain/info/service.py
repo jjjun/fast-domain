@@ -20,8 +20,8 @@ _FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _fs_stats_cache: dict[str, tuple[float, int, int, float]] = {}
 _TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _task_log_count_cache: tuple[float, int] | None = None
-_RUNTIME_INFO_CACHE_TTL_SECONDS = 60.0
-_runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo"]] = {}
+_RUNTIME_INFO_CACHE_TTL_SECONDS = 60 * 60.0
+_runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo", float]] = {}
 
 
 @dataclass
@@ -59,6 +59,7 @@ class AppInfo:
 
 @dataclass
 class RuntimeInfo:
+    response_cache_refresh_at: str | None
     app: AppInfo
     database: DatabaseInfo
     assets: AssetInfo
@@ -90,7 +91,7 @@ def _get_cached_runtime_info(
     if cached is None:
         return None
 
-    cached_at, cached_value = cached
+    cached_at, cached_value, _refresh_at = cached
     if (current - cached_at) >= _RUNTIME_INFO_CACHE_TTL_SECONDS:
         return None
 
@@ -105,11 +106,13 @@ def _set_cached_runtime_info(
     now: float | None = None,
 ) -> None:
     current = time.monotonic() if now is None else now
+    refresh_at = time.time() + _RUNTIME_INFO_CACHE_TTL_SECONDS
+    value.response_cache_refresh_at = _format_refresh_at(refresh_at)
     cache_key = _make_runtime_info_cache_key(
         include_assets_fs=include_assets_fs,
         include_database_size=include_database_size,
     )
-    _runtime_info_cache[cache_key] = (current, value)
+    _runtime_info_cache[cache_key] = (current, value, refresh_at)
 
 
 def format_size(size_bytes: int | None) -> str:
@@ -491,7 +494,12 @@ async def collect_runtime_info(
     logger.info("endpoint=/info phase=assets elapsed_ms=%.2f", assets_elapsed_ms)
     logger.info("endpoint=/info phase=total elapsed_ms=%.2f", total_elapsed_ms)
 
-    runtime_info = RuntimeInfo(app=app_info, database=database_info, assets=asset_info)
+    runtime_info = RuntimeInfo(
+        response_cache_refresh_at=None,
+        app=app_info,
+        database=database_info,
+        assets=asset_info,
+    )
     _set_cached_runtime_info(
         runtime_info,
         include_assets_fs=include_assets_fs,
@@ -525,4 +533,9 @@ def collect_runtime_info_sync() -> RuntimeInfo:
     asset_info.filesystem_size_text = format_size(filesystem_size)
     asset_info.filesystem_file_count = file_count
 
-    return RuntimeInfo(app=app_info, database=database_info, assets=asset_info)
+    return RuntimeInfo(
+        response_cache_refresh_at=None,
+        app=app_info,
+        database=database_info,
+        assets=asset_info,
+    )

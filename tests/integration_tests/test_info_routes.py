@@ -143,6 +143,7 @@ async def test_get_info_returns_runtime_information(
         assert response.status_code == 200
 
         data = response.json()
+        assert data["response_cache_refresh_at"] is not None
         assert data["app"]["assets_enabled"] is True
         assert data["app"]["task_log_count"] == 2
         assert data["database"]["backend"] in {"sqlite", "postgres"}
@@ -193,6 +194,7 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     assert response.status_code == 200
 
     data = response.json()
+    assert data["response_cache_refresh_at"] is not None
     assert data["assets"]["filesystem_file_count"] == 0
     assert data["assets"]["filesystem_size_bytes"] == 0
     assert data["assets"]["filesystem_cache_refresh_at"] is None
@@ -246,6 +248,7 @@ async def test_get_info_uses_response_cache_for_identical_queries(
     assert second.status_code == 200
     assert database_calls == 1
     assert assets_calls == 1
+    assert first.json()["response_cache_refresh_at"] == second.json()["response_cache_refresh_at"]
 
 
 @pytest.mark.asyncio
@@ -273,3 +276,4 @@ async def test_get_info_separates_response_cache_by_query_parameters(
     assert first.status_code == 200
     assert second.status_code == 200
     assert database_flags == [False, True]
+    assert first.json()["response_cache_refresh_at"] != second.json()["response_cache_refresh_at"]
