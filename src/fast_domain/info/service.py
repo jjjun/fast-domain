@@ -20,6 +20,8 @@ _FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _fs_stats_cache: dict[str, tuple[float, int, int, float]] = {}
 _TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _task_log_count_cache: tuple[float, int] | None = None
+_RUNTIME_INFO_CACHE_TTL_SECONDS = 60.0
+_runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo"]] = {}
 
 
 @dataclass
@@ -63,6 +65,51 @@ class RuntimeInfo:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _make_runtime_info_cache_key(
+    *,
+    include_assets_fs: bool,
+    include_database_size: bool,
+) -> tuple[bool, bool]:
+    return include_assets_fs, include_database_size
+
+
+def _get_cached_runtime_info(
+    *,
+    include_assets_fs: bool,
+    include_database_size: bool,
+    now: float | None = None,
+) -> RuntimeInfo | None:
+    current = time.monotonic() if now is None else now
+    cache_key = _make_runtime_info_cache_key(
+        include_assets_fs=include_assets_fs,
+        include_database_size=include_database_size,
+    )
+    cached = _runtime_info_cache.get(cache_key)
+    if cached is None:
+        return None
+
+    cached_at, cached_value = cached
+    if (current - cached_at) >= _RUNTIME_INFO_CACHE_TTL_SECONDS:
+        return None
+
+    return cached_value
+
+
+def _set_cached_runtime_info(
+    value: RuntimeInfo,
+    *,
+    include_assets_fs: bool,
+    include_database_size: bool,
+    now: float | None = None,
+) -> None:
+    current = time.monotonic() if now is None else now
+    cache_key = _make_runtime_info_cache_key(
+        include_assets_fs=include_assets_fs,
+        include_database_size=include_database_size,
+    )
+    _runtime_info_cache[cache_key] = (current, value)
 
 
 def format_size(size_bytes: int | None) -> str:
@@ -390,6 +437,23 @@ async def collect_runtime_info(
     include_assets_fs: bool = True,
     include_database_size: bool = False,
 ) -> RuntimeInfo:
+    cached_runtime_info = _get_cached_runtime_info(
+        include_assets_fs=include_assets_fs,
+        include_database_size=include_database_size,
+    )
+    if cached_runtime_info is not None:
+        logger.info(
+            "endpoint=/info phase=response_cache status=hit include_assets_fs=%s include_database_size=%s",
+            include_assets_fs,
+            include_database_size,
+        )
+        return cached_runtime_info
+
+    logger.info(
+        "endpoint=/info phase=response_cache status=miss include_assets_fs=%s include_database_size=%s",
+        include_assets_fs,
+        include_database_size,
+    )
     total_start = time.perf_counter()
     task_log_count_start = time.perf_counter()
     task_log_count = await _collect_task_log_count_async(session)
@@ -427,7 +491,13 @@ async def collect_runtime_info(
     logger.info("endpoint=/info phase=assets elapsed_ms=%.2f", assets_elapsed_ms)
     logger.info("endpoint=/info phase=total elapsed_ms=%.2f", total_elapsed_ms)
 
-    return RuntimeInfo(app=app_info, database=database_info, assets=asset_info)
+    runtime_info = RuntimeInfo(app=app_info, database=database_info, assets=asset_info)
+    _set_cached_runtime_info(
+        runtime_info,
+        include_assets_fs=include_assets_fs,
+        include_database_size=include_database_size,
+    )
+    return runtime_info
 
 
 def collect_runtime_info_sync() -> RuntimeInfo:

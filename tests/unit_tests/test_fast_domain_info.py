@@ -19,9 +19,11 @@ def clear_info_service_caches():
 
     service._task_log_count_cache = None
     service._fs_stats_cache.clear()
+    service._runtime_info_cache.clear()
     yield
     service._task_log_count_cache = None
     service._fs_stats_cache.clear()
+    service._runtime_info_cache.clear()
 
 
 def _snapshot_arq_config():
@@ -272,3 +274,186 @@ async def test_collect_directory_stats_async_skips_scan_when_disabled(monkeypatc
     assert size == 0
     assert count == 0
     assert refresh_at is None
+
+
+@pytest.mark.asyncio
+async def test_collect_runtime_info_uses_response_cache_for_same_query(monkeypatch):
+    from fast_domain.info import service
+
+    task_calls = 0
+    database_calls = 0
+    assets_calls = 0
+
+    async def fake_task_log_count(_: object):
+        nonlocal task_calls
+        task_calls += 1
+        return 5
+
+    async def fake_database_info(_: object, *, include_database_size: bool = False):
+        nonlocal database_calls
+        database_calls += 1
+        return DatabaseInfo(
+            backend="sqlite",
+            target="db.sqlite3",
+            size_bytes=None,
+            size_text="N/A",
+            status="ok",
+        )
+
+    async def fake_asset_info(_: object, *, include_assets_fs: bool):
+        nonlocal assets_calls
+        assets_calls += 1
+        return (
+            AssetInfo(
+                enabled=True,
+                upload_root="/tmp/assets",
+                filesystem_size_bytes=10,
+                filesystem_size_text="10 B",
+                filesystem_file_count=1,
+                filesystem_cache_refresh_at="2026-04-11T00:00:00+00:00",
+                status="ok",
+            ),
+            0.0,
+            0.0,
+        )
+
+    monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+
+    first = await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=False,
+    )
+    second = await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=False,
+    )
+
+    assert first is second
+    assert task_calls == 1
+    assert database_calls == 1
+    assert assets_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_collect_runtime_info_separates_response_cache_by_query(monkeypatch):
+    from fast_domain.info import service
+
+    database_flags: list[bool] = []
+    assets_flags: list[bool] = []
+
+    async def fake_task_log_count(_: object):
+        return 5
+
+    async def fake_database_info(_: object, *, include_database_size: bool = False):
+        database_flags.append(include_database_size)
+        return DatabaseInfo(
+            backend="sqlite",
+            target="db.sqlite3",
+            size_bytes=None,
+            size_text="N/A",
+            status="ok",
+        )
+
+    async def fake_asset_info(_: object, *, include_assets_fs: bool):
+        assets_flags.append(include_assets_fs)
+        return (
+            AssetInfo(
+                enabled=True,
+                upload_root="/tmp/assets",
+                filesystem_size_bytes=10,
+                filesystem_size_text="10 B",
+                filesystem_file_count=1,
+                filesystem_cache_refresh_at=None,
+                status="ok",
+            ),
+            0.0,
+            0.0,
+        )
+
+    monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+
+    await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=False,
+    )
+    await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=False,
+        include_database_size=False,
+    )
+    await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=True,
+    )
+
+    assert assets_flags == [True, False, True]
+    assert database_flags == [False, False, True]
+
+
+@pytest.mark.asyncio
+async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypatch):
+    from fast_domain.info import service
+
+    monotonic_now = 1000.0
+    task_calls = 0
+
+    def fake_monotonic():
+        return monotonic_now
+
+    async def fake_task_log_count(_: object):
+        nonlocal task_calls
+        task_calls += 1
+        return task_calls
+
+    async def fake_database_info(_: object, *, include_database_size: bool = False):
+        return DatabaseInfo(
+            backend="sqlite",
+            target="db.sqlite3",
+            size_bytes=None,
+            size_text="N/A",
+            status="ok",
+        )
+
+    async def fake_asset_info(_: object, *, include_assets_fs: bool):
+        return (
+            AssetInfo(
+                enabled=True,
+                upload_root="/tmp/assets",
+                filesystem_size_bytes=10,
+                filesystem_size_text="10 B",
+                filesystem_file_count=1,
+                filesystem_cache_refresh_at=None,
+                status="ok",
+            ),
+            0.0,
+            0.0,
+        )
+
+    monkeypatch.setattr(service.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+
+    first = await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=False,
+    )
+    monotonic_now += service._RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
+    second = await service.collect_runtime_info(
+        session=None,
+        include_assets_fs=True,
+        include_database_size=False,
+    )
+
+    assert first is not second
+    assert first.app.task_log_count == 1
+    assert second.app.task_log_count == 2

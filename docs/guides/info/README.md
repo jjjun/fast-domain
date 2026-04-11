@@ -58,6 +58,8 @@ admin 専用 endpoint です。
 
 `assets.filesystem_cache_refresh_at` は assets upload root の filesystem 集計 cache が次に更新される予定時刻です。UTC の ISO 8601 文字列で返ります。
 
+`GET /info` 自体にも process-local の全体レスポンス cache があります。同一 query 条件の呼び出しでは、約 60 秒の TTL の間は service 全体の再計算を行わず、前回の `RuntimeInfo` をそのまま返します。
+
 ### query parameter
 
 - `include_assets_fs`
@@ -67,6 +69,17 @@ admin 専用 endpoint です。
 - `include_database_size`
   - 既定値は `false`
   - `true` のときだけ PostgreSQL の `pg_database_size(current_database())` を実行します
+
+### 全体レスポンス cache
+
+- cache key には少なくとも `include_assets_fs` と `include_database_size` を含みます
+- 同一 query 条件では process-local cache を共有します
+- query 条件が異なる場合は別 cache として扱います
+- 既存の個別 cache
+  - `task_log_count`
+  - `assets filesystem`
+  は維持されています
+- そのため現状は「全体レスポンス cache の上に、重い項目の個別 cache がある」構成です
 
 ## CLI
 
@@ -87,6 +100,7 @@ CLI は同期版の runtime 情報収集を使います。CLI 表示は API と�
 - assets 情報は `config.assets.enable` と upload path 解決結果を元に返します
 - DB 情報は repom config の backend 設定を元に返します
 - PostgreSQL サイズ取得は既定では無効です
+- `/info` 全体レスポンス cache の TTL は 60 秒です
 - assets filesystem 集計は process-local cache を使うため、`filesystem_cache_refresh_at` は process 内 cache の更新予定を示します
 
 ## 関連テスト

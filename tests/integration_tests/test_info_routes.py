@@ -56,9 +56,11 @@ def clear_info_service_caches():
 
     service._task_log_count_cache = None
     service._fs_stats_cache.clear()
+    service._runtime_info_cache.clear()
     yield
     service._task_log_count_cache = None
     service._fs_stats_cache.clear()
+    service._runtime_info_cache.clear()
 
 
 @pytest.mark.asyncio
@@ -204,3 +206,70 @@ async def test_get_info_accepts_include_database_size_query(info_api_client):
     assert response.status_code == 200
     data = response.json()
     assert "database" in data
+
+
+@pytest.mark.asyncio
+async def test_get_info_uses_response_cache_for_identical_queries(
+    info_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from fast_domain.info import service
+
+    database_calls = 0
+    assets_calls = 0
+
+    async def fake_database_info(session, *, include_database_size: bool = False):
+        nonlocal database_calls
+        database_calls += 1
+        return await service._collect_database_info_async_original(
+            session,
+            include_database_size=include_database_size,
+        )
+
+    async def fake_asset_info(session, *, include_assets_fs: bool):
+        nonlocal assets_calls
+        assets_calls += 1
+        return await service._collect_asset_info_with_phase_async_original(
+            session,
+            include_assets_fs=include_assets_fs,
+        )
+
+    monkeypatch.setattr(service, "_collect_database_info_async_original", service._collect_database_info_async, raising=False)
+    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async_original", service._collect_asset_info_with_phase_async, raising=False)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+
+    first = info_api_client.get("/info")
+    second = info_api_client.get("/info")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert database_calls == 1
+    assert assets_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_get_info_separates_response_cache_by_query_parameters(
+    info_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from fast_domain.info import service
+
+    database_flags: list[bool] = []
+
+    async def fake_database_info(session, *, include_database_size: bool = False):
+        database_flags.append(include_database_size)
+        return await service._collect_database_info_async_original(
+            session,
+            include_database_size=include_database_size,
+        )
+
+    monkeypatch.setattr(service, "_collect_database_info_async_original", service._collect_database_info_async, raising=False)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+
+    first = info_api_client.get("/info?include_database_size=false")
+    second = info_api_client.get("/info?include_database_size=true")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert database_flags == [False, True]
