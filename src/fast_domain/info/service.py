@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from fast_domain.logging import get_logger
 logger = get_logger(__name__)
 
 _FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
-_fs_stats_cache: dict[str, tuple[float, int, int]] = {}
+_fs_stats_cache: dict[str, tuple[float, int, int, float]] = {}
 _TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _task_log_count_cache: tuple[float, int] | None = None
 
@@ -38,6 +39,7 @@ class AssetInfo:
     filesystem_size_bytes: int
     filesystem_size_text: str
     filesystem_file_count: int
+    filesystem_cache_refresh_at: str | None = None
     status: str = "ok"
     error: str = ""
 
@@ -77,6 +79,12 @@ def format_size(size_bytes: int | None) -> str:
         if size < 1024 or unit == units[-1]:
             return f"{size:.2f} {unit}"
     return f"{size_bytes} B"
+
+
+def _format_refresh_at(refresh_at: float | None) -> str | None:
+    if refresh_at is None:
+        return None
+    return datetime.fromtimestamp(refresh_at, tz=timezone.utc).isoformat()
 
 
 def _collect_directory_stats(path_str: str) -> tuple[int, int]:
@@ -318,19 +326,20 @@ async def _collect_directory_stats_async(
     path_str: str,
     *,
     include_assets_fs: bool,
-) -> tuple[int, int, float]:
+) -> tuple[int, int, float | None, float]:
     phase_start = time.perf_counter()
     if not include_assets_fs:
-        return 0, 0, (time.perf_counter() - phase_start) * 1000
+        return 0, 0, None, (time.perf_counter() - phase_start) * 1000
 
     now = time.monotonic()
     cached = _fs_stats_cache.get(path_str)
     if cached and (now - cached[0]) < _FS_STATS_CACHE_TTL_SECONDS:
-        return cached[1], cached[2], (time.perf_counter() - phase_start) * 1000
+        return cached[1], cached[2], cached[3], (time.perf_counter() - phase_start) * 1000
 
     total_size, file_count = await asyncio.to_thread(_collect_directory_stats, path_str)
-    _fs_stats_cache[path_str] = (now, total_size, file_count)
-    return total_size, file_count, (time.perf_counter() - phase_start) * 1000
+    refresh_at = time.time() + _FS_STATS_CACHE_TTL_SECONDS
+    _fs_stats_cache[path_str] = (now, total_size, file_count, refresh_at)
+    return total_size, file_count, refresh_at, (time.perf_counter() - phase_start) * 1000
 
 
 async def _collect_asset_info_with_phase_async(
@@ -343,7 +352,7 @@ async def _collect_asset_info_with_phase_async(
         "asset",
     ) or ""
 
-    filesystem_size, file_count, filesystem_elapsed_ms = await _collect_directory_stats_async(
+    filesystem_size, file_count, filesystem_refresh_at, filesystem_elapsed_ms = await _collect_directory_stats_async(
         upload_root,
         include_assets_fs=include_assets_fs,
     )
@@ -360,6 +369,7 @@ async def _collect_asset_info_with_phase_async(
         asset_info.filesystem_size_bytes = filesystem_size
         asset_info.filesystem_size_text = format_size(filesystem_size)
         asset_info.filesystem_file_count = file_count
+        asset_info.filesystem_cache_refresh_at = _format_refresh_at(filesystem_refresh_at)
         return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
 
     asset_info = AssetInfo(
@@ -368,6 +378,7 @@ async def _collect_asset_info_with_phase_async(
         filesystem_size_bytes=filesystem_size,
         filesystem_size_text=format_size(filesystem_size),
         filesystem_file_count=file_count,
+        filesystem_cache_refresh_at=_format_refresh_at(filesystem_refresh_at),
         status="ok",
     )
     return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000

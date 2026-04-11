@@ -147,6 +147,7 @@ async def test_get_info_returns_runtime_information(
         assert data["assets"]["enabled"] is True
         assert data["assets"]["filesystem_file_count"] == 1
         assert data["assets"]["filesystem_size_bytes"] == 300
+        assert data["assets"]["filesystem_cache_refresh_at"] is not None
         assert "logical_total_size_bytes" not in data["assets"]
         assert "active_total_size_bytes" not in data["assets"]
         assert "deleted_total_size_bytes" not in data["assets"]
@@ -192,6 +193,7 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     data = response.json()
     assert data["assets"]["filesystem_file_count"] == 0
     assert data["assets"]["filesystem_size_bytes"] == 0
+    assert data["assets"]["filesystem_cache_refresh_at"] is None
     assert "logical_total_size_bytes" not in data["assets"]
 
 

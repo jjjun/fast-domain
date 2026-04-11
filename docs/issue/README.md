@@ -55,7 +55,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#063: /info の応答項目見直しによる遅延削減](active/063_info_endpoint_response_scope_reduction_for_latency.md)
+- [#064: /info 全体レスポンスの process-local cache 導入](active/064_info_full_response_process_local_cache.md)
 
 ## ✅ Completed Issues
 
@@ -122,6 +122,7 @@ Fast Domain プロジェクトの問題管理。
 - [#057: auth の admin 向けユーザ管理と role ベース認可への整理](completed/057_auth_admin_user_management.md)
 - [#061: dashboard 同時アクセス時の API 遅延改善と phase 計測基盤](completed/061_dashboard_concurrent_api_latency_and_phase_instrumentation.md)
 - [#062: /info の phase 深掘りと軽量レスポンス最適化](completed/062_info_endpoint_phase_deep_dive_and_lightweight_response.md)
+- [#063: /info の応答項目見直しによる遅延削減](completed/063_info_endpoint_response_scope_reduction_for_latency.md)
 
 
 

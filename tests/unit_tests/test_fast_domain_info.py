@@ -70,6 +70,7 @@ def _sample_runtime_info() -> RuntimeInfo:
             filesystem_size_bytes=3072,
             filesystem_size_text="3.00 KB",
             filesystem_file_count=2,
+            filesystem_cache_refresh_at="2026-04-11T03:00:00+00:00",
             status="ok",
         ),
     )
@@ -210,3 +211,64 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
 
     assert refreshed == 9
     session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cached_value(monkeypatch):
+    from fast_domain.info import service
+
+    monotonic_now = 1000.0
+    wall_clock_now = 1_700_000_000.0
+    calls: list[str] = []
+
+    def fake_monotonic():
+        return monotonic_now
+
+    def fake_time():
+        return wall_clock_now
+
+    def fake_collect(path_str: str):
+        calls.append(path_str)
+        return 300, 2
+
+    monkeypatch.setattr(service.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(service.time, "time", fake_time)
+    monkeypatch.setattr(service, "_collect_directory_stats", fake_collect)
+
+    first_size, first_count, first_refresh_at, _ = await service._collect_directory_stats_async(
+        "/tmp/assets",
+        include_assets_fs=True,
+    )
+    monotonic_now += 60.0
+    wall_clock_now += 60.0
+    second_size, second_count, second_refresh_at, _ = await service._collect_directory_stats_async(
+        "/tmp/assets",
+        include_assets_fs=True,
+    )
+
+    assert first_size == 300
+    assert first_count == 2
+    assert first_refresh_at == wall_clock_now - 60.0 + service._FS_STATS_CACHE_TTL_SECONDS
+    assert second_size == 300
+    assert second_count == 2
+    assert second_refresh_at == first_refresh_at
+    assert calls == ["/tmp/assets"]
+
+
+@pytest.mark.asyncio
+async def test_collect_directory_stats_async_skips_scan_when_disabled(monkeypatch):
+    from fast_domain.info import service
+
+    def _raise_if_called(_: str):
+        raise AssertionError("filesystem scan must not run")
+
+    monkeypatch.setattr(service, "_collect_directory_stats", _raise_if_called)
+
+    size, count, refresh_at, _ = await service._collect_directory_stats_async(
+        "/tmp/assets",
+        include_assets_fs=False,
+    )
+
+    assert size == 0
+    assert count == 0
+    assert refresh_at is None

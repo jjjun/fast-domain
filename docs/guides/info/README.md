@@ -1,58 +1,72 @@
 # Runtime Info Guide
 
-`fast_domain.info` は、現在の runtime 状態を確認するための feature です。  
-主に `/info` API と `fast-domain-info` コマンドから、アプリ設定・DB・assets の状態を確認します。
+`fast_domain.info` は runtime 情報を確認するための feature です。主な入口は `GET /info` API と `fast-domain-info` CLI です。
 
-## 現在の構成
+## 実装の入口
 
 - config: `src/fast_domain/info/config.py`
 - API: `src/fast_domain/info/api/routes.py`
 - service: `src/fast_domain/info/service.py`
 - tasks: `src/fast_domain/info/tasks/`
 
-## 有効化
+## feature の有効化
 
-`info` は現状、デフォルトで有効です。
+`info` は feature declaration ベースで有効化されます。
 
 ```python
 config.info.enable = True
 ```
 
-feature declaration により、`config.info.enable = True` のとき `config.info.router_path` が router discovery に追加されます。
+`config.info.enable = True` と `config.info.router_path` により、router discovery で `/info` が登録されます。設定判断は `config.py` の生値だけでなく、`config_hook` を通した最終設定で行ってください。
 
-## 現在の API
+## API
 
 ### `GET /info`
 
-現在は admin 限定 endpoint です。
+admin 専用 endpoint です。
 
-期待値:
+期待する認可:
 
 - 未認証: `401`
 - 認証済み user: `403`
 - 認証済み admin: `200`
 
-返却内容の中心:
+主なレスポンス項目:
 
-- app
+- `app`
   - `root_path`
   - `data_path`
   - `tasks_enabled`
   - `assets_enabled`
   - `auth_enabled`
   - `arq_enabled`
-- database
-  - backend
-  - target
-  - size
-  - status
-- assets
-  - enabled
-  - upload root
-  - filesystem size
-  - logical size
-  - active / deleted size
-  - type ごとの集計
+  - `task_log_count`
+- `database`
+  - `backend`
+  - `target`
+  - `size_bytes`
+  - `size_text`
+  - `status`
+- `assets`
+  - `enabled`
+  - `upload_root`
+  - `filesystem_size_bytes`
+  - `filesystem_size_text`
+  - `filesystem_file_count`
+  - `filesystem_cache_refresh_at`
+  - `status`
+
+`assets.filesystem_cache_refresh_at` は assets upload root の filesystem 集計 cache が次に更新される予定時刻です。UTC の ISO 8601 文字列で返ります。
+
+### query parameter
+
+- `include_assets_fs`
+  - 既定値は `true`
+  - `false` のときは assets upload root の filesystem 走査を行いません
+  - `false` のとき `filesystem_*` は `0`、`filesystem_cache_refresh_at` は `null` です
+- `include_database_size`
+  - 既定値は `false`
+  - `true` のときだけ PostgreSQL の `pg_database_size(current_database())` を実行します
 
 ## CLI
 
@@ -60,17 +74,20 @@ feature declaration により、`config.info.enable = True` のとき `config.in
 poetry run fast-domain-info
 ```
 
-Invoke 経由:
+Invoke task:
 
 ```bash
 poetry run invoke info.fast-domain-info
 ```
 
-## 実装上の注意
+CLI は同期版の runtime 情報収集を使います。CLI 表示は API と同じデータ源を使いますが、表示整形は CLI 側で行います。
 
-- assets 情報は `config.assets.enable` や upload path 解決結果に依存する
-- DB 情報は repom config の backend 設定に依存する
-- `config.py` の値だけではなく、`CONFIG_HOOK` 適用後の最終設定を見る必要がある
+## 運用メモ
+
+- assets 情報は `config.assets.enable` と upload path 解決結果を元に返します
+- DB 情報は repom config の backend 設定を元に返します
+- PostgreSQL サイズ取得は既定では無効です
+- assets filesystem 集計は process-local cache を使うため、`filesystem_cache_refresh_at` は process 内 cache の更新予定を示します
 
 ## 関連テスト
 
@@ -78,7 +95,7 @@ poetry run invoke info.fast-domain-info
 - `tests/integration_tests/test_info_auth_routes.py`
 - `tests/unit_tests/test_fast_domain_info.py`
 
-## 関連ガイド
+## 関連 guide
 
 - [Config Hook Guide](../config_hook.md)
 - [Feature Declaration Guide](../feature/feature_declaration_guide.md)

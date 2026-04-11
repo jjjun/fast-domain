@@ -28,6 +28,7 @@ class AssetInfoResponse(BaseModel):
     filesystem_size_bytes: int
     filesystem_size_text: str
     filesystem_file_count: int
+    filesystem_cache_refresh_at: str | None = None
     status: str
     error: str = ""
 
