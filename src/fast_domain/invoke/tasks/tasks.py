@@ -25,12 +25,19 @@ def _format_cron_metadata(arq_cron: dict) -> str:
     hour = arq_cron.get("hour")
     minute = arq_cron.get("minute")
 
-    if isinstance(hour, int) and isinstance(minute, int):
-        return f"{hour:02d}:{minute:02d}"
-    if isinstance(hour, int):
-        return f"{hour:02d}:--"
-    if isinstance(minute, int):
-        return f"every hour at :{minute:02d}"
+    hour_values = [hour] if isinstance(hour, int) else sorted(hour) if isinstance(hour, set) else []
+    minute_values = [minute] if isinstance(minute, int) else sorted(minute) if isinstance(minute, set) else []
+
+    if hour_values and minute_values:
+        return ", ".join(
+            f"{hour_value:02d}:{minute_value:02d}"
+            for hour_value in hour_values
+            for minute_value in minute_values
+        )
+    if hour_values:
+        return ", ".join(f"{hour_value:02d}:--" for hour_value in hour_values)
+    if minute_values:
+        return "every hour at " + ", ".join(f":{minute_value:02d}" for minute_value in minute_values)
 
     ordered_keys = ("name", "timeout", "max_tries")
     extra = " ".join(f"{key}={arq_cron[key]}" for key in ordered_keys if key in arq_cron)
@@ -41,12 +48,15 @@ def _cron_sort_key(arq_cron: dict) -> tuple[int, int, int, str]:
     hour = arq_cron.get("hour")
     minute = arq_cron.get("minute")
 
-    if isinstance(hour, int) and isinstance(minute, int):
-        return (0, hour, minute, "")
-    if isinstance(hour, int):
-        return (0, hour, 99, "")
-    if isinstance(minute, int):
-        return (1, 99, minute, "")
+    hour_values = [hour] if isinstance(hour, int) else sorted(hour) if isinstance(hour, set) else []
+    minute_values = [minute] if isinstance(minute, int) else sorted(minute) if isinstance(minute, set) else []
+
+    if hour_values and minute_values:
+        return (0, hour_values[0], minute_values[0], "")
+    if hour_values:
+        return (0, hour_values[0], 99, "")
+    if minute_values:
+        return (1, 99, minute_values[0], "")
     return (2, 99, 99, "")
 
 

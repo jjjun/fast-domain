@@ -70,6 +70,30 @@ def test_list_cron_formats_minute_only_schedule(capsys):
     assert "every hour at :00 | assets.verify-failed-assets" in captured.out
 
 
+def test_list_cron_formats_multiple_hours_schedule(capsys):
+    cron_tasks = [
+        CronTaskMetadata(
+            name="assets.verify-failed-assets",
+            doc="Verify failed assets.",
+            track=True,
+            api_enabled=False,
+            arq_cron={"hour": {0, 6, 12, 18}, "minute": 0},
+        ),
+    ]
+
+    with patch(
+        "fast_domain.invoke.tasks.tasks.fast_domain_config.get_arq_task_packages",
+        return_value=["fast_domain.assets.tasks"],
+    ), patch(
+        "fast_domain.invoke.tasks.tasks.get_cron_configured_tasks",
+        return_value=cron_tasks,
+    ):
+        list_cron.body(None)
+
+    captured = capsys.readouterr()
+    assert "00:00, 06:00, 12:00, 18:00 | assets.verify-failed-assets" in captured.out
+
+
 def test_list_cron_places_every_hour_entries_after_fixed_times(capsys):
     cron_tasks = [
         CronTaskMetadata(
@@ -77,7 +101,7 @@ def test_list_cron_places_every_hour_entries_after_fixed_times(capsys):
             doc="Verify failed assets.",
             track=True,
             api_enabled=False,
-            arq_cron={"minute": 0},
+            arq_cron={"hour": {0, 6, 12, 18}, "minute": 0},
         ),
         CronTaskMetadata(
             name="repom.backup",
@@ -107,15 +131,17 @@ def test_list_cron_places_every_hour_entries_after_fixed_times(capsys):
     captured = capsys.readouterr()
     lines = [line.strip() for line in captured.out.splitlines()]
     stale_index = next(i for i, line in enumerate(lines) if "03:30" in line and "assets.verify-stale-assets" in line)
-    backup_index = next(i for i, line in enumerate(lines) if "12:00" in line and "repom.backup" in line)
-    hourly_index = next(
-        i for i, line in enumerate(lines) if "every hour at :00" in line and "assets.verify-failed-assets" in line
+    failed_index = next(
+        i
+        for i, line in enumerate(lines)
+        if "00:00, 06:00, 12:00, 18:00" in line and "assets.verify-failed-assets" in line
     )
-    assert stale_index < backup_index < hourly_index
+    backup_index = next(i for i, line in enumerate(lines) if "12:00" in line and "repom.backup" in line)
+    assert failed_index < stale_index < backup_index
     assert [task["name"] for task in result["tasks"]] == [
+        "assets.verify-failed-assets",
         "assets.verify-stale-assets",
         "repom.backup",
-        "assets.verify-failed-assets",
     ]
 
 

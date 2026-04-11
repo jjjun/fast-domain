@@ -199,7 +199,7 @@ def verify_assets(c, asset_ids: str = None, limit: int = None, mode: str = "pend
     )
 
 
-@task(track=True, arq_cron={"minute": 0})
+@task(track=True, arq_cron={"hour": {0, 6, 12, 18}, "minute": 0})
 def verify_failed_assets(c):
     """Retry failed asset verification records on a schedule."""
     return _execute_verify_assets(
