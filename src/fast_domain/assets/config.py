@@ -36,6 +36,19 @@ class AssetConfig:
     )
     purge_relation_cleanup: Callable[[Session, int], None] | None = field(default=None, repr=False)
 
+    # Thumbnail download security
+    thumbnail_allowed_hosts: list[str] = field(
+        default_factory=lambda: ["img.youtube.com", "i.ytimg.com"]
+    )
+    thumbnail_max_size_bytes: int = field(default=5 * 1024 * 1024)  # 5MB
+
+    # Thumbnail sync timing
+    thumbnail_stale_after_hours: int = field(default=24 * 30)  # 30 days
+
+    # Thumbnail upload validation
+    thumbnail_allowed_formats: list[str] = field(
+        default_factory=lambda: ["JPEG", "PNG", "WEBP"]
+    )
+
     def get_task_packages(self) -> list[str]:
         return normalize_paths(self.task_packages)
-

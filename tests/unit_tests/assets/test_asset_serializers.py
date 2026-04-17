@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
 from tests.fixtures.assets import make_test_asset_item
 
@@ -94,3 +95,61 @@ def test_serialize_asset_item_includes_content_url_for_file_backed_assets():
 
     assert data["content_url"] == "/media/assets/12"
     assert data["visibility"] == AssetVisibility.PUBLIC.value
+
+
+def test_serialize_youtube_asset_includes_thumbnail_content_url():
+    asset = make_test_asset_item(
+        id=20,
+        title="YT video",
+        type=AssetType.YOUTUBE,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.youtube = AssetItemYoutubeModel(
+        id=30,
+        asset_item_id=20,
+        video_id="abc123",
+        youtube_url="https://www.youtube.com/watch?v=abc123",
+        channel_name="Test",
+        duration_ms=60000,
+        thumbnail_url="https://img.youtube.com/vi/abc123/hqdefault.jpg",
+        thumbnail_storage_path="assets/general/thumb.jpg",
+        thumbnail_sync_status="synced",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["thumbnail_content_url"] == "/media/assets/20/thumbnail"
+    assert data["thumbnail_sync_status"] == "synced"
+    assert data["video_id"] == "abc123"
+    assert data["type_id"] == 30
+
+
+def test_serialize_youtube_asset_thumbnail_content_url_none_when_no_path():
+    asset = make_test_asset_item(
+        id=21,
+        title="YT no thumb",
+        type=AssetType.YOUTUBE,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.youtube = AssetItemYoutubeModel(
+        id=31,
+        asset_item_id=21,
+        video_id="xyz789",
+        youtube_url="https://www.youtube.com/watch?v=xyz789",
+        channel_name="Test",
+        duration_ms=30000,
+        thumbnail_url="https://img.youtube.com/vi/xyz789/hqdefault.jpg",
+        thumbnail_storage_path=None,
+        thumbnail_sync_status="none",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["thumbnail_content_url"] is None
+    assert data["thumbnail_sync_status"] == "none"

@@ -183,6 +183,8 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     channel_name: str | None = None
     duration_ms: int | None = None
     thumbnail_url: str | None = None
+    thumbnail_content_url: str | None = None
+    thumbnail_sync_status: str | None = None
     type_id: int | None = None
     tags: List["AssetItemTagResponse"] | None = None
 

@@ -70,6 +70,12 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["channel_name"] = asset.youtube.channel_name
         data["duration_ms"] = asset.youtube.duration_ms
         data["thumbnail_url"] = asset.youtube.thumbnail_url
+        data["thumbnail_content_url"] = (
+            f"/media/assets/{asset.id}/thumbnail"
+            if asset.youtube.thumbnail_storage_path
+            else None
+        )
+        data["thumbnail_sync_status"] = asset.youtube.thumbnail_sync_status
         data["type_id"] = asset.youtube.id
     elif asset.type == AssetType.LINK and asset.link:
         data["url"] = asset.link.url

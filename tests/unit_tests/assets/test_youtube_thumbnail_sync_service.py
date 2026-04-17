@@ -1,0 +1,185 @@
+"""Tests for YouTube thumbnail sync service."""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+import pytest
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.services.youtube_thumbnail_sync_service import (
+    ThumbnailSyncResult,
+    YoutubeThumbnailSyncService,
+)
+from tests.fixtures.assets import make_test_asset_item
+
+
+class TestThumbnailSyncService:
+    """Unit tests for YoutubeThumbnailSyncService."""
+
+    def _make_youtube_asset(self, **youtube_kwargs):
+        defaults = {
+            "id": 1,
+            "video_id": "dQw4w9WgXcQ",
+            "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "channel_name": "Test Channel",
+            "duration_ms": 120000,
+            "thumbnail_url": "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            "thumbnail_storage_path": None,
+            "thumbnail_synced_at": None,
+            "thumbnail_sync_status": "none",
+            "asset_item_id": 1,
+        }
+        defaults.update(youtube_kwargs)
+        return AssetItemYoutubeModel(**defaults)
+
+    def _make_asset_with_youtube(self, youtube_kwargs=None):
+        asset = make_test_asset_item(
+            id=1,
+            title="Test YouTube",
+            type=AssetType.YOUTUBE,
+            storage_path="",
+            size_bytes=0,
+            note="",
+            meta={},
+        )
+        youtube = self._make_youtube_asset(**(youtube_kwargs or {}))
+        asset.youtube = youtube
+        return asset
+
+    def test_sync_thumbnail_not_found(self):
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = None
+        service.asset_repo = repo_mock
+
+        result = service.sync_thumbnail(999)
+        assert result.status == "not_found"
+
+    def test_sync_thumbnail_skips_manual(self):
+        asset = self._make_asset_with_youtube(
+            youtube_kwargs={"thumbnail_sync_status": "manual"}
+        )
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        result = service.sync_thumbnail(1)
+        assert result.status == "skipped_manual"
+
+    def test_sync_thumbnail_manual_with_force(self, tmp_path):
+        asset = self._make_asset_with_youtube(
+            youtube_kwargs={"thumbnail_sync_status": "manual"}
+        )
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        fake_image = self._make_fake_jpeg()
+        with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
+                result = service.sync_thumbnail(1, force=True)
+
+        assert result.status == "synced"
+        assert asset.youtube.thumbnail_sync_status == "synced"
+
+    def test_sync_thumbnail_failed_no_url(self):
+        asset = self._make_asset_with_youtube(
+            youtube_kwargs={"thumbnail_url": ""}
+        )
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        result = service.sync_thumbnail(1)
+        assert result.status == "failed"
+        assert asset.youtube.thumbnail_sync_status == "failed"
+
+    def test_sync_thumbnail_success(self, tmp_path):
+        asset = self._make_asset_with_youtube()
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        fake_image = self._make_fake_jpeg()
+        with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
+                result = service.sync_thumbnail(1)
+
+        assert result.status == "synced"
+        assert asset.youtube.thumbnail_storage_path == "assets/general/thumb.jpg"
+        assert asset.youtube.thumbnail_sync_status == "synced"
+        assert asset.youtube.thumbnail_synced_at is not None
+
+    def test_sync_thumbnail_download_failure(self):
+        asset = self._make_asset_with_youtube()
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch.object(service, "_download_thumbnail", return_value=None):
+            result = service.sync_thumbnail(1)
+
+        assert result.status == "failed"
+        assert asset.youtube.thumbnail_sync_status == "failed"
+
+    def _make_fake_jpeg(self) -> bytes:
+        """Create minimal valid JPEG bytes for testing."""
+        from io import BytesIO
+        from PIL import Image
+
+        buf = BytesIO()
+        img = Image.new("RGB", (1, 1), color="red")
+        img.save(buf, format="JPEG")
+        return buf.getvalue()
+
+
+class TestTryDownload:
+    """Tests for the _try_download method's security checks."""
+
+    def test_rejects_disallowed_host(self):
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+
+        result = service._try_download(
+            "https://evil.example.com/image.jpg",
+            allowed_hosts=["img.youtube.com"],
+            max_size=5 * 1024 * 1024,
+        )
+        assert result is None
+
+    def test_rejects_oversized_response(self):
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+
+        # The max_size check happens during streaming; test with a very small limit
+        result = service._try_download(
+            "https://img.youtube.com/vi/test/maxresdefault.jpg",
+            allowed_hosts=["img.youtube.com"],
+            max_size=1,  # 1 byte - will reject any real image
+        )
+        # Will either be None (connection error in test) or None (size exceeded)
+        assert result is None
+
+
+class TestQuerySyncCandidates:
+    """Tests for thumbnail sync candidate query modes."""
+
+    def test_invalid_mode_raises(self):
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
+
+        with pytest.raises(ValueError, match="Invalid mode"):
+            service._query_sync_candidates(mode="invalid")

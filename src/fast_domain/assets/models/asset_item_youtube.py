@@ -1,7 +1,9 @@
 ﻿"""YouTube asset item model"""
-from typing import TYPE_CHECKING
+from datetime import datetime
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    DateTime,
     Integer,
     String,
     ForeignKey,
@@ -53,7 +55,25 @@ class AssetItemYoutubeModel(BaseModelAuto):
         String(512),
         nullable=False,
         default="",
-        info={'description': 'サムネイル画像URL'}
+        info={'description': 'サムネイル画像URL（外部URL）'}
+    )
+    thumbnail_storage_path: Mapped[Optional[str]] = mapped_column(
+        String(512),
+        nullable=True,
+        default=None,
+        info={'description': 'サムネイル画像のローカル保存パス'}
+    )
+    thumbnail_synced_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'サムネイル最終同期日時'}
+    )
+    thumbnail_sync_status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="none",
+        info={'description': 'サムネイル同期状態 (none/synced/failed/manual)'}
     )
 
     # Relationship

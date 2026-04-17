@@ -164,6 +164,52 @@ async def serve_asset_media(
     return FileResponse(full_path, headers=headers)
 
 
+def _resolve_and_validate_file_path(storage_path: str) -> Path:
+    """Resolve a storage path and validate it exists within upload root."""
+    upload_root_str = fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)
+    if upload_root_str is None:
+        raise HTTPException(status_code=500, detail="Upload path is not configured")
+
+    upload_root = Path(upload_root_str)
+    full_path = fast_domain_config.files.resolve_storage_path(
+        fast_domain_config.data_path,
+        storage_path,
+    )
+    try:
+        full_path.resolve().relative_to(upload_root.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Access denied") from exc
+
+    if not full_path.exists() or not full_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return full_path
+
+
+@media_router.get("/assets/{item_id}/thumbnail")
+async def serve_asset_thumbnail(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's thumbnail image."""
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.YOUTUBE:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not asset.youtube or not asset.youtube.thumbnail_storage_path:
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+
+    _ensure_asset_media_access(asset, current_user)
+
+    full_path = _resolve_and_validate_file_path(asset.youtube.thumbnail_storage_path)
+    headers = {
+        "Cache-Control": "public, max-age=3600",
+        "Vary": "Origin, Cookie",
+    }
+    return FileResponse(full_path, headers=headers)
+
+
 @router.get("/items", response_model=AssetItemListResponse)
 async def read_asset_items(
     pagination: dict = Depends(pagination_params),
@@ -357,6 +403,103 @@ async def create_asset_item_youtube(
         youtube_url=request.youtube_url,
         visibility=request.visibility,
     )
+
+
+@router.put("/youtubes/{item_id}/thumbnail")
+async def upload_youtube_thumbnail(
+    item_id: int,
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Upload or replace a YouTube asset's thumbnail image."""
+    from io import BytesIO
+    from PIL import Image
+
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+        raise HTTPException(status_code=404, detail="YouTube asset not found")
+
+    # Read and validate
+    contents = await file.read()
+    allowed_formats = fast_domain_config.assets.thumbnail_allowed_formats
+    max_size = fast_domain_config.assets.thumbnail_max_size_bytes
+
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File size exceeds maximum of {max_size} bytes",
+        )
+
+    try:
+        img = Image.open(BytesIO(contents))
+        img_format = (img.format or "").upper()
+        img.verify()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid image file") from exc
+
+    if img_format not in allowed_formats:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Image format must be one of: {', '.join(allowed_formats)}",
+        )
+
+    # Delete old file if exists
+    youtube = asset.youtube
+    if youtube.thumbnail_storage_path:
+        try:
+            from fast_domain.files import file_upload_service
+            file_upload_service.delete_file(youtube.thumbnail_storage_path)
+        except Exception:
+            pass
+
+    # Save new file
+    from fast_domain.files import file_upload_service
+
+    ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".jpg")
+    file_info = await file_upload_service.upload_file(
+        contents,
+        upload_kind="asset",
+        group="general",
+        filename=f"yt_thumb_{youtube.video_id}{ext}",
+    )
+
+    youtube.thumbnail_storage_path = file_info["relative_path"]
+    youtube.thumbnail_sync_status = "manual"
+    from datetime import datetime, timezone
+    youtube.thumbnail_synced_at = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
+
+
+@router.delete("/youtubes/{item_id}/thumbnail")
+async def delete_youtube_thumbnail(
+    item_id: int,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Delete a YouTube asset's thumbnail file."""
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+        raise HTTPException(status_code=404, detail="YouTube asset not found")
+
+    youtube = asset.youtube
+    if youtube.thumbnail_storage_path:
+        try:
+            from fast_domain.files import file_upload_service
+            file_upload_service.delete_file(youtube.thumbnail_storage_path)
+        except Exception:
+            pass
+
+    youtube.thumbnail_storage_path = None
+    youtube.thumbnail_sync_status = "none"
+    youtube.thumbnail_synced_at = None
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
 
 
 @router.post("/links", response_model=AssetItemLinkCreateResponse)

@@ -1,0 +1,271 @@
+"""YouTube thumbnail sync service."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlparse
+
+import httpx
+from PIL import Image
+from sqlalchemy.orm import Session
+
+from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.models.asset_item import AssetItemModel
+from fast_domain.config import config as fast_domain_config
+
+logger = logging.getLogger(__name__)
+
+# Fallback thumbnail resolution order
+YOUTUBE_THUMBNAIL_FALLBACKS = [
+    "maxresdefault",
+    "hqdefault",
+    "mqdefault",
+]
+
+
+class ThumbnailSyncResult:
+    """Result of a single thumbnail sync attempt."""
+
+    def __init__(self, asset_id: int, status: str, message: str = ""):
+        self.asset_id = asset_id
+        self.status = status
+        self.message = message
+
+
+class YoutubeThumbnailSyncService:
+    """Download and store YouTube thumbnails as local files."""
+
+    def __init__(
+        self,
+        session: Session,
+        *,
+        upload_root: Optional[Path] = None,
+    ):
+        self.session = session
+        self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
+        self.upload_root = (
+            upload_root
+            if upload_root is not None
+            else Path(
+                fast_domain_config.files.resolve_upload_path(
+                    fast_domain_config.data_path
+                )
+                or "."
+            )
+        )
+
+    def sync_thumbnail(
+        self,
+        youtube_asset_id: int,
+        *,
+        force: bool = False,
+    ) -> ThumbnailSyncResult:
+        """Sync thumbnail for a single youtube asset."""
+        asset = self.asset_repo.get_by_id(youtube_asset_id)
+        if asset is None or asset.type != AssetType.YOUTUBE:
+            return ThumbnailSyncResult(youtube_asset_id, "not_found")
+
+        youtube = asset.youtube
+        if youtube is None:
+            return ThumbnailSyncResult(youtube_asset_id, "not_found")
+
+        if youtube.thumbnail_sync_status == "manual" and not force:
+            return ThumbnailSyncResult(youtube_asset_id, "skipped_manual")
+
+        if not youtube.thumbnail_url:
+            youtube.thumbnail_sync_status = "failed"
+            self.session.commit()
+            return ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url")
+
+        try:
+            image_bytes = self._download_thumbnail(youtube)
+            if image_bytes is None:
+                youtube.thumbnail_sync_status = "failed"
+                self.session.commit()
+                return ThumbnailSyncResult(
+                    youtube_asset_id, "failed", "Download failed for all URLs"
+                )
+
+            storage_path = self._save_thumbnail(youtube, image_bytes)
+            youtube.thumbnail_storage_path = storage_path
+            youtube.thumbnail_synced_at = datetime.now(timezone.utc)
+            youtube.thumbnail_sync_status = "synced"
+            self.session.commit()
+            return ThumbnailSyncResult(youtube_asset_id, "synced")
+        except Exception as exc:
+            self.session.rollback()
+            logger.error("Thumbnail sync failed for asset %d: %s", youtube_asset_id, exc)
+            try:
+                youtube.thumbnail_sync_status = "failed"
+                self.session.commit()
+            except Exception:
+                self.session.rollback()
+            return ThumbnailSyncResult(youtube_asset_id, "failed", str(exc))
+
+    def sync_thumbnails(
+        self,
+        *,
+        mode: str = "none",
+        asset_ids: list[int] | None = None,
+        limit: int | None = None,
+        force: bool = False,
+    ) -> list[ThumbnailSyncResult]:
+        """Sync thumbnails for multiple youtube assets."""
+        if asset_ids:
+            return [
+                self.sync_thumbnail(aid, force=force) for aid in asset_ids
+            ]
+
+        youtube_models = self._query_sync_candidates(mode=mode, limit=limit)
+        return [
+            self.sync_thumbnail(yt.asset_item_id, force=force)
+            for yt in youtube_models
+        ]
+
+    def _query_sync_candidates(
+        self,
+        *,
+        mode: str,
+        limit: int | None = None,
+    ) -> list[AssetItemYoutubeModel]:
+        """Query youtube models that need thumbnail sync based on mode."""
+        query = self.session.query(AssetItemYoutubeModel)
+
+        if mode == "none":
+            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == "none")
+        elif mode == "failed":
+            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == "failed")
+        elif mode == "stale":
+            stale_hours = fast_domain_config.assets.thumbnail_stale_after_hours
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
+            query = query.filter(
+                AssetItemYoutubeModel.thumbnail_sync_status == "synced",
+                AssetItemYoutubeModel.thumbnail_synced_at < cutoff,
+            )
+        elif mode == "all":
+            query = query.filter(
+                AssetItemYoutubeModel.thumbnail_sync_status != "manual"
+            )
+        else:
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: none, failed, stale, all")
+
+        if limit is not None:
+            query = query.limit(limit)
+
+        return query.all()
+
+    def _download_thumbnail(
+        self,
+        youtube: AssetItemYoutubeModel,
+    ) -> bytes | None:
+        """Download thumbnail image bytes. Returns None if all attempts fail."""
+        allowed_hosts = fast_domain_config.assets.thumbnail_allowed_hosts
+        max_size = fast_domain_config.assets.thumbnail_max_size_bytes
+
+        # Try the stored thumbnail_url first
+        urls_to_try = [youtube.thumbnail_url]
+
+        # If it's a standard YouTube thumbnail URL, also try fallback resolutions
+        for resolution in YOUTUBE_THUMBNAIL_FALLBACKS:
+            fallback_url = (
+                f"https://img.youtube.com/vi/{youtube.video_id}/{resolution}.jpg"
+            )
+            if fallback_url not in urls_to_try:
+                urls_to_try.append(fallback_url)
+
+        for url in urls_to_try:
+            result = self._try_download(url, allowed_hosts=allowed_hosts, max_size=max_size)
+            if result is not None:
+                return result
+
+        return None
+
+    def _try_download(
+        self,
+        url: str,
+        *,
+        allowed_hosts: list[str],
+        max_size: int,
+    ) -> bytes | None:
+        """Try to download an image from a URL with security checks."""
+        parsed = urlparse(url)
+        if parsed.hostname not in allowed_hosts:
+            logger.warning("Thumbnail download blocked: host %s not in allowed list", parsed.hostname)
+            return None
+
+        try:
+            with httpx.Client(timeout=15, follow_redirects=True) as client:
+                with client.stream("GET", url) as response:
+                    if response.status_code != 200:
+                        return None
+
+                    content_type = response.headers.get("content-type", "")
+                    if not content_type.startswith("image/"):
+                        logger.warning("Thumbnail rejected: content-type %s", content_type)
+                        return None
+
+                    chunks = []
+                    total = 0
+                    for chunk in response.iter_bytes(chunk_size=8192):
+                        total += len(chunk)
+                        if total > max_size:
+                            logger.warning(
+                                "Thumbnail rejected: size exceeds %d bytes", max_size
+                            )
+                            return None
+                        chunks.append(chunk)
+
+            image_bytes = b"".join(chunks)
+
+            # Validate it's actually an image
+            try:
+                img = Image.open(BytesIO(image_bytes))
+                img.verify()
+            except Exception:
+                logger.warning("Thumbnail rejected: not a valid image")
+                return None
+
+            return image_bytes
+        except Exception as exc:
+            logger.debug("Thumbnail download failed for %s: %s", url, exc)
+            return None
+
+    def _save_thumbnail(
+        self,
+        youtube: AssetItemYoutubeModel,
+        image_bytes: bytes,
+    ) -> str:
+        """Save thumbnail bytes to disk. Returns the relative storage path."""
+        # Re-use existing path if available (overwrite in place)
+        if youtube.thumbnail_storage_path:
+            full_path = self.upload_root / youtube.thumbnail_storage_path
+            full_path.parent.mkdir(parents=True, exist_ok=True)
+            full_path.write_bytes(image_bytes)
+            return youtube.thumbnail_storage_path
+
+        # Build new path
+        from fast_domain.files import file_upload_service
+
+        safe_filename = file_upload_service.generate_safe_filename(
+            f"yt_thumb_{youtube.video_id}.jpg",
+            "assets_general",
+        )
+        group_dir = fast_domain_config.files.resolve_upload_group_path(
+            fast_domain_config.data_path,
+            upload_kind="asset",
+            group="general",
+        )
+        if group_dir is None:
+            raise ValueError("Asset upload path is not configured")
+
+        full_path = Path(group_dir) / safe_filename
+        full_path.parent.mkdir(parents=True, exist_ok=True)
+        full_path.write_bytes(image_bytes)
+
+        return file_upload_service.get_relative_path(full_path)

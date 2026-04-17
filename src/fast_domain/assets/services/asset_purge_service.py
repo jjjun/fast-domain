@@ -102,18 +102,35 @@ class AssetPurgeService:
         ]
 
     def _delete_file_if_needed(self, asset: AssetItemModel) -> bool:
-        if asset.type not in {
+        file_deleted = False
+
+        # Delete main storage file for file-backed assets
+        if asset.type in {
             AssetType.VIDEO,
             AssetType.AUDIO,
             AssetType.IMAGE,
-        }:
-            return False
-        if not asset.storage_path:
+        } and asset.storage_path:
+            file_deleted = self._delete_single_file(asset.storage_path)
+
+        # Delete youtube thumbnail file
+        if (
+            asset.type == AssetType.YOUTUBE
+            and asset.youtube
+            and asset.youtube.thumbnail_storage_path
+        ):
+            self._delete_single_file(asset.youtube.thumbnail_storage_path)
+            file_deleted = True
+
+        return file_deleted
+
+    def _delete_single_file(self, storage_path: str) -> bool:
+        """Delete a single file by storage path. Returns True if deleted."""
+        if not storage_path:
             return False
 
-        file_path = Path(asset.storage_path)
+        file_path = Path(storage_path)
         if not file_path.is_absolute():
-            file_path = self.upload_root / asset.storage_path
+            file_path = self.upload_root / storage_path
 
         if not file_path.exists():
             return False
