@@ -132,6 +132,62 @@ This avoids the old problem where Bearer-authenticated API access succeeded but 
 6. Media access policy is controlled by `visibility`.
 7. Client-side media rendering should use `content_url`, not storage paths.
 
+## Asset Source Field
+
+`AssetItemModel.source` records where an asset was registered from.
+
+### Value Convention
+
+| Registration path | `source` value |
+|-------------------|---------------|
+| Admin API / admin UI (via fast-domain) | `"admin"` (set automatically) |
+| Consumer project domain services | e.g. `"ani_dani"`, `"voicescript"` (set by caller) |
+| Consumer project CLI / Invoke tasks | domain name fixed by each implementation |
+| Existing rows after migration | `""` — treated as "unknown / legacy" |
+
+### fast-domain Default Behavior
+
+The admin API endpoints (`POST /assets/audios`, `/videos`, `/images`, `/youtubes`, `/links`)
+automatically set `source="admin"`. Consumer projects do not need to handle this.
+
+### Consumer Project Responsibility
+
+When calling `SyncAssetIngestionService` from a domain service or task,
+**always pass the domain name as `source`**:
+
+```python
+service.create_or_link_image_from_url(
+    url=url,
+    group="ani_dani",
+    source="ani_dani",   # required — identify the registering domain
+)
+
+service.create_or_link_image_from_bytes(
+    content=content,
+    filename=filename,
+    source="voicescript",   # required
+)
+```
+
+Omitting `source` leaves it as `""` (unknown). This is allowed for compatibility
+but should be avoided in new implementations.
+
+### create-or-link Behavior
+
+When an asset with the same identity already exists, the existing record is returned as-is.
+`source` is **not overwritten** — the first registrant's value is preserved.
+
+### Filtering
+
+Assets can be filtered by `source` via the list API:
+
+```
+GET /assets?source=ani_dani
+```
+
+The `AssetItemFilterParams.source` field is also available for repository-level filtering
+in consumer project services.
+
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`
