@@ -3,6 +3,7 @@
 ## ステータス
 
 - **作成日**: 2026-04-17
+- **完了日**: 2026-04-17
 - **優先度**: 中
 - **複雑度**: 低
 
@@ -135,17 +136,17 @@ poetry run alembic revision --autogenerate -m "add source to asset_items"
 
 ## 完了基準
 
-- [ ] `AssetItemModel.source` カラムが追加されている
-- [ ] `SyncAssetIngestionService.create_or_link_image_from_url` が `source` を受け取れる
-- [ ] `SyncAssetIngestionService.create_or_link_image_from_bytes` が `source` を受け取れる
-- [ ] 新規作成時に `source` が DB に保存される
-- [ ] 既存アセット（同一 identity）返却時に `source` は上書きされない
-- [ ] `AssetCreateService.create_file_backed_asset` が `source` を受け取れる
-- [ ] `AssetItemFilterParams.source` フィルタが動作する
-- [ ] `AssetItemBaseResponse.source` がレスポンスに含まれる
-- [ ] Alembic マイグレーションが追加されている
-- [ ] 既存テストが通過する
-- [ ] `source` の動作を確認する最小テストが追加されている
+- [x] `AssetItemModel.source` カラムが追加されている
+- [x] `SyncAssetIngestionService.create_or_link_image_from_url` が `source` を受け取れる
+- [x] `SyncAssetIngestionService.create_or_link_image_from_bytes` が `source` を受け取れる
+- [x] 新規作成時に `source` が DB に保存される
+- [x] 既存アセット（同一 identity）返却時に `source` は上書きされない
+- [x] `AssetCreateService.create_file_backed_asset` が `source` を受け取れる
+- [x] `AssetItemFilterParams.source` フィルタが動作する
+- [x] `AssetItemBaseResponse.source` がレスポンスに含まれる
+- [x] Alembic マイグレーションが追加されている
+- [x] 既存テストが通過する
+- [x] `source` の動作を確認する最小テストが追加されている
 
 ---
 

@@ -56,7 +56,6 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#065: YouTube asset の thumbnail ファイル保存と手動切り替え機能](active/065_youtube_thumbnail_asset_sync.md)
-- [#066: AssetItemModel に source フィールドを追加する](active/066_asset_source_field.md)
 
 ## ✅ Completed Issues
 
@@ -125,6 +124,7 @@ Fast Domain プロジェクトの問題管理。
 - [#062: /info の phase 深掘りと軽量レスポンス最適化](completed/062_info_endpoint_phase_deep_dive_and_lightweight_response.md)
 - [#063: /info の応答項目見直しによる遅延削減](completed/063_info_endpoint_response_scope_reduction_for_latency.md)
 - [#064: /info 全体レスポンスの process-local cache 導入](completed/064_info_full_response_process_local_cache.md)
+- [#066: AssetItemModel に source フィールドを追加する](completed/066_asset_source_field.md)
 
 
 
