@@ -41,6 +41,7 @@ class VideoStrategy(AssetTypeStrategy):
                 "codec": type_specific_params.get("codec", ""),
             },
             visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
+            source=type_specific_params.get("source", ""),
         )
 
     def validate_create(self, data: Dict[str, Any]) -> None:

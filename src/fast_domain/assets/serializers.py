@@ -48,6 +48,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "verified_at": asset.verified_at.isoformat() if asset.verified_at else None,
         "verification_error": asset.verification_error or "",
         "visibility": asset.visibility.value,
+        "source": asset.source or "",
     }
 
     if asset.type == AssetType.AUDIO and asset.audio:

@@ -61,6 +61,7 @@ class AssetCreateService:
         metadata: dict[str, Any] | None,
         type_data: dict[str, Any],
         visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        source: str = "",
     ) -> AssetItemModel:
         from fast_domain.files import file_upload_service
 
@@ -114,6 +115,7 @@ class AssetCreateService:
                 note=note,
                 verification_status=verification_status,
                 visibility=visibility,
+                source=source,
             )
             return await strategy._persist_asset_with_detail(
                 service=self,

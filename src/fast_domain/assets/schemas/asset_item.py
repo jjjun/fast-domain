@@ -140,6 +140,7 @@ class AssetItemBaseResponse(BaseModel):
     verified_at: str | None
     verification_error: str
     visibility: str
+    source: str
 
 
 class AssetItemAudioResponse(AssetItemBaseResponse):

@@ -9,6 +9,7 @@ from sqlalchemy import or_
 class AssetItemFilterParams(FilterParams):
     q: Optional[str] = None
     type: Optional[AssetType] = None
+    source: Optional[str] = None
 
 
 class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
@@ -29,6 +30,8 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
             )
         if params.type is not None:
             filters.append(self.model.type == params.type)
+        if params.source is not None:
+            filters.append(self.model.source == params.source)
         return filters
 
     async def get_by_title(self, title: str) -> Optional[AssetItemModel]:

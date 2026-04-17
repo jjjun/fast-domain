@@ -109,8 +109,9 @@ async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs
 def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
+    source: Optional[str] = Query(None, description="Filter by registration origin"),
 ):
-    return AssetItemFilterParams(q=q, type=type)
+    return AssetItemFilterParams(q=q, type=type, source=source)
 
 
 def _ensure_asset_media_access(asset, current_user: User | None) -> None:
@@ -325,6 +326,7 @@ async def create_asset_item_audio(
         group=group,
         duration_ms=duration_ms,
         visibility=visibility,
+        source="admin",
     )
 
 
@@ -358,6 +360,7 @@ async def create_asset_item_video(
         duration_ms=duration_ms,
         codec=codec,
         visibility=visibility,
+        source="admin",
     )
 
 
@@ -385,6 +388,7 @@ async def create_asset_item_image(
         width=width,
         height=height,
         visibility=visibility,
+        source="admin",
     )
 
 
@@ -402,6 +406,7 @@ async def create_asset_item_youtube(
         metadata=request.meta,
         youtube_url=request.youtube_url,
         visibility=request.visibility,
+        source="admin",
     )
 
 
@@ -519,6 +524,7 @@ async def create_asset_item_link(
         site_name=request.site_name,
         description=request.description,
         visibility=request.visibility,
+        source="admin",
     )
 
 

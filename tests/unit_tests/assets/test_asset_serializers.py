@@ -153,3 +153,36 @@ def test_serialize_youtube_asset_thumbnail_content_url_none_when_no_path():
 
     assert data["thumbnail_content_url"] is None
     assert data["thumbnail_sync_status"] == "none"
+
+
+def test_serialize_asset_item_includes_source_field():
+    asset = make_test_asset_item(
+        id=30,
+        title="Source test",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/img.png",
+        size_bytes=64,
+        note="",
+        meta={},
+        source="ani_dani",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["source"] == "ani_dani"
+
+
+def test_serialize_asset_item_source_defaults_to_empty_string():
+    asset = make_test_asset_item(
+        id=31,
+        title="No source",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/img.png",
+        size_bytes=64,
+        note="",
+        meta={},
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["source"] == ""

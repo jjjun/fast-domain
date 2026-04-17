@@ -77,7 +77,7 @@ def test_create_or_link_image_from_bytes_uploads_and_persists_new_asset(monkeypa
     monkeypatch.setattr(
         "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
         Mock(
-        return_value={
+            return_value={
                 "file_path": "C:/tmp/uploads/assets/anime/test.png",
                 "relative_path": "assets/anime/test.png",
                 "file_size": 128,
@@ -213,4 +213,105 @@ def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: p
         width=0,
         height=0,
         content_type="image/png",
+        source="",
     )
+
+
+_MINIMAL_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03"
+    b"\x08\x02\x00\x00\x00\x12\x16\xf1M\x00\x00\x00\x16IDATx\x9cc\xfc\xcf"
+    b"\xc0\xc0\xc0\xc0\xc0\xc4\xc0\xc0\xc0\x00\x00\r\x1d\x01\x03j\xc2\x9b\xe9"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.MonkeyPatch):
+    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+
+    session = Mock()
+    service = SyncAssetIngestionService(session=session)
+    service.asset_repo = Mock()
+    service.asset_repo.get_by_identity.return_value = None
+
+    monkeypatch.setattr(
+        "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
+        Mock(
+            return_value={
+                "file_path": "C:/tmp/uploads/assets/general/test.png",
+                "relative_path": "assets/general/test.png",
+                "file_size": 128,
+                "mime_type": "image/png",
+            }
+        ),
+    )
+
+    result = service.create_or_link_image_from_bytes(
+        content=_MINIMAL_PNG,
+        filename="test.png",
+        width=2,
+        height=3,
+        source="ani_dani",
+    )
+
+    assert result.source == "ani_dani"
+
+
+def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeypatch: pytest.MonkeyPatch):
+    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+
+    session = Mock()
+    service = SyncAssetIngestionService(session=session)
+    service.asset_repo = Mock()
+    service.asset_repo.get_by_identity.return_value = None
+
+    monkeypatch.setattr(
+        "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
+        Mock(
+            return_value={
+                "file_path": "C:/tmp/uploads/assets/general/test.png",
+                "relative_path": "assets/general/test.png",
+                "file_size": 128,
+                "mime_type": "image/png",
+            }
+        ),
+    )
+
+    result = service.create_or_link_image_from_bytes(
+        content=_MINIMAL_PNG,
+        filename="test.png",
+        width=2,
+        height=3,
+    )
+
+    assert result.source == ""
+
+
+def test_create_or_link_image_from_bytes_does_not_overwrite_source_on_existing_asset():
+    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+
+    existing = make_test_asset_item(
+        id=99,
+        title="Existing",
+        type=AssetType.IMAGE,
+        identity_type="content_hash",
+        identity_key="dup",
+        storage_path="assets/general/dup.png",
+        size_bytes=10,
+        note="",
+        source="original_domain",
+    )
+    existing.deleted_at = None
+
+    service = SyncAssetIngestionService(session=Mock())
+    service.asset_repo = Mock()
+    service.asset_repo.get_by_identity.return_value = existing
+
+    result = service.create_or_link_image_from_bytes(
+        content=_MINIMAL_PNG,
+        filename="dup.png",
+        source="other_domain",
+    )
+
+    # 既存アセットがそのまま返り、source は上書きされない
+    assert result is existing
+    assert result.source == "original_domain"

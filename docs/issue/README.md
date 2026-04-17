@@ -56,6 +56,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#065: YouTube asset の thumbnail ファイル保存と手動切り替え機能](active/065_youtube_thumbnail_asset_sync.md)
+- [#066: AssetItemModel に source フィールドを追加する](active/066_asset_source_field.md)
 
 ## ✅ Completed Issues
 

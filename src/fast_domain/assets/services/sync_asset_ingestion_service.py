@@ -67,6 +67,7 @@ class SyncAssetIngestionService:
         width: int = 0,
         height: int = 0,
         content_type: str | None = None,
+        source: str = "",
     ) -> AssetItemModel:
         if not content:
             raise ValidationError("content is required")
@@ -104,6 +105,7 @@ class SyncAssetIngestionService:
             note=note,
             metadata=metadata,
             prepared=prepared,
+            source=source,
         )
 
     def create_or_link_image_from_url(
@@ -116,6 +118,7 @@ class SyncAssetIngestionService:
         metadata: dict[str, Any] | None = None,
         width: int = 0,
         height: int = 0,
+        source: str = "",
     ) -> AssetItemModel:
         content, filename, content_type = self._download_image_bytes(url)
         merged_metadata = dict(metadata or {})
@@ -130,6 +133,7 @@ class SyncAssetIngestionService:
             width=width,
             height=height,
             content_type=content_type,
+            source=source,
         )
 
     def _download_image_bytes(self, url: str) -> tuple[bytes, str, str]:
@@ -221,6 +225,7 @@ class SyncAssetIngestionService:
         note: str,
         metadata: dict[str, Any] | None,
         prepared: dict[str, Any],
+        source: str = "",
     ) -> AssetItemModel:
         file_info = None
         try:
@@ -241,6 +246,7 @@ class SyncAssetIngestionService:
                 size_bytes=file_info["file_size"],
                 note=note,
                 verification_status=AssetVerificationStatus.NOT_REQUIRED,
+                source=source,
             )
             image_detail = self.image_strategy.build_detail_model(prepared)
             return self._persist_asset_with_detail(asset=asset, detail=image_detail)

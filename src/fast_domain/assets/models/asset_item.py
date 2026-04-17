@@ -134,6 +134,12 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         default=AssetVisibility.AUTHENTICATED,
         info={"description": "Visibility policy for media delivery"},
     )
+    source: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        info={"description": "Registration origin (e.g. domain name or process name)"},
+    )
 
     audio: Mapped[Optional["AssetItemAudioModel"]] = relationship(
         back_populates="asset_item",

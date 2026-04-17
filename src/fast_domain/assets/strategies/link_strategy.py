@@ -100,6 +100,7 @@ class LinkStrategy(AssetTypeStrategy):
                 size_bytes=0,
                 note=note,
                 visibility=type_specific_params.get("visibility", AssetVisibility.AUTHENTICATED),
+                source=type_specific_params.get("source", ""),
             )
 
             service.session.add(asset_item)
