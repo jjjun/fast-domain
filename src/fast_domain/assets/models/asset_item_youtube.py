@@ -81,7 +81,11 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'サムネイル最終同期日時'}
     )
     thumbnail_sync_status: Mapped[ThumbnailSyncStatus] = mapped_column(
-        SQLEnum(ThumbnailSyncStatus, name="thumbnailsyncstatus"),
+        SQLEnum(
+            ThumbnailSyncStatus,
+            name="thumbnailsyncstatus",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
         nullable=False,
         default=ThumbnailSyncStatus.NONE,
         info={'description': 'サムネイル同期状態 (none/synced/failed/manual)'}
