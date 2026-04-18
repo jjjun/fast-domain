@@ -183,4 +183,3 @@ def downgrade() -> None:
     assettype_enum.drop(op.get_bind(), checkfirst=True)
     op.drop_index(op.f("ix_auth_users_email"), table_name="auth_users")
     op.drop_table("auth_users")
-
