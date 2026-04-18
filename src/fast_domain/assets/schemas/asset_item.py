@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, Field
 
 from fast_domain.assets.models.asset_item import AssetVisibility
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
 
 
 # =============================================================================
@@ -185,7 +186,7 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     duration_ms: int | None = None
     thumbnail_url: str | None = None
     thumbnail_content_url: str | None = None
-    thumbnail_sync_status: str | None = None
+    thumbnail_sync_status: ThumbnailSyncStatus | None = None
     type_id: int | None = None
     tags: List["AssetItemTagResponse"] | None = None
 

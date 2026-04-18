@@ -14,7 +14,7 @@ from PIL import Image
 from sqlalchemy.orm import Session, joinedload
 
 from fast_domain.assets.models.asset_item import AssetType
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, ThumbnailSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.config import config as fast_domain_config
@@ -84,18 +84,18 @@ class YoutubeThumbnailSyncService:
         """Sync thumbnail using an already-loaded AssetItemYoutubeModel."""
         youtube_asset_id = youtube.asset_item_id
 
-        if youtube.thumbnail_sync_status == "manual" and not force:
+        if youtube.thumbnail_sync_status == ThumbnailSyncStatus.MANUAL and not force:
             return ThumbnailSyncResult(youtube_asset_id, "skipped_manual")
 
         if not youtube.thumbnail_url:
-            youtube.thumbnail_sync_status = "failed"
+            youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
             self.session.commit()
             return ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url")
 
         try:
             image_bytes = self._download_thumbnail(youtube)
             if image_bytes is None:
-                youtube.thumbnail_sync_status = "failed"
+                youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
                 self.session.commit()
                 return ThumbnailSyncResult(
                     youtube_asset_id, "failed", "Download failed for all URLs"
@@ -104,14 +104,14 @@ class YoutubeThumbnailSyncService:
             storage_path = self._save_thumbnail(youtube, image_bytes)
             youtube.thumbnail_storage_path = storage_path
             youtube.thumbnail_synced_at = datetime.now(timezone.utc)
-            youtube.thumbnail_sync_status = "synced"
+            youtube.thumbnail_sync_status = ThumbnailSyncStatus.SYNCED
             self.session.commit()
             return ThumbnailSyncResult(youtube_asset_id, "synced")
         except Exception as exc:
             self.session.rollback()
             logger.error("Thumbnail sync failed for asset %d: %s", youtube_asset_id, exc)
             try:
-                youtube.thumbnail_sync_status = "failed"
+                youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
                 self.session.commit()
             except Exception:
                 self.session.rollback()
@@ -150,19 +150,19 @@ class YoutubeThumbnailSyncService:
         )
 
         if mode == "none":
-            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == "none")
+            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.NONE)
         elif mode == "failed":
-            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == "failed")
+            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.FAILED)
         elif mode == "stale":
             stale_hours = fast_domain_config.assets.thumbnail_stale_after_hours
             cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
             query = query.filter(
-                AssetItemYoutubeModel.thumbnail_sync_status == "synced",
+                AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.SYNCED,
                 AssetItemYoutubeModel.thumbnail_synced_at < cutoff,
             )
         elif mode == "all":
             query = query.filter(
-                AssetItemYoutubeModel.thumbnail_sync_status != "manual"
+                AssetItemYoutubeModel.thumbnail_sync_status != ThumbnailSyncStatus.MANUAL
             )
         else:
             raise ValueError(f"Invalid mode: {mode}. Must be one of: none, failed, stale, all")

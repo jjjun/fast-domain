@@ -13,6 +13,7 @@ from fast_domain.auth.models import User
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
@@ -466,7 +467,7 @@ async def upload_youtube_thumbnail(
     )
 
     youtube.thumbnail_storage_path = file_info["relative_path"]
-    youtube.thumbnail_sync_status = "manual"
+    youtube.thumbnail_sync_status = ThumbnailSyncStatus.MANUAL
     from datetime import datetime, timezone
     youtube.thumbnail_synced_at = datetime.now(timezone.utc)
     await session.commit()
@@ -495,7 +496,7 @@ async def delete_youtube_thumbnail(
             pass
 
     youtube.thumbnail_storage_path = None
-    youtube.thumbnail_sync_status = "none"
+    youtube.thumbnail_sync_status = ThumbnailSyncStatus.NONE
     youtube.thumbnail_synced_at = None
     await session.commit()
     await session.refresh(asset)

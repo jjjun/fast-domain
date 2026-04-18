@@ -1,9 +1,11 @@
 ﻿"""YouTube asset item model"""
 from datetime import datetime
+from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
     DateTime,
+    Enum as SQLEnum,
     Integer,
     String,
     ForeignKey,
@@ -15,6 +17,14 @@ from repom.utility import get_plural_tablename
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel
+
+
+class ThumbnailSyncStatus(str, Enum):
+    """Enumeration of thumbnail sync states."""
+    NONE = "none"
+    SYNCED = "synced"
+    FAILED = "failed"
+    MANUAL = "manual"
 
 
 class AssetItemYoutubeModel(BaseModelAuto):
@@ -70,10 +80,10 @@ class AssetItemYoutubeModel(BaseModelAuto):
         default=None,
         info={'description': 'サムネイル最終同期日時'}
     )
-    thumbnail_sync_status: Mapped[str] = mapped_column(
-        String(20),
+    thumbnail_sync_status: Mapped[ThumbnailSyncStatus] = mapped_column(
+        SQLEnum(ThumbnailSyncStatus, name="thumbnailsyncstatus"),
         nullable=False,
-        default="none",
+        default=ThumbnailSyncStatus.NONE,
         info={'description': 'サムネイル同期状態 (none/synced/failed/manual)'}
     )
 
