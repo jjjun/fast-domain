@@ -56,6 +56,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#065: YouTube asset の thumbnail ファイル保存と手動切り替え機能](active/065_youtube_thumbnail_asset_sync.md)
+- [#071: API 経由のタスク非同期実行とステータス通知](active/071_async_task_execution_via_api.md)
 
 ## ✅ Completed Issues
 

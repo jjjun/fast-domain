@@ -9,7 +9,7 @@ import pytest
 from invoke import Collection, Context
 
 from fast_domain.invoke.executor import TrackedExecutor, TaskAlreadyRunningError
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from repom.database import get_reusable_sync_transaction
 
 
@@ -147,9 +147,9 @@ def test_executor_blocks_duplicate_with_psutil():
         session.add(
             TaskLog(
                 task_name="duplicate-task",
+                status=TaskStatus.running.value,
                 error_type="",
                 message="",
-                is_running=True,
                 pid=os.getpid(),
             )
         )
@@ -187,9 +187,9 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
         session.add(
             TaskLog(
                 task_name="blocked-task",
+                status=TaskStatus.running.value,
                 error_type="",
                 message="",
-                is_running=True,
                 pid=99999,
             )
         )
@@ -229,9 +229,9 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
         session.add(
             TaskLog(
                 task_name="opt-out-task",
+                status=TaskStatus.running.value,
                 error_type="",
                 message="",
-                is_running=True,
                 pid=88888,
             )
         )

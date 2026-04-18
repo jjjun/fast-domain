@@ -7,7 +7,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func as arq_func
 
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons
+from fast_domain.arq.invoke_bridge import register_invoke_task_crons, register_invoke_task_jobs
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
@@ -73,6 +73,10 @@ def build_registry(
         else ([] if module_names is not None else fast_domain_config.get_arq_task_packages())
     )
     register_invoke_task_crons(
+        registry,
+        package_names=resolved_task_package_names,
+    )
+    register_invoke_task_jobs(
         registry,
         package_names=resolved_task_package_names,
     )

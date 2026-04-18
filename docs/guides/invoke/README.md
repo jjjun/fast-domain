@@ -7,6 +7,7 @@ fast-domain は [invoke](https://www.pyinvoke.org/) を使ってタスクを定�
 1. Python 関数を invoke task として登録する
 2. `@task(track=True)` の task を TaskLog に記録する
 3. `@task(api_enabled=True)` の task を `/tasks` API から公開する
+4. arq worker 経由の非同期タスク実行とポーリングベースの状態確認をサポートする
 
 ## 基本フロー
 
@@ -39,8 +40,10 @@ def backup(c, destination="/tmp/backup"):
 
 - `GET /tasks`
   - `@task(api_enabled=True)` の task 一覧を返す
-- `POST /tasks/{task_name}/run`
-  - 指定 task を API 経由で実行する
+- `POST /tasks/{task_name}/run?mode=async|sync`
+  - 指定 task を API 経由で実行する（デフォルト: async）
+  - `mode=async`: arq worker に enqueue し、`TaskEnqueueResponse` を返す
+  - `mode=sync`: 同期実行し、完了まで待つ
 - `GET /tasks/logs`
   - TaskLog 一覧を返す
 - `GET /tasks/logs/{log_id}`
@@ -118,3 +121,4 @@ poetry run invoke tasks.refresh-registry
 - [Issue #019: task 単位で TaskLog 記録 on/off を切り替えられるようにする](../../issue/completed/019_task_level_invoke_tracking_control.md)
 - [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issue/completed/022_invoke_api_task_exposure_control.md)
 - [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issue/completed/058_task_api_registry_cache_for_list_endpoint.md)
+- [Issue #071: API 経由の非同期タスク実行](../../issue/active/071_async_task_execution_via_api.md)

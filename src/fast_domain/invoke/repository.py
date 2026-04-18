@@ -8,7 +8,7 @@ from pydantic import Field
 from repom import BaseRepository, FilterParams
 from sqlalchemy import and_, delete
 
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 
 
 class TaskLogFilterParams(FilterParams):
@@ -21,6 +21,8 @@ class TaskLogFilterParams(FilterParams):
     task_name: Optional[str] = Field(None, description="タスク名で部分一致フィルタ")
 
     is_running: Optional[bool] = Field(None, description="実行中フラグでフィルタ")
+
+    status: Optional[str] = Field(None, description="ステータスでフィルタ（queued/running/success/error）")
 
     error_only: Optional[bool] = Field(
         None, description="エラーがあるログのみを取得（True の場合）"
@@ -43,11 +45,12 @@ class TaskLogRepository(BaseRepository[TaskLog]):
     def __init__(self, session):
         super().__init__(TaskLog, session)
 
-    def create_task_log(self, task_name: str) -> TaskLog:
+    def create_task_log(self, task_name: str, *, status: str = TaskStatus.running.value) -> TaskLog:
         """新しい TaskLog を作成して flush まで実行
 
         Args:
             task_name: タスク名
+            status: 初期ステータス（デフォルト: running）
 
         Returns:
             TaskLog: 作成された TaskLog インスタンス（ID 付き）
@@ -57,9 +60,9 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         """
         task_log = TaskLog(
             task_name=task_name,
+            status=status,
             error_type="",
             message="",
-            is_running=True,
             pid=os.getpid(),
         )
         return self.save(task_log)
@@ -96,7 +99,11 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         """
         stmt = delete(TaskLog).where(TaskLog.created_at < cutoff)
         if not include_running:
-            stmt = stmt.where(TaskLog.is_running.is_(False))
+            stmt = stmt.where(
+                self.model.status.notin_(
+                    [TaskStatus.queued.value, TaskStatus.running.value]
+                )
+            )
 
         result = self.session.execute(stmt)
         return int(result.rowcount or 0)
@@ -120,9 +127,24 @@ class TaskLogRepository(BaseRepository[TaskLog]):
                 )
             )
 
-        # 実行中フラグ
+        # 実行中フラグ（後方互換: status ベースで判定）
         if params.is_running is not None:
-            filters.append(self.model.is_running == params.is_running)
+            if params.is_running:
+                filters.append(
+                    self.model.status.in_(
+                        [TaskStatus.queued.value, TaskStatus.running.value]
+                    )
+                )
+            else:
+                filters.append(
+                    self.model.status.notin_(
+                        [TaskStatus.queued.value, TaskStatus.running.value]
+                    )
+                )
+
+        # ステータスフィルタ
+        if params.status is not None:
+            filters.append(self.model.status == params.status)
 
         # タスク名の部分一致
         if params.task_name is not None:

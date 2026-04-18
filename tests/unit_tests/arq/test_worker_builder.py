@@ -13,7 +13,13 @@ def test_build_registry_loads_assets_arq_defs():
         ["fast_domain.assets.tasks"],
     )
 
-    assert [job.name for job in registry.jobs] == ["verify_asset_job"]
+    assert [job.name for job in registry.jobs] == [
+        "verify_asset_job",
+        "invoke_task:assets.purge-assets",
+        "invoke_task:assets.restore-assets",
+        "invoke_task:assets.sync-youtube-thumbnails",
+        "invoke_task:assets.verify-assets",
+    ]
     assert [job.name for job in registry.cron_jobs] == [
         "assets.purge-assets",
         "assets.sync-failed-youtube-thumbnails",
@@ -51,6 +57,10 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
         assert len(worker_settings.cron_jobs) == 5
         assert [function.name for function in worker_settings.functions] == [
             "verify_asset_job",
+            "invoke_task:assets.purge-assets",
+            "invoke_task:assets.restore-assets",
+            "invoke_task:assets.sync-youtube-thumbnails",
+            "invoke_task:assets.verify-assets",
             "assets.purge-assets",
             "assets.sync-failed-youtube-thumbnails",
             "assets.sync-pending-youtube-thumbnails",
@@ -104,11 +114,16 @@ def test_build_registry_skips_model_loading_when_repom_missing(monkeypatch):
 
 
 def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monkeypatch):
-    register = Mock()
+    register_crons = Mock()
+    register_jobs = Mock()
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
-        register,
+        register_crons,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_jobs",
+        register_jobs,
     )
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.load_arq_definition_modules",
@@ -117,16 +132,23 @@ def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monk
 
     build_registry(["tests.fixtures.fake.tasks.arq_defs"], ["project.tasks"])
 
-    register.assert_called_once()
-    assert register.call_args.kwargs["package_names"] == ["project.tasks"]
+    register_crons.assert_called_once()
+    assert register_crons.call_args.kwargs["package_names"] == ["project.tasks"]
+    register_jobs.assert_called_once()
+    assert register_jobs.call_args.kwargs["package_names"] == ["project.tasks"]
 
 
 def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
-    register = Mock()
+    register_crons = Mock()
+    register_jobs = Mock()
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
-        register,
+        register_crons,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_jobs",
+        register_jobs,
     )
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.load_arq_definition_modules",
@@ -143,18 +165,25 @@ def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
 
     build_registry()
 
-    register.assert_called_once()
-    assert register.call_args.kwargs["package_names"] == ["project.tasks"]
+    register_crons.assert_called_once()
+    assert register_crons.call_args.kwargs["package_names"] == ["project.tasks"]
+    register_jobs.assert_called_once()
+    assert register_jobs.call_args.kwargs["package_names"] == ["project.tasks"]
 
 
 def test_build_registry_with_explicit_module_names_disables_default_task_package_resolution(
     monkeypatch,
 ):
-    register = Mock()
+    register_crons = Mock()
+    register_jobs = Mock()
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
-        register,
+        register_crons,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_jobs",
+        register_jobs,
     )
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.load_arq_definition_modules",
@@ -167,5 +196,7 @@ def test_build_registry_with_explicit_module_names_disables_default_task_package
 
     build_registry(["project.arq.arq_defs"])
 
-    register.assert_called_once()
-    assert register.call_args.kwargs["package_names"] == []
+    register_crons.assert_called_once()
+    assert register_crons.call_args.kwargs["package_names"] == []
+    register_jobs.assert_called_once()
+    assert register_jobs.call_args.kwargs["package_names"] == []

@@ -11,7 +11,7 @@ from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
 )
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ async def test_get_info_returns_runtime_information(
             task_name="repom.backup",
             error_type="",
             message="ok",
-            is_running=False,
+            status=TaskStatus.success.value,
             pid=1234,
         )
     )
@@ -132,7 +132,7 @@ async def test_get_info_returns_runtime_information(
             task_name="task-logs.cleanup-task-logs",
             error_type="",
             message="ok",
-            is_running=False,
+            status=TaskStatus.success.value,
             pid=1235,
         )
     )

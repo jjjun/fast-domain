@@ -2,7 +2,7 @@
 from typing import Optional, Any, Dict
 from pydantic import BaseModel, Field, ConfigDict
 
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 
 
 # Response スキーマを自動生成
@@ -58,15 +58,14 @@ class TaskExecutionRequest(BaseModel):
 
 
 class TaskExecutionResponse(BaseModel):
-    """タスク実行レスポンス
+    """タスク実行レスポンス（同期モード）
 
     タスク実行結果を返す際に使用します。
     """
 
-    status: str = Field(
+    status: TaskStatus = Field(
         ...,
-        description="実行ステータス（'success' または 'error'）",
-        pattern="^(success|error)$",
+        description="実行ステータス",
     )
     stdout: str = Field(default="", description="標準出力キャプチャ")
     stderr: str = Field(default="", description="標準エラーキャプチャ")
@@ -86,6 +85,36 @@ class TaskExecutionResponse(BaseModel):
                 "error_type": "",
                 "error_message": "",
                 "task_log_id": 42,
+            }
+        }
+    )
+
+
+class TaskEnqueueResponse(BaseModel):
+    """タスク実行レスポンス（非同期モード）
+
+    タスクを arq ワーカーに enqueue した結果を返す際に使用します。
+    """
+
+    status: TaskStatus = Field(
+        ...,
+        description="実行ステータス（queued）",
+    )
+    task_log_id: int = Field(
+        ...,
+        description="TaskLog ID（ポーリング用）",
+    )
+    arq_job_id: str = Field(
+        ...,
+        description="arq ジョブ ID",
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "status": "queued",
+                "task_log_id": 456,
+                "arq_job_id": "abc-123-def",
             }
         }
     )

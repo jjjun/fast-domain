@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
 from repom.database import DatabaseManager
 
@@ -33,30 +33,30 @@ def sample_task_logs(db_manager, setup_task_logs_table):
         logs = [
             TaskLog(
                 task_name="task_a",
+                status=TaskStatus.success.value,
                 error_type="",
                 message="task_a completed",
-                is_running=False,
                 pid=1000,
             ),
             TaskLog(
                 task_name="task_a",
+                status=TaskStatus.error.value,
                 error_type="ValueError",
                 message="task_a failed",
-                is_running=False,
                 pid=1001,
             ),
             TaskLog(
                 task_name="task_b",
+                status=TaskStatus.running.value,
                 error_type="",
                 message="task_b in progress",
-                is_running=True,
                 pid=os.getpid(),
             ),
             TaskLog(
                 task_name="task_c",
+                status=TaskStatus.error.value,
                 error_type="RuntimeError",
                 message="task_c crashed",
-                is_running=False,
                 pid=1003,
             ),
         ]
@@ -132,7 +132,9 @@ def test_find_running_tasks(db_manager, sample_task_logs):
     """実行中のタスクを取得"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find(filters=[TaskLog.is_running == True])
+        logs = repo.find(filters=[
+            TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value])
+        ])
 
         assert len(logs) == 1
         # セッション内でアクセス

@@ -9,6 +9,7 @@ from invoke import Task, Context, Config
 
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.models import TaskStatus
 from fast_domain.invoke.registry import TaskMetadata, get_task_registry
 from fast_domain.logging import get_logger
 
@@ -110,6 +111,60 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     )
 
 
+async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
+    """Enqueue an invoke task as an arq job.
+
+    Creates a TaskLog with status=queued, then enqueues the job.
+
+    Returns:
+        dict with task_log_id, arq_job_id, and status
+
+    Raises:
+        TaskNotFoundError: If the task does not exist
+        TaskNotApiEnabledError: If the task is not API-enabled
+    """
+    from fast_domain.arq.dependencies import get_redis_pool
+    from fast_domain.arq.invoke_bridge import get_invoke_job_name
+
+    task = get_task_by_name(task_name)
+    if task is None:
+        raise TaskNotFoundError(f"Task '{task_name}' not found")
+
+    if not getattr(task, "api_enabled", False):
+        raise TaskNotApiEnabledError(
+            f"Task '{task_name}' is not API-enabled (api_enabled=False)"
+        )
+
+    tracking_settings = _get_task_tracking_settings()
+    task_log_manager = TaskLogManager(tracking_settings)
+
+    task_log_id = task_log_manager.create(
+        task_name, status=TaskStatus.queued.value
+    )
+
+    redis = await get_redis_pool()
+    job = await redis.enqueue_job(
+        get_invoke_job_name(task_name),
+        task_log_id=task_log_id,
+        kwargs=kwargs or None,
+    )
+
+    # Store arq_job_id in TaskLog
+    with task_log_manager._get_db_session() as session:
+        from fast_domain.invoke.repository import TaskLogRepository
+
+        repo = TaskLogRepository(session=session)
+        log = repo.get_by_id(task_log_id)
+        if log and job:
+            log.arq_job_id = job.job_id
+
+    return {
+        "task_log_id": task_log_id,
+        "arq_job_id": job.job_id if job else "",
+        "status": TaskStatus.queued.value,
+    }
+
+
 def execute_task_object(
     task: Task,
     *,
@@ -117,8 +172,19 @@ def execute_task_object(
     kwargs: Optional[dict[str, Any]] = None,
     require_api_enabled: bool,
     tracking_mode: str,
+    task_log_id: Optional[int] = None,
 ) -> TaskExecutionResult:
-    task_log_id: Optional[int] = None
+    """Execute an invoke task synchronously.
+
+    Args:
+        task: The invoke Task object
+        task_name: Task name
+        kwargs: Parameters for the task
+        require_api_enabled: Whether to check api_enabled flag
+        tracking_mode: "api" or "task"
+        task_log_id: Pre-created TaskLog ID (used by arq worker).
+                     If provided, skips TaskLog creation and uses this ID.
+    """
     should_track = False
     tracking_settings = _get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
@@ -136,7 +202,12 @@ def execute_task_object(
             getattr(task, "should_track", False)
         )
 
-    if should_track:
+    # Use pre-created task_log_id if passed (arq worker path),
+    # otherwise create a new one
+    if task_log_id is not None:
+        should_track = True
+        task_log_manager.mark_running(task_log_id)
+    elif should_track:
         task_log_id = task_log_manager.create(task_name)
 
     config = Config()

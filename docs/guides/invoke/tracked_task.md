@@ -10,7 +10,9 @@ API エンドポイントの使い方は [API ガイド](./api.md) を参照し�
 
 **CLI 実行**: `load_tasks_from_config()` が返す `TrackedExecutor` が `@task(track=True)` のタスクを `TaskLog` に保存する
 
-**API 実行**: `execute_invoke_task()` が **全てのタスク** を `TaskLog` に保存する（`@task(api_enabled=True)` 対象）
+**API 実行（同期）**: `execute_invoke_task()` が **全てのタスク** を `TaskLog` に保存する（`@task(api_enabled=True)` 対象）
+
+**API 実行（非同期）**: `enqueue_invoke_task()` が `TaskLog` を `status=queued` で作成し、arq worker に委任する
   - 理由: 外部公開エンドポイントは監査・セキュリティのため常に記録
 
 ## 基本設定
@@ -62,38 +64,58 @@ def backup(c):
 `TaskLog` には主に次の情報が入ります。
 
 - `task_name`
+- `status` — 実行ステータス（`queued` / `running` / `success` / `error`）
 - `created_at`
-- `is_running`
+- `started_at` — 実行開始日時
+- `finished_at` — 実行完了日時
 - `pid`
 - `message`
 - `error_type`
+- `arq_job_id` — arq ジョブ ID（非同期実行時のみ）
 - `option_json["traceback"]`
 
 `message` には、設定次第で標準出力と標準エラーが入ります。
 
-## 実行成功時の流れ
+`is_running` は computed property として残っており、`status == "running"` を返します。
+`to_dict()` に含まれるため、既存の API クライアントとの後方互換性があります。
 
-1. Task 実行前に `TaskLog` を作成する
-2. `is_running=True` で開始する
-3. 実行中の出力を `message` に蓄積する
-4. 正常終了後に成功状態へ更新する
-5. 最後に `is_running=False` に戻す
+## 同期実行の流れ
 
-## 実行失敗時の流れ
+### 実行成功時
+
+1. Task 実行前に `TaskLog` を作成する（`status=running`、`started_at` 設定）
+2. 実行中の出力を `message` に蓄積する
+3. 正常終了後に `status=success`、`finished_at` を設定する
+
+### 実行失敗時
 
 1. 実行中に例外が発生する
 2. `error_type` を保存する
 3. traceback を `option_json["traceback"]` に保存する
-4. 最後に `is_running=False` に戻す
+4. `status=error`、`finished_at` を設定する
+
+## 非同期実行の流れ（arq 経由）
+
+1. API がリクエストを受ける（`mode=async`）
+2. `TaskLog` を `status=queued` で作成する
+3. arq worker に job を enqueue し、`arq_job_id` を `TaskLog` に記録する
+4. `TaskEnqueueResponse`（`task_log_id` + `arq_job_id`）を即座に返す
+5. arq worker が job を拾い、`status=running`、`started_at` を設定する
+6. 完了時に `status=success` or `status=error`、`finished_at` を設定する
+7. クライアントは `GET /tasks/logs/{task_log_id}` でポーリングして完了を確認する
+
+arq が無効な場合は自動的に同期実行にフォールバックします。
 
 ## 重複実行チェック
 
 `config.tasks.check_duplicate = True` の場合、同じ task の直近ログを見て重複実行を防ぎます。
 
-- 直近ログが `is_running=True`
-- かつ対象プロセスが本当に生存している
+- 直近ログの `status` が `queued` または `running`
+- 同期実行: 対象プロセスが本当に生存しているか確認する
+- 非同期実行（`arq_job_id` 付き）: arq に委任済みのため、プロセス確認なしで重複として扱う
 
 この条件なら `TaskAlreadyRunningError` を発生させます。
+API 経由では `409 Conflict` として返されます。
 
 ## psutil がない場合
 
@@ -129,11 +151,28 @@ poetry run invoke --list
 poetry run invoke backup
 ```
 
+## TaskStatus
+
+`TaskStatus` は `str, Enum` として定義されており、OpenAPI スキーマに列挙値として公開されます。
+
+```python
+from fast_domain.invoke import TaskStatus
+```
+
+| 値 | 意味 |
+|---|---|
+| `queued` | arq worker への enqueue 完了、実行待ち |
+| `running` | 実行中 |
+| `success` | 正常完了 |
+| `error` | エラー終了 |
+
 ## 注意点
 
 - API から実行可能なのは `api_enabled=True` のタスクのみです
 - `track=False` のタスクは CLI/API どちらでも TaskLog を作成しません
 - API から TaskLog を参照する方法は [API ガイド](./api.md) を参照してください
+- `is_running` DB カラムは廃止され、`status` ベースに移行しています  
+  computed property として `is_running` は残っているため、既存コードとの互換性があります
 
 ## 関連ガイド
 

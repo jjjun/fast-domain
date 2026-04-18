@@ -7,7 +7,7 @@ import pytest
 from fast_domain.arq.worker_builder import build_registry
 from fast_domain.config import config
 from fast_domain.invoke.manager import TaskLogManager
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from repom.database import _db_manager
 
 
@@ -27,7 +27,7 @@ def _insert_task_log(*, task_name: str, created_at: datetime, is_running: bool) 
             task_name=task_name,
             error_type="",
             message="seed",
-            is_running=is_running,
+            status=TaskStatus.running.value if is_running else TaskStatus.success.value,
             pid=1000,
             created_at=created_at,
         )
