@@ -174,6 +174,76 @@ class TestTryDownload:
         assert result is None
 
 
+class TestSyncThumbnailsMultipleItems:
+    """Regression tests for per-item commit with multiple assets (issue #073)."""
+
+    def _make_youtube_asset(self, asset_id: int, video_id: str = "abc123"):
+        asset = make_test_asset_item(
+            id=asset_id,
+            title=f"YouTube {asset_id}",
+            type=AssetType.YOUTUBE,
+            storage_path="",
+            size_bytes=0,
+            note="",
+            meta={},
+        )
+        youtube = AssetItemYoutubeModel(
+            id=asset_id,
+            video_id=video_id,
+            youtube_url=f"https://www.youtube.com/watch?v={video_id}",
+            channel_name="Test Channel",
+            duration_ms=120000,
+            thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+            thumbnail_storage_path=None,
+            thumbnail_synced_at=None,
+            thumbnail_sync_status="none",
+            asset_item_id=asset_id,
+        )
+        asset.youtube = youtube
+        return asset
+
+    def _make_fake_jpeg(self) -> bytes:
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        img = Image.new("RGB", (1, 1), color="red")
+        img.save(buf, format="JPEG")
+        return buf.getvalue()
+
+    def test_sync_thumbnails_processes_all_items_when_multiple_asset_ids_given(self, tmp_path):
+        """commit() being called per item must not break processing of subsequent items."""
+        youtubes = [self._make_youtube_asset(i, f"vid{i}").youtube for i in range(1, 4)]
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+
+        fake_image = self._make_fake_jpeg()
+        with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
+            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+                with patch.object(service, "_save_thumbnail", side_effect=lambda yt, _: f"assets/youtube/thumb_{yt.video_id}.jpg"):
+                    results = service.sync_thumbnails(asset_ids=[1, 2, 3])
+
+        assert len(results) == 3
+        assert all(r.status == "synced" for r in results)
+
+    def test_sync_thumbnails_continues_after_one_item_fails(self, tmp_path):
+        """A failed item must not prevent subsequent items from being processed."""
+        youtubes = [self._make_youtube_asset(i, f"vid{i}").youtube for i in range(1, 3)]
+        # First item has no thumbnail_url — will fail
+        youtubes[0].thumbnail_url = ""
+
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+
+        fake_image = self._make_fake_jpeg()
+        with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
+            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+                with patch.object(service, "_save_thumbnail", return_value="assets/youtube/thumb.jpg"):
+                    results = service.sync_thumbnails(asset_ids=[1, 2])
+
+        assert results[0].status == "failed"
+        assert results[1].status == "synced"
+
+
 class TestQuerySyncCandidates:
     """Tests for thumbnail sync candidate query modes."""
 

@@ -175,3 +175,95 @@ def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
     from fast_domain.assets.tasks.assets import _select_deleted_asset_ids
 
     assert _select_deleted_asset_ids() == [10, 11]
+
+
+# ── Issue #073: session type regression ──────────────────────────────────────
+# These tests verify that _execute_purge_assets, _execute_restore_assets, and
+# _execute_sync_youtube_thumbnails use _db_manager.get_sync_session() (which
+# allows per-item commit) rather than get_reusable_sync_transaction() (which
+# wraps the entire block in a single transaction and breaks on inner commits).
+
+
+def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
+    """_execute_purge_assets must use get_sync_session, not get_reusable_sync_transaction."""
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock, patch
+
+    session = MagicMock()
+    entered_via_sync_session = []
+
+    @contextmanager
+    def fake_get_sync_session():
+        entered_via_sync_session.append(True)
+        yield session
+
+    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+
+        service_mock = MagicMock()
+        service_mock.retention_days = 30
+        service_mock.purge_candidates.return_value = []
+
+        with patch("fast_domain.assets.tasks.assets.AssetPurgeService", return_value=service_mock):
+            from fast_domain.assets.tasks.assets import _execute_purge_assets
+            _execute_purge_assets()
+
+    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
+    mock_db_manager.get_sync_session.assert_called_once()
+
+
+def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
+    """_execute_restore_assets must use get_sync_session, not get_reusable_sync_transaction."""
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock, patch
+
+    session = MagicMock()
+    entered_via_sync_session = []
+
+    @contextmanager
+    def fake_get_sync_session():
+        entered_via_sync_session.append(True)
+        yield session
+
+    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+
+        service_mock = MagicMock()
+        service_mock.restore_asset.return_value = MagicMock(status="restored", asset_id=1)
+
+        with patch("fast_domain.assets.tasks.assets.AssetRestoreService", return_value=service_mock):
+            from fast_domain.assets.tasks.assets import _execute_restore_assets
+            _execute_restore_assets([1])
+
+    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
+    mock_db_manager.get_sync_session.assert_called_once()
+
+
+def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
+    """_execute_sync_youtube_thumbnails must use get_sync_session, not get_reusable_sync_transaction."""
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock, patch
+
+    session = MagicMock()
+    entered_via_sync_session = []
+
+    @contextmanager
+    def fake_get_sync_session():
+        entered_via_sync_session.append(True)
+        yield session
+
+    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+
+        service_mock = MagicMock()
+        service_mock.sync_thumbnails.return_value = []
+
+        with patch(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.YoutubeThumbnailSyncService",
+            return_value=service_mock,
+        ):
+            from fast_domain.assets.tasks.assets import _execute_sync_youtube_thumbnails
+            _execute_sync_youtube_thumbnails()
+
+    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
+    mock_db_manager.get_sync_session.assert_called_once()
