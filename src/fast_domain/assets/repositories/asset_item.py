@@ -108,10 +108,15 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
         deleted_before: datetime,
         limit: Optional[int] = None,
     ) -> list[int]:
-        query = self.session.query(self.model).filter(
-            self.model.deleted_at.is_not(None),
-            self.model.deleted_at <= deleted_before,
-        ).order_by(self.model.deleted_at.asc(), self.model.id.asc())
+        stmt = (
+            select(AssetItemModel.id)
+            .where(
+                AssetItemModel.deleted_at.is_not(None),
+                AssetItemModel.deleted_at <= deleted_before,
+            )
+            .order_by(AssetItemModel.deleted_at.asc(), AssetItemModel.id.asc())
+        )
         if limit is not None:
-            query = query.limit(limit)
-        return [asset.id for asset in query.all()]
+            stmt = stmt.limit(limit)
+        result = self.session.execute(stmt)
+        return list(result.scalars().all())

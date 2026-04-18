@@ -38,7 +38,6 @@ class AsyncAssetRestoreService:
 
             asset.restore()
             await self.session.commit()
-            await self.session.refresh(asset)
             return AssetRestoreResult(asset_id=asset_id, status="restored", asset=asset)
         except Exception as exc:
             await self.session.rollback()

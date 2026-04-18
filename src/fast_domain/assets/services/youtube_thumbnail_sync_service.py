@@ -127,8 +127,10 @@ class YoutubeThumbnailSyncService:
     ) -> list[ThumbnailSyncResult]:
         """Sync thumbnails for multiple youtube assets."""
         if asset_ids:
+            youtube_models = self._query_by_asset_ids(asset_ids)
             return [
-                self.sync_thumbnail(aid, force=force) for aid in asset_ids
+                self._sync_thumbnail_model(yt, force=force)
+                for yt in youtube_models
             ]
 
         youtube_models = self._query_sync_candidates(mode=mode, limit=limit)
@@ -136,6 +138,18 @@ class YoutubeThumbnailSyncService:
             self._sync_thumbnail_model(yt, force=force)
             for yt in youtube_models
         ]
+
+    def _query_by_asset_ids(
+        self,
+        asset_ids: list[int],
+    ) -> list[AssetItemYoutubeModel]:
+        """Bulk-load youtube models by asset IDs to avoid N+1."""
+        return (
+            self.session.query(AssetItemYoutubeModel)
+            .options(joinedload(AssetItemYoutubeModel.asset_item))
+            .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
+            .all()
+        )
 
     def _query_sync_candidates(
         self,
