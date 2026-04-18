@@ -56,6 +56,11 @@ class FastDomainConfig(Config):
                         upload_kind="asset",
                         group=self.files.default_group,
                     ),
+                    self.files.resolve_upload_group_path(
+                        self.data_path,
+                        upload_kind="asset",
+                        group="youtube",
+                    ),
                 ]
             )
 

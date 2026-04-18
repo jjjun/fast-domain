@@ -462,7 +462,7 @@ async def upload_youtube_thumbnail(
     file_info = await file_upload_service.upload_file(
         contents,
         upload_kind="asset",
-        group="general",
+        group="youtube",
         filename=f"yt_thumb_{youtube.video_id}{ext}",
     )
 

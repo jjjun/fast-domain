@@ -280,12 +280,12 @@ class YoutubeThumbnailSyncService:
 
         safe_filename = file_upload_service.generate_safe_filename(
             f"yt_thumb_{youtube.video_id}.jpg",
-            "assets_general",
+            "assets_youtube",
         )
         group_dir = fast_domain_config.files.resolve_upload_group_path(
             fast_domain_config.data_path,
             upload_kind="asset",
-            group="general",
+            group="youtube",
         )
         if group_dir is None:
             raise ValueError("Asset upload path is not configured")
