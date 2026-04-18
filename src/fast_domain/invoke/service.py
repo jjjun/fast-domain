@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import io
 from dataclasses import dataclass
 from typing import Optional, List, Dict, Any
 
 from invoke import Task, Context, Config
 
-from fast_domain.invoke.loader import list_tasks_from_packages
+from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
-from fast_domain.invoke.registry import get_task_registry
+from fast_domain.invoke.registry import TaskMetadata, get_task_registry
 from fast_domain.logging import get_logger
 
 logger = get_logger(__name__)
@@ -24,40 +23,8 @@ class TaskNotApiEnabledError(Exception):
     """Raised when an API request targets a non API-enabled task."""
 
 
-@dataclass
-class TaskMetadata:
-    name: str
-    doc: Optional[str] = None
-    track: bool = False
-    api_enabled: bool = False
-    is_running: bool = False
-
-    def to_dict(self) -> dict:
-        return {
-            "name": self.name,
-            "doc": self.doc,
-            "track": self.track,
-            "api_enabled": self.api_enabled,
-            "is_running": self.is_running,
-        }
-
-
-@dataclass
-class CronTaskMetadata:
-    name: str
-    doc: Optional[str] = None
-    track: bool = False
-    api_enabled: bool = False
-    arq_cron: Optional[Dict[str, Any]] = None
-
-    def to_dict(self) -> dict:
-        return {
-            "name": self.name,
-            "doc": self.doc,
-            "track": self.track,
-            "api_enabled": self.api_enabled,
-            "arq_cron": dict(self.arq_cron or {}),
-        }
+# CronTaskMetadata is now an alias for TaskMetadata (arq_cron is an optional field)
+CronTaskMetadata = TaskMetadata
 
 
 @dataclass
@@ -104,33 +71,10 @@ def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]
 
 
 def get_cron_configured_tasks() -> List[CronTaskMetadata]:
-    from fast_domain.config import config
-    from fast_domain.invoke.registry import _normalize_task_doc
-
-    task_packages = config.get_arq_task_packages()
-    if not task_packages:
-        logger.info("No arq task packages configured. No cron-configured invoke tasks found.")
-        return []
-
-    tasks = list_tasks_from_packages(
-        package_names=task_packages,
-        namespace_name=config.tasks.namespace_name,
-    )
-    cron_tasks = [
-        CronTaskMetadata(
-            name=task_name,
-            doc=_normalize_task_doc(task_obj),
-            track=bool(getattr(task_obj, "should_track", False)),
-            api_enabled=bool(getattr(task_obj, "api_enabled", False)),
-            arq_cron=dict(getattr(task_obj, "arq_cron", None) or {}),
-        )
-        for task_name, task_obj in tasks
-        if getattr(task_obj, "arq_cron", None)
-    ]
+    snapshot = get_task_registry()
+    cron_tasks = list(snapshot.cron_metadata)
     logger.info(
-        "Resolved %s task package(s), scanned %s task(s), found %s cron-configured task(s)",
-        len(task_packages),
-        len(tasks),
+        "Found %s cron-configured task(s) from registry",
         len(cron_tasks),
     )
     return cron_tasks
@@ -145,14 +89,10 @@ def _get_task_tracking_settings() -> Dict[str, bool]:
     from fast_domain.config import config
 
     return {
-        "enable_tracking": bool(getattr(config.tasks, "enable_tracking", True)),
-        "enable_message_logging": bool(
-            getattr(config.tasks, "enable_message_logging", True)
-        ),
-        "check_duplicate": bool(getattr(config.tasks, "check_duplicate", True)),
-        "block_without_psutil": bool(
-            getattr(config.tasks, "block_without_psutil", True)
-        ),
+        "enable_tracking": config.tasks.enable_tracking,
+        "enable_message_logging": config.tasks.enable_message_logging,
+        "check_duplicate": config.tasks.check_duplicate,
+        "block_without_psutil": config.tasks.block_without_psutil,
     }
 
 
@@ -178,97 +118,78 @@ def execute_task_object(
     require_api_enabled: bool,
     tracking_mode: str,
 ) -> TaskExecutionResult:
-    stdout_capture = io.StringIO()
-    stderr_capture = io.StringIO()
     task_log_id: Optional[int] = None
     should_track = False
     tracking_settings = _get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
     kwargs = kwargs or {}
 
-    try:
-        if require_api_enabled and not getattr(task, "api_enabled", False):
-            raise TaskNotApiEnabledError(
-                f"Task '{task_name}' is not API-enabled (api_enabled=False)"
-            )
-
-        if tracking_mode == "api":
-            should_track = bool(tracking_settings["enable_tracking"])
-        else:
-            should_track = bool(tracking_settings["enable_tracking"]) and bool(
-                getattr(task, "should_track", False)
-            )
-
-        if should_track:
-            task_log_id = task_log_manager.create(task_name)
-
-        config = Config()
-
-        try:
-            context = Context(config=config, **kwargs)
-        except TypeError:
-            context = Context(config=config)
-
-        import sys
-
-        old_stdout = sys.stdout
-        old_stderr = sys.stderr
-        try:
-            sys.stdout = stdout_capture
-            sys.stderr = stderr_capture
-            task.body(context)
-        finally:
-            sys.stdout = old_stdout
-            sys.stderr = old_stderr
-
-        if should_track and task_log_id is not None:
-            task_log_manager.update_success(
-                task_log_id,
-                stdout_capture.getvalue() + stderr_capture.getvalue(),
-            )
-
-        return TaskExecutionResult(
-            status="success",
-            stdout=stdout_capture.getvalue(),
-            stderr=stderr_capture.getvalue(),
-            error_type="",
-            error_message="",
-            task_log_id=task_log_id,
+    if require_api_enabled and not getattr(task, "api_enabled", False):
+        raise TaskNotApiEnabledError(
+            f"Task '{task_name}' is not API-enabled (api_enabled=False)"
         )
 
-    except TaskNotApiEnabledError as e:
-        logger.error(f"Task not API-enabled: {e}")
-        raise
+    if tracking_mode == "api":
+        should_track = bool(tracking_settings["enable_tracking"])
+    else:
+        should_track = bool(tracking_settings["enable_tracking"]) and bool(
+            getattr(task, "should_track", False)
+        )
 
-    except BaseException as e:
-        logger.error(f"Task execution failed: {e}", exc_info=True)
+    if should_track:
+        task_log_id = task_log_manager.create(task_name)
 
-        if should_track and task_log_id is not None:
-            try:
-                task_log_manager.update_error(
+    config = Config()
+    context = Context(config=config)
+
+    with capture_io(tee=False) as captured:
+        try:
+            task.body(context, **kwargs)
+
+            if should_track and task_log_id is not None:
+                task_log_manager.update_success(
                     task_log_id,
-                    e,
-                    stdout_capture.getvalue() + stderr_capture.getvalue(),
-                )
-            except Exception as update_error:
-                logger.warning(
-                    f"Failed to update TaskLog(id={task_log_id}) on error: {update_error}"
+                    captured.get_combined(),
                 )
 
-        return TaskExecutionResult(
-            status="error",
-            stdout=stdout_capture.getvalue(),
-            stderr=stderr_capture.getvalue(),
-            error_type=type(e).__name__,
-            error_message=str(e),
-            task_log_id=task_log_id,
-        )
+            return TaskExecutionResult(
+                status="success",
+                stdout=captured.stdout.getvalue(),
+                stderr=captured.stderr.getvalue(),
+                error_type="",
+                error_message="",
+                task_log_id=task_log_id,
+            )
 
-    finally:
-        if should_track and task_log_id is not None:
-            try:
-                task_log_manager.finalize(task_log_id)
-            except Exception as finalize_error:
-                logger.warning(
-                    f"Failed to finalize TaskLog(id={task_log_id}): {finalize_error}"
-                )
+        except BaseException as e:
+            logger.error(f"Task execution failed: {e}", exc_info=True)
+
+            if should_track and task_log_id is not None:
+                try:
+                    task_log_manager.update_error(
+                        task_log_id,
+                        e,
+                        captured.get_combined(),
+                    )
+                except Exception as update_error:
+                    logger.warning(
+                        f"Failed to update TaskLog(id={task_log_id}) on error: {update_error}"
+                    )
+
+            return TaskExecutionResult(
+                status="error",
+                stdout=captured.stdout.getvalue(),
+                stderr=captured.stderr.getvalue(),
+                error_type=type(e).__name__,
+                error_message=str(e),
+                task_log_id=task_log_id,
+            )
+
+        finally:
+            if should_track and task_log_id is not None:
+                try:
+                    task_log_manager.finalize(task_log_id)
+                except Exception as finalize_error:
+                    logger.warning(
+                        f"Failed to finalize TaskLog(id={task_log_id}): {finalize_error}"
+                    )

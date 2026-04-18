@@ -47,6 +47,7 @@ class TestCronTaskMetadata:
             "doc": "Purge assets",
             "track": True,
             "api_enabled": True,
+            "is_running": False,
             "arq_cron": {"hour": 12, "minute": 4},
         }
 
@@ -115,28 +116,20 @@ class TestGetApiEnabledTasks:
 
 class TestGetCronConfiguredTasks:
     def test_get_cron_configured_tasks_filters_tasks_with_arq_cron(self):
-        cron_task = Mock()
-        cron_task.should_track = True
-        cron_task.api_enabled = False
-        cron_task.arq_cron = {"hour": 3, "minute": 15}
-
-        regular_task = Mock()
-        regular_task.should_track = False
-        regular_task.api_enabled = True
-        regular_task.arq_cron = None
+        snapshot = Mock()
+        snapshot.cron_metadata = [
+            CronTaskMetadata(
+                name="ops.nightly-cleanup",
+                doc="Nightly cleanup.",
+                track=True,
+                api_enabled=False,
+                arq_cron={"hour": 3, "minute": 15},
+            )
+        ]
 
         with patch(
-            "fast_domain.config.config.get_arq_task_packages",
-            return_value=["project.tasks"],
-        ), patch(
-            "fast_domain.invoke.service.list_tasks_from_packages",
-            return_value=[
-                ("ops.nightly-cleanup", cron_task),
-                ("ops.manual-task", regular_task),
-            ],
-        ), patch(
-            "fast_domain.invoke.registry._normalize_task_doc",
-            side_effect=["Nightly cleanup.", "Manual task."],
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
         ):
             tasks = get_cron_configured_tasks()
 
@@ -150,10 +143,13 @@ class TestGetCronConfiguredTasks:
             )
         ]
 
-    def test_get_cron_configured_tasks_returns_empty_when_no_packages(self):
+    def test_get_cron_configured_tasks_returns_empty_when_no_cron_tasks(self):
+        snapshot = Mock()
+        snapshot.cron_metadata = []
+
         with patch(
-            "fast_domain.config.config.get_arq_task_packages",
-            return_value=[],
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
         ):
             tasks = get_cron_configured_tasks()
 

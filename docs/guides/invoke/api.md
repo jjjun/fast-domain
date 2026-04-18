@@ -164,8 +164,12 @@ curl "http://localhost:8000/tasks/logs/123"
 
 | track 設定 | CLI 実行 | API 実行 | config.tasks.enable_tracking=False |
 |---|---|---|---|
-| `track=False` | TaskLog 記録なし | TaskLog 記録なし | TaskLog 記録なし |
+| `track=False` | TaskLog 記録なし | TaskLog 記録あり | TaskLog 記録なし |
 | `track=True` | TaskLog 記録あり | TaskLog 記録あり | TaskLog 記録なし |
+
+> **補足**: API 実行時は `track` の設定に関わらず、`enable_tracking=True`（デフォルト）であれば常に TaskLog を記録します。
+> これは外部公開エンドポイントの監査・セキュリティ要件によるものです。
+> CLI 実行時のみ `track=True` のタスクだけが TaskLog 記録対象になります。
 
 ## API 実行と registry の挙動
 

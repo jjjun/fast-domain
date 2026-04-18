@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import inspect
 import threading
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from invoke import Collection, Task
 
@@ -14,18 +14,37 @@ logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
-class CachedTaskMetadata:
+class TaskMetadata:
     name: str
-    doc: Optional[str]
-    track: bool
-    api_enabled: bool
+    doc: Optional[str] = None
+    track: bool = False
+    api_enabled: bool = False
+    is_running: bool = False
+    arq_cron: Optional[Dict[str, Any]] = None
+
+    def to_dict(self) -> dict:
+        d = {
+            "name": self.name,
+            "doc": self.doc,
+            "track": self.track,
+            "api_enabled": self.api_enabled,
+            "is_running": self.is_running,
+        }
+        if self.arq_cron is not None:
+            d["arq_cron"] = dict(self.arq_cron)
+        return d
+
+
+# Backward compatibility alias
+CachedTaskMetadata = TaskMetadata
 
 
 @dataclass(frozen=True)
 class TaskRegistrySnapshot:
     collection: Collection
     tasks_by_name: dict[str, Task]
-    api_metadata: list[CachedTaskMetadata]
+    api_metadata: list[TaskMetadata]
+    cron_metadata: list[TaskMetadata] = field(default_factory=list)
 
 
 class TaskRegistryNotReadyError(RuntimeError):
@@ -63,7 +82,8 @@ def _normalize_task_doc(task_obj: Task) -> Optional[str]:
 
 def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
     tasks_by_name: dict[str, Task] = {}
-    api_metadata: list[CachedTaskMetadata] = []
+    api_metadata: list[TaskMetadata] = []
+    cron_metadata: list[TaskMetadata] = []
 
     def _walk(current: Collection, prefix: str) -> None:
         for task_name, task_obj in current.tasks.items():
@@ -71,13 +91,28 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             tasks_by_name[full_name] = task_obj
 
             api_enabled = bool(getattr(task_obj, "api_enabled", False))
+            arq_cron_raw = getattr(task_obj, "arq_cron", None)
+            arq_cron = dict(arq_cron_raw) if arq_cron_raw else None
+
             if api_enabled:
                 api_metadata.append(
-                    CachedTaskMetadata(
+                    TaskMetadata(
                         name=full_name,
                         doc=_normalize_task_doc(task_obj),
                         track=bool(getattr(task_obj, "should_track", False)),
                         api_enabled=True,
+                        arq_cron=arq_cron,
+                    )
+                )
+
+            if arq_cron_raw:
+                cron_metadata.append(
+                    TaskMetadata(
+                        name=full_name,
+                        doc=_normalize_task_doc(task_obj),
+                        track=bool(getattr(task_obj, "should_track", False)),
+                        api_enabled=api_enabled,
+                        arq_cron=arq_cron,
                     )
                 )
 
@@ -90,6 +125,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
         collection=collection,
         tasks_by_name=tasks_by_name,
         api_metadata=api_metadata,
+        cron_metadata=cron_metadata,
     )
 
 

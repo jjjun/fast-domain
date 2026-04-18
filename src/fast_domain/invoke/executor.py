@@ -1,5 +1,4 @@
 """Invoke Executor with task tracking to database"""
-import io
 import os
 import sys
 import logging
@@ -9,6 +8,7 @@ from invoke import Executor, Task
 from invoke.parser import ParserContext
 from invoke.runners import Result
 
+from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
 
 logger = logging.getLogger(__name__)
@@ -35,14 +35,19 @@ class TrackedExecutor(Executor):
         # Config から設定を取得
         # loaderがcollectionに保存したfast_domainのConfigを取得
         fd_config = getattr(collection, "_fast_domain_config", None)
-        task_config = getattr(fd_config, "tasks", None) if fd_config else None
+        task_config = fd_config.tasks if fd_config else None
+
+        # task_config が None の場合はデフォルト値を使用
+        if task_config is None:
+            from fast_domain.invoke.config import TaskConfig
+            task_config = TaskConfig()
 
         # TaskLogManager の設定を準備
         settings = {
             "enable_tracking": True,
-            "enable_message_logging": getattr(task_config, "enable_message_logging", True) if task_config else True,
-            "check_duplicate": getattr(task_config, "check_duplicate", True) if task_config else True,
-            "block_without_psutil": getattr(task_config, "block_without_psutil", True) if task_config else True,
+            "enable_message_logging": task_config.enable_message_logging,
+            "check_duplicate": task_config.check_duplicate,
+            "block_without_psutil": task_config.block_without_psutil,
         }
         self.task_log_manager = TaskLogManager(settings)
         # enable_message_logging をインスタンス変数として保持（execute メソッドで使用）
@@ -79,53 +84,25 @@ class TrackedExecutor(Executor):
                 task_log_ids[task_name] = task_log_id
 
         # stdout/stderr キャプチャの準備
-        original_stdout = sys.stdout
-        original_stderr = sys.stderr
-        buffer = io.StringIO()
+        with capture_io(tee=self.enable_message_logging) as captured:
+            try:
+                # 親クラスの execute() でタスク実行
+                results = super().execute(*tasks)
 
-        if self.enable_message_logging:
-            sys.stdout = self._create_tee(original_stdout, buffer)
-            sys.stderr = self._create_tee(original_stderr, buffer)
+                # 成功時の処理: TaskLog を作成したタスクのみ更新
+                for task_name, task_log_id in task_log_ids.items():
+                    self.task_log_manager.update_success(task_log_id, captured.get_combined())
 
-        try:
-            # 親クラスの execute() でタスク実行
-            results = super().execute(*tasks)
+                return results
 
-            # 成功時の処理: TaskLog を作成したタスクのみ更新
-            for task_name, task_log_id in task_log_ids.items():
-                self.task_log_manager.update_success(task_log_id, buffer.getvalue())
+            except Exception as e:
+                # エラー時の処理: TaskLog を作成したタスクのみ更新
+                # 複数タスク実行時は最後のタスクが失敗したと仮定
+                for task_name, task_log_id in task_log_ids.items():
+                    self.task_log_manager.update_error(task_log_id, e, captured.get_combined())
+                raise
 
-            return results
-
-        except Exception as e:
-            # エラー時の処理: TaskLog を作成したタスクのみ更新
-            # 複数タスク実行時は最後のタスクが失敗したと仮定
-            for task_name, task_log_id in task_log_ids.items():
-                self.task_log_manager.update_error(task_log_id, e, buffer.getvalue())
-            raise
-
-        finally:
-            # stdout/stderr を元に戻す
-            if self.enable_message_logging:
-                sys.stdout = original_stdout
-                sys.stderr = original_stderr
-
-            # TaskLog を作成したタスクのみ is_running を False に更新
-            for task_log_id in task_log_ids.values():
-                self.task_log_manager.finalize(task_log_id)
-
-    def _create_tee(self, original_stream, buffer):
-        """ストリームを画面とバッファの両方に出力する Tee を作成"""
-        class Tee:
-            def __init__(self, original):
-                self.original = original
-
-            def write(self, data):
-                self.original.write(data)
-                buffer.write(data)
-
-            def flush(self):
-                self.original.flush()
-                buffer.flush()
-
-        return Tee(original_stream)
+            finally:
+                # TaskLog を作成したタスクのみ is_running を False に更新
+                for task_log_id in task_log_ids.values():
+                    self.task_log_manager.finalize(task_log_id)

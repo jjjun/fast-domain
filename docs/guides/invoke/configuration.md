@@ -17,6 +17,7 @@ class TaskConfig:
     enable_message_logging: bool = field(default=True)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
+    task_log_retention_days: int = field(default=30)
 ```
 
 ## 推奨: task_packages（パッケージベース）
@@ -186,16 +187,16 @@ config.tasks.block_without_psutil = False
 
 ## TaskLog retention cleanup
 
-`TaskConfig` 縺ｫ `task_log_retention_days` 繧貞ｿｽ蜉縺吶ｋ縺ｨ縲∫樟蝨ｨ縺ｮ retention cleanup task
-`task-logs.cleanup-task-logs` 縺後％縺ｮ蛟､繧剃ｽｿ逕ｨ縺励∪縺吶・
+`TaskConfig` の `task_log_retention_days` を設定すると、retention cleanup task
+`task-logs.cleanup-task-logs` がこの値を使用します。
 
 ```python
 config.tasks.task_log_retention_days = 30
 config.tasks.task_log_retention_days = 15
 ```
 
-CLI 縺九ｉ縺ｯ `--retention-days` 縺ｧ荳譎ゅせ繝ｼ繝舌・繝ｩ繧､繝峨〒縺阪∪縺吶・
-`--include-running` 縺ｯ CLI 縺九ｉ縺ｮ譌｢闡苓ｧ九〒縺・∝ｮ壹・ cron 螳溯｡後〒縺ｯ蠑墓焚譌｢謖・ｮ壹・縺励∪縺帙ｓ縲・
+CLI からは `--retention-days` で一時的にオーバーライドできます。
+`--include-running` は CLI からの既定値で、定期 cron 実行では引数既定値のままとなります。
 
 ### namespace_name
 
