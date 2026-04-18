@@ -1,6 +1,6 @@
 # Authentication Implementation Check
 
-Last updated: 2026-03-30
+Last updated: 2026-04-18
 
 ## Current Structure
 
@@ -73,10 +73,17 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.cookie_samesite`
 - `auth.default_user_role`
 - `auth.allow_user_registration`
+- `auth.password_hash_scheme`
 - `auth.default_admin_email`
 - `auth.default_admin_password`
 - `auth.default_admin_role`
 - `auth.base_path`
+
+Removed fields (no longer in `AuthConfig`):
+
+- `auth.backend` — 旧設計の名残。`enable_bearer` / `enable_cookie` に統一済み
+- `auth.enable_rbac` — 未実装のまま削除
+- `auth.require_email_verification` — 未実装のまま削除
 
 ## Dependency Usage
 
@@ -88,6 +95,10 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
   - admin-only fast-domain routes
 - `get_optional_user`
   - optional auth flows such as media delivery
+- `get_current_user`
+  - active チェックなし。FastAPI Users 内部統合用途のみ。通常は `get_current_active_user` を使うこと
+- `get_current_verified_user`
+  - メール検証済みユーザーを要求する。現在メール検証機能は未実装のため本番コードで使用不可
 
 ## Router Notes
 
@@ -95,6 +106,7 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `create_auth_test_client()` also refreshes auth configuration for test-specific config
 - Bearer and Cookie backends are both supported
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
+- `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
 
 ## Tests That Cover Current Auth Behavior
 

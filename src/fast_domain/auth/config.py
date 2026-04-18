@@ -13,11 +13,10 @@ class AuthConfig:
         secret_key: JWT署名キー（環境変数推奨）
         algorithm: JWT署名アルゴリズム
         access_token_expire_minutes: アクセストークン有効期限（分）
-        backend: 認証バックエンド（"jwt", "cookie", "both"）
-        enable_rbac: ロールベースアクセス制御を有効化
+        enable_bearer: Bearer認証（Authorization ヘッダー）を有効化
+        enable_cookie: Cookie認証（ブラウザ向け）を有効化
         default_user_role: 新規ユーザーのデフォルトロール
         allow_user_registration: ユーザー登録を許可
-        require_email_verification: メール検証を必須化
         default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
         default_admin_role: 初期管理者のロール（create-admin コマンド用）
@@ -32,7 +31,6 @@ class AuthConfig:
     secret_key: str | None = field(default=None)
     algorithm: str = field(default="HS256")
     access_token_expire_minutes: int = field(default=30)
-    backend: str = field(default="jwt")  # "jwt" or "cookie" or "both"
 
     # Transport設定（認証方法）
     # デフォルトで両方有効（APIクライアントとブラウザの両方に対応）
@@ -45,13 +43,11 @@ class AuthConfig:
     cookie_httponly: bool = field(default=True)  # XSS対策
     cookie_samesite: str = field(default="lax")  # CSRF対策（"lax", "strict", "none"）
 
-    # RBAC設定
-    enable_rbac: bool = field(default=True)
+    # ロール設定
     default_user_role: str = field(default="user")
 
     # ユーザー登録設定
     allow_user_registration: bool = field(default=True)
-    require_email_verification: bool = field(default=False)
 
     # 初期管理者ユーザー設定（create-admin コマンド用）
     default_admin_email: str = field(default="admin@localhost")

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from sqlalchemy import select
+
 
 def _derive_display_name(email: str, display_name: Optional[str] = None) -> str:
     if display_name:
@@ -71,8 +73,9 @@ def _create_user_in_session(
 ):
     """Create a user in the given session."""
     from fast_domain.auth.models import User
+    from fast_domain.auth.manager import normalize_avatar_url
 
-    existing_user = session.query(User).filter(User.email == email).first()
+    existing_user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
     if existing_user:
         raise ValueError(f"User with email '{email}' already exists.")
 
@@ -81,9 +84,11 @@ def _create_user_in_session(
         hashed_password=hashed_password,
         role=role,
         display_name=_derive_display_name(email, display_name),
-        avatar_url=avatar_url.strip() if isinstance(avatar_url, str) and avatar_url.strip() else None,
+        avatar_url=normalize_avatar_url(avatar_url),
         is_active=True,
         is_verified=True,
+        # is_superuser は DB / FastAPI Users 互換のためカラムとして残すが
+        # fast-domain の認可ロジックでは role を正とする（Issue #057）
         is_superuser=False,
     )
 

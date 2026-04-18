@@ -100,10 +100,15 @@ Recommended browser flow:
 
 Main dependencies:
 
-- `get_current_active_user`
-- `get_current_user_with_role(...)`
-- `require_admin()`
-- `get_optional_user`
+- `get_current_active_user` — active ユーザーを要求する（通常の認証保護に使用）
+- `get_current_user_with_role(...)` — 指定ロールを要求する
+- `require_admin()` — admin ロール専用エンドポイントに使用
+- `get_optional_user` — 任意認証（未ログインでも None で通過）
+
+Additional dependencies:
+
+- `get_current_user` — active チェックなしのユーザー取得。通常は `get_current_active_user` を使うこと。FastAPI Users 内部との統合用途に限定すること。
+- `get_current_verified_user` — メール検証済みユーザーを要求する。現在メール検証機能は実装されていないため、この dependency を本番コードで使用してはならない。将来のメール検証実装時に有効化される予定。
 
 Legacy `get_current_superuser` is removed.
 

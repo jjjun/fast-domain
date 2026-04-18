@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import time
-
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
@@ -15,7 +13,12 @@ from fast_domain.auth.backend import (
     current_active_user,
     get_jwt_strategy,
 )
-from fast_domain.auth.manager import get_user_manager, normalize_display_name
+from fast_domain.auth.manager import (
+    get_user_manager,
+    normalize_avatar_url,
+    normalize_display_name,
+    normalize_role,
+)
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.models import User
 from fast_domain.auth.schemas import (
@@ -30,7 +33,6 @@ from fast_domain.auth.schemas import (
     PublicUserCreate,
     TokenResponse,
     UserCreate,
-    UserRead,
 )
 from fast_domain.logging import get_logger
 from repom.database import get_async_db_session
@@ -117,12 +119,6 @@ def create_auth_router() -> APIRouter:
     def _to_managed_user_read(user: User) -> ManagedUserRead:
         return ManagedUserRead.model_validate(user)
 
-    def _normalize_role(role: str) -> str:
-        normalized = role.strip()
-        if not normalized:
-            raise HTTPException(status_code=400, detail="role must not be blank")
-        return normalized[:50]
-
     def _raise_invalid_password(exc: InvalidPasswordException) -> None:
         reason = exc.reason or "Invalid password"
         raise HTTPException(status_code=400, detail=reason) from exc
@@ -181,7 +177,7 @@ def create_auth_router() -> APIRouter:
             password=payload.password,
             display_name=payload.display_name,
             avatar_url=payload.avatar_url,
-            role=_normalize_role(payload.role),
+            role=normalize_role(payload.role),
         )
         try:
             user = await user_manager.create(create_payload, safe=False)
@@ -192,8 +188,10 @@ def create_auth_router() -> APIRouter:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        user.role = _normalize_role(payload.role)
+        user.role = normalize_role(payload.role)
         user.is_active = payload.is_active
+        # is_superuser は DB / FastAPI Users 互換のためカラムとして残しているが
+        # fast-domain の認可ロジックでは role を正とする（Issue #057）
         user.is_superuser = False
         session.add(user)
         await session.commit()
@@ -209,40 +207,19 @@ def create_auth_router() -> APIRouter:
             403: {"model": ErrorResponse, "description": "Admin role required"},
         },
         summary="List users as admin",
-        description="Returns all users ordered by id. Admin only.",
+        description="Returns users ordered by id. Admin only. Use limit/offset for pagination.",
     )
     async def admin_list_users(
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
+        limit: int = Query(default=100, ge=1, le=1000, description="Maximum number of users to return."),
+        offset: int = Query(default=0, ge=0, description="Number of users to skip."),
     ) -> list[ManagedUserRead]:
-        total_start = time.perf_counter()
-
-        db_query_start = time.perf_counter()
-        result = await session.execute(select(User).order_by(User.id.asc()))
+        result = await session.execute(
+            select(User).order_by(User.id.asc()).limit(limit).offset(offset)
+        )
         users = result.scalars().all()
-        db_query_elapsed_ms = (time.perf_counter() - db_query_start) * 1000
-
-        serialize_start = time.perf_counter()
-        serialized = [_to_managed_user_read(user) for user in users]
-        serialize_elapsed_ms = (time.perf_counter() - serialize_start) * 1000
-        total_elapsed_ms = (time.perf_counter() - total_start) * 1000
-
-        logger.info(
-            "endpoint=/auth/admin/users phase=db_query elapsed_ms=%.2f rows=%s",
-            db_query_elapsed_ms,
-            len(users),
-        )
-        logger.info(
-            "endpoint=/auth/admin/users phase=serialize elapsed_ms=%.2f rows=%s",
-            serialize_elapsed_ms,
-            len(users),
-        )
-        logger.info(
-            "endpoint=/auth/admin/users phase=total elapsed_ms=%.2f rows=%s",
-            total_elapsed_ms,
-            len(users),
-        )
-        return serialized
+        return [_to_managed_user_read(user) for user in users]
 
     @auth_router.patch(
         "/admin/users/{user_id}",
@@ -275,13 +252,14 @@ def create_auth_router() -> APIRouter:
         if "display_name" in updates:
             user.display_name = normalize_display_name(updates["display_name"])
         if "role" in updates:
-            user.role = _normalize_role(updates["role"])
+            user.role = normalize_role(updates["role"])
         if "is_active" in updates:
             user.is_active = updates["is_active"]
         if "avatar_url" in updates:
-            avatar_url = updates["avatar_url"]
-            user.avatar_url = avatar_url.strip() if isinstance(avatar_url, str) and avatar_url.strip() else None
+            user.avatar_url = normalize_avatar_url(updates["avatar_url"])
 
+        # is_superuser は DB / FastAPI Users 互換のためカラムとして残しているが
+        # fast-domain の認可ロジックでは role を正とする（Issue #057）
         user.is_superuser = False
         session.add(user)
         await session.commit()
@@ -326,14 +304,7 @@ def create_auth_router() -> APIRouter:
         description="Returns the current authenticated user.",
     )
     async def me(user: User = Depends(current_active_user)) -> MeResponse:
-        return MeResponse(
-            id=user.id,
-            email=user.email,
-            role=user.role,
-            display_name=user.display_name,
-            avatar_url=user.avatar_url,
-            is_active=user.is_active,
-        )
+        return MeResponse.model_validate(user)
 
     @auth_router.patch(
         "/profile",
@@ -359,8 +330,7 @@ def create_auth_router() -> APIRouter:
             user.display_name = normalize_display_name(updates["display_name"])
 
         if "avatar_url" in updates:
-            avatar_url = updates["avatar_url"]
-            user.avatar_url = avatar_url.strip() if isinstance(avatar_url, str) and avatar_url.strip() else None
+            user.avatar_url = normalize_avatar_url(updates["avatar_url"])
 
         session.add(user)
         await session.commit()

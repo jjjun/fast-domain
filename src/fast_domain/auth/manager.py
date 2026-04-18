@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import lru_cache
 from typing import AsyncGenerator, Optional
 
 from fastapi import Depends, Request
@@ -26,8 +27,31 @@ def normalize_display_name(display_name: str) -> str:
     return normalized[:100]
 
 
+def normalize_avatar_url(avatar_url: Optional[str]) -> Optional[str]:
+    """Normalize an avatar URL before persistence."""
+    if not isinstance(avatar_url, str):
+        return None
+    stripped = avatar_url.strip()
+    return stripped if stripped else None
+
+
+def normalize_role(role: str) -> str:
+    """Normalize a role string before persistence."""
+    normalized = role.strip()
+    if not normalized:
+        raise ValueError("role must not be blank")
+    return normalized[:50]
+
+
+@lru_cache(maxsize=1)
+def _get_password_helper_cached(scheme: str) -> PasswordHelper:
+    """Return a cached PasswordHelper for the given scheme."""
+    pwd_context = CryptContext(schemes=[scheme], deprecated="auto")
+    return PasswordHelper(pwd_context)
+
+
 def get_password_helper() -> PasswordHelper:
-    """Create the password helper from config."""
+    """Return the configured PasswordHelper (cached per scheme)."""
     try:
         from fast_domain.config import config
 
@@ -35,8 +59,7 @@ def get_password_helper() -> PasswordHelper:
     except (ImportError, AttributeError):
         scheme = "argon2"
 
-    pwd_context = CryptContext(schemes=[scheme], deprecated="auto")
-    return PasswordHelper(pwd_context)
+    return _get_password_helper_cached(scheme)
 
 
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
@@ -85,8 +108,8 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
                 user_create.role = UserRole.USER.value
 
         user_create.display_name = normalize_display_name(user_create.display_name)
-        if hasattr(user_create, "avatar_url") and user_create.avatar_url is not None:
-            user_create.avatar_url = user_create.avatar_url.strip() or None
+        if hasattr(user_create, "avatar_url"):
+            user_create.avatar_url = normalize_avatar_url(user_create.avatar_url)
 
         return await super().create(user_create, safe=safe, request=request)
 
