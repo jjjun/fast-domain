@@ -203,6 +203,7 @@ in consumer project services.
 - [Configuration](./configuration.md)
 - [API And Lifecycle](./api_and_lifecycle.md)
 - [Upload Field Resolution](./upload_field_resolution.md)
+- [YouTube Thumbnail Client Guide](./youtube_thumbnail_client_guide.md)
 - [Auth Guide](../auth/README.md)
 - [Files Guide](../files/README.md)
 - [Testing Guide](../testing/README.md)

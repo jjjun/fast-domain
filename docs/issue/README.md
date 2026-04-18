@@ -24,6 +24,10 @@ Fast Domain プロジェクトの問題管理。
 4. このREADME.mdを更新
 ```
 
+補足:
+- 他 package / project 向けの提案から fast-domain 内部作業が発生した場合も、実装タスクは `active/` に起票します
+- 提案文書そのものは `docs/proposals/` に残し、issue から参照します
+
 ## 📝 Issue テンプレート
 
 ```markdown

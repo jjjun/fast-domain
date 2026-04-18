@@ -16,6 +16,7 @@ CRUD エンドポイント、認証、Invoke タスク、Arq、assets、runtime 
 - assets を触る: `docs/guides/assets/README.md`
 - auth を触る: `docs/guides/auth/README.md`
 - invoke を触る: `docs/guides/invoke/README.md`
+- 他 project / package への修正提案を書く: `docs/proposals/README.md`
 
 ## セットアップ
 
@@ -94,3 +95,4 @@ poetry run invoke info.fast-domain-info
 - config 関連の判断は `docs/guides/config_hook.md` を基準にしてください
 - feature の追加や自動登録の判断は `docs/guides/feature/feature_declaration_guide.md` を基準にしてください
 - テスト戦略は `docs/guides/testing/README.md` を基準にしてください
+- 他 repo や downstream project への提案は `docs/proposals/README.md` を基準にしてください

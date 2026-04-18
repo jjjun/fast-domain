@@ -42,6 +42,11 @@
 - [Runtime Info Guide](../docs/guides/info/README.md)
 - [Files Guide](../docs/guides/files/README.md)
 
+### 他 package / project への修正提案を書くとき
+
+- [Proposals README](../docs/proposals/README.md)
+- [Proposal Template](../docs/proposals/_template.md)
+
 ## Copilot 向けの補助ルール
 
 ### 1. 実装事実を推測しない
@@ -67,6 +72,12 @@
 - 文字化けを含む文章をそのまま再利用しない
 - 必要なら UTF-8 前提で日本語の文章として書き直す
 
+### 5. proposal の切り分け
+
+- `fast-domain` だけで完結しない論点は `docs/proposals/` での文書化を検討する
+- downstream project / 関連 package に共有する文書は `docs/proposals/README.md` の命名規則に従う
+- proposal が fast-domain 内部の具体タスクになったら `docs/issue/active/` へ整理する
+
 ## 注意事項
 
 - Codex 向けの作業ルールは `AGENTS.md`
@@ -74,4 +85,4 @@
 
 ---
 
-**最終更新:** 2026-03-28
+**最終更新:** 2026-04-18

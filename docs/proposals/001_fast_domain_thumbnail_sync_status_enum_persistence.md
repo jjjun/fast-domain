@@ -1,10 +1,10 @@
-# Proposal: thumbnail_sync_status enum persistence alignment
+# Proposal #001: thumbnail_sync_status enum persistence alignment
 
 ## Metadata
 
 | Item | Value |
 |------|---|
-| ID | N/A |
+| ID | 001 |
 | Target package | fast-domain |
 | Type | bugfix |
 | Status | draft |

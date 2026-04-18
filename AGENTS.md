@@ -58,6 +58,13 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 - `docs/guides/info/README.md`
 - `docs/guides/files/README.md`
 
+### 他 package / project への修正提案を書くとき
+
+必ず最初に:
+
+- `docs/proposals/README.md`
+- `docs/proposals/_template.md`
+
 ## Codex 向け作業ルール
 
 ### 1. ドキュメントファースト
@@ -83,7 +90,13 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 - 新しい論点や修正テーマを見つけたら `docs/issue/active/` に整理する
 - 完了時は必要に応じて `docs/issue/completed/` へ移動する
 
-### 5. 文字化け対応
+### 5. proposal 運用
+
+- `fast-domain` だけでは完結しない論点は `docs/proposals/` を検討する
+- downstream project / 関連 package 向けの共有文書は `docs/proposals/README.md` の命名規則に従う
+- proposal が fast-domain 内部タスクに変わったら `docs/issue/active/` に落とし込む
+
+### 6. 文字化け対応
 
 - 文字化けしたファイルを見つけた場合、壊れた文字列を温存して追記しない
 - 必要なら UTF-8 で日本語の文書として再作成してよい
@@ -96,4 +109,4 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 
 ---
 
-**最終更新:** 2026-03-28
+**最終更新:** 2026-04-18

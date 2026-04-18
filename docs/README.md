@@ -20,6 +20,7 @@ docs/
 │   ├── lifecycle_hooks_guide.md
 │   └── logging_guide.md
 ├── ideas/              💡 機能提案・アイデア
+├── proposals/          🤝 他 package / project への提案
 ├── technical/          🔧 実装判断記録
 └── issue/              📋 問題管理
     ├── README.md
@@ -62,6 +63,12 @@ docs/
 
 **命名**: `<feature_name>.md`
 
+### proposals/ - 他 package / project への提案
+`fast-domain` から downstream project や関連 package に向けて出す提案文書。
+未確定だが共有したい仕様調整、修正依頼、責務分離の整理を扱う。
+
+**命名**: `NNN_<target>_<slug>.md`
+
 ### technical/ - 実装判断記録
 実装済み機能の「なぜこうなったか」を記録。
 
@@ -76,8 +83,9 @@ docs/
 
 ## 🔄 情報のライフサイクル
 
-```
+```text
 ideas/ → issue/active/ → issue/completed/ → technical/ → guides/
+proposals/ → issue/active/ または target project 共有 → guides/ / technical/
 ```
 
 詳細は各ディレクトリのREADME.mdを参照してください。
