@@ -20,12 +20,12 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
     original_upload_path = config.files.upload_path
 
     @contextmanager
-    def fake_transaction():
+    def fake_session():
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
-        fake_transaction,
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        fake_session,
     )
 
     config.files.upload_path = str(tmp_path)
@@ -73,7 +73,7 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
         calls.append((session, asset_id))
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
         fake_transaction,
     )
 
@@ -105,12 +105,12 @@ def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
     monkeypatch,
 ):
     @contextmanager
-    def fake_transaction():
+    def fake_session():
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
-        fake_transaction,
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        fake_session,
     )
 
     asset = make_test_asset_item(
@@ -142,12 +142,12 @@ def test_execute_restore_assets_skips_active_asset(
     monkeypatch,
 ):
     @contextmanager
-    def fake_transaction():
+    def fake_session():
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
-        fake_transaction,
+        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        fake_session,
     )
 
     asset = make_test_asset_item(
