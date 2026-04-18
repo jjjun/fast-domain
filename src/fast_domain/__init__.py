@@ -52,8 +52,6 @@ def include_routers(app, routers: Iterable) -> None:
 def create_app(
     *,
     routers: Iterable[APIRouter] | None = None,
-    include_shared: bool = True,
-    shared_routers: Iterable[APIRouter] | None = None,
     docs_url: str | None = "/docs",
     redoc_url: str | None = "/redoc",
     openapi_url: str | None = "/openapi.json",
@@ -61,7 +59,7 @@ def create_app(
 ) -> "FastAPI":
     """Application factory used by uvicorn entry points."""
     from fastapi import FastAPI
-    from fast_domain.shared import include_shared_routes
+    from fast_domain.files.api.routes import router as file_router
 
     app = FastAPI(
         docs_url=docs_url,
@@ -88,8 +86,7 @@ def create_app(
         _get_logger().debug(f"ConnectionResetError suppressed for {request.url.path}")
         return None
 
-    if include_shared:
-        include_shared_routes(app, routers=shared_routers)
+    app.include_router(file_router)
 
     if routers is not None:
         include_routers(app, routers)
