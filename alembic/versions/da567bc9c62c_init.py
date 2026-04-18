@@ -146,7 +146,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("asset_item_id"),
     )
-    op.create_index("ix_asset_item_youtubes_asset_item_id", "asset_item_youtubes", ["asset_item_id"])
 
     # asset_item_links
     op.create_table(
@@ -161,13 +160,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("asset_item_id"),
     )
-    op.create_index("ix_asset_item_links_asset_item_id", "asset_item_links", ["asset_item_id"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_asset_item_links_asset_item_id", table_name="asset_item_links")
     op.drop_table("asset_item_links")
-    op.drop_index("ix_asset_item_youtubes_asset_item_id", table_name="asset_item_youtubes")
     op.drop_table("asset_item_youtubes")
     op.drop_index("ix_asset_item_videos_asset_item_id", table_name="asset_item_videos")
     op.drop_table("asset_item_videos")

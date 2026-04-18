@@ -40,7 +40,6 @@ class AssetItemLinkModel(BaseModelAuto):
         ForeignKey("asset_items.id", ondelete="CASCADE"),
         unique=True,
         nullable=False,
-        index=True,
         info={'description': '親アセットID'}
     )
     url: Mapped[str] = mapped_column(
