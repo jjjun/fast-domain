@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.invoke.api.routes import create_task_router
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskExecutionResult,
@@ -63,10 +63,10 @@ def client(app):
 @pytest.fixture
 def sample_task_logs(db_manager, setup_task_logs_table):
     logs_data = [
-        {"task_name": "task_a", "error_type": "", "message": "task_a completed", "is_running": False, "pid": 1000},
-        {"task_name": "task_a", "error_type": "ValueError", "message": "task_a failed", "is_running": False, "pid": 1001},
-        {"task_name": "task_b", "error_type": "", "message": "task_b in progress", "is_running": True, "pid": os.getpid()},
-        {"task_name": "task_c", "error_type": "RuntimeError", "message": "task_c crashed", "is_running": False, "pid": 1003},
+        {"task_name": "task_a", "status": TaskStatus.success.value, "error_type": "", "message": "task_a completed", "pid": 1000},
+        {"task_name": "task_a", "status": TaskStatus.error.value, "error_type": "ValueError", "message": "task_a failed", "pid": 1001},
+        {"task_name": "task_b", "status": TaskStatus.running.value, "error_type": "", "message": "task_b in progress", "pid": os.getpid()},
+        {"task_name": "task_c", "status": TaskStatus.error.value, "error_type": "RuntimeError", "message": "task_c crashed", "pid": 1003},
     ]
 
     log_ids = []
@@ -300,6 +300,10 @@ def test_openapi_exposes_task_logs_order_by_enum(client):
         "id:desc",
         "created_at:asc",
         "created_at:desc",
+        "started_at:asc",
+        "started_at:desc",
+        "finished_at:asc",
+        "finished_at:desc",
     ]
 
 

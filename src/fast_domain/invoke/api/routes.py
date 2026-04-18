@@ -1,6 +1,6 @@
 """Task logging endpoints."""
 
-from typing import List
+from typing import List, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
@@ -10,6 +10,7 @@ from fast_domain.decorators import list_endpoint, read_endpoint
 from fast_domain.dependencies import pagination_params
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 from fast_domain.invoke.schemas import (
+    TaskEnqueueResponse,
     TaskExecutionRequest,
     TaskExecutionResponse,
     TaskLogResponse,
@@ -19,10 +20,22 @@ from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
+    enqueue_invoke_task,
     execute_invoke_task,
     get_api_enabled_tasks,
 )
+from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
+
+
+def _is_arq_available() -> bool:
+    """Check if arq feature is enabled at runtime."""
+    try:
+        from fast_domain.config import config
+
+        return bool(getattr(config.arq, "enable", False))
+    except Exception:
+        return False
 
 
 def create_task_router() -> APIRouter:
@@ -50,13 +63,29 @@ def create_task_router() -> APIRouter:
 
     @router.post(
         "/tasks/{task_name}/run",
-        response_model=TaskExecutionResponse,
+        response_model=Union[TaskExecutionResponse, TaskEnqueueResponse],
         status_code=status.HTTP_200_OK,
     )
-    def run_invoke_task(task_name: str, request: TaskExecutionRequest):
+    async def run_invoke_task(
+        task_name: str,
+        request: TaskExecutionRequest,
+        mode: str = Query(
+            "async",
+            description="Execution mode: 'async' enqueues to arq worker (default), 'sync' blocks until complete.",
+            pattern="^(async|sync)$",
+        ),
+    ):
         try:
-            result = execute_invoke_task(task_name, **(request.parameters or {}))
-            return result.to_dict()
+            if mode == "sync" or not _is_arq_available():
+                result = execute_invoke_task(
+                    task_name, **(request.parameters or {})
+                )
+                return result.to_dict()
+            else:
+                result = await enqueue_invoke_task(
+                    task_name, **(request.parameters or {})
+                )
+                return result
         except TaskRegistryNotReadyError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -71,6 +100,11 @@ def create_task_router() -> APIRouter:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Task '{task_name}' is not API-enabled",
+            )
+        except TaskAlreadyRunningError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
             )
         except Exception as exc:
             raise HTTPException(

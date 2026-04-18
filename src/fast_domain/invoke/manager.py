@@ -1,12 +1,13 @@
 """TaskLogManager: Unified TaskLog management for CLI and API execution paths"""
 import logging
 import traceback
+from datetime import datetime, timezone
 from typing import Dict, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
 
 try:
@@ -62,11 +63,12 @@ class TaskLogManager:
         self.check_duplicate = settings.get("check_duplicate", True)
         self.block_without_psutil = settings.get("block_without_psutil", True)
 
-    def create(self, task_name: str) -> int:
+    def create(self, task_name: str, *, status: str = TaskStatus.running.value) -> int:
         """Create TaskLog and return its ID.
 
         Args:
             task_name: Name of the task
+            status: Initial status (default: running)
 
         Returns:
             int: ID of created TaskLog
@@ -74,6 +76,7 @@ class TaskLogManager:
         Raises:
             TaskAlreadyRunningError: If task is already running and check_duplicate=True
         """
+        now = datetime.now(timezone.utc)
         try:
             with self._get_db_session() as session:
                 repo = TaskLogRepository(session=session)
@@ -82,9 +85,12 @@ class TaskLogManager:
                 if self.check_duplicate:
                     prev_log = repo.get_latest_by_task_name(task_name)
 
-                    if prev_log and prev_log.is_running:
+                    if prev_log and prev_log.status in (
+                        TaskStatus.queued.value,
+                        TaskStatus.running.value,
+                    ):
                         # Use psutil to verify process is really running
-                        if psutil is not None:
+                        if prev_log.pid and psutil is not None:
                             try:
                                 process = psutil.Process(prev_log.pid)
                                 if process.is_running():
@@ -92,9 +98,16 @@ class TaskLogManager:
                                         f"Task '{task_name}' is already running (PID: {prev_log.pid})"
                                     )
                             except (psutil.NoSuchProcess, ProcessLookupError):
-                                # Process doesn't exist, mark as not running
-                                prev_log.is_running = False
-                        else:
+                                # Process doesn't exist, mark as error
+                                prev_log.status = TaskStatus.error.value
+                                prev_log.finished_at = now
+                        elif prev_log.arq_job_id:
+                            # arq job: trust status (no psutil check)
+                            raise TaskAlreadyRunningError(
+                                f"Task '{task_name}' is already queued/running "
+                                f"(arq_job_id: {prev_log.arq_job_id})"
+                            )
+                        elif psutil is None:
                             message = (
                                 f"psutil not installed. Cannot check if task '{task_name}' "
                                 "is really running because previous log is marked as running."
@@ -106,7 +119,9 @@ class TaskLogManager:
                             )
 
                 # Create new TaskLog
-                task_log = repo.create_task_log(task_name)
+                started_at = now if status == TaskStatus.running.value else None
+                task_log = repo.create_task_log(task_name, status=status)
+                task_log.started_at = started_at
                 return task_log.id
 
         except OperationalError:
@@ -117,7 +132,9 @@ class TaskLogManager:
             # Retry
             with self._get_db_session() as session:
                 repo = TaskLogRepository(session=session)
-                task_log = repo.create_task_log(task_name)
+                started_at = now if status == TaskStatus.running.value else None
+                task_log = repo.create_task_log(task_name, status=status)
+                task_log.started_at = started_at
                 return task_log.id
 
     def update_success(self, task_log_id: int, message: str) -> None:
@@ -135,6 +152,20 @@ class TaskLogManager:
             log = repo.get_by_id(task_log_id)
             if log:
                 log.message = message
+
+    def mark_running(self, task_log_id: int) -> None:
+        """Transition TaskLog from queued to running.
+
+        Args:
+            task_log_id: ID of the TaskLog
+        """
+        now = datetime.now(timezone.utc)
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if log:
+                log.status = TaskStatus.running.value
+                log.started_at = now
 
     def update_error(
         self, task_log_id: int, exception: BaseException, message: str
@@ -162,17 +193,31 @@ class TaskLogManager:
 
         logger.error(f"Task failed: {error_type}")
 
-    def finalize(self, task_log_id: int) -> None:
-        """Mark task as no longer running.
+    def finalize(self, task_log_id: int, *, status: str | None = None) -> None:
+        """Mark task as completed with final status.
+
+        If status is not provided, determines final status from error_type:
+        - error_type is set → error
+        - otherwise → success
 
         Args:
             task_log_id: ID of the TaskLog
+            status: Explicit final status (optional)
         """
+        now = datetime.now(timezone.utc)
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
             if log:
-                log.is_running = False
+                if status:
+                    log.status = status
+                else:
+                    log.status = (
+                        TaskStatus.error.value
+                        if log.error_type
+                        else TaskStatus.success.value
+                    )
+                log.finished_at = now
 
     @staticmethod
     def get_running_task_names() -> set:
@@ -184,31 +229,40 @@ class TaskLogManager:
         Returns:
             set: Set of task names confirmed as still running
         """
+        active_statuses = (TaskStatus.queued.value, TaskStatus.running.value)
         try:
             with TaskLogManager._get_db_session() as session:
-                latest_running_ids = (
+                latest_active_ids = (
                     select(func.max(TaskLog.id).label("id"))
-                    .where(TaskLog.is_running.is_(True))
+                    .where(TaskLog.status.in_(active_statuses))
                     .group_by(TaskLog.task_name)
                 )
 
                 logs = (
                     session.query(TaskLog)
-                    .filter(TaskLog.id.in_(latest_running_ids))
+                    .filter(TaskLog.id.in_(latest_active_ids))
                     .all()
                 )
 
                 running_names = set()
+                now = datetime.now(timezone.utc)
                 for log in logs:
-                    if psutil is not None:
+                    # arq jobs: trust the status (worker manages lifecycle)
+                    if log.arq_job_id:
+                        running_names.add(log.task_name)
+                        continue
+
+                    if psutil is not None and log.pid:
                         try:
                             process = psutil.Process(log.pid)
                             if process.is_running():
                                 running_names.add(log.task_name)
                             else:
-                                log.is_running = False  # stale: process finished normally
+                                log.status = TaskStatus.error.value
+                                log.finished_at = now
                         except (psutil.NoSuchProcess, ProcessLookupError):
-                            log.is_running = False  # stale: process no longer exists
+                            log.status = TaskStatus.error.value
+                            log.finished_at = now
                     else:
                         # Without psutil, trust the DB state as-is
                         running_names.add(log.task_name)

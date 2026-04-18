@@ -23,5 +23,6 @@ Usage:
 
 # カスタム task デコレータをエクスポート
 from .decorators import task
+from .models import TaskStatus
 
-__all__ = ["task"]
+__all__ = ["task", "TaskStatus"]

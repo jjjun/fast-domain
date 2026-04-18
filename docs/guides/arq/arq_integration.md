@@ -115,7 +115,9 @@ consumer project でも同じ考え方を取ります。
 
 ## invoke task との統合
 
-invoke task と Arq の統合は、現時点では cron のみです。
+invoke task と Arq の統合は、cron と on-demand job の 2 つがあります。
+
+### cron（定期実行）
 
 ```python
 from fast_domain.invoke import task
@@ -126,9 +128,27 @@ def nightly_cleanup(c):
     print("cleanup")
 ```
 
-この metadata を実際の worker 登録へ橋渡しするのが
+`arq_cron` metadata を worker cron 登録へ橋渡しするのが
 [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
-です。worker build 時に `config.get_arq_task_packages()` を対象として自動登録されるため、
+の `register_invoke_task_crons()` です。
+
+### on-demand job（API 非同期実行）
+
+`@task(api_enabled=True)` のタスクは、worker build 時に on-demand job としても自動登録されます。
+API の `POST /tasks/{task_name}/run?mode=async` を呼ぶと、arq worker に enqueue されます。
+
+```python
+@task(track=True, api_enabled=True)
+def backup(c, destination="/tmp/backup"):
+    c.run(f"echo backup to {destination}")
+```
+
+登録は `invoke_bridge.py` の `register_invoke_task_jobs()` が行います。
+job 名は `invoke_task:{task_name}` の命名規則です。
+
+### 自動登録
+
+worker build 時に `config.get_arq_task_packages()` を対象として cron / on-demand job が自動登録されるため、
 通常は `arq_defs.py` 側で追加の bridge を書く必要はありません。
 
 worker 側の解決モデルや extension point の詳細は

@@ -64,10 +64,25 @@ API 公開対象 task の一覧を返します。
 
 指定した task を API 経由で実行します。
 
-リクエスト例:
+#### 実行モード
+
+`mode` クエリパラメータで実行モードを選択します。
+
+| mode | 動作 | arq 未有効時 |
+|---|---|---|
+| `async`（デフォルト） | arq worker に enqueue し即座に返す | sync にフォールバック |
+| `sync` | 完了まで待ってから返す | そのまま同期実行 |
+
+#### リクエスト例
 
 ```bash
+# 非同期実行（デフォルト）
 curl -X POST http://localhost:8000/tasks/backup/run \
+  -H "Content-Type: application/json" \
+  -d '{"parameters": {"destination": "/var/backups"}}'
+
+# 同期実行
+curl -X POST "http://localhost:8000/tasks/backup/run?mode=sync" \
   -H "Content-Type: application/json" \
   -d '{"parameters": {"destination": "/var/backups"}}'
 ```
@@ -80,7 +95,24 @@ curl -X POST http://localhost:8000/tasks/backup/run \
 }
 ```
 
-レスポンス例:
+#### 非同期モードのレスポンス例
+
+`mode=async` の場合、`TaskEnqueueResponse` を返します。
+
+```json
+{
+  "status": "queued",
+  "task_log_id": 456,
+  "arq_job_id": "abc-123-def"
+}
+```
+
+クライアントは `task_log_id` を使って `GET /tasks/logs/{log_id}` でポーリングし、
+`status` が `success` または `error` になるまで待ちます。
+
+#### 同期モードのレスポンス例
+
+`mode=sync` の場合、`TaskExecutionResponse` を返します。
 
 ```json
 {
@@ -93,14 +125,16 @@ curl -X POST http://localhost:8000/tasks/backup/run \
 }
 ```
 
-主なレスポンス項目:
+#### `TaskStatus` 列挙値
 
-- `status`
-- `stdout`
-- `stderr`
-- `error_type`
-- `error_message`
-- `task_log_id`
+`status` フィールドは `TaskStatus` enum で、OpenAPI スキーマにも列挙値として公開されます。
+
+| 値 | 意味 |
+|---|---|
+| `queued` | arq worker への enqueue 完了、実行待ち |
+| `running` | 実行中 |
+| `success` | 正常完了 |
+| `error` | エラー終了 |
 
 ### `GET /tasks/logs`
 
@@ -110,6 +144,7 @@ TaskLog 一覧を返します。
 
 - どの task が実行されたかを確認する
 - 実行中 task を確認する
+- 非同期タスクの完了状態をポーリングする
 - エラーになった task を確認する
 
 利用例:
@@ -117,10 +152,13 @@ TaskLog 一覧を返します。
 ```bash
 curl "http://localhost:8000/tasks/logs"
 curl "http://localhost:8000/tasks/logs?task_name=backup"
+curl "http://localhost:8000/tasks/logs?status=running"
 curl "http://localhost:8000/tasks/logs?is_running=true"
 curl "http://localhost:8000/tasks/logs?error_type=ValueError"
 curl "http://localhost:8000/tasks/logs?order_by=id:desc"
 ```
+
+> **補足**: `is_running` フィルタは後方互換のため引き続き使えます。内部的には `status` ベースのクエリに変換されます。
 
 ### `GET /tasks/logs/{log_id}`
 
@@ -143,6 +181,8 @@ curl "http://localhost:8000/tasks/logs/123"
   - task が存在しない
 - `403`
   - task は存在するが `api_enabled=False`
+- `409`
+  - 同じ task が既に実行中（`check_duplicate=True` の場合）
 - `503`
   - task registry が未初期化
 - `500`

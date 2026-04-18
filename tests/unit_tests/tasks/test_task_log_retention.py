@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fast_domain.config import config
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.tasks.task_logs import _cleanup_task_logs, cleanup_task_logs
 from repom.database import get_reusable_sync_transaction
 
@@ -20,12 +20,13 @@ def _insert_task_log(
     created_at: datetime,
     is_running: bool,
 ) -> int:
+    status = TaskStatus.running.value if is_running else TaskStatus.success.value
     with get_reusable_sync_transaction() as session:
         log = TaskLog(
             task_name=task_name,
+            status=status,
             error_type="",
             message="",
-            is_running=is_running,
             pid=1000,
             created_at=created_at,
         )
