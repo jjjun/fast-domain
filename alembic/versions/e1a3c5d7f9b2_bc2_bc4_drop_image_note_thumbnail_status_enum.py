@@ -28,19 +28,13 @@ def upgrade() -> None:
     op.drop_column("asset_item_images", "note")
 
     # BC-4: create enum type and alter thumbnail_sync_status column
-    # PostgreSQL: create enum type first, then alter column
-    # SQLite (test env): ALTER COLUMN is not supported, but tests use in-memory DB so
-    # we handle it defensively with batch_alter_table
+    # Drop DEFAULT first (PostgreSQL cannot auto-cast DEFAULT string to enum)
     thumbnail_sync_status_enum.create(op.get_bind(), checkfirst=True)
-    with op.batch_alter_table("asset_item_youtubes") as batch_op:
-        batch_op.alter_column(
-            "thumbnail_sync_status",
-            type_=thumbnail_sync_status_enum,
-            existing_type=sa.String(20),
-            existing_nullable=False,
-            existing_server_default="none",
-            postgresql_using="thumbnail_sync_status::thumbnailsyncstatus",
-        )
+    op.execute("ALTER TABLE asset_item_youtubes ALTER COLUMN thumbnail_sync_status DROP DEFAULT")
+    op.execute(
+        "ALTER TABLE asset_item_youtubes ALTER COLUMN thumbnail_sync_status "
+        "TYPE thumbnailsyncstatus USING thumbnail_sync_status::thumbnailsyncstatus"
+    )
 
 
 def downgrade() -> None:
