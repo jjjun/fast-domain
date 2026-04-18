@@ -1,6 +1,7 @@
 """Asset strategy base classes."""
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
 
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
@@ -121,3 +122,15 @@ class AssetTypeStrategy(ABC):
         if isinstance(exc, (ValidationError, DuplicateResourceError)):
             raise exc
         raise ServiceError(f"{message}: {exc}") from exc
+
+    @staticmethod
+    def _stamp_meta(metadata: Dict[str, Any], *, source: str) -> Dict[str, Any]:
+        """Return a copy of metadata stamped with created_at and source."""
+        meta = dict(metadata)
+        meta.update(
+            {
+                "created_at": datetime.now().isoformat(),
+                "source": source,
+            }
+        )
+        return meta

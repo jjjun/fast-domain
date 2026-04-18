@@ -1,18 +1,21 @@
 """Link asset type strategy with URL metadata extraction."""
 
-from datetime import datetime
+from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.assets.strategies.base import AssetTypeStrategy
+from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, VALID_LINK_TYPES
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 import httpx
-import requests
 from bs4 import BeautifulSoup
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, VALID_LINK_TYPES
-from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.strategies.base import AssetTypeStrategy
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/91.0.4472.124 Safari/537.36"
+)
 
 
 class LinkStrategy(AssetTypeStrategy):
@@ -75,13 +78,7 @@ class LinkStrategy(AssetTypeStrategy):
             raise ValidationError(str(exc)) from exc
 
         try:
-            meta = dict(metadata)
-            meta.update(
-                {
-                    "created_at": datetime.now().isoformat(),
-                    "source": "link",
-                }
-            )
+            meta = self._stamp_meta(metadata, source="link")
 
             link_model = AssetItemLinkModel(
                 url=url,
@@ -103,17 +100,11 @@ class LinkStrategy(AssetTypeStrategy):
                 source=type_specific_params.get("source", ""),
             )
 
-            service.session.add(asset_item)
-            await service.session.flush()
-
-            link_model.asset_item_id = asset_item.id
-            service.session.add(link_model)
-            await service.session.commit()
-
-            await service.session.refresh(asset_item)
-            await service.session.refresh(link_model)
-
-            return asset_item
+            return await self._persist_asset_with_detail(
+                service=service,
+                asset_item=asset_item,
+                detail_model=link_model,
+            )
         except Exception as exc:
             await service.session.rollback()
 
@@ -137,20 +128,8 @@ class LinkStrategy(AssetTypeStrategy):
             )
 
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        url = kwargs.get("url")
-
-        if not url:
-            return None
-
-        try:
-            metadata = self._fetch_from_url(url)
-            return {
-                "title": metadata.get("title", ""),
-                "site_name": metadata.get("site_name", ""),
-                "description": metadata.get("description", ""),
-            }
-        except Exception:
-            return self._build_fallback_metadata(url)
+        import asyncio
+        return asyncio.run(self.fetch_metadata_async(**kwargs))
 
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
         url = kwargs.get("url")
@@ -175,27 +154,8 @@ class LinkStrategy(AssetTypeStrategy):
         except Exception:
             return False
 
-    def _fetch_from_url(self, url: str) -> Dict[str, Any]:
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/91.0.4472.124 Safari/537.36"
-            )
-        }
-
-        response = requests.get(url, headers=headers, timeout=self.timeout)
-        response.raise_for_status()
-        return self._extract_metadata_from_html(url=url, html=response.content)
-
     async def _fetch_from_url_async(self, url: str) -> Dict[str, Any]:
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/91.0.4472.124 Safari/537.36"
-            )
-        }
+        headers = {"User-Agent": _USER_AGENT}
 
         async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
             response = await client.get(url, headers=headers)

@@ -3,7 +3,7 @@ from typing import Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 
 
 class AssetItemFilterParams(FilterParams):
@@ -66,16 +66,18 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         deleted_before: datetime,
         limit: Optional[int] = None,
     ) -> list[int]:
-        matches = await self.find(
-            filters=[
-                self.model.deleted_at.is_not(None),
-                self.model.deleted_at <= deleted_before,
-            ],
-            include_deleted=True,
-            order_by="deleted_at:asc",
-            limit=limit,
+        stmt = (
+            select(AssetItemModel.id)
+            .where(
+                AssetItemModel.deleted_at.is_not(None),
+                AssetItemModel.deleted_at <= deleted_before,
+            )
+            .order_by(AssetItemModel.deleted_at.asc())
         )
-        return [asset.id for asset in matches]
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
 
 
 class SyncAssetItemRepository(BaseRepository[AssetItemModel]):

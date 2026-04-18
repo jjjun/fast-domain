@@ -27,6 +27,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         ForeignKey("asset_items.id", ondelete="CASCADE"),
         unique=True,
         nullable=False,
+        index=True,
         info={'description': '親アセットID'}
     )
     video_id: Mapped[str] = mapped_column(

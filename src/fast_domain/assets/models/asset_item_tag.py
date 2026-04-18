@@ -18,13 +18,14 @@ class AssetItemTagModel(BaseModelAuto):
     items: Mapped[List["AssetItemModel"]] = relationship(
         secondary="asset_item_tag_links",
         back_populates="tags",
-        lazy="selectin",
+        lazy="noload",
         overlaps="tag_links",
     )
     tag_links: Mapped[List["AssetItemTagLinkModel"]] = relationship(
         back_populates="tag",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        passive_deletes=True,
+        lazy="noload",
         overlaps="items,tags",
     )
 

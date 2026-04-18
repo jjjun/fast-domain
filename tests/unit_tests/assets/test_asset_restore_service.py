@@ -14,6 +14,7 @@ def _build_restore_service():
     session = Mock()
     session.commit = AsyncMock()
     session.rollback = AsyncMock()
+    session.refresh = AsyncMock()
 
     asset_repo = Mock()
     asset_repo.get_by_id = AsyncMock()

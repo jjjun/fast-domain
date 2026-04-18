@@ -18,6 +18,11 @@ from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
 
+_VERIFIABLE_FIELDS: dict[AssetType, list[str]] = {
+    AssetType.AUDIO: ["duration_ms"],
+    AssetType.VIDEO: ["width", "height", "fps", "duration_ms", "codec"],
+}
+
 logger = logging.getLogger(__name__)
 
 
@@ -250,17 +255,13 @@ class AssetVerificationService:
 
     @staticmethod
     def _build_client_metadata(asset: AssetItemModel) -> dict[str, Any]:
-        if asset.type == AssetType.AUDIO and asset.audio:
-            return {"duration_ms": asset.audio.duration_ms}
-        if asset.type == AssetType.VIDEO and asset.video:
-            return {
-                "width": asset.video.width,
-                "height": asset.video.height,
-                "fps": asset.video.fps,
-                "duration_ms": asset.video.duration_ms,
-                "codec": asset.video.codec,
-            }
-        return {}
+        fields = _VERIFIABLE_FIELDS.get(asset.type)
+        if not fields:
+            return {}
+        detail = getattr(asset, asset.type.value, None)
+        if detail is None:
+            return {}
+        return {field: getattr(detail, field) for field in fields}
 
     @staticmethod
     def _build_diff_metadata(
@@ -279,17 +280,18 @@ class AssetVerificationService:
 
     @staticmethod
     def _apply_verified_metadata(asset: AssetItemModel, verified_metadata: dict[str, Any]) -> list[str]:
+        fields = _VERIFIABLE_FIELDS.get(asset.type)
+        if not fields:
+            return []
+        detail = getattr(asset, asset.type.value, None)
+        if detail is None:
+            return []
         updated_fields: list[str] = []
-        if asset.type == AssetType.AUDIO and asset.audio:
-            for field in ["duration_ms"]:
-                if getattr(asset.audio, field) != verified_metadata.get(field):
-                    setattr(asset.audio, field, verified_metadata.get(field, 0))
-                    updated_fields.append(field)
-        elif asset.type == AssetType.VIDEO and asset.video:
-            for field in ["width", "height", "fps", "duration_ms", "codec"]:
-                if getattr(asset.video, field) != verified_metadata.get(field):
-                    setattr(asset.video, field, verified_metadata.get(field, 0 if field != "codec" else ""))
-                    updated_fields.append(field)
+        for field in fields:
+            new_value = verified_metadata.get(field, 0 if field != "codec" else "")
+            if getattr(detail, field) != new_value:
+                setattr(detail, field, new_value)
+                updated_fields.append(field)
         return updated_fields
 
 

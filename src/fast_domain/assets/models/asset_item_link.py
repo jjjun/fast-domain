@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 # リンク種別の選択肢
-LINK_TYPE_CHOICES = (
+VALID_LINK_TYPES = [
     "official_site",    # 公式サイト
     "review",          # レビューサイト
     "reference",       # 参考資料
@@ -27,10 +27,7 @@ LINK_TYPE_CHOICES = (
     "news",            # ニュース記事
     "social",          # SNS
     "other",           # その他
-)
-
-# Export as list for validation
-VALID_LINK_TYPES = list(LINK_TYPE_CHOICES)
+]
 
 
 class AssetItemLinkModel(BaseModelAuto):
@@ -43,6 +40,7 @@ class AssetItemLinkModel(BaseModelAuto):
         ForeignKey("asset_items.id", ondelete="CASCADE"),
         unique=True,
         nullable=False,
+        index=True,
         info={'description': '親アセットID'}
     )
     url: Mapped[str] = mapped_column(
@@ -54,7 +52,7 @@ class AssetItemLinkModel(BaseModelAuto):
         String(50),
         nullable=False,
         default="other",
-        info={'description': f'リンク種別 ({", ".join(LINK_TYPE_CHOICES)})'}
+        info={'description': f'リンク種別 ({", ".join(VALID_LINK_TYPES)})'}
     )
     site_name: Mapped[str] = mapped_column(
         String(255),

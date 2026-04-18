@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 import httpx
-import requests
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
@@ -68,13 +67,7 @@ class YoutubeStrategy(AssetTypeStrategy):
             raise ValidationError(str(exc)) from exc
 
         try:
-            meta = dict(metadata)
-            meta.update(
-                {
-                    "created_at": datetime.now().isoformat(),
-                    "source": "youtube",
-                }
-            )
+            meta = self._stamp_meta(metadata, source="youtube")
 
             youtube_model = AssetItemYoutubeModel(
                 video_id=youtube_metadata["video_id"],
@@ -97,17 +90,11 @@ class YoutubeStrategy(AssetTypeStrategy):
                 source=type_specific_params.get("source", ""),
             )
 
-            service.session.add(asset_item)
-            await service.session.flush()
-
-            youtube_model.asset_item_id = asset_item.id
-            service.session.add(youtube_model)
-            await service.session.commit()
-
-            await service.session.refresh(asset_item)
-            await service.session.refresh(youtube_model)
-
-            return asset_item
+            return await self._persist_asset_with_detail(
+                service=service,
+                asset_item=asset_item,
+                detail_model=youtube_model,
+            )
         except Exception as exc:
             await service.session.rollback()
 
@@ -131,27 +118,8 @@ class YoutubeStrategy(AssetTypeStrategy):
             raise ValueError("duration_ms must be non-negative")
 
     def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        youtube_url = kwargs.get("youtube_url")
-        video_id = kwargs.get("video_id")
-
-        if not video_id and youtube_url:
-            video_id = self._extract_video_id(youtube_url)
-
-        if not video_id:
-            return None
-
-        if not self.api_key:
-            return self._build_fallback_metadata(video_id=video_id, youtube_url=youtube_url)
-
-        try:
-            metadata = self._fetch_from_api(video_id)
-            return self._build_metadata_response(
-                video_id=video_id,
-                youtube_url=youtube_url,
-                metadata=metadata,
-            )
-        except Exception:
-            return self._build_fallback_metadata(video_id=video_id, youtube_url=youtube_url)
+        import asyncio
+        return asyncio.run(self.fetch_metadata_async(**kwargs))
 
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
         youtube_url = kwargs.get("youtube_url")
@@ -193,48 +161,6 @@ class YoutubeStrategy(AssetTypeStrategy):
             return match.group(1)
 
         return None
-
-    def _fetch_from_api(self, video_id: str) -> Dict[str, Any]:
-        if self.metadata_fetcher is not None:
-            return self._normalize_video_info(self.metadata_fetcher(video_id))
-
-        response = requests.get(
-            "https://www.googleapis.com/youtube/v3/videos",
-            params={
-                "part": "snippet,contentDetails",
-                "id": video_id,
-                "key": self.api_key,
-            },
-            timeout=10,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        items = payload.get("items") or []
-        if not items:
-            raise ValueError(f"YouTube video not found: {video_id}")
-
-        item = items[0]
-        snippet = item.get("snippet", {})
-        thumbnails = snippet.get("thumbnails", {})
-        content_details = item.get("contentDetails", {})
-        return self._normalize_video_info(
-            {
-                "title": snippet.get("title", ""),
-                "channel_title": snippet.get("channelTitle", ""),
-                "duration_seconds": int(
-                    self._parse_iso8601_duration(
-                        content_details.get("duration", "PT0S")
-                    ).total_seconds()
-                ),
-                "thumbnail_url": (
-                    thumbnails.get("maxres", {}).get("url")
-                    or thumbnails.get("high", {}).get("url")
-                    or thumbnails.get("medium", {}).get("url")
-                    or thumbnails.get("default", {}).get("url")
-                    or ""
-                ),
-            }
-        )
 
     async def _fetch_from_api_async(self, video_id: str) -> Dict[str, Any]:
         if self.metadata_fetcher is not None:

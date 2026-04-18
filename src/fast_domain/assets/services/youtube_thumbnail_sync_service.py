@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 from PIL import Image
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
@@ -70,10 +70,19 @@ class YoutubeThumbnailSyncService:
         asset = self.asset_repo.get_by_id(youtube_asset_id)
         if asset is None or asset.type != AssetType.YOUTUBE:
             return ThumbnailSyncResult(youtube_asset_id, "not_found")
-
         youtube = asset.youtube
         if youtube is None:
             return ThumbnailSyncResult(youtube_asset_id, "not_found")
+        return self._sync_thumbnail_model(youtube, force=force)
+
+    def _sync_thumbnail_model(
+        self,
+        youtube: AssetItemYoutubeModel,
+        *,
+        force: bool = False,
+    ) -> ThumbnailSyncResult:
+        """Sync thumbnail using an already-loaded AssetItemYoutubeModel."""
+        youtube_asset_id = youtube.asset_item_id
 
         if youtube.thumbnail_sync_status == "manual" and not force:
             return ThumbnailSyncResult(youtube_asset_id, "skipped_manual")
@@ -124,7 +133,7 @@ class YoutubeThumbnailSyncService:
 
         youtube_models = self._query_sync_candidates(mode=mode, limit=limit)
         return [
-            self.sync_thumbnail(yt.asset_item_id, force=force)
+            self._sync_thumbnail_model(yt, force=force)
             for yt in youtube_models
         ]
 
@@ -135,7 +144,10 @@ class YoutubeThumbnailSyncService:
         limit: int | None = None,
     ) -> list[AssetItemYoutubeModel]:
         """Query youtube models that need thumbnail sync based on mode."""
-        query = self.session.query(AssetItemYoutubeModel)
+        query = (
+            self.session.query(AssetItemYoutubeModel)
+            .options(joinedload(AssetItemYoutubeModel.asset_item))
+        )
 
         if mode == "none":
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == "none")

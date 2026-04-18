@@ -265,7 +265,6 @@ async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_as
     relation_cleanup = fast_domain_config.assets.soft_delete_relation_cleanup
 
     try:
-        item_dict = await service.get_asset_detail(item_id)
         delete_service = AsyncAssetDeleteService(
             session=session,
             relation_cleanup=(
@@ -281,16 +280,13 @@ async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_as
     if not deleted_item:
         raise HTTPException(status_code=404, detail="Asset item not found")
 
-    return message_item_response("Asset item deleted successfully", item_dict)
+    return message_item_response("Asset item deleted successfully", serialize_asset_item(deleted_item))
 
 
 @router.post("/items/{item_id}/restore", response_model=AssetItemRestoreResponse)
 async def restore_asset_item(item_id: int, session: AsyncSession = Depends(get_async_db_session)):
     """Restore a soft-deleted asset item."""
-    service = AssetItemService(session=session)
-
     try:
-        item_dict = await service.get_asset_detail(item_id, include_deleted=True)
         restore_service = AsyncAssetRestoreService(session=session)
         result = await restore_service.restore_asset(item_id)
     except Exception as exc:
@@ -301,7 +297,7 @@ async def restore_asset_item(item_id: int, session: AsyncSession = Depends(get_a
     if result.status == "skipped_not_deleted":
         raise HTTPException(status_code=400, detail="Asset item is not deleted")
 
-    return message_item_response("Asset item restored successfully", item_dict)
+    return message_item_response("Asset item restored successfully", serialize_asset_item(result.asset))
 
 
 @router.post("/audios", response_model=AssetItemAudioCreateResponse)

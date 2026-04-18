@@ -32,6 +32,7 @@ class AsyncAssetDeleteService:
                 await self.relation_cleanup(asset_id)
 
             await self.session.commit()
+            await self.session.refresh(asset)
             return asset
         except Exception as exc:
             await self.session.rollback()

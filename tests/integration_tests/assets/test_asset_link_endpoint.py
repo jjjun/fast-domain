@@ -288,7 +288,7 @@ def test_delete_link_asset_response_includes_deleted_at(assets_api_client):
     delete_response = assets_api_client.delete(f"/assets/items/{item_id}")
 
     assert delete_response.status_code == 200
-    assert delete_response.json()["item"]["deleted_at"] is None
+    assert delete_response.json()["item"]["deleted_at"] is not None
 
 
 def test_list_link_assets_excludes_soft_deleted_items_by_default(assets_api_client):

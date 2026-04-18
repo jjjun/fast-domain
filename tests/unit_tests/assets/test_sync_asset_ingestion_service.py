@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -76,7 +76,7 @@ def test_create_or_link_image_from_bytes_uploads_and_persists_new_asset(monkeypa
 
     monkeypatch.setattr(
         "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
-        Mock(
+        AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/anime/test.png",
                 "relative_path": "assets/anime/test.png",
@@ -122,7 +122,7 @@ def test_create_or_link_image_from_bytes_deletes_uploaded_file_when_commit_fails
 
     monkeypatch.setattr(
         "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
-        Mock(
+        AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/general/test.png",
                 "relative_path": "assets/general/test.png",
@@ -235,7 +235,7 @@ def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(
         "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
-        Mock(
+        AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/general/test.png",
                 "relative_path": "assets/general/test.png",
@@ -266,7 +266,7 @@ def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeyp
 
     monkeypatch.setattr(
         "fast_domain.assets.services.sync_asset_ingestion_service.file_upload_service.upload_file",
-        Mock(
+        AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/general/test.png",
                 "relative_path": "assets/general/test.png",

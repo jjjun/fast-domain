@@ -20,6 +20,10 @@ if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 
+def _enum_values(cls) -> list[str]:
+    return [e.value for e in cls]
+
+
 class AssetType(str, Enum):
     """Enumeration of supported generic asset types."""
 
@@ -28,10 +32,6 @@ class AssetType(str, Enum):
     IMAGE = "image"
     YOUTUBE = "youtube"
     LINK = "link"
-
-    @staticmethod
-    def get_values(enum_class):
-        return [e.value for e in enum_class]
 
 
 class AssetVerificationStatus(str, Enum):
@@ -43,10 +43,6 @@ class AssetVerificationStatus(str, Enum):
     MISMATCH = "mismatch"
     VERIFICATION_FAILED = "verification_failed"
 
-    @staticmethod
-    def get_values(enum_class):
-        return [e.value for e in enum_class]
-
 
 class AssetVisibility(str, Enum):
     """Delivery visibility for asset media."""
@@ -54,10 +50,6 @@ class AssetVisibility(str, Enum):
     PUBLIC = "public"
     AUTHENTICATED = "authenticated"
     ADMIN = "admin"
-
-    @staticmethod
-    def get_values(enum_class):
-        return [e.value for e in enum_class]
 
 
 class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use_updated_at=True):
@@ -71,7 +63,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Asset title"},
     )
     type: Mapped[AssetType] = mapped_column(
-        SQLEnum(AssetType, values_callable=AssetType.get_values),
+        SQLEnum(AssetType, values_callable=_enum_values),
         nullable=False,
         info={"description": "Asset type"},
     )
@@ -112,7 +104,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Free-form note"},
     )
     verification_status: Mapped[AssetVerificationStatus] = mapped_column(
-        SQLEnum(AssetVerificationStatus, values_callable=AssetVerificationStatus.get_values),
+        SQLEnum(AssetVerificationStatus, values_callable=_enum_values),
         nullable=False,
         default=AssetVerificationStatus.NOT_REQUIRED,
         info={"description": "Verification status for file metadata"},
@@ -129,7 +121,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Latest verification error message"},
     )
     visibility: Mapped[AssetVisibility] = mapped_column(
-        SQLEnum(AssetVisibility, values_callable=AssetVisibility.get_values),
+        SQLEnum(AssetVisibility, values_callable=_enum_values),
         nullable=False,
         default=AssetVisibility.AUTHENTICATED,
         info={"description": "Visibility policy for media delivery"},
@@ -174,7 +166,8 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     tag_links: Mapped[List["AssetItemTagLinkModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        passive_deletes=True,
+        lazy="noload",
     )
     tags: Mapped[List["AssetItemTagModel"]] = relationship(
         secondary="asset_item_tag_links",
@@ -185,7 +178,8 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     verification_logs: Mapped[List["AssetItemVerificationLogModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        passive_deletes=True,
+        lazy="noload",
     )
 
     __table_args__ = (

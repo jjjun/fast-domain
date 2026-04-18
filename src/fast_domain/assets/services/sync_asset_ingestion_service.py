@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import mimetypes
 from io import BytesIO
 from pathlib import Path
@@ -211,9 +210,12 @@ class SyncAssetIngestionService:
         )
         if existing is None:
             return None
-        if getattr(existing, "is_deleted", False):
-            raise DuplicateResourceError(
-                f"Asset identity already exists in deleted state: {identity_type}={identity_key}"
+        if getattr(existing, "deleted_at", None) is not None:
+            AssetIdentityService.ensure_unique_identity_in_session(
+                self.session,
+                AssetItemModel,
+                identity_type,
+                identity_key,
             )
         return existing
 
@@ -332,19 +334,4 @@ class SyncAssetIngestionService:
 
     @staticmethod
     def _run_upload_file(content: bytes, **kwargs: Any) -> dict[str, Any]:
-        result = file_upload_service.upload_file(content, **kwargs)
-        if not inspect.isawaitable(result):
-            return result
-
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(result)
-
-        import concurrent.futures
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(
-                lambda: asyncio.run(result)
-            )
-            return future.result()
+        return asyncio.run(file_upload_service.upload_file(content, **kwargs))
