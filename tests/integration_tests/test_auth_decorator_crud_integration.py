@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from fast_domain.auth.decorators import require_auth, require_role
 from fast_domain.auth.models import User as AuthUser
-from fast_domain.decorators import list_endpoint
+from fast_domain.endpoints import list_endpoint
 from fast_domain.dependencies import pagination_params
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 from repom.database import get_db_session

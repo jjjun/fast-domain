@@ -18,7 +18,7 @@
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import update_endpoint
+from fast_domain.endpoints import update_endpoint
 from fast_domain.dependencies import UpdateResponse
 
 @router.put("/tasks/{task_id}", response_model=UpdateResponse)
@@ -493,7 +493,7 @@ def update_task(task_id: int, payload: TaskUpdate):
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import update_endpoint
+from fast_domain.endpoints import update_endpoint
 from fast_domain.dependencies import UpdateResponse
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskUpdate

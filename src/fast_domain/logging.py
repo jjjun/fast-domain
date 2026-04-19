@@ -2,7 +2,7 @@
 
 fast-domain はハイブリッド型パッケージです：
 - CLI ツール: `poetry run server`
-- ライブラリ: `from fast_domain.decorators import list_endpoint`
+- ライブラリ: `from fast_domain.endpoints import list_endpoint`
 
 ロギング戦略（優先順位）:
 1. アプリケーション側の logging.basicConfig() または dictConfig()（最優先）

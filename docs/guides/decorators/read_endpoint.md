@@ -15,7 +15,7 @@
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import read_endpoint
+from fast_domain.endpoints import read_endpoint
 from fast_domain.dependencies import ItemResponse
 
 @router.get("/tasks/{task_id}", response_model=ItemResponse)
@@ -297,7 +297,7 @@ def read_task_by_key(key: str):
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import read_endpoint
+from fast_domain.endpoints import read_endpoint
 from fast_domain.dependencies import ItemResponse
 from src.repositories.task_repository import TaskRepository
 

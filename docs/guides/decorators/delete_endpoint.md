@@ -15,7 +15,7 @@
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import delete_endpoint
+from fast_domain.endpoints import delete_endpoint
 from fast_domain.dependencies import DeleteResponse
 
 @router.delete("/tasks/{task_id}", response_model=DeleteResponse)
@@ -390,7 +390,7 @@ def delete_task(task_id: int):
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import delete_endpoint
+from fast_domain.endpoints import delete_endpoint
 from fast_domain.dependencies import DeleteResponse
 from src.repositories.task_repository import TaskRepository
 

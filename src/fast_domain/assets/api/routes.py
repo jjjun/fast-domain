@@ -46,7 +46,7 @@ from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.config import config as fast_domain_config
-from fast_domain.decorators import create_endpoint
+from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import pagination_params
 from fast_domain.exceptions import (
     DuplicateResourceError,

@@ -48,7 +48,7 @@ fast-domain v2.0 から、全ての CRUD デコレータが**同期・非同期�
 
 ```python
 from fastapi import APIRouter, Depends
-from fast_domain.decorators import create_endpoint
+from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import CreateResponse
 from your_project.repositories import TaskRepository  # BaseRepository
 
@@ -64,7 +64,7 @@ def create_task(payload: TaskCreate):  # 普通の def
 
 ```python
 from fastapi import APIRouter, Depends
-from fast_domain.decorators import create_endpoint
+from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import CreateResponse
 from your_project.repositories import TaskRepository  # AsyncBaseRepository
 

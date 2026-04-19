@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
 
 from fast_domain.auth.dependencies import get_current_user_with_role
-from fast_domain.decorators import list_endpoint, read_endpoint
+from fast_domain.endpoints import list_endpoint, read_endpoint
 from fast_domain.dependencies import pagination_params
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 from fast_domain.invoke.schemas import (

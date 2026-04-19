@@ -32,7 +32,7 @@ Example:
 
     # routes/admin.py
     from fast_domain.auth.decorators import require_role
-    from fast_domain.decorators import list_endpoint
+    from fast_domain.endpoints import list_endpoint
 
     @require_role("admin")
     @list_endpoint(UserRepository)

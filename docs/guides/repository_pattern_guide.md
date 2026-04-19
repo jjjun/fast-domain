@@ -138,7 +138,7 @@ class UserRepository(BaseRepository[User]):
 
 # routes.py
 from fastapi import APIRouter, Depends
-from fast_domain.decorators import list_endpoint
+from fast_domain.endpoints import list_endpoint
 from repom.database import get_db_session
 
 router = APIRouter()

@@ -124,7 +124,7 @@ class TestListEndpointPatternA:
 
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""
-        from fast_domain.decorators import list_endpoint
+        from fast_domain.endpoints import list_endpoint
         from fast_domain.dependencies import pagination_params
 
         app = FastAPI()
@@ -148,7 +148,7 @@ class TestListEndpointPatternA:
 
     def test_list_endpoint_pattern_b_without_session_works(self, db_test):
         """Pattern B: session=None でも動作することを確認"""
-        from fast_domain.decorators import list_endpoint
+        from fast_domain.endpoints import list_endpoint
         from fast_domain.dependencies import pagination_params
 
         app = FastAPI()

@@ -18,7 +18,7 @@
 ```python
 from fastapi import APIRouter, Depends
 from repom import build_order_by_query_depends
-from fast_domain.decorators import list_endpoint
+from fast_domain.endpoints import list_endpoint
 from fast_domain.dependencies import ListResponse, pagination_params
 
 @router.get("/tasks", response_model=ListResponse)
@@ -253,7 +253,7 @@ def read_tasks(...):
 ```python
 from fastapi import APIRouter, Depends
 from repom import build_order_by_query_depends
-from fast_domain.decorators import list_endpoint
+from fast_domain.endpoints import list_endpoint
 from fast_domain.dependencies import ListResponse, pagination_params
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskFilterParams

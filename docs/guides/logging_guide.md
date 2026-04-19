@@ -9,7 +9,7 @@ fast-domain は**ハイブリッド型パッケージ**です：
 | 側面 | 使われ方 | 実行方法 |
 |-----|---------|---------|
 | **CLI ツール** | fast-domain 単体で実行 | `poetry run server` |
-| **ライブラリ** | 他プロジェクトから利用 | `from fast_domain.decorators import list_endpoint` |
+| **ライブラリ** | 他プロジェクトから1利用 | `from fast_domain.endpoints import list_endpoint` |
 
 このため、ロギング戦略も**ハイブリッドアプローチ**を採用しています。
 

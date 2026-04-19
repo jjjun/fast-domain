@@ -16,7 +16,7 @@
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import create_endpoint
+from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import CreateResponse
 
 @router.post("/tasks", response_model=CreateResponse)
@@ -387,7 +387,7 @@ def validate_task(payload, repo):
 
 ```python
 from fastapi import APIRouter
-from fast_domain.decorators import create_endpoint
+from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import CreateResponse
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskCreate
