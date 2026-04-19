@@ -56,7 +56,7 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 
 逆に、次の場合は proposal ではなく別ディレクトリを使います。
 
-- fast-domain 内部の実装タスク管理が主目的: `docs/issue/`
+- fast-domain 内部の実装タスク管理が主目的: `docs/issues/`
 - 現行仕様の確定ガイド: `docs/guides/`
 - 実装後の設計判断の記録: `docs/technical/`
 - まだ粗いアイデア段階: `docs/ideas/`
@@ -125,7 +125,7 @@ proposal の metadata table では、次の値を目安に使います。
 
 ### 3. 必要に応じて issue 化する
 
-proposal の結果、fast-domain 側で作業が必要になったら `docs/issue/active/` に起票します。
+proposal の結果、fast-domain 側で作業が必要になったら `docs/issues/active/` に起票します。
 
 ### 4. 実装後は guide / technical へ還元する
 

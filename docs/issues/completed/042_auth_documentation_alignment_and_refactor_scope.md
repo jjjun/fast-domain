@@ -1,4 +1,4 @@
-# Issue: auth ドキュメント整合性確認とリファクタリング範囲整理
+﻿# Issue: auth ドキュメント整合性確認とリファクタリング範囲整理
 
 ## ステータス
 - **作成日**: 2026-03-28
@@ -42,4 +42,4 @@
 - [Authentication Guide](../../guides/auth/README.md)
 - [Implementation Check](../../guides/auth/implementation_check.md)
 - [Testing Guide](../../guides/testing/README.md)
-- [docs/issue/README.md](../README.md)
+- [docs/issues/README.md](../README.md)

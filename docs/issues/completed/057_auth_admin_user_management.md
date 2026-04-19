@@ -1,4 +1,4 @@
-# Issue: #057 auth の admin 向けユーザ管理と role ベース認可への整理
+﻿# Issue: #057 auth の admin 向けユーザ管理と role ベース認可への整理
 
 ## ステータス
 
@@ -154,7 +154,7 @@
 - 現在残る参照は次に限定される
   - `docs/guides/auth/implementation_check.md`
     - FastAPI Users 標準 router は main admin API ではない、という説明
-  - `docs/issue/completed/035_auth_user_profile_extension.md`
+  - `docs/issues/completed/035_auth_user_profile_extension.md`
     - 過去 issue の履歴記述
 
 ## オープン項目

@@ -118,7 +118,7 @@ repom 側でも `config_hook.py` 自体は同じ条件式を採用している�
    - `os.environ['EXEC_ENV'] = 'test'`
 - `submod/repom/tests/conftest.py:8`
    - `from repom.testing import ...`
-- `submod/repom/docs/issue/completed/032_postgresql_test_env_correction.md`
+- `submod/repom/docs/issues/completed/032_postgresql_test_env_correction.md`
    - integration テスト側の `EXEC_ENV='dev'` 上書き削除
 
 ### fast-domain への適用可否

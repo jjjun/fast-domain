@@ -1,4 +1,4 @@
-# Issue #055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理
+﻿# Issue #055: worker 関連の実装・資料・テストの棚卸しと refactor 論点整理
 
 ## ステータス
 - 作成日: 2026-03-30
@@ -250,10 +250,10 @@ builder API としては直感的でない。
 - `docs/guides/arq/arq_registry_and_defs.md`
 - `docs/guides/arq/redis_docker.md`
 - `docs/guides/testing/README.md`
-- `docs/issue/completed/045_arq_documentation_alignment_and_operator_paths.md`
-- `docs/issue/completed/049_arq_worker_registry_for_feature_composition.md`
-- `docs/issue/completed/053_arq_definition_module_probe_should_not_import_parent_task_package.md`
-- `docs/issue/completed/054_auto_register_invoke_arq_cron_without_arq_defs.md`
+- `docs/issues/completed/045_arq_documentation_alignment_and_operator_paths.md`
+- `docs/issues/completed/049_arq_worker_registry_for_feature_composition.md`
+- `docs/issues/completed/053_arq_definition_module_probe_should_not_import_parent_task_package.md`
+- `docs/issues/completed/054_auto_register_invoke_arq_cron_without_arq_defs.md`
 
 ## 関連ファイル
 

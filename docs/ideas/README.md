@@ -134,9 +134,9 @@ If you're writing:
 ```
 docs/ideas/         → Initial concept and exploration
     ↓
-docs/issue/active/  → Concrete implementation plan
+docs/issues/active/  → Concrete implementation plan
     ↓
-docs/issue/completed/ → Implementation complete
+docs/issues/completed/ → Implementation complete
 ```
 
 ## 🎯 User Instruction Template
@@ -202,7 +202,7 @@ When evaluating ideas, consider:
 
 ### To Implementation Phase
 When an idea is ready for implementation:
-1. Create issue file in `docs/issue/active/XXX_[idea_name].md`
+1. Create issue file in `docs/issues/active/XXX_[idea_name].md`
 2. Update status to "Planning" or "Ready for Implementation"
 3. Document technical investigation in the issue file if needed
 
@@ -213,5 +213,5 @@ Ideas that are no longer relevant or have been superseded can be archived by upd
 ## Questions?
 
 For questions about the ideas process, refer to:
-- `docs/issue/README.md` - Issue management workflow
+- `docs/issues/README.md` - Issue management workflow
 - Project maintainers via GitHub Discussions

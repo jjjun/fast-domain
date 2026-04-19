@@ -87,14 +87,14 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 
 ### 4. issue 運用
 
-- 新しい論点や修正テーマを見つけたら `docs/issue/active/` に整理する
-- 完了時は必要に応じて `docs/issue/completed/` へ移動する
+- 新しい論点や修正テーマを見つけたら `docs/issues/active/` に整理する
+- 完了時は必要に応じて `docs/issues/completed/` へ移動する
 
 ### 5. proposal 運用
 
 - `fast-domain` だけでは完結しない論点は `docs/proposals/` を検討する
 - downstream project / 関連 package 向けの共有文書は `docs/proposals/README.md` の命名規則に従う
-- proposal が fast-domain 内部タスクに変わったら `docs/issue/active/` に落とし込む
+- proposal が fast-domain 内部タスクに変わったら `docs/issues/active/` に落とし込む
 
 ### 6. 文字化け対応
 

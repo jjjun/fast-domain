@@ -131,7 +131,4 @@ Fast Domain プロジェクトの問題管理。
 - [#063: /info の応答項目見直しによる遅延削減](completed/063_info_endpoint_response_scope_reduction_for_latency.md)
 - [#064: /info 全体レスポンスの process-local cache 導入](completed/064_info_full_response_process_local_cache.md)
 - [#066: AssetItemModel に source フィールドを追加する](completed/066_asset_source_field.md)
-
-
-
-
+- [#075: `docs/issue/` ディレクトリを `docs/issues/` に改名する](completed/075_rename_docs_issue_to_docs_issues.md)

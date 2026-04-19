@@ -151,7 +151,7 @@
 
 ## 髢｢騾｣ Issue
 
-- `docs/issue/completed/028_invoke_arq_integration.md`
-- `docs/issue/completed/029_create_invoke_task_for_arq_bridge.md`
-- `docs/issue/completed/049_arq_worker_registry_for_feature_composition.md`
+- `docs/issues/completed/028_invoke_arq_integration.md`
+- `docs/issues/completed/029_create_invoke_task_for_arq_bridge.md`
+- `docs/issues/completed/049_arq_worker_registry_for_feature_composition.md`
 

@@ -1,4 +1,4 @@
-# Issue #046: ArqConfig の未使用設定と runtime 表示の整理
+﻿# Issue #046: ArqConfig の未使用設定と runtime 表示の整理
 
 ## ステータス
 - **作成日**: 2026-03-29
@@ -56,7 +56,7 @@
 
 - `docs/guides/arq/arq_integration.md`
 - `docs/guides/arq/redis_docker.md`
-- `docs/issue/completed/034_startup_hooks_and_lifespan_policy.md`
+- `docs/issues/completed/034_startup_hooks_and_lifespan_policy.md`
 
 ## 関連ファイル
 

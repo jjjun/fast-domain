@@ -1,4 +1,4 @@
-# Issue #036: task 向け sync asset ingestion service の整備
+﻿# Issue #036: task 向け sync asset ingestion service の整備
 
 ## ステータス
 - **作成日**: 2026-03-26
@@ -176,8 +176,8 @@ strict schema は導入せず、assets guide に「task ingestion 用推奨 meta
 - `docs/guides/assets/README.md`
 - `docs/guides/assets/usage.md`
 - `docs/guides/assets/api_and_lifecycle.md`
-- `docs/issue/completed/031_repom_reusable_sync_transaction_migration.md`
-- `docs/issue/completed/032_separate_asset_and_file_upload_locations.md`
+- `docs/issues/completed/031_repom_reusable_sync_transaction_migration.md`
+- `docs/issues/completed/032_separate_asset_and_file_upload_locations.md`
 - `src/fast_domain/assets/strategies/image_strategy.py`
 - `src/fast_domain/assets/services/asset_identity_service.py`
 - `src/fast_domain/files/service.py`

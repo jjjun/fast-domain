@@ -1,4 +1,4 @@
-# Issue #034: Redis bootstrap と lifespan の責務整理
+﻿# Issue #034: Redis bootstrap と lifespan の責務整理
 
 ## ステータス
 - **作成日**: 2026-03-21
@@ -190,8 +190,8 @@
 - `tests/unit_tests/arq/test_bootstrap.py`
 - `tests/unit_tests/arq/test_lifespan.py`
 - `tests/unit_tests/test_lifecycle_hooks.py`
-- `docs/issue/completed/016_arq_redis_docker_automation.md`
-- `docs/issue/completed/025_fast_domain_redis_repom_integration.md`
+- `docs/issues/completed/016_arq_redis_docker_automation.md`
+- `docs/issues/completed/025_fast_domain_redis_repom_integration.md`
 
 ## メモ
 

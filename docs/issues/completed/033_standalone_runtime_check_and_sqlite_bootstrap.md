@@ -1,4 +1,4 @@
-# Issue #033: standalone runtime check と SQLite bootstrap の整理
+﻿# Issue #033: standalone runtime check と SQLite bootstrap の整理
 
 ## ステータス
 - **作成日**: 2026-03-21
@@ -241,7 +241,7 @@ poetry run python -m fast_domain.scripts.asset_runtime_check list --limit 5
 - `src/fast_domain/_/config_hook.py`
 - `submod/repom/repom/_/config_hook.py`
 - `tests/unit_tests/test_asset_runtime_check.py`
-- `docs/issue/active/032_separate_asset_and_file_upload_locations.md`
+- `docs/issues/active/032_separate_asset_and_file_upload_locations.md`
 
 ## メモ
 

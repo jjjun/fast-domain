@@ -1,4 +1,4 @@
-# Issue: #032 assets と通常ファイルアップロードの保存先分離とグループ指定対応
+﻿# Issue: #032 assets と通常ファイルアップロードの保存先分離とグループ指定対応
 
 ## ステータス
 - **作成日**: 2026-03-20
@@ -316,7 +316,7 @@ Issue #033 の standalone runtime-check 導線を使って、`purge / verify` �
 - `docs/guides/assets/README.md`
 - `docs/guides/assets/configuration.md`
 - `docs/guides/config_hook.md`
-- `docs/issue/completed/003_integrate_repom_config_with_fast_domain.md`
+- `docs/issues/completed/003_integrate_repom_config_with_fast_domain.md`
 - `src/fast_domain/files/config.py`
 - `src/fast_domain/files/service.py`
 - `src/fast_domain/files/routers.py`

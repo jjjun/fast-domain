@@ -1,4 +1,4 @@
-# Issue #039: Invoke 一覧で Arq worker タスクが二重表示される
+﻿# Issue #039: Invoke 一覧で Arq worker タスクが二重表示される
 
 ## ステータス
 - **作成日**: 2026-03-27
@@ -37,4 +37,4 @@
 - `poetry run pytest tests/unit_tests/tasks/test_arq_tasks.py tests/unit_tests/invoke/test_loader.py --no-cov`
 
 ## 関連ドキュメント
-- [docs/issue/completed/037B_task_package_auto_registration.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issue/completed/037B_task_package_auto_registration.md)
+- [docs/issues/completed/037B_task_package_auto_registration.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issues/completed/037B_task_package_auto_registration.md)

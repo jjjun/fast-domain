@@ -1,4 +1,4 @@
-# Issue: guides / エージェント向け指示の整合性監査と再編
+﻿# Issue: guides / エージェント向け指示の整合性監査と再編
 
 ## ステータス
 - **作成日**: 2026-03-28
@@ -211,7 +211,7 @@
 - `src/fast_domain/testing.py`、`tests/conftest.py`、関連テスト内の旧 `testing_guide.md` 参照を更新した
 - `src/fast_domain/auth/decorators.py` の認証有効判定を `config.auth.enable` に修正した
 - `src/fast_domain/auth/config.py` の初期管理者 default を実装・ドキュメント間で統一した
-- `docs/issue/completed/` は履歴として残しつつ、誤参照を防ぐ最小修正だけを反映した
+- `docs/issues/completed/` は履歴として残しつつ、誤参照を防ぐ最小修正だけを反映した
 
 ## 残件確認
 

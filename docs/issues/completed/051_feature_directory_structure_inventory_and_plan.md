@@ -1,4 +1,4 @@
-# Issue: feature 配下ディレクトリ構成の棚卸しと整理方針策定
+﻿# Issue: feature 配下ディレクトリ構成の棚卸しと整理方針策定
 
 ## ステータス
 - **作成日**: 2026-03-29
@@ -65,6 +65,6 @@ poetry run pytest tests/unit_tests/invoke/test_loader.py tests/unit_tests/tasks/
 - [docs/guides/feature/README.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/feature/README.md)
 - [docs/guides/feature/feature_declaration_guide.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/feature/feature_declaration_guide.md)
 - [docs/guides/invoke/README.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/guides/invoke/README.md)
-- [docs/issue/completed/033_standalone_runtime_check_and_sqlite_bootstrap.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issue/completed/033_standalone_runtime_check_and_sqlite_bootstrap.md)
-- [docs/issue/completed/036_runtime_info_foundation.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issue/completed/036_runtime_info_foundation.md)
-- [docs/issue/completed/038_auth_create_admin_task_relocation.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issue/completed/038_auth_create_admin_task_relocation.md)
+- [docs/issues/completed/033_standalone_runtime_check_and_sqlite_bootstrap.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issues/completed/033_standalone_runtime_check_and_sqlite_bootstrap.md)
+- [docs/issues/completed/036_runtime_info_foundation.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issues/completed/036_runtime_info_foundation.md)
+- [docs/issues/completed/038_auth_create_admin_task_relocation.md](/Users/jj/Desktop/workspace_main/projects/fast-domain/docs/issues/completed/038_auth_create_admin_task_relocation.md)

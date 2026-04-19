@@ -1,4 +1,4 @@
-# Issue #037: info ルーター自動登録と機能別ルーティング登録基盤の整理
+﻿# Issue #037: info ルーター自動登録と機能別ルーティング登録基盤の整理
 
 ## ステータス
 - **作成日**: 2026-03-27
@@ -236,10 +236,10 @@
 
 ## 子 Issue 作成ガイド（推奨）
 
-- [x] 子 Issue A: Router 自動登録基盤 → `docs/issue/completed/037A_router_auto_registration_completed.md`
-- [x] 子 Issue B: Task package 自動登録基盤 → `docs/issue/completed/037B_task_package_auto_registration.md`
-- [x] 子 Issue C: Model location 自動登録基盤 → `docs/issue/completed/037C_model_location_auto_registration.md`
-- [x] 子 Issue D: config_hook 手書き削減と互換整理 → `docs/issue/completed/037D_config_hook_manual_cleanup_and_compat.md`
+- [x] 子 Issue A: Router 自動登録基盤 → `docs/issues/completed/037A_router_auto_registration_completed.md`
+- [x] 子 Issue B: Task package 自動登録基盤 → `docs/issues/completed/037B_task_package_auto_registration.md`
+- [x] 子 Issue C: Model location 自動登録基盤 → `docs/issues/completed/037C_model_location_auto_registration.md`
+- [x] 子 Issue D: config_hook 手書き削減と互換整理 → `docs/issues/completed/037D_config_hook_manual_cleanup_and_compat.md`
 
 本 Issue #037 は、上記子 Issue の設計一貫性と完了条件を管理する親チケットとして扱う。
 

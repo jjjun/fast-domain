@@ -1,4 +1,4 @@
-# Issue: #056 assets の visibility 導入と asset-aware media 配信 endpoint 整備
+﻿# Issue: #056 assets の visibility 導入と asset-aware media 配信 endpoint 整備
 
 ## ステータス
 - **作成日**: 2026-03-30
@@ -198,9 +198,9 @@ cookie auth 前提とし、browser が cookie を送信する構成を標準導�
 - `docs/guides/files/README.md`
 - `docs/guides/auth/README.md`
 - `docs/guides/testing/README.md`
-- `docs/issue/completed/032_separate_asset_and_file_upload_locations.md`
-- `docs/issue/completed/043_auth_testing_standardization_for_consumer_projects.md`
-- `docs/issue/completed/047_assets_documentation_alignment_and_refactor_scope.md`
+- `docs/issues/completed/032_separate_asset_and_file_upload_locations.md`
+- `docs/issues/completed/043_auth_testing_standardization_for_consumer_projects.md`
+- `docs/issues/completed/047_assets_documentation_alignment_and_refactor_scope.md`
 - `src/fast_domain/assets/models/asset_item.py`
 - `src/fast_domain/assets/serializers.py`
 - `src/fast_domain/files/api/routes.py`

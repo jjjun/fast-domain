@@ -76,7 +76,7 @@
 
 - `fast-domain` だけで完結しない論点は `docs/proposals/` での文書化を検討する
 - downstream project / 関連 package に共有する文書は `docs/proposals/README.md` の命名規則に従う
-- proposal が fast-domain 内部の具体タスクになったら `docs/issue/active/` へ整理する
+- proposal が fast-domain 内部の具体タスクになったら `docs/issues/active/` へ整理する
 
 ## 注意事項
 
