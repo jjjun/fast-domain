@@ -15,14 +15,20 @@ def test_build_registry_loads_assets_arq_defs():
 
     assert [job.name for job in registry.jobs] == [
         "verify_asset_job",
+        "invoke_task:assets.check-link-sites",
         "invoke_task:assets.purge-assets",
         "invoke_task:assets.restore-assets",
+        "invoke_task:assets.sync-link-screenshots",
         "invoke_task:assets.sync-youtube-thumbnails",
         "invoke_task:assets.verify-assets",
     ]
     assert [job.name for job in registry.cron_jobs] == [
+        "assets.check-pending-link-sites",
+        "assets.check-stale-link-sites",
         "assets.purge-assets",
+        "assets.sync-failed-link-screenshots",
         "assets.sync-failed-youtube-thumbnails",
+        "assets.sync-pending-link-screenshots",
         "assets.sync-pending-youtube-thumbnails",
         "assets.verify-failed-assets",
         "assets.verify-stale-assets",
@@ -54,15 +60,21 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
             ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         )
-        assert len(worker_settings.cron_jobs) == 5
+        assert len(worker_settings.cron_jobs) == 9
         assert [function.name for function in worker_settings.functions] == [
             "verify_asset_job",
+            "invoke_task:assets.check-link-sites",
             "invoke_task:assets.purge-assets",
             "invoke_task:assets.restore-assets",
+            "invoke_task:assets.sync-link-screenshots",
             "invoke_task:assets.sync-youtube-thumbnails",
             "invoke_task:assets.verify-assets",
+            "assets.check-pending-link-sites",
+            "assets.check-stale-link-sites",
             "assets.purge-assets",
+            "assets.sync-failed-link-screenshots",
             "assets.sync-failed-youtube-thumbnails",
+            "assets.sync-pending-link-screenshots",
             "assets.sync-pending-youtube-thumbnails",
             "assets.verify-failed-assets",
             "assets.verify-stale-assets",

@@ -1,0 +1,160 @@
+"""Link asset site health check service."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import httpx
+from sqlalchemy.orm import Session, joinedload
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, SiteCheckStatus
+from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.config import config as fast_domain_config
+
+logger = logging.getLogger(__name__)
+
+
+class SiteCheckResult:
+    """Result of a single site health check attempt."""
+
+    def __init__(self, asset_id: int, status: str, http_status: Optional[int] = None, message: str = ""):
+        self.asset_id = asset_id
+        self.status = status
+        self.http_status = http_status
+        self.message = message
+
+
+class LinkSiteCheckService:
+    """Check whether link asset URLs are reachable."""
+
+    def __init__(self, session: Session):
+        self.session = session
+        self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
+
+    def check_site(
+        self,
+        link_asset_id: int,
+        *,
+        force: bool = False,
+    ) -> SiteCheckResult:
+        """Check site health for a single link asset."""
+        asset = self.asset_repo.get_by_id(link_asset_id)
+        if asset is None or asset.type != AssetType.LINK:
+            return SiteCheckResult(link_asset_id, "not_found")
+        link = asset.link
+        if link is None:
+            return SiteCheckResult(link_asset_id, "not_found")
+        return self._check_link_model(link, force=force)
+
+    def _check_link_model(
+        self,
+        link: AssetItemLinkModel,
+        *,
+        force: bool = False,
+    ) -> SiteCheckResult:
+        """Run health check using an already-loaded AssetItemLinkModel."""
+        link_asset_id = link.asset_item_id
+
+        if not link.url:
+            link.site_check_status = SiteCheckStatus.ERROR
+            self.session.commit()
+            return SiteCheckResult(link_asset_id, "error", message="No URL")
+
+        try:
+            http_status, check_status = self._fetch_status(link.url)
+            link.site_check_status = check_status
+            link.site_checked_at = datetime.now(timezone.utc)
+            link.site_check_http_status = http_status
+            self.session.commit()
+            return SiteCheckResult(link_asset_id, check_status.value, http_status)
+        except Exception as exc:
+            self.session.rollback()
+            logger.error("Site check failed for asset %d: %s", link_asset_id, exc)
+            try:
+                link.site_check_status = SiteCheckStatus.ERROR
+                link.site_checked_at = datetime.now(timezone.utc)
+                self.session.commit()
+            except Exception:
+                self.session.rollback()
+            return SiteCheckResult(link_asset_id, "error", message=str(exc))
+
+    def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
+        """Issue an HTTP HEAD request and return (http_status_code, SiteCheckStatus)."""
+        timeout = fast_domain_config.assets.site_check_timeout_seconds
+        try:
+            with httpx.Client(
+                follow_redirects=False,
+                timeout=timeout,
+            ) as client:
+                response = client.head(url)
+
+            code = response.status_code
+            if 200 <= code < 300:
+                return code, SiteCheckStatus.OK
+            if 300 <= code < 400:
+                return code, SiteCheckStatus.REDIRECT
+            return code, SiteCheckStatus.ERROR
+        except httpx.TimeoutException:
+            return None, SiteCheckStatus.TIMEOUT
+        except Exception as exc:
+            raise exc
+
+    def check_sites(
+        self,
+        *,
+        mode: str = "unknown",
+        asset_ids: list[int] | None = None,
+        limit: int | None = None,
+        force: bool = False,
+    ) -> list[SiteCheckResult]:
+        """Check site health for multiple link assets."""
+        if asset_ids:
+            link_models = self._query_by_asset_ids(asset_ids)
+            return [self._check_link_model(lm, force=force) for lm in link_models]
+
+        link_models = self._query_check_candidates(mode=mode, limit=limit)
+        return [self._check_link_model(lm, force=force) for lm in link_models]
+
+    def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
+        return (
+            self.session.query(AssetItemLinkModel)
+            .options(joinedload(AssetItemLinkModel.asset_item))
+            .filter(AssetItemLinkModel.asset_item_id.in_(asset_ids))
+            .all()
+        )
+
+    def _query_check_candidates(
+        self,
+        *,
+        mode: str,
+        limit: int | None = None,
+    ) -> list[AssetItemLinkModel]:
+        query = (
+            self.session.query(AssetItemLinkModel)
+            .options(joinedload(AssetItemLinkModel.asset_item))
+        )
+
+        if mode == "unknown":
+            query = query.filter(AssetItemLinkModel.site_check_status == SiteCheckStatus.UNKNOWN)
+        elif mode == "error":
+            query = query.filter(AssetItemLinkModel.site_check_status.in_([
+                SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT,
+            ]))
+        elif mode == "stale":
+            stale_hours = fast_domain_config.assets.site_check_stale_after_hours
+            cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
+            query = query.filter(
+                AssetItemLinkModel.site_checked_at < cutoff,
+            )
+        elif mode == "all":
+            pass  # no additional filter
+        else:
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: unknown, error, stale, all")
+
+        if limit is not None:
+            query = query.limit(limit)
+
+        return query.all()

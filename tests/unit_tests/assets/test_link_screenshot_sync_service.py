@@ -1,0 +1,181 @@
+"""Tests for LinkScreenshotSyncService."""
+
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+import pytest
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
+from fast_domain.assets.services.link_screenshot_sync_service import (
+    LinkScreenshotSyncService,
+    ScreenshotSyncResult,
+)
+from tests.fixtures.assets import make_test_asset_item
+
+
+class TestLinkScreenshotSyncService:
+    """Unit tests for LinkScreenshotSyncService."""
+
+    def _make_link_model(self, **kwargs):
+        defaults = {
+            "id": 1,
+            "asset_item_id": 1,
+            "url": "https://example.com",
+            "link_type": "other",
+            "site_name": "",
+            "description": "",
+            "site_check_status": "unknown",
+            "site_checked_at": None,
+            "site_check_http_status": None,
+            "screenshot_storage_path": None,
+            "screenshot_synced_at": None,
+            "screenshot_sync_status": ScreenshotSyncStatus.NONE,
+        }
+        defaults.update(kwargs)
+        return AssetItemLinkModel(**defaults)
+
+    def _make_asset_with_link(self, link_kwargs=None):
+        asset = make_test_asset_item(
+            id=1,
+            title="Test Link",
+            type=AssetType.LINK,
+            storage_path="",
+            size_bytes=0,
+            note="",
+            meta={},
+        )
+        link = self._make_link_model(**(link_kwargs or {}))
+        asset.link = link
+        return asset
+
+    def test_sync_screenshot_not_found(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = None
+        service.asset_repo = repo_mock
+
+        result = service.sync_screenshot(999)
+        assert result.status == "not_found"
+
+    def test_sync_screenshot_skips_manual_without_force(self):
+        asset = self._make_asset_with_link(
+            link_kwargs={"screenshot_sync_status": ScreenshotSyncStatus.MANUAL}
+        )
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        result = service.sync_screenshot(1)
+        assert result.status == "skipped_manual"
+
+    def test_sync_screenshot_skipped_when_disabled(self):
+        asset = self._make_asset_with_link()
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config"
+        ) as mock_cfg:
+            mock_cfg.assets.screenshot_enabled = False
+            result = service.sync_screenshot(1)
+
+        assert result.status == "skipped_disabled"
+
+    def test_sync_screenshot_handles_empty_url(self):
+        asset = self._make_asset_with_link(link_kwargs={"url": ""})
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config"
+        ) as mock_cfg:
+            mock_cfg.assets.screenshot_enabled = True
+
+            result = service.sync_screenshot(1)
+
+        assert result.status == "failed"
+        assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.FAILED
+
+    def test_sync_screenshot_success(self, tmp_path):
+        asset = self._make_asset_with_link()
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        fake_bytes = b"\x89PNG\r\n"
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config"
+        ) as mock_cfg:
+            mock_cfg.assets.screenshot_enabled = True
+            with patch.object(service, "_capture_screenshot", return_value=fake_bytes):
+                with patch.object(service, "_save_screenshot", return_value="assets/link/link_screenshot_1.png"):
+                    result = service.sync_screenshot(1)
+
+        assert result.status == "synced"
+        assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.SYNCED
+        assert asset.link.screenshot_storage_path == "assets/link/link_screenshot_1.png"
+        assert asset.link.screenshot_synced_at is not None
+
+    def test_sync_screenshot_failed_on_capture_error(self, tmp_path):
+        asset = self._make_asset_with_link()
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config"
+        ) as mock_cfg:
+            mock_cfg.assets.screenshot_enabled = True
+            with patch.object(service, "_capture_screenshot", return_value=None):
+                result = service.sync_screenshot(1)
+
+        assert result.status == "failed"
+        assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.FAILED
+
+    def test_capture_screenshot_raises_without_playwright(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        with patch.dict("sys.modules", {"playwright": None, "playwright.sync_api": None}):
+            with patch("builtins.__import__", side_effect=ImportError("No playwright")):
+                with pytest.raises((RuntimeError, ImportError)):
+                    service._capture_screenshot("https://example.com")
+
+    def test_sync_screenshots_mode_none_filters_correctly(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        query_mock = MagicMock()
+        query_mock.options.return_value = query_mock
+        query_mock.filter.return_value = query_mock
+        query_mock.limit.return_value = query_mock
+        query_mock.all.return_value = []
+        session.query.return_value = query_mock
+
+        service.sync_screenshots(mode="none", limit=5)
+
+        session.query.assert_called_once_with(AssetItemLinkModel)
+        query_mock.filter.assert_called_once()
+        query_mock.limit.assert_called_once_with(5)
+
+    def test_sync_screenshots_invalid_mode_raises(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        with pytest.raises(ValueError, match="Invalid mode"):
+            service._query_sync_candidates(mode="bogus")

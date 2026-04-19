@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, Field
 from fast_domain.assets.models.asset_item import AssetVisibility
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
+from fast_domain.assets.models.asset_item_link import SiteCheckStatus, ScreenshotSyncStatus
 
 
 # =============================================================================
@@ -199,6 +200,11 @@ class AssetItemLinkResponse(AssetItemBaseResponse):
     link_type: str | None = None
     site_name: str | None = None
     description: str | None = None
+    site_check_status: SiteCheckStatus | None = None
+    site_checked_at: str | None = None
+    site_check_http_status: int | None = None
+    screenshot_content_url: str | None = None
+    screenshot_sync_status: ScreenshotSyncStatus | None = None
     type_id: int | None = None
     tags: List["AssetItemTagResponse"] | None = None
 

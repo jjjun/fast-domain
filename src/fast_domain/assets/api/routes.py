@@ -14,6 +14,7 @@ from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, As
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
+from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
@@ -205,6 +206,30 @@ async def serve_asset_thumbnail(
     _ensure_asset_media_access(asset, current_user)
 
     full_path = _resolve_and_validate_file_path(asset.youtube.thumbnail_storage_path)
+    headers = {
+        "Cache-Control": "public, max-age=3600",
+        "Vary": "Origin, Cookie",
+    }
+    return FileResponse(full_path, headers=headers)
+
+
+@media_router.get("/assets/{item_id}/screenshot")
+async def serve_asset_screenshot(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a Link asset's screenshot image."""
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.LINK:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not asset.link or not asset.link.screenshot_storage_path:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+
+    _ensure_asset_media_access(asset, current_user)
+
+    full_path = _resolve_and_validate_file_path(asset.link.screenshot_storage_path)
     headers = {
         "Cache-Control": "public, max-age=3600",
         "Vary": "Origin, Cookie",
@@ -523,6 +548,100 @@ async def create_asset_item_link(
         visibility=request.visibility,
         source="admin",
     )
+
+
+@router.put("/links/{item_id}/screenshot")
+async def upload_link_screenshot(
+    item_id: int,
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Upload or replace a Link asset's screenshot image."""
+    from io import BytesIO
+    from PIL import Image
+
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.LINK or not asset.link:
+        raise HTTPException(status_code=404, detail="Link asset not found")
+
+    contents = await file.read()
+    allowed_formats = fast_domain_config.assets.screenshot_allowed_formats
+    max_size = fast_domain_config.assets.screenshot_max_size_bytes
+
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File size exceeds maximum of {max_size} bytes",
+        )
+
+    try:
+        img = Image.open(BytesIO(contents))
+        img_format = (img.format or "").upper()
+        img.verify()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid image file") from exc
+
+    if img_format not in allowed_formats:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Image format must be one of: {', '.join(allowed_formats)}",
+        )
+
+    link = asset.link
+    if link.screenshot_storage_path:
+        try:
+            from fast_domain.files import file_upload_service
+            file_upload_service.delete_file(link.screenshot_storage_path)
+        except Exception:
+            pass
+
+    from fast_domain.files import file_upload_service
+
+    ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".png")
+    file_info = await file_upload_service.upload_file(
+        contents,
+        upload_kind="asset",
+        group="link",
+        filename=f"link_screenshot_{item_id}{ext}",
+    )
+
+    link.screenshot_storage_path = file_info["relative_path"]
+    link.screenshot_sync_status = ScreenshotSyncStatus.MANUAL
+    from datetime import datetime, timezone
+    link.screenshot_synced_at = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
+
+
+@router.delete("/links/{item_id}/screenshot")
+async def delete_link_screenshot(
+    item_id: int,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Delete a Link asset's screenshot file."""
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.LINK or not asset.link:
+        raise HTTPException(status_code=404, detail="Link asset not found")
+
+    link = asset.link
+    if link.screenshot_storage_path:
+        try:
+            from fast_domain.files import file_upload_service
+            file_upload_service.delete_file(link.screenshot_storage_path)
+        except Exception:
+            pass
+
+    link.screenshot_storage_path = None
+    link.screenshot_sync_status = ScreenshotSyncStatus.NONE
+    link.screenshot_synced_at = None
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
 
 
 def tag_filter_params(

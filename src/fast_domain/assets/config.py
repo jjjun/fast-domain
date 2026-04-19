@@ -50,5 +50,20 @@ class AssetConfig:
         default_factory=lambda: ["JPEG", "PNG", "WEBP"]
     )
 
+    # Site health check
+    site_check_timeout_seconds: int = field(default=10)
+    site_check_stale_after_hours: int = field(default=24 * 7)  # 7 days
+
+    # Screenshot sync
+    screenshot_enabled: bool = field(default=False)
+    screenshot_max_size_bytes: int = field(default=10 * 1024 * 1024)  # 10MB
+    screenshot_stale_after_hours: int = field(default=24 * 30)  # 30 days
+    screenshot_viewport_width: int = field(default=1280)
+    screenshot_viewport_height: int = field(default=800)
+    screenshot_timeout_seconds: int = field(default=30)
+    screenshot_allowed_formats: list[str] = field(
+        default_factory=lambda: ["PNG", "JPEG"]
+    )
+
     def get_task_packages(self) -> list[str]:
         return normalize_paths(self.task_packages)

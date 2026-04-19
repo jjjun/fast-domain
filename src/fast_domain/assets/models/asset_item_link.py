@@ -1,7 +1,11 @@
 ﻿"""External link asset item model"""
-from typing import TYPE_CHECKING
+from datetime import datetime
+from enum import Enum
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    DateTime,
+    Enum as SQLEnum,
     Integer,
     String,
     Text,
@@ -14,6 +18,23 @@ from repom.utility import get_plural_tablename
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel
+
+
+class SiteCheckStatus(str, Enum):
+    """Enumeration of site health check states."""
+    UNKNOWN = "unknown"
+    OK = "ok"
+    REDIRECT = "redirect"
+    ERROR = "error"
+    TIMEOUT = "timeout"
+
+
+class ScreenshotSyncStatus(str, Enum):
+    """Enumeration of screenshot sync states."""
+    NONE = "none"
+    SYNCED = "synced"
+    FAILED = "failed"
+    MANUAL = "manual"
 
 
 # リンク種別の選択肢
@@ -64,6 +85,54 @@ class AssetItemLinkModel(BaseModelAuto):
         nullable=False,
         default="",
         info={'description': '説明（任意、後でサーバ側で取得可能）'}
+    )
+
+    # --- Site Health Check ---
+    site_check_status: Mapped[SiteCheckStatus] = mapped_column(
+        SQLEnum(
+            SiteCheckStatus,
+            name="sitecheckstatus",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=SiteCheckStatus.UNKNOWN,
+        info={'description': 'サイト死活確認状態 (unknown/ok/redirect/error/timeout)'}
+    )
+    site_checked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': '最終サイト確認日時'}
+    )
+    site_check_http_status: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        nullable=True,
+        default=None,
+        info={'description': '最終 HTTP ステータスコード'}
+    )
+
+    # --- Screenshot ---
+    screenshot_storage_path: Mapped[Optional[str]] = mapped_column(
+        String(512),
+        nullable=True,
+        default=None,
+        info={'description': 'スクリーンショットのローカル保存パス'}
+    )
+    screenshot_synced_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'スクリーンショット最終取得日時'}
+    )
+    screenshot_sync_status: Mapped[ScreenshotSyncStatus] = mapped_column(
+        SQLEnum(
+            ScreenshotSyncStatus,
+            name="screenshotsyncstatus",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=ScreenshotSyncStatus.NONE,
+        info={'description': 'スクリーンショット取得状態 (none/synced/failed/manual)'}
     )
 
     # Relationship

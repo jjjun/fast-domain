@@ -83,6 +83,17 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["link_type"] = asset.link.link_type
         data["site_name"] = asset.link.site_name
         data["description"] = asset.link.description
+        data["site_check_status"] = asset.link.site_check_status
+        data["site_checked_at"] = (
+            asset.link.site_checked_at.isoformat() if asset.link.site_checked_at else None
+        )
+        data["site_check_http_status"] = asset.link.site_check_http_status
+        data["screenshot_content_url"] = (
+            f"/media/assets/{asset.id}/screenshot"
+            if asset.link.screenshot_storage_path
+            else None
+        )
+        data["screenshot_sync_status"] = asset.link.screenshot_sync_status
         data["type_id"] = asset.link.id
 
     if asset.tags:
