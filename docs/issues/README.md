@@ -63,6 +63,8 @@ Fast Domain プロジェクトの問題管理。
 - [#071: API 経由のタスク非同期実行とステータス通知](active/071_async_task_execution_via_api.md)
 - [#073: assets タスクのセッション/トランザクション競合（複数サービス）](active/073_youtube_thumbnail_sync_session_commit_conflict.md)
 - [#076: Link asset のサイト死活確認とスクリーンショット保存](active/076_link_asset_site_health_check_and_screenshot.md)
+- [#077: TaskLog datetime カラムの timezone-aware 化](active/077_datetime_timezone_tasklog_columns.md)
+- [#078: Dependabot 脆弱性対応（7パッケージ・9件）](active/078_dependabot_vulnerability_remediation.md)
 
 ## ✅ Completed Issues
 
