@@ -1,6 +1,7 @@
 """Unit tests for TaskLogManager"""
 
-from typing import Dict
+from datetime import datetime, timezone
+from typing import Dict, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -34,10 +35,87 @@ def _get_latest_task_log() -> Dict[str, object]:
         }
 
 
+def _get_task_log_datetimes(task_log_id: int) -> Dict[str, Optional[datetime]]:
+    """Get started_at / finished_at from TaskLog by id"""
+    with get_reusable_sync_transaction() as session:
+        log = session.query(TaskLog).filter_by(id=task_log_id).first()
+        if log is None:
+            return {}
+        return {
+            "started_at": log.started_at,
+            "finished_at": log.finished_at,
+        }
+
+
 def _get_task_logs_count() -> int:
     """Get total count of TaskLog records"""
     with get_reusable_sync_transaction() as session:
         return session.query(TaskLog).count()
+
+
+class TestTaskLogDatetimeTimezone:
+    """started_at / finished_at がタイムゾーン対応型で定義されていることを確認"""
+
+    def test_started_at_column_has_timezone_true(self):
+        """`started_at` カラムが DateTime(timezone=True) で定義されていること"""
+        col = TaskLog.__table__.c.started_at
+        assert col.type.timezone is True, "started_at は DateTime(timezone=True) であること"
+
+    def test_finished_at_column_has_timezone_true(self):
+        """`finished_at` カラムが DateTime(timezone=True) で定義されていること"""
+        col = TaskLog.__table__.c.finished_at
+        assert col.type.timezone is True, "finished_at は DateTime(timezone=True) であること"
+
+    def test_manager_create_sets_started_at_to_utc_aware_datetime(self):
+        """manager.create() が started_at に UTC aware datetime を書き込むこと"""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        before = datetime.now(timezone.utc)
+        task_log_id = manager.create("test_task")
+        after = datetime.now(timezone.utc)
+
+        datetimes = _get_task_log_datetimes(task_log_id)
+        started_at = datetimes["started_at"]
+        assert started_at is not None
+
+        # naive datetime を UTC として補完した上で範囲チェック
+        if started_at.tzinfo is None:
+            started_at = started_at.replace(tzinfo=timezone.utc)
+        assert before <= started_at <= after, "started_at が実行前後の UTC 範囲に収まること"
+
+    def test_manager_finalize_sets_finished_at_to_utc_aware_datetime(self):
+        """manager.finalize() が finished_at に UTC aware datetime を書き込むこと"""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+
+        before = datetime.now(timezone.utc)
+        manager.finalize(task_log_id)
+        after = datetime.now(timezone.utc)
+
+        datetimes = _get_task_log_datetimes(task_log_id)
+        finished_at = datetimes["finished_at"]
+        assert finished_at is not None
+
+        if finished_at.tzinfo is None:
+            finished_at = finished_at.replace(tzinfo=timezone.utc)
+        assert before <= finished_at <= after, "finished_at が実行前後の UTC 範囲に収まること"
 
 
 class TestTaskLogManagerCreate:

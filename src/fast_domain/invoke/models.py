@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Optional
 
 from repom import BaseModelAuto
-from sqlalchemy import Integer, String, Text
+from sqlalchemy import DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 
@@ -67,9 +67,11 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         String(255), nullable=True, default=None, info={"description": "arq ジョブID"}
     )
     started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
         nullable=True, default=None, info={"description": "実行開始日時"}
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
         nullable=True, default=None, info={"description": "実行完了日時"}
     )
 
