@@ -64,7 +64,6 @@ Fast Domain プロジェクトの問題管理。
 - [#073: assets タスクのセッション/トランザクション競合（複数サービス）](active/073_youtube_thumbnail_sync_session_commit_conflict.md)
 - [#076: Link asset のサイト死活確認とスクリーンショット保存](active/076_link_asset_site_health_check_and_screenshot.md)
 - [#077: TaskLog datetime カラムの timezone-aware 化](active/077_datetime_timezone_tasklog_columns.md)
-- [#078: Dependabot 脆弱性対応（7パッケージ・9件）](active/078_dependabot_vulnerability_remediation.md)
 
 ## ✅ Completed Issues
 
@@ -135,3 +134,4 @@ Fast Domain プロジェクトの問題管理。
 - [#064: /info 全体レスポンスの process-local cache 導入](completed/064_info_full_response_process_local_cache.md)
 - [#066: AssetItemModel に source フィールドを追加する](completed/066_asset_source_field.md)
 - [#075: `docs/issue/` ディレクトリを `docs/issues/` に改名する](completed/075_rename_docs_issue_to_docs_issues.md)
+- [#078: Dependabot 脆弱性対応（7パッケージ・9件）](completed/078_dependabot_vulnerability_remediation.md)
