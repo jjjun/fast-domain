@@ -7,7 +7,8 @@ Arq definition module を読み込み、`register_arq(registry)` から
 job / cron を集約して最終 `WorkerSettings` を組み立てます。
 
 この guide では、consumer project を含めた Arq 登録方法と、
-invoke `@task(..., arq_cron=...)` を cron に載せる worker build 側の解決方法を説明します。
+invoke `@task(..., arq_cron=...)` / `@task(..., arq_job=...)` を
+worker build 側で解決する方法を説明します。
 Redis 起動や worker 運用導線は [Arq Integration](./arq_integration.md) と
 [Redis Docker](./redis_docker.md) を参照してください。
 
@@ -24,7 +25,7 @@ Redis 起動や worker 運用導線は [Arq Integration](./arq_integration.md) �
 
 1. `config.get_arq_definition_packages()` で Arq definition packages を解決する
 2. 各 definition module の `register_arq(registry)` を呼ぶ
-3. `config.get_arq_task_packages()` から `arq_cron` 付き invoke task を自動収集する
+3. `config.get_arq_task_packages()` から `arq_cron` 付き / `api_enabled=True` の invoke task を自動収集する
 5. `registry.job(...)` / `registry.cron(...)` で定義を集約する
 6. builder が最終 `WorkerSettings` を作る
 
@@ -207,8 +208,8 @@ def register_arq(registry):
 
 ## invoke `@task(..., arq_cron=...)`
 
-invoke task と統合するのは、現状では cron のみです。
-job 全般は `enqueue_job()` と引数設計が絡むため、この guide の対象外です。
+invoke task と Arq cron の統合は、`arq_cron` metadata で行います。
+通常 Arq job 全般は `enqueue_job()` と引数設計が絡むため、この section の対象外です。
 
 ```python
 from fast_domain.invoke import task
@@ -227,7 +228,36 @@ def nightly_cleanup(c):
 - `timeout`
 - `max_tries`
 
-### invoke task cron を Arq に登録する
+長時間 cron task では `timeout` を明示してください。
+未指定時は Arq の既定 timeout / retry に依存します。
+
+## invoke `@task(..., arq_job=...)`
+
+`@task(api_enabled=True)` の task は、API async 実行用の on-demand job としても自動登録されます。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(
+    track=True,
+    api_enabled=True,
+    arq_job={"timeout": 900, "max_tries": 1},
+)
+def rebuild_catalog(c, limit=100):
+    ...
+```
+
+`arq_job` で使えるキー:
+
+- `timeout`
+- `max_tries`
+
+この metadata は `register_invoke_task_jobs()` が読み取り、
+`registry.job(..., timeout=..., max_tries=...)` に渡します。
+未指定時は Arq の既定 timeout / retry に依存します。
+
+### invoke task を Arq に登録する
 
 invoke task 側の metadata は、worker build 時に自動で worker に載ります。
 対象は `config.get_arq_task_packages()` で解決される task package です。
@@ -236,7 +266,7 @@ invoke task 側の metadata は、worker build 時に自動で worker に載り�
 つまり consumer project では、通常は追加設定なしで次が成立します。
 
 1. `config.tasks.task_packages = "my_project.tasks"` を設定する
-2. task package に `@task(..., arq_cron=...)` を書く
+2. task package に `@task(..., arq_cron=...)` または `@task(api_enabled=True, arq_job=...)` を書く
 3. worker を起動する
 
 通常 Arq job が必要なときだけ、別途 `config.arq.definition_packages` と
@@ -245,9 +275,10 @@ invoke task 側の metadata は、worker build 時に自動で worker に載り�
 この helper は次を行います。
 
 1. task package から invoke task を列挙する
-2. `arq_cron` metadata を持つ task だけを対象にする
-3. invoke task を Arq 用 async wrapper に変換する
-4. `registry.cron(...)` に登録する
+2. `arq_cron` metadata を持つ task を cron 対象にする
+3. `api_enabled=True` の task を on-demand job 対象にする
+4. invoke task を Arq 用 async wrapper に変換する
+5. `registry.cron(...)` / `registry.job(...)` に登録する
 
 ## job と task cron を併用する例
 
@@ -304,8 +335,8 @@ assets は、通常 job と task cron の責務分離の具体例です。
 
 ## 現時点の制約
 
-- `arq_job` / `arq_cron` decorator は未実装
-- invoke task と統合するのは cron のみ
+- `arq_job` は invoke task の on-demand job metadata であり、通常 Arq job 全般の decorator ではない
+- `arq_cron` は invoke task の cron metadata であり、通常 Arq cron 全般の decorator ではない
 - `arq_defs` module 名は固定
 - job 名の既定は関数名
 - 重複 job 名は fail-fast

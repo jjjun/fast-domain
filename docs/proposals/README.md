@@ -151,6 +151,10 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 ## 現在の proposal
 
 - [001_fast_domain_thumbnail_sync_status_enum_persistence.md](./001_fast_domain_thumbnail_sync_status_enum_persistence.md)
+- [002_mine_py_migrate_decorators_to_endpoints.md](./002_mine_py_migrate_decorators_to_endpoints.md)
+- [003_mine_py_link_asset_site_check_and_screenshot.md](./003_mine_py_link_asset_site_check_and_screenshot.md)
+- [004_repom_autodatetime_timezone_aware.md](./004_repom_autodatetime_timezone_aware.md)
+- [005_mine_py_apply_invoke_arq_job_timeout_metadata.md](./005_mine_py_apply_invoke_arq_job_timeout_metadata.md)
 
 ---
 

@@ -33,6 +33,7 @@ def task(
     track: bool = False,
     api_enabled: bool = False,
     arq_cron: Optional[dict[str, Any]] = None,
+    arq_job: Optional[dict[str, Any]] = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -67,6 +68,10 @@ def task(
         arq_cron (dict, optional): Arq cron 登録用 metadata
             - 例: {"hour": 3, "minute": 0}
             - 使用時は invoke Task -> Arq cron bridge で解釈される
+
+        arq_job (dict, optional): API async 実行用 Arq job metadata
+            - 例: {"timeout": 900, "max_tries": 1}
+            - 使用時は invoke Task -> Arq on-demand job bridge で解釈される
 
         name (str): タスク名（デフォルト: 関数名）
         aliases (tuple): タスクのエイリアス
@@ -149,6 +154,7 @@ def task(
         # api_enabled=True の場合のみ、API 一覧・実行の対象となる
         task_obj.api_enabled = api_enabled
         task_obj.arq_cron = _normalize_arq_cron(arq_cron)
+        task_obj.arq_job = _normalize_arq_job(arq_job)
 
         return task_obj
 
@@ -175,3 +181,19 @@ def _normalize_arq_cron(arq_cron: Optional[dict[str, Any]]) -> Optional[dict[str
         raise TypeError(f"arq_cron contains unsupported keys: {unknown}")
 
     return dict(arq_cron)
+
+
+def _normalize_arq_job(arq_job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    if arq_job is None:
+        return None
+
+    if not isinstance(arq_job, dict):
+        raise TypeError("arq_job must be a dict when provided")
+
+    allowed_keys = {"timeout", "max_tries"}
+    unknown_keys = set(arq_job.keys()) - allowed_keys
+    if unknown_keys:
+        unknown = ", ".join(sorted(unknown_keys))
+        raise TypeError(f"arq_job contains unsupported keys: {unknown}")
+
+    return dict(arq_job)

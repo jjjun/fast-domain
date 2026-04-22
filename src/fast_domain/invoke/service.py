@@ -86,7 +86,7 @@ def get_task_by_name(task_name: str) -> Optional[Task]:
     return snapshot.tasks_by_name.get(task_name)
 
 
-def _get_task_tracking_settings() -> Dict[str, bool]:
+def get_task_tracking_settings() -> Dict[str, bool]:
     from fast_domain.config import config
 
     return {
@@ -95,6 +95,9 @@ def _get_task_tracking_settings() -> Dict[str, bool]:
         "check_duplicate": config.tasks.check_duplicate,
         "block_without_psutil": config.tasks.block_without_psutil,
     }
+
+
+_get_task_tracking_settings = get_task_tracking_settings
 
 
 def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
@@ -135,7 +138,7 @@ async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
             f"Task '{task_name}' is not API-enabled (api_enabled=False)"
         )
 
-    tracking_settings = _get_task_tracking_settings()
+    tracking_settings = get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
 
     task_log_id = task_log_manager.create(
@@ -186,7 +189,7 @@ def execute_task_object(
                      If provided, skips TaskLog creation and uses this ID.
     """
     should_track = False
-    tracking_settings = _get_task_tracking_settings()
+    tracking_settings = get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
     kwargs = kwargs or {}
 

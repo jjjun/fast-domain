@@ -6,7 +6,11 @@ from typing import Iterable
 from invoke import Task
 
 from fast_domain.invoke.loader import list_tasks_from_packages
-from fast_domain.invoke.service import execute_task_object
+from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.service import (
+    execute_task_object,
+    get_task_tracking_settings,
+)
 
 
 # ── On-demand job (API → arq worker) ──────────────────────────────
@@ -20,16 +24,20 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
     """
 
     async def invoke_job_runner(ctx, *, task_log_id: int, kwargs: dict | None = None):
-        result = await asyncio.to_thread(
-            execute_task_object,
-            task_obj,
-            task_name=task_name,
-            kwargs=kwargs or {},
-            require_api_enabled=True,
-            tracking_mode="api",
-            task_log_id=task_log_id,
-        )
-        return result.to_dict()
+        try:
+            result = await asyncio.to_thread(
+                execute_task_object,
+                task_obj,
+                task_name=task_name,
+                kwargs=kwargs or {},
+                require_api_enabled=True,
+                tracking_mode="api",
+                task_log_id=task_log_id,
+            )
+            return result.to_dict()
+        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+            _mark_task_log_cancelled(task_log_id, exc)
+            raise
 
     invoke_job_runner.__name__ = (
         f"invoke_job_{task_name.replace('.', '_').replace('-', '_')}"
@@ -64,6 +72,8 @@ def register_invoke_task_jobs(
         registry.job(
             create_invoke_job_task(task_name, task_obj),
             name=get_invoke_job_name(task_name),
+            timeout=(getattr(task_obj, "arq_job", None) or {}).get("timeout"),
+            max_tries=(getattr(task_obj, "arq_job", None) or {}).get("max_tries"),
         )
 
 
@@ -86,6 +96,16 @@ def create_invoke_cron_task(task_name: str, task_obj: Task):
         f"invoke_cron_{task_name.replace('.', '_').replace('-', '_')}"
     )
     return invoke_task_runner
+
+
+def _mark_task_log_cancelled(task_log_id: int, exception: BaseException) -> None:
+    manager = TaskLogManager(get_task_tracking_settings())
+    manager.update_error(
+        task_log_id,
+        exception,
+        "Arq invoke job was cancelled",
+    )
+    manager.finalize(task_log_id)
 
 
 def register_invoke_task_crons(

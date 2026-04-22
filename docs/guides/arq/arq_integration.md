@@ -132,6 +132,19 @@ def nightly_cleanup(c):
 [`src/fast_domain/arq/invoke_bridge.py`](../../../src/fast_domain/arq/invoke_bridge.py)
 の `register_invoke_task_crons()` です。
 
+長時間 cron task では `timeout` を明示してください。
+
+```python
+@task(
+    track=True,
+    arq_cron={"hour": 3, "minute": 0, "timeout": 900, "max_tries": 1},
+)
+def nightly_cleanup(c):
+    print("cleanup")
+```
+
+未指定時は Arq の既定 timeout / retry に依存します。
+
 ### on-demand job（API 非同期実行）
 
 `@task(api_enabled=True)` のタスクは、worker build 時に on-demand job としても自動登録されます。
@@ -145,6 +158,30 @@ def backup(c, destination="/tmp/backup"):
 
 登録は `invoke_bridge.py` の `register_invoke_task_jobs()` が行います。
 job 名は `invoke_task:{task_name}` の命名規則です。
+
+長時間 task では、on-demand job 用の Arq metadata を明示できます。
+
+```python
+@task(
+    track=True,
+    api_enabled=True,
+    arq_job={"timeout": 900, "max_tries": 1},
+)
+def long_running_backup(c):
+    c.run("poetry run backup-command")
+```
+
+`arq_job` で使えるキー:
+
+- `timeout`: Arq job timeout
+- `max_tries`: Arq retry 回数
+
+未指定時は Arq の既定 timeout / retry に依存します。
+長時間 task を API async 実行する場合は、task ごとに `timeout` を明示してください。
+
+注意: invoke task bridge は同期 task を `asyncio.to_thread()` で実行します。
+Arq timeout は job の待機・失敗判定であり、同期関数本体を強制停止できるとは限りません。
+長時間 task は小さい batch に分割し、冪等性と再実行可能性を保つ設計にしてください。
 
 ### 自動登録
 

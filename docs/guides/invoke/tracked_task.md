@@ -106,6 +106,39 @@ def backup(c):
 
 arq が無効な場合は自動的に同期実行にフォールバックします。
 
+API async 実行では task ごとに Arq job metadata を指定できます。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(
+    track=True,
+    api_enabled=True,
+    arq_job={"timeout": 900, "max_tries": 1},
+)
+def long_running_task(c):
+    ...
+```
+
+`arq_job` 未指定時は Arq の既定 timeout / retry に依存します。
+長時間 task では `timeout` を明示してください。
+
+## 非同期実行の timeout と TaskLog
+
+invoke task bridge は同期 task を `asyncio.to_thread()` で実行します。
+Arq timeout や cancellation は await 側の失敗判定であり、同期関数本体を強制停止できるとは限りません。
+
+このため、timeout 後に別スレッド側の task が遅れて完了する可能性があります。
+TaskLog は一度 `success` または `error` の終端状態になった後、後続の runner によって別の終端状態へ戻されないよう保護されます。
+
+長時間 task は次の前提で設計してください。
+
+- 小さい batch に分割する
+- 同じ入力を再実行しても壊れないようにする
+- timeout を task ごとに明示する
+- 途中までの進捗がログや DB 状態から追えるようにする
+
 ## 重複実行チェック
 
 `config.tasks.check_duplicate = True` の場合、同じ task の直近ログを見て重複実行を防ぎます。

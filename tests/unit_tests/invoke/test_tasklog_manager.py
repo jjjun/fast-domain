@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 from repom.database import get_reusable_sync_transaction
 
 
@@ -27,6 +27,7 @@ def _get_latest_task_log() -> Dict[str, object]:
 
         return {
             "task_name": log.task_name,
+            "status": log.status,
             "error_type": log.error_type,
             "message": log.message,
             "is_running": log.is_running,
@@ -455,6 +456,46 @@ class TestTaskLogManagerFinalize:
 
         # Should not raise
         manager.finalize(999)
+
+    def test_finalize_does_not_overwrite_terminal_error_with_success(self):
+        """既に error 確定した TaskLog は success に戻さない"""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.finalize(task_log_id, status=TaskStatus.error.value)
+        manager.update_success(task_log_id, "late success output")
+        manager.finalize(task_log_id)
+
+        log = _get_latest_task_log()
+        assert log["status"] == TaskStatus.error.value
+        assert log["message"] != "late success output"
+
+    def test_mark_running_does_not_reopen_terminal_error(self):
+        """終端状態の TaskLog は running に戻さない"""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.finalize(task_log_id, status=TaskStatus.error.value)
+        manager.mark_running(task_log_id)
+
+        log = _get_latest_task_log()
+        assert log["status"] == TaskStatus.error.value
 
 
 class TestTaskLogManagerGetRunningTaskNames:

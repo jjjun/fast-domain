@@ -17,6 +17,13 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+TERMINAL_STATUSES = frozenset(
+    {
+        TaskStatus.success.value,
+        TaskStatus.error.value,
+    }
+)
+
 
 class TaskAlreadyRunningError(Exception):
     """Task is already running"""
@@ -151,6 +158,8 @@ class TaskLogManager:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
             if log:
+                if log.status in TERMINAL_STATUSES:
+                    return
                 log.message = message
 
     def mark_running(self, task_log_id: int) -> None:
@@ -164,6 +173,8 @@ class TaskLogManager:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
             if log:
+                if log.status in TERMINAL_STATUSES:
+                    return
                 log.status = TaskStatus.running.value
                 log.started_at = now
 
@@ -185,6 +196,8 @@ class TaskLogManager:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
             if log:
+                if log.status in TERMINAL_STATUSES:
+                    return
                 log.error_type = error_type
                 log.message = message_content
                 option_json = log.option_json or {}
@@ -209,6 +222,8 @@ class TaskLogManager:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
             if log:
+                if log.status in TERMINAL_STATUSES:
+                    return
                 if status:
                     log.status = status
                 else:

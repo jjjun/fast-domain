@@ -243,7 +243,7 @@ class TestExecuteInvokeTask:
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
             "fast_domain.invoke.service.Context"
         ) as mock_context, patch(
-            "fast_domain.invoke.service._get_task_tracking_settings",
+            "fast_domain.invoke.service.get_task_tracking_settings",
             return_value={
                 "enable_tracking": False,
                 "enable_message_logging": True,

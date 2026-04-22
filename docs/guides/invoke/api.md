@@ -110,6 +110,25 @@ curl -X POST "http://localhost:8000/tasks/backup/run?mode=sync" \
 クライアントは `task_log_id` を使って `GET /tasks/logs/{log_id}` でポーリングし、
 `status` が `success` または `error` になるまで待ちます。
 
+API async 実行で長時間かかる task は、task 定義側で Arq job metadata を指定できます。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(
+    track=True,
+    api_enabled=True,
+    arq_job={"timeout": 900, "max_tries": 1},
+)
+def long_running_task(c):
+    ...
+```
+
+`arq_job` 未指定時は Arq の既定 timeout / retry に依存します。
+timeout は job の失敗判定であり、`asyncio.to_thread()` 上の同期 task 本体を強制停止できるとは限りません。
+長時間 task は小さい batch に分割し、冪等に再実行できるようにしてください。
+
 #### 同期モードのレスポンス例
 
 `mode=sync` の場合、`TaskExecutionResponse` を返します。

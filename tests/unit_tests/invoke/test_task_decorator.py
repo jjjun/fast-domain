@@ -177,3 +177,29 @@ class TestTaskDecorator:
             @task(arq_cron={"day": 1})
             def invalid_task(c):
                 pass
+
+    def test_task_with_arq_job_metadata(self):
+        @task(api_enabled=True, arq_job={"timeout": 900, "max_tries": 1})
+        def api_task(c):
+            pass
+
+        assert api_task.arq_job == {"timeout": 900, "max_tries": 1}
+
+    def test_task_without_arq_job_sets_none(self):
+        @task
+        def regular_task(c):
+            pass
+
+        assert regular_task.arq_job is None
+
+    def test_task_with_invalid_arq_job_type_raises(self):
+        with pytest.raises(TypeError, match="arq_job must be a dict"):
+            @task(arq_job="invalid")
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_job_key_raises(self):
+        with pytest.raises(TypeError, match="unsupported keys: queue"):
+            @task(api_enabled=True, arq_job={"queue": "slow"})
+            def invalid_task(c):
+                pass
