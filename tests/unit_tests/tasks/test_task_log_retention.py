@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fast_domain.config import config
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.tasks.task_logs import _cleanup_task_logs, cleanup_task_logs
+from fast_domain.invoke.tasks.tasks import _cleanup_task_logs, cleanup_task_logs
 from repom.database import get_reusable_sync_transaction
 
 

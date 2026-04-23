@@ -150,3 +150,4 @@ Fast Domain プロジェクトの問題管理。
 - [#080: assets task namespace reorganization](completed/080_assets_task_namespace_reorganization.md)
 - [#081: link task default limits and screenshot cron merge](completed/081_link_task_default_limits_and_screenshot_cron_merge.md)
 - [#082: youtube thumbnail pending cron merge](completed/082_youtube_thumbnail_pending_cron_merge.md)
+- [#083: move TaskLog cleanup under tasks namespace](completed/083_move_task_log_cleanup_under_tasks_namespace.md)

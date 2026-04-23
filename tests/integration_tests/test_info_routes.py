@@ -129,7 +129,7 @@ async def test_get_info_returns_runtime_information(
     )
     async_db_test.add(
         TaskLog(
-            task_name="task-logs.cleanup-task-logs",
+            task_name="tasks.cleanup-task-logs",
             error_type="",
             message="ok",
             status=TaskStatus.success.value,

@@ -74,7 +74,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
 
         assert len(registry.cron_jobs) == 1
         cron_job = registry.cron_jobs[0]
-        assert cron_job.name == "task-logs.cleanup-task-logs"
+        assert cron_job.name == "tasks.cleanup-task-logs"
         assert cron_job.hour == 12
         assert cron_job.minute == 6
 
@@ -91,7 +91,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
 
             retention_log = session.get(TaskLog, result["task_log_id"])
             assert retention_log is not None
-            assert retention_log.task_name == "task-logs.cleanup-task-logs"
+            assert retention_log.task_name == "tasks.cleanup-task-logs"
             assert retention_log.is_running is False
             assert "deleted_count=1" in retention_log.message
     finally:

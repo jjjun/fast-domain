@@ -7,7 +7,7 @@ from fast_domain.invoke.tasks.tasks import list_cron
 def test_list_cron_returns_structured_result_and_prints_summary(capsys):
     cron_tasks = [
         CronTaskMetadata(
-            name="task-logs.cleanup-task-logs",
+            name="tasks.cleanup-task-logs",
             doc="Cleanup task logs.",
             track=True,
             api_enabled=False,
@@ -36,9 +36,9 @@ def test_list_cron_returns_structured_result_and_prints_summary(capsys):
     assert "Found 2 cron-configured task(s)." in captured.out
     assert "time  | task" in captured.out
     assert "12:04 | assets.purge" in captured.out
-    assert "12:06 | task-logs.cleanup-task-logs" in captured.out
+    assert "12:06 | tasks.cleanup-task-logs" in captured.out
     assert captured.out.index("12:04 | assets.purge") < captured.out.index(
-        "12:06 | task-logs.cleanup-task-logs"
+        "12:06 | tasks.cleanup-task-logs"
     )
     assert "track=True" not in captured.out
     assert "api_enabled=True" not in captured.out

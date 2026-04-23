@@ -188,7 +188,7 @@ config.tasks.block_without_psutil = False
 ## TaskLog retention cleanup
 
 `TaskConfig` の `task_log_retention_days` を設定すると、retention cleanup task
-`task-logs.cleanup-task-logs` がこの値を使用します。
+`tasks.cleanup-task-logs` がこの値を使用します。
 
 ```python
 config.tasks.task_log_retention_days = 30
