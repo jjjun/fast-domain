@@ -97,8 +97,7 @@ chain: `... → g1b3d5f7a9c2 → h2c4e6f8a0b3 → i3d5f7b9c1e2`
 |---|---|---|
 | `assets.link.check-sites` | API callable / cron | 任意 / 毎日 03:00 |
 | `assets.link.check-stale-sites` | cron | 毎日 03:30 |
-| `assets.link.sync-screenshots` | API callable | 任意 |
-| `assets.link.sync-pending-screenshots` | cron | 毎日 05:00 |
+| `assets.link.sync-screenshots` | API callable / cron | 任意 / 毎日 05:00 |
 | `assets.link.sync-failed-screenshots` | cron | 毎日 05:30 |
 
 #### レスポンススキーマの変更

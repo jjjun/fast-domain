@@ -179,10 +179,8 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.link.check-sites`
 - `assets.link.check-stale-sites`
 - `assets.link.sync-screenshots`
-- `assets.link.sync-pending-screenshots`
 - `assets.link.sync-failed-screenshots`
 - `assets.youtube.sync-thumbnails`
-- `assets.youtube.sync-pending-thumbnails`
 - `assets.youtube.sync-failed-thumbnails`
 
 `assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
@@ -194,6 +192,27 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `asset_ids="1,2,3"` for explicit rechecks
 - `mode=pending|failed|stale|all`
 - optional `limit`
+
+`assets.link.check-sites` supports:
+
+- `asset_ids="1,2,3"` for explicit checks
+- `mode=unknown|error|stale|all`
+- default `limit=50` when `asset_ids` is omitted
+- cron execution at 03:00 for `mode=unknown`
+
+`assets.link.sync-screenshots` supports:
+
+- `asset_ids="1,2,3"` for explicit screenshot syncs
+- `mode=none|failed|stale|all`
+- default `limit=50` when `asset_ids` is omitted
+- cron execution at 05:00 for `mode=none`
+
+`assets.youtube.sync-thumbnails` supports:
+
+- `asset_ids="1,2,3"` for explicit thumbnail syncs
+- `mode=none|failed|stale|all`
+- default `limit=100` when `asset_ids` is omitted
+- cron execution at 04:00 for `mode=none`
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.

@@ -48,9 +48,9 @@ def _execute_sync_youtube_thumbnails(
     }
 
 
-@task(track=True, api_enabled=True)
+@task(track=True, api_enabled=True, arq_cron={"hour": 4, "minute": 0})
 def sync_thumbnails(
-    c, asset_ids: str = None, limit: int = None, mode: str = "none", force: bool = False
+    c, asset_ids: str = None, limit: int = 100, mode: str = "none", force: bool = False
 ):
     """Sync YouTube thumbnails by downloading images from thumbnail URLs."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
@@ -65,15 +65,6 @@ def sync_thumbnails(
         mode=_parse_thumbnail_sync_mode(mode),
         limit=limit,
         force=force,
-    )
-
-
-@task(track=True, arq_cron={"hour": 4, "minute": 0})
-def sync_pending_thumbnails(c):
-    """Sync thumbnails for YouTube assets that haven't been synced yet."""
-    return _execute_sync_youtube_thumbnails(
-        mode="none",
-        limit=100,
     )
 
 

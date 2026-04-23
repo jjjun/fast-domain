@@ -29,9 +29,9 @@ def test_build_registry_loads_assets_arq_defs():
         "assets.link.check-sites",
         "assets.link.check-stale-sites",
         "assets.link.sync-failed-screenshots",
-        "assets.link.sync-pending-screenshots",
+        "assets.link.sync-screenshots",
         "assets.youtube.sync-failed-thumbnails",
-        "assets.youtube.sync-pending-thumbnails",
+        "assets.youtube.sync-thumbnails",
     ]
 
 
@@ -75,9 +75,9 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
             "assets.link.check-sites",
             "assets.link.check-stale-sites",
             "assets.link.sync-failed-screenshots",
-            "assets.link.sync-pending-screenshots",
+            "assets.link.sync-screenshots",
             "assets.youtube.sync-failed-thumbnails",
-            "assets.youtube.sync-pending-thumbnails",
+            "assets.youtube.sync-thumbnails",
         ]
     finally:
         config.arq.cron_enabled = original

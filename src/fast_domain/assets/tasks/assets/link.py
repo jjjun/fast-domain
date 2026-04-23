@@ -48,7 +48,7 @@ def _execute_check_link_sites(
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 3, "minute": 0})
 def check_sites(
-    c, asset_ids: str = None, limit: int = None, mode: str = "unknown", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "unknown", force: bool = False
 ):
     """Check whether link asset URLs are reachable."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
@@ -112,9 +112,9 @@ def _execute_sync_link_screenshots(
     }
 
 
-@task(track=True, api_enabled=True)
+@task(track=True, api_enabled=True, arq_cron={"hour": 5, "minute": 0})
 def sync_screenshots(
-    c, asset_ids: str = None, limit: int = None, mode: str = "none", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "none", force: bool = False
 ):
     """Sync page screenshots for link assets."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
@@ -127,12 +127,6 @@ def sync_screenshots(
         limit=limit,
         force=force,
     )
-
-
-@task(track=True, arq_cron={"hour": 5, "minute": 0})
-def sync_pending_screenshots(c):
-    """Sync screenshots for link assets that have not been captured yet."""
-    return _execute_sync_link_screenshots(mode="none", limit=50)
 
 
 @task(track=True, arq_cron={"hour": 5, "minute": 30})

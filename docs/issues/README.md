@@ -148,3 +148,5 @@ Fast Domain プロジェクトの問題管理。
 - [#078: Dependabot 脆弱性対応（7パッケージ・9件）](completed/078_dependabot_vulnerability_remediation.md)
 - [#079: Invoke-Arq on-demand timeout metadata と TaskLog 終端状態保護](completed/079_invoke_arq_on_demand_timeout_and_tasklog_finalization.md)
 - [#080: assets task namespace reorganization](completed/080_assets_task_namespace_reorganization.md)
+- [#081: link task default limits and screenshot cron merge](completed/081_link_task_default_limits_and_screenshot_cron_merge.md)
+- [#082: youtube thumbnail pending cron merge](completed/082_youtube_thumbnail_pending_cron_merge.md)
