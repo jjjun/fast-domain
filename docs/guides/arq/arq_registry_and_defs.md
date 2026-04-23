@@ -317,19 +317,19 @@ assets は、通常 job と task cron の責務分離の具体例です。
 
 - [`src/fast_domain/assets/arq/arq_defs.py`](../../../src/fast_domain/assets/arq/arq_defs.py)
   - `verify_asset_job` を通常 Arq job として登録
-- [`src/fast_domain/assets/tasks/assets.py`](../../../src/fast_domain/assets/tasks/assets.py)
-  - `verify_failed_assets`
-  - `verify_stale_assets`
+- [`src/fast_domain/assets/tasks/assets/`](../../../src/fast_domain/assets/tasks/assets/)
+  - `assets.verify-failed`
+  - `assets.verify-stale`
 
 この split は次の考え方に基づきます。
 
 - `verify_asset_job`
   - 個別 asset を対象に enqueue される
   - job のままが自然
-- `verify_failed_assets`
+- `assets.verify-failed`
   - 定期メンテ処理
   - task cron に向いている
-- `verify_stale_assets`
+- `assets.verify-stale`
   - 定期メンテ処理
   - task cron に向いている
 

@@ -2,7 +2,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.tasks.assets import (
+from fast_domain.assets.tasks.assets.lifecycle import (
     _execute_purge_assets,
     _execute_restore_assets,
     _list_deleted_assets,
@@ -24,7 +24,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
         fake_session,
     )
 
@@ -73,7 +73,7 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
         calls.append((session, asset_id))
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
         fake_transaction,
     )
 
@@ -109,7 +109,7 @@ def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
         fake_session,
     )
 
@@ -146,7 +146,7 @@ def test_execute_restore_assets_skips_active_asset(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
         fake_session,
     )
 
@@ -178,7 +178,7 @@ def test_list_deleted_assets_returns_deleted_assets_sorted_by_deleted_at_desc(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_transaction",
         fake_transaction,
     )
 
@@ -224,7 +224,7 @@ def test_list_deleted_assets_materializes_values_before_transaction_closes(
             db_test.close()
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_transaction",
         fake_transaction,
     )
 

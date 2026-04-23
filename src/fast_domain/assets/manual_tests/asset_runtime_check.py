@@ -82,7 +82,7 @@ def _get_runtime_context() -> RuntimeContext:
     database_module = _import_module("repom.database")
     asset_item_module = _import_module("fast_domain.assets.models.asset_item")
     purge_module = _import_module("fast_domain.assets.services.asset_purge_service")
-    task_module = _import_module("fast_domain.assets.tasks.assets")
+    task_module = _import_module("fast_domain.assets.tasks.assets.verification")
     config_module = _import_module("fast_domain.config")
 
     _RUNTIME_CONTEXT = RuntimeContext(

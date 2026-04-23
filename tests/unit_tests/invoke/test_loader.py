@@ -90,9 +90,11 @@ class TestLoadTasksFromConfig:
             ns = load_tasks_from_config()
             collection = ns.namespace if isinstance(ns, Program) else ns
 
-            assert "assets.purge-assets" in collection.task_names
-            assert "assets.restore-assets" in collection.task_names
-            assert "assets.verify-assets" in collection.task_names
+            assert "assets.purge" in collection.task_names
+            assert "assets.restore" in collection.task_names
+            assert "assets.verify" in collection.task_names
+            assert "assets.link.check-sites" in collection.task_names
+            assert "assets.youtube.sync-thumbnails" in collection.task_names
         finally:
             config.tasks.task_packages = original_packages
             config.tasks.enable = original_tasks_enable

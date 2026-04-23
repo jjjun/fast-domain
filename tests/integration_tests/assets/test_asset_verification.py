@@ -6,7 +6,7 @@ from fast_domain.assets.models import (
     AssetItemVerificationLogModel,
     AssetType,
 )
-from fast_domain.assets.tasks.assets import _execute_verify_assets
+from fast_domain.assets.tasks.assets.verification import _execute_verify_assets
 from tests.fixtures.assets import make_test_asset_item
 
 
@@ -52,7 +52,7 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
         return {"duration_ms": 2500}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.get_reusable_sync_transaction",
+        "fast_domain.assets.tasks.assets.verification.get_reusable_sync_transaction",
         fake_transaction,
     )
 

@@ -95,12 +95,11 @@ chain: `... → g1b3d5f7a9c2 → h2c4e6f8a0b3 → i3d5f7b9c1e2`
 
 | タスク名 | 種別 | 実行タイミング |
 |---|---|---|
-| `check-link-sites` | API callable | 任意 |
-| `check-pending-link-sites` | cron | 毎日 03:00 |
-| `check-stale-link-sites` | cron | 毎日 03:30 |
-| `sync-link-screenshots` | API callable | 任意 |
-| `sync-pending-link-screenshots` | cron | 毎日 05:00 |
-| `sync-failed-link-screenshots` | cron | 毎日 05:30 |
+| `assets.link.check-sites` | API callable / cron | 任意 / 毎日 03:00 |
+| `assets.link.check-stale-sites` | cron | 毎日 03:30 |
+| `assets.link.sync-screenshots` | API callable | 任意 |
+| `assets.link.sync-pending-screenshots` | cron | 毎日 05:00 |
+| `assets.link.sync-failed-screenshots` | cron | 毎日 05:30 |
 
 #### レスポンススキーマの変更
 
@@ -212,7 +211,7 @@ config.assets.site_check_stale_after_hours = 168  # デフォルト: 7日
 - `fast-domain/src/fast_domain/assets/api/routes.py`
 - `fast-domain/src/fast_domain/assets/schemas/asset_item.py`
 - `fast-domain/src/fast_domain/assets/serializers.py`
-- `fast-domain/src/fast_domain/assets/tasks/assets.py`
+- `fast-domain/src/fast_domain/assets/tasks/assets/link.py`
 - `fast-domain/alembic/versions/i3d5f7b9c1e2_add_link_site_check_and_screenshot_fields.py`
 - `fast-domain/docs/issues/active/076_link_asset_site_health_check_and_screenshot.md`
 

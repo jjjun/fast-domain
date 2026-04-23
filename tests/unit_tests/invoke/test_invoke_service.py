@@ -35,7 +35,7 @@ class TestTaskMetadata:
 class TestCronTaskMetadata:
     def test_cron_task_metadata_to_dict(self):
         metadata = CronTaskMetadata(
-            name="assets.purge-assets",
+            name="assets.purge",
             doc="Purge assets",
             track=True,
             api_enabled=True,
@@ -43,7 +43,7 @@ class TestCronTaskMetadata:
         )
 
         assert metadata.to_dict() == {
-            "name": "assets.purge-assets",
+            "name": "assets.purge",
             "doc": "Purge assets",
             "track": True,
             "api_enabled": True,

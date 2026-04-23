@@ -169,19 +169,27 @@ There are two current modes:
 
 ## Task Discovery Note
 
-The asset lifecycle tasks live in `src/fast_domain/assets/tasks/assets.py` and currently expose:
+The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and currently expose:
 
-- `purge_assets`
-- `restore_assets`
-- `verify_assets`
-- `verify_failed_assets`
-- `verify_stale_assets`
+- `assets.purge`
+- `assets.restore`
+- `assets.verify`
+- `assets.verify-failed`
+- `assets.verify-stale`
+- `assets.link.check-sites`
+- `assets.link.check-stale-sites`
+- `assets.link.sync-screenshots`
+- `assets.link.sync-pending-screenshots`
+- `assets.link.sync-failed-screenshots`
+- `assets.youtube.sync-thumbnails`
+- `assets.youtube.sync-pending-thumbnails`
+- `assets.youtube.sync-failed-thumbnails`
 
-`purge_assets` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
+`assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
-`restore_assets` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
+`assets.restore` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
 
-`verify_assets` supports:
+`assets.verify` supports:
 
 - `asset_ids="1,2,3"` for explicit rechecks
 - `mode=pending|failed|stale|all`
@@ -194,9 +202,9 @@ The current split is:
 
 - `verify_asset_job`
   - normal Arq job for per-asset queue execution
-- `verify_failed_assets`
+- `assets.verify-failed`
   - invoke task with `arq_cron`
-- `verify_stale_assets`
+- `assets.verify-stale`
   - invoke task with `arq_cron`
 
 Assets registers these through `src/fast_domain/assets/arq/arq_defs.py`.

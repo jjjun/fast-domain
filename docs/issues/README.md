@@ -147,3 +147,4 @@ Fast Domain プロジェクトの問題管理。
 - [#077: TaskLog の started_at / finished_at にタイムゾーン型を付与する](completed/077_datetime_timezone_tasklog_columns.md)
 - [#078: Dependabot 脆弱性対応（7パッケージ・9件）](completed/078_dependabot_vulnerability_remediation.md)
 - [#079: Invoke-Arq on-demand timeout metadata と TaskLog 終端状態保護](completed/079_invoke_arq_on_demand_timeout_and_tasklog_finalization.md)
+- [#080: assets task namespace reorganization](completed/080_assets_task_namespace_reorganization.md)

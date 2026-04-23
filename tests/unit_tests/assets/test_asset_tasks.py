@@ -1,11 +1,11 @@
 import pytest
 
-from fast_domain.assets.tasks.assets import purge_assets, restore_assets, verify_assets
+from fast_domain.assets.tasks.assets import purge, restore, verify
 
 
 def test_purge_assets_task_exposes_tracking_and_api_flags():
-    assert purge_assets.should_track is True
-    assert purge_assets.api_enabled is True
+    assert purge.should_track is True
+    assert purge.api_enabled is True
 
 
 def test_purge_assets_task_delegates_to_execute_helper(monkeypatch):
@@ -16,19 +16,19 @@ def test_purge_assets_task_delegates_to_execute_helper(monkeypatch):
         return {"purged_count": 1}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._execute_purge_assets",
+        "fast_domain.assets.tasks.assets.lifecycle._execute_purge_assets",
         fake_execute_purge_assets,
     )
 
-    result = purge_assets.body(None, limit=7)
+    result = purge.body(None, limit=7)
 
     assert captured["limit"] == 7
     assert result == {"purged_count": 1}
 
 
 def test_restore_assets_task_exposes_tracking_and_api_flags():
-    assert restore_assets.should_track is True
-    assert restore_assets.api_enabled is True
+    assert restore.should_track is True
+    assert restore.api_enabled is True
 
 
 def test_restore_assets_task_delegates_to_execute_helper(monkeypatch):
@@ -39,11 +39,11 @@ def test_restore_assets_task_delegates_to_execute_helper(monkeypatch):
         return {"restored_count": 2}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._execute_restore_assets",
+        "fast_domain.assets.tasks.assets.lifecycle._execute_restore_assets",
         fake_execute_restore_assets,
     )
 
-    result = restore_assets.body(None, asset_ids="1, 2")
+    result = restore.body(None, asset_ids="1, 2")
 
     assert captured["asset_ids"] == [1, 2]
     assert result == {"restored_count": 2}
@@ -65,11 +65,11 @@ def test_restore_assets_task_parses_asset_ids(monkeypatch, raw_value, expected):
         return {"restored_count": len(asset_ids)}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._execute_restore_assets",
+        "fast_domain.assets.tasks.assets.lifecycle._execute_restore_assets",
         fake_execute_restore_assets,
     )
 
-    restore_assets.body(None, asset_ids=raw_value)
+    restore.body(None, asset_ids=raw_value)
 
     assert captured["asset_ids"] == expected
 
@@ -77,56 +77,56 @@ def test_restore_assets_task_parses_asset_ids(monkeypatch, raw_value, expected):
 @pytest.mark.parametrize("raw_value", ["", " ", ",", "0", "-1", "a"])
 def test_restore_assets_task_rejects_invalid_asset_ids(raw_value):
     with pytest.raises(ValueError):
-        restore_assets.body(None, asset_ids=raw_value)
+        restore.body(None, asset_ids=raw_value)
 
 
 def test_restore_assets_task_uses_interactive_selection_when_asset_ids_missing(monkeypatch):
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        "fast_domain.assets.tasks.assets.lifecycle.sys.stdin.isatty",
         lambda: True,
     )
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._select_deleted_asset_ids",
+        "fast_domain.assets.tasks.assets.lifecycle._select_deleted_asset_ids",
         lambda: [5, 8],
     )
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._execute_restore_assets",
+        "fast_domain.assets.tasks.assets.lifecycle._execute_restore_assets",
         lambda asset_ids: {"requested_ids": asset_ids, "restored_count": len(asset_ids)},
     )
 
-    result = restore_assets.body(None)
+    result = restore.body(None)
 
     assert result == {"requested_ids": [5, 8], "restored_count": 2}
 
 
 def test_restore_assets_task_returns_empty_result_when_interactive_selection_cancelled(monkeypatch):
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        "fast_domain.assets.tasks.assets.lifecycle.sys.stdin.isatty",
         lambda: True,
     )
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._select_deleted_asset_ids",
+        "fast_domain.assets.tasks.assets.lifecycle._select_deleted_asset_ids",
         lambda: [],
     )
 
-    result = restore_assets.body(None)
+    result = restore.body(None)
 
     assert result == {"requested_ids": [], "restored_count": 0, "results": []}
 
 
 def test_restore_assets_task_requires_asset_ids_in_non_interactive_mode(monkeypatch):
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.sys.stdin.isatty",
+        "fast_domain.assets.tasks.assets.lifecycle.sys.stdin.isatty",
         lambda: False,
     )
 
     with pytest.raises(ValueError, match="asset_ids is required in non-interactive mode"):
-        restore_assets.body(None)
+        restore.body(None)
 
 
 def test_verify_assets_task_exposes_tracking_and_api_flags():
-    assert verify_assets.should_track is True
-    assert verify_assets.api_enabled is True
+    assert verify.should_track is True
+    assert verify.api_enabled is True
 
 
 def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
@@ -140,11 +140,11 @@ def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
         return {"verified_count": 1}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._execute_verify_assets",
+        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
         fake_execute_verify_assets,
     )
 
-    result = verify_assets.body(None, asset_ids="3,4", limit=9, mode="failed")
+    result = verify.body(None, asset_ids="3,4", limit=9, mode="failed")
 
     assert captured == {
         "asset_ids": [3, 4],
@@ -158,12 +158,12 @@ def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
 @pytest.mark.parametrize("raw_value", ["bad", "queued", ""])
 def test_verify_assets_task_rejects_invalid_mode(raw_value):
     with pytest.raises(ValueError):
-        verify_assets.body(None, mode=raw_value)
+        verify.body(None, mode=raw_value)
 
 
 def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets._list_deleted_assets",
+        "fast_domain.assets.tasks.assets.lifecycle._list_deleted_assets",
         lambda: [
             {"id": 10, "title": "first", "type": "link", "deleted_at": "2026-03-14T00:00:00"},
             {"id": 11, "title": "second", "type": "image", "deleted_at": "2026-03-14T01:00:00"},
@@ -172,7 +172,7 @@ def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
     responses = iter(["3", "1, 2"])
     monkeypatch.setattr("builtins.input", lambda _: next(responses))
 
-    from fast_domain.assets.tasks.assets import _select_deleted_asset_ids
+    from fast_domain.assets.tasks.assets.lifecycle import _select_deleted_asset_ids
 
     assert _select_deleted_asset_ids() == [10, 11]
 
@@ -197,15 +197,15 @@ def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+    with patch("fast_domain.assets.tasks.assets.lifecycle._db_manager") as mock_db_manager:
         mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
 
         service_mock = MagicMock()
         service_mock.retention_days = 30
         service_mock.purge_candidates.return_value = []
 
-        with patch("fast_domain.assets.tasks.assets.AssetPurgeService", return_value=service_mock):
-            from fast_domain.assets.tasks.assets import _execute_purge_assets
+        with patch("fast_domain.assets.tasks.assets.lifecycle.AssetPurgeService", return_value=service_mock):
+            from fast_domain.assets.tasks.assets.lifecycle import _execute_purge_assets
             _execute_purge_assets()
 
     assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
@@ -225,14 +225,14 @@ def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+    with patch("fast_domain.assets.tasks.assets.lifecycle._db_manager") as mock_db_manager:
         mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
 
         service_mock = MagicMock()
         service_mock.restore_asset.return_value = MagicMock(status="restored", asset_id=1)
 
-        with patch("fast_domain.assets.tasks.assets.AssetRestoreService", return_value=service_mock):
-            from fast_domain.assets.tasks.assets import _execute_restore_assets
+        with patch("fast_domain.assets.tasks.assets.lifecycle.AssetRestoreService", return_value=service_mock):
+            from fast_domain.assets.tasks.assets.lifecycle import _execute_restore_assets
             _execute_restore_assets([1])
 
     assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
@@ -252,7 +252,7 @@ def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets._db_manager") as mock_db_manager:
+    with patch("fast_domain.assets.tasks.assets.youtube._db_manager") as mock_db_manager:
         mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
 
         service_mock = MagicMock()
@@ -262,7 +262,7 @@ def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
             "fast_domain.assets.services.youtube_thumbnail_sync_service.YoutubeThumbnailSyncService",
             return_value=service_mock,
         ):
-            from fast_domain.assets.tasks.assets import _execute_sync_youtube_thumbnails
+            from fast_domain.assets.tasks.assets.youtube import _execute_sync_youtube_thumbnails
             _execute_sync_youtube_thumbnails()
 
     assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"

@@ -99,10 +99,10 @@ assets は、job と task cron の責務分離の具体例です。
   - 個別 asset を対象に queue される
   - application code から `enqueue_job("verify_asset_job", asset_id=...)` で使う
   - 通常 Arq job のまま
-- `verify_failed_assets`
+- `assets.verify-failed`
   - 失敗済みレコードの定期再確認
   - invoke task + `arq_cron`
-- `verify_stale_assets`
+- `assets.verify-stale`
   - stale レコードの定期再確認
   - invoke task + `arq_cron`
 
