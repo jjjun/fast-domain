@@ -10,7 +10,12 @@ from invoke import Task, Context, Config
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskStatus
-from fast_domain.invoke.registry import TaskMetadata, get_task_registry
+from fast_domain.invoke.registry import (
+    TaskMetadata,
+    TaskRegistryNotReadyError,
+    build_task_registry,
+    get_task_registry,
+)
 from fast_domain.logging import get_logger
 
 logger = get_logger(__name__)
@@ -72,7 +77,11 @@ def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]
 
 
 def get_cron_configured_tasks() -> List[CronTaskMetadata]:
-    snapshot = get_task_registry()
+    try:
+        snapshot = get_task_registry()
+    except TaskRegistryNotReadyError:
+        logger.info("Task registry not ready; building snapshot for cron task listing")
+        snapshot = build_task_registry()
     cron_tasks = list(snapshot.cron_metadata)
     logger.info(
         "Found %s cron-configured task(s) from registry",

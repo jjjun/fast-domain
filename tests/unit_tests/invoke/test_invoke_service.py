@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import Mock, patch
 
-from fast_domain.invoke.registry import CachedTaskMetadata
+from fast_domain.invoke.registry import CachedTaskMetadata, TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     CronTaskMetadata,
     TaskExecutionResult,
@@ -154,6 +154,38 @@ class TestGetCronConfiguredTasks:
             tasks = get_cron_configured_tasks()
 
         assert tasks == []
+
+    def test_get_cron_configured_tasks_builds_registry_when_not_ready(self):
+        snapshot = Mock()
+        snapshot.cron_metadata = [
+            CronTaskMetadata(
+                name="tasks.cleanup-task-logs",
+                doc="Cleanup task logs.",
+                track=True,
+                api_enabled=True,
+                arq_cron={"hour": 12, "minute": 6},
+            )
+        ]
+
+        with patch(
+            "fast_domain.invoke.service.get_task_registry",
+            side_effect=TaskRegistryNotReadyError("Task registry has not been built yet"),
+        ), patch(
+            "fast_domain.invoke.service.build_task_registry",
+            return_value=snapshot,
+        ) as mock_build:
+            tasks = get_cron_configured_tasks()
+
+        mock_build.assert_called_once_with()
+        assert tasks == [
+            CronTaskMetadata(
+                name="tasks.cleanup-task-logs",
+                doc="Cleanup task logs.",
+                track=True,
+                api_enabled=True,
+                arq_cron={"hour": 12, "minute": 6},
+            )
+        ]
 
 
 class TestTaskExecutionResult:
