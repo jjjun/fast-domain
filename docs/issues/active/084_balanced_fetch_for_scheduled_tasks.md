@@ -224,7 +224,7 @@ return _execute_xxx(mode="failed", limit=N)
 - [x] balanced モードで `limit=None` を渡した場合にエラーになる
 - [x] 関連ユニットテストが通る
 - [x] `docs/guides/assets/configuration.md` のタスク一覧が更新される
-- [ ] downstream 向けの balanced fetch 利用ガイドが `docs/guides/assets/` に追加される
+- [x] downstream 向けの balanced fetch 利用ガイドが `docs/guides/assets/` に追加される
 
 ---
 

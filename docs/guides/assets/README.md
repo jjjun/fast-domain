@@ -204,6 +204,7 @@ in consumer project services.
 - [API And Lifecycle](./api_and_lifecycle.md)
 - [Upload Field Resolution](./upload_field_resolution.md)
 - [YouTube Thumbnail Client Guide](./youtube_thumbnail_client_guide.md)
+- [Balanced Fetch Guide](./balanced_fetch_guide.md)
 - [Auth Guide](../auth/README.md)
 - [Files Guide](../files/README.md)
 - [Testing Guide](../testing/README.md)
