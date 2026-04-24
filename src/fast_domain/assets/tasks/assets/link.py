@@ -59,10 +59,11 @@ def _execute_check_link_sites_balanced(
 
     return {
         "mode": "balanced",
+        "processed_count": sum(1 for r in results if r.status in {"ok", "redirect"}),
+        "failed_count": sum(1 for r in results if r.status in {"error", "timeout"}),
+        "skipped_count": sum(1 for r in results if r.status == "not_found"),
         "ok_count": sum(1 for r in results if r.status == "ok"),
         "redirect_count": sum(1 for r in results if r.status == "redirect"),
-        "error_count": sum(1 for r in results if r.status in {"error", "timeout"}),
-        "skipped_count": sum(1 for r in results if r.status == "not_found"),
         "results": [
             {
                 "asset_id": r.asset_id,
@@ -144,7 +145,7 @@ def _execute_sync_link_screenshots_balanced(
 
     return {
         "mode": "balanced",
-        "synced_count": sum(1 for r in results if r.status == "synced"),
+        "processed_count": sum(1 for r in results if r.status == "synced"),
         "failed_count": sum(1 for r in results if r.status == "failed"),
         "skipped_count": sum(
             1 for r in results if r.status in {"skipped_manual", "skipped_disabled", "not_found"}

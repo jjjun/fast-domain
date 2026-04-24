@@ -63,7 +63,7 @@ def _execute_sync_youtube_thumbnails_balanced(
 
     return {
         "mode": "balanced",
-        "synced_count": sum(1 for r in results if r.status == "synced"),
+        "processed_count": sum(1 for r in results if r.status == "synced"),
         "failed_count": sum(1 for r in results if r.status == "failed"),
         "skipped_count": sum(
             1 for r in results if r.status in {"skipped_manual", "not_found"}

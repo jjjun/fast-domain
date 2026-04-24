@@ -43,7 +43,7 @@ def _execute_verify_assets_balanced(
     return {
         "requested_ids": [],
         "mode": "balanced",
-        "verified_count": sum(1 for result in results if result.status in {"verified", "mismatch"}),
+        "processed_count": sum(1 for result in results if result.status in {"verified", "mismatch"}),
         "failed_count": sum(1 for result in results if result.status == "verification_failed"),
         "results": [serialize_verification_result(result) for result in results],
     }

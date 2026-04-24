@@ -155,7 +155,7 @@ def test_verify_assets_task_without_asset_ids_uses_balanced(monkeypatch):
     def fake_execute_balanced(*, limit, source="scheduled"):
         captured["limit"] = limit
         captured["source"] = source
-        return {"mode": "balanced", "verified_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
+        return {"mode": "balanced", "processed_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
 
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
@@ -173,7 +173,7 @@ def test_verify_assets_task_with_explicit_limit_passes_to_balanced(monkeypatch):
 
     def fake_execute_balanced(*, limit, source="scheduled"):
         captured["limit"] = limit
-        return {"mode": "balanced", "verified_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
+        return {"mode": "balanced", "processed_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
 
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
