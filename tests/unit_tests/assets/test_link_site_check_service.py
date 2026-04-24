@@ -117,7 +117,7 @@ class TestLinkSiteCheckService:
         assert result.status == "error"
         assert asset.link.site_check_status == SiteCheckStatus.ERROR
 
-    def test_check_sites_mode_unknown_filters_correctly(self):
+    def test_check_sites_mode_new_filters_correctly(self):
         session = Mock()
         service = LinkSiteCheckService(session=session)
 
@@ -128,7 +128,7 @@ class TestLinkSiteCheckService:
         query_mock.all.return_value = []
         session.query.return_value = query_mock
 
-        service.check_sites(mode="unknown", limit=10)
+        service.check_sites(mode="new", limit=10)
 
         session.query.assert_called_once_with(AssetItemLinkModel)
         query_mock.filter.assert_called_once()

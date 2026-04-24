@@ -131,19 +131,34 @@ class AssetVerificationService:
         *,
         asset_ids: list[int] | None = None,
         limit: int | None = None,
-        mode: str = "pending",
+        mode: str = "new",
         source: str = "scheduled",
     ) -> list[AssetVerificationResult]:
         target_ids = asset_ids or self.list_candidate_ids(limit=limit, mode=mode)
         return [self.verify_asset(asset_id, source=source) for asset_id in target_ids]
 
-    def list_candidate_ids(self, *, limit: int | None = None, mode: str = "pending") -> list[int]:
+    def verify_assets_balanced(
+        self,
+        *,
+        limit: int,
+        source: str = "scheduled",
+    ) -> list[AssetVerificationResult]:
+        from fast_domain.utils.fetch import fetch_balanced
+
+        ids = fetch_balanced(
+            new_fn=lambda n: self.list_candidate_ids(mode="new", limit=n),
+            stale_fn=lambda n: self.list_candidate_ids(mode="stale", limit=n),
+            limit=limit,
+        )
+        return [self.verify_asset(asset_id, source=source) for asset_id in ids]
+
+    def list_candidate_ids(self, *, limit: int | None = None, mode: str = "new") -> list[int]:
         query = self.session.query(AssetItemModel.id).filter(
             AssetItemModel.deleted_at.is_(None),
             AssetItemModel.type.in_(list(self.SUPPORTED_TYPES)),
         )
 
-        if mode == "pending":
+        if mode == "new":
             query = query.filter(AssetItemModel.verification_status == AssetVerificationStatus.PENDING)
         elif mode == "failed":
             query = query.filter(
@@ -160,7 +175,7 @@ class AssetVerificationService:
         elif mode == "all":
             pass
         else:
-            raise ValueError("mode must be one of: pending, failed, stale, all")
+            raise ValueError("mode must be one of: new, failed, stale, all")
 
         query = query.order_by(AssetItemModel.id.asc())
         if limit is not None:

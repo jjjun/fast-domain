@@ -5,14 +5,14 @@ from repom.database import _db_manager
 
 def _parse_site_check_mode(mode: str) -> str:
     normalized = (mode or "").strip().lower()
-    if normalized not in {"unknown", "error", "stale", "all"}:
-        raise ValueError("mode must be one of: unknown, error, stale, all")
+    if normalized not in {"new", "error", "stale", "all"}:
+        raise ValueError("mode must be one of: new, error, stale, all")
     return normalized
 
 
 def _execute_check_link_sites(
     *,
-    mode: str = "unknown",
+    mode: str = "new",
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
@@ -46,9 +46,38 @@ def _execute_check_link_sites(
     }
 
 
+def _execute_check_link_sites_balanced(
+    *,
+    limit: int,
+    force: bool = False,
+) -> dict:
+    from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
+
+    with _db_manager.get_sync_session() as session:
+        service = LinkSiteCheckService(session=session)
+        results = service.check_sites_balanced(limit=limit, force=force)
+
+    return {
+        "mode": "balanced",
+        "ok_count": sum(1 for r in results if r.status == "ok"),
+        "redirect_count": sum(1 for r in results if r.status == "redirect"),
+        "error_count": sum(1 for r in results if r.status in {"error", "timeout"}),
+        "skipped_count": sum(1 for r in results if r.status == "not_found"),
+        "results": [
+            {
+                "asset_id": r.asset_id,
+                "status": r.status,
+                "http_status": r.http_status,
+                "message": r.message,
+            }
+            for r in results
+        ],
+    }
+
+
 @task(track=True, api_enabled=True, arq_cron={"hour": 3, "minute": 0})
 def check_sites(
-    c, asset_ids: str = None, limit: int = 50, mode: str = "unknown", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
 ):
     """Check whether link asset URLs are reachable."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
@@ -56,29 +85,19 @@ def check_sites(
     if parsed_ids:
         return _execute_check_link_sites(asset_ids=parsed_ids, force=force)
 
-    return _execute_check_link_sites(
-        mode=_parse_site_check_mode(mode),
-        limit=limit,
-        force=force,
-    )
-
-
-@task(track=True, arq_cron={"hour": 3, "minute": 30})
-def check_stale_sites(c):
-    """Re-check link assets whose site health is stale."""
-    return _execute_check_link_sites(mode="stale")
+    return _execute_check_link_sites_balanced(limit=limit, force=force)
 
 
 def _parse_screenshot_sync_mode(mode: str) -> str:
     normalized = (mode or "").strip().lower()
-    if normalized not in {"none", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: none, failed, stale, all")
+    if normalized not in {"new", "failed", "stale", "all"}:
+        raise ValueError("mode must be one of: new, failed, stale, all")
     return normalized
 
 
 def _execute_sync_link_screenshots(
     *,
-    mode: str = "none",
+    mode: str = "new",
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
@@ -114,7 +133,7 @@ def _execute_sync_link_screenshots(
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 5, "minute": 0})
 def sync_screenshots(
-    c, asset_ids: str = None, limit: int = 50, mode: str = "none", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
 ):
     """Sync page screenshots for link assets."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None

@@ -156,7 +156,7 @@ class TestLinkScreenshotSyncService:
                 with pytest.raises((RuntimeError, ImportError)):
                     service._capture_screenshot("https://example.com")
 
-    def test_sync_screenshots_mode_none_filters_correctly(self):
+    def test_sync_screenshots_mode_new_filters_correctly(self):
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
 
@@ -167,7 +167,7 @@ class TestLinkScreenshotSyncService:
         query_mock.all.return_value = []
         session.query.return_value = query_mock
 
-        service.sync_screenshots(mode="none", limit=5)
+        service.sync_screenshots(mode="new", limit=5)
 
         session.query.assert_called_once_with(AssetItemLinkModel)
         query_mock.filter.assert_called_once()

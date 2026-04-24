@@ -105,7 +105,7 @@ class LinkSiteCheckService:
     def check_sites(
         self,
         *,
-        mode: str = "unknown",
+        mode: str = "new",
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
@@ -116,6 +116,19 @@ class LinkSiteCheckService:
             return [self._check_link_model(lm, force=force) for lm in link_models]
 
         link_models = self._query_check_candidates(mode=mode, limit=limit)
+        return [self._check_link_model(lm, force=force) for lm in link_models]
+
+    def check_sites_balanced(self, *, limit: int, force: bool = False) -> list[SiteCheckResult]:
+        """Check site health using a balanced mix of new and stale candidates."""
+        from fast_domain.utils.fetch import fetch_balanced
+
+        def new_fn(n: int) -> list[AssetItemLinkModel]:
+            return self._query_check_candidates(mode="new", limit=n)
+
+        def stale_fn(n: int) -> list[AssetItemLinkModel]:
+            return self._query_check_candidates(mode="stale", limit=n)
+
+        link_models = fetch_balanced(new_fn=new_fn, stale_fn=stale_fn, limit=limit)
         return [self._check_link_model(lm, force=force) for lm in link_models]
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
@@ -137,7 +150,7 @@ class LinkSiteCheckService:
             .options(joinedload(AssetItemLinkModel.asset_item))
         )
 
-        if mode == "unknown":
+        if mode == "new":
             query = query.filter(AssetItemLinkModel.site_check_status == SiteCheckStatus.UNKNOWN)
         elif mode == "error":
             query = query.filter(AssetItemLinkModel.site_check_status.in_([
@@ -152,7 +165,7 @@ class LinkSiteCheckService:
         elif mode == "all":
             pass  # no additional filter
         else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: unknown, error, stale, all")
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, error, stale, all")
 
         if limit is not None:
             query = query.limit(limit)

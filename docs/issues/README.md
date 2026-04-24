@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-現在アクティブな Issue はありません。
+- [#084: balanced_fetch_for_scheduled_tasks](active/084_balanced_fetch_for_scheduled_tasks.md)
 
 ## ✅ Completed Issues
 

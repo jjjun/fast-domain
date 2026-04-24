@@ -175,9 +175,7 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.restore`
 - `assets.verify`
 - `assets.verify-failed`
-- `assets.verify-stale`
 - `assets.link.check-sites`
-- `assets.link.check-stale-sites`
 - `assets.link.sync-screenshots`
 - `assets.link.sync-failed-screenshots`
 - `assets.youtube.sync-thumbnails`
@@ -189,16 +187,17 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 
 `assets.verify` supports:
 
-- `asset_ids="1,2,3"` for explicit rechecks
-- `mode=pending|failed|stale|all`
-- optional `limit`
+- `asset_ids="1,2,3"` for explicit rechecks (bypasses balanced, processes given IDs directly)
+- `limit` (optional, defaults to 100) for balanced execution
+- balanced mode by default: fills half the quota with new items, remainder with stale
+- cron execution at 03:30
 
 `assets.link.check-sites` supports:
 
-- `asset_ids="1,2,3"` for explicit checks
-- `mode=unknown|error|stale|all`
-- default `limit=50` when `asset_ids` is omitted
-- cron execution at 03:00 for `mode=unknown`
+- `asset_ids="1,2,3"` for explicit checks (bypasses balanced)
+- `limit` (default `50`) for balanced execution
+- balanced mode by default: fills half the quota with new items, remainder with stale
+- cron execution at 03:00
 
 `assets.link.sync-screenshots` supports:
 
@@ -221,10 +220,10 @@ The current split is:
 
 - `verify_asset_job`
   - normal Arq job for per-asset queue execution
+- `assets.verify`
+  - invoke task with `arq_cron` (03:30), balanced new + stale
 - `assets.verify-failed`
-  - invoke task with `arq_cron`
-- `assets.verify-stale`
-  - invoke task with `arq_cron`
+  - invoke task with `arq_cron` (every 6 hours), retries failed records
 
 Assets registers these through `src/fast_domain/assets/arq/arq_defs.py`.
 

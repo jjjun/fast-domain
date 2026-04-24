@@ -24,10 +24,9 @@ def test_build_registry_loads_assets_arq_defs():
     ]
     assert [job.name for job in registry.cron_jobs] == [
         "assets.purge",
+        "assets.verify",
         "assets.verify-failed",
-        "assets.verify-stale",
         "assets.link.check-sites",
-        "assets.link.check-stale-sites",
         "assets.link.sync-failed-screenshots",
         "assets.link.sync-screenshots",
         "assets.youtube.sync-failed-thumbnails",
@@ -60,7 +59,7 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
             ["fast_domain.assets.arq.arq_defs"],
             ["fast_domain.assets.tasks"],
         )
-        assert len(worker_settings.cron_jobs) == 9
+        assert len(worker_settings.cron_jobs) == 8
         assert [function.name for function in worker_settings.functions] == [
             "verify_asset_job",
             "invoke_task:assets.purge",
@@ -70,10 +69,9 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
             "invoke_task:assets.link.sync-screenshots",
             "invoke_task:assets.youtube.sync-thumbnails",
             "assets.purge",
+            "assets.verify",
             "assets.verify-failed",
-            "assets.verify-stale",
             "assets.link.check-sites",
-            "assets.link.check-stale-sites",
             "assets.link.sync-failed-screenshots",
             "assets.link.sync-screenshots",
             "assets.youtube.sync-failed-thumbnails",

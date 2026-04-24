@@ -4,7 +4,7 @@ from fast_domain.assets.tasks.assets.youtube import sync_thumbnails
 def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
     captured = {}
 
-    def fake_execute_sync_youtube_thumbnails(*, mode="none", asset_ids=None, limit=None, force=False):
+    def fake_execute_sync_youtube_thumbnails(*, mode="new", asset_ids=None, limit=None, force=False):
         captured.update(
             {
                 "mode": mode,
@@ -23,7 +23,7 @@ def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
     result = sync_thumbnails.body(None)
 
     assert captured == {
-        "mode": "none",
+        "mode": "new",
         "asset_ids": None,
         "limit": 100,
         "force": False,

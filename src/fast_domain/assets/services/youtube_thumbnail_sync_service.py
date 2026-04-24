@@ -120,7 +120,7 @@ class YoutubeThumbnailSyncService:
     def sync_thumbnails(
         self,
         *,
-        mode: str = "none",
+        mode: str = "new",
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
@@ -163,7 +163,7 @@ class YoutubeThumbnailSyncService:
             .options(joinedload(AssetItemYoutubeModel.asset_item))
         )
 
-        if mode == "none":
+        if mode == "new":
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.NONE)
         elif mode == "failed":
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.FAILED)
@@ -179,7 +179,7 @@ class YoutubeThumbnailSyncService:
                 AssetItemYoutubeModel.thumbnail_sync_status != ThumbnailSyncStatus.MANUAL
             )
         else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: none, failed, stale, all")
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
 
         if limit is not None:
             query = query.limit(limit)

@@ -5,14 +5,14 @@ from repom.database import _db_manager
 
 def _parse_thumbnail_sync_mode(mode: str) -> str:
     normalized = (mode or "").strip().lower()
-    if normalized not in {"none", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: none, failed, stale, all")
+    if normalized not in {"new", "failed", "stale", "all"}:
+        raise ValueError("mode must be one of: new, failed, stale, all")
     return normalized
 
 
 def _execute_sync_youtube_thumbnails(
     *,
-    mode: str = "none",
+    mode: str = "new",
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
@@ -50,7 +50,7 @@ def _execute_sync_youtube_thumbnails(
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 4, "minute": 0})
 def sync_thumbnails(
-    c, asset_ids: str = None, limit: int = 100, mode: str = "none", force: bool = False
+    c, asset_ids: str = None, limit: int = 100, mode: str = "new", force: bool = False
 ):
     """Sync YouTube thumbnails by downloading images from thumbnail URLs."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None

@@ -110,7 +110,7 @@ class LinkScreenshotSyncService:
     def sync_screenshots(
         self,
         *,
-        mode: str = "none",
+        mode: str = "new",
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
@@ -142,7 +142,7 @@ class LinkScreenshotSyncService:
             .options(joinedload(AssetItemLinkModel.asset_item))
         )
 
-        if mode == "none":
+        if mode == "new":
             query = query.filter(
                 AssetItemLinkModel.screenshot_sync_status == ScreenshotSyncStatus.NONE
             )
@@ -162,7 +162,7 @@ class LinkScreenshotSyncService:
                 AssetItemLinkModel.screenshot_sync_status != ScreenshotSyncStatus.MANUAL
             )
         else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: none, failed, stale, all")
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
 
         if limit is not None:
             query = query.limit(limit)

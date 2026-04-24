@@ -129,13 +129,11 @@ def test_verify_assets_task_exposes_tracking_and_api_flags():
     assert verify.api_enabled is True
 
 
-def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
+def test_verify_assets_task_with_asset_ids_bypasses_balanced(monkeypatch):
     captured = {}
 
-    def fake_execute_verify_assets(asset_ids=None, *, limit=None, mode="pending", source="scheduled"):
+    def fake_execute_verify_assets(asset_ids=None, *, limit=None, mode="new", source="scheduled"):
         captured["asset_ids"] = asset_ids
-        captured["limit"] = limit
-        captured["mode"] = mode
         captured["source"] = source
         return {"verified_count": 1}
 
@@ -144,21 +142,51 @@ def test_verify_assets_task_delegates_to_execute_helper(monkeypatch):
         fake_execute_verify_assets,
     )
 
-    result = verify.body(None, asset_ids="3,4", limit=9, mode="failed")
+    result = verify.body(None, asset_ids="3,4")
 
-    assert captured == {
-        "asset_ids": [3, 4],
-        "limit": 9,
-        "mode": "failed",
-        "source": "manual",
-    }
+    assert captured["asset_ids"] == [3, 4]
+    assert captured["source"] == "manual"
     assert result == {"verified_count": 1}
 
 
-@pytest.mark.parametrize("raw_value", ["bad", "queued", ""])
-def test_verify_assets_task_rejects_invalid_mode(raw_value):
-    with pytest.raises(ValueError):
-        verify.body(None, mode=raw_value)
+def test_verify_assets_task_without_asset_ids_uses_balanced(monkeypatch):
+    captured = {}
+
+    def fake_execute_balanced(*, limit, source="scheduled"):
+        captured["limit"] = limit
+        captured["source"] = source
+        return {"mode": "balanced", "verified_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
+        fake_execute_balanced,
+    )
+
+    verify.body(None)
+
+    assert captured["limit"] == 100
+    assert captured["source"] == "manual"
+
+
+def test_verify_assets_task_with_explicit_limit_passes_to_balanced(monkeypatch):
+    captured = {}
+
+    def fake_execute_balanced(*, limit, source="scheduled"):
+        captured["limit"] = limit
+        return {"mode": "balanced", "verified_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
+        fake_execute_balanced,
+    )
+
+    verify.body(None, limit=50)
+
+    assert captured["limit"] == 50
+
+
+def test_verify_assets_task_has_cron_schedule():
+    assert verify.arq_cron is not None
 
 
 def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
