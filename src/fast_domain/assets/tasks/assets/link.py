@@ -5,8 +5,8 @@ from repom.database import _db_manager
 
 def _parse_site_check_mode(mode: str) -> str:
     normalized = (mode or "").strip().lower()
-    if normalized not in {"new", "error", "stale", "all"}:
-        raise ValueError("mode must be one of: new, error, stale, all")
+    if normalized not in {"new", "failed", "stale", "all"}:
+        raise ValueError("mode must be one of: new, failed, stale, all")
     return normalized
 
 
@@ -172,6 +172,12 @@ def sync_screenshots(
         return _execute_sync_link_screenshots(asset_ids=parsed_ids, force=force)
 
     return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
+
+
+@task(track=True, arq_cron={"hour": 3, "minute": 30})
+def check_failed_sites(c):
+    """Retry failed link site checks on a schedule."""
+    return _execute_check_link_sites(mode="failed", limit=30)
 
 
 @task(track=True, arq_cron={"hour": 5, "minute": 30})

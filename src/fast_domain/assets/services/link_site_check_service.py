@@ -150,7 +150,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
 
         if mode == "new":
             query = query.filter(AssetItemLinkModel.site_check_status == SiteCheckStatus.UNKNOWN)
-        elif mode == "error":
+        elif mode == "failed":
             query = query.filter(AssetItemLinkModel.site_check_status.in_([
                 SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT,
             ]))
@@ -163,7 +163,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         elif mode == "all":
             pass  # no additional filter
         else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, error, stale, all")
+            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
 
         if limit is not None:
             query = query.limit(limit)
