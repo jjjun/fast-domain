@@ -131,6 +131,35 @@ def _execute_sync_link_screenshots(
     }
 
 
+def _execute_sync_link_screenshots_balanced(
+    *,
+    limit: int,
+    force: bool = False,
+) -> dict:
+    from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
+
+    with _db_manager.get_sync_session() as session:
+        service = LinkScreenshotSyncService(session=session)
+        results = service.sync_screenshots_balanced(limit=limit, force=force)
+
+    return {
+        "mode": "balanced",
+        "synced_count": sum(1 for r in results if r.status == "synced"),
+        "failed_count": sum(1 for r in results if r.status == "failed"),
+        "skipped_count": sum(
+            1 for r in results if r.status in {"skipped_manual", "skipped_disabled", "not_found"}
+        ),
+        "results": [
+            {
+                "asset_id": r.asset_id,
+                "status": r.status,
+                "message": r.message,
+            }
+            for r in results
+        ],
+    }
+
+
 @task(track=True, api_enabled=True, arq_cron={"hour": 5, "minute": 0})
 def sync_screenshots(
     c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
@@ -141,11 +170,7 @@ def sync_screenshots(
     if parsed_ids:
         return _execute_sync_link_screenshots(asset_ids=parsed_ids, force=force)
 
-    return _execute_sync_link_screenshots(
-        mode=_parse_screenshot_sync_mode(mode),
-        limit=limit,
-        force=force,
-    )
+    return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
 
 
 @task(track=True, arq_cron={"hour": 5, "minute": 30})

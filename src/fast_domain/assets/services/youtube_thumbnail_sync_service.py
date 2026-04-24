@@ -139,6 +139,19 @@ class YoutubeThumbnailSyncService:
             for yt in youtube_models
         ]
 
+    def sync_thumbnails_balanced(self, *, limit: int, force: bool = False) -> list[ThumbnailSyncResult]:
+        """Sync thumbnails using a balanced mix of new and stale candidates."""
+        from fast_domain.utils.fetch import fetch_balanced
+
+        def new_fn(n: int) -> list[AssetItemYoutubeModel]:
+            return self._query_sync_candidates(mode="new", limit=n)
+
+        def stale_fn(n: int) -> list[AssetItemYoutubeModel]:
+            return self._query_sync_candidates(mode="stale", limit=n)
+
+        youtube_models = fetch_balanced(new_fn=new_fn, stale_fn=stale_fn, limit=limit)
+        return [self._sync_thumbnail_model(yt, force=force) for yt in youtube_models]
+
     def _query_by_asset_ids(
         self,
         asset_ids: list[int],

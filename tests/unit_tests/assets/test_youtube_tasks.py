@@ -4,28 +4,16 @@ from fast_domain.assets.tasks.assets.youtube import sync_thumbnails
 def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
     captured = {}
 
-    def fake_execute_sync_youtube_thumbnails(*, mode="new", asset_ids=None, limit=None, force=False):
-        captured.update(
-            {
-                "mode": mode,
-                "asset_ids": asset_ids,
-                "limit": limit,
-                "force": force,
-            }
-        )
-        return {"synced_count": 0}
+    def fake_execute_balanced(*, limit, force=False):
+        captured.update({"limit": limit, "force": force})
+        return {"mode": "balanced", "synced_count": 0, "failed_count": 0, "skipped_count": 0, "results": []}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.youtube._execute_sync_youtube_thumbnails",
-        fake_execute_sync_youtube_thumbnails,
+        "fast_domain.assets.tasks.assets.youtube._execute_sync_youtube_thumbnails_balanced",
+        fake_execute_balanced,
     )
 
     result = sync_thumbnails.body(None)
 
-    assert captured == {
-        "mode": "new",
-        "asset_ids": None,
-        "limit": 100,
-        "force": False,
-    }
-    assert result == {"synced_count": 0}
+    assert captured == {"limit": 100, "force": False}
+    assert result["synced_count"] == 0

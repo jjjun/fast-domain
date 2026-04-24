@@ -123,6 +123,19 @@ class LinkScreenshotSyncService:
         link_models = self._query_sync_candidates(mode=mode, limit=limit)
         return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
 
+    def sync_screenshots_balanced(self, *, limit: int, force: bool = False) -> list[ScreenshotSyncResult]:
+        """Sync screenshots using a balanced mix of new and stale candidates."""
+        from fast_domain.utils.fetch import fetch_balanced
+
+        def new_fn(n: int) -> list[AssetItemLinkModel]:
+            return self._query_sync_candidates(mode="new", limit=n)
+
+        def stale_fn(n: int) -> list[AssetItemLinkModel]:
+            return self._query_sync_candidates(mode="stale", limit=n)
+
+        link_models = fetch_balanced(new_fn=new_fn, stale_fn=stale_fn, limit=limit)
+        return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
+
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (
             self.session.query(AssetItemLinkModel)

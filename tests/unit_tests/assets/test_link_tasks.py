@@ -22,28 +22,16 @@ def test_check_sites_uses_default_limit_for_mode_execution(monkeypatch):
 def test_sync_screenshots_uses_default_limit_for_mode_execution(monkeypatch):
     captured = {}
 
-    def fake_execute_sync_link_screenshots(*, mode="new", asset_ids=None, limit=None, force=False):
-        captured.update(
-            {
-                "mode": mode,
-                "asset_ids": asset_ids,
-                "limit": limit,
-                "force": force,
-            }
-        )
-        return {"synced_count": 0}
+    def fake_execute_balanced(*, limit, force=False):
+        captured.update({"limit": limit, "force": force})
+        return {"mode": "balanced", "synced_count": 0, "failed_count": 0, "skipped_count": 0, "results": []}
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.link._execute_sync_link_screenshots",
-        fake_execute_sync_link_screenshots,
+        "fast_domain.assets.tasks.assets.link._execute_sync_link_screenshots_balanced",
+        fake_execute_balanced,
     )
 
     result = sync_screenshots.body(None)
 
-    assert captured == {
-        "mode": "new",
-        "asset_ids": None,
-        "limit": 50,
-        "force": False,
-    }
-    assert result == {"synced_count": 0}
+    assert captured == {"limit": 50, "force": False}
+    assert result["synced_count"] == 0
