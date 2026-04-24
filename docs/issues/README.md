@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#084: balanced_fetch_for_scheduled_tasks](active/084_balanced_fetch_for_scheduled_tasks.md)
+- [#085: balanced_fetch_for_screenshot_and_youtube](active/085_balanced_fetch_for_screenshot_and_youtube.md)
 
 ## ✅ Completed Issues
 
@@ -151,3 +151,4 @@ Fast Domain プロジェクトの問題管理。
 - [#081: link task default limits and screenshot cron merge](completed/081_link_task_default_limits_and_screenshot_cron_merge.md)
 - [#082: youtube thumbnail pending cron merge](completed/082_youtube_thumbnail_pending_cron_merge.md)
 - [#083: move TaskLog cleanup under tasks namespace](completed/083_move_task_log_cleanup_under_tasks_namespace.md)
+- [#084: balanced_fetch_for_scheduled_tasks](completed/084_balanced_fetch_for_scheduled_tasks.md)
