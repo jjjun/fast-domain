@@ -12,9 +12,9 @@ import fast_domain.assets.tasks.assets.link  # noqa: F401
 import fast_domain.assets.tasks.assets.verification  # noqa: F401
 import fast_domain.assets.tasks.assets.youtube  # noqa: F401
 
-purge = task(track=True, api_enabled=True, arq_cron={"hour": 12, "minute": 4})(_purge)
+purge = task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 15})(_purge)
 restore = task(track=True, api_enabled=True)(_restore)
-verify = task(track=True, api_enabled=True, arq_cron={"hour": 3, "minute": 30})(_verify)
-verify_failed = task(track=True, arq_cron={"hour": {0, 6, 12, 18}, "minute": 0})(_verify_failed)
+verify = task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 0})(_verify)
+verify_failed = task(track=True, arq_cron={"hour": 19, "minute": 0})(_verify_failed)
 
 __all__: list[str] = []

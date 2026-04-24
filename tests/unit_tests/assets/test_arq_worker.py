@@ -19,12 +19,12 @@ def test_arq_defs_functions_keep_expected_names():
 
 
 def test_assets_maintenance_tasks_expose_arq_cron_metadata():
-    assert purge.arq_cron == {"hour": 12, "minute": 4}
-    assert verify.arq_cron == {"hour": 3, "minute": 30}
-    assert verify_failed.arq_cron == {"hour": {0, 6, 12, 18}, "minute": 0}
-    assert check_sites.arq_cron == {"hour": 3, "minute": 0}
-    assert check_sites_failed.arq_cron == {"hour": 3, "minute": 30}
-    assert sync_screenshots.arq_cron == {"hour": 5, "minute": 0}
-    assert sync_screenshots_failed.arq_cron == {"hour": 5, "minute": 30}
-    assert sync_thumbnails.arq_cron == {"hour": 4, "minute": 0}
-    assert sync_thumbnails_failed.arq_cron == {"hour": 4, "minute": 30}
+    assert purge.arq_cron == {"hour": 19, "minute": 15}
+    assert verify.arq_cron == {"hour": 19, "minute": 0}
+    assert verify_failed.arq_cron == {"hour": 19, "minute": 0}
+    assert check_sites.arq_cron == {"hour": 19, "minute": 30}
+    assert check_sites_failed.arq_cron == {"hour": 19, "minute": 45}
+    assert sync_screenshots.arq_cron == {"hour": 20, "minute": 0}
+    assert sync_screenshots_failed.arq_cron == {"hour": 20, "minute": 15}
+    assert sync_thumbnails.arq_cron == {"hour": 20, "minute": 30}
+    assert sync_thumbnails_failed.arq_cron == {"hour": 20, "minute": 45}

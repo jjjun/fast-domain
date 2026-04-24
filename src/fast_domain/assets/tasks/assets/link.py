@@ -76,7 +76,7 @@ def _execute_check_link_sites_balanced(
     }
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 3, "minute": 0})
+@task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 30})
 def check_sites(
     c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
 ):
@@ -161,7 +161,7 @@ def _execute_sync_link_screenshots_balanced(
     }
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 5, "minute": 0})
+@task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 0})
 def sync_screenshots(
     c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
 ):
@@ -174,13 +174,13 @@ def sync_screenshots(
     return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
 
 
-@task(track=True, arq_cron={"hour": 3, "minute": 30})
+@task(track=True, arq_cron={"hour": 19, "minute": 45})
 def check_sites_failed(c):
     """Retry failed link site checks on a schedule."""
     return _execute_check_link_sites(mode="failed", limit=30)
 
 
-@task(track=True, arq_cron={"hour": 5, "minute": 30})
+@task(track=True, arq_cron={"hour": 20, "minute": 15})
 def sync_screenshots_failed(c):
     """Retry failed link asset screenshot syncs on a schedule."""
     return _execute_sync_link_screenshots(mode="failed", limit=30)

@@ -79,7 +79,7 @@ def _execute_sync_youtube_thumbnails_balanced(
     }
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 4, "minute": 0})
+@task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
 def sync_thumbnails(
     c, asset_ids: str = None, limit: int = 100, mode: str = "new", force: bool = False
 ):
@@ -95,7 +95,7 @@ def sync_thumbnails(
     return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
 
 
-@task(track=True, arq_cron={"hour": 4, "minute": 30})
+@task(track=True, arq_cron={"hour": 20, "minute": 45})
 def sync_thumbnails_failed(c):
     """Retry failed YouTube thumbnail syncs on a schedule."""
     return _execute_sync_youtube_thumbnails(
