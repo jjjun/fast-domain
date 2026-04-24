@@ -1,7 +1,7 @@
-from fast_domain.assets.tasks.assets.link import check_failed_sites, check_sites, sync_screenshots
+from fast_domain.assets.tasks.assets.link import check_sites, check_sites_failed, sync_screenshots
 
 
-def test_check_failed_sites_uses_failed_mode_with_limit(monkeypatch):
+def test_check_sites_failed_uses_failed_mode_with_limit(monkeypatch):
     captured = {}
 
     def fake_execute(*, mode, asset_ids=None, limit=None, force=False):
@@ -13,7 +13,7 @@ def test_check_failed_sites_uses_failed_mode_with_limit(monkeypatch):
         fake_execute,
     )
 
-    check_failed_sites.body(None)
+    check_sites_failed.body(None)
 
     assert captured == {"mode": "failed", "limit": 30}
 

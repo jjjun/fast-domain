@@ -96,7 +96,7 @@ def sync_thumbnails(
 
 
 @task(track=True, arq_cron={"hour": 4, "minute": 30})
-def sync_failed_thumbnails(c):
+def sync_thumbnails_failed(c):
     """Retry failed YouTube thumbnail syncs on a schedule."""
     return _execute_sync_youtube_thumbnails(
         mode="failed",

@@ -175,12 +175,12 @@ def sync_screenshots(
 
 
 @task(track=True, arq_cron={"hour": 3, "minute": 30})
-def check_failed_sites(c):
+def check_sites_failed(c):
     """Retry failed link site checks on a schedule."""
     return _execute_check_link_sites(mode="failed", limit=30)
 
 
 @task(track=True, arq_cron={"hour": 5, "minute": 30})
-def sync_failed_screenshots(c):
+def sync_screenshots_failed(c):
     """Retry failed link asset screenshot syncs on a schedule."""
     return _execute_sync_link_screenshots(mode="failed", limit=30)

@@ -26,12 +26,12 @@ def test_build_registry_loads_assets_arq_defs():
         "assets.purge",
         "assets.verify",
         "assets.verify-failed",
-        "assets.link.check-failed-sites",
         "assets.link.check-sites",
-        "assets.link.sync-failed-screenshots",
+        "assets.link.check-sites-failed",
         "assets.link.sync-screenshots",
-        "assets.youtube.sync-failed-thumbnails",
+        "assets.link.sync-screenshots-failed",
         "assets.youtube.sync-thumbnails",
+        "assets.youtube.sync-thumbnails-failed",
     ]
 
 
@@ -72,12 +72,12 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
             "assets.purge",
             "assets.verify",
             "assets.verify-failed",
-            "assets.link.check-failed-sites",
             "assets.link.check-sites",
-            "assets.link.sync-failed-screenshots",
+            "assets.link.check-sites-failed",
             "assets.link.sync-screenshots",
-            "assets.youtube.sync-failed-thumbnails",
+            "assets.link.sync-screenshots-failed",
             "assets.youtube.sync-thumbnails",
+            "assets.youtube.sync-thumbnails-failed",
         ]
     finally:
         config.arq.cron_enabled = original
