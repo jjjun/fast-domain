@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ class ScreenshotSyncResult:
         self.message = message
 
 
-class LinkScreenshotSyncService:
+class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, ScreenshotSyncResult]):
     """Capture and store page screenshots for link assets using Playwright."""
 
     def __init__(
@@ -123,18 +124,15 @@ class LinkScreenshotSyncService:
         link_models = self._query_sync_candidates(mode=mode, limit=limit)
         return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
 
+    def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
+        return self._query_sync_candidates(mode=mode, limit=limit)
+
+    def _process_one(self, item: AssetItemLinkModel, *, force: bool = False) -> ScreenshotSyncResult:
+        return self._sync_screenshot_model(item, force=force)
+
     def sync_screenshots_balanced(self, *, limit: int, force: bool = False) -> list[ScreenshotSyncResult]:
         """Sync screenshots using a balanced mix of new and stale candidates."""
-        from fast_domain.utils.fetch import fetch_balanced
-
-        def new_fn(n: int) -> list[AssetItemLinkModel]:
-            return self._query_sync_candidates(mode="new", limit=n)
-
-        def stale_fn(n: int) -> list[AssetItemLinkModel]:
-            return self._query_sync_candidates(mode="stale", limit=n)
-
-        link_models = fetch_balanced(new_fn=new_fn, stale_fn=stale_fn, limit=limit)
-        return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
+        return self.process_balanced(limit=limit, force=force)
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (

@@ -17,6 +17,7 @@ from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, ThumbnailSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
+from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ class ThumbnailSyncResult:
         self.message = message
 
 
-class YoutubeThumbnailSyncService:
+class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, ThumbnailSyncResult]):
     """Download and store YouTube thumbnails as local files."""
 
     def __init__(
@@ -139,18 +140,15 @@ class YoutubeThumbnailSyncService:
             for yt in youtube_models
         ]
 
+    def _list_candidates(self, mode: str, limit: int) -> list[AssetItemYoutubeModel]:
+        return self._query_sync_candidates(mode=mode, limit=limit)
+
+    def _process_one(self, item: AssetItemYoutubeModel, *, force: bool = False) -> ThumbnailSyncResult:
+        return self._sync_thumbnail_model(item, force=force)
+
     def sync_thumbnails_balanced(self, *, limit: int, force: bool = False) -> list[ThumbnailSyncResult]:
         """Sync thumbnails using a balanced mix of new and stale candidates."""
-        from fast_domain.utils.fetch import fetch_balanced
-
-        def new_fn(n: int) -> list[AssetItemYoutubeModel]:
-            return self._query_sync_candidates(mode="new", limit=n)
-
-        def stale_fn(n: int) -> list[AssetItemYoutubeModel]:
-            return self._query_sync_candidates(mode="stale", limit=n)
-
-        youtube_models = fetch_balanced(new_fn=new_fn, stale_fn=stale_fn, limit=limit)
-        return [self._sync_thumbnail_model(yt, force=force) for yt in youtube_models]
+        return self.process_balanced(limit=limit, force=force)
 
     def _query_by_asset_ids(
         self,
