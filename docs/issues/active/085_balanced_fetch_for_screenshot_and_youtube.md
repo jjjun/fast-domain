@@ -68,12 +68,12 @@ def verify(c, asset_ids: str = None, limit: int = None):
 
 ## 完了基準
 
-- [ ] `sync_screenshots_balanced` が `LinkScreenshotSyncService` に追加される
-- [ ] `assets.link.sync-screenshots` が balanced モードで動作する
-- [ ] `sync_thumbnails_balanced` が `YoutubeThumbnailSyncService` に追加される
-- [ ] `assets.youtube.sync-thumbnails` が balanced モードで動作する
-- [ ] `asset_ids` 指定時は balanced が適用されない
-- [ ] 関連ユニットテストが通る
+- [x] `sync_screenshots_balanced` が `LinkScreenshotSyncService` に追加される
+- [x] `assets.link.sync-screenshots` が balanced モードで動作する
+- [x] `sync_thumbnails_balanced` が `YoutubeThumbnailSyncService` に追加される
+- [x] `assets.youtube.sync-thumbnails` が balanced モードで動作する
+- [x] `asset_ids` 指定時は balanced が適用されない
+- [x] 関連ユニットテストが通る（494 passed / 0 failed）
 
 ## 関連
 

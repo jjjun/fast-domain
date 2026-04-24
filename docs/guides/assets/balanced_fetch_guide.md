@@ -83,6 +83,34 @@ def check_sites_balanced(self, *, limit: int, force: bool = False):
     return [self._check_link_model(lm, force=force) for lm in link_models]
 ```
 
+### LinkScreenshotSyncService（sync-screenshots）
+
+```python
+def sync_screenshots_balanced(self, *, limit: int, force: bool = False):
+    from fast_domain.utils.fetch import fetch_balanced
+
+    link_models = fetch_balanced(
+        new_fn=lambda n: self._query_sync_candidates(mode="new", limit=n),
+        stale_fn=lambda n: self._query_sync_candidates(mode="stale", limit=n),
+        limit=limit,
+    )
+    return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
+```
+
+### YoutubeThumbnailSyncService（sync-thumbnails）
+
+```python
+def sync_thumbnails_balanced(self, *, limit: int, force: bool = False):
+    from fast_domain.utils.fetch import fetch_balanced
+
+    youtube_models = fetch_balanced(
+        new_fn=lambda n: self._query_sync_candidates(mode="new", limit=n),
+        stale_fn=lambda n: self._query_sync_candidates(mode="stale", limit=n),
+        limit=limit,
+    )
+    return [self._sync_thumbnail_model(yt, force=force) for yt in youtube_models]
+```
+
 ---
 
 ## downstream プロジェクトでの利用パターン
@@ -175,6 +203,9 @@ return _execute_verify_assets_balanced(limit=limit, source="manual")
 - `src/fast_domain/utils/fetch.py` — 実装
 - `src/fast_domain/assets/services/asset_verification_service.py` — `verify_assets_balanced`
 - `src/fast_domain/assets/services/link_site_check_service.py` — `check_sites_balanced`
+- `src/fast_domain/assets/services/link_screenshot_sync_service.py` — `sync_screenshots_balanced`
+- `src/fast_domain/assets/services/youtube_thumbnail_sync_service.py` — `sync_thumbnails_balanced`
 - `src/fast_domain/assets/tasks/assets/verification.py` — verify タスク
-- `src/fast_domain/assets/tasks/assets/link.py` — link check タスク
+- `src/fast_domain/assets/tasks/assets/link.py` — link check / screenshot タスク
+- `src/fast_domain/assets/tasks/assets/youtube.py` — youtube thumbnail タスク
 - `docs/guides/assets/configuration.md` — タスク一覧

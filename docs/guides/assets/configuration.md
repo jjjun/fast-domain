@@ -201,17 +201,17 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 
 `assets.link.sync-screenshots` supports:
 
-- `asset_ids="1,2,3"` for explicit screenshot syncs
-- `mode=none|failed|stale|all`
-- default `limit=50` when `asset_ids` is omitted
-- cron execution at 05:00 for `mode=none`
+- `asset_ids="1,2,3"` for explicit screenshot syncs (bypasses balanced)
+- `limit` (default `50`) for balanced execution
+- balanced mode by default: fills half the quota with new items, remainder with stale
+- cron execution at 05:00
 
 `assets.youtube.sync-thumbnails` supports:
 
-- `asset_ids="1,2,3"` for explicit thumbnail syncs
-- `mode=none|failed|stale|all`
-- default `limit=100` when `asset_ids` is omitted
-- cron execution at 04:00 for `mode=none`
+- `asset_ids="1,2,3"` for explicit thumbnail syncs (bypasses balanced)
+- `limit` (default `100`) for balanced execution
+- balanced mode by default: fills half the quota with new items, remainder with stale
+- cron execution at 04:00
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.
