@@ -13,10 +13,7 @@ from typing import Callable, Iterable
 from fast_domain.logging import get_logger
 
 
-DEFAULT_CORS_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+_CONFIG_DEFAULT = object()
 
 
 def _get_config():
@@ -33,13 +30,15 @@ def configure_middleware(app) -> None:
     """Attach shared middleware to the FastAPI application."""
     from fastapi.middleware.cors import CORSMiddleware
 
+    config = _get_config()
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=DEFAULT_CORS_ORIGINS,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        allow_headers=["*"],
-        expose_headers=["*"],
+        allow_origins=config.cors_allow_origins,
+        allow_credentials=config.cors_allow_credentials,
+        allow_methods=config.cors_allow_methods,
+        allow_headers=config.cors_allow_headers,
+        expose_headers=config.cors_expose_headers,
     )
 
 
@@ -52,19 +51,26 @@ def include_routers(app, routers: Iterable) -> None:
 def create_app(
     *,
     routers: Iterable[APIRouter] | None = None,
-    docs_url: str | None = "/docs",
-    redoc_url: str | None = "/redoc",
-    openapi_url: str | None = "/openapi.json",
+    docs_url: str | None | object = _CONFIG_DEFAULT,
+    redoc_url: str | None | object = _CONFIG_DEFAULT,
+    openapi_url: str | None | object = _CONFIG_DEFAULT,
     lifespan: Callable | None = None,
 ) -> "FastAPI":
     """Application factory used by uvicorn entry points."""
     from fastapi import FastAPI
     from fast_domain.files.api.routes import router as file_router
 
+    config = _get_config()
+    resolved_docs_url = config.docs_url if docs_url is _CONFIG_DEFAULT else docs_url
+    resolved_redoc_url = config.redoc_url if redoc_url is _CONFIG_DEFAULT else redoc_url
+    resolved_openapi_url = (
+        config.openapi_url if openapi_url is _CONFIG_DEFAULT else openapi_url
+    )
+
     app = FastAPI(
-        docs_url=docs_url,
-        redoc_url=redoc_url,
-        openapi_url=openapi_url,
+        docs_url=resolved_docs_url,
+        redoc_url=resolved_redoc_url,
+        openapi_url=resolved_openapi_url,
         lifespan=lifespan,
         swagger_ui_parameters={
             "docExpansion": "none",  # デフォルトで全て閉じる

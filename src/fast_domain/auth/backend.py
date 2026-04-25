@@ -14,6 +14,7 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 
+from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.models import User
 
@@ -54,15 +55,15 @@ def get_jwt_strategy() -> JWTStrategy:
     try:
         from fast_domain.config import config
 
-        secret = config.auth.secret_key or "CHANGE_THIS_SECRET_KEY"
+        secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
         algorithm = config.auth.algorithm
         lifetime_seconds = config.auth.access_token_expire_minutes * 60
     except ImportError:
-        secret = "CHANGE_THIS_SECRET_KEY"
+        secret = DEFAULT_AUTH_SECRET_KEY
         algorithm = "HS256"
         lifetime_seconds = 30 * 60
 
-    if secret == "CHANGE_THIS_SECRET_KEY":
+    if secret == DEFAULT_AUTH_SECRET_KEY:
         logger.warning(
             "Using default secret key for JWT. Please set config.auth.secret_key in production!"
         )
@@ -112,6 +113,7 @@ def get_auth_backends() -> list[AuthenticationBackend]:
     try:
         from fast_domain.config import config
 
+        config.auth.validate_production_safety(exec_env=config.exec_env)
         enable_bearer = config.auth.enable_bearer
         enable_cookie = config.auth.enable_cookie
     except (ImportError, AttributeError):

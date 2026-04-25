@@ -124,6 +124,26 @@ class TestCreateAdminUser:
 
         assert "Authentication is not enabled" in str(exc_info.value)
 
+    def test_create_admin_user_rejects_default_password_in_production(
+        self,
+        db_test,
+        test_config,
+        monkeypatch,
+    ):
+        """Production create-admin must not accept the built-in default password."""
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        monkeypatch.setattr(test_config, "exec_env", "prod")
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.cookie_secure = True
+        test_config.auth.allow_user_registration = False
+
+        with pytest.raises(RuntimeError) as exc_info:
+            create_admin_user(session=db_test)
+
+        assert "default admin password" in str(exc_info.value)
+
     def test_create_admin_user_with_custom_role(self, db_test, test_config):
         """カスタムロールでユーザーが作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user

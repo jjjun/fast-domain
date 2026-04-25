@@ -1,0 +1,56 @@
+"""Unit tests for authentication configuration safety checks."""
+
+import pytest
+
+from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
+
+
+def test_production_auth_requires_secret_key():
+    config = AuthConfig(enable=True, secret_key=None)
+
+    with pytest.raises(AuthProductionConfigError, match="secret_key"):
+        config.validate_production_safety(exec_env="prod")
+
+
+def test_production_cookie_auth_requires_secure_cookie():
+    config = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        enable_cookie=True,
+        cookie_secure=False,
+        allow_user_registration=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="cookie_secure"):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_production_public_registration_requires_explicit_opt_in():
+    config = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        enable_cookie=False,
+        allow_user_registration=True,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="allow_user_registration_in_production"):
+        config.validate_production_safety(exec_env="prod")
+
+
+def test_production_public_registration_can_be_explicitly_enabled():
+    config = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        enable_cookie=True,
+        cookie_secure=True,
+        allow_user_registration=True,
+        allow_user_registration_in_production=True,
+    )
+
+    config.validate_production_safety(exec_env="prod")
+
+
+def test_non_production_keeps_development_defaults_allowed():
+    config = AuthConfig(enable=True)
+
+    config.validate_production_safety(exec_env="test")

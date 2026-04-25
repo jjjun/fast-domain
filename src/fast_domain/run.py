@@ -1,56 +1,39 @@
-"""Development entry point for running the FastAPI application with uvicorn."""
+"""Entry point for running the FastAPI application with uvicorn."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
+
 import uvicorn
 
 from fast_domain.config import config as default_config
 
 
-def main() -> None:
-    """Launch the uvicorn development server.
+def _is_development_env(exec_env: str | None) -> bool:
+    return (exec_env or "").strip().lower() == "dev"
 
-    Note:
-        ログ設定は get_logger() のハイブリッドアプローチで自動的に行われます。
-        アプリケーション側で logging.basicConfig() を呼ぶ場合、その設定が優先されます。
-    """
-    # 開発環境かどうかを判定
-    is_dev = os.getenv("EXEC_ENV", "dev") == "dev"
 
-    # プロジェクトルートを取得
+def _get_reload_dirs() -> list[str] | None:
+    """Return existing directories watched by uvicorn reload in development."""
     project_root = Path(default_config.root_path)
-
-    # 監視対象ディレクトリの候補
     reload_dir_candidates = [
-        project_root / "src" / "fast_domain",  # fast-domain単体実行時
-        project_root / "src",  # 親プロジェクトのsrcディレクトリ全体（ルーティング、モデルを含む）
+        project_root / "src" / "fast_domain",
+        project_root / "src",
     ]
-
-    # 存在するディレクトリのみを監視対象にする
     reload_dirs = [str(d) for d in reload_dir_candidates if d.exists() and d.is_dir()]
+    return reload_dirs or None
 
-    if is_dev:
-        # 開発モード: ホットリロード有効
-        uvicorn.run(
-            "fast_domain:app",  # 文字列でインポートパス指定
-            host="0.0.0.0",
-            port=default_config.server_port,
-            reload=True,
-            reload_dirs=reload_dirs if reload_dirs else None,  # 空の場合はNone
-        )
-    else:
-        # 本番モード: 通常起動
-        from fast_domain import app
-        # uvicorn.run(app, host="0.0.0.0", port=default_config.server_port)
-        # note. 開発中のみ、本番環境でも開発の設定を使う
-        uvicorn.run(
-            "fast_domain:app",  # 文字列でインポートパス指定
-            host="0.0.0.0",
-            port=default_config.server_port,
-            reload=True,
-            reload_dirs=reload_dirs if reload_dirs else None,  # 空の場合はNone
-        )
+
+def main() -> None:
+    """Launch the uvicorn server."""
+    is_dev = _is_development_env(default_config.exec_env)
+
+    uvicorn.run(
+        "fast_domain:app",
+        host="0.0.0.0",
+        port=default_config.server_port,
+        reload=is_dev,
+        reload_dirs=_get_reload_dirs() if is_dev else None,
+    )
 
 
 if __name__ == "__main__":

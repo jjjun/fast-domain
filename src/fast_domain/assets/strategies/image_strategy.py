@@ -1,4 +1,3 @@
-from io import BytesIO
 from typing import Any, Dict, Optional
 
 from fast_domain.assets.models.asset_item import (
@@ -7,6 +6,7 @@ from fast_domain.assets.models.asset_item import (
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.exceptions import ValidationError
 
@@ -65,11 +65,8 @@ class ImageStrategy(AssetTypeStrategy):
         height = prepared.get("height", 0)
         if width == 0 or height == 0:
             try:
-                from PIL import Image
-
                 contents = await file.read()
-                image = Image.open(BytesIO(contents))
-                detected_width, detected_height = image.size
+                _, (detected_width, detected_height) = validate_image_bytes(contents)
                 await file.seek(0)
             except Exception as exc:
                 raise ValidationError(f"Failed to detect image dimensions: {exc}") from exc

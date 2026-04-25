@@ -14,6 +14,7 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -182,6 +183,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
     def _capture_screenshot(self, url: str) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""
+        url = self._validate_screenshot_url(url)
+
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -197,9 +200,27 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
+                browser = p.chromium.launch(
+                    headless=True,
+                    args=["--disable-dev-shm-usage"],
+                )
                 try:
-                    page = browser.new_page(viewport={"width": width, "height": height})
+                    context = browser.new_context(
+                        viewport={"width": width, "height": height},
+                        permissions=[],
+                    )
+                    page = context.new_page()
+
+                    def guard_route(route, request):
+                        if self._should_allow_screenshot_request(
+                            request.url,
+                            request.resource_type,
+                        ):
+                            route.continue_()
+                        else:
+                            route.abort()
+
+                    page.route("**/*", guard_route)
                     page.goto(url, timeout=timeout_ms, wait_until="networkidle")
                     image_bytes = page.screenshot(type="png", full_page=False)
                 finally:
@@ -208,6 +229,26 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         except Exception as exc:
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
+
+    def _validate_screenshot_url(self, url: str) -> str:
+        return validate_external_fetch_url(
+            url,
+            allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts,
+            allow_private_networks=(
+                fast_domain_config.assets.external_fetch_allow_private_networks
+            ),
+        )
+
+    def _should_allow_screenshot_request(self, url: str, resource_type: str) -> bool:
+        blocked_types = set(fast_domain_config.assets.screenshot_blocked_resource_types)
+        if resource_type in blocked_types:
+            return False
+
+        try:
+            self._validate_screenshot_url(url)
+        except ValueError:
+            return False
+        return True
 
     def _save_screenshot(self, link: AssetItemLinkModel, image_bytes: bytes) -> str:
         """Save screenshot bytes to disk. Returns the relative storage path."""

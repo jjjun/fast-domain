@@ -38,6 +38,12 @@ Payload:
 
 Returned data includes the internal relative path for the uploaded general file.
 
+Upload handling:
+
+- files are written in chunks instead of being read fully into memory
+- `config.files.max_file_size` is enforced during streaming
+- partial files are deleted when the size limit is exceeded
+
 ## Removed API
 
 The old direct file delivery endpoint has been removed:
@@ -67,6 +73,17 @@ Asset uploads are stored separately under:
   assets/
     <group>/
 ```
+
+## Size Limits
+
+Generic uploads use:
+
+- `config.files.max_file_size`
+- `config.files.allowed_extensions`
+- `config.files.allowed_mime_types`
+
+Image-specific validation also uses `config.assets.image_max_pixels` when assets
+or image-derived files need Pillow validation.
 
 ## Related Guides
 

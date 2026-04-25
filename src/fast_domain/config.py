@@ -27,6 +27,22 @@ class FastDomainConfig(Config):
     files: FileConfig = field(default_factory=FileConfig)
     info: InfoConfig = field(default_factory=InfoConfig)
 
+    docs_url: str | None = field(default="/docs")
+    redoc_url: str | None = field(default="/redoc")
+    openapi_url: str | None = field(default="/openapi.json")
+    cors_allow_origins: list[str] = field(
+        default_factory=lambda: [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ]
+    )
+    cors_allow_credentials: bool = field(default=True)
+    cors_allow_methods: list[str] = field(
+        default_factory=lambda: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]
+    )
+    cors_allow_headers: list[str] = field(default_factory=lambda: ["*"])
+    cors_expose_headers: list[str] = field(default_factory=lambda: ["*"])
+
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
     model_excluded_dirs: Set[str] = field(default_factory=set, init=False, repr=False)
     allowed_package_prefixes: Set[str] = field(

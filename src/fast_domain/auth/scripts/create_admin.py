@@ -37,6 +37,12 @@ def create_admin_user(
             "Authentication is not enabled. Set config.auth.enable = True in your config_hook."
         )
 
+    config.auth.validate_production_safety(exec_env=config.exec_env)
+    config.auth.validate_admin_password_for_environment(
+        password=password,
+        exec_env=config.exec_env,
+    )
+
     pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
     hashed_password = pwd_context.hash(password)
 

@@ -1,0 +1,53 @@
+"""Unit tests for external URL fetch guards."""
+
+import socket
+
+import pytest
+
+from fast_domain.assets.services.url_fetch_guard import (
+    UnsafeExternalUrlError,
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
+
+
+def _fake_addrinfo(ip: str):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+
+
+def test_validate_external_fetch_url_allows_public_host(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+
+    result = validate_external_fetch_url("https://example.com/path")
+
+    assert result == "https://example.com/path"
+
+
+def test_validate_external_fetch_url_rejects_loopback_ip():
+    with pytest.raises(UnsafeExternalUrlError, match="non-public"):
+        validate_external_fetch_url("http://127.0.0.1/admin")
+
+
+def test_validate_external_fetch_url_rejects_private_dns_result(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("10.0.0.5"))
+
+    with pytest.raises(UnsafeExternalUrlError, match="non-public"):
+        validate_external_fetch_url("https://internal.example.test")
+
+
+def test_validate_external_fetch_url_rejects_unlisted_host(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+
+    with pytest.raises(UnsafeExternalUrlError, match="not allowed"):
+        validate_external_fetch_url(
+            "https://example.com",
+            allowed_hosts=["img.youtube.com"],
+        )
+
+
+def test_validate_external_redirect_url_rejects_private_target():
+    with pytest.raises(UnsafeExternalUrlError, match="non-public"):
+        validate_external_redirect_url(
+            base_url="https://example.com",
+            location="http://169.254.169.254/latest/meta-data",
+        )

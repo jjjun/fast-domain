@@ -21,6 +21,12 @@ Current fields:
 - `video_metadata_verifier`
 - `soft_delete_relation_cleanup`
 - `purge_relation_cleanup`
+- `external_fetch_allow_private_networks`
+- `external_fetch_allowed_hosts`
+- `external_fetch_max_redirects`
+- `external_fetch_max_response_bytes`
+- `screenshot_blocked_resource_types`
+- `image_max_pixels`
 
 ## Default Values
 
@@ -39,6 +45,12 @@ AssetConfig(
     video_metadata_verifier=None,
     soft_delete_relation_cleanup=None,
     purge_relation_cleanup=None,
+    external_fetch_allow_private_networks=False,
+    external_fetch_allowed_hosts=None,
+    external_fetch_max_redirects=5,
+    external_fetch_max_response_bytes=2 * 1024 * 1024,
+    screenshot_blocked_resource_types=["media", "font"],
+    image_max_pixels=50_000_000,
 )
 ```
 
@@ -92,6 +104,59 @@ async def cleanup(session: AsyncSession, asset_id: int) -> None:
 def cleanup(session: Session, asset_id: int) -> None:
     ...
 ```
+
+`external_fetch_allow_private_networks`
+: Controls SSRF protection for server-side URL fetches. The default is `False`, which rejects hosts that resolve to non-public IP addresses such as loopback, private, link-local, and metadata-service ranges. Only set this to `True` in a trusted internal deployment where those URLs are intentional.
+
+`external_fetch_allowed_hosts`
+: Optional allowlist for server-side URL fetches. When set, only exact host matches are allowed. Leave it as `None` to allow any public host.
+
+`external_fetch_max_redirects`
+: Maximum redirect hops followed by guarded fetch helpers. Each redirect target is validated before the next request.
+
+`external_fetch_max_response_bytes`
+: Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
+
+`screenshot_blocked_resource_types`
+: Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
+
+`image_max_pixels`
+: Maximum pixel count accepted by shared Pillow-based image validation. This applies to thumbnail upload, screenshot upload, downloaded thumbnails, and image ingestion paths that need server-side dimension detection.
+
+## External Fetch Security
+
+The assets feature performs server-side HTTP requests for link metadata, link site checks, image ingestion from URL, YouTube metadata, and thumbnail sync.
+
+By default, these fetches:
+
+- allow only `http` and `https`
+- resolve DNS before fetching
+- reject non-public network addresses
+- validate every redirect target before following it
+- support optional host allowlists
+
+This protection is intended to prevent SSRF through asset URLs. Consumer projects that need to fetch private URLs must explicitly opt in with `external_fetch_allow_private_networks=True` and should combine that with a narrow `external_fetch_allowed_hosts` list.
+
+## Screenshot Worker Security
+
+Link screenshot sync uses Playwright when `config.assets.screenshot_enabled=True`.
+Because this executes browser navigation from a worker process, it is intentionally
+opt-in.
+
+Current safeguards:
+
+- the initial page URL is validated by the external fetch guard before Chromium is started
+- browser subresource requests are intercepted and validated with the same guard
+- configured resource types such as `media` and `font` are aborted
+- the browser context is created without extra permissions
+- screenshot tasks process items sequentially within the current worker task
+
+Production recommendation:
+
+- run screenshot workers in a container or host with restricted egress
+- keep `external_fetch_allow_private_networks=False` unless private targets are intentional
+- use `external_fetch_allowed_hosts` for narrow allowlists when possible
+- keep task `limit` conservative for scheduled runs
 
 ## How Enabling Works
 

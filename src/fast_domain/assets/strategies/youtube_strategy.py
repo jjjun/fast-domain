@@ -9,7 +9,12 @@ import httpx
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.url_fetch_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 from fast_domain.assets.strategies.base import AssetTypeStrategy
+from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 
@@ -166,16 +171,33 @@ class YoutubeStrategy(AssetTypeStrategy):
         if self.metadata_fetcher is not None:
             return self._normalize_video_info(self.metadata_fetcher(video_id))
 
-        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-            response = await client.get(
-                "https://www.googleapis.com/youtube/v3/videos",
-                params={
-                    "part": "snippet,contentDetails",
-                    "id": video_id,
-                    "key": self.api_key,
-                },
-            )
-            response.raise_for_status()
+        cfg = fast_domain_config.assets
+        current_url = validate_external_fetch_url(
+            "https://www.googleapis.com/youtube/v3/videos",
+            allowed_hosts=cfg.external_fetch_allowed_hosts,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        )
+        params = {
+            "part": "snippet,contentDetails",
+            "id": video_id,
+            "key": self.api_key,
+        }
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            for _ in range(cfg.external_fetch_max_redirects + 1):
+                response = await client.get(current_url, params=params)
+                params = None
+                if 300 <= response.status_code < 400:
+                    current_url = validate_external_redirect_url(
+                        base_url=current_url,
+                        location=response.headers.get("location") or "",
+                        allowed_hosts=cfg.external_fetch_allowed_hosts,
+                        allow_private_networks=cfg.external_fetch_allow_private_networks,
+                    )
+                    continue
+                response.raise_for_status()
+                break
+            else:
+                raise ValueError("Too many redirects while fetching YouTube metadata")
 
         payload = response.json()
         items = payload.get("items") or []

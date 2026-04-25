@@ -79,6 +79,36 @@ Relevant settings:
 - `config.auth.cookie_httponly`
 - `config.auth.cookie_samesite`
 
+## Production Safety Checks
+
+When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
+fast-domain now fails fast for unsafe auth defaults.
+
+Required production settings:
+
+- `config.auth.secret_key` must be set and must not be `CHANGE_THIS_SECRET_KEY`
+- if cookie auth is enabled, `config.auth.cookie_secure` must be `True`
+- public registration requires explicit opt-in:
+  - `config.auth.allow_user_registration=True`
+  - `config.auth.allow_user_registration_in_production=True`
+
+Recommended production baseline:
+
+```python
+def hook_config(config):
+    config.exec_env = "production"
+    config.auth.enable = True
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
+    config.auth.enable_cookie = True
+    config.auth.cookie_secure = True
+    config.auth.allow_user_registration = False
+    return config
+```
+
+`auth.create-admin` also rejects the built-in `admin123` password in production.
+Set `config.auth.default_admin_password` to a project-specific strong password
+before running the task.
+
 ## Current Recommendation For Asset Media
 
 For browser media rendering, the current recommended flow is cookie-based auth.

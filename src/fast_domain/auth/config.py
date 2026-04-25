@@ -3,6 +3,15 @@
 from dataclasses import dataclass, field
 
 
+DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
+DEFAULT_ADMIN_PASSWORD = "admin123"
+PRODUCTION_EXEC_ENVS = {"prod", "production"}
+
+
+class AuthProductionConfigError(RuntimeError):
+    """Raised when auth settings are unsafe for production."""
+
+
 @dataclass
 class AuthConfig:
     """認証関連の設定を集約
@@ -48,6 +57,7 @@ class AuthConfig:
 
     # ユーザー登録設定
     allow_user_registration: bool = field(default=True)
+    allow_user_registration_in_production: bool = field(default=False)
 
     # 初期管理者ユーザー設定（create-admin コマンド用）
     default_admin_email: str = field(default="admin@localhost")
@@ -84,3 +94,45 @@ class AuthConfig:
     def token_url(self) -> str:
         """BearerTransport用の相対パス（先頭の / を除く）"""
         return f"{self.base_path.lstrip('/')}/login"
+
+    @staticmethod
+    def is_production_env(exec_env: str | None) -> bool:
+        return (exec_env or "").strip().lower() in PRODUCTION_EXEC_ENVS
+
+    def validate_production_safety(self, *, exec_env: str | None) -> None:
+        """Fail fast when production auth settings are unsafe."""
+        if not self.enable or not self.is_production_env(exec_env):
+            return
+
+        errors: list[str] = []
+
+        if not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
+            errors.append("config.auth.secret_key must be set in production")
+
+        if self.enable_cookie and not self.cookie_secure:
+            errors.append("config.auth.cookie_secure must be True in production")
+
+        if self.allow_user_registration and not self.allow_user_registration_in_production:
+            errors.append(
+                "config.auth.allow_user_registration=True requires "
+                "config.auth.allow_user_registration_in_production=True in production"
+            )
+
+        if errors:
+            raise AuthProductionConfigError("; ".join(errors))
+
+    def get_runtime_secret_key(self, *, exec_env: str | None) -> str:
+        self.validate_production_safety(exec_env=exec_env)
+        return self.secret_key or DEFAULT_AUTH_SECRET_KEY
+
+    def validate_admin_password_for_environment(
+        self,
+        *,
+        password: str,
+        exec_env: str | None,
+    ) -> None:
+        if self.is_production_env(exec_env) and password == DEFAULT_ADMIN_PASSWORD:
+            raise AuthProductionConfigError(
+                "The default admin password is not allowed in production. "
+                "Set config.auth.default_admin_password to a project-specific strong password."
+            )

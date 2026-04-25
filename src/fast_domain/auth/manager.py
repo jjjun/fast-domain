@@ -13,6 +13,7 @@ from fastapi_users.password import PasswordHelper
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.models import User, UserRole
 from repom.database import get_async_db_session
 
@@ -126,9 +127,9 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
     try:
         from fast_domain.config import config
 
-        secret = config.auth.secret_key or "CHANGE_THIS_SECRET_KEY"
+        secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
     except ImportError:
-        secret = "CHANGE_THIS_SECRET_KEY"
+        secret = DEFAULT_AUTH_SECRET_KEY
 
     password_helper = get_password_helper()
 

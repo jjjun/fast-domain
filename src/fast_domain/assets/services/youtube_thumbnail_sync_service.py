@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from io import BytesIO
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
 import httpx
-from PIL import Image
 from sqlalchemy.orm import Session, joinedload
 
 from fast_domain.assets.models.asset_item import AssetType
@@ -18,6 +16,11 @@ from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, 
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.url_fetch_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -231,41 +234,61 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         max_size: int,
     ) -> bytes | None:
         """Try to download an image from a URL with security checks."""
-        parsed = urlparse(url)
-        if parsed.hostname not in allowed_hosts:
-            logger.warning("Thumbnail download blocked: host %s not in allowed list", parsed.hostname)
+        try:
+            current_url = validate_external_fetch_url(
+                url,
+                allowed_hosts=allowed_hosts,
+                allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
+            )
+        except ValueError as exc:
+            parsed = urlparse(url)
+            logger.warning("Thumbnail download blocked for host %s: %s", parsed.hostname, exc)
             return None
 
         try:
-            with httpx.Client(timeout=15, follow_redirects=True) as client:
-                with client.stream("GET", url) as response:
-                    if response.status_code != 200:
-                        return None
-
-                    content_type = response.headers.get("content-type", "")
-                    if not content_type.startswith("image/"):
-                        logger.warning("Thumbnail rejected: content-type %s", content_type)
-                        return None
-
-                    chunks = []
-                    total = 0
-                    for chunk in response.iter_bytes(chunk_size=8192):
-                        total += len(chunk)
-                        if total > max_size:
-                            logger.warning(
-                                "Thumbnail rejected: size exceeds %d bytes", max_size
+            with httpx.Client(timeout=15, follow_redirects=False) as client:
+                for _ in range(fast_domain_config.assets.external_fetch_max_redirects + 1):
+                    with client.stream("GET", current_url) as response:
+                        if 300 <= response.status_code < 400:
+                            current_url = validate_external_redirect_url(
+                                base_url=current_url,
+                                location=response.headers.get("location") or "",
+                                allowed_hosts=allowed_hosts,
+                                allow_private_networks=(
+                                    fast_domain_config.assets.external_fetch_allow_private_networks
+                                ),
                             )
+                            continue
+
+                        if response.status_code != 200:
                             return None
-                        chunks.append(chunk)
+
+                        content_type = response.headers.get("content-type", "")
+                        if not content_type.startswith("image/"):
+                            logger.warning("Thumbnail rejected: content-type %s", content_type)
+                            return None
+
+                        chunks = []
+                        total = 0
+                        for chunk in response.iter_bytes(chunk_size=8192):
+                            total += len(chunk)
+                            if total > max_size:
+                                logger.warning(
+                                    "Thumbnail rejected: size exceeds %d bytes", max_size
+                                )
+                                return None
+                            chunks.append(chunk)
+                        break
+                else:
+                    logger.warning("Thumbnail rejected: too many redirects")
+                    return None
 
             image_bytes = b"".join(chunks)
 
-            # Validate it's actually an image
             try:
-                img = Image.open(BytesIO(image_bytes))
-                img.verify()
-            except Exception:
-                logger.warning("Thumbnail rejected: not a valid image")
+                validate_image_bytes(image_bytes)
+            except Exception as exc:
+                logger.warning("Thumbnail rejected: %s", exc)
                 return None
 
             return image_bytes

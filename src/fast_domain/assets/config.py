@@ -41,6 +41,7 @@ class AssetConfig:
         default_factory=lambda: ["img.youtube.com", "i.ytimg.com"]
     )
     thumbnail_max_size_bytes: int = field(default=5 * 1024 * 1024)  # 5MB
+    image_max_pixels: int = field(default=50_000_000)
 
     # Thumbnail sync timing
     thumbnail_stale_after_hours: int = field(default=24 * 30)  # 30 days
@@ -54,6 +55,12 @@ class AssetConfig:
     site_check_timeout_seconds: int = field(default=10)
     site_check_stale_after_hours: int = field(default=24 * 7)  # 7 days
 
+    # External URL fetch security
+    external_fetch_allow_private_networks: bool = field(default=False)
+    external_fetch_allowed_hosts: list[str] | None = field(default=None)
+    external_fetch_max_redirects: int = field(default=5)
+    external_fetch_max_response_bytes: int = field(default=2 * 1024 * 1024)
+
     # Screenshot sync
     screenshot_enabled: bool = field(default=False)
     screenshot_max_size_bytes: int = field(default=10 * 1024 * 1024)  # 10MB
@@ -61,6 +68,9 @@ class AssetConfig:
     screenshot_viewport_width: int = field(default=1280)
     screenshot_viewport_height: int = field(default=800)
     screenshot_timeout_seconds: int = field(default=30)
+    screenshot_blocked_resource_types: list[str] = field(
+        default_factory=lambda: ["media", "font"]
+    )
     screenshot_allowed_formats: list[str] = field(
         default_factory=lambda: ["PNG", "JPEG"]
     )

@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
-from io import BytesIO
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
-from PIL import Image
 from requests import Response
 from sqlalchemy.orm import Session
 
@@ -21,7 +19,13 @@ from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
+from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.url_fetch_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
+from fast_domain.config import config as fast_domain_config
 from fast_domain.files import file_upload_service
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
@@ -136,26 +140,51 @@ class SyncAssetIngestionService:
         )
 
     def _download_image_bytes(self, url: str) -> tuple[bytes, str, str]:
-        parsed = urlparse((url or "").strip())
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValidationError("url must be a valid http/https URL")
+        cfg = fast_domain_config.assets
+        try:
+            current_url = validate_external_fetch_url(
+                url,
+                allowed_hosts=cfg.external_fetch_allowed_hosts,
+                allow_private_networks=cfg.external_fetch_allow_private_networks,
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
 
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
             try:
-                response = self.request_session.get(
-                    url,
-                    timeout=self.timeout_seconds,
-                    allow_redirects=True,
-                    stream=True,
-                )
+                response = self._get_with_redirect_guard(current_url)
                 response.raise_for_status()
-                return self._read_image_bytes_from_response(response, url=url)
+                return self._read_image_bytes_from_response(response, url=current_url)
             except (requests.RequestException, ValidationError) as exc:
                 last_error = exc
                 if isinstance(exc, ValidationError):
                     break
         raise ServiceError(f"Failed to download image from URL: {last_error}") from last_error
+
+    def _get_with_redirect_guard(self, url: str) -> Response:
+        cfg = fast_domain_config.assets
+        current_url = url
+        for _ in range(min(self.max_redirects, cfg.external_fetch_max_redirects) + 1):
+            response = self.request_session.get(
+                current_url,
+                timeout=self.timeout_seconds,
+                allow_redirects=False,
+                stream=True,
+            )
+            if 300 <= response.status_code < 400:
+                try:
+                    current_url = validate_external_redirect_url(
+                        base_url=current_url,
+                        location=response.headers.get("location") or "",
+                        allowed_hosts=cfg.external_fetch_allowed_hosts,
+                        allow_private_networks=cfg.external_fetch_allow_private_networks,
+                    )
+                except ValueError as exc:
+                    raise ValidationError(str(exc)) from exc
+                continue
+            return response
+        raise ValidationError("too many redirects while downloading image")
 
     def _prepare_image_create_data(
         self,
@@ -305,11 +334,7 @@ class SyncAssetIngestionService:
     def _resolve_image_dimensions(self, *, content: bytes, width: int, height: int) -> tuple[int, int]:
         if width > 0 and height > 0:
             return width, height
-        try:
-            image = Image.open(BytesIO(content))
-            detected_width, detected_height = image.size
-        except Exception as exc:
-            raise ValidationError(f"Failed to detect image dimensions: {exc}") from exc
+        _, (detected_width, detected_height) = validate_image_bytes(content)
         return (
             width if width > 0 else detected_width,
             height if height > 0 else detected_height,

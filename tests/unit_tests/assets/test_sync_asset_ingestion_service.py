@@ -181,6 +181,20 @@ def test_download_image_bytes_rejects_payload_over_limit():
         service._read_image_bytes_from_response(response, url="https://example.com/test.png")
 
 
+def test_download_image_bytes_rejects_redirect_to_private_network():
+    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+
+    service = SyncAssetIngestionService(session=Mock())
+    service.request_session = Mock()
+    service.request_session.get.return_value = SimpleNamespace(
+        status_code=302,
+        headers={"location": "http://127.0.0.1/private.png"},
+    )
+
+    with pytest.raises(ValidationError, match="non-public"):
+        service._get_with_redirect_guard("https://example.com/image.png")
+
+
 def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: pytest.MonkeyPatch):
     from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
 

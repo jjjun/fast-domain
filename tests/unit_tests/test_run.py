@@ -1,0 +1,41 @@
+"""Unit tests for the uvicorn entry point."""
+
+
+def test_main_enables_reload_only_in_development(monkeypatch):
+    from fast_domain import run as run_module
+
+    calls = {}
+
+    def fake_run(app_path, **kwargs):
+        calls["app_path"] = app_path
+        calls.update(kwargs)
+
+    monkeypatch.setattr(run_module.default_config, "exec_env", "dev")
+    monkeypatch.setattr(run_module, "_get_reload_dirs", lambda: ["src"])
+    monkeypatch.setattr(run_module.uvicorn, "run", fake_run)
+
+    run_module.main()
+
+    assert calls["app_path"] == "fast_domain:app"
+    assert calls["reload"] is True
+    assert calls["reload_dirs"] == ["src"]
+
+
+def test_main_disables_reload_outside_development(monkeypatch):
+    from fast_domain import run as run_module
+
+    calls = {}
+
+    def fake_run(app_path, **kwargs):
+        calls["app_path"] = app_path
+        calls.update(kwargs)
+
+    monkeypatch.setattr(run_module.default_config, "exec_env", "prod")
+    monkeypatch.setattr(run_module, "_get_reload_dirs", lambda: ["src"])
+    monkeypatch.setattr(run_module.uvicorn, "run", fake_run)
+
+    run_module.main()
+
+    assert calls["app_path"] == "fast_domain:app"
+    assert calls["reload"] is False
+    assert calls["reload_dirs"] is None

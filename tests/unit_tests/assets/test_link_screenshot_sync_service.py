@@ -1,6 +1,7 @@
 """Tests for LinkScreenshotSyncService."""
 
 from pathlib import Path
+import socket
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -147,14 +148,49 @@ class TestLinkScreenshotSyncService:
         assert result.status == "failed"
         assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.FAILED
 
-    def test_capture_screenshot_raises_without_playwright(self):
+    def test_capture_screenshot_raises_without_playwright(self, monkeypatch):
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        )
 
         with patch.dict("sys.modules", {"playwright": None, "playwright.sync_api": None}):
             with patch("builtins.__import__", side_effect=ImportError("No playwright")):
                 with pytest.raises((RuntimeError, ImportError)):
                     service._capture_screenshot("https://example.com")
+
+    def test_capture_screenshot_rejects_private_network_before_playwright_import(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        with pytest.raises(ValueError, match="non-public"):
+            service._capture_screenshot("http://127.0.0.1/admin")
+
+    def test_should_allow_screenshot_request_allows_public_document(self, monkeypatch):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        )
+
+        assert service._should_allow_screenshot_request("https://example.com", "document") is True
+
+    def test_should_allow_screenshot_request_blocks_private_subresource(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        assert service._should_allow_screenshot_request("http://127.0.0.1/secret", "image") is False
+
+    def test_should_allow_screenshot_request_blocks_configured_resource_type(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        assert service._should_allow_screenshot_request("https://example.com/font.woff2", "font") is False
 
     def test_sync_screenshots_mode_new_filters_correctly(self):
         session = Mock()

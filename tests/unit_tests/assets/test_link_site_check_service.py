@@ -177,3 +177,10 @@ class TestLinkSiteCheckService:
 
         assert code is None
         assert status == SiteCheckStatus.TIMEOUT
+
+    def test_fetch_status_rejects_private_network_url(self):
+        session = Mock()
+        service = LinkSiteCheckService(session=session)
+
+        with pytest.raises(ValueError, match="non-public"):
+            service._fetch_status("http://127.0.0.1/admin")

@@ -1,16 +1,23 @@
-# 初期管理者ユーザー作成ガイド
+# Default Admin User Creation
 
-fast-domain では、初期管理者ユーザー作成の正規導線として Invoke タスク `auth.create-admin` を提供します。
+fast-domain provides the Invoke task `auth.create-admin` as the supported path
+for creating an initial admin user.
 
-## 正規導線
+## Command
 
 ```bash
 poetry run invoke auth.create-admin
 ```
 
-このタスクは、`config.auth.default_admin_*` を使って管理者ユーザーを作成します。
+The task reads these settings:
 
-## 前提
+- `config.auth.default_admin_email`
+- `config.auth.default_admin_password`
+- `config.auth.default_admin_role`
+
+## Required Auth Settings
+
+`config.auth.enable` must be `True`.
 
 ```python
 def hook_config(config):
@@ -19,31 +26,37 @@ def hook_config(config):
     return config
 ```
 
-`config.auth.enable = True` でない場合、作成処理は失敗します。
+## Production Safety
 
-## 参照される設定
+When `config.exec_env` is `prod` or `production`, the task refuses unsafe
+defaults.
 
-- `config.auth.default_admin_email`
-- `config.auth.default_admin_password`
-- `config.auth.default_admin_role`
+Production requirements:
 
-現在の `AuthConfig` の既定値は、`src/fast_domain/auth/config.py` を基準に確認してください。
+- `config.auth.secret_key` must be set
+- if cookie auth is enabled, `config.auth.cookie_secure=True`
+- if public registration is enabled, also set
+  `config.auth.allow_user_registration_in_production=True`
+- `config.auth.default_admin_password` must not be `admin123`
 
-現状の既定値:
+Recommended production setup:
 
-- `default_admin_email = "admin@localhost"`
-- `default_admin_password = "admin123"`
-- `default_admin_role = "admin"`
+```python
+def hook_config(config):
+    config.exec_env = "production"
+    config.auth.enable = True
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
+    config.auth.cookie_secure = True
+    config.auth.allow_user_registration = False
+    config.auth.default_admin_email = "admin@example.com"
+    config.auth.default_admin_password = os.environ["FAST_DOMAIN_INITIAL_ADMIN_PASSWORD"]
+    config.auth.default_admin_role = "admin"
+    return config
+```
 
-## 実装位置
+## Direct Call
 
-- スクリプト本体: `src/fast_domain/auth/scripts/create_admin.py`
-- Invoke タスク: `src/fast_domain/auth/tasks/auth.py`
-- 公開名: `auth.create-admin`
-
-## 直接呼び出す場合
-
-Python から直接呼ぶ場合:
+Tests and one-off scripts can call the helper directly:
 
 ```python
 from fast_domain.auth.scripts.create_admin import create_admin_user
@@ -55,20 +68,9 @@ create_admin_user(
 )
 ```
 
-注意:
-
-- `create_admin_user()` 自体は関数引数にも default 値を持つ
-- 一方、`auth.create-admin` タスクは `config.auth.default_admin_*` を参照する
-- CLI / Invoke の挙動を確認したい場合は、関数の default 値ではなく config 側を見る
-
-## テスト時の使い方
-
-テストでは `session=db_test` を渡して使います。
+For tests, pass `session=db_test`:
 
 ```python
-from fast_domain.auth.scripts.create_admin import create_admin_user
-
-
 def test_create_admin(db_test, test_config):
     test_config.auth.enable = True
     test_config.auth.secret_key = "test-secret-key"
@@ -81,7 +83,13 @@ def test_create_admin(db_test, test_config):
     )
 ```
 
-## 関連ドキュメント
+## Implementation Locations
+
+- Script: `src/fast_domain/auth/scripts/create_admin.py`
+- Invoke task: `src/fast_domain/auth/tasks/auth.py`
+- Public task name: `auth.create-admin`
+
+## Related Documents
 
 - [Authentication Guide](./README.md)
 - [Implementation Check](./implementation_check.md)

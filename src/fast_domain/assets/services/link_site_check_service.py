@@ -13,6 +13,7 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, SiteCheckStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
         """Issue an HTTP HEAD request and return (http_status_code, SiteCheckStatus)."""
         timeout = fast_domain_config.assets.site_check_timeout_seconds
+        url = validate_external_fetch_url(
+            url,
+            allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts,
+            allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
+        )
         try:
             with httpx.Client(
                 follow_redirects=False,

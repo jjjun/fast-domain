@@ -44,6 +44,7 @@ from fast_domain.assets.serializers import serialize_asset_item, serialize_asset
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
 from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.config import config as fast_domain_config
@@ -439,9 +440,6 @@ async def upload_youtube_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload or replace a YouTube asset's thumbnail image."""
-    from io import BytesIO
-    from PIL import Image
-
     service = AssetItemService(session=session)
     asset = await service.get_asset_by_id(item_id)
     if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
@@ -459,17 +457,9 @@ async def upload_youtube_thumbnail(
         )
 
     try:
-        img = Image.open(BytesIO(contents))
-        img_format = (img.format or "").upper()
-        img.verify()
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Invalid image file") from exc
-
-    if img_format not in allowed_formats:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Image format must be one of: {', '.join(allowed_formats)}",
-        )
+        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Delete old file if exists
     youtube = asset.youtube
@@ -557,9 +547,6 @@ async def upload_link_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload or replace a Link asset's screenshot image."""
-    from io import BytesIO
-    from PIL import Image
-
     service = AssetItemService(session=session)
     asset = await service.get_asset_by_id(item_id)
     if asset is None or asset.type != AssetType.LINK or not asset.link:
@@ -576,17 +563,9 @@ async def upload_link_screenshot(
         )
 
     try:
-        img = Image.open(BytesIO(contents))
-        img_format = (img.format or "").upper()
-        img.verify()
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Invalid image file") from exc
-
-    if img_format not in allowed_formats:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Image format must be one of: {', '.join(allowed_formats)}",
-        )
+        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     link = asset.link
     if link.screenshot_storage_path:

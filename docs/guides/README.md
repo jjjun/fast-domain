@@ -1,5 +1,12 @@
 # fast-domain Guides
 
+## Production
+
+- [Production Guide](./production.md)
+- [Dependency Audit Guide](./dependency_audit.md)
+
+本番投入前は `EXEC_ENV`、docs/OpenAPI 公開、CORS、auth の安全設定を確認してください。
+
 `docs/guides/` は fast-domain の現行実装を確認するための入口です。
 仕様判断や設定判断を行うときは、まずこの配下の guide を確認してください。
 

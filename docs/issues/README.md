@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#085: balanced_fetch_for_screenshot_and_youtube](active/085_balanced_fetch_for_screenshot_and_youtube.md)
+現在 active issue はありません。
 
 ## ✅ Completed Issues
 
@@ -152,3 +152,9 @@ Fast Domain プロジェクトの問題管理。
 - [#082: youtube thumbnail pending cron merge](completed/082_youtube_thumbnail_pending_cron_merge.md)
 - [#083: move TaskLog cleanup under tasks namespace](completed/083_move_task_log_cleanup_under_tasks_namespace.md)
 - [#084: balanced_fetch_for_scheduled_tasks](completed/084_balanced_fetch_for_scheduled_tasks.md)
+- [#087: production_auth_safety_defaults](completed/087_production_auth_safety_defaults.md)
+- [#088: external_url_fetch_ssrf_controls](completed/088_external_url_fetch_ssrf_controls.md)
+- [#089: playwright_screenshot_sandbox_and_limits](completed/089_playwright_screenshot_sandbox_and_limits.md)
+- [#090: upload_and_image_processing_dos_limits](completed/090_upload_and_image_processing_dos_limits.md)
+- [#091: production_entrypoint_reload_and_docs_policy](completed/091_production_entrypoint_reload_and_docs_policy.md)
+- [#092: dependency_audit_before_production](completed/092_dependency_audit_before_production.md)

@@ -11,6 +11,13 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
+from fast_domain.assets.services.url_fetch_guard import (
+    UnsafeExternalUrlError,
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
+from fast_domain.config import config as fast_domain_config
+
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -144,6 +151,8 @@ class LinkStrategy(AssetTypeStrategy):
                 "site_name": metadata.get("site_name", ""),
                 "description": metadata.get("description", ""),
             }
+        except UnsafeExternalUrlError:
+            raise
         except Exception:
             return self._build_fallback_metadata(url)
 
@@ -156,12 +165,32 @@ class LinkStrategy(AssetTypeStrategy):
 
     async def _fetch_from_url_async(self, url: str) -> Dict[str, Any]:
         headers = {"User-Agent": _USER_AGENT}
+        cfg = fast_domain_config.assets
+        current_url = validate_external_fetch_url(
+            url,
+            allowed_hosts=cfg.external_fetch_allowed_hosts,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        )
 
-        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
-            response = await client.get(url, headers=headers)
-            response.raise_for_status()
+        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False) as client:
+            for _ in range(cfg.external_fetch_max_redirects + 1):
+                response = await client.get(current_url, headers=headers)
+                if 300 <= response.status_code < 400:
+                    location = response.headers.get("location")
+                    current_url = validate_external_redirect_url(
+                        base_url=current_url,
+                        location=location or "",
+                        allowed_hosts=cfg.external_fetch_allowed_hosts,
+                        allow_private_networks=cfg.external_fetch_allow_private_networks,
+                    )
+                    continue
+                response.raise_for_status()
+                content = response.content
+                if len(content) > cfg.external_fetch_max_response_bytes:
+                    raise UnsafeExternalUrlError("url response exceeds max size")
+                return self._extract_metadata_from_html(url=current_url, html=content)
 
-        return self._extract_metadata_from_html(url=url, html=response.content)
+        raise UnsafeExternalUrlError("too many redirects while fetching URL metadata")
 
     def _extract_metadata_from_html(self, *, url: str, html: bytes) -> Dict[str, Any]:
         soup = BeautifulSoup(html, "html.parser")

@@ -76,12 +76,20 @@ class FileUploadService:
             return str(absolute_path.name)
 
     async def save_file(self, file: UploadFile, file_path: Path) -> Dict[str, Any]:
-        contents = await file.read()
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        total_size = 0
+        try:
+            with open(file_path, "wb") as f:
+                while chunk := await file.read(1024 * 1024):
+                    total_size += len(chunk)
+                    if total_size > self.settings.max_file_size:
+                        raise FileSizeExceededError(total_size, self.settings.max_file_size)
+                    f.write(chunk)
+        except Exception:
+            if file_path.exists():
+                file_path.unlink()
+            raise
 
-        if len(contents) > self.settings.max_file_size:
-            raise FileSizeExceededError(len(contents), self.settings.max_file_size)
-
-        self.storage.save(file_path, contents)
         mime_type, _ = mimetypes.guess_type(file.filename)
         relative_path = self.get_relative_path(file_path)
 
@@ -89,7 +97,7 @@ class FileUploadService:
             "file_path": str(file_path),
             "relative_path": relative_path,
             "original_filename": file.filename,
-            "file_size": len(contents),
+            "file_size": total_size,
             "mime_type": mime_type,
             "file_extension": file_path.suffix.lower(),
         }

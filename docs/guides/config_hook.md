@@ -154,4 +154,34 @@ def hook_config(config):
 CONFIG_HOOK=myproject.config_hook:hook_config
 ```
 
-Last updated: 2026-03-28
+## Application Exposure Settings
+
+The application factory reads docs/OpenAPI and CORS settings from
+`FastDomainConfig` when explicit arguments are not passed to `create_app()`.
+Production projects should set these values in `CONFIG_HOOK` instead of
+depending on development defaults.
+
+```python
+def hook_config(config):
+    config.exec_env = "production"
+    config.docs_url = None
+    config.redoc_url = None
+    config.openapi_url = None
+    config.cors_allow_origins = ["https://app.example.com"]
+    return config
+```
+
+Relevant settings:
+
+- `config.docs_url`
+- `config.redoc_url`
+- `config.openapi_url`
+- `config.cors_allow_origins`
+- `config.cors_allow_credentials`
+- `config.cors_allow_methods`
+- `config.cors_allow_headers`
+- `config.cors_expose_headers`
+
+See [Production Guide](./production.md) for the recommended production baseline.
+
+Last updated: 2026-04-25
