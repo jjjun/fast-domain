@@ -2,6 +2,7 @@ import os
 import sys
 import pytest
 import pytest_asyncio
+from copy import deepcopy
 from pathlib import Path
 from typing import Callable, Any, Optional
 
@@ -190,6 +191,7 @@ def test_config():
         'model_excluded_dirs': config.model_excluded_dirs,
         'allowed_package_prefixes': config.allowed_package_prefixes,
         'model_import_strict': config.model_import_strict,
+        'auth': deepcopy(config.auth),
     }
 
     # テスト用デフォルト設定を適用
