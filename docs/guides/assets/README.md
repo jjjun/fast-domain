@@ -182,11 +182,21 @@ When an asset with the same identity already exists, the existing record is retu
 Assets can be filtered by `source` via the list API:
 
 ```
-GET /assets?source=ani_dani
+GET /assets/items?source=ani_dani
 ```
 
 The `AssetItemFilterParams.source` field is also available for repository-level filtering
 in consumer project services.
+
+Active source values can be discovered through the admin API:
+
+```
+GET /assets/sources
+```
+
+This endpoint returns source values that currently exist on active asset rows,
+with per-source counts. It does not define project-specific display labels or
+future source candidates with zero rows.
 
 ## Main Components
 

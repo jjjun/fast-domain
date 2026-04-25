@@ -20,6 +20,7 @@ Asset item endpoints:
 - `PATCH /assets/items/{item_id}`
 - `DELETE /assets/items/{item_id}`
 - `POST /assets/items/{item_id}/restore`
+- `GET /assets/sources`
 
 Create endpoints:
 
@@ -134,6 +135,25 @@ Rules:
 
 - file-backed active assets return `content_url = "/media/assets/{id}"`
 - non-file-backed assets return `content_url = null`
+
+## Source Discovery
+
+`GET /assets/sources` returns the distinct `AssetItemModel.source` values
+currently present on active asset rows, with counts:
+
+```json
+{
+  "items": [
+    {"value": "admin", "count": 12},
+    {"value": "ani_dani", "count": 240}
+  ]
+}
+```
+
+Use these values with `GET /assets/items?source=...` when building client-side
+source filters. The endpoint intentionally reports runtime data only; consumer
+projects remain responsible for source labels, grouping, and source candidates
+that do not yet have rows.
 
 ## Storage Layout
 

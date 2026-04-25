@@ -26,6 +26,7 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemLinkCreateResponse,
     AssetItemListResponse,
     AssetItemRestoreResponse,
+    AssetSourceListResponse,
     AssetItemTagCreate,
     AssetItemTagCreateResponse,
     AssetItemTagDeleteResponse,
@@ -255,6 +256,24 @@ async def read_asset_items(
         find_options["include_deleted"] = True
     records = await repo.find(filters=filters or None, **find_options)
     return list_response(serialize_asset_items(records))
+
+
+@router.get("/sources", response_model=AssetSourceListResponse)
+async def read_asset_sources(
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """List active asset registration sources for client-side filters."""
+    repo = AssetItemRepository(session=session)
+    source_counts = await repo.list_source_counts()
+    return {
+        "items": [
+            {
+                "value": source,
+                "count": count,
+            }
+            for source, count in source_counts
+        ]
+    }
 
 
 @router.get("/items/{item_id}", response_model=AssetItemDetailResponse)

@@ -71,6 +71,43 @@ def test_asset_list_allows_admin_user(assets_auth_client: TestClient):
     assert response.status_code == 200
 
 
+def test_asset_sources_requires_admin_authentication(assets_auth_client: TestClient):
+    response = assets_auth_client.get("/assets/sources")
+    assert response.status_code == 401
+
+
+def test_asset_sources_forbids_non_admin_user(assets_auth_client: TestClient):
+    user_auth = create_test_user_with_role(
+        assets_auth_client,
+        email="assets-sources-user@example.com",
+        role="user",
+    )
+
+    response = authenticated_request(
+        assets_auth_client,
+        "GET",
+        "/assets/sources",
+        user_auth["access_token"],
+    )
+    assert response.status_code == 403
+
+
+def test_asset_sources_allows_admin_user(assets_auth_client: TestClient):
+    admin_auth = create_test_user_with_role(
+        assets_auth_client,
+        email="assets-sources-admin@example.com",
+        role="admin",
+    )
+
+    response = authenticated_request(
+        assets_auth_client,
+        "GET",
+        "/assets/sources",
+        admin_auth["access_token"],
+    )
+    assert response.status_code == 200
+
+
 def test_asset_upload_forbids_non_admin_user(
     assets_auth_client: TestClient,
     configure_upload_dirs,

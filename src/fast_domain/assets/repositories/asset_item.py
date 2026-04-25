@@ -3,7 +3,7 @@ from typing import Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 
 class AssetItemFilterParams(FilterParams):
@@ -78,6 +78,17 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
             stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def list_source_counts(self) -> list[tuple[str, int]]:
+        """Return active asset counts grouped by registration source."""
+        stmt = (
+            select(AssetItemModel.source, func.count(AssetItemModel.id))
+            .where(AssetItemModel.deleted_at.is_(None))
+            .group_by(AssetItemModel.source)
+            .order_by(AssetItemModel.source.asc())
+        )
+        result = await self.session.execute(stmt)
+        return [(source, count) for source, count in result.all()]
 
 
 class SyncAssetItemRepository(BaseRepository[AssetItemModel]):

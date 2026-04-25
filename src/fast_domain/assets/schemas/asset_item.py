@@ -233,6 +233,19 @@ class AssetItemListResponse(BaseModel):
     total: int | None = None
 
 
+class AssetSourceResponse(BaseModel):
+    """One source option available for asset filtering."""
+
+    value: str
+    count: int
+
+
+class AssetSourceListResponse(BaseModel):
+    """Available asset source options."""
+
+    items: List[AssetSourceResponse]
+
+
 class AssetItemDetailResponse(BaseModel):
     """Asset detail response."""
 
