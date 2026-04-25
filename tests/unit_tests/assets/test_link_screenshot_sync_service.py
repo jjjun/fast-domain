@@ -106,6 +106,8 @@ class TestLinkScreenshotSyncService:
 
         assert result.status == "failed"
         assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.FAILED
+        assert asset.link.screenshot_attempted_at is not None
+        assert asset.link.screenshot_retry_count == 1
 
     def test_sync_screenshot_success(self, tmp_path):
         asset = self._make_asset_with_link()
@@ -129,6 +131,8 @@ class TestLinkScreenshotSyncService:
         assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.SYNCED
         assert asset.link.screenshot_storage_path == "assets/link/link_screenshot_1.png"
         assert asset.link.screenshot_synced_at is not None
+        assert asset.link.screenshot_attempted_at is not None
+        assert asset.link.screenshot_retry_count == 0
 
     def test_sync_screenshot_failed_on_capture_error(self, tmp_path):
         asset = self._make_asset_with_link()
@@ -147,6 +151,8 @@ class TestLinkScreenshotSyncService:
 
         assert result.status == "failed"
         assert asset.link.screenshot_sync_status == ScreenshotSyncStatus.FAILED
+        assert asset.link.screenshot_attempted_at is not None
+        assert asset.link.screenshot_retry_count == 1
 
     def test_capture_screenshot_raises_without_playwright(self, monkeypatch):
         session = Mock()

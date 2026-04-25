@@ -16,6 +16,8 @@ def _execute_check_link_sites(
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
+    retry_after_days: int | None = None,
+    max_retries: int | None = None,
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
@@ -26,6 +28,8 @@ def _execute_check_link_sites(
             asset_ids=asset_ids,
             limit=limit,
             force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
         )
 
     return {
@@ -102,6 +106,8 @@ def _execute_sync_link_screenshots(
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
+    retry_after_days: int | None = None,
+    max_retries: int | None = None,
 ) -> dict:
     from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
 
@@ -112,6 +118,8 @@ def _execute_sync_link_screenshots(
             asset_ids=asset_ids,
             limit=limit,
             force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
         )
 
     return {
@@ -175,12 +183,36 @@ def sync_screenshots(
 
 
 @task(track=True, arq_cron={"hour": 19, "minute": 45})
-def check_sites_failed(c):
+def check_sites_failed(
+    c,
+    limit: int = 30,
+    retry_after_days: int = None,
+    max_retries: int = None,
+    force: bool = False,
+):
     """Retry failed link site checks on a schedule."""
-    return _execute_check_link_sites(mode="failed", limit=30)
+    return _execute_check_link_sites(
+        mode="failed",
+        limit=limit,
+        retry_after_days=retry_after_days,
+        max_retries=max_retries,
+        force=force,
+    )
 
 
 @task(track=True, arq_cron={"hour": 20, "minute": 15})
-def sync_screenshots_failed(c):
+def sync_screenshots_failed(
+    c,
+    limit: int = 30,
+    retry_after_days: int = None,
+    max_retries: int = None,
+    force: bool = False,
+):
     """Retry failed link asset screenshot syncs on a schedule."""
-    return _execute_sync_link_screenshots(mode="failed", limit=30)
+    return _execute_sync_link_screenshots(
+        mode="failed",
+        limit=limit,
+        retry_after_days=retry_after_days,
+        max_retries=max_retries,
+        force=force,
+    )

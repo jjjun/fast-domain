@@ -158,3 +158,4 @@ Fast Domain プロジェクトの問題管理。
 - [#090: upload_and_image_processing_dos_limits](completed/090_upload_and_image_processing_dos_limits.md)
 - [#091: production_entrypoint_reload_and_docs_policy](completed/091_production_entrypoint_reload_and_docs_policy.md)
 - [#092: dependency_audit_before_production](completed/092_dependency_audit_before_production.md)
+- [#093: asset_failed_retry_policy](completed/093_asset_failed_retry_policy.md)

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Integer,
     String,
     ForeignKey,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -78,6 +79,30 @@ class AssetItemYoutubeModel(BaseModelAuto):
         nullable=True,
         default=None,
         info={'description': 'サムネイル最終同期日時'}
+    )
+    thumbnail_attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'サムネイル最終同期試行日時'}
+    )
+    thumbnail_retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'サムネイル同期の連続失敗リトライ回数'}
+    )
+    thumbnail_disabled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'サムネイル同期の自動再試行を停止した日時'}
+    )
+    thumbnail_disabled_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={'description': 'サムネイル同期の自動再試行停止理由'}
     )
     thumbnail_sync_status: Mapped[ThumbnailSyncStatus] = mapped_column(
         SQLEnum(

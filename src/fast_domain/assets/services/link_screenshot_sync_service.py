@@ -14,6 +14,12 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.retry_policy import (
+    apply_failed_retry_filters,
+    build_failed_retry_policy,
+    mark_retry_failure,
+    mark_retry_success,
+)
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
@@ -83,6 +89,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         if not link.url:
             link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
+            mark_retry_failure(
+                link,
+                attempted_at_attr="screenshot_attempted_at",
+                retry_count_attr="screenshot_retry_count",
+            )
             self.session.commit()
             return ScreenshotSyncResult(link_asset_id, "failed", "No URL")
 
@@ -90,6 +101,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             image_bytes = self._capture_screenshot(link.url)
             if image_bytes is None:
                 link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
+                mark_retry_failure(
+                    link,
+                    attempted_at_attr="screenshot_attempted_at",
+                    retry_count_attr="screenshot_retry_count",
+                )
                 self.session.commit()
                 return ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed")
 
@@ -97,6 +113,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             link.screenshot_storage_path = storage_path
             link.screenshot_synced_at = datetime.now(timezone.utc)
             link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
+            mark_retry_success(
+                link,
+                attempted_at_attr="screenshot_attempted_at",
+                retry_count_attr="screenshot_retry_count",
+            )
             self.session.commit()
             return ScreenshotSyncResult(link_asset_id, "synced")
         except Exception as exc:
@@ -104,6 +125,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             logger.error("Screenshot sync failed for asset %d: %s", link_asset_id, exc)
             try:
                 link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
+                mark_retry_failure(
+                    link,
+                    attempted_at_attr="screenshot_attempted_at",
+                    retry_count_attr="screenshot_retry_count",
+                )
                 self.session.commit()
             except Exception:
                 self.session.rollback()
@@ -116,13 +142,21 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[ScreenshotSyncResult]:
         """Sync screenshots for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
             return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
 
-        link_models = self._query_sync_candidates(mode=mode, limit=limit)
+        link_models = self._query_sync_candidates(
+            mode=mode,
+            limit=limit,
+            force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+        )
         return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
@@ -148,6 +182,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         *,
         mode: str,
         limit: int | None = None,
+        force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
         query = (
             self.session.query(AssetItemLinkModel)
@@ -161,6 +198,18 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         elif mode == "failed":
             query = query.filter(
                 AssetItemLinkModel.screenshot_sync_status == ScreenshotSyncStatus.FAILED
+            )
+            policy = build_failed_retry_policy(
+                retry_after_days=retry_after_days,
+                max_retries=max_retries,
+                force=force,
+            )
+            query = apply_failed_retry_filters(
+                query,
+                attempted_at_column=AssetItemLinkModel.screenshot_attempted_at,
+                retry_count_column=AssetItemLinkModel.screenshot_retry_count,
+                disabled_at_column=AssetItemLinkModel.screenshot_disabled_at,
+                policy=policy,
             )
         elif mode == "stale":
             stale_hours = fast_domain_config.assets.screenshot_stale_after_hours

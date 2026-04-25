@@ -17,6 +17,12 @@ from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.retry_policy import (
+    apply_failed_retry_filters,
+    build_failed_retry_policy,
+    mark_retry_failure,
+    mark_retry_success,
+)
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
@@ -93,6 +99,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
 
         if not youtube.thumbnail_url:
             youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
+            mark_retry_failure(
+                youtube,
+                attempted_at_attr="thumbnail_attempted_at",
+                retry_count_attr="thumbnail_retry_count",
+            )
             self.session.commit()
             return ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url")
 
@@ -100,6 +111,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             image_bytes = self._download_thumbnail(youtube)
             if image_bytes is None:
                 youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
+                mark_retry_failure(
+                    youtube,
+                    attempted_at_attr="thumbnail_attempted_at",
+                    retry_count_attr="thumbnail_retry_count",
+                )
                 self.session.commit()
                 return ThumbnailSyncResult(
                     youtube_asset_id, "failed", "Download failed for all URLs"
@@ -109,6 +125,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             youtube.thumbnail_storage_path = storage_path
             youtube.thumbnail_synced_at = datetime.now(timezone.utc)
             youtube.thumbnail_sync_status = ThumbnailSyncStatus.SYNCED
+            mark_retry_success(
+                youtube,
+                attempted_at_attr="thumbnail_attempted_at",
+                retry_count_attr="thumbnail_retry_count",
+            )
             self.session.commit()
             return ThumbnailSyncResult(youtube_asset_id, "synced")
         except Exception as exc:
@@ -116,6 +137,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             logger.error("Thumbnail sync failed for asset %d: %s", youtube_asset_id, exc)
             try:
                 youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
+                mark_retry_failure(
+                    youtube,
+                    attempted_at_attr="thumbnail_attempted_at",
+                    retry_count_attr="thumbnail_retry_count",
+                )
                 self.session.commit()
             except Exception:
                 self.session.rollback()
@@ -128,6 +154,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[ThumbnailSyncResult]:
         """Sync thumbnails for multiple youtube assets."""
         if asset_ids:
@@ -137,7 +165,13 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
                 for yt in youtube_models
             ]
 
-        youtube_models = self._query_sync_candidates(mode=mode, limit=limit)
+        youtube_models = self._query_sync_candidates(
+            mode=mode,
+            limit=limit,
+            force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+        )
         return [
             self._sync_thumbnail_model(yt, force=force)
             for yt in youtube_models
@@ -170,6 +204,9 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         *,
         mode: str,
         limit: int | None = None,
+        force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[AssetItemYoutubeModel]:
         """Query youtube models that need thumbnail sync based on mode."""
         query = (
@@ -181,6 +218,18 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.NONE)
         elif mode == "failed":
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.FAILED)
+            policy = build_failed_retry_policy(
+                retry_after_days=retry_after_days,
+                max_retries=max_retries,
+                force=force,
+            )
+            query = apply_failed_retry_filters(
+                query,
+                attempted_at_column=AssetItemYoutubeModel.thumbnail_attempted_at,
+                retry_count_column=AssetItemYoutubeModel.thumbnail_retry_count,
+                disabled_at_column=AssetItemYoutubeModel.thumbnail_disabled_at,
+                policy=policy,
+            )
         elif mode == "stale":
             stale_hours = fast_domain_config.assets.thumbnail_stale_after_hours
             cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)

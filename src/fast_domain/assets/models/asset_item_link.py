@@ -104,6 +104,30 @@ class AssetItemLinkModel(BaseModelAuto):
         default=None,
         info={'description': '最終サイト確認日時'}
     )
+    site_check_attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': '最終サイト確認試行日時'}
+    )
+    site_check_retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'サイト確認の連続失敗リトライ回数'}
+    )
+    site_check_disabled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'サイト確認の自動再試行を停止した日時'}
+    )
+    site_check_disabled_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={'description': 'サイト確認の自動再試行停止理由'}
+    )
     site_check_http_status: Mapped[Optional[int]] = mapped_column(
         Integer,
         nullable=True,
@@ -123,6 +147,30 @@ class AssetItemLinkModel(BaseModelAuto):
         nullable=True,
         default=None,
         info={'description': 'スクリーンショット最終取得日時'}
+    )
+    screenshot_attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'スクリーンショット最終取得試行日時'}
+    )
+    screenshot_retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'スクリーンショット取得の連続失敗リトライ回数'}
+    )
+    screenshot_disabled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'スクリーンショット取得の自動再試行を停止した日時'}
+    )
+    screenshot_disabled_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={'description': 'スクリーンショット取得の自動再試行停止理由'}
     )
     screenshot_sync_status: Mapped[ScreenshotSyncStatus] = mapped_column(
         SQLEnum(

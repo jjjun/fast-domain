@@ -26,6 +26,8 @@ class AssetConfig:
     purge_retention_days: int = field(default=3)
     verification_stale_after_hours: int = field(default=24 * 30)
     verification_ffprobe_binary: str = field(default="ffprobe")
+    failed_retry_after_days: int = field(default=7)
+    failed_max_retries: int = field(default=5)
     youtube_api_key: str | None = field(default=None)
     youtube_metadata_fetcher: Callable[[str], dict[str, Any]] | None = field(default=None, repr=False)
     audio_metadata_verifier: Callable[[Path], dict[str, Any]] | None = field(default=None, repr=False)

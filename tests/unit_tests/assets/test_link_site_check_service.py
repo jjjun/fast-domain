@@ -75,6 +75,8 @@ class TestLinkSiteCheckService:
         assert asset.link.site_check_status == SiteCheckStatus.OK
         assert asset.link.site_check_http_status == 200
         assert asset.link.site_checked_at is not None
+        assert asset.link.site_check_attempted_at is not None
+        assert asset.link.site_check_retry_count == 0
 
     def test_check_site_returns_redirect_on_301(self):
         asset = self._make_asset_with_link()
@@ -116,6 +118,8 @@ class TestLinkSiteCheckService:
 
         assert result.status == "error"
         assert asset.link.site_check_status == SiteCheckStatus.ERROR
+        assert asset.link.site_check_attempted_at is not None
+        assert asset.link.site_check_retry_count == 1
 
     def test_check_sites_mode_new_filters_correctly(self):
         session = Mock()

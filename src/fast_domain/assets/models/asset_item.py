@@ -114,6 +114,28 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         nullable=True,
         info={"description": "Timestamp of latest successful verification attempt"},
     )
+    verification_attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        info={"description": "Timestamp of latest verification attempt"},
+    )
+    verification_retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={"description": "Number of consecutive failed verification retry attempts"},
+    )
+    verification_disabled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        info={"description": "Timestamp when automatic failed verification retry was disabled"},
+    )
+    verification_disabled_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={"description": "Reason automatic failed verification retry was disabled"},
+    )
     verification_error: Mapped[str] = mapped_column(
         Text,
         nullable=False,

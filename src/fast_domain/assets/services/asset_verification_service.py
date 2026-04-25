@@ -15,6 +15,12 @@ from fast_domain.assets.models.asset_item import (
 )
 from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services.retry_policy import (
+    apply_failed_retry_filters,
+    build_failed_retry_policy,
+    mark_retry_failure,
+    mark_retry_success,
+)
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
 
@@ -73,6 +79,11 @@ class AssetVerificationService:
                 else AssetVerificationStatus.VERIFIED
             )
             asset.verified_at = datetime.now(timezone.utc)
+            mark_retry_success(
+                asset,
+                attempted_at_attr="verification_attempted_at",
+                retry_count_attr="verification_retry_count",
+            )
             asset.verification_error = ""
 
             self.session.add(
@@ -104,6 +115,11 @@ class AssetVerificationService:
             logger.warning("Asset verification failed for asset_id=%s: %s", asset_id, exc)
             asset.verification_status = AssetVerificationStatus.VERIFICATION_FAILED
             asset.verification_error = str(exc)
+            mark_retry_failure(
+                asset,
+                attempted_at_attr="verification_attempted_at",
+                retry_count_attr="verification_retry_count",
+            )
             self.session.add(
                 AssetItemVerificationLogModel(
                     asset_item_id=asset.id,
@@ -133,8 +149,17 @@ class AssetVerificationService:
         limit: int | None = None,
         mode: str = "new",
         source: str = "scheduled",
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
+        force: bool = False,
     ) -> list[AssetVerificationResult]:
-        target_ids = asset_ids or self.list_candidate_ids(limit=limit, mode=mode)
+        target_ids = asset_ids or self.list_candidate_ids(
+            limit=limit,
+            mode=mode,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
+        )
         return [self.verify_asset(asset_id, source=source) for asset_id in target_ids]
 
     def verify_assets_balanced(
@@ -152,7 +177,15 @@ class AssetVerificationService:
         )
         return [self.verify_asset(asset_id, source=source) for asset_id in ids]
 
-    def list_candidate_ids(self, *, limit: int | None = None, mode: str = "new") -> list[int]:
+    def list_candidate_ids(
+        self,
+        *,
+        limit: int | None = None,
+        mode: str = "new",
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
+        force: bool = False,
+    ) -> list[int]:
         query = self.session.query(AssetItemModel.id).filter(
             AssetItemModel.deleted_at.is_(None),
             AssetItemModel.type.in_(list(self.SUPPORTED_TYPES)),
@@ -163,6 +196,18 @@ class AssetVerificationService:
         elif mode == "failed":
             query = query.filter(
                 AssetItemModel.verification_status == AssetVerificationStatus.VERIFICATION_FAILED
+            )
+            policy = build_failed_retry_policy(
+                retry_after_days=retry_after_days,
+                max_retries=max_retries,
+                force=force,
+            )
+            query = apply_failed_retry_filters(
+                query,
+                attempted_at_column=AssetItemModel.verification_attempted_at,
+                retry_count_column=AssetItemModel.verification_retry_count,
+                disabled_at_column=AssetItemModel.verification_disabled_at,
+                policy=policy,
             )
         elif mode == "stale":
             stale_before = datetime.now(timezone.utc) - timedelta(

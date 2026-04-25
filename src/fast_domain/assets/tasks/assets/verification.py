@@ -12,6 +12,9 @@ def _execute_verify_assets(
     limit: int | None = None,
     mode: str = "new",
     source: str = "scheduled",
+    retry_after_days: int | None = None,
+    max_retries: int | None = None,
+    force: bool = False,
 ) -> dict:
     with get_reusable_sync_transaction() as session:
         service = AssetVerificationService(session=session)
@@ -20,6 +23,9 @@ def _execute_verify_assets(
             limit=limit,
             mode=mode,
             source=source,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
         )
 
     return {
@@ -66,10 +72,19 @@ def verify(c, asset_ids: str = None, limit: int = None):
     return _execute_verify_assets_balanced(limit=limit, source="manual")
 
 
-def verify_failed(c):
+def verify_failed(
+    c,
+    limit: int = 50,
+    retry_after_days: int = None,
+    max_retries: int = None,
+    force: bool = False,
+):
     """Retry failed asset verification records on a schedule."""
     return _execute_verify_assets(
-        limit=50,
+        limit=limit,
         mode="failed",
         source="arq-cron",
+        retry_after_days=retry_after_days,
+        max_retries=max_retries,
+        force=force,
     )

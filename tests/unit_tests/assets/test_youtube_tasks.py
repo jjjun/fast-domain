@@ -1,4 +1,4 @@
-from fast_domain.assets.tasks.assets.youtube import sync_thumbnails
+from fast_domain.assets.tasks.assets.youtube import sync_thumbnails, sync_thumbnails_failed
 
 
 def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
@@ -17,3 +17,42 @@ def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
 
     assert captured == {"limit": 100, "force": False}
     assert result["processed_count"] == 0
+
+
+def test_sync_thumbnails_failed_uses_failed_mode_with_retry_policy(monkeypatch):
+    captured = {}
+
+    def fake_execute(
+        *,
+        mode,
+        asset_ids=None,
+        limit=None,
+        force=False,
+        retry_after_days=None,
+        max_retries=None,
+    ):
+        captured.update(
+            {
+                "mode": mode,
+                "limit": limit,
+                "retry_after_days": retry_after_days,
+                "max_retries": max_retries,
+                "force": force,
+            }
+        )
+        return {"mode": mode, "synced_count": 0, "failed_count": 0, "skipped_count": 0, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_sync_youtube_thumbnails",
+        fake_execute,
+    )
+
+    sync_thumbnails_failed.body(None, retry_after_days=6, max_retries=2, force=True)
+
+    assert captured == {
+        "mode": "failed",
+        "limit": 50,
+        "retry_after_days": 6,
+        "max_retries": 2,
+        "force": True,
+    }

@@ -128,6 +128,20 @@ For unit tests, prefer local model builders such as `tests/fixtures/assets.py`.
 - soft delete hides records from normal read
 - purge removes old soft-deleted records and owned files
 - link relation rows are deleted by cascade when the asset row is deleted
+- failed maintenance task candidate selection respects retry metadata such as retry window, max retries, disabled flags, and force mode
+
+### Failed Maintenance Retry Tests
+
+Use integration tests for failed retry policy because the behavior depends on SQL filtering against persisted timestamps and counters.
+
+Cover each failed maintenance family separately:
+
+- asset verification: `verification_attempted_at`, `verification_retry_count`, `verification_disabled_at`
+- link site checks: `site_check_attempted_at`, `site_check_retry_count`, `site_check_disabled_at`
+- link screenshots: `screenshot_attempted_at`, `screenshot_retry_count`, `screenshot_disabled_at`
+- YouTube thumbnails: `thumbnail_attempted_at`, `thumbnail_retry_count`, `thumbnail_disabled_at`
+
+Tests should assert that old failed records are selected, recent/maxed/disabled records are skipped, and `force=True` includes otherwise skipped failed records. Also assert that reaching `max_retries` does not set a disabled timestamp.
 
 ### Avoid These Anti-Patterns
 

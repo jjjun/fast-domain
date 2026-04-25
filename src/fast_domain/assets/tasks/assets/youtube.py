@@ -16,6 +16,8 @@ def _execute_sync_youtube_thumbnails(
     asset_ids: list[int] | None = None,
     limit: int | None = None,
     force: bool = False,
+    retry_after_days: int | None = None,
+    max_retries: int | None = None,
 ) -> dict:
     from fast_domain.assets.services.youtube_thumbnail_sync_service import (
         YoutubeThumbnailSyncService,
@@ -28,6 +30,8 @@ def _execute_sync_youtube_thumbnails(
             asset_ids=asset_ids,
             limit=limit,
             force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
         )
 
     return {
@@ -96,9 +100,18 @@ def sync_thumbnails(
 
 
 @task(track=True, arq_cron={"hour": 20, "minute": 45})
-def sync_thumbnails_failed(c):
+def sync_thumbnails_failed(
+    c,
+    limit: int = 50,
+    retry_after_days: int = None,
+    max_retries: int = None,
+    force: bool = False,
+):
     """Retry failed YouTube thumbnail syncs on a schedule."""
     return _execute_sync_youtube_thumbnails(
         mode="failed",
-        limit=50,
+        limit=limit,
+        retry_after_days=retry_after_days,
+        max_retries=max_retries,
+        force=force,
     )

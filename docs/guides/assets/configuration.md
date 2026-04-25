@@ -12,20 +12,36 @@ Current fields:
 - `router_path`
 - `model_location`
 - `task_packages`
+- `arq_definition_packages`
 - `purge_retention_days`
 - `verification_stale_after_hours`
 - `verification_ffprobe_binary`
+- `failed_retry_after_days`
+- `failed_max_retries`
 - `youtube_api_key`
 - `youtube_metadata_fetcher`
 - `audio_metadata_verifier`
 - `video_metadata_verifier`
 - `soft_delete_relation_cleanup`
 - `purge_relation_cleanup`
+- `thumbnail_allowed_hosts`
+- `thumbnail_max_size_bytes`
+- `thumbnail_stale_after_hours`
+- `thumbnail_allowed_formats`
+- `site_check_timeout_seconds`
+- `site_check_stale_after_hours`
 - `external_fetch_allow_private_networks`
 - `external_fetch_allowed_hosts`
 - `external_fetch_max_redirects`
 - `external_fetch_max_response_bytes`
+- `screenshot_enabled`
+- `screenshot_max_size_bytes`
+- `screenshot_stale_after_hours`
+- `screenshot_viewport_width`
+- `screenshot_viewport_height`
+- `screenshot_timeout_seconds`
 - `screenshot_blocked_resource_types`
+- `screenshot_allowed_formats`
 - `image_max_pixels`
 
 ## Default Values
@@ -33,23 +49,39 @@ Current fields:
 ```python
 AssetConfig(
     enable=False,
-    router_path="fast_domain.assets",
+    router_path="fast_domain.assets.api",
     model_location="fast_domain.assets",
     task_packages="fast_domain.assets.tasks",
+    arq_definition_packages="fast_domain.assets.arq.arq_defs",
     purge_retention_days=3,
     verification_stale_after_hours=24 * 30,
     verification_ffprobe_binary="ffprobe",
+    failed_retry_after_days=7,
+    failed_max_retries=5,
     youtube_api_key=None,
     youtube_metadata_fetcher=None,
     audio_metadata_verifier=None,
     video_metadata_verifier=None,
     soft_delete_relation_cleanup=None,
     purge_relation_cleanup=None,
+    thumbnail_allowed_hosts=["img.youtube.com", "i.ytimg.com"],
+    thumbnail_max_size_bytes=5 * 1024 * 1024,
+    thumbnail_stale_after_hours=24 * 30,
+    thumbnail_allowed_formats=["JPEG", "PNG", "WEBP"],
+    site_check_timeout_seconds=10,
+    site_check_stale_after_hours=24 * 7,
     external_fetch_allow_private_networks=False,
     external_fetch_allowed_hosts=None,
     external_fetch_max_redirects=5,
     external_fetch_max_response_bytes=2 * 1024 * 1024,
+    screenshot_enabled=False,
+    screenshot_max_size_bytes=10 * 1024 * 1024,
+    screenshot_stale_after_hours=24 * 30,
+    screenshot_viewport_width=1280,
+    screenshot_viewport_height=800,
+    screenshot_timeout_seconds=30,
     screenshot_blocked_resource_types=["media", "font"],
+    screenshot_allowed_formats=["PNG", "JPEG"],
     image_max_pixels=50_000_000,
 )
 ```
@@ -68,6 +100,9 @@ AssetConfig(
 `task_packages`
 : Task package list for invoke discovery. Use `get_task_packages()` when the value may be a string or list.
 
+`arq_definition_packages`
+: Arq worker definition package list for assets cron/job discovery.
+
 `purge_retention_days`
 : Soft-deleted assets become purge candidates after this many days.
 
@@ -76,6 +111,12 @@ AssetConfig(
 
 `verification_ffprobe_binary`
 : Binary name or absolute path used by the built-in audio/video verifier when project callbacks are not supplied.
+
+`failed_retry_after_days`
+: Default retry window for failed asset maintenance tasks. A failed record is eligible for automatic retry only when it has never been attempted or the last attempt is at least this many days old. The default applies uniformly to verification, link site checks, link screenshots, and YouTube thumbnails.
+
+`failed_max_retries`
+: Default maximum consecutive retry count for failed asset maintenance tasks. Reaching this count only stops automatic retry selection; it does not set any `*_disabled_at` field.
 
 `youtube_api_key`
 : Optional YouTube Data API key. When omitted, YouTube assets still work, but metadata falls back to minimal values derived from the URL and video ID.
@@ -105,6 +146,24 @@ def cleanup(session: Session, asset_id: int) -> None:
     ...
 ```
 
+`thumbnail_allowed_hosts`
+: Host allowlist for automatic YouTube thumbnail downloads. Keep this narrow unless a project-specific metadata fetcher returns other trusted thumbnail hosts.
+
+`thumbnail_max_size_bytes`
+: Maximum downloaded thumbnail response size.
+
+`thumbnail_stale_after_hours`
+: Age threshold used by thumbnail sync balanced mode when rechecking stale thumbnail records.
+
+`thumbnail_allowed_formats`
+: Image formats accepted by thumbnail validation.
+
+`site_check_timeout_seconds`
+: Timeout used by link site health checks.
+
+`site_check_stale_after_hours`
+: Age threshold used by link site check balanced mode when rechecking stale link records.
+
 `external_fetch_allow_private_networks`
 : Controls SSRF protection for server-side URL fetches. The default is `False`, which rejects hosts that resolve to non-public IP addresses such as loopback, private, link-local, and metadata-service ranges. Only set this to `True` in a trusted internal deployment where those URLs are intentional.
 
@@ -117,11 +176,61 @@ def cleanup(session: Session, asset_id: int) -> None:
 `external_fetch_max_response_bytes`
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
+`screenshot_enabled`
+: Enables Playwright-based link screenshot sync. The default is `False`.
+
+`screenshot_max_size_bytes`
+: Maximum screenshot file size accepted after capture.
+
+`screenshot_stale_after_hours`
+: Age threshold used by screenshot sync balanced mode when rechecking stale screenshot records.
+
+`screenshot_viewport_width`
+: Playwright viewport width for link screenshot capture.
+
+`screenshot_viewport_height`
+: Playwright viewport height for link screenshot capture.
+
+`screenshot_timeout_seconds`
+: Page navigation and screenshot timeout.
+
 `screenshot_blocked_resource_types`
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
 
+`screenshot_allowed_formats`
+: Image formats accepted by screenshot validation.
+
 `image_max_pixels`
 : Maximum pixel count accepted by shared Pillow-based image validation. This applies to thumbnail upload, screenshot upload, downloaded thumbnails, and image ingestion paths that need server-side dimension detection.
+
+## Failed Task Retry Policy
+
+The failed maintenance tasks share one retry policy:
+
+- `assets.verify-failed`
+- `assets.link.check-sites-failed`
+- `assets.link.sync-screenshots-failed`
+- `assets.youtube.sync-thumbnails-failed`
+
+Each task supports:
+
+- `limit`: maximum records processed in one run
+- `retry_after_days`: override for `config.assets.failed_retry_after_days`
+- `max_retries`: override for `config.assets.failed_max_retries`
+- `force`: when true, ignore retry window, max retries, and disabled flags
+
+Normal cron runs exclude records that have a `*_disabled_at` value. They also exclude records whose retry count has reached `max_retries`, but reaching `max_retries` does not automatically set `*_disabled_at`. Use disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
+
+The four failed task families keep separate metadata:
+
+| Task | Attempted field | Retry count field | Disabled field |
+|------|-----------------|-------------------|----------------|
+| `assets.verify-failed` | `verification_attempted_at` | `verification_retry_count` | `verification_disabled_at` |
+| `assets.link.check-sites-failed` | `site_check_attempted_at` | `site_check_retry_count` | `site_check_disabled_at` |
+| `assets.link.sync-screenshots-failed` | `screenshot_attempted_at` | `screenshot_retry_count` | `screenshot_disabled_at` |
+| `assets.youtube.sync-thumbnails-failed` | `thumbnail_attempted_at` | `thumbnail_retry_count` | `thumbnail_disabled_at` |
+
+Successful processing resets the corresponding retry count to `0`. Failed processing increments the corresponding retry count and updates the attempted timestamp.
 
 ## External Fetch Security
 
@@ -242,9 +351,10 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.verify-failed`
 - `assets.link.check-sites`
 - `assets.link.sync-screenshots`
-- `assets.link.sync-failed-screenshots`
+- `assets.link.check-sites-failed`
+- `assets.link.sync-screenshots-failed`
 - `assets.youtube.sync-thumbnails`
-- `assets.youtube.sync-failed-thumbnails`
+- `assets.youtube.sync-thumbnails-failed`
 
 `assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
@@ -255,28 +365,42 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `asset_ids="1,2,3"` for explicit rechecks (bypasses balanced, processes given IDs directly)
 - `limit` (optional, defaults to 100) for balanced execution
 - balanced mode by default: fills half the quota with new items, remainder with stale
-- cron execution at 03:30
+- cron execution at 19:00
 
 `assets.link.check-sites` supports:
 
 - `asset_ids="1,2,3"` for explicit checks (bypasses balanced)
 - `limit` (default `50`) for balanced execution
 - balanced mode by default: fills half the quota with new items, remainder with stale
-- cron execution at 03:00
+- cron execution at 19:30
 
 `assets.link.sync-screenshots` supports:
 
 - `asset_ids="1,2,3"` for explicit screenshot syncs (bypasses balanced)
 - `limit` (default `50`) for balanced execution
 - balanced mode by default: fills half the quota with new items, remainder with stale
-- cron execution at 05:00
+- cron execution at 20:00
 
 `assets.youtube.sync-thumbnails` supports:
 
 - `asset_ids="1,2,3"` for explicit thumbnail syncs (bypasses balanced)
 - `limit` (default `100`) for balanced execution
 - balanced mode by default: fills half the quota with new items, remainder with stale
-- cron execution at 04:00
+- cron execution at 20:30
+
+Failed task variants support the shared failed retry policy described above. Their default limits are:
+
+- `assets.verify-failed`: `limit=50`
+- `assets.link.check-sites-failed`: `limit=30`
+- `assets.link.sync-screenshots-failed`: `limit=30`
+- `assets.youtube.sync-thumbnails-failed`: `limit=50`
+
+Their cron times are:
+
+- `assets.verify-failed`: 19:00
+- `assets.link.check-sites-failed`: 19:45
+- `assets.link.sync-screenshots-failed`: 20:15
+- `assets.youtube.sync-thumbnails-failed`: 20:45
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.
@@ -286,9 +410,9 @@ The current split is:
 - `verify_asset_job`
   - normal Arq job for per-asset queue execution
 - `assets.verify`
-  - invoke task with `arq_cron` (03:30), balanced new + stale
+  - invoke task with `arq_cron` (19:00), balanced new + stale
 - `assets.verify-failed`
-  - invoke task with `arq_cron` (every 6 hours), retries failed records
+  - invoke task with `arq_cron` (19:00), retries failed records using the shared failed retry policy
 
 Assets registers these through `src/fast_domain/assets/arq/arq_defs.py`.
 

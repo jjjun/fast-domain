@@ -102,6 +102,8 @@ class TestThumbnailSyncService:
         result = service.sync_thumbnail(1)
         assert result.status == "failed"
         assert asset.youtube.thumbnail_sync_status == "failed"
+        assert asset.youtube.thumbnail_attempted_at is not None
+        assert asset.youtube.thumbnail_retry_count == 1
 
     def test_sync_thumbnail_success(self, tmp_path):
         asset = self._make_asset_with_youtube()
@@ -120,6 +122,8 @@ class TestThumbnailSyncService:
         assert asset.youtube.thumbnail_storage_path == "assets/general/thumb.jpg"
         assert asset.youtube.thumbnail_sync_status == "synced"
         assert asset.youtube.thumbnail_synced_at is not None
+        assert asset.youtube.thumbnail_attempted_at is not None
+        assert asset.youtube.thumbnail_retry_count == 0
 
     def test_sync_thumbnail_download_failure(self):
         asset = self._make_asset_with_youtube()
@@ -134,6 +138,8 @@ class TestThumbnailSyncService:
 
         assert result.status == "failed"
         assert asset.youtube.thumbnail_sync_status == "failed"
+        assert asset.youtube.thumbnail_attempted_at is not None
+        assert asset.youtube.thumbnail_retry_count == 1
 
     def _make_fake_jpeg(self) -> bytes:
         """Create minimal valid JPEG bytes for testing."""

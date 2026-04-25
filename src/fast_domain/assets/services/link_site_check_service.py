@@ -13,6 +13,12 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, SiteCheckStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.retry_policy import (
+    apply_failed_retry_filters,
+    build_failed_retry_policy,
+    mark_retry_failure,
+    mark_retry_success,
+)
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
@@ -62,6 +68,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
 
         if not link.url:
             link.site_check_status = SiteCheckStatus.ERROR
+            mark_retry_failure(
+                link,
+                attempted_at_attr="site_check_attempted_at",
+                retry_count_attr="site_check_retry_count",
+            )
             self.session.commit()
             return SiteCheckResult(link_asset_id, "error", message="No URL")
 
@@ -70,6 +81,18 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             link.site_check_status = check_status
             link.site_checked_at = datetime.now(timezone.utc)
             link.site_check_http_status = http_status
+            if check_status in {SiteCheckStatus.OK, SiteCheckStatus.REDIRECT}:
+                mark_retry_success(
+                    link,
+                    attempted_at_attr="site_check_attempted_at",
+                    retry_count_attr="site_check_retry_count",
+                )
+            else:
+                mark_retry_failure(
+                    link,
+                    attempted_at_attr="site_check_attempted_at",
+                    retry_count_attr="site_check_retry_count",
+                )
             self.session.commit()
             return SiteCheckResult(link_asset_id, check_status.value, http_status)
         except Exception as exc:
@@ -78,6 +101,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             try:
                 link.site_check_status = SiteCheckStatus.ERROR
                 link.site_checked_at = datetime.now(timezone.utc)
+                mark_retry_failure(
+                    link,
+                    attempted_at_attr="site_check_attempted_at",
+                    retry_count_attr="site_check_retry_count",
+                )
                 self.session.commit()
             except Exception:
                 self.session.rollback()
@@ -116,13 +144,21 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         asset_ids: list[int] | None = None,
         limit: int | None = None,
         force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[SiteCheckResult]:
         """Check site health for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
             return [self._check_link_model(lm, force=force) for lm in link_models]
 
-        link_models = self._query_check_candidates(mode=mode, limit=limit)
+        link_models = self._query_check_candidates(
+            mode=mode,
+            limit=limit,
+            force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+        )
         return [self._check_link_model(lm, force=force) for lm in link_models]
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
@@ -148,6 +184,9 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         *,
         mode: str,
         limit: int | None = None,
+        force: bool = False,
+        retry_after_days: int | None = None,
+        max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
         query = (
             self.session.query(AssetItemLinkModel)
@@ -160,6 +199,18 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             query = query.filter(AssetItemLinkModel.site_check_status.in_([
                 SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT,
             ]))
+            policy = build_failed_retry_policy(
+                retry_after_days=retry_after_days,
+                max_retries=max_retries,
+                force=force,
+            )
+            query = apply_failed_retry_filters(
+                query,
+                attempted_at_column=AssetItemLinkModel.site_check_attempted_at,
+                retry_count_column=AssetItemLinkModel.site_check_retry_count,
+                disabled_at_column=AssetItemLinkModel.site_check_disabled_at,
+                policy=policy,
+            )
         elif mode == "stale":
             stale_hours = fast_domain_config.assets.site_check_stale_after_hours
             cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)

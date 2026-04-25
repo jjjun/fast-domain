@@ -1,6 +1,6 @@
 import pytest
 
-from fast_domain.assets.tasks.assets import purge, restore, verify
+from fast_domain.assets.tasks.assets import purge, restore, verify, verify_failed
 
 
 def test_purge_assets_task_exposes_tracking_and_api_flags():
@@ -183,6 +183,50 @@ def test_verify_assets_task_with_explicit_limit_passes_to_balanced(monkeypatch):
     verify.body(None, limit=50)
 
     assert captured["limit"] == 50
+
+
+def test_verify_failed_uses_failed_mode_with_retry_policy(monkeypatch):
+    captured = {}
+
+    def fake_execute_verify_assets(
+        asset_ids=None,
+        *,
+        limit=None,
+        mode="new",
+        source="scheduled",
+        retry_after_days=None,
+        max_retries=None,
+        force=False,
+    ):
+        captured.update(
+            {
+                "asset_ids": asset_ids,
+                "mode": mode,
+                "limit": limit,
+                "source": source,
+                "retry_after_days": retry_after_days,
+                "max_retries": max_retries,
+                "force": force,
+            }
+        )
+        return {"mode": mode, "failed_count": 0, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
+        fake_execute_verify_assets,
+    )
+
+    verify_failed.body(None, retry_after_days=5, max_retries=2, force=True)
+
+    assert captured == {
+        "asset_ids": None,
+        "mode": "failed",
+        "limit": 50,
+        "source": "arq-cron",
+        "retry_after_days": 5,
+        "max_retries": 2,
+        "force": True,
+    }
 
 
 def test_verify_assets_task_has_cron_schedule():
