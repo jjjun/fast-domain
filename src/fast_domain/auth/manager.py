@@ -36,6 +36,14 @@ def normalize_avatar_url(avatar_url: Optional[str]) -> Optional[str]:
     return stripped if stripped else None
 
 
+def normalize_bio(bio: Optional[str]) -> Optional[str]:
+    """Normalize a profile bio before persistence."""
+    if not isinstance(bio, str):
+        return None
+    stripped = bio.strip()
+    return stripped[:1000] if stripped else None
+
+
 def normalize_role(role: str) -> str:
     """Normalize a role string before persistence."""
     normalized = role.strip()
@@ -111,6 +119,8 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         user_create.display_name = normalize_display_name(user_create.display_name)
         if hasattr(user_create, "avatar_url"):
             user_create.avatar_url = normalize_avatar_url(user_create.avatar_url)
+        if hasattr(user_create, "bio"):
+            user_create.bio = normalize_bio(user_create.bio)
 
         return await super().create(user_create, safe=safe, request=request)
 

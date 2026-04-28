@@ -16,6 +16,7 @@ from fast_domain.auth.backend import (
 from fast_domain.auth.manager import (
     get_user_manager,
     normalize_avatar_url,
+    normalize_bio,
     normalize_display_name,
     normalize_role,
 )
@@ -141,6 +142,7 @@ def create_auth_router() -> APIRouter:
                 password=payload.password,
                 display_name=payload.display_name,
                 avatar_url=payload.avatar_url,
+                bio=payload.bio,
                 role=None,
             )
             try:
@@ -177,6 +179,7 @@ def create_auth_router() -> APIRouter:
             password=payload.password,
             display_name=payload.display_name,
             avatar_url=payload.avatar_url,
+            bio=payload.bio,
             role=normalize_role(payload.role),
         )
         try:
@@ -257,6 +260,8 @@ def create_auth_router() -> APIRouter:
             user.is_active = updates["is_active"]
         if "avatar_url" in updates:
             user.avatar_url = normalize_avatar_url(updates["avatar_url"])
+        if "bio" in updates:
+            user.bio = normalize_bio(updates["bio"])
 
         # is_superuser は DB / FastAPI Users 互換のためカラムとして残しているが
         # fast-domain の認可ロジックでは role を正とする（Issue #057）
@@ -331,6 +336,8 @@ def create_auth_router() -> APIRouter:
 
         if "avatar_url" in updates:
             user.avatar_url = normalize_avatar_url(updates["avatar_url"])
+        if "bio" in updates:
+            user.bio = normalize_bio(updates["bio"])
 
         session.add(user)
         await session.commit()
@@ -341,6 +348,7 @@ def create_auth_router() -> APIRouter:
             email=user.email,
             display_name=user.display_name,
             avatar_url=user.avatar_url,
+            bio=user.bio,
         )
 
     return auth_router

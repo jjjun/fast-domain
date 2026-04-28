@@ -14,6 +14,7 @@ class TestAuthenticationEndpoints:
                 "email": "newuser@example.com",
                 "password": "SecurePassword123!",
                 "display_name": "New User",
+                "bio": "New user bio.",
             },
         )
         assert response.status_code == 201
@@ -21,6 +22,7 @@ class TestAuthenticationEndpoints:
         assert data["email"] == "newuser@example.com"
         assert data["role"] == "user"
         assert data["display_name"] == "New User"
+        assert data["bio"] == "New user bio."
         assert "id" in data
         assert test_user.email == "test@test.com"
 
@@ -103,6 +105,7 @@ class TestAuthenticationEndpoints:
         data = response.json()
         assert data["email"] == test_user.email
         assert data["display_name"] == test_user.display_name
+        assert "bio" in data
 
     @pytest.mark.asyncio
     async def test_get_current_user_without_token_fails(self, auth_api_client):
@@ -196,12 +199,13 @@ class TestExplicitSchemas:
         data = response.json()
         assert "display_name" in data
         assert "avatar_url" in data
+        assert "bio" in data
         assert data["display_name"] == test_user.display_name
         assert "is_superuser" not in data
         assert "is_verified" not in data
 
     @pytest.mark.asyncio
-    async def test_profile_endpoint_updates_display_name_and_avatar(self, auth_api_client, test_user):
+    async def test_profile_endpoint_updates_display_name_avatar_and_bio(self, auth_api_client, test_user):
         login_response = auth_api_client.post(
             "/auth/login",
             data={
@@ -219,18 +223,43 @@ class TestExplicitSchemas:
             json={
                 "display_name": "Updated User",
                 "avatar_url": "https://example.com/updated.png",
+                "bio": "Updated user bio.",
             },
         )
         assert response.status_code == 200
         data = response.json()
         assert data["display_name"] == "Updated User"
         assert data["avatar_url"] == "https://example.com/updated.png"
+        assert data["bio"] == "Updated user bio."
 
         me_response = authenticated_request(auth_api_client, "GET", "/auth/me", token)
         assert me_response.status_code == 200
         me_data = me_response.json()
         assert me_data["display_name"] == "Updated User"
         assert me_data["avatar_url"] == "https://example.com/updated.png"
+        assert me_data["bio"] == "Updated user bio."
+
+    @pytest.mark.asyncio
+    async def test_profile_endpoint_trims_blank_bio_to_null(self, auth_api_client, test_user):
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            },
+        )
+        token = login_response.json()["access_token"]
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            "/auth/profile",
+            token,
+            json={"bio": "   "},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["bio"] is None
 
 
 class TestAdminUserManagement:
@@ -294,6 +323,7 @@ class TestAdminUserManagement:
                 "password": "password123",
                 "display_name": "Editor Created",
                 "role": "editor",
+                "bio": "Editor bio.",
                 "is_active": False,
             },
         )
@@ -301,6 +331,7 @@ class TestAdminUserManagement:
         data = response.json()
         assert data["email"] == "editor-created@example.com"
         assert data["role"] == "editor"
+        assert data["bio"] == "Editor bio."
 
         login_response = auth_api_client.post(
             "/auth/login",
@@ -387,12 +418,14 @@ class TestAdminUserManagement:
                 "role": "support",
                 "is_active": False,
                 "avatar_url": "https://example.com/support.png",
+                "bio": "Managed support bio.",
             },
         )
         assert response.status_code == 200
         data = response.json()
         assert data["display_name"] == "Managed Editor"
         assert data["role"] == "support"
+        assert data["bio"] == "Managed support bio."
 
         login_response = auth_api_client.post(
             "/auth/login",

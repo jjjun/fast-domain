@@ -80,6 +80,7 @@ class MeResponse(BaseModel):
         description="Profile image URL.",
         examples=["https://example.com/avatar.png", None],
     )
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
 
     model_config = ConfigDict(
@@ -91,6 +92,7 @@ class MeResponse(BaseModel):
                 "role": "user",
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I build useful web applications.",
                 "is_active": True,
             }
         },
@@ -117,6 +119,7 @@ class UserRead(schemas.BaseUser[int]):
     role: str = Field(default=UserRole.USER.value, description="User role.")
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -129,6 +132,7 @@ class ManagedUserRead(BaseModel):
     role: str = Field(..., description="User role.", examples=["user"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
 
     model_config = ConfigDict(
@@ -140,6 +144,7 @@ class ManagedUserRead(BaseModel):
                 "role": "user",
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I build useful web applications.",
                 "is_active": True,
             }
         },
@@ -153,6 +158,7 @@ class UserCreate(schemas.BaseUserCreate):
     password: str = Field(min_length=8, description="Plain text password.")
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     role: Optional[str] = Field(default=None, description="User role.")
 
     model_config = ConfigDict(
@@ -162,6 +168,7 @@ class UserCreate(schemas.BaseUserCreate):
                 "password": "strongpassword123",
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I build useful web applications.",
                 "role": "user",
             }
         }
@@ -175,6 +182,7 @@ class PublicUserCreate(BaseModel):
     password: str = Field(min_length=8, description="Plain text password.")
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -183,6 +191,7 @@ class PublicUserCreate(BaseModel):
                 "password": "strongpassword123",
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I build useful web applications.",
             }
         }
     )
@@ -196,6 +205,7 @@ class AdminUserCreate(BaseModel):
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     role: str = Field(..., min_length=1, max_length=50, description="User role.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     is_active: bool = Field(default=True, description="Whether the user is active.")
 
     model_config = ConfigDict(
@@ -207,6 +217,7 @@ class AdminUserCreate(BaseModel):
                 "display_name": "Editor User",
                 "role": "editor",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I help manage editorial workflows.",
                 "is_active": True,
             }
         }
@@ -226,6 +237,7 @@ class UserUpdate(schemas.BaseUserUpdate):
         description="New public display name.",
     )
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="New public profile bio.")
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -235,6 +247,7 @@ class UserUpdate(schemas.BaseUserUpdate):
                 "role": "admin",
                 "display_name": "Updated Name",
                 "avatar_url": "https://example.com/new-avatar.png",
+                "bio": "Updated profile bio.",
             }
         }
     )
@@ -252,6 +265,7 @@ class AdminUserUpdate(BaseModel):
     role: Optional[str] = Field(default=None, min_length=1, max_length=50, description="New role.")
     is_active: Optional[bool] = Field(default=None, description="Whether the user is active.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
     model_config = ConfigDict(
         extra="forbid",
@@ -261,6 +275,7 @@ class AdminUserUpdate(BaseModel):
                 "role": "support",
                 "is_active": True,
                 "avatar_url": "https://example.com/new-avatar.png",
+                "bio": "Updated support profile.",
             }
         }
     )
@@ -273,6 +288,7 @@ class ProfileResponse(BaseModel):
     email: str = Field(..., description="User email.", examples=["user@example.com"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -282,6 +298,7 @@ class ProfileResponse(BaseModel):
                 "email": "user@example.com",
                 "display_name": "John Doe",
                 "avatar_url": "https://example.com/avatar.png",
+                "bio": "I build useful web applications.",
             }
         },
     )
@@ -297,12 +314,14 @@ class ProfileUpdateRequest(BaseModel):
         description="New public display name.",
     )
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
+    bio: Optional[str] = Field(default=None, max_length=1000, description="New public profile bio.")
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
                 "display_name": "Updated Name",
                 "avatar_url": "https://example.com/new-avatar.png",
+                "bio": "Updated profile bio.",
             }
         }
     )

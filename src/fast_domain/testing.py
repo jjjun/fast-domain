@@ -537,6 +537,7 @@ def create_test_user_with_role(
     role: Optional[str] = None,
     display_name: str = "Test User",
     avatar_url: Optional[str] = None,
+    bio: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a test user and return login credentials with token.
 
@@ -589,6 +590,7 @@ def create_test_user_with_role(
                 "password": password,
                 "display_name": display_name,
                 "avatar_url": avatar_url,
+                "bio": bio,
             }
         )
 
@@ -617,6 +619,7 @@ def create_test_user_with_role(
                     role=normalized_role,
                     display_name=display_name.strip(),
                     avatar_url=avatar_url,
+                    bio=bio.strip() if isinstance(bio, str) and bio.strip() else None,
                     is_active=True,
                     is_verified=True,
                     is_superuser=False,
@@ -630,6 +633,7 @@ def create_test_user_with_role(
                     "role": user.role,
                     "display_name": user.display_name,
                     "avatar_url": user.avatar_url,
+                    "bio": user.bio,
                     "is_active": user.is_active,
                     "is_superuser": user.is_superuser,
                     "is_verified": user.is_verified,
@@ -835,6 +839,7 @@ async def create_db_test_users(
             role=role,
             display_name=f"{email_prefix}{i}",
             avatar_url=None,
+            bio=None,
         )
         session.add(user)
         users.append(user)
@@ -944,6 +949,7 @@ def create_db_test_users_sync(
             role=role,
             display_name=f"{email_prefix}{i}",
             avatar_url=None,
+            bio=None,
         )
         session.add(user)
         users.append(user)

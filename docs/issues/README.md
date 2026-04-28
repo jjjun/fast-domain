@@ -159,3 +159,4 @@ Fast Domain プロジェクトの問題管理。
 - [#091: production_entrypoint_reload_and_docs_policy](completed/091_production_entrypoint_reload_and_docs_policy.md)
 - [#092: dependency_audit_before_production](completed/092_dependency_audit_before_production.md)
 - [#093: asset_failed_retry_policy](completed/093_asset_failed_retry_policy.md)
+- [#094: auth_user_bio_profile_field](completed/094_auth_user_bio_profile_field.md)

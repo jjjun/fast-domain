@@ -41,6 +41,7 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     role: Mapped[str] = mapped_column(String(length=50), default=UserRole.USER.value, nullable=False)
     display_name: Mapped[str] = mapped_column(String(length=100), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(length=500), nullable=True, default=None)
+    bio: Mapped[Optional[str]] = mapped_column(String(length=1000), nullable=True, default=None)
 
     def __repr__(self) -> str:
         return (

@@ -30,6 +30,12 @@ Main endpoints:
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
 
+Profile fields currently exposed by user responses:
+
+- `display_name`: required public display name
+- `avatar_url`: optional profile image URL
+- `bio`: optional public self-introduction, max 1000 characters
+
 ## Authorization Policy
 
 Authentication uses FastAPI Users.

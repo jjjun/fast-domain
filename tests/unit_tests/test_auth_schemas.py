@@ -64,12 +64,14 @@ class TestMeResponse:
             role="user",
             display_name="Test User",
             avatar_url="https://example.com/avatar.png",
+            bio="Short profile bio.",
             is_active=True,
             is_superuser=False,
             is_verified=True,
         )
         assert response.display_name == "Test User"
         assert response.avatar_url == "https://example.com/avatar.png"
+        assert response.bio == "Short profile bio."
 
     def test_from_user_model(self):
         from fast_domain.auth.models import User
@@ -81,6 +83,7 @@ class TestMeResponse:
             role="user",
             display_name="Test User",
             avatar_url=None,
+            bio="Short profile bio.",
             is_active=True,
             is_superuser=False,
             is_verified=True,
@@ -92,6 +95,7 @@ class TestMeResponse:
             role=user.role,
             display_name=user.display_name,
             avatar_url=user.avatar_url,
+            bio=user.bio,
             is_active=user.is_active,
             is_superuser=user.is_superuser,
             is_verified=user.is_verified,
@@ -105,6 +109,7 @@ class TestMeResponse:
             role="admin",
             display_name="Local Admin",
             avatar_url=None,
+            bio=None,
             is_active=True,
         )
         assert response.email == "admin@localhost"
@@ -112,9 +117,10 @@ class TestMeResponse:
 
 class TestProfileSchemas:
     def test_profile_update_request(self):
-        payload = ProfileUpdateRequest(display_name="Updated", avatar_url=None)
+        payload = ProfileUpdateRequest(display_name="Updated", avatar_url=None, bio="Updated bio")
         assert payload.display_name == "Updated"
         assert payload.avatar_url is None
+        assert payload.bio == "Updated bio"
 
     def test_profile_response(self):
         response = ProfileResponse(
@@ -122,8 +128,10 @@ class TestProfileSchemas:
             email="user@example.com",
             display_name="Updated Name",
             avatar_url=None,
+            bio="Updated bio",
         )
         assert response.display_name == "Updated Name"
+        assert response.bio == "Updated bio"
 
     def test_profile_response_accepts_legacy_localhost_email(self):
         response = ProfileResponse(
@@ -131,6 +139,7 @@ class TestProfileSchemas:
             email="admin@localhost",
             display_name="Updated Name",
             avatar_url=None,
+            bio=None,
         )
         assert response.email == "admin@localhost"
 
@@ -143,6 +152,7 @@ class TestManagedUserRead:
             role="admin",
             display_name="Local Admin",
             avatar_url=None,
+            bio=None,
             is_active=True,
         )
         assert response.email == "admin@localhost"
@@ -178,19 +188,27 @@ class TestUserSchemas:
             password="password123",
             display_name="Test User",
             avatar_url="https://example.com/avatar.png",
+            bio="Short profile bio.",
         )
         assert payload.display_name == "Test User"
         assert payload.avatar_url == "https://example.com/avatar.png"
+        assert payload.bio == "Short profile bio."
+
+    def test_profile_bio_has_max_length(self):
+        with pytest.raises(ValidationError):
+            ProfileUpdateRequest(bio="x" * 1001)
 
     def test_user_read_includes_profile_fields(self):
         schema = UserRead.model_json_schema()
         assert "display_name" in schema["properties"]
         assert "avatar_url" in schema["properties"]
+        assert "bio" in schema["properties"]
 
     def test_user_update_includes_profile_fields(self):
         schema = UserUpdate.model_json_schema()
         assert "display_name" in schema["properties"]
         assert "avatar_url" in schema["properties"]
+        assert "bio" in schema["properties"]
 
 
 class TestErrorResponse:
@@ -205,3 +223,4 @@ class TestSchemaExamples:
         example = schema["example"]
         assert example["display_name"] == "John Doe"
         assert "avatar_url" in example
+        assert "bio" in example

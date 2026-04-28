@@ -118,6 +118,12 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/integration_tests/test_optional_auth.py`
 - `tests/integration_tests/test_create_admin_command.py`
 
+## Current Profile Fields
+
+- `display_name`: required, max 100
+- `avatar_url`: optional, max 500
+- `bio`: optional self-introduction, max 1000
+
 Main verified behaviors:
 
 1. public registration creates a general user role

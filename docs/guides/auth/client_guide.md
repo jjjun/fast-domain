@@ -43,6 +43,7 @@ admin 用:
 - `display_name`
 - `role`
 - `avatar_url` optional
+- `bio` optional
 - `is_active` optional
 
 補足:
@@ -189,6 +190,7 @@ export interface AuthUser {
   role: string;
   display_name: string;
   avatar_url: string | null;
+  bio: string | null;
   is_active: boolean;
   is_verified: boolean;
   is_superuser: boolean;
@@ -199,6 +201,7 @@ export interface RegisterRequest {
   password: string;
   display_name: string;
   avatar_url?: string | null;
+  bio?: string | null;
 }
 
 export interface AdminUserCreateRequest {
@@ -207,6 +210,7 @@ export interface AdminUserCreateRequest {
   display_name: string;
   role: string;
   avatar_url?: string | null;
+  bio?: string | null;
   is_active?: boolean;
 }
 
@@ -215,6 +219,7 @@ export interface AdminUserUpdateRequest {
   role?: string;
   is_active?: boolean;
   avatar_url?: string | null;
+  bio?: string | null;
 }
 ```
 
