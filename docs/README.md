@@ -21,7 +21,6 @@ docs/
 │   └── logging_guide.md
 ├── ideas/              💡 機能提案・アイデア
 ├── proposals/          🤝 他 package / project への提案
-├── technical/          🔧 実装判断記録
 └── issue/              📋 問題管理
     ├── README.md
     ├── active/         # 作業中・未着手
@@ -69,11 +68,6 @@ docs/
 
 **命名**: `NNN_<target>_<slug>.md`
 
-### technical/ - 実装判断記録
-実装済み機能の「なぜこうなったか」を記録。
-
-**命名**: `<feature_name>_technical.md`
-
 ### issue/ - 問題管理
 実装タスクの管理と記録。完了時に`completed/`へ移動して連番付与。
 
@@ -84,8 +78,8 @@ docs/
 ## 🔄 情報のライフサイクル
 
 ```text
-ideas/ → issue/active/ → issue/completed/ → technical/ → guides/
-proposals/ → issue/active/ または target project 共有 → guides/ / technical/
+ideas/ → issue/active/ → issue/completed/ → guides/
+proposals/ → issue/active/ または target project 共有 → guides/
 ```
 
 詳細は各ディレクトリのREADME.mdを参照してください。

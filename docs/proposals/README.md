@@ -16,7 +16,7 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 
 ---
 
-## ideas / issue / technical / guides との違い
+## ideas / issue / guides との違い
 
 ### `ideas/`
 
@@ -27,11 +27,6 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 
 - fast-domain リポジトリ内で実装・修正する具体タスク
 - 作業追跡、完了条件、実装記録を持つ
-
-### `technical/`
-
-- 実装後に残す技術判断の記録
-- 「なぜこの設計にしたか」を残す場所
 
 ### `guides/`
 
@@ -58,7 +53,7 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 
 - fast-domain 内部の実装タスク管理が主目的: `docs/issues/`
 - 現行仕様の確定ガイド: `docs/guides/`
-- 実装後の設計判断の記録: `docs/technical/`
+- 設計背景は必要に応じて `docs/guides/` の該当ガイドに統合して記録
 - まだ粗いアイデア段階: `docs/ideas/`
 
 ---
@@ -127,12 +122,11 @@ proposal の metadata table では、次の値を目安に使います。
 
 proposal の結果、fast-domain 側で作業が必要になったら `docs/issues/active/` に起票します。
 
-### 4. 実装後は guide / technical へ還元する
+### 4. 実装後は guide へ還元する
 
-- 運用ルールとして確定したものは `docs/guides/`
-- 実装判断の背景は `docs/technical/`
+- 運用ルール・実装判断の背景ともに、`docs/guides/` の該当ガイドへ統合します。
 
-へ移します。proposal 自体は履歴として残して構いません。
+proposal 自体は履歴として残して構いません。
 
 ---
 

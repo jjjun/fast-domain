@@ -284,7 +284,7 @@ async def create_user(user: UserCreateWithValidation):
 
 - **README.md**: プロジェクト概要
 - **docs/guides/**: 使い方ガイド（今後追加）
-- **docs/technical/**: 実装の詳細（今後追加）
+- **docs/guides/**: 実装の使い方と設計背景を統合したガイド
 
 ---
 
