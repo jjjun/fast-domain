@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-現在 active issue はありません。
+- [#102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足の棚卸し](active/102_assets_refactoring_perf_security_structure_tests.md)
 
 ## ✅ Completed Issues
 
