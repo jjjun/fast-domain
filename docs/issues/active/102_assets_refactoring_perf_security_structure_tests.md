@@ -62,6 +62,17 @@
 - YouTube thumbnail と link screenshot の upload/delete handler を共通 helper に寄せた。
 - 画像 byte validation、旧ファイル削除、upload、status/synced_at 更新、commit/refresh/serialize の重複を削減した。
 
+### STRUCT-1: retryable candidate query の共通化
+
+- `assets.services.candidate_query.apply_retryable_mode_filters()` を追加した。
+- link site check / link screenshot / YouTube thumbnail / YouTube download の `new` / `failed` / `stale` / `all` mode 分岐を共通 helper に寄せた。
+- commit / rollback / per-item retry state 更新のテンプレート化は未対応。
+
+### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
+
+- guide で `assets.youtube.download` と `assets.youtube.download-failed` は `no default cron schedule` と明記済みであることを確認した。
+- 実装も `arq_cron is None` のまま維持し、その仕様を unit test で固定した。
+
 ### STRUCT-4 / STRUCT-5: 近接範囲の整理
 
 - `serve_asset_media()` でも既存の `_resolve_and_validate_file_path()` を使うようにして path 解決を共通化した。
@@ -70,6 +81,11 @@
 ### TEST-1: `YoutubeDlpDownloadClient` の unit test
 
 - subprocess 呼び出し、command 組み立て、例外整形、`.part` / `.json` 除外、最大ファイル選択の unit test を追加した。
+
+### TEST-5: candidate query mode の境界条件
+
+- YouTube download failed candidates の retry window、max retries、disabled、force、`download_requested` の境界を追加確認した。
+- site check / screenshot / thumbnail の stale candidate が各 service 固有 timestamp と status を尊重することを追加確認した。
 
 ## 未対応 / 残課題
 
@@ -81,9 +97,10 @@
 
 ### PERF-2: sync 系 service の逐次処理
 
-- screenshot は browser 再利用済みだが、各 item の処理自体は逐次。
+- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次。
 - thumbnail / site check は I/O bound なので thread pool 等の bounded parallelism を検討する。
 - YouTube download は重いため、service 内並列化ではなく worker concurrency / task limit の設計確認が必要。
+- 現行 service は単一 SQLAlchemy `Session` を保持し、item ごとに commit/rollback するため、単純な ThreadPool 化は session safety を壊す。並列化する場合は item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
 ### SEC-1: DNS rebinding 対策
 
@@ -93,19 +110,9 @@
 
 ### STRUCT-1: retryable sync service 共通化
 
-- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` に retry / commit / rollback / candidate query の重複が残る。
-- `RetryableAssetSyncMixin` や query builder のような共通基盤を検討する。
-- 今回 `joinedload` と保存処理の重複は削減済み。
-
-### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
-
-- 他の failed retry task と違い `arq_cron` がない。
-- YouTube download は opt-in のため、cron 化するか手動 invoke 前提を docs に明記するかを判断する。
-
-### TEST-5: candidate query mode の境界条件
-
-- failed / stale mode の retry window、max retries、disabled、force の境界条件をより直接的に確認する。
-- STRUCT-1 で query builder 化する場合は、その単体テストとしてまとめる。
+- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` に retry / commit / rollback の重複が残る。
+- candidate query、`joinedload`、保存処理の重複は削減済み。
+- 次に進めるなら per-item processing template を共通化する。ただし commit/rollback と service 固有の success/failure status が絡むため、先に小さな adapter interface を設計する。
 
 ## 確認済みテスト
 
@@ -134,10 +141,16 @@ poetry run pytest tests/integration_tests/assets/test_asset_crud_endpoints.py te
 結果: 36 passed
 
 ```bash
+poetry run pytest tests/unit_tests/assets/test_arq_worker.py tests/integration_tests/assets/test_asset_failed_retry_policy.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/integration_tests/assets/test_youtube_download_service.py --no-cov -q
+```
+
+結果: 49 passed
+
+```bash
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 263 passed, 1 skipped
+結果: 265 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

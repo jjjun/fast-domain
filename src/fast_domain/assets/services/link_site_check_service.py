@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Optional
 
 import httpx
@@ -13,9 +13,8 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, SiteCheckStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.retry_policy import (
-    apply_failed_retry_filters,
-    build_failed_retry_policy,
     mark_retry_failure,
     mark_retry_success,
 )
@@ -202,35 +201,21 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
         query = self.session.query(AssetItemLinkModel)
-
-        if mode == "new":
-            query = query.filter(AssetItemLinkModel.site_check_status == SiteCheckStatus.UNKNOWN)
-        elif mode == "failed":
-            query = query.filter(AssetItemLinkModel.site_check_status.in_([
-                SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT,
-            ]))
-            policy = build_failed_retry_policy(
-                retry_after_days=retry_after_days,
-                max_retries=max_retries,
-                force=force,
-            )
-            query = apply_failed_retry_filters(
-                query,
-                attempted_at_column=AssetItemLinkModel.site_check_attempted_at,
-                retry_count_column=AssetItemLinkModel.site_check_retry_count,
-                disabled_at_column=AssetItemLinkModel.site_check_disabled_at,
-                policy=policy,
-            )
-        elif mode == "stale":
-            stale_hours = fast_domain_config.assets.site_check_stale_after_hours
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
-            query = query.filter(
-                AssetItemLinkModel.site_checked_at < cutoff,
-            )
-        elif mode == "all":
-            pass  # no additional filter
-        else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
+        query = apply_retryable_mode_filters(
+            query,
+            mode=mode,
+            status_column=AssetItemLinkModel.site_check_status,
+            new_status=SiteCheckStatus.UNKNOWN,
+            failed_statuses={SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT},
+            attempted_at_column=AssetItemLinkModel.site_check_attempted_at,
+            retry_count_column=AssetItemLinkModel.site_check_retry_count,
+            disabled_at_column=AssetItemLinkModel.site_check_disabled_at,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
+            stale_at_column=AssetItemLinkModel.site_checked_at,
+            stale_after_hours=fast_domain_config.assets.site_check_stale_after_hours,
+        )
 
         if limit is not None:
             query = query.limit(limit)

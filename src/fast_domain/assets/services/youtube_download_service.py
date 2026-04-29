@@ -18,9 +18,8 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.retry_policy import (
-    apply_failed_retry_filters,
-    build_failed_retry_policy,
     mark_retry_failure,
     mark_retry_success,
 )
@@ -319,33 +318,21 @@ class YoutubeDownloadService:
         query = self.session.query(AssetItemYoutubeModel).filter(
             AssetItemYoutubeModel.download_requested.is_(True)
         )
-
-        if mode == "new":
-            query = query.filter(
-                AssetItemYoutubeModel.download_status == YoutubeDownloadStatus.NONE
-            )
-        elif mode == "failed":
-            query = query.filter(
-                AssetItemYoutubeModel.download_status == YoutubeDownloadStatus.FAILED
-            )
-            policy = build_failed_retry_policy(
-                retry_after_days=retry_after_days,
-                max_retries=max_retries,
-                force=force,
-            )
-            query = apply_failed_retry_filters(
-                query,
-                attempted_at_column=AssetItemYoutubeModel.download_attempted_at,
-                retry_count_column=AssetItemYoutubeModel.download_retry_count,
-                disabled_at_column=AssetItemYoutubeModel.download_disabled_at,
-                policy=policy,
-            )
-        elif mode == "all":
-            query = query.filter(
-                AssetItemYoutubeModel.download_status != YoutubeDownloadStatus.MANUAL
-            )
-        else:
-            raise ValueError("Invalid mode: %s. Must be one of: new, failed, all" % mode)
+        query = apply_retryable_mode_filters(
+            query,
+            mode=mode,
+            status_column=AssetItemYoutubeModel.download_status,
+            new_status=YoutubeDownloadStatus.NONE,
+            failed_statuses=YoutubeDownloadStatus.FAILED,
+            attempted_at_column=AssetItemYoutubeModel.download_attempted_at,
+            retry_count_column=AssetItemYoutubeModel.download_retry_count,
+            disabled_at_column=AssetItemYoutubeModel.download_disabled_at,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
+            all_excluded_statuses={YoutubeDownloadStatus.MANUAL},
+            valid_modes={"new", "failed", "all"},
+        )
 
         if limit is not None:
             query = query.limit(limit)

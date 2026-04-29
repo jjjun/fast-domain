@@ -1,7 +1,12 @@
 from fast_domain.assets.arq.arq_defs import register_arq, verify_asset_job
 from fast_domain.assets.tasks.assets import purge, verify, verify_failed
 from fast_domain.assets.tasks.assets.link import check_sites, check_sites_failed, sync_screenshots, sync_screenshots_failed
-from fast_domain.assets.tasks.assets.youtube import sync_thumbnails, sync_thumbnails_failed
+from fast_domain.assets.tasks.assets.youtube import (
+    download,
+    download_failed,
+    sync_thumbnails,
+    sync_thumbnails_failed,
+)
 from fast_domain.arq.worker_registry import WorkerRegistry
 
 
@@ -28,3 +33,5 @@ def test_assets_maintenance_tasks_expose_arq_cron_metadata():
     assert sync_screenshots_failed.arq_cron == {"hour": 20, "minute": 15}
     assert sync_thumbnails.arq_cron == {"hour": 20, "minute": 30}
     assert sync_thumbnails_failed.arq_cron == {"hour": 20, "minute": 45}
+    assert download.arq_cron is None
+    assert download_failed.arq_cron is None

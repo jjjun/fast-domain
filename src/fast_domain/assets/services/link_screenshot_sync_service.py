@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import ExitStack, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -14,9 +14,8 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.retry_policy import (
-    apply_failed_retry_filters,
-    build_failed_retry_policy,
     mark_retry_failure,
     mark_retry_success,
 )
@@ -188,40 +187,23 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
         query = self.session.query(AssetItemLinkModel)
-
-        if mode == "new":
-            query = query.filter(
-                AssetItemLinkModel.screenshot_sync_status == ScreenshotSyncStatus.NONE
-            )
-        elif mode == "failed":
-            query = query.filter(
-                AssetItemLinkModel.screenshot_sync_status == ScreenshotSyncStatus.FAILED
-            )
-            policy = build_failed_retry_policy(
-                retry_after_days=retry_after_days,
-                max_retries=max_retries,
-                force=force,
-            )
-            query = apply_failed_retry_filters(
-                query,
-                attempted_at_column=AssetItemLinkModel.screenshot_attempted_at,
-                retry_count_column=AssetItemLinkModel.screenshot_retry_count,
-                disabled_at_column=AssetItemLinkModel.screenshot_disabled_at,
-                policy=policy,
-            )
-        elif mode == "stale":
-            stale_hours = fast_domain_config.assets.screenshot_stale_after_hours
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
-            query = query.filter(
-                AssetItemLinkModel.screenshot_sync_status == ScreenshotSyncStatus.SYNCED,
-                AssetItemLinkModel.screenshot_synced_at < cutoff,
-            )
-        elif mode == "all":
-            query = query.filter(
-                AssetItemLinkModel.screenshot_sync_status != ScreenshotSyncStatus.MANUAL
-            )
-        else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
+        query = apply_retryable_mode_filters(
+            query,
+            mode=mode,
+            status_column=AssetItemLinkModel.screenshot_sync_status,
+            new_status=ScreenshotSyncStatus.NONE,
+            failed_statuses=ScreenshotSyncStatus.FAILED,
+            attempted_at_column=AssetItemLinkModel.screenshot_attempted_at,
+            retry_count_column=AssetItemLinkModel.screenshot_retry_count,
+            disabled_at_column=AssetItemLinkModel.screenshot_disabled_at,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
+            stale_status=ScreenshotSyncStatus.SYNCED,
+            stale_at_column=AssetItemLinkModel.screenshot_synced_at,
+            stale_after_hours=fast_domain_config.assets.screenshot_stale_after_hours,
+            all_excluded_statuses={ScreenshotSyncStatus.MANUAL},
+        )
 
         if limit is not None:
             query = query.limit(limit)

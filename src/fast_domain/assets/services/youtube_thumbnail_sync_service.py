@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
@@ -16,10 +16,9 @@ from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, 
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.retry_policy import (
-    apply_failed_retry_filters,
-    build_failed_retry_policy,
     mark_retry_failure,
     mark_retry_success,
 )
@@ -210,36 +209,23 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
     ) -> list[AssetItemYoutubeModel]:
         """Query youtube models that need thumbnail sync based on mode."""
         query = self.session.query(AssetItemYoutubeModel)
-
-        if mode == "new":
-            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.NONE)
-        elif mode == "failed":
-            query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.FAILED)
-            policy = build_failed_retry_policy(
-                retry_after_days=retry_after_days,
-                max_retries=max_retries,
-                force=force,
-            )
-            query = apply_failed_retry_filters(
-                query,
-                attempted_at_column=AssetItemYoutubeModel.thumbnail_attempted_at,
-                retry_count_column=AssetItemYoutubeModel.thumbnail_retry_count,
-                disabled_at_column=AssetItemYoutubeModel.thumbnail_disabled_at,
-                policy=policy,
-            )
-        elif mode == "stale":
-            stale_hours = fast_domain_config.assets.thumbnail_stale_after_hours
-            cutoff = datetime.now(timezone.utc) - timedelta(hours=stale_hours)
-            query = query.filter(
-                AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.SYNCED,
-                AssetItemYoutubeModel.thumbnail_synced_at < cutoff,
-            )
-        elif mode == "all":
-            query = query.filter(
-                AssetItemYoutubeModel.thumbnail_sync_status != ThumbnailSyncStatus.MANUAL
-            )
-        else:
-            raise ValueError(f"Invalid mode: {mode}. Must be one of: new, failed, stale, all")
+        query = apply_retryable_mode_filters(
+            query,
+            mode=mode,
+            status_column=AssetItemYoutubeModel.thumbnail_sync_status,
+            new_status=ThumbnailSyncStatus.NONE,
+            failed_statuses=ThumbnailSyncStatus.FAILED,
+            attempted_at_column=AssetItemYoutubeModel.thumbnail_attempted_at,
+            retry_count_column=AssetItemYoutubeModel.thumbnail_retry_count,
+            disabled_at_column=AssetItemYoutubeModel.thumbnail_disabled_at,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+            force=force,
+            stale_status=ThumbnailSyncStatus.SYNCED,
+            stale_at_column=AssetItemYoutubeModel.thumbnail_synced_at,
+            stale_after_hours=fast_domain_config.assets.thumbnail_stale_after_hours,
+            all_excluded_statuses={ThumbnailSyncStatus.MANUAL},
+        )
 
         if limit is not None:
             query = query.limit(limit)

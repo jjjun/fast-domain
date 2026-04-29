@@ -14,11 +14,13 @@ from fast_domain.assets.models.asset_item_link import (
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     ThumbnailSyncStatus,
+    YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.asset_verification_service import AssetVerificationService
 from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
 from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 from fast_domain.assets.services.youtube_thumbnail_sync_service import YoutubeThumbnailSyncService
+from fast_domain.assets.services.youtube_download_service import YoutubeDownloadService
 
 
 def _asset(asset_id: int | None, asset_type: AssetType) -> AssetItemModel:
@@ -115,6 +117,37 @@ def _make_youtube(
         thumbnail_attempted_at=attempted_at,
         thumbnail_retry_count=retry_count,
         thumbnail_disabled_at=disabled_at,
+    )
+    db_test.add(youtube)
+    db_test.flush()
+    return youtube
+
+
+def _make_youtube_download(
+    db_test,
+    *,
+    status=YoutubeDownloadStatus.NONE,
+    attempted_at=None,
+    retry_count=0,
+    disabled_at=None,
+    requested=True,
+) -> AssetItemYoutubeModel:
+    asset = _asset(None, AssetType.YOUTUBE)
+    db_test.add(asset)
+    db_test.flush()
+    video_id = uuid4().hex[:11]
+    youtube = AssetItemYoutubeModel(
+        asset_item_id=asset.id,
+        video_id=video_id,
+        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
+        channel_name="Test",
+        duration_ms=1000,
+        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+        download_requested=requested,
+        download_status=status,
+        download_attempted_at=attempted_at,
+        download_retry_count=retry_count,
+        download_disabled_at=disabled_at,
     )
     db_test.add(youtube)
     db_test.flush()
@@ -340,3 +373,152 @@ def test_youtube_thumbnail_failed_candidates_respect_retry_policy(db_test):
         disabled.asset_item_id,
     }.issubset(set(forced_ids))
     assert maxed.thumbnail_disabled_at is None
+
+
+def test_youtube_download_failed_candidates_respect_retry_policy(db_test):
+    old = datetime.now(timezone.utc) - timedelta(days=8)
+    recent = datetime.now(timezone.utc) - timedelta(days=1)
+    eligible = _make_youtube_download(
+        db_test,
+        status=YoutubeDownloadStatus.FAILED,
+        attempted_at=old,
+        retry_count=1,
+    )
+    recent_item = _make_youtube_download(
+        db_test,
+        status=YoutubeDownloadStatus.FAILED,
+        attempted_at=recent,
+        retry_count=1,
+    )
+    maxed = _make_youtube_download(
+        db_test,
+        status=YoutubeDownloadStatus.FAILED,
+        attempted_at=old,
+        retry_count=5,
+    )
+    disabled = _make_youtube_download(
+        db_test,
+        status=YoutubeDownloadStatus.FAILED,
+        attempted_at=old,
+        retry_count=1,
+        disabled_at=old,
+    )
+    not_requested = _make_youtube_download(
+        db_test,
+        status=YoutubeDownloadStatus.FAILED,
+        attempted_at=old,
+        retry_count=1,
+        requested=False,
+    )
+
+    service = YoutubeDownloadService(session=db_test)
+
+    ids = [
+        item.asset_item_id
+        for item in service._query_download_candidates(
+            mode="failed",
+            retry_after_days=7,
+            max_retries=5,
+        )
+    ]
+    forced_ids = [
+        item.asset_item_id
+        for item in service._query_download_candidates(
+            mode="failed",
+            retry_after_days=7,
+            max_retries=5,
+            force=True,
+        )
+    ]
+
+    assert ids == [eligible.asset_item_id]
+    assert {
+        eligible.asset_item_id,
+        recent_item.asset_item_id,
+        maxed.asset_item_id,
+        disabled.asset_item_id,
+    }.issubset(set(forced_ids))
+    assert not_requested.asset_item_id not in forced_ids
+    assert maxed.download_disabled_at is None
+
+
+def test_stale_candidates_respect_service_specific_timestamps(db_test, monkeypatch):
+    old = datetime.now(timezone.utc) - timedelta(hours=48)
+    recent = datetime.now(timezone.utc) - timedelta(hours=1)
+    monkeypatch.setattr("fast_domain.config.config.assets.site_check_stale_after_hours", 24)
+    monkeypatch.setattr("fast_domain.config.config.assets.screenshot_stale_after_hours", 24)
+    monkeypatch.setattr("fast_domain.config.config.assets.thumbnail_stale_after_hours", 24)
+
+    stale_site = _make_link(
+        db_test,
+        site_status=SiteCheckStatus.OK,
+        site_attempted_at=old,
+    )
+    stale_site.site_checked_at = old
+    recent_site = _make_link(
+        db_test,
+        site_status=SiteCheckStatus.OK,
+        site_attempted_at=recent,
+    )
+    recent_site.site_checked_at = recent
+
+    stale_screenshot = _make_link(
+        db_test,
+        screenshot_status=ScreenshotSyncStatus.SYNCED,
+    )
+    stale_screenshot.screenshot_synced_at = old
+    recent_screenshot = _make_link(
+        db_test,
+        screenshot_status=ScreenshotSyncStatus.SYNCED,
+    )
+    recent_screenshot.screenshot_synced_at = recent
+    failed_screenshot = _make_link(
+        db_test,
+        screenshot_status=ScreenshotSyncStatus.FAILED,
+    )
+    failed_screenshot.screenshot_synced_at = old
+
+    stale_thumbnail = _make_youtube(
+        db_test,
+        status=ThumbnailSyncStatus.SYNCED,
+    )
+    stale_thumbnail.thumbnail_synced_at = old
+    recent_thumbnail = _make_youtube(
+        db_test,
+        status=ThumbnailSyncStatus.SYNCED,
+    )
+    recent_thumbnail.thumbnail_synced_at = recent
+    failed_thumbnail = _make_youtube(
+        db_test,
+        status=ThumbnailSyncStatus.FAILED,
+    )
+    failed_thumbnail.thumbnail_synced_at = old
+    db_test.commit()
+
+    site_ids = [
+        item.asset_item_id
+        for item in LinkSiteCheckService(session=db_test)._query_check_candidates(
+            mode="stale",
+        )
+    ]
+    screenshot_ids = [
+        item.asset_item_id
+        for item in LinkScreenshotSyncService(session=db_test)._query_sync_candidates(
+            mode="stale",
+        )
+    ]
+    thumbnail_ids = [
+        item.asset_item_id
+        for item in YoutubeThumbnailSyncService(session=db_test)._query_sync_candidates(
+            mode="stale",
+        )
+    ]
+
+    assert stale_site.asset_item_id in site_ids
+    assert recent_site.asset_item_id not in site_ids
+    assert stale_screenshot.asset_item_id in screenshot_ids
+    assert recent_screenshot.asset_item_id not in screenshot_ids
+    assert failed_screenshot.asset_item_id not in screenshot_ids
+    assert stale_thumbnail.asset_item_id in thumbnail_ids
+    assert recent_thumbnail.asset_item_id not in thumbnail_ids
+    assert failed_thumbnail.asset_item_id not in thumbnail_ids
