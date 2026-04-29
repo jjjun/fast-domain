@@ -185,3 +185,52 @@ FAST_DOMAIN_SERVER_PORT=8111
 
 Then restart the server and run the script without `--base-url`; it will use the
 configured port from runtime config.
+
+## Runtime Video Verification E2E Check
+
+For manual runtime verification of generic video metadata verification, use:
+
+```bash
+poetry run python -m fast_domain.scripts.video_asset_verification_e2e
+```
+
+The script talks to a running API server and checks:
+
+- admin login
+- `/info` assets readiness
+- `POST /assets/videos` multipart upload
+- `assets.verify` task via `POST /tasks/assets.verify/run?mode=sync`
+- final server-measured `width`, `height`, `fps`, `duration_ms`, and `codec`
+- media delivery through `GET /media/assets/{id}`
+- `DELETE /assets/items/{id}` soft delete behavior
+- `assets.purge` with `retention_days=0` for created assets
+
+By default the script runs:
+
+- `omitted-video`: upload an MP4 without `fps` / `codec`
+- `wrong-video`: upload an MP4 with intentionally incorrect metadata
+- `unsupported-video`: confirm webm / mov are rejected by the current `.mp4`-only contract
+
+Run every available case, including mixed video and audio/image regression checks:
+
+```bash
+poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+```
+
+The script uses `--fixture-dir` when you want to point it at existing fixture
+files. If fixtures are missing and fixture generation is enabled, it creates
+minimal files under `data_path/e2e_fixtures/video_verification` with `ffmpeg`.
+Use `--no-generate-fixtures` to require pre-existing fixtures.
+
+Required fixture names are:
+
+- `video_mp4_cfr30_h264_aac.mp4`
+- `video_mp4_mixedfps_concat.mp4`
+- `audio_mp3_sample.mp3`
+- `image_png_sample.png`
+- `video_webm_vp9.webm`
+- `video_mov_prores.mov`
+
+This is a runtime check, not a pytest replacement. Use it when you need to
+confirm the real server, upload storage, task API, ffprobe, and purge path work
+together.

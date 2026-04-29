@@ -50,6 +50,7 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 必ず最初に:
 
 - `docs/guides/assets/README.md`
+- `docs/guides/testing/assets_testing.md`
 
 ### auth / invoke / info / files を触るとき
 
@@ -78,6 +79,8 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 - 変更に対応するテストを先に設計する
 - Unit Test と Integration Test のどちらを使うかを `docs/guides/testing/README.md` 基準で決める
 - assets 変更時は `docs/guides/testing/assets_testing.md` も参照する
+- assets の大きな変更時は `docs/guides/testing/assets_testing.md#large-assets-change-verification` の runtime E2E チェックも実行対象に含める
+- runtime E2E を実行できない場合は、環境上の理由と未検証リスクを最終報告に明記する
 
 ### 3. feature declaration 前提で考える
 

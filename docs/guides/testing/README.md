@@ -91,6 +91,9 @@ poetry run pytest tests/integration_tests/ -v
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
+For broad assets changes, also follow the runtime E2E checklist in
+[Assets Testing](./assets_testing.md#large-assets-change-verification).
+
 ## Related Guides
 
 - [Assets Guide](../assets/README.md)

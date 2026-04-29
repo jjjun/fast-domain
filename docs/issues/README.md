@@ -166,3 +166,4 @@ Fast Domain プロジェクトの問題管理。
 - [#098: invoke guide 文字化けと互換残存の整理](completed/098_invoke_docs_mojibake_and_compat_cleanup.md)
 - [#099: YouTube asset の yt-dlp ダウンロードタスク追加](completed/099_youtube_asset_download_task.md)
 - [#100: YouTube asset API download E2E check script](completed/100_youtube_asset_api_download_e2e_script.md)
+- [#101: Video asset verification API E2E check script](completed/101_video_asset_verification_api_e2e_script.md)

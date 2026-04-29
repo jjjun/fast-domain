@@ -162,6 +162,44 @@ Tests should assert that old failed records are selected, recent/maxed/disabled 
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
+## Large Assets Change Verification
+
+When a change has broad impact on assets, run the regular assets pytest suite
+and the relevant runtime E2E checks before considering the work complete.
+
+Treat a change as broad impact when it touches any of these areas:
+
+- asset models, migrations, identity rules, or detail tables
+- `/assets/*` create/read/update/delete endpoints
+- `/media/assets/*` delivery or visibility policy
+- file-backed upload storage, purge, restore, or cleanup hooks
+- audio/video metadata verification, `ffprobe`, or `assets.verify`
+- YouTube thumbnail/download tasks or downloaded media delivery
+- config/runtime readiness for assets, ffmpeg, ffprobe, yt-dlp, ARQ, or task API execution
+
+Baseline command:
+
+```bash
+poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+```
+
+Runtime API E2E checks:
+
+```bash
+poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+```
+
+When YouTube asset download behavior is affected, also run:
+
+```bash
+poetry run python -m fast_domain.scripts.youtube_asset_download_e2e
+```
+
+These runtime checks require a running API server, an admin user, writable upload
+storage, the task API, and the relevant external tools. If a runtime E2E check
+cannot be run in the current environment, record the reason in the final work
+summary and make clear which risk remains unverified.
+
 ## Runtime Check Helper
 
 `asset_runtime_check.py` is a manual runtime-check helper under `src/fast_domain/assets/manual_tests/`, not a pytest replacement.
@@ -185,6 +223,24 @@ Notes:
 - the helper defaults to `fast_domain.config_hook:hook_config_runtime_check` when the normal project hook is active
 - `bootstrap` uses `Base.metadata.create_all()` for a local confirmation DB and is not a migration substitute
 - if `list`, `verify`, or `purge` fails because the DB or schema is missing, the helper now tells you to run `bootstrap`
+
+## API Runtime E2E Scripts
+
+Use `src/fast_domain/scripts/` for runtime checks that must talk to a running
+API server and exercise real external/runtime tools.
+
+Current scripts:
+
+- `python -m fast_domain.scripts.youtube_asset_download_e2e`
+- `python -m fast_domain.scripts.video_asset_verification_e2e`
+
+`video_asset_verification_e2e` verifies the generic assets contract for real
+multipart uploads, `assets.verify`, media delivery, soft delete, and purge. It
+can generate small fixture files with `ffmpeg`, or consume an explicit
+`--fixture-dir` supplied by a downstream project.
+
+Keep pytest coverage focused on pure helper behavior for these scripts. The
+real upload / ffprobe / server checks should remain manual runtime checks.
 
 ## Related Pages
 

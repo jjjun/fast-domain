@@ -145,6 +145,7 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 - [004_repom_autodatetime_timezone_aware.md](./004_repom_autodatetime_timezone_aware.md)
 - [005_mine_py_apply_invoke_arq_job_timeout_metadata.md](./005_mine_py_apply_invoke_arq_job_timeout_metadata.md)
 - [006_mine_py_apply_asset_failed_retry_policy.md](./006_mine_py_apply_asset_failed_retry_policy.md)
+- [007_mine_py_apply_video_asset_verification_e2e.md](./007_mine_py_apply_video_asset_verification_e2e.md)
 
 ---
 
