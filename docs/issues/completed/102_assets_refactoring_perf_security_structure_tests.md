@@ -3,7 +3,7 @@
 ## ステータス
 
 - **作成日**: 2026-04-29
-- **状態**: active
+- **状態**: completed
 - **優先度**: 中-高
 - **対象**: `src/fast_domain/assets/`
 
@@ -110,14 +110,12 @@
 - YouTube download failed candidates の retry window、max retries、disabled、force、`download_requested` の境界を追加確認した。
 - site check / screenshot / thumbnail の stale candidate が各 service 固有 timestamp と status を尊重することを追加確認した。
 
-## 未対応 / 残課題
+## 切り出し済みの残課題
 
 ### PERF-2: sync 系 service の追加並列化
 
-- site check / thumbnail の外部 I/O は opt-in parallelism に対応済み。
-- screenshot は browser 再利用済みだが、Playwright context の並列化はリソース消費が大きいため別タスクで検討する。
-- YouTube download は重い処理のため、service 内並列化ではなく worker concurrency / task limit の設定確認を優先する。
-- DB 更新まで並列化する場合は、item ごとに独立 session を作る worker 関数へ分離する必要がある。
+- site check / thumbnail の外部 I/O はこの issue 内で opt-in parallelism に対応済み。
+- Playwright screenshot context の並列化、YouTube download の worker concurrency / task limit、DB 更新まで含めた item 単位並列化は、リファクタ完了後の別設計テーマとして [#103](../active/103_assets_sync_additional_parallelization.md) に切り出した。
 
 ## 確認済みテスト
 
