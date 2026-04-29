@@ -73,7 +73,9 @@ poetry run invoke backup --destination=/var/backups
 
 - `track=True`
   - CLI 実行時は `TrackedExecutor` 経由で `TaskLog` を記録する
-  - API 実行時も `TaskLog` 記録対象になる
+- `track=False`
+  - CLI 実行時は `TaskLog` を記録しない
+- API 実行時は `config.tasks.enable_tracking=True` であれば、`track` の値に関わらず `TaskLog` を記録する
 
 ### `api_enabled`
 
@@ -88,8 +90,8 @@ poetry run invoke backup --destination=/var/backups
 |---|---|---|---|
 | False | False | 実行可 | 非公開 |
 | True | False | TaskLog 記録あり | 非公開 |
-| False | True | 実行可 | 実行可 |
-| True | True | TaskLog 記録あり | 実行可 |
+| False | True | TaskLog 記録なし | TaskLog 記録あり |
+| True | True | TaskLog 記録あり | TaskLog 記録あり |
 
 ## API の task registry
 
@@ -118,7 +120,7 @@ poetry run invoke tasks.refresh-registry
 
 ## 関連 Issue
 
-- [Issue #019: task 単位で TaskLog 記録 on/off を切り替えられるようにする](../../issue/completed/019_task_level_invoke_tracking_control.md)
-- [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issue/completed/022_invoke_api_task_exposure_control.md)
-- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issue/completed/058_task_api_registry_cache_for_list_endpoint.md)
-- [Issue #071: API 経由の非同期タスク実行](../../issue/active/071_async_task_execution_via_api.md)
+- [Issue #019: task 単位で TaskLog 記録 on/off を切り替えられるようにする](../../issues/completed/019_task_level_invoke_tracking_control.md)
+- [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issues/completed/022_invoke_api_task_exposure_control.md)
+- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
+- [Issue #071: API 経由の非同期タスク実行](../../issues/completed/071_async_task_execution_via_api.md)

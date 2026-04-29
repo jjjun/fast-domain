@@ -279,6 +279,37 @@ class TestTaskLogManagerCreate:
         assert isinstance(task_log_id2, int)
         assert _get_task_logs_count() == 2
 
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_create_duplicate_check_blocks_active_log_without_pid_or_arq_job_id(self, mock_psutil):
+        """Create should block active logs whose owner cannot be verified."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="orphaned_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    arq_job_id=None,
+                )
+            )
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        with pytest.raises(TaskAlreadyRunningError, match="no pid or arq_job_id"):
+            manager.create("orphaned_task")
+
+        assert mock_psutil.Process.call_count == 0
+        assert _get_task_logs_count() == 1
+
 
 class TestTaskLogManagerUpdateSuccess:
     """Test TaskLogManager.update_success() method"""

@@ -105,10 +105,6 @@ def get_task_tracking_settings() -> Dict[str, bool]:
         "block_without_psutil": config.tasks.block_without_psutil,
     }
 
-
-_get_task_tracking_settings = get_task_tracking_settings
-
-
 def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     task = get_task_by_name(task_name)
     if task is None:

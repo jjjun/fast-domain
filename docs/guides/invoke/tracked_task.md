@@ -202,7 +202,8 @@ from fast_domain.invoke import TaskStatus
 ## 注意点
 
 - API から実行可能なのは `api_enabled=True` のタスクのみです
-- `track=False` のタスクは CLI/API どちらでも TaskLog を作成しません
+- `track=False` のタスクは CLI 実行では TaskLog を作成しません
+- API 実行では `config.tasks.enable_tracking=True` であれば、`track` の値に関わらず TaskLog を作成します
 - API から TaskLog を参照する方法は [API ガイド](./api.md) を参照してください
 - `is_running` DB カラムは廃止され、`status` ベースに移行しています  
   computed property として `is_running` は残っているため、既存コードとの互換性があります

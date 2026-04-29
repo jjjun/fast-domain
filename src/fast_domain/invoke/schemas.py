@@ -41,7 +41,7 @@ class TaskExecutionRequest(BaseModel):
     """
 
     parameters: Optional[Dict[str, Any]] = Field(
-        default={},
+        default_factory=dict,
         description="タスクに渡すパラメータ（キーと値のペア）",
     )
 
@@ -73,7 +73,7 @@ class TaskExecutionResponse(BaseModel):
     error_message: str = Field(default="", description="エラーメッセージ")
     task_log_id: Optional[int] = Field(
         None,
-        description="TaskLog ID（track=True の場合のみ設定）",
+        description="TaskLog ID（TaskLog 記録時に設定）",
     )
 
     model_config = ConfigDict(

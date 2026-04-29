@@ -124,6 +124,11 @@ class TaskLogManager:
                             logger.warning(
                                 message + " Proceeding because block_without_psutil=False."
                             )
+                        else:
+                            raise TaskAlreadyRunningError(
+                                f"Task '{task_name}' is already queued/running, "
+                                "but the previous log has no pid or arq_job_id to verify."
+                            )
 
                 # Create new TaskLog
                 started_at = now if status == TaskStatus.running.value else None

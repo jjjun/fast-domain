@@ -1,4 +1,4 @@
-"""Invoke TrackedExecutor �̒P�̃e�X�g"""
+"""Unit tests for Invoke TrackedExecutor."""
 
 import os
 import sys
@@ -8,7 +8,8 @@ from unittest.mock import Mock
 import pytest
 from invoke import Collection, Context
 
-from fast_domain.invoke.executor import TrackedExecutor, TaskAlreadyRunningError
+from fast_domain.invoke.executor import TrackedExecutor
+from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from repom.database import get_reusable_sync_transaction
 
@@ -41,7 +42,7 @@ def _get_task_logs_count() -> int:
 
 
 def test_executor_creates_task_log():
-    """Executor ���^�X�N���s���� TaskLog ���쐬����"""
+    """Executor creates a TaskLog when a tracked task runs."""
     from fast_domain.invoke import task
 
     _reset_task_logs_table()
@@ -73,7 +74,7 @@ def test_executor_creates_task_log():
 
 
 def test_executor_captures_output():
-    """Executor ���W���o�͂��L���v�`������"""
+    """Executor captures stdout and stderr."""
     from fast_domain.invoke import task
 
     _reset_task_logs_table()
@@ -105,7 +106,7 @@ def test_executor_captures_output():
 
 
 def test_executor_records_error():
-    """Executor ���G���[�����L�^����"""
+    """Executor records task errors."""
     from fast_domain.invoke import task
 
     _reset_task_logs_table()
@@ -140,7 +141,7 @@ def test_executor_records_error():
 
 
 def test_executor_blocks_duplicate_with_psutil():
-    """Executor �� psutil �ŏd�����s���u���b�N����"""
+    """Executor blocks duplicate execution when psutil confirms the process."""
     _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
@@ -180,7 +181,7 @@ def test_executor_blocks_duplicate_with_psutil():
 
 
 def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
-    """psutil �Ȃ��� is_running=True ���u���b�N����"""
+    """Executor blocks active rows when psutil is unavailable."""
     _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
@@ -222,7 +223,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
-    """block_without_psutil=False �Ȃ�x���̏�Ŏ��s��������"""
+    """block_without_psutil=False allows execution with a warning."""
     _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
@@ -269,7 +270,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
 
 
 def test_executor_with_no_config():
-    """Config �Ȃ��ł��f�t�H���g�l�œ��삷��"""
+    """Executor works with default settings when no config is attached."""
     _reset_task_logs_table()
 
     from fast_domain.invoke import task
@@ -296,7 +297,7 @@ def test_executor_with_no_config():
 
 
 def test_executor_marks_is_running_false_on_error():
-    """�G���[���� is_running �� False �Ƀ}�[�N����"""
+    """Executor finalizes TaskLog when a task raises."""
     _reset_task_logs_table()
 
     config = Mock()
@@ -326,7 +327,7 @@ def test_executor_marks_is_running_false_on_error():
 
 
 def test_executor_without_task_name():
-    """�^�X�N�����擾�ł��Ȃ��ꍇ�͒ʏ���s����"""
+    """Executor does nothing when no task is requested."""
     _reset_task_logs_table()
 
     config = Mock()

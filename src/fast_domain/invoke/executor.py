@@ -1,15 +1,13 @@
 """Invoke Executor with task tracking to database"""
-import os
-import sys
 import logging
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any, Dict, Tuple, Union
 
 from invoke import Executor, Task
 from invoke.parser import ParserContext
 from invoke.runners import Result
 
 from fast_domain.invoke.io_capture import capture_io
-from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
+from fast_domain.invoke.manager import TaskLogManager
 
 logger = logging.getLogger(__name__)
 

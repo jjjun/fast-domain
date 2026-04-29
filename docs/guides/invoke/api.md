@@ -217,7 +217,7 @@ curl "http://localhost:8000/tasks/logs/123"
 - `api_enabled`
   - API から見えるか、API 実行できるかを決める
 - `track`
-  - TaskLog 記録対象かどうかを決める
+  - CLI 実行時に TaskLog 記録対象にするかどうかを決める
 
 ### 実行時の挙動
 
@@ -260,7 +260,7 @@ poetry run invoke tasks.refresh-registry
 
 - startup 時に build 済みの registry を使う
 - `api_enabled=True` の task だけが API 実行対象
-- `track=True` かつ `enable_tracking=True` の場合は `TaskLog` を記録する
+- `enable_tracking=True` の場合は `track` の値に関わらず `TaskLog` を記録する
 - duplicate check や message logging などの実行時制御も API 実行で適用される
 
 ## 関連ガイド

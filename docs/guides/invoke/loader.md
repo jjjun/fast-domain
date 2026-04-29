@@ -237,4 +237,4 @@ def migrate(c):
 - [Invoke タスク機能ガイド](./README.md)
 - [Invoke API ガイド](./api.md)
 - [設定ガイド](./configuration.md)
-- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issue/completed/058_task_api_registry_cache_for_list_endpoint.md)
+- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
