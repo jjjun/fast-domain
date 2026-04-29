@@ -185,6 +185,43 @@ def test_verify_assets_task_with_explicit_limit_passes_to_balanced(monkeypatch):
     assert captured["limit"] == 50
 
 
+def test_verify_assets_task_with_explicit_mode_uses_mode_execution(monkeypatch):
+    captured = {}
+
+    def fake_execute_verify_assets(
+        asset_ids=None,
+        *,
+        limit=None,
+        mode="new",
+        source="scheduled",
+        retry_after_days=None,
+        max_retries=None,
+        force=False,
+    ):
+        captured.update({"asset_ids": asset_ids, "mode": mode, "limit": limit, "source": source})
+        return {"mode": mode, "verified_count": 0, "failed_count": 0, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
+        fake_execute_verify_assets,
+    )
+
+    result = verify.body(None, mode="stale", limit=25)
+
+    assert captured == {
+        "asset_ids": None,
+        "mode": "stale",
+        "limit": 25,
+        "source": "manual",
+    }
+    assert result["mode"] == "stale"
+
+
+def test_verify_assets_task_rejects_invalid_mode():
+    with pytest.raises(ValueError, match="mode must be one of"):
+        verify.body(None, mode="bogus")
+
+
 def test_verify_failed_uses_failed_mode_with_retry_policy(monkeypatch):
     captured = {}
 

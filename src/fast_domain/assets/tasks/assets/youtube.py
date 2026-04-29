@@ -1,13 +1,15 @@
-from fast_domain.assets.tasks.assets.common import _parse_asset_ids
+from fast_domain.assets.tasks.assets.common import (
+    _build_task_result,
+    _parse_asset_ids,
+    _parse_maintenance_mode,
+    _serialize_result_fields,
+)
 from fast_domain.invoke import task
 from repom.database import _db_manager
 
 
-def _parse_thumbnail_sync_mode(mode: str) -> str:
-    normalized = (mode or "").strip().lower()
-    if normalized not in {"new", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: new, failed, stale, all")
-    return normalized
+def _serialize_status_message_result(result) -> dict:
+    return _serialize_result_fields(result, ("asset_id", "status", "message"))
 
 
 def _execute_sync_youtube_thumbnails(
@@ -34,22 +36,16 @@ def _execute_sync_youtube_thumbnails(
             max_retries=max_retries,
         )
 
-    return {
-        "mode": mode,
-        "synced_count": sum(1 for r in results if r.status == "synced"),
-        "failed_count": sum(1 for r in results if r.status == "failed"),
-        "skipped_count": sum(
-            1 for r in results if r.status in {"skipped_manual", "not_found"}
-        ),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups={
+            "synced_count": {"synced"},
+            "failed_count": {"failed"},
+            "skipped_count": {"skipped_manual", "not_found"},
+        },
+        result_serializer=_serialize_status_message_result,
+    )
 
 
 def _execute_sync_youtube_thumbnails_balanced(
@@ -65,38 +61,36 @@ def _execute_sync_youtube_thumbnails_balanced(
         service = YoutubeThumbnailSyncService(session=session)
         results = service.sync_thumbnails_balanced(limit=limit, force=force)
 
-    return {
-        "mode": "balanced",
-        "processed_count": sum(1 for r in results if r.status == "synced"),
-        "failed_count": sum(1 for r in results if r.status == "failed"),
-        "skipped_count": sum(
-            1 for r in results if r.status in {"skipped_manual", "not_found"}
-        ),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode="balanced",
+        results=results,
+        status_groups={
+            "processed_count": {"synced"},
+            "failed_count": {"failed"},
+            "skipped_count": {"skipped_manual", "not_found"},
+        },
+        result_serializer=_serialize_status_message_result,
+    )
 
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
 def sync_thumbnails(
-    c, asset_ids: str = None, limit: int = 100, mode: str = "new", force: bool = False
+    c, asset_ids: str = None, limit: int = 100, mode: str = "balanced", force: bool = False
 ):
     """Sync YouTube thumbnails by downloading images from thumbnail URLs."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
         return _execute_sync_youtube_thumbnails(
             asset_ids=parsed_ids,
+            mode="all",
             force=force,
         )
 
-    return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
+    if parsed_mode == "balanced":
+        return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
+    return _execute_sync_youtube_thumbnails(mode=parsed_mode, limit=limit, force=force)
 
 
 @task(track=True, arq_cron={"hour": 20, "minute": 45})

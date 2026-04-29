@@ -7,17 +7,17 @@
 新規データが多い時間帯は新規に多くの枠を割り当て、少ない時間帯は stale で補填します。
 枠配分をコード側で管理するため、データ量の変動に関係なく `limit` 内で安定した処理量を維持できます。
 
+assets の maintenance service では、直接 `fetch_balanced()` を呼ばず、原則として `BalancedBatchMixin` を使います。
+
 ---
 
-## インポート
+## 基本 API
+
+低レベル utility:
 
 ```python
 from fast_domain.utils.fetch import fetch_balanced
 ```
-
----
-
-## シグネチャ
 
 ```python
 def fetch_balanced(
@@ -32,6 +32,29 @@ def fetch_balanced(
 | `new_fn` | 整数（quota）を受け取り、新規候補のリストを返す callable |
 | `stale_fn` | 整数（quota）を受け取り、stale 候補のリストを返す callable |
 | `limit` | 取得する合計件数。正の整数必須 |
+
+assets service 向け Mixin:
+
+```python
+from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+```
+
+```python
+class MyService(BalancedBatchMixin[MyModel, MyResult]):
+    def _list_candidates(self, mode: str, limit: int) -> list[MyModel]:
+        ...
+
+    def _process_one(
+        self,
+        item: MyModel,
+        *,
+        force: bool = False,
+        **process_kwargs,
+    ) -> MyResult:
+        ...
+```
+
+`process_balanced(limit=..., force=..., **process_kwargs)` は `mode="new"` と `mode="stale"` の候補取得を `fetch_balanced()` に渡し、取得した候補を `_process_one()` で順に処理します。
 
 ---
 
@@ -53,123 +76,92 @@ def fetch_balanced(
 
 ---
 
-## fast-domain 内での利用例
+## fast-domain 内での利用
 
-### AssetVerificationService（verify）
+現行の assets maintenance service は、次の 4 系統で `BalancedBatchMixin` を使います。
+
+- `AssetVerificationService.verify_assets_balanced()`
+- `LinkSiteCheckService.check_sites_balanced()`
+- `LinkScreenshotSyncService.sync_screenshots_balanced()`
+- `YoutubeThumbnailSyncService.sync_thumbnails_balanced()`
+
+### Service 実装パターン
 
 ```python
-def verify_assets_balanced(self, *, limit: int, source: str = "scheduled"):
-    from fast_domain.utils.fetch import fetch_balanced
+class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResult]):
+    def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
+        return self._query_check_candidates(mode=mode, limit=limit)
 
-    ids = fetch_balanced(
-        new_fn=lambda n: self.list_candidate_ids(mode="new", limit=n),
-        stale_fn=lambda n: self.list_candidate_ids(mode="stale", limit=n),
-        limit=limit,
-    )
-    return [self.verify_asset(asset_id, source=source) for asset_id in ids]
+    def _process_one(
+        self,
+        item: AssetItemLinkModel,
+        *,
+        force: bool = False,
+    ) -> SiteCheckResult:
+        return self._check_link_model(item, force=force)
+
+    def check_sites_balanced(
+        self,
+        *,
+        limit: int,
+        force: bool = False,
+    ) -> list[SiteCheckResult]:
+        return self.process_balanced(limit=limit, force=force)
 ```
 
-### LinkSiteCheckService（check-sites）
+`AssetVerificationService` は候補が model ではなく asset ID のため、`BalancedBatchMixin[int, AssetVerificationResult]` として実装します。`source` のような追加 context は `process_balanced(..., source=source)` から `_process_one()` へ渡します。
 
 ```python
-def check_sites_balanced(self, *, limit: int, force: bool = False):
-    from fast_domain.utils.fetch import fetch_balanced
+class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult]):
+    def verify_assets_balanced(
+        self,
+        *,
+        limit: int,
+        source: str = "scheduled",
+    ) -> list[AssetVerificationResult]:
+        return self.process_balanced(limit=limit, source=source)
 
-    link_models = fetch_balanced(
-        new_fn=lambda n: self._query_check_candidates(mode="new", limit=n),
-        stale_fn=lambda n: self._query_check_candidates(mode="stale", limit=n),
-        limit=limit,
-    )
-    return [self._check_link_model(lm, force=force) for lm in link_models]
-```
+    def _list_candidates(self, mode: str, limit: int) -> list[int]:
+        return self.list_candidate_ids(mode=mode, limit=limit)
 
-### LinkScreenshotSyncService（sync-screenshots）
-
-```python
-def sync_screenshots_balanced(self, *, limit: int, force: bool = False):
-    from fast_domain.utils.fetch import fetch_balanced
-
-    link_models = fetch_balanced(
-        new_fn=lambda n: self._query_sync_candidates(mode="new", limit=n),
-        stale_fn=lambda n: self._query_sync_candidates(mode="stale", limit=n),
-        limit=limit,
-    )
-    return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
-```
-
-### YoutubeThumbnailSyncService（sync-thumbnails）
-
-```python
-def sync_thumbnails_balanced(self, *, limit: int, force: bool = False):
-    from fast_domain.utils.fetch import fetch_balanced
-
-    youtube_models = fetch_balanced(
-        new_fn=lambda n: self._query_sync_candidates(mode="new", limit=n),
-        stale_fn=lambda n: self._query_sync_candidates(mode="stale", limit=n),
-        limit=limit,
-    )
-    return [self._sync_thumbnail_model(yt, force=force) for yt in youtube_models]
+    def _process_one(
+        self,
+        item: int,
+        *,
+        force: bool = False,
+        source: str = "scheduled",
+    ) -> AssetVerificationResult:
+        return self.verify_asset(item, source=source)
 ```
 
 ---
 
-## downstream プロジェクトでの利用パターン
+## Task からの呼び出し
 
-downstream プロジェクトが独自サービスに balanced を組み込む際も、同じクロージャパターンを使います。
-
-### 基本パターン
+公開 maintenance task の既定 `mode` は `balanced` です。
 
 ```python
-from fast_domain.utils.fetch import fetch_balanced
-
-class MyItemSyncService:
-    def sync_items_balanced(self, *, limit: int) -> list[SyncResult]:
-        items = fetch_balanced(
-            new_fn=lambda n: self._query_new(limit=n),
-            stale_fn=lambda n: self._query_stale(limit=n),
-            limit=limit,
-        )
-        return [self._sync_item(item) for item in items]
-
-    def _query_new(self, limit: int) -> list[MyItem]:
-        return (
-            self.session.query(MyItem)
-            .filter(MyItem.synced_at.is_(None))
-            .limit(limit)
-            .all()
-        )
-
-    def _query_stale(self, limit: int) -> list[MyItem]:
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-        return (
-            self.session.query(MyItem)
-            .filter(MyItem.synced_at < cutoff)
-            .limit(limit)
-            .all()
-        )
-```
-
-### タスク関数からの呼び出し
-
-```python
-def _execute_sync_items_balanced(*, limit: int) -> dict:
-    with get_reusable_sync_transaction() as session:
-        service = MyItemSyncService(session=session)
-        results = service.sync_items_balanced(limit=limit)
-
-    return {
-        "mode": "balanced",
-        "synced_count": sum(1 for r in results if r.status == "synced"),
-        "failed_count": sum(1 for r in results if r.status == "failed"),
-    }
-
-@task(track=True, api_enabled=True, arq_cron={"hour": 4, "minute": 0})
-def sync_items(c, asset_ids: str = None, limit: int = 50):
+@task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
+def sync_thumbnails(
+    c,
+    asset_ids: str = None,
+    limit: int = 100,
+    mode: str = "balanced",
+    force: bool = False,
+):
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
+
     if parsed_ids:
-        return _execute_sync_items(parsed_ids)  # asset_ids 指定時は balanced をバイパス
-    return _execute_sync_items_balanced(limit=limit)
+        return _execute_sync_youtube_thumbnails(asset_ids=parsed_ids, mode="all", force=force)
+
+    if parsed_mode == "balanced":
+        return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
+    return _execute_sync_youtube_thumbnails(mode=parsed_mode, limit=limit, force=force)
 ```
+
+`mode="new"`, `mode="stale"`, `mode="all"`, `mode="failed"` を明示した場合は balanced ではなく通常の selector 経路を使います。
+failed retry 用の定期実行は、引き続き `*-failed` task を使います。
 
 ---
 
@@ -180,10 +172,34 @@ def sync_items(c, asset_ids: str = None, limit: int = 50):
 
 ```python
 if parsed_ids:
-    return _execute_verify_assets(parsed_ids, source="manual")
-# 指定なし → balanced
-return _execute_verify_assets_balanced(limit=limit, source="manual")
+    return _execute_verify_assets(parsed_ids, mode="all", source="manual")
 ```
+
+`asset_ids` 指定時の `mode="all"` は、候補選択を行わず明示 ID をそのまま処理することを示す返却 payload 用の値です。
+
+---
+
+## downstream プロジェクトでの利用パターン
+
+downstream プロジェクトが service class を持つ場合は、`BalancedBatchMixin` を優先します。
+
+```python
+class MyItemSyncService(BalancedBatchMixin[MyItem, SyncResult]):
+    def sync_items_balanced(self, *, limit: int) -> list[SyncResult]:
+        return self.process_balanced(limit=limit)
+
+    def _list_candidates(self, mode: str, limit: int) -> list[MyItem]:
+        if mode == "new":
+            return self._query_new(limit=limit)
+        if mode == "stale":
+            return self._query_stale(limit=limit)
+        raise ValueError(f"unsupported balanced mode: {mode}")
+
+    def _process_one(self, item: MyItem, *, force: bool = False) -> SyncResult:
+        return self._sync_item(item)
+```
+
+関数単位の小さな処理では、`fetch_balanced()` を直接使っても構いません。
 
 ---
 
@@ -200,7 +216,8 @@ return _execute_verify_assets_balanced(limit=limit, source="manual")
 
 ## 関連ファイル
 
-- `src/fast_domain/utils/fetch.py` — 実装
+- `src/fast_domain/utils/fetch.py` — 低レベル utility
+- `src/fast_domain/assets/services/_balanced_batch_mixin.py` — assets service 向け共通実装
 - `src/fast_domain/assets/services/asset_verification_service.py` — `verify_assets_balanced`
 - `src/fast_domain/assets/services/link_site_check_service.py` — `check_sites_balanced`
 - `src/fast_domain/assets/services/link_screenshot_sync_service.py` — `sync_screenshots_balanced`

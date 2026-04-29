@@ -46,6 +46,20 @@ class _ForceIgnoringService(BalancedBatchMixin[int, str]):
         return f"item-{item}"
 
 
+class _ContextService(BalancedBatchMixin[int, str]):
+    def _list_candidates(self, mode: str, limit: int) -> list[int]:
+        return list(range(limit))
+
+    def _process_one(
+        self,
+        item: int,
+        *,
+        force: bool = False,
+        source: str = "default",
+    ) -> str:
+        return f"{source}:{item}:{force}"
+
+
 # --- process_balanced ---
 
 
@@ -147,6 +161,14 @@ def test_force_ignoring_service_works_with_process_balanced():
 
     assert len(results) == 4
     assert all(r.startswith("item-") for r in results)
+
+
+def test_process_balanced_passes_extra_process_context():
+    service = _ContextService()
+
+    results = service.process_balanced(limit=2, force=True, source="unit")
+
+    assert results == ["unit:0:True", "unit:0:True"]
 
 
 # --- NotImplementedError guard ---

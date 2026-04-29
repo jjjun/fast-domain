@@ -358,6 +358,15 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 
 `assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
+The public maintenance tasks below default to `mode="balanced"` and accept `new`, `stale`, `all`, and `failed` for explicit selector-based runs:
+
+- `assets.verify`
+- `assets.link.check-sites`
+- `assets.link.sync-screenshots`
+- `assets.youtube.sync-thumbnails`
+
+When `asset_ids` is supplied, the explicit IDs are processed directly and balanced candidate selection is bypassed.
+
 `assets.restore` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
 
 `assets.verify` supports:

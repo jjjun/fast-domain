@@ -2,7 +2,11 @@ from fast_domain.assets.services.asset_verification_service import (
     AssetVerificationService,
     serialize_verification_result,
 )
-from fast_domain.assets.tasks.assets.common import _parse_asset_ids
+from fast_domain.assets.tasks.assets.common import (
+    _build_task_result,
+    _parse_asset_ids,
+    _parse_maintenance_mode,
+)
 from repom.database import get_reusable_sync_transaction
 
 
@@ -28,13 +32,16 @@ def _execute_verify_assets(
             force=force,
         )
 
-    return {
-        "requested_ids": asset_ids or [],
-        "mode": mode,
-        "verified_count": sum(1 for result in results if result.status in {"verified", "mismatch"}),
-        "failed_count": sum(1 for result in results if result.status == "verification_failed"),
-        "results": [serialize_verification_result(result) for result in results],
-    }
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups={
+            "verified_count": {"verified", "mismatch"},
+            "failed_count": {"verification_failed"},
+        },
+        result_serializer=serialize_verification_result,
+        extra={"requested_ids": asset_ids or []},
+    )
 
 
 def _execute_verify_assets_balanced(
@@ -46,30 +53,28 @@ def _execute_verify_assets_balanced(
         service = AssetVerificationService(session=session)
         results = service.verify_assets_balanced(limit=limit, source=source)
 
-    return {
-        "requested_ids": [],
-        "mode": "balanced",
-        "processed_count": sum(1 for result in results if result.status in {"verified", "mismatch"}),
-        "failed_count": sum(1 for result in results if result.status == "verification_failed"),
-        "results": [serialize_verification_result(result) for result in results],
-    }
+    return _build_task_result(
+        mode="balanced",
+        results=results,
+        status_groups={
+            "processed_count": {"verified", "mismatch"},
+            "failed_count": {"verification_failed"},
+        },
+        result_serializer=serialize_verification_result,
+        extra={"requested_ids": []},
+    )
 
 
-def _parse_verification_mode(mode: str) -> str:
-    normalized = (mode or "").strip().lower()
-    if normalized not in {"new", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: new, failed, stale, all")
-    return normalized
-
-
-def verify(c, asset_ids: str = None, limit: int = None):
+def verify(c, asset_ids: str = None, limit: int = None, mode: str = "balanced"):
     """Verify audio and video metadata, optionally by explicit asset IDs."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
     if parsed_ids:
-        return _execute_verify_assets(parsed_ids, source="manual")
-    if limit is None:
-        return _execute_verify_assets_balanced(limit=100, source="manual")
-    return _execute_verify_assets_balanced(limit=limit, source="manual")
+        return _execute_verify_assets(parsed_ids, mode="all", source="manual")
+    resolved_limit = 100 if limit is None else limit
+    if parsed_mode == "balanced":
+        return _execute_verify_assets_balanced(limit=resolved_limit, source="manual")
+    return _execute_verify_assets(limit=resolved_limit, mode=parsed_mode, source="manual")
 
 
 def verify_failed(

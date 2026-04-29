@@ -15,6 +15,7 @@ from fast_domain.assets.models.asset_item import (
 )
 from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.retry_policy import (
     apply_failed_retry_filters,
     build_failed_retry_policy,
@@ -43,7 +44,7 @@ class AssetVerificationResult:
     error: str = ""
 
 
-class AssetVerificationService:
+class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult]):
     """Verify file-backed asset metadata and persist normalized values."""
 
     SUPPORTED_TYPES = {AssetType.AUDIO, AssetType.VIDEO}
@@ -168,14 +169,19 @@ class AssetVerificationService:
         limit: int,
         source: str = "scheduled",
     ) -> list[AssetVerificationResult]:
-        from fast_domain.utils.fetch import fetch_balanced
+        return self.process_balanced(limit=limit, source=source)
 
-        ids = fetch_balanced(
-            new_fn=lambda n: self.list_candidate_ids(mode="new", limit=n),
-            stale_fn=lambda n: self.list_candidate_ids(mode="stale", limit=n),
-            limit=limit,
-        )
-        return [self.verify_asset(asset_id, source=source) for asset_id in ids]
+    def _list_candidates(self, mode: str, limit: int) -> list[int]:
+        return self.list_candidate_ids(mode=mode, limit=limit)
+
+    def _process_one(
+        self,
+        item: int,
+        *,
+        force: bool = False,
+        source: str = "scheduled",
+    ) -> AssetVerificationResult:
+        return self.verify_asset(item, source=source)
 
     def list_candidate_ids(
         self,

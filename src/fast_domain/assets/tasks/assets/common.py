@@ -1,3 +1,10 @@
+from collections.abc import Callable, Iterable
+from typing import Any
+
+MAINTENANCE_MODES = {"new", "failed", "stale", "all"}
+BALANCED_MAINTENANCE_MODES = MAINTENANCE_MODES | {"balanced"}
+
+
 def _parse_asset_ids(asset_ids: str) -> list[int]:
     if asset_ids is None or not str(asset_ids).strip():
         raise ValueError("asset_ids is required")
@@ -17,3 +24,40 @@ def _parse_asset_ids(asset_ids: str) -> list[int]:
         raise ValueError("asset_ids is required")
 
     return parsed_ids
+
+
+def _parse_maintenance_mode(mode: str, *, allow_balanced: bool = False) -> str:
+    normalized = (mode or "").strip().lower()
+    valid_modes = BALANCED_MAINTENANCE_MODES if allow_balanced else MAINTENANCE_MODES
+    if normalized not in valid_modes:
+        choices = ", ".join(sorted(valid_modes))
+        raise ValueError(f"mode must be one of: {choices}")
+    return normalized
+
+
+def _count_by_status(results: Iterable[Any], status_groups: dict[str, set[str]]) -> dict[str, int]:
+    result_list = list(results)
+    return {
+        key: sum(1 for result in result_list if getattr(result, "status", None) in statuses)
+        for key, statuses in status_groups.items()
+    }
+
+
+def _serialize_result_fields(result: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {field: getattr(result, field) for field in fields}
+
+
+def _build_task_result(
+    *,
+    mode: str,
+    results: Iterable[Any],
+    status_groups: dict[str, set[str]],
+    result_serializer: Callable[[Any], dict[str, Any]],
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    result_list = list(results)
+    payload = dict(extra or {})
+    payload["mode"] = mode
+    payload.update(_count_by_status(result_list, status_groups))
+    payload["results"] = [result_serializer(result) for result in result_list]
+    return payload

@@ -1,13 +1,22 @@
-from fast_domain.assets.tasks.assets.common import _parse_asset_ids
+from fast_domain.assets.tasks.assets.common import (
+    _build_task_result,
+    _parse_asset_ids,
+    _parse_maintenance_mode,
+    _serialize_result_fields,
+)
 from fast_domain.invoke import task
 from repom.database import _db_manager
 
 
-def _parse_site_check_mode(mode: str) -> str:
-    normalized = (mode or "").strip().lower()
-    if normalized not in {"new", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: new, failed, stale, all")
-    return normalized
+def _serialize_site_check_result(result) -> dict:
+    return _serialize_result_fields(
+        result,
+        ("asset_id", "status", "http_status", "message"),
+    )
+
+
+def _serialize_status_message_result(result) -> dict:
+    return _serialize_result_fields(result, ("asset_id", "status", "message"))
 
 
 def _execute_check_link_sites(
@@ -32,22 +41,17 @@ def _execute_check_link_sites(
             max_retries=max_retries,
         )
 
-    return {
-        "mode": mode,
-        "ok_count": sum(1 for r in results if r.status == "ok"),
-        "redirect_count": sum(1 for r in results if r.status == "redirect"),
-        "error_count": sum(1 for r in results if r.status in {"error", "timeout"}),
-        "skipped_count": sum(1 for r in results if r.status == "not_found"),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "http_status": r.http_status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups={
+            "ok_count": {"ok"},
+            "redirect_count": {"redirect"},
+            "error_count": {"error", "timeout"},
+            "skipped_count": {"not_found"},
+        },
+        result_serializer=_serialize_site_check_result,
+    )
 
 
 def _execute_check_link_sites_balanced(
@@ -61,43 +65,34 @@ def _execute_check_link_sites_balanced(
         service = LinkSiteCheckService(session=session)
         results = service.check_sites_balanced(limit=limit, force=force)
 
-    return {
-        "mode": "balanced",
-        "processed_count": sum(1 for r in results if r.status in {"ok", "redirect"}),
-        "failed_count": sum(1 for r in results if r.status in {"error", "timeout"}),
-        "skipped_count": sum(1 for r in results if r.status == "not_found"),
-        "ok_count": sum(1 for r in results if r.status == "ok"),
-        "redirect_count": sum(1 for r in results if r.status == "redirect"),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "http_status": r.http_status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode="balanced",
+        results=results,
+        status_groups={
+            "processed_count": {"ok", "redirect"},
+            "failed_count": {"error", "timeout"},
+            "skipped_count": {"not_found"},
+            "ok_count": {"ok"},
+            "redirect_count": {"redirect"},
+        },
+        result_serializer=_serialize_site_check_result,
+    )
 
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 30})
 def check_sites(
-    c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
     """Check whether link asset URLs are reachable."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
-        return _execute_check_link_sites(asset_ids=parsed_ids, force=force)
+        return _execute_check_link_sites(asset_ids=parsed_ids, mode="all", force=force)
 
-    return _execute_check_link_sites_balanced(limit=limit, force=force)
-
-
-def _parse_screenshot_sync_mode(mode: str) -> str:
-    normalized = (mode or "").strip().lower()
-    if normalized not in {"new", "failed", "stale", "all"}:
-        raise ValueError("mode must be one of: new, failed, stale, all")
-    return normalized
+    if parsed_mode == "balanced":
+        return _execute_check_link_sites_balanced(limit=limit, force=force)
+    return _execute_check_link_sites(mode=parsed_mode, limit=limit, force=force)
 
 
 def _execute_sync_link_screenshots(
@@ -122,22 +117,16 @@ def _execute_sync_link_screenshots(
             max_retries=max_retries,
         )
 
-    return {
-        "mode": mode,
-        "synced_count": sum(1 for r in results if r.status == "synced"),
-        "failed_count": sum(1 for r in results if r.status == "failed"),
-        "skipped_count": sum(
-            1 for r in results if r.status in {"skipped_manual", "skipped_disabled", "not_found"}
-        ),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups={
+            "synced_count": {"synced"},
+            "failed_count": {"failed"},
+            "skipped_count": {"skipped_manual", "skipped_disabled", "not_found"},
+        },
+        result_serializer=_serialize_status_message_result,
+    )
 
 
 def _execute_sync_link_screenshots_balanced(
@@ -151,35 +140,32 @@ def _execute_sync_link_screenshots_balanced(
         service = LinkScreenshotSyncService(session=session)
         results = service.sync_screenshots_balanced(limit=limit, force=force)
 
-    return {
-        "mode": "balanced",
-        "processed_count": sum(1 for r in results if r.status == "synced"),
-        "failed_count": sum(1 for r in results if r.status == "failed"),
-        "skipped_count": sum(
-            1 for r in results if r.status in {"skipped_manual", "skipped_disabled", "not_found"}
-        ),
-        "results": [
-            {
-                "asset_id": r.asset_id,
-                "status": r.status,
-                "message": r.message,
-            }
-            for r in results
-        ],
-    }
+    return _build_task_result(
+        mode="balanced",
+        results=results,
+        status_groups={
+            "processed_count": {"synced"},
+            "failed_count": {"failed"},
+            "skipped_count": {"skipped_manual", "skipped_disabled", "not_found"},
+        },
+        result_serializer=_serialize_status_message_result,
+    )
 
 
 @task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 0})
 def sync_screenshots(
-    c, asset_ids: str = None, limit: int = 50, mode: str = "new", force: bool = False
+    c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
     """Sync page screenshots for link assets."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
-        return _execute_sync_link_screenshots(asset_ids=parsed_ids, force=force)
+        return _execute_sync_link_screenshots(asset_ids=parsed_ids, mode="all", force=force)
 
-    return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
+    if parsed_mode == "balanced":
+        return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
+    return _execute_sync_link_screenshots(mode=parsed_mode, limit=limit, force=force)
 
 
 @task(track=True, arq_cron={"hour": 19, "minute": 45})

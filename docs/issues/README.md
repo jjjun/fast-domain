@@ -161,3 +161,4 @@ Fast Domain プロジェクトの問題管理。
 - [#093: asset_failed_retry_policy](completed/093_asset_failed_retry_policy.md)
 - [#094: auth_user_bio_profile_field](completed/094_auth_user_bio_profile_field.md)
 - [#095: Arq リファクタリング - task discovery 二重実行・小規模重複・資料不備](completed/095_arq_refactoring_duplicate_discovery_and_docs.md)
+- [#096: assets task mode 引数と balanced 実装資料の整理](completed/096_assets_task_mode_and_balanced_docs_refactor.md)
