@@ -273,8 +273,8 @@ else:
 
 ## 参考
 
-- [repom Repository Guide](../../submod/repom/docs/guides/repository/README.md)
-- [repom Session Patterns](../../submod/repom/docs/guides/repository/repository_session_patterns.md)
+- repom Repository Guide: `submod/repom/docs/guides/repository/README.md`（`submod/repom` が存在する場合）
+- repom Session Patterns: `submod/repom/docs/guides/repository/repository_session_patterns.md`（`submod/repom` が存在する場合）
 - [fast-domain Testing Guide](./testing/README.md)
 - [fast-domain Decorators Guide](./decorators/README.md)
 

@@ -96,4 +96,4 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 - [Assets Guide](../assets/README.md)
 - [Auth Guide](../auth/README.md)
 - [Files Guide](../files/README.md)
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md)
+- `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合）

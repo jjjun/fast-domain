@@ -98,7 +98,7 @@ config.lifecycle_hooks = [
 ## 関連
 
 - [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
-- [Issue #006](../issue/completed/006_lifespan_configuration.md)
+- [Issue #005](../issues/completed/005_lifespan_configuration.md)
 
 補足:
 - `config.arq.enable = True` の場合、`fast_domain.arq.bootstrap:redis_bootstrap_lifespan` と `fast_domain.arq.lifespan:arq_lifespan` がこの順で自動登録されます。
