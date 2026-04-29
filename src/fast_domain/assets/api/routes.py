@@ -137,7 +137,10 @@ async def _upload_image_subresource(
     default_ext: str,
 ) -> dict:
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(expected_type),
+    )
     detail = getattr(asset, detail_attr, None) if asset is not None else None
     if asset is None or asset.type != expected_type or detail is None:
         raise HTTPException(status_code=404, detail=not_found_detail)
@@ -173,7 +176,10 @@ async def _upload_image_subresource(
     setattr(detail, status_attr, manual_status_value)
     setattr(detail, synced_at_attr, datetime.now(timezone.utc))
     await session.commit()
-    await session.refresh(asset)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.detail_load_options(),
+    )
 
     return item_response(serialize_asset_item(asset))
 
@@ -191,7 +197,10 @@ async def _delete_image_subresource(
     none_status_value: Any,
 ) -> dict:
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(expected_type),
+    )
     detail = getattr(asset, detail_attr, None) if asset is not None else None
     if asset is None or asset.type != expected_type or detail is None:
         raise HTTPException(status_code=404, detail=not_found_detail)
@@ -207,7 +216,10 @@ async def _delete_image_subresource(
     setattr(detail, status_attr, none_status_value)
     setattr(detail, synced_at_attr, None)
     await session.commit()
-    await session.refresh(asset)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.detail_load_options(),
+    )
 
     return item_response(serialize_asset_item(asset))
 
@@ -293,7 +305,10 @@ async def serve_asset_thumbnail(
 ) -> FileResponse:
     """Serve a YouTube asset's thumbnail image."""
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    )
     if asset is None or asset.type != AssetType.YOUTUBE:
         raise HTTPException(status_code=404, detail="Asset not found")
     if not asset.youtube or not asset.youtube.thumbnail_storage_path:
@@ -313,7 +328,10 @@ async def _serve_youtube_download_file(
     session: AsyncSession,
 ) -> FileResponse:
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    )
     if asset is None or asset.type != AssetType.YOUTUBE:
         raise HTTPException(status_code=404, detail="Asset not found")
     if not asset.youtube:
@@ -387,7 +405,10 @@ async def serve_asset_screenshot(
 ) -> FileResponse:
     """Serve a Link asset's screenshot image."""
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.LINK),
+    )
     if asset is None or asset.type != AssetType.LINK:
         raise HTTPException(status_code=404, detail="Asset not found")
     if not asset.link or not asset.link.screenshot_storage_path:
@@ -414,7 +435,11 @@ async def read_asset_items(
     if deleted_only:
         filters.append(repo.model.deleted_at.is_not(None))
         find_options["include_deleted"] = True
-    records = await repo.find(filters=filters or None, **find_options)
+    records = await repo.find(
+        filters=filters or None,
+        options=AssetItemRepository.detail_load_options(),
+        **find_options,
+    )
     return list_response(serialize_asset_items(records))
 
 
@@ -622,7 +647,10 @@ async def update_youtube_download_settings(
 ):
     """Update download settings for a YouTube asset."""
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    )
     if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
         raise HTTPException(status_code=404, detail="YouTube asset not found")
 
@@ -632,7 +660,10 @@ async def update_youtube_download_settings(
         asset.youtube.download_mode = payload.download_mode
 
     await session.commit()
-    await session.refresh(asset)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.detail_load_options(),
+    )
     return item_response(serialize_asset_item(asset))
 
 

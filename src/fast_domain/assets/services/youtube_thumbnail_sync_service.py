@@ -77,7 +77,10 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         force: bool = False,
     ) -> ThumbnailSyncResult:
         """Sync thumbnail for a single youtube asset."""
-        asset = self.asset_repo.get_by_id(youtube_asset_id)
+        asset = self.asset_repo.get_by_id(
+            youtube_asset_id,
+            options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+        )
         if asset is None or asset.type != AssetType.YOUTUBE:
             return ThumbnailSyncResult(youtube_asset_id, "not_found")
         youtube = asset.youtube

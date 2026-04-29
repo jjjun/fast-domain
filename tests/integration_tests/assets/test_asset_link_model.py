@@ -1,4 +1,6 @@
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
@@ -30,7 +32,17 @@ def link_asset(db_test):
     return asset
 
 
-def test_link_asset_relationship_persists_fields(link_asset):
+def _load_link_asset(db_test, asset_id: int) -> AssetItemModel:
+    return db_test.execute(
+        select(AssetItemModel)
+        .options(selectinload(AssetItemModel.link))
+        .where(AssetItemModel.id == asset_id)
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+
+
+def test_link_asset_relationship_persists_fields(db_test, link_asset):
+    link_asset = _load_link_asset(db_test, link_asset.id)
     assert link_asset.type == AssetType.LINK
     assert link_asset.title == "Official link"
     assert link_asset.link is not None
@@ -41,6 +53,7 @@ def test_link_asset_relationship_persists_fields(link_asset):
 
 
 def test_cascade_delete_asset_deletes_link(db_test, link_asset):
+    link_asset = _load_link_asset(db_test, link_asset.id)
     link_id = link_asset.link.id
 
     db_test.delete(link_asset)
@@ -50,11 +63,12 @@ def test_cascade_delete_asset_deletes_link(db_test, link_asset):
 
 
 def test_update_link_information_persists(db_test, link_asset):
+    link_asset = _load_link_asset(db_test, link_asset.id)
     link_asset.link.site_name = "Updated Site"
     link_asset.link.description = "Updated description"
     db_test.commit()
 
     db_test.expire_all()
-    updated_asset = db_test.get(AssetItemModel, link_asset.id)
+    updated_asset = _load_link_asset(db_test, link_asset.id)
     assert updated_asset.link.site_name == "Updated Site"
     assert updated_asset.link.description == "Updated description"

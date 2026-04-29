@@ -158,31 +158,31 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     audio: Mapped[Optional["AssetItemAudioModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="noload",
         uselist=False,
     )
     image: Mapped[Optional["AssetItemImageModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="noload",
         uselist=False,
     )
     video: Mapped[Optional["AssetItemVideoModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="noload",
         uselist=False,
     )
     youtube: Mapped[Optional["AssetItemYoutubeModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="noload",
         uselist=False,
     )
     link: Mapped[Optional["AssetItemLinkModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="noload",
         uselist=False,
     )
     tag_links: Mapped[List["AssetItemTagLinkModel"]] = relationship(
@@ -194,7 +194,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     tags: Mapped[List["AssetItemTagModel"]] = relationship(
         secondary="asset_item_tag_links",
         back_populates="items",
-        lazy="selectin",
+        lazy="noload",
         overlaps="tag_links",
     )
     verification_logs: Mapped[List["AssetItemVerificationLogModel"]] = relationship(

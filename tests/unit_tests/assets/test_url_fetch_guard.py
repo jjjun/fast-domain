@@ -51,3 +51,14 @@ def test_validate_external_redirect_url_rejects_private_target():
             base_url="https://example.com",
             location="http://169.254.169.254/latest/meta-data",
         )
+
+
+def test_validate_external_redirect_url_rejects_unlisted_public_host(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+
+    with pytest.raises(UnsafeExternalUrlError, match="not allowed"):
+        validate_external_redirect_url(
+            base_url="https://img.youtube.com",
+            location="https://example.com/image.jpg",
+            allowed_hosts=["img.youtube.com"],
+        )

@@ -26,7 +26,11 @@ class AsyncAssetRestoreService:
 
     async def restore_asset(self, asset_id: int) -> AssetRestoreResult:
         try:
-            asset = await self.asset_repo.get_by_id(asset_id, include_deleted=True)
+            asset = await self.asset_repo.get_by_id(
+                asset_id,
+                include_deleted=True,
+                options=AssetItemRepository.detail_load_options(),
+            )
             if asset is None:
                 return AssetRestoreResult(asset_id=asset_id, status="not_found")
             if not asset.is_deleted:

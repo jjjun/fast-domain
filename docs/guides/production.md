@@ -70,6 +70,25 @@ For authenticated deployments, also review:
 
 See [Auth Guide](./auth/README.md) for the production auth baseline.
 
+## Asset External Fetches
+
+When `assets` is enabled, some features perform server-side fetches for
+user-controlled URLs, including link checks, link screenshots, thumbnail sync,
+and image ingestion from URL.
+
+For production:
+
+- keep `config.assets.external_fetch_allow_private_networks=False`
+- set `config.assets.external_fetch_allowed_hosts` wherever the allowed upstreams
+  are known
+- run workers with egress restrictions that block metadata services and private
+  control planes
+
+The asset fetch guard validates DNS before fetching and validates redirect
+targets, but the underlying HTTP client or browser may resolve DNS again when it
+connects. Host allowlists and network policy are therefore part of the production
+SSRF baseline, not optional hardening.
+
 ## Dependency Audit
 
 Run [Dependency Audit Guide](./dependency_audit.md) before release and against

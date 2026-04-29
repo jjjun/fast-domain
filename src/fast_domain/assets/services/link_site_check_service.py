@@ -48,7 +48,10 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         force: bool = False,
     ) -> SiteCheckResult:
         """Check site health for a single link asset."""
-        asset = self.asset_repo.get_by_id(link_asset_id)
+        asset = self.asset_repo.get_by_id(
+            link_asset_id,
+            options=SyncAssetItemRepository.type_detail_load_options(AssetType.LINK),
+        )
         if asset is None or asset.type != AssetType.LINK:
             return SiteCheckResult(link_asset_id, "not_found")
         link = asset.link

@@ -80,7 +80,10 @@ class AssetTagService:
     ) -> Dict[str, Any]:
         """Add tags to an asset, creating missing tags as needed."""
         try:
-            asset = await self.asset_repo.get_by_id(asset_id)
+            asset = await self.asset_repo.get_by_id(
+                asset_id,
+                options=AssetItemRepository.detail_load_options(),
+            )
             if not asset:
                 raise ResourceNotFoundError(f"Asset with id {asset_id} not found")
 
@@ -123,7 +126,10 @@ class AssetTagService:
     ) -> Dict[str, Any]:
         """Remove one tag association from an asset."""
         try:
-            asset = await self.asset_repo.get_by_id(asset_id)
+            asset = await self.asset_repo.get_by_id(
+                asset_id,
+                options=AssetItemRepository.detail_load_options(),
+            )
             if not asset:
                 raise ResourceNotFoundError(f"Asset with id {asset_id} not found")
 
@@ -158,7 +164,10 @@ class AssetTagService:
     ) -> Dict[str, Any]:
         """Replace all tags on an asset with the provided tag names."""
         try:
-            asset = await self.asset_repo.get_by_id(asset_id)
+            asset = await self.asset_repo.get_by_id(
+                asset_id,
+                options=AssetItemRepository.detail_load_options(),
+            )
             if not asset:
                 raise ResourceNotFoundError(f"Asset with id {asset_id} not found")
 

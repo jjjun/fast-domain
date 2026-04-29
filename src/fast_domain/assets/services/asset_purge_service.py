@@ -69,7 +69,11 @@ class AssetPurgeService:
 
     def purge_asset(self, asset_id: int) -> AssetPurgeResult:
         try:
-            asset = self.asset_repo.get_by_id(asset_id, include_deleted=True)
+            asset = self.asset_repo.get_by_id(
+                asset_id,
+                include_deleted=True,
+                options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+            )
             if asset is None:
                 return AssetPurgeResult(asset_id=asset_id, status="already_purged")
             if not asset.is_deleted:

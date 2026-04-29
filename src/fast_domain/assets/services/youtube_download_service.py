@@ -214,7 +214,10 @@ class YoutubeDownloadService:
         *,
         force: bool = False,
     ) -> YoutubeDownloadResult:
-        asset = self.asset_repo.get_by_id(youtube_asset_id)
+        asset = self.asset_repo.get_by_id(
+            youtube_asset_id,
+            options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+        )
         if asset is None or asset.type != AssetType.YOUTUBE or asset.youtube is None:
             return YoutubeDownloadResult(youtube_asset_id, "not_found")
         return self._download_model(asset.youtube, force=force)

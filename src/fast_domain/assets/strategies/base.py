@@ -95,11 +95,13 @@ class AssetTypeStrategy(ABC):
         await service.session.flush()
 
         detail_model.asset_item_id = asset_item.id
+        setattr(asset_item, asset_item.type.value, detail_model)
         service.session.add(detail_model)
         await service.session.commit()
 
         await service.session.refresh(asset_item)
         await service.session.refresh(detail_model)
+        setattr(asset_item, asset_item.type.value, detail_model)
         return asset_item
 
     async def _rollback_with_optional_cleanup(

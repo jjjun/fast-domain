@@ -1,4 +1,4 @@
-# Issue: assets 機能のリファクタリング - perf / security / structure / tests
+# Issue: assets 機能の refactoring - perf / security / structure / tests
 
 ## ステータス
 
@@ -9,13 +9,8 @@
 
 ## 概要
 
-`src/fast_domain/assets/` 全体を確認し、以下の観点で残課題を整理する。
-完了済みの #067 と重複しないよう、現行コードに残っている改善候補だけを扱う。
-
-- **PERF**: 不要な eager load、逐次 I/O、重いリソースの毎回生成
-- **SEC**: SSRF / path traversal / Cache-Control / エラー情報露出
-- **STRUCT**: sync service、media route、upload handler の重複
-- **TEST**: yt-dlp wrapper、Playwright guard、Cache-Control、path traversal の不足
+`src/fast_domain/assets/` 全体を確認し、perf / security / structure / tests の観点で残課題を整理する。
+完了済みの #067 と重複しないよう、現行コードに残っている改善点だけを扱う。
 
 ## 対応済み
 
@@ -25,19 +20,34 @@
 - 絶対パスや `..` を含む相対パスで `upload_root` 外を指す場合は削除しない。
 - 回帰テストを追加した。
 
-### SEC-3: media delivery の Cache-Control 整合
+### SEC-3: media delivery の Cache-Control 整備
 
 - media / thumbnail / screenshot / YouTube download の Cache-Control を visibility aware に共通化した。
 - `public` のみ `public, max-age=3600` を返す。
 - `authenticated` / `admin` は `private, no-store` を返す。
 - media / thumbnail / screenshot / download の回帰テストを追加した。
 
-### SEC-4: link site check のエラー文言露出抑制
+### SEC-4: link site check のエラー情報露出抑制
 
 - `LinkSiteCheckService` が外部向けに返す例外メッセージをカテゴリ化した。
 - URL を含む raw exception message を `SiteCheckResult.message` に返さない。
 - 詳細はログに残し、レスポンス相当の値は `invalid_url` / `timeout` / `connection_error` / `site_check_error` に限定した。
 - 回帰テストを追加した。
+
+### SEC-1: DNS rebinding 対策の短期整理
+
+- `external_fetch_allowed_hosts` で未許可の public host を拒否するテストを追加した。
+- production guide に assets 外部 fetch の運用 baseline を追加した。
+- assets configuration guide に DNS 検証後に client/browser 層で再解決され得る注意を追記した。
+- 完全な IP pinning / fetch 層の再検証は残課題として継続する。
+
+### PERF-1: detail relationship の lazy strategy 見直し
+
+- `AssetItemModel` の detail relationship と tags を `lazy="noload"` に変更した。
+- API / service / sync service の detail が必要な read path に明示的な loader option を追加した。
+- 全 detail を読む response contract 用の loader と、type-aware loader を repository に追加した。
+- 作成直後の response contract を保つため、persist helper で親 asset に detail model を再関連付けするようにした。
+- 直接 model relationship を読む integration test は、必要な detail を明示ロードする形に更新した。
 
 ### PERF-3: Link screenshot の Playwright browser 再利用
 
@@ -49,7 +59,7 @@
 ### PERF-4: 候補 query の不要な `joinedload(asset_item)` 削除
 
 - thumbnail / site check / screenshot / YouTube download の候補取得で、処理に使っていない `joinedload(asset_item)` を削除した。
-- 単体 asset 取得経路は従来通り repository から親 asset を読む。
+- 単体 asset 取得経路は repository から必要な detail を明示ロードする。
 
 ### STRUCT-2: ファイル保存 helper 共通化
 
@@ -62,11 +72,11 @@
 - YouTube thumbnail と link screenshot の upload/delete handler を共通 helper に寄せた。
 - 画像 byte validation、旧ファイル削除、upload、status/synced_at 更新、commit/refresh/serialize の重複を削減した。
 
-### STRUCT-1: retryable candidate query の共通化
+### STRUCT-1: retryable candidate query 共通化
 
 - `assets.services.candidate_query.apply_retryable_mode_filters()` を追加した。
 - link site check / link screenshot / YouTube thumbnail / YouTube download の `new` / `failed` / `stale` / `all` mode 分岐を共通 helper に寄せた。
-- commit / rollback / per-item retry state 更新のテンプレート化は未対応。
+- commit / rollback / per-item retry state 更新の template 化は未対応。
 
 ### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
 
@@ -89,30 +99,24 @@
 
 ## 未対応 / 残課題
 
-### PERF-1: detail relationship の lazy strategy 見直し
-
-- `AssetItemModel` の detail relationship が `lazy="selectin"` で、type と無関係な detail query が走る可能性がある。
-- `noload` + type-aware loader、または明示的な loader option の設計が必要。
-- serializer / API / service の既存 contract を保ったまま段階的に PoC する。
-
 ### PERF-2: sync 系 service の逐次処理
 
-- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次。
-- thumbnail / site check は I/O bound なので thread pool 等の bounded parallelism を検討する。
-- YouTube download は重いため、service 内並列化ではなく worker concurrency / task limit の設計確認が必要。
-- 現行 service は単一 SQLAlchemy `Session` を保持し、item ごとに commit/rollback するため、単純な ThreadPool 化は session safety を壊す。並列化する場合は item ごとに独立 session を作る worker 関数へ分離する必要がある。
+- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次のまま。
+- thumbnail / site check は I/O bound なので thread pool などの bounded parallelism を検討する。
+- YouTube download は重い処理のため、service 内並列化ではなく worker concurrency / task limit の設定確認を優先する。
+- 現行 service は単一 SQLAlchemy `Session` を保持し、item ごとに commit/rollback する。並列化する場合は item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
-### SEC-1: DNS rebinding 対策
+### SEC-1: DNS rebinding 対策の完全対応
 
-- URL validation と実 fetch の間で DNS が再解決される。
-- IP pinning、fetch 層の再検証、allowlist 運用の明文化を検討する。
+- URL validation と実 fetch の間で DNS が再解決される可能性は残る。
+- IP pinning、fetch 層の再検証、または接続層 allowlist の設計が必要。
 - httpx / Playwright / requests 相当の接続層に影響するため、独立した設計タスクとして扱う。
 
-### STRUCT-1: retryable sync service 共通化
+### STRUCT-1: retryable sync service 共通化の続き
 
-- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` に retry / commit / rollback の重複が残る。
-- candidate query、`joinedload`、保存処理の重複は削減済み。
-- 次に進めるなら per-item processing template を共通化する。ただし commit/rollback と service 固有の success/failure status が絡むため、先に小さな adapter interface を設計する。
+- candidate query、不要 `joinedload`、保存処理の重複は削減済み。
+- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` には retry / commit / rollback の重複がまだ残る。
+- 次に進めるなら per-item processing template を共通化する。ただし commit/rollback と service 固有の success/failure status が絡むため、小さな adapter interface を設計する。
 
 ## 確認済みテスト
 
@@ -147,10 +151,16 @@ poetry run pytest tests/unit_tests/assets/test_arq_worker.py tests/integration_t
 結果: 49 passed
 
 ```bash
+poetry run pytest tests/unit_tests/assets/test_asset_create_service.py tests/integration_tests/assets/test_asset_link_model.py tests/integration_tests/assets/test_asset_verification.py tests/integration_tests/assets/test_sync_asset_ingestion_flow.py --no-cov -q
+```
+
+結果: 11 passed
+
+```bash
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 265 passed, 1 skipped
+結果: 266 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

@@ -22,7 +22,11 @@ class AsyncAssetDeleteService:
 
     async def soft_delete_asset(self, asset_id: int) -> Optional[AssetItemModel]:
         try:
-            asset = await self.asset_repo.get_by_id(asset_id, include_deleted=False)
+            asset = await self.asset_repo.get_by_id(
+                asset_id,
+                include_deleted=False,
+                options=AssetItemRepository.detail_load_options(),
+            )
             if not asset:
                 return None
 

@@ -1,9 +1,10 @@
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import selectinload
 
 
 class AssetItemFilterParams(FilterParams):
@@ -15,6 +16,41 @@ class AssetItemFilterParams(FilterParams):
 class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
     allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ["deleted_at"]
     default_order_by = "id:asc"
+
+    @staticmethod
+    def detail_load_options(*, include_tags: bool = True) -> list:
+        options = [
+            selectinload(AssetItemModel.audio),
+            selectinload(AssetItemModel.image),
+            selectinload(AssetItemModel.video),
+            selectinload(AssetItemModel.youtube),
+            selectinload(AssetItemModel.link),
+        ]
+        if include_tags:
+            options.append(selectinload(AssetItemModel.tags))
+        return options
+
+    @staticmethod
+    def type_detail_load_options(
+        asset_type: AssetType,
+        *,
+        include_tags: bool = False,
+    ) -> list:
+        type_options = {
+            AssetType.AUDIO: selectinload(AssetItemModel.audio),
+            AssetType.IMAGE: selectinload(AssetItemModel.image),
+            AssetType.VIDEO: selectinload(AssetItemModel.video),
+            AssetType.YOUTUBE: selectinload(AssetItemModel.youtube),
+            AssetType.LINK: selectinload(AssetItemModel.link),
+        }
+        options = [type_options[asset_type]]
+        if include_tags:
+            options.append(selectinload(AssetItemModel.tags))
+        return options
+
+    @staticmethod
+    def tag_load_options() -> list:
+        return [selectinload(AssetItemModel.tags)]
 
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
         filters = []
@@ -33,6 +69,27 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         if params.source is not None:
             filters.append(self.model.source == params.source)
         return filters
+
+    async def find(
+        self,
+        params: Optional[FilterParams] = None,
+        filters: Optional[list[Callable]] = None,
+        include_deleted: bool = False,
+        **kwargs,
+    ) -> list[AssetItemModel]:
+        query = select(self.model).execution_options(populate_existing=True)
+        base_filters = filters if filters is not None else self._build_filters(params)
+        all_filters = list(base_filters) if base_filters else []
+        if self._has_soft_delete() and not include_deleted:
+            all_filters.append(self.model.deleted_at.is_(None))
+
+        if all_filters:
+            query = query.where(and_(*all_filters))
+
+        query = self.set_find_option(query, **kwargs)
+        async with self._session_scope() as session:
+            result = await session.execute(query)
+            return list(result.scalars().all())
 
     async def get_by_title(self, title: str) -> Optional[AssetItemModel]:
         if title is None:
@@ -94,6 +151,30 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
 class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
     allowed_order_columns = BaseRepository.allowed_order_columns + ["deleted_at"]
     default_order_by = "id:asc"
+    detail_load_options = staticmethod(AssetItemRepository.detail_load_options)
+    type_detail_load_options = staticmethod(AssetItemRepository.type_detail_load_options)
+    tag_load_options = staticmethod(AssetItemRepository.tag_load_options)
+
+    def find(
+        self,
+        params: Optional[FilterParams] = None,
+        filters: Optional[list[Callable]] = None,
+        include_deleted: bool = False,
+        **kwargs,
+    ) -> list[AssetItemModel]:
+        query = select(self.model).execution_options(populate_existing=True)
+        base_filters = filters if filters is not None else self._build_filters(params)
+        all_filters = list(base_filters) if base_filters else []
+        if self._has_soft_delete() and not include_deleted:
+            all_filters.append(self.model.deleted_at.is_(None))
+
+        if all_filters:
+            query = query.where(and_(*all_filters))
+
+        query = self.set_find_option(query, **kwargs)
+        with self._session_scope() as session:
+            result = session.execute(query)
+            return list(result.scalars().all())
 
     def get_by_identity(
         self,

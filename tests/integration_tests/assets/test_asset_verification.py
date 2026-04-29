@@ -1,5 +1,8 @@
 from contextlib import contextmanager
 
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
 from fast_domain.assets.models import (
     AssetItemAudioModel,
     AssetItemModel,
@@ -79,7 +82,12 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
 
     assert result["verified_count"] == 1
     assert result["failed_count"] == 0
-    refreshed_asset = db_test.get(AssetItemModel, asset.id)
+    refreshed_asset = db_test.execute(
+        select(AssetItemModel)
+        .options(selectinload(AssetItemModel.audio))
+        .where(AssetItemModel.id == asset.id)
+        .execution_options(populate_existing=True)
+    ).scalar_one()
     assert refreshed_asset.verification_status.value == "mismatch"
     assert refreshed_asset.verified_at is not None
     assert refreshed_asset.verification_error == ""

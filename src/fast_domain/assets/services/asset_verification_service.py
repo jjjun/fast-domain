@@ -54,7 +54,11 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
         self.asset_repo = asset_repo or SyncAssetItemRepository(AssetItemModel, session=session)
 
     def verify_asset(self, asset_id: int, *, source: str = "manual") -> AssetVerificationResult:
-        asset = self.asset_repo.get_by_id(asset_id, include_deleted=True)
+        asset = self.asset_repo.get_by_id(
+            asset_id,
+            include_deleted=True,
+            options=SyncAssetItemRepository.detail_load_options(include_tags=False),
+        )
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
 

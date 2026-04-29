@@ -29,8 +29,13 @@ class AssetItemService:
         asset_id: int,
         *,
         include_deleted: bool = False,
+        options: list | None = None,
     ) -> Optional[AssetItemModel]:
-        return await self.asset_repo.get_by_id(asset_id, include_deleted=include_deleted)
+        return await self.asset_repo.get_by_id(
+            asset_id,
+            include_deleted=include_deleted,
+            options=options,
+        )
 
     async def get_asset_detail(
         self,
@@ -38,7 +43,11 @@ class AssetItemService:
         *,
         include_deleted: bool = False,
     ) -> Dict[str, Any]:
-        asset = await self.get_asset_by_id(asset_id, include_deleted=include_deleted)
+        asset = await self.get_asset_by_id(
+            asset_id,
+            include_deleted=include_deleted,
+            options=AssetItemRepository.detail_load_options(),
+        )
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
         return serialize_asset_item(asset)
@@ -47,7 +56,10 @@ class AssetItemService:
         if self.session is None:
             raise ServiceError("Async session is required for asset updates")
 
-        asset = await self.asset_repo.get_by_id(asset_id)
+        asset = await self.asset_repo.get_by_id(
+            asset_id,
+            options=AssetItemRepository.detail_load_options(),
+        )
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
 
@@ -72,7 +84,10 @@ class AssetItemService:
 
             await self.asset_repo.save(asset)
             await self.session.commit()
-            return asset
+            return await self.asset_repo.get_by_id(
+                asset_id,
+                options=AssetItemRepository.detail_load_options(),
+            )
         except Exception as exc:
             await self.session.rollback()
             if isinstance(exc, (ResourceNotFoundError, DuplicateResourceError, ServiceError)):
