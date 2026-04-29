@@ -38,9 +38,11 @@ Current fields:
 - `thumbnail_allowed_hosts`
 - `thumbnail_max_size_bytes`
 - `thumbnail_stale_after_hours`
+- `thumbnail_sync_parallelism`
 - `thumbnail_allowed_formats`
 - `site_check_timeout_seconds`
 - `site_check_stale_after_hours`
+- `site_check_parallelism`
 - `external_fetch_allow_private_networks`
 - `external_fetch_allowed_hosts`
 - `external_fetch_max_redirects`
@@ -89,9 +91,11 @@ AssetConfig(
     thumbnail_allowed_hosts=["img.youtube.com", "i.ytimg.com"],
     thumbnail_max_size_bytes=5 * 1024 * 1024,
     thumbnail_stale_after_hours=24 * 30,
+    thumbnail_sync_parallelism=1,
     thumbnail_allowed_formats=["JPEG", "PNG", "WEBP"],
     site_check_timeout_seconds=10,
     site_check_stale_after_hours=24 * 7,
+    site_check_parallelism=1,
     external_fetch_allow_private_networks=False,
     external_fetch_allowed_hosts=None,
     external_fetch_max_redirects=5,
@@ -213,6 +217,9 @@ def cleanup(session: Session, asset_id: int) -> None:
 `thumbnail_stale_after_hours`
 : Age threshold used by thumbnail sync balanced mode when rechecking stale thumbnail records.
 
+`thumbnail_sync_parallelism`
+: Maximum number of concurrent thumbnail download attempts inside one task run. The default is `1`, preserving sequential behavior. Values above `1` only parallelize external HTTP/image validation work; DB updates and file persistence still run sequentially on the task session.
+
 `thumbnail_allowed_formats`
 : Image formats accepted by thumbnail validation.
 
@@ -221,6 +228,9 @@ def cleanup(session: Session, asset_id: int) -> None:
 
 `site_check_stale_after_hours`
 : Age threshold used by link site check balanced mode when rechecking stale link records.
+
+`site_check_parallelism`
+: Maximum number of concurrent link health-check HTTP requests inside one task run. The default is `1`, preserving sequential behavior. Values above `1` parallelize external HTTP checks only; status writes and retry counters are still committed sequentially.
 
 `external_fetch_allow_private_networks`
 : Controls SSRF protection for server-side URL fetches. The default is `False`, which rejects hosts that resolve to non-public IP addresses such as loopback, private, link-local, and metadata-service ranges. Only set this to `True` in a trusted internal deployment where those URLs are intentional.

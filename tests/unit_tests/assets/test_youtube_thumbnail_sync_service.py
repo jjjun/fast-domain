@@ -141,6 +141,36 @@ class TestThumbnailSyncService:
         assert asset.youtube.thumbnail_attempted_at is not None
         assert asset.youtube.thumbnail_retry_count == 1
 
+    def test_sync_thumbnails_uses_bounded_parallel_download_snapshots(self, monkeypatch, tmp_path):
+        youtubes = [
+            self._make_youtube_asset(asset_item_id=1, video_id="vid1"),
+            self._make_youtube_asset(asset_item_id=2, video_id="vid2"),
+        ]
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        seen_inputs = []
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.assets.thumbnail_sync_parallelism",
+            2,
+        )
+
+        def fake_download(item):
+            seen_inputs.append((type(item).__name__, item.video_id, item.thumbnail_url))
+            return b"image"
+
+        with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
+            with patch.object(service, "_download_thumbnail", side_effect=fake_download):
+                with patch.object(service, "_save_thumbnail", side_effect=lambda yt, _: f"assets/youtube/{yt.video_id}.jpg"):
+                    results = service.sync_thumbnails(asset_ids=[1, 2])
+
+        assert [result.status for result in results] == ["synced", "synced"]
+        assert seen_inputs == [
+            ("_ThumbnailDownloadInput", "vid1", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
+            ("_ThumbnailDownloadInput", "vid2", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
+        ]
+        assert [youtube.thumbnail_retry_count for youtube in youtubes] == [0, 0]
+
     def _make_fake_jpeg(self) -> bytes:
         """Create minimal valid JPEG bytes for testing."""
         from io import BytesIO

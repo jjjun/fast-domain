@@ -140,6 +140,32 @@ class TestLinkSiteCheckService:
         assert asset.link.site_check_attempted_at is not None
         assert asset.link.site_check_retry_count == 1
 
+    def test_check_sites_uses_bounded_parallel_fetch(self, monkeypatch):
+        links = [
+            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
+            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+        ]
+        session = Mock()
+        service = LinkSiteCheckService(session=session)
+        calls = []
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_site_check_service.fast_domain_config.assets.site_check_parallelism",
+            2,
+        )
+
+        def fake_fetch(url):
+            calls.append(url)
+            return 200, SiteCheckStatus.OK
+
+        with patch.object(service, "_query_by_asset_ids", return_value=links):
+            with patch.object(service, "_fetch_status", side_effect=fake_fetch):
+                results = service.check_sites(asset_ids=[1, 2])
+
+        assert calls == ["https://example.com/1", "https://example.com/2"]
+        assert [result.status for result in results] == ["ok", "ok"]
+        assert all(link.site_check_retry_count == 0 for link in links)
+
     def test_check_sites_mode_new_filters_correctly(self):
         session = Mock()
         service = LinkSiteCheckService(session=session)

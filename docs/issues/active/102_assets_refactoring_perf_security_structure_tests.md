@@ -49,6 +49,15 @@
 - 作成直後の response contract を保つため、persist helper で親 asset に detail model を再関連付けするようにした。
 - 直接 model relationship を読む integration test は、必要な detail を明示ロードする形に更新した。
 
+### PERF-2: sync 系 service の bounded external I/O
+
+- `assets.services.bounded_parallel.run_bounded_in_order()` を追加した。
+- `site_check_parallelism` と `thumbnail_sync_parallelism` を追加し、既定値 `1` で従来の逐次処理を維持した。
+- `LinkSiteCheckService` は batch 実行時に link URL の HTTP check だけを bounded parallel にできるようにした。
+- `YoutubeThumbnailSyncService` は batch 実行時に thumbnail download / image validation だけを bounded parallel にできるようにした。
+- DB 更新、retry counter 更新、file persistence、commit/rollback は従来通り task session 上で逐次実行する。
+- helper と service の unit test を追加した。
+
 ### PERF-3: Link screenshot の Playwright browser 再利用
 
 - `sync_screenshots()` の batch 処理で browser を 1 回だけ起動し、各 link は context を使い捨てる構成にした。
@@ -101,12 +110,12 @@
 
 ## 未対応 / 残課題
 
-### PERF-2: sync 系 service の逐次処理
+### PERF-2: sync 系 service の追加並列化
 
-- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次のまま。
-- thumbnail / site check は I/O bound なので thread pool などの bounded parallelism を検討する。
+- site check / thumbnail の外部 I/O は opt-in parallelism に対応済み。
+- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次のまま。Playwright context の並列化はリソース消費が大きいため、別タスクで検討する。
 - YouTube download は重い処理のため、service 内並列化ではなく worker concurrency / task limit の設定確認を優先する。
-- 現行 service は単一 SQLAlchemy `Session` を保持し、item ごとに commit/rollback する。並列化する場合は item ごとに独立 session を作る worker 関数へ分離する必要がある。
+- DB 更新まで並列化する場合は、item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
 ### SEC-1: DNS rebinding 対策の完全対応
 
@@ -159,10 +168,16 @@ poetry run pytest tests/unit_tests/assets/test_sync_item_persistence.py tests/un
 結果: 44 passed
 
 ```bash
+poetry run pytest tests/unit_tests/assets/test_bounded_parallel.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/unit_tests/assets/test_asset_tasks.py tests/unit_tests/assets/test_youtube_tasks.py tests/unit_tests/assets/test_link_tasks.py --no-cov -q
+```
+
+結果: 71 passed
+
+```bash
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 270 passed, 1 skipped
+結果: 274 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

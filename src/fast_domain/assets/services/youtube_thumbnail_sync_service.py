@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlparse
 
 import httpx
@@ -16,6 +17,11 @@ from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, 
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.bounded_parallel import (
+    ParallelOutcome,
+    normalize_parallelism,
+    run_bounded_in_order,
+)
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.retry_policy import (
@@ -50,6 +56,12 @@ class ThumbnailSyncResult:
         self.asset_id = asset_id
         self.status = status
         self.message = message
+
+
+@dataclass(frozen=True)
+class _ThumbnailDownloadInput:
+    video_id: str
+    thumbnail_url: str
 
 
 class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, ThumbnailSyncResult]):
@@ -165,10 +177,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         """Sync thumbnails for multiple youtube assets."""
         if asset_ids:
             youtube_models = self._query_by_asset_ids(asset_ids)
-            return [
-                self._sync_thumbnail_model(yt, force=force)
-                for yt in youtube_models
-            ]
+            return self._sync_thumbnail_models(youtube_models, force=force)
 
         youtube_models = self._query_sync_candidates(
             mode=mode,
@@ -177,10 +186,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             retry_after_days=retry_after_days,
             max_retries=max_retries,
         )
-        return [
-            self._sync_thumbnail_model(yt, force=force)
-            for yt in youtube_models
-        ]
+        return self._sync_thumbnail_models(youtube_models, force=force)
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemYoutubeModel]:
         return self._query_sync_candidates(mode=mode, limit=limit)
@@ -190,7 +196,16 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
 
     def sync_thumbnails_balanced(self, *, limit: int, force: bool = False) -> list[ThumbnailSyncResult]:
         """Sync thumbnails using a balanced mix of new and stale candidates."""
-        return self.process_balanced(limit=limit, force=force)
+        if normalize_parallelism(fast_domain_config.assets.thumbnail_sync_parallelism) <= 1:
+            return self.process_balanced(limit=limit, force=force)
+        from fast_domain.utils.fetch import fetch_balanced
+
+        candidates = fetch_balanced(
+            new_fn=lambda n: self._list_candidates("new", n),
+            stale_fn=lambda n: self._list_candidates("stale", n),
+            limit=limit,
+        )
+        return self._sync_thumbnail_models(candidates, force=force)
 
     def _query_by_asset_ids(
         self,
@@ -211,6 +226,141 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             attempted_at_attr="thumbnail_attempted_at",
             retry_count_attr="thumbnail_retry_count",
         )
+
+    def _sync_thumbnail_models(
+        self,
+        youtube_models: list[AssetItemYoutubeModel],
+        *,
+        force: bool = False,
+    ) -> list[ThumbnailSyncResult]:
+        parallelism = normalize_parallelism(fast_domain_config.assets.thumbnail_sync_parallelism)
+        if parallelism <= 1:
+            return [
+                self._sync_thumbnail_model(youtube, force=force)
+                for youtube in youtube_models
+            ]
+
+        download_targets = [
+            youtube
+            for youtube in youtube_models
+            if self._needs_thumbnail_download(youtube, force=force)
+        ]
+        download_inputs = [
+            _ThumbnailDownloadInput(
+                video_id=youtube.video_id,
+                thumbnail_url=youtube.thumbnail_url,
+            )
+            for youtube in download_targets
+        ]
+        outcomes = run_bounded_in_order(
+            download_inputs,
+            self._download_thumbnail,
+            max_workers=parallelism,
+        )
+        outcomes_by_asset_id = {
+            youtube.asset_item_id: outcome
+            for youtube, outcome in zip(download_targets, outcomes)
+        }
+
+        results: list[ThumbnailSyncResult] = []
+        for youtube in youtube_models:
+            outcome = outcomes_by_asset_id.get(youtube.asset_item_id)
+            if outcome is None:
+                results.append(self._sync_thumbnail_model(youtube, force=force))
+                continue
+            results.append(
+                self._sync_thumbnail_model_with_download_outcome(
+                    youtube,
+                    outcome,
+                    force=force,
+                )
+            )
+        return results
+
+    @staticmethod
+    def _needs_thumbnail_download(
+        youtube: AssetItemYoutubeModel,
+        *,
+        force: bool = False,
+    ) -> bool:
+        if youtube.thumbnail_sync_status == ThumbnailSyncStatus.MANUAL and not force:
+            return False
+        return bool(youtube.thumbnail_url)
+
+    def _sync_thumbnail_model_with_download_outcome(
+        self,
+        youtube: AssetItemYoutubeModel,
+        outcome: ParallelOutcome[bytes | None],
+        *,
+        force: bool = False,
+    ) -> ThumbnailSyncResult:
+        youtube_asset_id = youtube.asset_item_id
+
+        if youtube.thumbnail_sync_status == ThumbnailSyncStatus.MANUAL and not force:
+            return ThumbnailSyncResult(youtube_asset_id, "skipped_manual")
+
+        if not youtube.thumbnail_url:
+            self._mark_thumbnail_failed(youtube)
+            return commit_and_return(
+                self.session,
+                ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url"),
+            )
+
+        if outcome.error is not None:
+            return rollback_mark_failure_and_return(
+                self.session,
+                outcome.error,
+                logger=logger,
+                log_message="Thumbnail sync failed for asset %d: %s",
+                log_args=(youtube_asset_id, outcome.error),
+                mark_failure=lambda _: self._mark_thumbnail_failed(youtube),
+                result_factory=lambda error: ThumbnailSyncResult(
+                    youtube_asset_id,
+                    "failed",
+                    str(error),
+                ),
+            )
+
+        image_bytes = outcome.value
+        if image_bytes is None:
+            self._mark_thumbnail_failed(youtube)
+            return commit_and_return(
+                self.session,
+                ThumbnailSyncResult(
+                    youtube_asset_id,
+                    "failed",
+                    "Download failed for all URLs",
+                ),
+            )
+
+        try:
+            storage_path = self._save_thumbnail(youtube, image_bytes)
+            youtube.thumbnail_storage_path = storage_path
+            youtube.thumbnail_synced_at = datetime.now(timezone.utc)
+            youtube.thumbnail_sync_status = ThumbnailSyncStatus.SYNCED
+            mark_retry_success(
+                youtube,
+                attempted_at_attr="thumbnail_attempted_at",
+                retry_count_attr="thumbnail_retry_count",
+            )
+            return commit_and_return(
+                self.session,
+                ThumbnailSyncResult(youtube_asset_id, "synced"),
+            )
+        except Exception as exc:
+            return rollback_mark_failure_and_return(
+                self.session,
+                exc,
+                logger=logger,
+                log_message="Thumbnail sync failed for asset %d: %s",
+                log_args=(youtube_asset_id, exc),
+                mark_failure=lambda _: self._mark_thumbnail_failed(youtube),
+                result_factory=lambda error: ThumbnailSyncResult(
+                    youtube_asset_id,
+                    "failed",
+                    str(error),
+                ),
+            )
 
     def _query_sync_candidates(
         self,
@@ -248,7 +398,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
 
     def _download_thumbnail(
         self,
-        youtube: AssetItemYoutubeModel,
+        youtube: Any,
     ) -> bytes | None:
         """Download thumbnail image bytes. Returns None if all attempts fail."""
         allowed_hosts = fast_domain_config.assets.thumbnail_allowed_hosts

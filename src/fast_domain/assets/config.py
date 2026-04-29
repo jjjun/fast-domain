@@ -58,6 +58,7 @@ class AssetConfig:
 
     # Thumbnail sync timing
     thumbnail_stale_after_hours: int = field(default=24 * 30)  # 30 days
+    thumbnail_sync_parallelism: int = field(default=1)
 
     # Thumbnail upload validation
     thumbnail_allowed_formats: list[str] = field(
@@ -67,6 +68,7 @@ class AssetConfig:
     # Site health check
     site_check_timeout_seconds: int = field(default=10)
     site_check_stale_after_hours: int = field(default=24 * 7)  # 7 days
+    site_check_parallelism: int = field(default=1)
 
     # External URL fetch security
     external_fetch_allow_private_networks: bool = field(default=False)
