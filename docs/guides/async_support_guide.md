@@ -550,9 +550,54 @@ class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
 
 - **[Decorators Guide](./decorators/README.md)**: デコレータの基本
 - **[repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md)**: AsyncBaseRepository の詳細
-- **[Technical: Async Support](../technical/async_support_technical.md)**: 技術的な実装詳細
 
 ---
 
 **最終更新**: 2025-12-22  
 **バージョン**: 1.0
+
+## 🧠 設計背景 / 制約 / 代替案
+
+このガイドは実装利用者向けですが、非同期対応の判断背景もここに集約します。
+
+### 設計目標
+
+- 既存の同期コードに破壊的変更を入れない
+- 同期/非同期でデコレータを分岐させず、利用側の学習コストを増やさない
+- ユーザーの変更を `async def` への変更だけに抑える
+
+### 採用した方式（ランタイム判定）
+
+`inspect.iscoroutinefunction()` でエンドポイント関数が `async def` かどうかを判定し、同期・非同期のラッパーを切り替えます。
+
+- `async def` の場合: 非同期ラッパー（`await repo.*`）
+- `def` の場合: 同期ラッパー（`repo.*`）
+
+### 代替案と採否
+
+#### A. 同期/非同期デコレータを分離
+
+- 例: `list_endpoint` と `async_list_endpoint`
+- 却下理由: API・実装・ドキュメントが二重化し、メンテナンスコストが高い
+
+#### B. 完全非同期一本化
+
+- 例: すべて `async def` 前提
+- 却下理由: 既存同期実装への破壊的変更になり、移行コストが高い
+
+#### C. ランタイム判定（採用）
+
+- 単一デコレータを維持しつつ段階移行を可能にできる
+- 既存コード互換性と将来拡張性のバランスが最もよい
+
+### 制約
+
+- Repository クラスの型（`BaseRepository` / `AsyncBaseRepository`）だけでは実行方式を決められない
+- Python の `await` は `async def` 内でしか使えないため、最終的な実行方式は関数定義（`def` / `async def`）に従う必要がある
+- FastAPI 自体も関数シグネチャと `async def` 判定を基準に実行モデルを決める
+
+### 補足: `find_and_serialize` 分離の理由
+
+`find_and_serialize` と `async_find_and_serialize` は意図的に分離されています。
+単一関数を `async def` で統一すると、同期側でもコルーチン化され呼び出し側の負担が増えるためです。
+
