@@ -31,7 +31,7 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 必ず最初に:
 
 - `docs/guides/config_hook.md`
-- `submod/repom/docs/guides/features/config_hook_guide.md`
+- （`submod/repom` が存在する環境では）`submod/repom/docs/guides/features/config_hook_guide.md`
 
 ### 新機能を追加するとき
 
@@ -109,4 +109,4 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 
 ---
 
-**最終更新:** 2026-04-18
+**最終更新:** 2026-04-29
