@@ -7,6 +7,7 @@ from fast_domain.arq.invoke_bridge import (
     create_invoke_job_task,
     register_invoke_task_crons,
     register_invoke_task_jobs,
+    resolve_invoke_tasks,
 )
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
@@ -69,6 +70,25 @@ def test_register_invoke_task_jobs_passes_arq_job_metadata():
     assert registry.jobs[0].max_tries == 1
     assert registry.jobs[1].timeout is None
     assert registry.jobs[1].max_tries is None
+
+
+def test_resolve_invoke_tasks_uses_explicit_tasks_without_discovery(monkeypatch):
+    explicit_tasks = [("ops.explicit", object())]
+
+    def fail_if_called(package_names):
+        raise AssertionError("task discovery should not run")
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.list_tasks_from_packages",
+        fail_if_called,
+    )
+
+    assert resolve_invoke_tasks(tasks=explicit_tasks) == explicit_tasks
+
+
+def test_resolve_invoke_tasks_requires_package_names_or_tasks():
+    with pytest.raises(ValueError, match="package_names or tasks"):
+        resolve_invoke_tasks()
 
 
 @pytest.mark.asyncio

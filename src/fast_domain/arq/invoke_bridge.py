@@ -60,10 +60,7 @@ def register_invoke_task_jobs(
     tasks: list[tuple[str, Task]] | None = None,
 ) -> None:
     """Register api_enabled invoke tasks as arq on-demand jobs."""
-    if tasks is None:
-        if package_names is None:
-            raise ValueError("package_names or tasks must be provided")
-        tasks = list_tasks_from_packages(list(package_names))
+    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
 
     for task_name, task_obj in tasks:
         if not getattr(task_obj, "api_enabled", False):
@@ -114,10 +111,7 @@ def register_invoke_task_crons(
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
 ) -> None:
-    if tasks is None:
-        if package_names is None:
-            raise ValueError("package_names or tasks must be provided")
-        tasks = list_tasks_from_packages(list(package_names))
+    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
 
     for task_name, task_obj in tasks:
         arq_cron = getattr(task_obj, "arq_cron", None)
@@ -132,3 +126,16 @@ def register_invoke_task_crons(
             timeout=arq_cron.get("timeout"),
             max_tries=arq_cron.get("max_tries"),
         )
+
+
+def resolve_invoke_tasks(
+    *,
+    package_names: Iterable[str] | None = None,
+    tasks: list[tuple[str, Task]] | None = None,
+) -> list[tuple[str, Task]]:
+    """Resolve invoke tasks from explicit tasks or package names."""
+    if tasks is not None:
+        return list(tasks)
+    if package_names is None:
+        raise ValueError("package_names or tasks must be provided")
+    return list_tasks_from_packages(list(package_names))

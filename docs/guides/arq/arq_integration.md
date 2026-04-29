@@ -232,6 +232,7 @@ async def enqueue_job():
 - `tests/unit_tests/arq/test_invoke_bridge.py`
 - `tests/unit_tests/tasks/test_arq_tasks.py`
 - `tests/unit_tests/assets/test_arq_worker.py`
+- `tests/integration_tests/arq/test_worker_builder_model_preload.py`
 - `tests/integration_tests/assets/test_arq_worker_cron_settings.py`
 - `tests/integration_tests/invoke/test_arq_cron_bridge.py`
 

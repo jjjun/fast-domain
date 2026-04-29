@@ -26,8 +26,8 @@ Redis 起動や worker 運用導線は [Arq Integration](./arq_integration.md) �
 1. `config.get_arq_definition_packages()` で Arq definition packages を解決する
 2. 各 definition module の `register_arq(registry)` を呼ぶ
 3. `config.get_arq_task_packages()` から `arq_cron` 付き / `api_enabled=True` の invoke task を自動収集する
-5. `registry.job(...)` / `registry.cron(...)` で定義を集約する
-6. builder が最終 `WorkerSettings` を作る
+4. `registry.job(...)` / `registry.cron(...)` で定義を集約する
+5. builder が最終 `WorkerSettings` を作る
 
 例:
 

@@ -17,7 +17,7 @@ def _start_redis_manager(manager) -> None:
     readiness_timeout = config.arq.redis_docker_start_timeout
     original_wait_for_service = manager.wait_for_service
 
-    def wait_for_service_with_timeout(max_retries: int = readiness_timeout):
+    def wait_for_service_with_timeout():
         return original_wait_for_service(max_retries=readiness_timeout)
 
     manager.wait_for_service = wait_for_service_with_timeout

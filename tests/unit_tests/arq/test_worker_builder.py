@@ -128,6 +128,8 @@ def test_build_registry_skips_model_loading_when_repom_missing(monkeypatch):
 def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monkeypatch):
     register_crons = Mock()
     register_jobs = Mock()
+    resolved_tasks = [("project.cleanup", object())]
+    resolve_tasks = Mock(return_value=resolved_tasks)
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
@@ -141,18 +143,25 @@ def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monk
         "fast_domain.arq.worker_builder.load_arq_definition_modules",
         lambda module_names: [],
     )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        resolve_tasks,
+    )
 
     build_registry(["tests.fixtures.fake.tasks.arq_defs"], ["project.tasks"])
 
+    resolve_tasks.assert_called_once_with(package_names=["project.tasks"])
     register_crons.assert_called_once()
-    assert register_crons.call_args.kwargs["package_names"] == ["project.tasks"]
+    assert register_crons.call_args.kwargs["tasks"] == resolved_tasks
     register_jobs.assert_called_once()
-    assert register_jobs.call_args.kwargs["package_names"] == ["project.tasks"]
+    assert register_jobs.call_args.kwargs["tasks"] == resolved_tasks
 
 
 def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
     register_crons = Mock()
     register_jobs = Mock()
+    resolved_tasks = [("project.cleanup", object())]
+    resolve_tasks = Mock(return_value=resolved_tasks)
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
@@ -174,13 +183,18 @@ def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):
         "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
         lambda: ["project.tasks"],
     )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        resolve_tasks,
+    )
 
     build_registry()
 
+    resolve_tasks.assert_called_once_with(package_names=["project.tasks"])
     register_crons.assert_called_once()
-    assert register_crons.call_args.kwargs["package_names"] == ["project.tasks"]
+    assert register_crons.call_args.kwargs["tasks"] == resolved_tasks
     register_jobs.assert_called_once()
-    assert register_jobs.call_args.kwargs["package_names"] == ["project.tasks"]
+    assert register_jobs.call_args.kwargs["tasks"] == resolved_tasks
 
 
 def test_build_registry_with_explicit_module_names_disables_default_task_package_resolution(
@@ -188,6 +202,7 @@ def test_build_registry_with_explicit_module_names_disables_default_task_package
 ):
     register_crons = Mock()
     register_jobs = Mock()
+    resolve_tasks = Mock(return_value=[])
 
     monkeypatch.setattr(
         "fast_domain.arq.worker_builder.register_invoke_task_crons",
@@ -205,10 +220,78 @@ def test_build_registry_with_explicit_module_names_disables_default_task_package
         "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
         lambda: ["project.tasks"],
     )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        resolve_tasks,
+    )
 
     build_registry(["project.arq.arq_defs"])
 
+    resolve_tasks.assert_called_once_with(package_names=[])
     register_crons.assert_called_once()
-    assert register_crons.call_args.kwargs["package_names"] == []
+    assert register_crons.call_args.kwargs["tasks"] == []
     register_jobs.assert_called_once()
-    assert register_jobs.call_args.kwargs["package_names"] == []
+    assert register_jobs.call_args.kwargs["tasks"] == []
+
+
+def test_build_registry_resolves_invoke_tasks_once_for_crons_and_jobs(monkeypatch):
+    register_crons = Mock()
+    register_jobs = Mock()
+    resolved_tasks = [("project.cleanup", object())]
+    resolve_tasks = Mock(return_value=resolved_tasks)
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_crons",
+        register_crons,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.register_invoke_task_jobs",
+        register_jobs,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.load_arq_definition_modules",
+        lambda module_names: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_definition_packages",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
+        lambda: ["project.tasks"],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        resolve_tasks,
+    )
+
+    build_registry()
+
+    resolve_tasks.assert_called_once_with(package_names=["project.tasks"])
+    assert register_crons.call_args.kwargs["tasks"] is resolved_tasks
+    assert register_jobs.call_args.kwargs["tasks"] is resolved_tasks
+
+
+def test_build_registry_discovers_invoke_tasks_once(monkeypatch):
+    list_tasks = Mock(return_value=[("project.regular", object())])
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.load_arq_definition_modules",
+        lambda module_names: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_definition_packages",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.fast_domain_config.get_arq_task_packages",
+        lambda: ["project.tasks"],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.list_tasks_from_packages",
+        list_tasks,
+    )
+
+    build_registry()
+
+    list_tasks.assert_called_once_with(["project.tasks"])

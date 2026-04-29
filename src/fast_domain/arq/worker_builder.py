@@ -7,7 +7,11 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func as arq_func
 
-from fast_domain.arq.invoke_bridge import register_invoke_task_crons, register_invoke_task_jobs
+from fast_domain.arq.invoke_bridge import (
+    register_invoke_task_crons,
+    register_invoke_task_jobs,
+    resolve_invoke_tasks,
+)
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
@@ -72,13 +76,14 @@ def build_registry(
         # arq_defs loading without the default invoke cron auto-registration.
         else ([] if module_names is not None else fast_domain_config.get_arq_task_packages())
     )
+    resolved_tasks = resolve_invoke_tasks(package_names=resolved_task_package_names)
     register_invoke_task_crons(
         registry,
-        package_names=resolved_task_package_names,
+        tasks=resolved_tasks,
     )
     register_invoke_task_jobs(
         registry,
-        package_names=resolved_task_package_names,
+        tasks=resolved_tasks,
     )
     return registry
 
@@ -109,33 +114,24 @@ def _build_functions(
     names: set[str] = set()
 
     for job in jobs:
-        functions.append(_build_job_function(job))
+        functions.append(_build_arq_function(job))
         names.add(job.name)
 
     for cron_job in cron_jobs:
         if cron_job.name in names:
             continue
-        functions.append(_build_job_function_from_cron(cron_job))
+        functions.append(_build_arq_function(cron_job))
         names.add(cron_job.name)
 
     return functions
 
 
-def _build_job_function(job: JobDefinition):
+def _build_arq_function(job: JobDefinition | CronDefinition):
     return arq_func(
         job.func,
         name=job.name,
         timeout=job.timeout,
         max_tries=job.max_tries,
-    )
-
-
-def _build_job_function_from_cron(cron_job: CronDefinition):
-    return arq_func(
-        cron_job.func,
-        name=cron_job.name,
-        timeout=cron_job.timeout,
-        max_tries=cron_job.max_tries,
     )
 
 
