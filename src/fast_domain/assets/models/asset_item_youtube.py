@@ -143,6 +143,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         SQLEnum(
             YoutubeDownloadMode,
             name="youtubedownloadmode",
+            native_enum=False,
             values_callable=lambda enum_cls: [member.value for member in enum_cls],
         ),
         nullable=False,
@@ -153,6 +154,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         SQLEnum(
             YoutubeDownloadStatus,
             name="youtubedownloadstatus",
+            native_enum=False,
             values_callable=lambda enum_cls: [member.value for member in enum_cls],
         ),
         nullable=False,

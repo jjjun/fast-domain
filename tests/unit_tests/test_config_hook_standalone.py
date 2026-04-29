@@ -28,6 +28,39 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert "fast_domain.assets" in config.model_locations
 
 
+def test_hook_config_applies_asset_purge_retention_env(monkeypatch) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    monkeypatch.setenv("FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS", "0")
+
+    config = hook_config(FastDomainConfig())
+
+    assert config.assets.purge_retention_days == 0
+
+
+def test_hook_config_applies_youtube_api_key_env(monkeypatch) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    monkeypatch.setenv("FAST_DOMAIN_YOUTUBE_API_KEY", "test-youtube-api-key")
+
+    config = hook_config(FastDomainConfig())
+
+    assert config.assets.youtube_api_key == "test-youtube-api-key"
+
+
+def test_hook_config_applies_server_port_env(monkeypatch) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    monkeypatch.setenv("FAST_DOMAIN_SERVER_PORT", "8111")
+
+    config = hook_config(FastDomainConfig())
+
+    assert config.server_port == 8111
+
+
 def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
     from fast_domain._.config_hook import Config, ConfigHookLoadError, get_config_from_hook
 

@@ -145,3 +145,43 @@ Example internal values:
 - `assets/anime/pv.mp4`
 
 That internal detail should remain server-side.
+
+## Runtime YouTube Download E2E Check
+
+For manual runtime verification of the YouTube download flow, use:
+
+```bash
+poetry run python -m fast_domain.scripts.youtube_asset_download_e2e \
+```
+
+The script talks to a running API server and checks:
+
+- admin login
+- `/info` YouTube download readiness
+- `POST /assets/youtubes`
+- `assets.youtube.download` task via `POST /tasks/assets.youtube.download/run?mode=sync`
+- downloaded media delivery URLs
+- `DELETE /assets/items/{id}` soft delete behavior
+- `assets.purge` with `retention_days=0` for the created asset
+
+The purge step targets only the asset created by the script. For a server-wide
+runtime override, `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` can also be set
+before starting the API server, but do not use that setting for normal operation.
+
+`youtube_api_key` is not required for this check. YouTube metadata enrichment uses
+the API key when configured, but the actual media download is performed by
+`yt-dlp` and requires working `yt-dlp`, `ffmpeg`, and `ffprobe` binaries.
+
+By default the script uses a built-in sample YouTube URL. Use `--sample-index 2`
+to select the second built-in sample, or `--youtube-url` to provide an explicit
+URL.
+
+If another local project already uses the default port, set a dedicated
+fast-domain port before starting the server:
+
+```env
+FAST_DOMAIN_SERVER_PORT=8111
+```
+
+Then restart the server and run the script without `--base-url`; it will use the
+configured port from runtime config.

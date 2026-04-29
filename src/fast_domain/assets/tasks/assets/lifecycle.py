@@ -1,3 +1,4 @@
+import json
 import sys
 
 from fast_domain.assets.models.asset_item import AssetItemModel
@@ -9,16 +10,25 @@ from fast_domain.config import config as fast_domain_config
 from repom.database import _db_manager, get_reusable_sync_transaction
 
 
-def _execute_purge_assets(limit: int | None = None) -> dict:
+def _execute_purge_assets(
+    limit: int | None = None,
+    *,
+    asset_ids: list[int] | None = None,
+    retention_days: int | None = None,
+) -> dict:
     with _db_manager.get_sync_session() as session:
-        service = AssetPurgeService(session=session)
+        service = AssetPurgeService(session=session, retention_days=retention_days)
         relation_cleanup = fast_domain_config.assets.purge_relation_cleanup
         if relation_cleanup is not None:
             service.relation_cleanup = lambda asset_id: relation_cleanup(session, asset_id)
-        results = service.purge_candidates(limit=limit)
+        if asset_ids:
+            results = [service.purge_asset(asset_id) for asset_id in asset_ids]
+        else:
+            results = service.purge_candidates(limit=limit)
 
     return {
         "retention_days": service.retention_days,
+        "requested_ids": asset_ids or [],
         "purged_count": sum(1 for result in results if result.status == "purged"),
         "results": [
             {
@@ -107,9 +117,16 @@ def _select_deleted_asset_ids() -> list[int]:
         return selected_ids
 
 
-def purge(c, limit: int = None):
+def purge(c, limit: int = None, asset_ids: str = None, retention_days: int = None):
     """Purge retained soft-deleted assets and delete owned files when present."""
-    return _execute_purge_assets(limit=limit)
+    parsed_asset_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    result = _execute_purge_assets(
+        limit=limit,
+        asset_ids=parsed_asset_ids,
+        retention_days=retention_days,
+    )
+    print(json.dumps(result, ensure_ascii=False))
+    return result
 
 
 def restore(c, asset_ids: str = None):

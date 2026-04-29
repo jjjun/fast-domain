@@ -127,6 +127,9 @@ AssetConfig(
 
 `purge_retention_days`
 : Soft-deleted assets become purge candidates after this many days.
+  For runtime checks only, fast-domain's built-in `hook_config()` also accepts
+  `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS`. Set it to `0` only in a disposable
+  verification environment.
 
 `verification_stale_after_hours`
 : Age threshold used by `verify_assets(mode="stale")` when operators want periodic rechecks.
@@ -141,7 +144,7 @@ AssetConfig(
 : Default maximum consecutive retry count for failed asset maintenance tasks. Reaching this count only stops automatic retry selection; it does not set any `*_disabled_at` field.
 
 `youtube_api_key`
-: Optional YouTube Data API key. When omitted, YouTube assets still work, but metadata falls back to minimal values derived from the URL and video ID.
+: Optional YouTube Data API key. When omitted, YouTube assets still work, but metadata falls back to minimal values derived from the URL and video ID. In fast-domain's built-in runtime, set `FAST_DOMAIN_YOUTUBE_API_KEY` in `.env` or the process environment to populate this setting.
 
 `youtube_metadata_fetcher`
 : Optional callback override for YouTube metadata lookup. The current strategy passes `video_id` into this callback and expects a dict containing fields such as `title`, `channel_name` or `channel_title`, `duration_ms` or `duration_seconds`, and `thumbnail_url`.
@@ -415,7 +418,11 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.youtube.download`
 - `assets.youtube.download-failed`
 
-`assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
+`assets.purge` accepts:
+
+- `limit` to cap selector-based purge candidates
+- `asset_ids="1,2,3"` to purge specific soft-deleted assets
+- `retention_days` to override the retention window for one task execution
 
 The public maintenance tasks below default to `mode="balanced"` and accept `new`, `stale`, `all`, and `failed` for explicit selector-based runs:
 

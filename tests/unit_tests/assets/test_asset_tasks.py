@@ -11,8 +11,10 @@ def test_purge_assets_task_exposes_tracking_and_api_flags():
 def test_purge_assets_task_delegates_to_execute_helper(monkeypatch):
     captured = {}
 
-    def fake_execute_purge_assets(*, limit=None):
+    def fake_execute_purge_assets(*, limit=None, asset_ids=None, retention_days=None):
         captured["limit"] = limit
+        captured["asset_ids"] = asset_ids
+        captured["retention_days"] = retention_days
         return {"purged_count": 1}
 
     monkeypatch.setattr(
@@ -23,7 +25,33 @@ def test_purge_assets_task_delegates_to_execute_helper(monkeypatch):
     result = purge.body(None, limit=7)
 
     assert captured["limit"] == 7
+    assert captured["asset_ids"] is None
+    assert captured["retention_days"] is None
     assert result == {"purged_count": 1}
+
+
+def test_purge_assets_task_parses_asset_ids_and_retention_days(monkeypatch):
+    captured = {}
+
+    def fake_execute_purge_assets(*, limit=None, asset_ids=None, retention_days=None):
+        captured["limit"] = limit
+        captured["asset_ids"] = asset_ids
+        captured["retention_days"] = retention_days
+        return {"purged_count": 1, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.lifecycle._execute_purge_assets",
+        fake_execute_purge_assets,
+    )
+
+    result = purge.body(None, asset_ids="5, 8", retention_days=0)
+
+    assert captured == {
+        "limit": None,
+        "asset_ids": [5, 8],
+        "retention_days": 0,
+    }
+    assert result == {"purged_count": 1, "results": []}
 
 
 def test_restore_assets_task_exposes_tracking_and_api_flags():

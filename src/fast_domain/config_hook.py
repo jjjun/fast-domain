@@ -3,6 +3,47 @@ from pathlib import Path
 import os
 
 
+def _apply_asset_env_overrides(config: dataclass) -> None:
+    """Apply opt-in asset runtime overrides from environment variables."""
+    if not hasattr(config, "assets"):
+        return
+
+    youtube_api_key = os.getenv("FAST_DOMAIN_YOUTUBE_API_KEY")
+    if youtube_api_key:
+        config.assets.youtube_api_key = youtube_api_key
+
+    raw_retention_days = os.getenv("FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS")
+    if raw_retention_days is None:
+        return
+
+    try:
+        retention_days = int(raw_retention_days)
+    except ValueError as exc:
+        raise ValueError(
+            "FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS must be an integer"
+        ) from exc
+    if retention_days < 0:
+        raise ValueError(
+            "FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS must be greater than or equal to 0"
+        )
+    config.assets.purge_retention_days = retention_days
+
+
+def _apply_server_env_overrides(config: dataclass) -> None:
+    """Apply server runtime overrides from environment variables."""
+    if not hasattr(config, "server_port"):
+        return
+
+    raw_server_port = os.getenv("FAST_DOMAIN_SERVER_PORT")
+    if raw_server_port is None:
+        return
+
+    try:
+        config.server_port = int(raw_server_port)
+    except ValueError as exc:
+        raise ValueError("FAST_DOMAIN_SERVER_PORT must be an integer") from exc
+
+
 def apply_model_settings(config: dataclass) -> None:
     """モデル関連の共通設定を適用（fast-domain & repom共通）
 
@@ -115,6 +156,8 @@ def hook_config(config: dataclass) -> dataclass:
         config.redis.port = 6381
         # config.redis.password = 'your_redis_password'  # 必要に応じて
 
+    _apply_server_env_overrides(config)
+    _apply_asset_env_overrides(config)
     apply_model_settings(config)
 
     return config

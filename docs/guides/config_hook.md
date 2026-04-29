@@ -184,4 +184,17 @@ Relevant settings:
 
 See [Production Guide](./production.md) for the recommended production baseline.
 
+## fast-domain Runtime Environment Overrides
+
+The built-in `fast_domain.config_hook:hook_config` supports these environment
+overrides:
+
+- `FAST_DOMAIN_SERVER_PORT`
+  - overrides `config.server_port`
+- `FAST_DOMAIN_YOUTUBE_API_KEY`
+  - overrides `config.assets.youtube_api_key`
+- `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS`
+  - overrides `config.assets.purge_retention_days`; use `0` only in disposable
+    verification environments
+
 Last updated: 2026-04-25
