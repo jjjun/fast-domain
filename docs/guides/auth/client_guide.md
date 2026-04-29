@@ -53,6 +53,24 @@ admin 用:
 
 ## Next.js 連携例
 
+### Cookie 連携の選択肢
+
+fast-domain は `config.auth.enable_cookie=True` の場合、`POST /auth/login`
+レスポンスに fast-domain の auth cookie を設定します。ブラウザから
+fast-domain API を直接呼び、`/media/assets/{id}` も直接表示する構成では、
+この cookie backend を使うのが最も単純です。
+
+Next.js API Route で login を proxy し、返ってきた bearer token を Next.js 側の
+`HTTPOnly Cookie` に保存する構成は BFF pattern です。この場合、ブラウザは
+Next.js の cookie を持ち、Next.js API Route が fast-domain へ Bearer token を
+付けて代理リクエストします。
+
+推奨:
+
+- fast-domain API をブラウザから直接呼ぶ: fast-domain cookie backend を使う
+- Next.js API Route 経由に統一する: BFF cookie を使い、fast-domain へは server-side Bearer で接続する
+- 同じ画面で両方の cookie を混在させる場合は、cookie 名・logout・media delivery の責務を明示的に分ける
+
 ### Login API Route
 
 ```typescript

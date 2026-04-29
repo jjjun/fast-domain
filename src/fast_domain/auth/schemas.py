@@ -67,12 +67,9 @@ class LogoutResponse(BaseModel):
     )
 
 
-class MeResponse(BaseModel):
-    """Current user response schema."""
+class UserProfileFields(BaseModel):
+    """Shared public profile fields exposed by auth responses."""
 
-    id: int = Field(..., description="User id.", examples=[1])
-    email: str = Field(..., description="User email.", examples=["user@example.com"])
-    role: str = Field(..., description="User role.", examples=["user"])
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     avatar_url: Optional[str] = Field(
         default=None,
@@ -81,7 +78,28 @@ class MeResponse(BaseModel):
         examples=["https://example.com/avatar.png", None],
     )
     bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
+
+
+class UserIdentityProfile(UserProfileFields):
+    """Shared user identity and public profile fields."""
+
+    id: int = Field(..., description="User id.", examples=[1])
+    email: str = Field(..., description="User email.", examples=["user@example.com"])
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class RoleManagedUserResponse(UserIdentityProfile):
+    """Shared fields for auth responses that expose role and active state."""
+
+    role: str = Field(..., description="User role.", examples=["user"])
     is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MeResponse(RoleManagedUserResponse):
+    """Current user response schema."""
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -124,16 +142,8 @@ class UserRead(schemas.BaseUser[int]):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ManagedUserRead(BaseModel):
+class ManagedUserRead(RoleManagedUserResponse):
     """Read schema for managed user APIs without FastAPI Users internals."""
-
-    id: int = Field(..., description="User id.", examples=[1])
-    email: str = Field(..., description="User email.", examples=["user@example.com"])
-    role: str = Field(..., description="User role.", examples=["user"])
-    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
-    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
-    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
-    is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -281,14 +291,8 @@ class AdminUserUpdate(BaseModel):
     )
 
 
-class ProfileResponse(BaseModel):
+class ProfileResponse(UserIdentityProfile):
     """Profile response schema."""
-
-    id: int = Field(..., description="User id.", examples=[1])
-    email: str = Field(..., description="User email.", examples=["user@example.com"])
-    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
-    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
-    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
     model_config = ConfigDict(
         from_attributes=True,

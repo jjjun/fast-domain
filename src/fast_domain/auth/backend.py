@@ -165,7 +165,7 @@ def configure_auth() -> FastAPIUsers[User, int]:
     _current_user_dependency = _fastapi_users.current_user()
     _current_active_user_dependency = _fastapi_users.current_user(active=True)
     _current_verified_user_dependency = _fastapi_users.current_user(active=True, verified=True)
-    _current_optional_user_dependency = _fastapi_users.current_user(optional=True)
+    _current_optional_user_dependency = _fastapi_users.current_user(optional=True, active=True)
 
     current_user.refresh()
     current_active_user.refresh()
@@ -191,8 +191,9 @@ def get_current_active_user_dependency() -> Callable:
 def get_current_verified_user_dependency() -> Callable:
     return _current_verified_user_dependency or configure_auth().current_user(active=True, verified=True)
 
+
 def get_current_optional_user_dependency() -> Callable:
-    return _current_optional_user_dependency or configure_auth().current_user(optional=True)
+    return _current_optional_user_dependency or configure_auth().current_user(optional=True, active=True)
 
 
 current_user = DynamicDependency(get_current_user_dependency)

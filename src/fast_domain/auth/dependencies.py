@@ -104,7 +104,7 @@ async def get_optional_user(
         ログイン中のユーザー、または None
 
     Examples:
-        >>> from fast_domain.auth import get_optional_user
+        >>> from fast_domain.auth.dependencies import get_optional_user
         >>>
         >>> @router.get("/items")
         >>> def list_items(current_user: Optional[User] = Depends(get_optional_user)):
@@ -118,6 +118,6 @@ async def get_optional_user(
     Note:
         - get_current_active_user との違い：
           - get_current_active_user: 認証必須、エラー時に 401
-          - get_optional_user: 認証任意、エラー時に None
+          - get_optional_user: 認証任意、未認証・無効 token・inactive user は None
     """
     return user

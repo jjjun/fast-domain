@@ -162,3 +162,4 @@ Fast Domain プロジェクトの問題管理。
 - [#094: auth_user_bio_profile_field](completed/094_auth_user_bio_profile_field.md)
 - [#095: Arq リファクタリング - task discovery 二重実行・小規模重複・資料不備](completed/095_arq_refactoring_duplicate_discovery_and_docs.md)
 - [#096: assets task mode 引数と balanced 実装資料の整理](completed/096_assets_task_mode_and_balanced_docs_refactor.md)
+- [#097: auth optional dependency と schema/docs 整理](completed/097_auth_optional_dependency_and_schema_docs_refactor.md)

@@ -13,7 +13,7 @@ Test Strategy:
   4. Inactive user → returns None (no error)
 
 Technical Details:
-- get_optional_user uses fastapi_users.current_user(optional=True)
+- get_optional_user uses fastapi_users.current_user(optional=True, active=True)
 - Unlike get_current_active_user, it does NOT raise 401 on auth errors
 - Returns None instead of raising HTTPException
 - Test router is registered dynamically for each test
@@ -22,6 +22,7 @@ Technical Details:
 import pytest
 from typing import Optional
 from fastapi import APIRouter, Depends
+from fast_domain.auth.backend import get_jwt_strategy
 from fast_domain.auth.dependencies import get_optional_user
 from fast_domain.auth.models import User
 from fast_domain.testing import create_test_user_with_role, authenticated_request
@@ -124,6 +125,39 @@ class TestOptionalAuthentication:
         response = auth_client_with_optional_endpoint.get(
             "/test/optional-auth",
             headers={"Authorization": "NotBearer malformed"}
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["authenticated"] is False
+        assert data["user_id"] is None
+
+    @pytest.mark.asyncio
+    async def test_optional_user_with_inactive_user_returns_none(
+        self,
+        auth_client_with_optional_endpoint,
+        async_db_test,
+    ):
+        """Inactive user token → returns None (no error)."""
+        inactive_user = User(
+            email="inactive-optional@example.com",
+            hashed_password="not-used",
+            role="user",
+            display_name="Inactive Optional",
+            is_active=False,
+            is_verified=True,
+            is_superuser=False,
+        )
+        async_db_test.add(inactive_user)
+        await async_db_test.commit()
+        await async_db_test.refresh(inactive_user)
+
+        token = await get_jwt_strategy().write_token(inactive_user)
+        response = authenticated_request(
+            auth_client_with_optional_endpoint,
+            "GET",
+            "/test/optional-auth",
+            token,
         )
 
         assert response.status_code == 200

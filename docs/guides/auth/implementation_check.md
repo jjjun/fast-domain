@@ -95,10 +95,13 @@ Removed fields (no longer in `AuthConfig`):
   - admin-only fast-domain routes
 - `get_optional_user`
   - optional auth flows such as media delivery
+  - returns `None` for anonymous, invalid-token, and inactive-user requests
 - `get_current_user`
   - active チェックなし。FastAPI Users 内部統合用途のみ。通常は `get_current_active_user` を使うこと
 - `get_current_verified_user`
   - メール検証済みユーザーを要求する。現在メール検証機能は未実装のため本番コードで使用不可
+- `require_user`
+  - `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う
 
 ## Router Notes
 
@@ -107,6 +110,13 @@ Removed fields (no longer in `AuthConfig`):
 - Bearer and Cookie backends are both supported
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
+
+## Schema Notes
+
+- `UserProfileFields`, `UserIdentityProfile`, and `RoleManagedUserResponse` are internal base schemas used to keep public response fields consistent.
+- `MeResponse` and `ManagedUserRead` share the same role-managed public fields.
+- `ProfileResponse` uses the identity/profile subset and intentionally omits `role` and `is_active`.
+- `UserRead` / `UserCreate` / `UserUpdate` remain for FastAPI Users compatibility. The primary fast-domain admin/profile APIs use managed/public schemas instead.
 
 ## Tests That Cover Current Auth Behavior
 

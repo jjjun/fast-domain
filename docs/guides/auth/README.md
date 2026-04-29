@@ -139,12 +139,13 @@ Main dependencies:
 - `get_current_active_user` — active ユーザーを要求する（通常の認証保護に使用）
 - `get_current_user_with_role(...)` — 指定ロールを要求する
 - `require_admin()` — admin ロール専用エンドポイントに使用
-- `get_optional_user` — 任意認証（未ログインでも None で通過）
+- `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
 
 Additional dependencies:
 
 - `get_current_user` — active チェックなしのユーザー取得。通常は `get_current_active_user` を使うこと。FastAPI Users 内部との統合用途に限定すること。
 - `get_current_verified_user` — メール検証済みユーザーを要求する。現在メール検証機能は実装されていないため、この dependency を本番コードで使用してはならない。将来のメール検証実装時に有効化される予定。
+- `require_user()` — `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う。
 
 Legacy `get_current_superuser` is removed.
 
@@ -152,6 +153,25 @@ Legacy `get_current_superuser` is removed.
 - do not add new endpoint protection based on `is_superuser`
 
 `get_optional_user` is the key dependency for endpoints that allow both anonymous and authenticated access depending on business rules, such as media delivery with `public` / `authenticated` / `admin` visibility.
+
+Import dependencies from their concrete module:
+
+```python
+from fast_domain.auth.dependencies import get_optional_user, require_admin
+```
+
+The `fast_domain.auth` package root intentionally avoids re-exporting runtime
+dependencies to reduce circular import risk.
+
+Compatibility schemas:
+
+- `UserRead`
+- `UserCreate`
+- `UserUpdate`
+
+These remain available for FastAPI Users compatibility. The main fast-domain
+admin and profile APIs use `ManagedUserRead`, `PublicUserCreate`,
+`AdminUserCreate`, `AdminUserUpdate`, and `ProfileUpdateRequest`.
 
 ## Testing Notes
 
