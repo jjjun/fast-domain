@@ -16,12 +16,7 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 
 ---
 
-## ideas / issue / guides との違い
-
-### `ideas/`
-
-- fast-domain 自身の新機能アイデアや改善案
-- まだ対象リポジトリや依頼先が固まっていない段階
+## issue / guides / proposals との違い
 
 ### `issue/`
 
@@ -54,7 +49,7 @@ proposal は「実装事実」ではありません。現行仕様の判断は�
 - fast-domain 内部の実装タスク管理が主目的: `docs/issues/`
 - 現行仕様の確定ガイド: `docs/guides/`
 - 設計背景は必要に応じて `docs/guides/` の該当ガイドに統合して記録
-- まだ粗いアイデア段階: `docs/ideas/`
+- 論点が未確定な場合は、まず `docs/issues/active/` に仮説と確認事項を整理する
 
 ---
 
