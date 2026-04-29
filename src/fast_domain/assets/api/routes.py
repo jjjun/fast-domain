@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -105,6 +105,10 @@ def message_item_response(message: str, item: dict) -> dict:
     return {"message": message, "item": item}
 
 
+def _image_extension_for_format(img_format: str, *, default: str) -> str:
+    return {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, default)
+
+
 async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs) -> dict:
     """Create an asset and return a serialized response body."""
     try:
@@ -112,6 +116,100 @@ async def create_asset_response(asset_type: str, session: AsyncSession, **kwargs
         return item_response(await service.create_asset_detail(asset_type=asset_type, **kwargs))
     except Exception as exc:
         raise_http_from_service_exception(exc)
+
+
+async def _upload_image_subresource(
+    *,
+    item_id: int,
+    file: UploadFile,
+    session: AsyncSession,
+    expected_type: AssetType,
+    detail_attr: str,
+    not_found_detail: str,
+    storage_path_attr: str,
+    status_attr: str,
+    synced_at_attr: str,
+    manual_status_value: Any,
+    allowed_formats: list[str],
+    max_size: int,
+    group: str,
+    filename_factory: Callable[[Any, str], str],
+    default_ext: str,
+) -> dict:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    detail = getattr(asset, detail_attr, None) if asset is not None else None
+    if asset is None or asset.type != expected_type or detail is None:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+
+    contents = await file.read()
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File size exceeds maximum of {max_size} bytes",
+        )
+
+    try:
+        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    existing_path = getattr(detail, storage_path_attr)
+    if existing_path:
+        try:
+            file_upload_service.delete_file(existing_path)
+        except Exception:
+            pass
+
+    ext = _image_extension_for_format(img_format, default=default_ext)
+    file_info = await file_upload_service.upload_file(
+        contents,
+        upload_kind="asset",
+        group=group,
+        filename=filename_factory(detail, ext),
+    )
+
+    setattr(detail, storage_path_attr, file_info["relative_path"])
+    setattr(detail, status_attr, manual_status_value)
+    setattr(detail, synced_at_attr, datetime.now(timezone.utc))
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
+
+
+async def _delete_image_subresource(
+    *,
+    item_id: int,
+    session: AsyncSession,
+    expected_type: AssetType,
+    detail_attr: str,
+    not_found_detail: str,
+    storage_path_attr: str,
+    status_attr: str,
+    synced_at_attr: str,
+    none_status_value: Any,
+) -> dict:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    detail = getattr(asset, detail_attr, None) if asset is not None else None
+    if asset is None or asset.type != expected_type or detail is None:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+
+    existing_path = getattr(detail, storage_path_attr)
+    if existing_path:
+        try:
+            file_upload_service.delete_file(existing_path)
+        except Exception:
+            pass
+
+    setattr(detail, storage_path_attr, None)
+    setattr(detail, status_attr, none_status_value)
+    setattr(detail, synced_at_attr, None)
+    await session.commit()
+    await session.refresh(asset)
+
+    return item_response(serialize_asset_item(asset))
 
 
 def asset_filter_params(
@@ -545,51 +643,23 @@ async def upload_youtube_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload or replace a YouTube asset's thumbnail image."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
-    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
-        raise HTTPException(status_code=404, detail="YouTube asset not found")
-
-    # Read and validate
-    contents = await file.read()
-    allowed_formats = fast_domain_config.assets.thumbnail_allowed_formats
-    max_size = fast_domain_config.assets.thumbnail_max_size_bytes
-
-    if len(contents) > max_size:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File size exceeds maximum of {max_size} bytes",
-        )
-
-    try:
-        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    # Delete old file if exists
-    youtube = asset.youtube
-    if youtube.thumbnail_storage_path:
-        try:
-            file_upload_service.delete_file(youtube.thumbnail_storage_path)
-        except Exception:
-            pass
-
-    # Save new file
-    ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".jpg")
-    file_info = await file_upload_service.upload_file(
-        contents,
-        upload_kind="asset",
+    return await _upload_image_subresource(
+        item_id=item_id,
+        file=file,
+        session=session,
+        expected_type=AssetType.YOUTUBE,
+        detail_attr="youtube",
+        not_found_detail="YouTube asset not found",
+        storage_path_attr="thumbnail_storage_path",
+        status_attr="thumbnail_sync_status",
+        synced_at_attr="thumbnail_synced_at",
+        manual_status_value=ThumbnailSyncStatus.MANUAL,
+        allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
+        max_size=fast_domain_config.assets.thumbnail_max_size_bytes,
         group="youtube",
-        filename=f"yt_thumb_{youtube.video_id}{ext}",
+        filename_factory=lambda youtube, ext: f"yt_thumb_{youtube.video_id}{ext}",
+        default_ext=".jpg",
     )
-
-    youtube.thumbnail_storage_path = file_info["relative_path"]
-    youtube.thumbnail_sync_status = ThumbnailSyncStatus.MANUAL
-    youtube.thumbnail_synced_at = datetime.now(timezone.utc)
-    await session.commit()
-    await session.refresh(asset)
-
-    return item_response(serialize_asset_item(asset))
 
 
 @router.delete("/youtubes/{item_id}/thumbnail")
@@ -598,25 +668,17 @@ async def delete_youtube_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Delete a YouTube asset's thumbnail file."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
-    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
-        raise HTTPException(status_code=404, detail="YouTube asset not found")
-
-    youtube = asset.youtube
-    if youtube.thumbnail_storage_path:
-        try:
-            file_upload_service.delete_file(youtube.thumbnail_storage_path)
-        except Exception:
-            pass
-
-    youtube.thumbnail_storage_path = None
-    youtube.thumbnail_sync_status = ThumbnailSyncStatus.NONE
-    youtube.thumbnail_synced_at = None
-    await session.commit()
-    await session.refresh(asset)
-
-    return item_response(serialize_asset_item(asset))
+    return await _delete_image_subresource(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.YOUTUBE,
+        detail_attr="youtube",
+        not_found_detail="YouTube asset not found",
+        storage_path_attr="thumbnail_storage_path",
+        status_attr="thumbnail_sync_status",
+        synced_at_attr="thumbnail_synced_at",
+        none_status_value=ThumbnailSyncStatus.NONE,
+    )
 
 
 @router.post("/links", response_model=AssetItemLinkCreateResponse)
@@ -647,48 +709,23 @@ async def upload_link_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Upload or replace a Link asset's screenshot image."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
-    if asset is None or asset.type != AssetType.LINK or not asset.link:
-        raise HTTPException(status_code=404, detail="Link asset not found")
-
-    contents = await file.read()
-    allowed_formats = fast_domain_config.assets.screenshot_allowed_formats
-    max_size = fast_domain_config.assets.screenshot_max_size_bytes
-
-    if len(contents) > max_size:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File size exceeds maximum of {max_size} bytes",
-        )
-
-    try:
-        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    link = asset.link
-    if link.screenshot_storage_path:
-        try:
-            file_upload_service.delete_file(link.screenshot_storage_path)
-        except Exception:
-            pass
-
-    ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".png")
-    file_info = await file_upload_service.upload_file(
-        contents,
-        upload_kind="asset",
+    return await _upload_image_subresource(
+        item_id=item_id,
+        file=file,
+        session=session,
+        expected_type=AssetType.LINK,
+        detail_attr="link",
+        not_found_detail="Link asset not found",
+        storage_path_attr="screenshot_storage_path",
+        status_attr="screenshot_sync_status",
+        synced_at_attr="screenshot_synced_at",
+        manual_status_value=ScreenshotSyncStatus.MANUAL,
+        allowed_formats=fast_domain_config.assets.screenshot_allowed_formats,
+        max_size=fast_domain_config.assets.screenshot_max_size_bytes,
         group="link",
-        filename=f"link_screenshot_{item_id}{ext}",
+        filename_factory=lambda _link, ext: f"link_screenshot_{item_id}{ext}",
+        default_ext=".png",
     )
-
-    link.screenshot_storage_path = file_info["relative_path"]
-    link.screenshot_sync_status = ScreenshotSyncStatus.MANUAL
-    link.screenshot_synced_at = datetime.now(timezone.utc)
-    await session.commit()
-    await session.refresh(asset)
-
-    return item_response(serialize_asset_item(asset))
 
 
 @router.delete("/links/{item_id}/screenshot")
@@ -697,25 +734,17 @@ async def delete_link_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Delete a Link asset's screenshot file."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(item_id)
-    if asset is None or asset.type != AssetType.LINK or not asset.link:
-        raise HTTPException(status_code=404, detail="Link asset not found")
-
-    link = asset.link
-    if link.screenshot_storage_path:
-        try:
-            file_upload_service.delete_file(link.screenshot_storage_path)
-        except Exception:
-            pass
-
-    link.screenshot_storage_path = None
-    link.screenshot_sync_status = ScreenshotSyncStatus.NONE
-    link.screenshot_synced_at = None
-    await session.commit()
-    await session.refresh(asset)
-
-    return item_response(serialize_asset_item(asset))
+    return await _delete_image_subresource(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.LINK,
+        detail_attr="link",
+        not_found_detail="Link asset not found",
+        storage_path_attr="screenshot_storage_path",
+        status_attr="screenshot_sync_status",
+        synced_at_attr="screenshot_synced_at",
+        none_status_value=ScreenshotSyncStatus.NONE,
+    )
 
 
 def tag_filter_params(

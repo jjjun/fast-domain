@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
-from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
@@ -20,6 +20,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
@@ -77,6 +78,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         link: AssetItemLinkModel,
         *,
         force: bool = False,
+        browser=None,
     ) -> ScreenshotSyncResult:
         """Sync screenshot using an already-loaded AssetItemLinkModel."""
         link_asset_id = link.asset_item_id
@@ -98,7 +100,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             return ScreenshotSyncResult(link_asset_id, "failed", "No URL")
 
         try:
-            image_bytes = self._capture_screenshot(link.url)
+            image_bytes = self._capture_screenshot(link.url, browser=browser)
             if image_bytes is None:
                 link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
                 mark_retry_failure(
@@ -148,7 +150,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         """Sync screenshots for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
-            return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
+            return self._sync_screenshot_models(link_models, force=force)
 
         link_models = self._query_sync_candidates(
             mode=mode,
@@ -157,7 +159,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             retry_after_days=retry_after_days,
             max_retries=max_retries,
         )
-        return [self._sync_screenshot_model(lm, force=force) for lm in link_models]
+        return self._sync_screenshot_models(link_models, force=force)
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
         return self._query_sync_candidates(mode=mode, limit=limit)
@@ -172,7 +174,6 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (
             self.session.query(AssetItemLinkModel)
-            .options(joinedload(AssetItemLinkModel.asset_item))
             .filter(AssetItemLinkModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -186,10 +187,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         retry_after_days: int | None = None,
         max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
-        query = (
-            self.session.query(AssetItemLinkModel)
-            .options(joinedload(AssetItemLinkModel.asset_item))
-        )
+        query = self.session.query(AssetItemLinkModel)
 
         if mode == "new":
             query = query.filter(
@@ -230,10 +228,60 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         return query.all()
 
-    def _capture_screenshot(self, url: str) -> bytes | None:
+    def _sync_screenshot_models(
+        self,
+        link_models: list[AssetItemLinkModel],
+        *,
+        force: bool = False,
+    ) -> list[ScreenshotSyncResult]:
+        if not any(self._needs_screenshot_capture(link, force=force) for link in link_models):
+            return [self._sync_screenshot_model(link, force=force) for link in link_models]
+
+        with ExitStack() as stack:
+            browser = None
+            try:
+                browser = stack.enter_context(self._open_screenshot_browser())
+            except Exception as exc:
+                logger.warning("Shared screenshot browser launch failed: %s", exc)
+
+            return [
+                self._sync_screenshot_model(link, force=force, browser=browser)
+                for link in link_models
+            ]
+
+    def _needs_screenshot_capture(
+        self,
+        link: AssetItemLinkModel,
+        *,
+        force: bool = False,
+    ) -> bool:
+        if link.screenshot_sync_status == ScreenshotSyncStatus.MANUAL and not force:
+            return False
+        if not fast_domain_config.assets.screenshot_enabled:
+            return False
+        return bool(link.url)
+
+    def _capture_screenshot(self, url: str, *, browser=None) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""
         url = self._validate_screenshot_url(url)
 
+        if browser is not None:
+            return self._capture_screenshot_with_browser(url, browser)
+
+        try:
+            with self._open_screenshot_browser() as owned_browser:
+                return self._capture_screenshot_with_browser(url, owned_browser)
+        except RuntimeError as exc:
+            if "playwright is not installed" in str(exc):
+                raise
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+
+    @contextmanager
+    def _open_screenshot_browser(self) -> Iterator[object]:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -242,42 +290,48 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 "Install it with: pip install playwright && playwright install chromium"
             )
 
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                headless=True,
+                args=["--disable-dev-shm-usage"],
+            )
+            try:
+                yield browser
+            finally:
+                browser.close()
+
+    def _capture_screenshot_with_browser(self, url: str, browser) -> bytes | None:
         cfg = fast_domain_config.assets
         timeout_ms = cfg.screenshot_timeout_seconds * 1000
         width = cfg.screenshot_viewport_width
         height = cfg.screenshot_viewport_height
-
+        context = None
         try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    headless=True,
-                    args=["--disable-dev-shm-usage"],
-                )
-                try:
-                    context = browser.new_context(
-                        viewport={"width": width, "height": height},
-                        permissions=[],
-                    )
-                    page = context.new_page()
+            context = browser.new_context(
+                viewport={"width": width, "height": height},
+                permissions=[],
+            )
+            page = context.new_page()
 
-                    def guard_route(route, request):
-                        if self._should_allow_screenshot_request(
-                            request.url,
-                            request.resource_type,
-                        ):
-                            route.continue_()
-                        else:
-                            route.abort()
+            def guard_route(route, request):
+                if self._should_allow_screenshot_request(
+                    request.url,
+                    request.resource_type,
+                ):
+                    route.continue_()
+                else:
+                    route.abort()
 
-                    page.route("**/*", guard_route)
-                    page.goto(url, timeout=timeout_ms, wait_until="networkidle")
-                    image_bytes = page.screenshot(type="png", full_page=False)
-                finally:
-                    browser.close()
+            page.route("**/*", guard_route)
+            page.goto(url, timeout=timeout_ms, wait_until="networkidle")
+            image_bytes = page.screenshot(type="png", full_page=False)
             return image_bytes
         except Exception as exc:
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
+        finally:
+            if context is not None:
+                context.close()
 
     def _validate_screenshot_url(self, url: str) -> str:
         return validate_external_fetch_url(
@@ -301,28 +355,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
     def _save_screenshot(self, link: AssetItemLinkModel, image_bytes: bytes) -> str:
         """Save screenshot bytes to disk. Returns the relative storage path."""
-        if link.screenshot_storage_path:
-            full_path = self.upload_root / link.screenshot_storage_path
-            full_path.parent.mkdir(parents=True, exist_ok=True)
-            full_path.write_bytes(image_bytes)
-            return link.screenshot_storage_path
-
-        from fast_domain.files import file_upload_service
-
-        safe_filename = file_upload_service.generate_safe_filename(
-            f"link_screenshot_{link.asset_item_id}.png",
-            "assets_link",
-        )
-        group_dir = fast_domain_config.files.resolve_upload_group_path(
-            fast_domain_config.data_path,
-            upload_kind="asset",
+        storage_path, _ = save_or_overwrite_asset_file(
+            existing_path=link.screenshot_storage_path,
+            upload_root=self.upload_root,
             group="link",
+            filename=f"link_screenshot_{link.asset_item_id}.png",
+            content=image_bytes,
         )
-        if group_dir is None:
-            raise ValueError("Asset upload path is not configured")
-
-        full_path = Path(group_dir) / safe_filename
-        full_path.parent.mkdir(parents=True, exist_ok=True)
-        full_path.write_bytes(image_bytes)
-
-        return file_upload_service.get_relative_path(full_path)
+        return storage_path

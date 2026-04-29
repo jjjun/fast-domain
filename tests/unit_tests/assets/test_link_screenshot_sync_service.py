@@ -1,5 +1,6 @@
 """Tests for LinkScreenshotSyncService."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import socket
 from unittest.mock import MagicMock, Mock, patch
@@ -133,6 +134,60 @@ class TestLinkScreenshotSyncService:
         assert asset.link.screenshot_synced_at is not None
         assert asset.link.screenshot_attempted_at is not None
         assert asset.link.screenshot_retry_count == 0
+
+    def test_sync_screenshots_reuses_browser_for_batch(self, tmp_path, monkeypatch):
+        links = [
+            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
+            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+        ]
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+        browser = object()
+        opened = []
+
+        @contextmanager
+        def fake_open_browser():
+            opened.append(True)
+            yield browser
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_enabled",
+            True,
+        )
+        with patch.object(service, "_query_by_asset_ids", return_value=links):
+            with patch.object(service, "_open_screenshot_browser", side_effect=fake_open_browser):
+                with patch.object(service, "_capture_screenshot_with_browser", return_value=b"png") as capture:
+                    with patch.object(service, "_save_screenshot", return_value="assets/link/screen.png"):
+                        results = service.sync_screenshots(asset_ids=[1, 2])
+
+        assert opened == [True]
+        assert capture.call_count == 2
+        assert all(result.status == "synced" for result in results)
+
+    def test_sync_screenshots_does_not_open_browser_when_all_items_skip(
+        self,
+        tmp_path,
+        monkeypatch,
+    ):
+        links = [
+            self._make_link_model(
+                asset_item_id=1,
+                screenshot_sync_status=ScreenshotSyncStatus.MANUAL,
+            )
+        ]
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_enabled",
+            True,
+        )
+        with patch.object(service, "_query_by_asset_ids", return_value=links):
+            with patch.object(service, "_open_screenshot_browser") as open_browser:
+                results = service.sync_screenshots(asset_ids=[1])
+
+        open_browser.assert_not_called()
+        assert results[0].status == "skipped_manual"
 
     def test_sync_screenshot_failed_on_capture_error(self, tmp_path):
         asset = self._make_asset_with_link()

@@ -17,7 +17,7 @@
 - **STRUCT**: sync service、media route、upload handler の重複
 - **TEST**: yt-dlp wrapper、Playwright guard、Cache-Control、path traversal の不足
 
-## 今回対応済み
+## 対応済み
 
 ### SEC-2: purge の path traversal 防御
 
@@ -39,10 +39,37 @@
 - 詳細はログに残し、レスポンス相当の値は `invalid_url` / `timeout` / `connection_error` / `site_check_error` に限定した。
 - 回帰テストを追加した。
 
+### PERF-3: Link screenshot の Playwright browser 再利用
+
+- `sync_screenshots()` の batch 処理で browser を 1 回だけ起動し、各 link は context を使い捨てる構成にした。
+- 単体 `_capture_screenshot()` は従来通り単発起動で使えるよう維持した。
+- browser が不要な skipped/manual のみの batch では browser を起動しない。
+- 回帰テストを追加した。
+
+### PERF-4: 候補 query の不要な `joinedload(asset_item)` 削除
+
+- thumbnail / site check / screenshot / YouTube download の候補取得で、処理に使っていない `joinedload(asset_item)` を削除した。
+- 単体 asset 取得経路は従来通り repository から親 asset を読む。
+
+### STRUCT-2: ファイル保存 helper 共通化
+
+- `assets.services.storage_helpers.save_or_overwrite_asset_file()` を追加した。
+- YouTube thumbnail / link screenshot / YouTube download の保存処理を helper 経由にした。
+- 既存 path overwrite、新規保存、source file move、upload root 外 path 拒否の unit test を追加した。
+
+### STRUCT-3: upload / delete handler 共通化
+
+- YouTube thumbnail と link screenshot の upload/delete handler を共通 helper に寄せた。
+- 画像 byte validation、旧ファイル削除、upload、status/synced_at 更新、commit/refresh/serialize の重複を削減した。
+
 ### STRUCT-4 / STRUCT-5: 近接範囲の整理
 
 - `serve_asset_media()` でも既存の `_resolve_and_validate_file_path()` を使うようにして path 解決を共通化した。
 - `routes.py` 内の `datetime` / `file_upload_service` の関数内 import をモジュール先頭に寄せた。
+
+### TEST-1: `YoutubeDlpDownloadClient` の unit test
+
+- subprocess 呼び出し、command 組み立て、例外整形、`.part` / `.json` 除外、最大ファイル選択の unit test を追加した。
 
 ## 未対応 / 残課題
 
@@ -50,68 +77,67 @@
 
 - `AssetItemModel` の detail relationship が `lazy="selectin"` で、type と無関係な detail query が走る可能性がある。
 - `noload` + type-aware loader、または明示的な loader option の設計が必要。
+- serializer / API / service の既存 contract を保ったまま段階的に PoC する。
 
 ### PERF-2: sync 系 service の逐次処理
 
-- thumbnail / site check / screenshot / YouTube download が候補ごとに逐次処理になっている。
-- I/O bound な処理は安全な並列化、YouTube download は worker concurrency と limit の設計確認が必要。
-
-### PERF-3: Link screenshot の Playwright 起動再利用
-
-- 1 link ごとに Playwright browser を起動している。
-- `sync_screenshots` 単位で browser を起動し、context/page を使い捨てる構成を検討する。
-
-### PERF-4: 候補 query の不要な `joinedload(asset_item)`
-
-- thumbnail / site check / screenshot / download の候補取得で `joinedload(asset_item)` が常に付いている。
-- 処理本体で親 asset を使わない箇所は削除または明示 loader に寄せる。
+- screenshot は browser 再利用済みだが、各 item の処理自体は逐次。
+- thumbnail / site check は I/O bound なので thread pool 等の bounded parallelism を検討する。
+- YouTube download は重いため、service 内並列化ではなく worker concurrency / task limit の設計確認が必要。
 
 ### SEC-1: DNS rebinding 対策
 
 - URL validation と実 fetch の間で DNS が再解決される。
 - IP pinning、fetch 層の再検証、allowlist 運用の明文化を検討する。
+- httpx / Playwright / requests 相当の接続層に影響するため、独立した設計タスクとして扱う。
 
 ### STRUCT-1: retryable sync service 共通化
 
-- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` に retry / commit / rollback / candidate query の重複がある。
+- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` に retry / commit / rollback / candidate query の重複が残る。
 - `RetryableAssetSyncMixin` や query builder のような共通基盤を検討する。
-
-### STRUCT-2: ファイル保存 helper 共通化
-
-- thumbnail / screenshot / YouTube download の保存処理に重複がある。
-- `save_or_overwrite_asset_file(...)` のような helper への切り出しを検討する。
-
-### STRUCT-3: upload / delete handler 共通化
-
-- YouTube thumbnail と link screenshot の upload/delete handler がほぼ同形。
-- file-backed sub-resource 用 helper の切り出しを検討する。
+- 今回 `joinedload` と保存処理の重複は削減済み。
 
 ### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
 
 - 他の failed retry task と違い `arq_cron` がない。
 - YouTube download は opt-in のため、cron 化するか手動 invoke 前提を docs に明記するかを判断する。
 
-### TEST-1: `YoutubeDlpDownloadClient` の unit test
-
-- subprocess 呼び出し、例外整形、`.part` / `.json` 除外、最大ファイル選択のテストを追加する。
-
 ### TEST-5: candidate query mode の境界条件
 
-- failed / stale mode の retry window、max retries、disabled、force の境界を共通 query builder 化後に確認する。
+- failed / stale mode の retry window、max retries、disabled、force の境界条件をより直接的に確認する。
+- STRUCT-1 で query builder 化する場合は、その単体テストとしてまとめる。
 
 ## 確認済みテスト
 
 ```bash
-poetry run pytest tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/integration_tests/assets/test_asset_media_routes.py tests/integration_tests/assets/test_asset_purge_service.py --no-cov -q
+poetry run pytest tests/unit_tests/assets/test_youtube_dlp_download_client.py --no-cov -q
 ```
 
-結果: 34 passed
+結果: 7 passed
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/integration_tests/assets/test_youtube_download_service.py tests/integration_tests/assets/test_asset_failed_retry_policy.py --no-cov -q
+```
+
+結果: 42 passed
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_storage_helpers.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/integration_tests/assets/test_youtube_download_service.py --no-cov -q
+```
+
+結果: 32 passed
+
+```bash
+poetry run pytest tests/integration_tests/assets/test_asset_crud_endpoints.py tests/integration_tests/assets/test_asset_link_endpoint.py tests/integration_tests/assets/test_asset_media_routes.py --no-cov -q
+```
+
+結果: 36 passed
 
 ```bash
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 249 passed, 1 skipped
+結果: 263 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

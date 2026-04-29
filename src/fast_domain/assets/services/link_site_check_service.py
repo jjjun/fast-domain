@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, SiteCheckStatus
@@ -188,7 +188,6 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (
             self.session.query(AssetItemLinkModel)
-            .options(joinedload(AssetItemLinkModel.asset_item))
             .filter(AssetItemLinkModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -202,10 +201,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         retry_after_days: int | None = None,
         max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
-        query = (
-            self.session.query(AssetItemLinkModel)
-            .options(joinedload(AssetItemLinkModel.asset_item))
-        )
+        query = self.session.query(AssetItemLinkModel)
 
         if mode == "new":
             query = query.filter(AssetItemLinkModel.site_check_status == SiteCheckStatus.UNKNOWN)

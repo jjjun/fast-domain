@@ -9,7 +9,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, ThumbnailSyncStatus
@@ -23,6 +23,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
@@ -194,7 +195,6 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         """Bulk-load youtube models by asset IDs to avoid N+1."""
         return (
             self.session.query(AssetItemYoutubeModel)
-            .options(joinedload(AssetItemYoutubeModel.asset_item))
             .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -209,10 +209,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         max_retries: int | None = None,
     ) -> list[AssetItemYoutubeModel]:
         """Query youtube models that need thumbnail sync based on mode."""
-        query = (
-            self.session.query(AssetItemYoutubeModel)
-            .options(joinedload(AssetItemYoutubeModel.asset_item))
-        )
+        query = self.session.query(AssetItemYoutubeModel)
 
         if mode == "new":
             query = query.filter(AssetItemYoutubeModel.thumbnail_sync_status == ThumbnailSyncStatus.NONE)
@@ -351,30 +348,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         image_bytes: bytes,
     ) -> str:
         """Save thumbnail bytes to disk. Returns the relative storage path."""
-        # Re-use existing path if available (overwrite in place)
-        if youtube.thumbnail_storage_path:
-            full_path = self.upload_root / youtube.thumbnail_storage_path
-            full_path.parent.mkdir(parents=True, exist_ok=True)
-            full_path.write_bytes(image_bytes)
-            return youtube.thumbnail_storage_path
-
-        # Build new path
-        from fast_domain.files import file_upload_service
-
-        safe_filename = file_upload_service.generate_safe_filename(
-            f"yt_thumb_{youtube.video_id}.jpg",
-            "assets_youtube",
-        )
-        group_dir = fast_domain_config.files.resolve_upload_group_path(
-            fast_domain_config.data_path,
-            upload_kind="asset",
+        storage_path, _ = save_or_overwrite_asset_file(
+            existing_path=youtube.thumbnail_storage_path,
+            upload_root=self.upload_root,
             group="youtube",
+            filename=f"yt_thumb_{youtube.video_id}.jpg",
+            content=image_bytes,
         )
-        if group_dir is None:
-            raise ValueError("Asset upload path is not configured")
-
-        full_path = Path(group_dir) / safe_filename
-        full_path.parent.mkdir(parents=True, exist_ok=True)
-        full_path.write_bytes(image_bytes)
-
-        return file_upload_service.get_relative_path(full_path)
+        return storage_path

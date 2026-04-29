@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import pytest
+
+from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
+from fast_domain.config import config
+
+
+def test_save_or_overwrite_asset_file_writes_new_file(monkeypatch, tmp_path):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(config.files, "upload_path", str(upload_root))
+
+    storage_path, size = save_or_overwrite_asset_file(
+        existing_path=None,
+        upload_root=upload_root,
+        group="youtube",
+        filename="thumb.jpg",
+        content=b"image",
+    )
+
+    assert size == 5
+    assert storage_path.startswith("assets/youtube/assets_youtube_")
+    assert (upload_root / storage_path).read_bytes() == b"image"
+
+
+def test_save_or_overwrite_asset_file_overwrites_existing_file(monkeypatch, tmp_path):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(config.files, "upload_path", str(upload_root))
+    existing_file = upload_root / "assets" / "youtube" / "thumb.jpg"
+    existing_file.parent.mkdir(parents=True)
+    existing_file.write_bytes(b"old")
+
+    storage_path, size = save_or_overwrite_asset_file(
+        existing_path="assets/youtube/thumb.jpg",
+        upload_root=upload_root,
+        group="youtube",
+        filename="ignored.jpg",
+        content=b"new-image",
+    )
+
+    assert storage_path == "assets/youtube/thumb.jpg"
+    assert size == 9
+    assert existing_file.read_bytes() == b"new-image"
+
+
+def test_save_or_overwrite_asset_file_moves_source_file(monkeypatch, tmp_path):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(config.files, "upload_path", str(upload_root))
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+
+    storage_path, size = save_or_overwrite_asset_file(
+        existing_path=None,
+        upload_root=upload_root,
+        group="youtube",
+        filename="download.mp4",
+        source_path=source,
+    )
+
+    assert size == 5
+    assert source.exists() is False
+    assert (upload_root / storage_path).read_bytes() == b"video"
+
+
+def test_save_or_overwrite_asset_file_rejects_existing_path_outside_upload_root(
+    monkeypatch,
+    tmp_path,
+):
+    upload_root = tmp_path / "uploads"
+    monkeypatch.setattr(config.files, "upload_path", str(upload_root))
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        save_or_overwrite_asset_file(
+            existing_path="../outside.jpg",
+            upload_root=upload_root,
+            group="youtube",
+            filename="ignored.jpg",
+            content=b"image",
+        )
+
+
+def test_save_or_overwrite_asset_file_requires_one_input(tmp_path):
+    with pytest.raises(ValueError, match="exactly one"):
+        save_or_overwrite_asset_file(
+            existing_path=None,
+            upload_root=tmp_path,
+            group="youtube",
+            filename="empty.jpg",
+        )

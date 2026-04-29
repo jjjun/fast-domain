@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_youtube import (
@@ -25,6 +24,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -303,7 +303,6 @@ class YoutubeDownloadService:
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemYoutubeModel]:
         return (
             self.session.query(AssetItemYoutubeModel)
-            .options(joinedload(AssetItemYoutubeModel.asset_item))
             .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -317,10 +316,8 @@ class YoutubeDownloadService:
         retry_after_days: int | None = None,
         max_retries: int | None = None,
     ) -> list[AssetItemYoutubeModel]:
-        query = (
-            self.session.query(AssetItemYoutubeModel)
-            .options(joinedload(AssetItemYoutubeModel.asset_item))
-            .filter(AssetItemYoutubeModel.download_requested.is_(True))
+        query = self.session.query(AssetItemYoutubeModel).filter(
+            AssetItemYoutubeModel.download_requested.is_(True)
         )
 
         if mode == "new":
@@ -398,24 +395,19 @@ class YoutubeDownloadService:
         if max_size is not None and size > max_size:
             raise ValueError("downloaded YouTube file exceeds max size")
 
-        from fast_domain.files import file_upload_service
-
-        group_dir = fast_domain_config.files.resolve_upload_group_path(
-            fast_domain_config.data_path,
-            upload_kind="asset",
+        existing_paths = {
+            "yt_download": youtube.download_storage_path,
+            "yt_audio": youtube.download_audio_storage_path,
+            "yt_video": youtube.download_video_storage_path,
+        }
+        storage_path, _ = save_or_overwrite_asset_file(
+            existing_path=existing_paths.get(prefix),
+            upload_root=self.upload_root,
             group="youtube",
+            filename=f"{prefix}_{youtube.video_id}{path.suffix}",
+            source_path=path,
         )
-        if group_dir is None:
-            raise ValueError("Asset upload path is not configured")
-
-        safe_filename = file_upload_service.generate_safe_filename(
-            f"{prefix}_{youtube.video_id}{path.suffix}",
-            "assets_youtube",
-        )
-        target = Path(group_dir) / safe_filename
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(path), target)
-        return file_upload_service.get_relative_path(target), size
+        return storage_path, size
 
     def _delete_replaced_files(self, old_paths: set[str], new_paths: set[str]) -> None:
         from fast_domain.files import file_upload_service
