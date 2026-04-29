@@ -24,7 +24,7 @@
 ### 設定や `config_hook` を触るとき
 
 - [Config Hook Guide](../docs/guides/config_hook.md)
-- [repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)
+- （`submod/repom` が存在する環境では）[repom Config Hook Guide](../submod/repom/docs/guides/features/config_hook_guide.md)
 
 ### 新機能を追加するとき
 
@@ -85,4 +85,4 @@
 
 ---
 
-**最終更新:** 2026-04-18
+**最終更新:** 2026-04-29
