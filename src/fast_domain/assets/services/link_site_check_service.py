@@ -18,6 +18,10 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.sync_item_persistence import (
+    commit_and_return,
+    rollback_mark_failure_and_return,
+)
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
@@ -69,14 +73,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         link_asset_id = link.asset_item_id
 
         if not link.url:
-            link.site_check_status = SiteCheckStatus.ERROR
-            mark_retry_failure(
-                link,
-                attempted_at_attr="site_check_attempted_at",
-                retry_count_attr="site_check_retry_count",
+            self._mark_site_check_error(link)
+            return commit_and_return(
+                self.session,
+                SiteCheckResult(link_asset_id, "error", message="No URL"),
             )
-            self.session.commit()
-            return SiteCheckResult(link_asset_id, "error", message="No URL")
 
         try:
             http_status, check_status = self._fetch_status(link.url)
@@ -95,26 +96,23 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                     attempted_at_attr="site_check_attempted_at",
                     retry_count_attr="site_check_retry_count",
                 )
-            self.session.commit()
-            return SiteCheckResult(link_asset_id, check_status.value, http_status)
+            return commit_and_return(
+                self.session,
+                SiteCheckResult(link_asset_id, check_status.value, http_status),
+            )
         except Exception as exc:
-            self.session.rollback()
-            logger.error("Site check failed for asset %d: %s", link_asset_id, exc)
-            try:
-                link.site_check_status = SiteCheckStatus.ERROR
-                link.site_checked_at = datetime.now(timezone.utc)
-                mark_retry_failure(
-                    link,
-                    attempted_at_attr="site_check_attempted_at",
-                    retry_count_attr="site_check_retry_count",
-                )
-                self.session.commit()
-            except Exception:
-                self.session.rollback()
-            return SiteCheckResult(
-                link_asset_id,
-                "error",
-                message=self._sanitize_site_check_exception(exc),
+            return rollback_mark_failure_and_return(
+                self.session,
+                exc,
+                logger=logger,
+                log_message="Site check failed for asset %d: %s",
+                log_args=(link_asset_id, exc),
+                mark_failure=lambda _: self._mark_site_check_error(link, checked_at=True),
+                result_factory=lambda error: SiteCheckResult(
+                    link_asset_id,
+                    "error",
+                    message=self._sanitize_site_check_exception(error),
+                ),
             )
 
     @staticmethod
@@ -126,6 +124,21 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         if isinstance(exc, httpx.RequestError):
             return "connection_error"
         return "site_check_error"
+
+    @staticmethod
+    def _mark_site_check_error(
+        link: AssetItemLinkModel,
+        *,
+        checked_at: bool = False,
+    ) -> None:
+        link.site_check_status = SiteCheckStatus.ERROR
+        if checked_at:
+            link.site_checked_at = datetime.now(timezone.utc)
+        mark_retry_failure(
+            link,
+            attempted_at_attr="site_check_attempted_at",
+            retry_count_attr="site_check_retry_count",
+        )
 
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
         """Issue an HTTP HEAD request and return (http_status_code, SiteCheckStatus)."""

@@ -61,6 +61,14 @@
 - thumbnail / site check / screenshot / YouTube download の候補取得で、処理に使っていない `joinedload(asset_item)` を削除した。
 - 単体 asset 取得経路は repository から必要な detail を明示ロードする。
 
+### STRUCT-1: retryable sync service 共通化
+
+- `assets.services.candidate_query.apply_retryable_mode_filters()` を追加した。
+- link site check / link screenshot / YouTube thumbnail / YouTube download の `new` / `failed` / `stale` / `all` mode 分岐を共通 helper に寄せた。
+- `assets.services.sync_item_persistence` を追加し、per-item の commit、失敗時 rollback、失敗状態の best-effort 永続化を共通化した。
+- `LinkSiteCheckService` / `LinkScreenshotSyncService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` の例外時 failure persistence を helper 経由にした。
+- helper の unit test と対象 service の回帰テストで、失敗継続と既存 transaction contract を確認した。
+
 ### STRUCT-2: ファイル保存 helper 共通化
 
 - `assets.services.storage_helpers.save_or_overwrite_asset_file()` を追加した。
@@ -71,12 +79,6 @@
 
 - YouTube thumbnail と link screenshot の upload/delete handler を共通 helper に寄せた。
 - 画像 byte validation、旧ファイル削除、upload、status/synced_at 更新、commit/refresh/serialize の重複を削減した。
-
-### STRUCT-1: retryable candidate query 共通化
-
-- `assets.services.candidate_query.apply_retryable_mode_filters()` を追加した。
-- link site check / link screenshot / YouTube thumbnail / YouTube download の `new` / `failed` / `stale` / `all` mode 分岐を共通 helper に寄せた。
-- commit / rollback / per-item retry state 更新の template 化は未対応。
 
 ### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
 
@@ -111,12 +113,6 @@
 - URL validation と実 fetch の間で DNS が再解決される可能性は残る。
 - IP pinning、fetch 層の再検証、または接続層 allowlist の設計が必要。
 - httpx / Playwright / requests 相当の接続層に影響するため、独立した設計タスクとして扱う。
-
-### STRUCT-1: retryable sync service 共通化の続き
-
-- candidate query、不要 `joinedload`、保存処理の重複は削減済み。
-- `LinkScreenshotSyncService` / `LinkSiteCheckService` / `YoutubeThumbnailSyncService` / `YoutubeDownloadService` には retry / commit / rollback の重複がまだ残る。
-- 次に進めるなら per-item processing template を共通化する。ただし commit/rollback と service 固有の success/failure status が絡むため、小さな adapter interface を設計する。
 
 ## 確認済みテスト
 
@@ -157,10 +153,16 @@ poetry run pytest tests/unit_tests/assets/test_asset_create_service.py tests/int
 結果: 11 passed
 
 ```bash
+poetry run pytest tests/unit_tests/assets/test_sync_item_persistence.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/integration_tests/assets/test_youtube_download_service.py --no-cov -q
+```
+
+結果: 44 passed
+
+```bash
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 266 passed, 1 skipped
+結果: 270 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

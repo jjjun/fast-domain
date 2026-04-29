@@ -20,6 +20,10 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_success,
 )
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
+from fast_domain.assets.services.sync_item_persistence import (
+    commit_and_return,
+    rollback_mark_failure_and_return,
+)
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
 
@@ -92,26 +96,20 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
 
         if not link.url:
-            link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
-            mark_retry_failure(
-                link,
-                attempted_at_attr="screenshot_attempted_at",
-                retry_count_attr="screenshot_retry_count",
+            self._mark_screenshot_failed(link)
+            return commit_and_return(
+                self.session,
+                ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
             )
-            self.session.commit()
-            return ScreenshotSyncResult(link_asset_id, "failed", "No URL")
 
         try:
             image_bytes = self._capture_screenshot(link.url, browser=browser)
             if image_bytes is None:
-                link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
-                mark_retry_failure(
-                    link,
-                    attempted_at_attr="screenshot_attempted_at",
-                    retry_count_attr="screenshot_retry_count",
+                self._mark_screenshot_failed(link)
+                return commit_and_return(
+                    self.session,
+                    ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
                 )
-                self.session.commit()
-                return ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed")
 
             storage_path = self._save_screenshot(link, image_bytes)
             link.screenshot_storage_path = storage_path
@@ -122,22 +120,24 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 attempted_at_attr="screenshot_attempted_at",
                 retry_count_attr="screenshot_retry_count",
             )
-            self.session.commit()
-            return ScreenshotSyncResult(link_asset_id, "synced")
+            return commit_and_return(
+                self.session,
+                ScreenshotSyncResult(link_asset_id, "synced"),
+            )
         except Exception as exc:
-            self.session.rollback()
-            logger.error("Screenshot sync failed for asset %d: %s", link_asset_id, exc)
-            try:
-                link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
-                mark_retry_failure(
-                    link,
-                    attempted_at_attr="screenshot_attempted_at",
-                    retry_count_attr="screenshot_retry_count",
-                )
-                self.session.commit()
-            except Exception:
-                self.session.rollback()
-            return ScreenshotSyncResult(link_asset_id, "failed", str(exc))
+            return rollback_mark_failure_and_return(
+                self.session,
+                exc,
+                logger=logger,
+                log_message="Screenshot sync failed for asset %d: %s",
+                log_args=(link_asset_id, exc),
+                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                result_factory=lambda error: ScreenshotSyncResult(
+                    link_asset_id,
+                    "failed",
+                    str(error),
+                ),
+            )
 
     def sync_screenshots(
         self,
@@ -245,6 +245,15 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         if not fast_domain_config.assets.screenshot_enabled:
             return False
         return bool(link.url)
+
+    @staticmethod
+    def _mark_screenshot_failed(link: AssetItemLinkModel) -> None:
+        link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
+        mark_retry_failure(
+            link,
+            attempted_at_attr="screenshot_attempted_at",
+            retry_count_attr="screenshot_retry_count",
+        )
 
     def _capture_screenshot(self, url: str, *, browser=None) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""

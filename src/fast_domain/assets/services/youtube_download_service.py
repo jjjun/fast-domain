@@ -24,6 +24,10 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_success,
 )
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
+from fast_domain.assets.services.sync_item_persistence import (
+    commit_and_return,
+    rollback_mark_failure_and_return,
+)
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
@@ -284,29 +288,45 @@ class YoutubeDownloadService:
                 attempted_at_attr="download_attempted_at",
                 retry_count_attr="download_retry_count",
             )
-            self.session.commit()
-            self._delete_replaced_files(old_paths, self._current_paths(youtube))
-            return YoutubeDownloadResult(asset_id, "downloaded")
+            return commit_and_return(
+                self.session,
+                YoutubeDownloadResult(asset_id, "downloaded"),
+                after_commit=lambda: self._delete_replaced_files(
+                    old_paths,
+                    self._current_paths(youtube),
+                ),
+            )
         except Exception as exc:
-            logger.error("YouTube download failed for asset %d: %s", asset_id, exc)
-            try:
-                youtube.download_status = YoutubeDownloadStatus.FAILED
-                youtube.download_error = str(exc)
-                mark_retry_failure(
-                    youtube,
-                    attempted_at_attr="download_attempted_at",
-                    retry_count_attr="download_retry_count",
-                )
-                self.session.commit()
-            except Exception:
-                self.session.rollback()
-            return YoutubeDownloadResult(asset_id, "failed", str(exc))
+            return rollback_mark_failure_and_return(
+                self.session,
+                exc,
+                logger=logger,
+                log_message="YouTube download failed for asset %d: %s",
+                log_args=(asset_id, exc),
+                mark_failure=lambda error: self._mark_download_failed(youtube, error),
+                result_factory=lambda error: YoutubeDownloadResult(
+                    asset_id,
+                    "failed",
+                    str(error),
+                ),
+                rollback_before_mark=False,
+            )
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemYoutubeModel]:
         return (
             self.session.query(AssetItemYoutubeModel)
             .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
             .all()
+        )
+
+    @staticmethod
+    def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
+        youtube.download_status = YoutubeDownloadStatus.FAILED
+        youtube.download_error = str(exc)
+        mark_retry_failure(
+            youtube,
+            attempted_at_attr="download_attempted_at",
+            retry_count_attr="download_retry_count",
         )
 
     def _query_download_candidates(
