@@ -248,7 +248,7 @@ def _hide_parameter_from_signature(func, param_name, wrapper=None):
 3. ラッパー関数のシグネチャを上書き
 4. デコレータが実行時に結果パラメータを kwargs 経由で注入
 
-詳細: [Signature Modification Pattern](../../technical/signature_modification_pattern.md)
+詳細: [内部実装ノート（FastAPI signature 書き換え）](#-内部実装ノートfastapi-signature-書き換え)
 
 ## 📖 詳細ドキュメント
 
@@ -301,10 +301,43 @@ def read_tasks(...):
 
 - **[Async Support Guide](../async_support_guide.md)**: 非同期サポートの詳細
 - **[Repository Pattern Guide](../repository_pattern_guide.md)**: Pattern A/B の補足
-- **[Signature Modification Pattern](../../technical/signature_modification_pattern.md)**: 技術的詳細
 - **[repom README](../../../submod/repom/README.md)**: BaseRepository と BaseModel の詳細
 
 ---
 
 **最終更新**: 2026-02-02  
 **バージョン**: 2.1 (トランザクション管理改善)
+
+
+## 🧠 内部実装ノート（FastAPI signature 書き換え）
+
+`update_endpoint` などで Optional Result Pattern を使う際、`_updated_result` のような隠しパラメータをデコレータが実行時注入します。
+
+### 背景
+
+FastAPI は `inspect.signature()` で関数パラメータを解析します。PUT/PATCH ではデフォルト値付きパラメータがボディ候補として解釈され、
+Pydantic は先頭アンダースコアのフィールド名を拒否するため、そのままだと `NameError` になります。
+
+### 対応パターン
+
+デコレータ側で `wrapper.__signature__` を上書きし、隠しパラメータを FastAPI から見えないようにします。
+
+1. 元シグネチャを取得
+2. 隠しパラメータ（例: `_updated_result`）を除外した新シグネチャを作成
+3. `wrapper.__signature__` に設定
+4. 実行時に `kwargs` 経由で値を注入
+
+この方式により、利用者はシンプルな関数定義を保ちつつ、後処理カスタマイズだけを安全に追加できます。
+
+### なぜこの方式か
+
+- FastAPI のシグネチャ解析と整合する
+- ボイラープレートを最小化できる
+- 既存デコレータ API を維持したまま拡張できる
+
+### 注意
+
+- `__signature__` 操作は Python 標準 `inspect` API の範囲で行う
+- 隠しパラメータの命名や注入条件はデコレータ間で一貫させる
+- 詳細な利用例は `update_endpoint` ガイドを参照
+
