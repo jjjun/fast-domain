@@ -19,6 +19,7 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -133,9 +134,10 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
         )
         try:
-            with httpx.Client(
+            with build_guarded_httpx_client(
                 follow_redirects=False,
                 timeout=timeout,
+                allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
             ) as client:
                 response = client.head(url)
 

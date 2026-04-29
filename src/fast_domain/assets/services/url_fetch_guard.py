@@ -38,6 +38,29 @@ def validate_external_fetch_url(
     return normalized
 
 
+def resolve_external_fetch_ip(
+    hostname: str,
+    *,
+    port: int | None,
+    scheme: str,
+    allow_private_networks: bool = False,
+) -> str:
+    """Resolve a hostname for a guarded outbound connection.
+
+    When private networks are disallowed, every resolved address must be public.
+    The returned IP can then be used as the TCP connect target while keeping the
+    original hostname for HTTP Host and TLS SNI.
+    """
+    addresses = _resolve_host_ips(hostname, port, scheme)
+    if not allow_private_networks:
+        for ip in addresses:
+            if not ip.is_global:
+                raise UnsafeExternalUrlError(
+                    f"url host resolves to a non-public network address: {hostname}"
+                )
+    return str(addresses[0])
+
+
 def validate_external_redirect_url(
     *,
     base_url: str,
@@ -56,11 +79,12 @@ def validate_external_redirect_url(
 
 
 def _ensure_public_host(hostname: str, port: int | None, scheme: str) -> None:
-    for ip in _resolve_host_ips(hostname, port, scheme):
-        if not ip.is_global:
-            raise UnsafeExternalUrlError(
-                f"url host resolves to a non-public network address: {hostname}"
-            )
+    resolve_external_fetch_ip(
+        hostname,
+        port=port,
+        scheme=scheme,
+        allow_private_networks=False,
+    )
 
 
 def _resolve_host_ips(hostname: str, port: int | None, scheme: str) -> list[ipaddress._BaseAddress]:

@@ -14,6 +14,15 @@
 
 ## 対応済み
 
+### SEC-1: DNS rebinding / SSRF 対策
+
+- `external_fetch_allowed_hosts` で未許可の public host を拒否するテストを追加した。
+- `assets.services.guarded_httpx` を追加し、httpx 系 fetch で接続直前の DNS 解決結果を検証してから、その IP に TCP 接続するようにした。
+- HTTP `Host`、TLS SNI、証明書検証は元 hostname のまま維持する。
+- 対象は link metadata、link site check、YouTube metadata、YouTube thumbnail sync。
+- redirect target も既存 guard で検証してから、次の接続時に同じ pinned transport を通る。
+- production / assets configuration guide に、httpx 系の改善範囲と `requests` image ingestion / Playwright screenshot の残リスクを明記した。
+
 ### SEC-2: purge の path traversal 防御
 
 - `AssetPurgeService._delete_single_file()` で削除対象を `upload_root.resolve()` 配下に限定した。
@@ -33,13 +42,6 @@
 - URL を含む raw exception message を `SiteCheckResult.message` に返さない。
 - 詳細はログに残し、レスポンス相当の値は `invalid_url` / `timeout` / `connection_error` / `site_check_error` に限定した。
 - 回帰テストを追加した。
-
-### SEC-1: DNS rebinding 対策の短期整理
-
-- `external_fetch_allowed_hosts` で未許可の public host を拒否するテストを追加した。
-- production guide に assets 外部 fetch の運用 baseline を追加した。
-- assets configuration guide に DNS 検証後に client/browser 層で再解決され得る注意を追記した。
-- 完全な IP pinning / fetch 層の再検証は残課題として継続する。
 
 ### PERF-1: detail relationship の lazy strategy 見直し
 
@@ -89,41 +91,57 @@
 - YouTube thumbnail と link screenshot の upload/delete handler を共通 helper に寄せた。
 - 画像 byte validation、旧ファイル削除、upload、status/synced_at 更新、commit/refresh/serialize の重複を削減した。
 
-### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
-
-- guide で `assets.youtube.download` と `assets.youtube.download-failed` は `no default cron schedule` と明記済みであることを確認した。
-- 実装も `arq_cron is None` のまま維持し、その仕様を unit test で固定した。
-
 ### STRUCT-4 / STRUCT-5: 近接範囲の整理
 
 - `serve_asset_media()` でも既存の `_resolve_and_validate_file_path()` を使うようにして path 解決を共通化した。
 - `routes.py` 内の `datetime` / `file_upload_service` の関数内 import をモジュール先頭に寄せた。
 
-### TEST-1: `YoutubeDlpDownloadClient` の unit test
+### STRUCT-6: `assets.youtube.download_failed` の cron 仕様確認
 
-- subprocess 呼び出し、command 組み立て、例外整形、`.part` / `.json` 除外、最大ファイル選択の unit test を追加した。
+- guide で `assets.youtube.download` と `assets.youtube.download-failed` は `no default cron schedule` と明記済みであることを確認した。
+- 実装も `arq_cron is None` のまま維持し、その仕様を unit test で固定した。
 
-### TEST-5: candidate query mode の境界条件
+### TEST-1 / TEST-5: テスト補強
 
+- `YoutubeDlpDownloadClient` の subprocess 呼び出し、command 組み立て、例外整形、`.part` / `.json` 除外、最大ファイル選択の unit test を追加した。
 - YouTube download failed candidates の retry window、max retries、disabled、force、`download_requested` の境界を追加確認した。
 - site check / screenshot / thumbnail の stale candidate が各 service 固有 timestamp と status を尊重することを追加確認した。
 
 ## 未対応 / 残課題
 
+### SEC-1: requests / Playwright の接続層 pinning
+
+- httpx 系 fetch は guarded transport 対応済み。
+- `SyncAssetIngestionService` の `requests` image ingestion は URL / redirect validation 済みだが、接続層 pinning は未対応。
+- Playwright screenshot は initial URL と subresource URL を validation 済みだが、Chromium の接続層 pinning は未対応。
+- どちらも client/browser の低レベル接続制御に踏み込むため、production では引き続き host allowlist と worker egress restriction を併用する。
+
 ### PERF-2: sync 系 service の追加並列化
 
 - site check / thumbnail の外部 I/O は opt-in parallelism に対応済み。
-- screenshot は browser 再利用済みだが、各 item の DB 更新処理自体は逐次のまま。Playwright context の並列化はリソース消費が大きいため、別タスクで検討する。
+- screenshot は browser 再利用済みだが、Playwright context の並列化はリソース消費が大きいため別タスクで検討する。
 - YouTube download は重い処理のため、service 内並列化ではなく worker concurrency / task limit の設定確認を優先する。
 - DB 更新まで並列化する場合は、item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
-### SEC-1: DNS rebinding 対策の完全対応
-
-- URL validation と実 fetch の間で DNS が再解決される可能性は残る。
-- IP pinning、fetch 層の再検証、または接続層 allowlist の設計が必要。
-- httpx / Playwright / requests 相当の接続層に影響するため、独立した設計タスクとして扱う。
-
 ## 確認済みテスト
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_guarded_httpx.py tests/unit_tests/assets/test_url_fetch_guard.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py --no-cov -q
+```
+
+結果: 34 passed
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_guarded_httpx.py tests/unit_tests/assets/test_url_fetch_guard.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py tests/unit_tests/assets/test_link_strategy_metadata.py tests/unit_tests/assets/test_youtube_api_title.py --no-cov -q
+```
+
+結果: 41 passed, 1 skipped
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_link_strategy_metadata.py tests/unit_tests/assets/test_youtube_api_title.py --no-cov -q
+```
+
+結果: 7 passed, 1 skipped
 
 ```bash
 poetry run pytest tests/unit_tests/assets/test_youtube_dlp_download_client.py --no-cov -q
@@ -177,7 +195,7 @@ poetry run pytest tests/unit_tests/assets/test_bounded_parallel.py tests/unit_te
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 274 passed, 1 skipped
+結果: 278 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

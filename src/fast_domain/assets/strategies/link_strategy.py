@@ -8,7 +8,6 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, Asse
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
-import httpx
 from bs4 import BeautifulSoup
 
 from fast_domain.assets.services.url_fetch_guard import (
@@ -16,6 +15,7 @@ from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
+from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.config import config as fast_domain_config
 
 _USER_AGENT = (
@@ -172,7 +172,11 @@ class LinkStrategy(AssetTypeStrategy):
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         )
 
-        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False) as client:
+        async with build_guarded_async_httpx_client(
+            timeout=self.timeout,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
             for _ in range(cfg.external_fetch_max_redirects + 1):
                 response = await client.get(current_url, headers=headers)
                 if 300 <= response.status_code < 400:

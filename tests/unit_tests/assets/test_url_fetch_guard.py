@@ -6,6 +6,7 @@ import pytest
 
 from fast_domain.assets.services.url_fetch_guard import (
     UnsafeExternalUrlError,
+    resolve_external_fetch_ip,
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
@@ -33,6 +34,19 @@ def test_validate_external_fetch_url_rejects_private_dns_result(monkeypatch):
 
     with pytest.raises(UnsafeExternalUrlError, match="non-public"):
         validate_external_fetch_url("https://internal.example.test")
+
+
+def test_resolve_external_fetch_ip_returns_public_ip(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+
+    assert (
+        resolve_external_fetch_ip(
+            "example.com",
+            port=443,
+            scheme="https",
+        )
+        == "93.184.216.34"
+    )
 
 
 def test_validate_external_fetch_url_rejects_unlisted_host(monkeypatch):

@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 
-import httpx
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetType
@@ -23,6 +22,7 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
@@ -442,7 +442,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             return None
 
         try:
-            with httpx.Client(timeout=15, follow_redirects=False) as client:
+            with build_guarded_httpx_client(
+                timeout=15,
+                follow_redirects=False,
+                allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
+            ) as client:
                 for _ in range(fast_domain_config.assets.external_fetch_max_redirects + 1):
                     with client.stream("GET", current_url) as response:
                         if 300 <= response.status_code < 400:

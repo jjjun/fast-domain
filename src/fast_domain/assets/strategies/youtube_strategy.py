@@ -4,8 +4,6 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
-import httpx
-
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -16,6 +14,7 @@ from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
+from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
@@ -190,7 +189,11 @@ class YoutubeStrategy(AssetTypeStrategy):
             "id": video_id,
             "key": self.api_key,
         }
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+        async with build_guarded_async_httpx_client(
+            timeout=10,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
             for _ in range(cfg.external_fetch_max_redirects + 1):
                 response = await client.get(current_url, params=params)
                 params = None
