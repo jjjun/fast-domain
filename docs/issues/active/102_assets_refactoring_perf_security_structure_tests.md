@@ -22,7 +22,9 @@
 - 対象は link metadata、link site check、image ingestion from URL、YouTube metadata、YouTube thumbnail sync。
 - redirect target も既存 guard で検証してから、次の接続時に同じ pinned transport を通る。
 - `SyncAssetIngestionService` の image ingestion from URL を guarded httpx client に移行した。
-- production / assets configuration guide に、httpx 系の改善範囲と Playwright screenshot の残リスクを明記した。
+- Playwright screenshot の route handler を `route.continue_()` から guarded httpx fetch + `route.fulfill()` に移行した。
+- screenshot の initial document / subresource fetch は接続直前の DNS 検証と pinned TCP 接続を通る。service worker は context で block する。
+- production / assets configuration guide に、guarded transport と worker egress restriction の位置づけを明記した。
 
 ### SEC-2: purge の path traversal 防御
 
@@ -110,12 +112,6 @@
 
 ## 未対応 / 残課題
 
-### SEC-1: Playwright の接続層 pinning
-
-- httpx 系 fetch と image ingestion from URL は guarded transport 対応済み。
-- Playwright screenshot は initial URL と subresource URL を validation 済みだが、Chromium の接続層 pinning は未対応。
-- Chromium の低レベル接続制御に踏み込むため、production では引き続き host allowlist と worker egress restriction を併用する。
-
 ### PERF-2: sync 系 service の追加並列化
 
 - site check / thumbnail の外部 I/O は opt-in parallelism に対応済み。
@@ -124,6 +120,12 @@
 - DB 更新まで並列化する場合は、item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
 ## 確認済みテスト
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/unit_tests/assets/test_guarded_httpx.py --no-cov -q
+```
+
+結果: 22 passed
 
 ```bash
 poetry run pytest tests/unit_tests/assets/test_sync_asset_ingestion_service.py tests/unit_tests/assets/test_guarded_httpx.py tests/unit_tests/assets/test_url_fetch_guard.py tests/integration_tests/assets/test_sync_asset_ingestion_flow.py --no-cov -q
@@ -201,7 +203,7 @@ poetry run pytest tests/unit_tests/assets/test_bounded_parallel.py tests/unit_te
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 279 passed, 1 skipped
+結果: 283 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

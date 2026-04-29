@@ -316,18 +316,19 @@ By default, these fetches:
 
 This protection is intended to prevent SSRF through asset URLs. Consumer projects that need to fetch private URLs must explicitly opt in with `external_fetch_allow_private_networks=True` and should combine that with a narrow `external_fetch_allowed_hosts` list.
 
-httpx-based asset fetches use the guarded transport in
+Asset fetches use the guarded transport in
 `assets.services.guarded_httpx`. The transport resolves and validates the target
 host at TCP connect time, then connects to that validated IP while preserving the
 original hostname for HTTP `Host`, TLS SNI, and certificate verification. This
 reduces the DNS rebinding window for link metadata, link site checks, image
-ingestion from URL, YouTube metadata, and thumbnail sync.
+ingestion from URL, YouTube metadata, thumbnail sync, and Playwright screenshot
+route fulfillment. Playwright screenshot contexts block service workers and
+fulfill routed document/subresource requests with guarded server-side fetches
+instead of allowing Chromium to continue the request directly.
 
-Playwright screenshot navigation still depends on Chromium connection behavior
-after validation. In production, prefer explicit `external_fetch_allowed_hosts`
-values for every feature that fetches user-controlled URLs, and run workers with
-network egress restrictions so they cannot reach metadata services or private
-control planes even if a browser DNS answer changes after validation.
+In production, prefer explicit `external_fetch_allowed_hosts` values for every
+feature that fetches user-controlled URLs, and run workers with network egress
+restrictions so they cannot reach metadata services or private control planes.
 
 ## Screenshot Worker Security
 

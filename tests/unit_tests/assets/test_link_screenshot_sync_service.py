@@ -16,6 +16,43 @@ from fast_domain.assets.services.link_screenshot_sync_service import (
 from tests.fixtures.assets import make_test_asset_item
 
 
+class _FakeScreenshotResponse:
+    def __init__(self, *, status_code=200, headers=None, chunks=None):
+        self.status_code = status_code
+        self.headers = headers or {"content-type": "text/html"}
+        self._chunks = chunks or [b"<html></html>"]
+
+    def iter_bytes(self, chunk_size):
+        return iter(self._chunks)
+
+
+class _FakeScreenshotStream:
+    def __init__(self, response):
+        self.response = response
+
+    def __enter__(self):
+        return self.response
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+
+class _FakeScreenshotClient:
+    def __init__(self, response):
+        self.response = response
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def stream(self, method, url, headers=None):
+        self.calls.append((method, url, headers))
+        return _FakeScreenshotStream(self.response)
+
+
 class TestLinkScreenshotSyncService:
     """Unit tests for LinkScreenshotSyncService."""
 
@@ -252,6 +289,106 @@ class TestLinkScreenshotSyncService:
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
 
         assert service._should_allow_screenshot_request("https://example.com/font.woff2", "font") is False
+
+    def test_handle_screenshot_route_fulfills_allowed_request_with_guarded_fetch(self, monkeypatch):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        )
+        response = _FakeScreenshotResponse(
+            headers={
+                "content-type": "text/html; charset=utf-8",
+                "content-encoding": "gzip",
+                "content-length": "123",
+            },
+            chunks=[b"<html>ok</html>"],
+        )
+        client = _FakeScreenshotClient(response)
+        route = Mock()
+        request = Mock(
+            url="https://example.com/page",
+            resource_type="document",
+            method="GET",
+            headers={
+                "accept": "text/html",
+                "cookie": "session=secret",
+                "user-agent": "test-browser",
+            },
+        )
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.build_guarded_httpx_client",
+            return_value=client,
+        ) as build_client:
+            service._handle_screenshot_route(route, request)
+
+        build_client.assert_called_once()
+        assert client.calls == [
+            (
+                "GET",
+                "https://example.com/page",
+                {"accept": "text/html", "user-agent": "test-browser"},
+            )
+        ]
+        route.fulfill.assert_called_once_with(
+            status=200,
+            headers={"content-type": "text/html; charset=utf-8"},
+            body=b"<html>ok</html>",
+        )
+        route.abort.assert_not_called()
+        route.continue_.assert_not_called()
+
+    def test_handle_screenshot_route_aborts_blocked_request(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        route = Mock()
+        request = Mock(
+            url="http://127.0.0.1/admin",
+            resource_type="document",
+            method="GET",
+            headers={},
+        )
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.build_guarded_httpx_client"
+        ) as build_client:
+            service._handle_screenshot_route(route, request)
+
+        route.abort.assert_called_once()
+        route.fulfill.assert_not_called()
+        route.continue_.assert_not_called()
+        build_client.assert_not_called()
+
+    def test_fulfill_screenshot_route_aborts_unsupported_methods(self, monkeypatch):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        )
+        route = Mock()
+        request = Mock(
+            url="https://example.com/form",
+            resource_type="document",
+            method="POST",
+            headers={},
+        )
+
+        service._handle_screenshot_route(route, request)
+
+        route.abort.assert_called_once()
+        route.fulfill.assert_not_called()
+        route.continue_.assert_not_called()
+
+    def test_read_screenshot_route_body_enforces_max_size(self):
+        response = _FakeScreenshotResponse(chunks=[b"abc", b"def"])
+
+        with pytest.raises(ValueError, match="exceeds max size"):
+            LinkScreenshotSyncService._read_screenshot_route_body(response, max_bytes=5)
 
     def test_sync_screenshots_mode_new_filters_correctly(self):
         session = Mock()

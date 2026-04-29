@@ -6,7 +6,9 @@ import logging
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Any, Iterator, Mapping, Optional
+
+import httpx
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, Screen
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -28,6 +31,26 @@ from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_
 from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
+
+_SCREENSHOT_REQUEST_HEADER_ALLOWLIST = {
+    "accept",
+    "accept-language",
+    "referer",
+    "user-agent",
+}
+_SCREENSHOT_RESPONSE_HEADER_BLOCKLIST = {
+    "connection",
+    "content-encoding",
+    "content-length",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+}
+_SCREENSHOT_ROUTE_METHODS = {"GET", "HEAD"}
 
 
 class ScreenshotSyncResult:
@@ -304,19 +327,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             context = browser.new_context(
                 viewport={"width": width, "height": height},
                 permissions=[],
+                service_workers="block",
             )
             page = context.new_page()
 
-            def guard_route(route, request):
-                if self._should_allow_screenshot_request(
-                    request.url,
-                    request.resource_type,
-                ):
-                    route.continue_()
-                else:
-                    route.abort()
-
-            page.route("**/*", guard_route)
+            page.route("**/*", self._handle_screenshot_route)
             page.goto(url, timeout=timeout_ms, wait_until="networkidle")
             image_bytes = page.screenshot(type="png", full_page=False)
             return image_bytes
@@ -326,6 +341,82 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         finally:
             if context is not None:
                 context.close()
+
+    def _handle_screenshot_route(self, route: Any, request: Any) -> None:
+        if not self._should_allow_screenshot_request(
+            request.url,
+            request.resource_type,
+        ):
+            route.abort()
+            return
+
+        try:
+            self._fulfill_screenshot_route(route, request)
+        except Exception as exc:
+            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            route.abort()
+
+    def _fulfill_screenshot_route(self, route: Any, request: Any) -> None:
+        method = str(request.method).upper()
+        if method not in _SCREENSHOT_ROUTE_METHODS:
+            route.abort()
+            return
+
+        cfg = fast_domain_config.assets
+        with build_guarded_httpx_client(
+            timeout=cfg.screenshot_timeout_seconds,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
+            with client.stream(
+                method,
+                request.url,
+                headers=self._screenshot_request_headers(request.headers),
+            ) as response:
+                body = b""
+                if method != "HEAD":
+                    body = self._read_screenshot_route_body(
+                        response,
+                        max_bytes=cfg.external_fetch_max_response_bytes,
+                    )
+                route.fulfill(
+                    status=response.status_code,
+                    headers=self._screenshot_response_headers(response.headers),
+                    body=body,
+                )
+
+    @staticmethod
+    def _screenshot_request_headers(headers: Mapping[str, str]) -> dict[str, str]:
+        return {
+            key: value
+            for key, value in headers.items()
+            if key.lower() in _SCREENSHOT_REQUEST_HEADER_ALLOWLIST
+        }
+
+    @staticmethod
+    def _screenshot_response_headers(headers: Mapping[str, str]) -> dict[str, str]:
+        return {
+            key: str(value)
+            for key, value in headers.items()
+            if key.lower() not in _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST
+        }
+
+    @staticmethod
+    def _read_screenshot_route_body(
+        response: httpx.Response,
+        *,
+        max_bytes: int,
+    ) -> bytes:
+        chunks: list[bytes] = []
+        total_size = 0
+        for chunk in response.iter_bytes(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise ValueError("screenshot route response exceeds max size")
+            chunks.append(chunk)
+        return b"".join(chunks)
 
     def _validate_screenshot_url(self, url: str) -> str:
         return validate_external_fetch_url(

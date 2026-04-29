@@ -84,15 +84,15 @@ For production:
 - run workers with egress restrictions that block metadata services and private
   control planes
 
-For httpx-based asset fetches, fast-domain uses a guarded transport that resolves
-and validates the target host at TCP connect time, then connects to the validated
-IP while preserving the original hostname for HTTP `Host`, TLS SNI, and
-certificate verification. This covers link metadata, link site checks, YouTube
-metadata, thumbnail sync, and image ingestion from URL.
+For asset fetches, fast-domain uses a guarded transport that resolves and
+validates the target host at TCP connect time, then connects to the validated IP
+while preserving the original hostname for HTTP `Host`, TLS SNI, and certificate
+verification. This covers link metadata, link site checks, YouTube metadata,
+thumbnail sync, image ingestion from URL, and Playwright screenshot route
+fulfillment.
 
-Playwright screenshot navigation still depends on Chromium connection behavior
-after validation. Host allowlists and network policy are therefore part of the
-production SSRF baseline, not optional hardening.
+Host allowlists and network policy are still part of the production SSRF
+baseline, not optional hardening.
 
 ## Dependency Audit
 
