@@ -295,6 +295,10 @@ async def test_create_youtube_asset(
     assert item["channel_name"] == "Test Channel"
     assert item["duration_ms"] == 212000
     assert item["thumbnail_url"] == "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"
+    assert item["download_requested"] is False
+    assert item["download_mode"] == "normal"
+    assert item["download_status"] == "none"
+    assert item["download_content_url"] is None
 
     repo = AssetItemRepository(session=async_db_test)
     stored_item = await repo.get_by_title("My YouTube Video")
@@ -305,6 +309,56 @@ async def test_create_youtube_asset(
     stored_youtube_records = await youtube_repo.get_by("asset_item_id", stored_item.id)
     assert stored_youtube_records
     assert stored_youtube_records[0].video_id == "dQw4w9WgXcQ"
+
+
+@pytest.mark.asyncio
+async def test_update_youtube_download_settings(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    mock_metadata = {
+        "video_id": "abc123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=abc123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/abc123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download target",
+            "youtube_url": "https://www.youtube.com/watch?v=abc123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    response = assets_api_client.patch(
+        f"/assets/youtubes/{item_id}/download",
+        json={
+            "download_requested": True,
+            "download_mode": "audio_only",
+        },
+    )
+
+    assert response.status_code == 200
+    item = response.json()["item"]
+    assert item["download_requested"] is True
+    assert item["download_mode"] == "audio_only"
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    assert stored_youtube_records[0].download_requested is True
+    assert stored_youtube_records[0].download_mode.value == "audio_only"
 
 
 def test_create_youtube_asset_invalid_url(assets_api_client) -> None:

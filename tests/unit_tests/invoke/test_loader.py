@@ -57,6 +57,7 @@ class TestLoadTasksFromConfig:
 
         packages = cfg.get_task_packages()
 
+        assert cfg.assets.youtube_download_enabled is True
         assert "fast_domain.assets.tasks" in packages
         assert "fast_domain.tasks" in packages
         assert "fast_domain.invoke.tasks" in packages
@@ -95,6 +96,7 @@ class TestLoadTasksFromConfig:
             assert "assets.verify" in collection.task_names
             assert "assets.link.check-sites" in collection.task_names
             assert "assets.youtube.sync-thumbnails" in collection.task_names
+            assert "assets.youtube.download" in collection.task_names
         finally:
             config.tasks.task_packages = original_packages
             config.tasks.enable = original_tasks_enable

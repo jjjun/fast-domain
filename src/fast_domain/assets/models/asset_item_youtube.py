@@ -4,6 +4,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Enum as SQLEnum,
     Integer,
@@ -24,6 +25,24 @@ class ThumbnailSyncStatus(str, Enum):
     """Enumeration of thumbnail sync states."""
     NONE = "none"
     SYNCED = "synced"
+    FAILED = "failed"
+    MANUAL = "manual"
+
+
+class YoutubeDownloadMode(str, Enum):
+    """YouTube media download modes."""
+
+    NORMAL = "normal"
+    AUDIO_ONLY = "audio_only"
+    VIDEO_ONLY = "video_only"
+    SPLIT_AV = "split_av"
+
+
+class YoutubeDownloadStatus(str, Enum):
+    """YouTube media download states."""
+
+    NONE = "none"
+    DOWNLOADED = "downloaded"
     FAILED = "failed"
     MANUAL = "manual"
 
@@ -113,6 +132,104 @@ class AssetItemYoutubeModel(BaseModelAuto):
         nullable=False,
         default=ThumbnailSyncStatus.NONE,
         info={'description': 'サムネイル同期状態 (none/synced/failed/manual)'}
+    )
+    download_requested: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        info={'description': 'Whether this YouTube asset should be downloaded'}
+    )
+    download_mode: Mapped[YoutubeDownloadMode] = mapped_column(
+        SQLEnum(
+            YoutubeDownloadMode,
+            name="youtubedownloadmode",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=YoutubeDownloadMode.NORMAL,
+        info={'description': 'Download mode (normal/audio_only/video_only/split_av)'}
+    )
+    download_status: Mapped[YoutubeDownloadStatus] = mapped_column(
+        SQLEnum(
+            YoutubeDownloadStatus,
+            name="youtubedownloadstatus",
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=YoutubeDownloadStatus.NONE,
+        info={'description': 'Download status (none/downloaded/failed/manual)'}
+    )
+    download_storage_path: Mapped[Optional[str]] = mapped_column(
+        String(512),
+        nullable=True,
+        default=None,
+        info={'description': 'Local path for a combined downloaded media file'}
+    )
+    download_audio_storage_path: Mapped[Optional[str]] = mapped_column(
+        String(512),
+        nullable=True,
+        default=None,
+        info={'description': 'Local path for an audio-only downloaded file'}
+    )
+    download_video_storage_path: Mapped[Optional[str]] = mapped_column(
+        String(512),
+        nullable=True,
+        default=None,
+        info={'description': 'Local path for a video-only downloaded file'}
+    )
+    downloaded_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Last successful download timestamp'}
+    )
+    download_attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Last download attempt timestamp'}
+    )
+    download_retry_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'Consecutive failed download retry count'}
+    )
+    download_disabled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Timestamp when automatic download retry was disabled'}
+    )
+    download_disabled_reason: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={'description': 'Reason automatic download retry was disabled'}
+    )
+    download_error: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={'description': 'Latest download error message'}
+    )
+    download_size_bytes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'Combined downloaded file size in bytes'}
+    )
+    download_audio_size_bytes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'Audio-only downloaded file size in bytes'}
+    )
+    download_video_size_bytes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        info={'description': 'Video-only downloaded file size in bytes'}
     )
 
     # Relationship

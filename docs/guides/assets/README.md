@@ -13,6 +13,7 @@ This guide is the entry point for the current implementation.
 - Asset visibility policy for media delivery
 - Asset-aware media delivery endpoint
 - Optional project-side cleanup hooks for delete and purge
+- Optional YouTube media download task using `yt-dlp`
 
 ## What This Feature Does Not Own
 
@@ -99,6 +100,7 @@ Response rules:
   - `content_url` is `/media/assets/{id}` when the asset is active and file-backed
 - `youtube` / `link`
   - `content_url` is `null`
+  - YouTube download files, when enabled and synced, use dedicated download URLs
 
 `storage_path` remains an internal server-side field used for storage resolution and purge logic.
 
@@ -206,6 +208,31 @@ future source candidates with zero rows.
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
+
+## YouTube Downloads
+
+YouTube video downloads are opt-in. Set `config.assets.youtube_download_enabled=True`
+and make `yt-dlp`, `ffmpeg`, and `ffprobe` available in the worker environment before
+running download tasks.
+
+Supported download modes:
+
+- `normal`
+- `audio_only`
+- `video_only`
+- `split_av`
+
+Download tasks:
+
+- `assets.youtube.download`
+- `assets.youtube.download-failed`
+
+Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
+`poetry run invoke fast-domain.info` in the `[YouTube Downloads]` section.
+
+Downloaded files are stored as files owned by the YouTube asset, not as separate
+generic `audio` or `video` assets. API responses expose download URLs, not internal
+storage paths. Media delivery follows the parent asset's `visibility`.
 
 ## Document Map
 

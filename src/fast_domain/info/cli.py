@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sys
 
@@ -35,10 +36,14 @@ async def _test_redis_connection() -> str:
 
 
 def test_redis_connection() -> str:
+    previous_disable_level = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
     try:
         return asyncio.run(_test_redis_connection())
     except RuntimeError as exc:
         return f"Error: {str(exc)[:50]}"
+    finally:
+        logging.disable(previous_disable_level)
 
 
 def display_info() -> None:
@@ -78,6 +83,20 @@ def display_info() -> None:
     print(f"  Status            : {info.assets.status}")
     if info.assets.error:
         print(f"  Error             : {info.assets.error}")
+    print()
+
+    print("[YouTube Downloads]")
+    print(f"  Enable            : {info.assets.youtube_download.enabled}")
+    print(f"  Status            : {info.assets.youtube_download.status}")
+    for tool in info.assets.youtube_download.tools:
+        resolved_path = tool.resolved_path or "NOT FOUND"
+        detail = tool.version or tool.error
+        print(
+            f"  {tool.name:<17} : "
+            f"{tool.status} ({tool.configured_binary} -> {resolved_path})"
+        )
+        if detail:
+            print(f"  {tool.name:<17}   {detail}")
     print()
 
     print("[Arq Configuration]")

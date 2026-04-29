@@ -73,6 +73,56 @@ def _execute_sync_youtube_thumbnails_balanced(
     )
 
 
+def _execute_download_youtube_assets(
+    *,
+    mode: str = "new",
+    asset_ids: list[int] | None = None,
+    limit: int | None = None,
+    force: bool = False,
+    retry_after_days: int | None = None,
+    max_retries: int | None = None,
+) -> dict:
+    from fast_domain.assets.services.youtube_download_service import (
+        YoutubeDownloadService,
+    )
+
+    with _db_manager.get_sync_session() as session:
+        service = YoutubeDownloadService(session=session)
+        results = service.download_assets(
+            mode=mode,
+            asset_ids=asset_ids,
+            limit=limit,
+            force=force,
+            retry_after_days=retry_after_days,
+            max_retries=max_retries,
+        )
+
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups={
+            "downloaded_count": {"downloaded"},
+            "failed_count": {"failed"},
+            "skipped_count": {
+                "skipped_disabled",
+                "skipped_manual",
+                "skipped_not_requested",
+                "not_found",
+            },
+        },
+        result_serializer=_serialize_status_message_result,
+    )
+
+
+def _parse_download_mode(mode: str) -> str:
+    normalized = (mode or "").strip().lower()
+    valid_modes = {"new", "failed", "all"}
+    if normalized not in valid_modes:
+        choices = ", ".join(sorted(valid_modes))
+        raise ValueError(f"mode must be one of: {choices}")
+    return normalized
+
+
 @task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
 def sync_thumbnails(
     c, asset_ids: str = None, limit: int = 100, mode: str = "balanced", force: bool = False
@@ -103,6 +153,49 @@ def sync_thumbnails_failed(
 ):
     """Retry failed YouTube thumbnail syncs on a schedule."""
     return _execute_sync_youtube_thumbnails(
+        mode="failed",
+        limit=limit,
+        retry_after_days=retry_after_days,
+        max_retries=max_retries,
+        force=force,
+    )
+
+
+@task(track=True, api_enabled=True)
+def download(
+    c,
+    asset_ids: str = None,
+    limit: int = 10,
+    mode: str = "new",
+    force: bool = False,
+):
+    """Download requested YouTube assets with yt-dlp."""
+    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_mode = _parse_download_mode(mode)
+
+    if parsed_ids:
+        return _execute_download_youtube_assets(
+            asset_ids=parsed_ids,
+            mode="all",
+            force=force,
+        )
+    return _execute_download_youtube_assets(
+        mode=parsed_mode,
+        limit=limit,
+        force=force,
+    )
+
+
+@task(track=True)
+def download_failed(
+    c,
+    limit: int = 10,
+    retry_after_days: int = None,
+    max_retries: int = None,
+    force: bool = False,
+):
+    """Retry failed YouTube asset downloads."""
+    return _execute_download_youtube_assets(
         mode="failed",
         limit=limit,
         retry_after_days=retry_after_days,

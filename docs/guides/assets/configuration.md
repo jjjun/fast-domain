@@ -20,6 +20,17 @@ Current fields:
 - `failed_max_retries`
 - `youtube_api_key`
 - `youtube_metadata_fetcher`
+- `youtube_download_enabled`
+- `youtube_download_ytdlp_binary`
+- `youtube_download_ffmpeg_binary`
+- `youtube_download_ffprobe_binary`
+- `youtube_download_timeout_seconds`
+- `youtube_download_max_file_size_bytes`
+- `youtube_download_normal_format`
+- `youtube_download_audio_format`
+- `youtube_download_video_format`
+- `youtube_download_audio_ext`
+- `youtube_download_container`
 - `audio_metadata_verifier`
 - `video_metadata_verifier`
 - `soft_delete_relation_cleanup`
@@ -60,6 +71,17 @@ AssetConfig(
     failed_max_retries=5,
     youtube_api_key=None,
     youtube_metadata_fetcher=None,
+    youtube_download_enabled=False,
+    youtube_download_ytdlp_binary="yt-dlp",
+    youtube_download_ffmpeg_binary="ffmpeg",
+    youtube_download_ffprobe_binary="ffprobe",
+    youtube_download_timeout_seconds=60 * 30,
+    youtube_download_max_file_size_bytes=None,
+    youtube_download_normal_format="bv*+ba/b",
+    youtube_download_audio_format="bestaudio/best",
+    youtube_download_video_format="bestvideo/best",
+    youtube_download_audio_ext="m4a",
+    youtube_download_container="mp4",
     audio_metadata_verifier=None,
     video_metadata_verifier=None,
     soft_delete_relation_cleanup=None,
@@ -123,6 +145,39 @@ AssetConfig(
 
 `youtube_metadata_fetcher`
 : Optional callback override for YouTube metadata lookup. The current strategy passes `video_id` into this callback and expects a dict containing fields such as `title`, `channel_name` or `channel_title`, `duration_ms` or `duration_seconds`, and `thumbnail_url`.
+
+`youtube_download_enabled`
+: Enables `yt-dlp` based YouTube media downloads. The default is `False` because this feature requires operator approval for storage use, network egress, and external binary availability.
+
+`youtube_download_ytdlp_binary`
+: Executable name or absolute path for `yt-dlp`.
+
+`youtube_download_ffmpeg_binary`
+: Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows.
+
+`youtube_download_ffprobe_binary`
+: Executable name or absolute path for `ffprobe`. Keep this available alongside `ffmpeg` for media probing workflows.
+
+`youtube_download_timeout_seconds`
+: Per-download timeout used by the built-in `yt-dlp` client.
+
+`youtube_download_max_file_size_bytes`
+: Optional maximum size for each produced download file. `None` disables the size cap.
+
+`youtube_download_normal_format`
+: `yt-dlp` format selector for normal audio+video downloads.
+
+`youtube_download_audio_format`
+: `yt-dlp` format selector for audio-only downloads.
+
+`youtube_download_video_format`
+: `yt-dlp` format selector for video-only downloads.
+
+`youtube_download_audio_ext`
+: Audio extension passed to `yt-dlp --audio-format`.
+
+`youtube_download_container`
+: Container passed to `yt-dlp --merge-output-format` for normal downloads. Set to `None` to omit this option.
 
 `audio_metadata_verifier`
 : Optional callback override for audio verification. The callback receives the resolved stored file path and should return a dict such as `{"duration_ms": 1234}`.
@@ -211,6 +266,7 @@ The failed maintenance tasks share one retry policy:
 - `assets.link.check-sites-failed`
 - `assets.link.sync-screenshots-failed`
 - `assets.youtube.sync-thumbnails-failed`
+- `assets.youtube.download-failed`
 
 Each task supports:
 
@@ -221,7 +277,7 @@ Each task supports:
 
 Normal cron runs exclude records that have a `*_disabled_at` value. They also exclude records whose retry count has reached `max_retries`, but reaching `max_retries` does not automatically set `*_disabled_at`. Use disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
 
-The four failed task families keep separate metadata:
+The failed task families keep separate metadata:
 
 | Task | Attempted field | Retry count field | Disabled field |
 |------|-----------------|-------------------|----------------|
@@ -229,6 +285,7 @@ The four failed task families keep separate metadata:
 | `assets.link.check-sites-failed` | `site_check_attempted_at` | `site_check_retry_count` | `site_check_disabled_at` |
 | `assets.link.sync-screenshots-failed` | `screenshot_attempted_at` | `screenshot_retry_count` | `screenshot_disabled_at` |
 | `assets.youtube.sync-thumbnails-failed` | `thumbnail_attempted_at` | `thumbnail_retry_count` | `thumbnail_disabled_at` |
+| `assets.youtube.download-failed` | `download_attempted_at` | `download_retry_count` | `download_disabled_at` |
 
 Successful processing resets the corresponding retry count to `0`. Failed processing increments the corresponding retry count and updates the attempted timestamp.
 
@@ -271,7 +328,7 @@ Production recommendation:
 
 The generic assets feature is not enabled by default at the config object level.
 
-Consumer projects can enable it in their config hook. `fast-domain` itself also enables it from its own `hook_config()` so the built-in runtime exposes the assets router, models, and tasks.
+Consumer projects can enable it in their config hook. `fast-domain` itself also enables it from its own `hook_config()` so the built-in runtime exposes the assets router, models, and tasks. The built-in `fast-domain` runtime also enables `config.assets.youtube_download_enabled=True`; consumer projects still keep the default `False` unless their own hook opts in.
 
 When enabled:
 
@@ -355,6 +412,8 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.link.sync-screenshots-failed`
 - `assets.youtube.sync-thumbnails`
 - `assets.youtube.sync-thumbnails-failed`
+- `assets.youtube.download`
+- `assets.youtube.download-failed`
 
 `assets.purge` accepts an optional `limit` parameter to cap the number of purge candidates handled in one execution.
 
@@ -364,6 +423,7 @@ The public maintenance tasks below default to `mode="balanced"` and accept `new`
 - `assets.link.check-sites`
 - `assets.link.sync-screenshots`
 - `assets.youtube.sync-thumbnails`
+- `assets.youtube.download`
 
 When `asset_ids` is supplied, the explicit IDs are processed directly and balanced candidate selection is bypassed.
 
@@ -397,12 +457,22 @@ When `asset_ids` is supplied, the explicit IDs are processed directly and balanc
 - balanced mode by default: fills half the quota with new items, remainder with stale
 - cron execution at 20:30
 
+`assets.youtube.download` supports:
+
+- `asset_ids="1,2,3"` for explicit downloads
+- `limit` (default `10`) for selector-based execution
+- `mode="new"` by default
+- `mode="failed"` or `mode="all"` for explicit maintenance runs
+- `force=True` to process explicit `asset_ids` even when not requested, and to override manual skip behavior
+- no default cron schedule
+
 Failed task variants support the shared failed retry policy described above. Their default limits are:
 
 - `assets.verify-failed`: `limit=50`
 - `assets.link.check-sites-failed`: `limit=30`
 - `assets.link.sync-screenshots-failed`: `limit=30`
 - `assets.youtube.sync-thumbnails-failed`: `limit=50`
+- `assets.youtube.download-failed`: `limit=10`
 
 Their cron times are:
 
@@ -410,6 +480,7 @@ Their cron times are:
 - `assets.link.check-sites-failed`: 19:45
 - `assets.link.sync-screenshots-failed`: 20:15
 - `assets.youtube.sync-thumbnails-failed`: 20:45
+- `assets.youtube.download-failed`: no default cron schedule
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.

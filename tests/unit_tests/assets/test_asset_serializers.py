@@ -3,7 +3,11 @@ from datetime import datetime, timezone
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    YoutubeDownloadMode,
+    YoutubeDownloadStatus,
+)
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
 from tests.fixtures.assets import make_test_asset_item
 
@@ -117,12 +121,24 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
         thumbnail_url="https://img.youtube.com/vi/abc123/hqdefault.jpg",
         thumbnail_storage_path="assets/general/thumb.jpg",
         thumbnail_sync_status="synced",
+        download_requested=True,
+        download_mode=YoutubeDownloadMode.AUDIO_ONLY,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+        download_audio_storage_path="assets/youtube/audio.m4a",
+        download_audio_size_bytes=1234,
     )
 
     data = serialize_asset_item(asset)
 
     assert data["thumbnail_content_url"] == "/media/assets/20/thumbnail"
     assert data["thumbnail_sync_status"] == "synced"
+    assert data["download_requested"] is True
+    assert data["download_mode"] == "audio_only"
+    assert data["download_status"] == "downloaded"
+    assert data["download_content_url"] is None
+    assert data["download_audio_content_url"] == "/media/assets/20/download/audio"
+    assert data["download_video_content_url"] is None
+    assert data["download_error"] == ""
     assert data["video_id"] == "abc123"
     assert data["type_id"] == 30
 

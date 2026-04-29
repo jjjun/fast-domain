@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AppInfoResponse(BaseModel):
@@ -22,6 +22,22 @@ class DatabaseInfoResponse(BaseModel):
     error: str = ""
 
 
+class RuntimeToolInfoResponse(BaseModel):
+    name: str
+    configured_binary: str
+    resolved_path: str | None
+    available: bool
+    status: str
+    version: str = ""
+    error: str = ""
+
+
+class YoutubeDownloadInfoResponse(BaseModel):
+    enabled: bool
+    status: str
+    tools: list[RuntimeToolInfoResponse] = Field(default_factory=list)
+
+
 class AssetInfoResponse(BaseModel):
     enabled: bool
     upload_root: str
@@ -29,6 +45,12 @@ class AssetInfoResponse(BaseModel):
     filesystem_size_text: str
     filesystem_file_count: int
     filesystem_cache_refresh_at: str | None = None
+    youtube_download: YoutubeDownloadInfoResponse = Field(
+        default_factory=lambda: YoutubeDownloadInfoResponse(
+            enabled=False,
+            status="disabled",
+        )
+    )
     status: str
     error: str = ""
 

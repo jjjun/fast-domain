@@ -4,7 +4,8 @@ This helper is intentionally operational rather than a pytest replacement.
 It helps confirm that a local environment can:
 1. resolve the configured ffprobe binary
 2. verify real stored audio/video assets
-3. purge soft-deleted assets and remove their backing files
+3. resolve YouTube download helper binaries when enabled
+4. purge soft-deleted assets and remove their backing files
 """
 
 from __future__ import annotations
@@ -189,8 +190,12 @@ def _collect_assets(*, include_deleted: bool, only_file_backed: bool) -> list[As
 
 def print_runtime_info() -> None:
     runtime = _get_runtime_context()
-    ffprobe_binary = runtime.config.assets.verification_ffprobe_binary
+    assets_config = runtime.config.assets
+    ffprobe_binary = assets_config.verification_ffprobe_binary
     ffprobe_resolved = shutil.which(ffprobe_binary)
+    youtube_download_enabled = getattr(assets_config, "youtube_download_enabled", False)
+    yt_dlp_binary = getattr(assets_config, "youtube_download_ytdlp_binary", "yt-dlp")
+    ffmpeg_binary = getattr(assets_config, "youtube_download_ffmpeg_binary", "ffmpeg")
     print("[Asset Runtime]")
     print(f"  config_hook         : {_ensure_runtime_hook_env()}")
     print(f"  data_path           : {runtime.config.data_path}")
@@ -200,7 +205,24 @@ def print_runtime_info() -> None:
     )
     print(f"  ffprobe_binary      : {ffprobe_binary}")
     print(f"  ffprobe_resolved    : {ffprobe_resolved or 'NOT FOUND'}")
-    print(f"  purge_retention_days: {runtime.config.assets.purge_retention_days}")
+    print(f"  youtube_download    : {youtube_download_enabled}")
+    print(
+        "  yt_dlp_binary       : "
+        f"{yt_dlp_binary}"
+    )
+    print(
+        "  yt_dlp_resolved     : "
+        f"{shutil.which(yt_dlp_binary) or 'NOT FOUND'}"
+    )
+    print(
+        "  ffmpeg_binary       : "
+        f"{ffmpeg_binary}"
+    )
+    print(
+        "  ffmpeg_resolved     : "
+        f"{shutil.which(ffmpeg_binary) or 'NOT FOUND'}"
+    )
+    print(f"  purge_retention_days: {assets_config.purge_retention_days}")
     print(
         "  verify_supported    : "
         + ", ".join(sorted(VERIFY_SUPPORTED_TYPES))

@@ -10,7 +10,14 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from fast_domain.info.service import AppInfo, AssetInfo, DatabaseInfo, RuntimeInfo
+from fast_domain.info.service import (
+    AppInfo,
+    AssetInfo,
+    DatabaseInfo,
+    RuntimeInfo,
+    RuntimeToolInfo,
+    YoutubeDownloadInfo,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -48,6 +55,26 @@ def _restore_arq_config(snapshot):
     config.arq.redis_docker_start_timeout = snapshot["redis_docker_start_timeout"]
 
 
+def _snapshot_youtube_download_config():
+    from fast_domain.config import config
+
+    return {
+        "youtube_download_enabled": config.assets.youtube_download_enabled,
+        "youtube_download_ytdlp_binary": config.assets.youtube_download_ytdlp_binary,
+        "youtube_download_ffmpeg_binary": config.assets.youtube_download_ffmpeg_binary,
+        "youtube_download_ffprobe_binary": config.assets.youtube_download_ffprobe_binary,
+    }
+
+
+def _restore_youtube_download_config(snapshot):
+    from fast_domain.config import config
+
+    config.assets.youtube_download_enabled = snapshot["youtube_download_enabled"]
+    config.assets.youtube_download_ytdlp_binary = snapshot["youtube_download_ytdlp_binary"]
+    config.assets.youtube_download_ffmpeg_binary = snapshot["youtube_download_ffmpeg_binary"]
+    config.assets.youtube_download_ffprobe_binary = snapshot["youtube_download_ffprobe_binary"]
+
+
 def _sample_runtime_info() -> RuntimeInfo:
     return RuntimeInfo(
         response_cache_refresh_at="2026-04-11T01:00:00+00:00",
@@ -74,6 +101,20 @@ def _sample_runtime_info() -> RuntimeInfo:
             filesystem_size_text="3.00 KB",
             filesystem_file_count=2,
             filesystem_cache_refresh_at="2026-04-11T03:00:00+00:00",
+            youtube_download=YoutubeDownloadInfo(
+                enabled=True,
+                status="ok",
+                tools=[
+                    RuntimeToolInfo(
+                        name="yt-dlp",
+                        configured_binary="yt-dlp",
+                        resolved_path="/usr/bin/yt-dlp",
+                        available=True,
+                        status="ok",
+                        version="2026.04.29",
+                    ),
+                ],
+            ),
             status="ok",
         ),
     )
@@ -102,6 +143,10 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "Backend           : sqlite" in out
         assert "[Assets]" in out
         assert "Filesystem Size   : 3.00 KB" in out
+        assert "[YouTube Downloads]" in out
+        assert "Enable            : True" in out
+        assert "yt-dlp" in out
+        assert "2026.04.29" in out
         assert "Logical Total" not in out
         assert "Task Log Count    : 12" in out
         assert "[Arq Configuration]" in out
@@ -132,6 +177,73 @@ def test_display_info_with_arq_disabled(monkeypatch, capsys):
         assert "Redis Status      : Not enabled" in out
     finally:
         _restore_arq_config(snapshot)
+
+
+def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import service
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = False
+        config.assets.youtube_download_ytdlp_binary = "missing-yt-dlp"
+        config.assets.youtube_download_ffmpeg_binary = "missing-ffmpeg"
+        config.assets.youtube_download_ffprobe_binary = "missing-ffprobe"
+
+        monkeypatch.setattr(service.shutil, "which", lambda _binary: None)
+
+        info = service._collect_youtube_download_info()
+
+        assert info.enabled is False
+        assert info.status == "disabled"
+        assert [tool.name for tool in info.tools] == ["yt-dlp", "ffmpeg", "ffprobe"]
+        assert all(tool.available is False for tool in info.tools)
+        assert all(tool.status == "missing" for tool in info.tools)
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
+def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import service
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+        config.assets.youtube_download_ytdlp_binary = "yt-dlp"
+        config.assets.youtube_download_ffmpeg_binary = "ffmpeg"
+        config.assets.youtube_download_ffprobe_binary = "ffprobe"
+
+        def fake_which(binary: str) -> str:
+            return f"/usr/bin/{binary}"
+
+        commands = []
+
+        def fake_run(command, **_kwargs):
+            commands.append(command)
+            return SimpleNamespace(
+                returncode=0,
+                stdout=f"{command[0]} version line\nsecond line",
+                stderr="",
+            )
+
+        monkeypatch.setattr(service.shutil, "which", fake_which)
+        monkeypatch.setattr(service.subprocess, "run", fake_run)
+
+        info = service._collect_youtube_download_info()
+
+        assert info.enabled is True
+        assert info.status == "ok"
+        assert all(tool.available is True for tool in info.tools)
+        assert info.tools[0].resolved_path == "/usr/bin/yt-dlp"
+        assert info.tools[0].version == "/usr/bin/yt-dlp version line"
+        assert commands == [
+            ["/usr/bin/yt-dlp", "--version"],
+            ["/usr/bin/ffmpeg", "-version"],
+            ["/usr/bin/ffprobe", "-version"],
+        ]
+    finally:
+        _restore_youtube_download_config(snapshot)
 
 
 @pytest.mark.asyncio

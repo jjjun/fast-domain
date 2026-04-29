@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from tests.fixtures.assets import make_test_asset_item
 
@@ -68,3 +69,42 @@ def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_p
     assert first.status == "purged"
     assert first.file_deleted is False
     assert second.status == "already_purged"
+
+
+def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):
+    audio_path = tmp_path / "assets" / "youtube" / "audio.m4a"
+    video_path = tmp_path / "assets" / "youtube" / "video.mp4"
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
+    audio_path.write_bytes(b"audio")
+    video_path.write_bytes(b"video")
+
+    asset = make_test_asset_item(
+        title="youtube",
+        type=AssetType.YOUTUBE,
+        storage_path="",
+        size_bytes=0,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    db_test.add(
+        AssetItemYoutubeModel(
+            asset_item_id=asset.id,
+            video_id="abc123xyz00",
+            youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
+            channel_name="Test",
+            duration_ms=1000,
+            thumbnail_url="",
+            download_audio_storage_path="assets/youtube/audio.m4a",
+            download_video_storage_path="assets/youtube/video.mp4",
+        )
+    )
+    asset.deleted_at = datetime.now() - timedelta(days=5)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    result = service.purge_asset(asset.id)
+
+    assert result.status == "purged"
+    assert result.file_deleted is True
+    assert audio_path.exists() is False
+    assert video_path.exists() is False

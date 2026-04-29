@@ -39,6 +39,8 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemVideoCreateResponse,
     AssetItemYoutubeCreate,
     AssetItemYoutubeCreateResponse,
+    AssetItemYoutubeDownloadUpdate,
+    AssetItemYoutubeDownloadUpdateResponse,
     RemoveTagResponse,
 )
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_items, serialize_asset_tag
@@ -213,6 +215,84 @@ async def serve_asset_thumbnail(
         "Vary": "Origin, Cookie",
     }
     return FileResponse(full_path, headers=headers)
+
+
+async def _serve_youtube_download_file(
+    *,
+    item_id: int,
+    storage_path_attr: str,
+    current_user: User | None,
+    session: AsyncSession,
+) -> FileResponse:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.YOUTUBE:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if not asset.youtube:
+        raise HTTPException(status_code=404, detail="Download not found")
+
+    storage_path = getattr(asset.youtube, storage_path_attr)
+    if not storage_path:
+        raise HTTPException(status_code=404, detail="Download not found")
+
+    _ensure_asset_media_access(asset, current_user)
+
+    full_path = _resolve_and_validate_file_path(storage_path)
+    headers = {
+        "Cache-Control": "private, max-age=3600",
+        "Vary": "Origin, Cookie",
+    }
+    return FileResponse(
+        full_path,
+        headers=headers,
+        filename=full_path.name,
+        media_type="application/octet-stream",
+    )
+
+
+@media_router.get("/assets/{item_id}/download")
+async def serve_youtube_download(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's combined downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_storage_path",
+        current_user=current_user,
+        session=session,
+    )
+
+
+@media_router.get("/assets/{item_id}/download/audio")
+async def serve_youtube_download_audio(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's audio-only downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_audio_storage_path",
+        current_user=current_user,
+        session=session,
+    )
+
+
+@media_router.get("/assets/{item_id}/download/video")
+async def serve_youtube_download_video(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's video-only downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_video_storage_path",
+        current_user=current_user,
+        session=session,
+    )
 
 
 @media_router.get("/assets/{item_id}/screenshot")
@@ -448,8 +528,32 @@ async def create_asset_item_youtube(
         metadata=request.meta,
         youtube_url=request.youtube_url,
         visibility=request.visibility,
+        download_requested=request.download_requested,
+        download_mode=request.download_mode,
         source="admin",
     )
+
+
+@router.patch("/youtubes/{item_id}/download", response_model=AssetItemYoutubeDownloadUpdateResponse)
+async def update_youtube_download_settings(
+    item_id: int,
+    payload: AssetItemYoutubeDownloadUpdate,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Update download settings for a YouTube asset."""
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+        raise HTTPException(status_code=404, detail="YouTube asset not found")
+
+    if payload.download_requested is not None:
+        asset.youtube.download_requested = payload.download_requested
+    if payload.download_mode is not None:
+        asset.youtube.download_mode = payload.download_mode
+
+    await session.commit()
+    await session.refresh(asset)
+    return item_response(serialize_asset_item(asset))
 
 
 @router.put("/youtubes/{item_id}/thumbnail")

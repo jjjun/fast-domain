@@ -1,4 +1,9 @@
-from fast_domain.assets.tasks.assets.youtube import sync_thumbnails, sync_thumbnails_failed
+from fast_domain.assets.tasks.assets.youtube import (
+    download,
+    download_failed,
+    sync_thumbnails,
+    sync_thumbnails_failed,
+)
 
 
 def test_sync_thumbnails_uses_default_limit_for_mode_execution(monkeypatch):
@@ -94,6 +99,123 @@ def test_sync_thumbnails_failed_uses_failed_mode_with_retry_policy(monkeypatch):
         "mode": "failed",
         "limit": 50,
         "retry_after_days": 6,
+        "max_retries": 2,
+        "force": True,
+    }
+
+
+def test_download_uses_new_mode_by_default(monkeypatch):
+    captured = {}
+
+    def fake_execute(
+        *,
+        mode,
+        asset_ids=None,
+        limit=None,
+        force=False,
+        retry_after_days=None,
+        max_retries=None,
+    ):
+        captured.update({"mode": mode, "asset_ids": asset_ids, "limit": limit, "force": force})
+        return {
+            "mode": mode,
+            "downloaded_count": 0,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "results": [],
+        }
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_download_youtube_assets",
+        fake_execute,
+    )
+
+    result = download.body(None)
+
+    assert captured == {"mode": "new", "asset_ids": None, "limit": 10, "force": False}
+    assert result["mode"] == "new"
+
+
+def test_download_with_asset_ids_bypasses_mode(monkeypatch):
+    captured = {}
+
+    def fake_execute(
+        *,
+        mode,
+        asset_ids=None,
+        limit=None,
+        force=False,
+        retry_after_days=None,
+        max_retries=None,
+    ):
+        captured.update({"mode": mode, "asset_ids": asset_ids, "limit": limit, "force": force})
+        return {
+            "mode": mode,
+            "downloaded_count": 0,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "results": [],
+        }
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_download_youtube_assets",
+        fake_execute,
+    )
+
+    download.body(None, asset_ids="1,2", mode="failed", force=True)
+
+    assert captured == {"mode": "all", "asset_ids": [1, 2], "limit": None, "force": True}
+
+
+def test_download_rejects_invalid_mode():
+    try:
+        download.body(None, mode="stale")
+    except ValueError as exc:
+        assert "mode must be one of" in str(exc)
+    else:
+        raise AssertionError("Expected invalid mode to raise ValueError")
+
+
+def test_download_failed_uses_failed_mode_with_retry_policy(monkeypatch):
+    captured = {}
+
+    def fake_execute(
+        *,
+        mode,
+        asset_ids=None,
+        limit=None,
+        force=False,
+        retry_after_days=None,
+        max_retries=None,
+    ):
+        captured.update(
+            {
+                "mode": mode,
+                "limit": limit,
+                "retry_after_days": retry_after_days,
+                "max_retries": max_retries,
+                "force": force,
+            }
+        )
+        return {
+            "mode": mode,
+            "downloaded_count": 0,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "results": [],
+        }
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_download_youtube_assets",
+        fake_execute,
+    )
+
+    download_failed.body(None, retry_after_days=5, max_retries=2, force=True)
+
+    assert captured == {
+        "mode": "failed",
+        "limit": 10,
+        "retry_after_days": 5,
         "max_retries": 2,
         "force": True,
     }

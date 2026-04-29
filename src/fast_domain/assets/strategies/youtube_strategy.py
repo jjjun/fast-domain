@@ -7,7 +7,10 @@ from typing import Any, Dict, Optional
 import httpx
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    YoutubeDownloadMode,
+)
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
@@ -80,6 +83,11 @@ class YoutubeStrategy(AssetTypeStrategy):
                 channel_name=youtube_metadata.get("channel_name", ""),
                 duration_ms=youtube_metadata.get("duration_ms", 0),
                 thumbnail_url=youtube_metadata.get("thumbnail_url", ""),
+                download_requested=bool(type_specific_params.get("download_requested", False)),
+                download_mode=type_specific_params.get(
+                    "download_mode",
+                    YoutubeDownloadMode.NORMAL,
+                ),
             )
 
             asset_item = AssetItemModel(

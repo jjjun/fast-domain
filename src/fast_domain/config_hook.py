@@ -70,6 +70,7 @@ def hook_config(config: dataclass) -> dataclass:
         config.tasks.enable = True
         config.arq.enable = True
         config.assets.enable = True
+        config.assets.youtube_download_enabled = True
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
         # Note: arq と repom は同じ Redis コンテナを共有します。

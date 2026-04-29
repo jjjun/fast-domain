@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
+import subprocess
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,24 @@ class DatabaseInfo:
 
 
 @dataclass
+class RuntimeToolInfo:
+    name: str
+    configured_binary: str
+    resolved_path: str | None
+    available: bool
+    status: str
+    version: str = ""
+    error: str = ""
+
+
+@dataclass
+class YoutubeDownloadInfo:
+    enabled: bool
+    status: str
+    tools: list[RuntimeToolInfo] = field(default_factory=list)
+
+
+@dataclass
 class AssetInfo:
     enabled: bool
     upload_root: str
@@ -42,6 +62,12 @@ class AssetInfo:
     filesystem_size_text: str
     filesystem_file_count: int
     filesystem_cache_refresh_at: str | None = None
+    youtube_download: YoutubeDownloadInfo = field(
+        default_factory=lambda: YoutubeDownloadInfo(
+            enabled=False,
+            status="disabled",
+        )
+    )
     status: str = "ok"
     error: str = ""
 
@@ -315,6 +341,137 @@ def _empty_asset_info(*, enabled: bool, upload_root: str, status: str, error: st
     )
 
 
+def _first_output_line(text: str) -> str:
+    for line in text.splitlines():
+        line = line.strip()
+        if line:
+            return line
+    return ""
+
+
+def _collect_runtime_tool_info(
+    *,
+    name: str,
+    configured_binary: str,
+    version_args: list[str] | None = None,
+    timeout_seconds: float = 3.0,
+) -> RuntimeToolInfo:
+    resolved_path = shutil.which(configured_binary)
+    if not resolved_path:
+        return RuntimeToolInfo(
+            name=name,
+            configured_binary=configured_binary,
+            resolved_path=None,
+            available=False,
+            status="missing",
+            error=f"Binary not found: {configured_binary}",
+        )
+
+    version_args = version_args or ["--version"]
+    try:
+        completed = subprocess.run(
+            [resolved_path, *version_args],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return RuntimeToolInfo(
+            name=name,
+            configured_binary=configured_binary,
+            resolved_path=resolved_path,
+            available=False,
+            status="unavailable",
+            error=f"Version check timed out after {timeout_seconds:g}s",
+        )
+    except OSError as exc:
+        return RuntimeToolInfo(
+            name=name,
+            configured_binary=configured_binary,
+            resolved_path=resolved_path,
+            available=False,
+            status="unavailable",
+            error=str(exc),
+        )
+    except Exception as exc:
+        return RuntimeToolInfo(
+            name=name,
+            configured_binary=configured_binary,
+            resolved_path=resolved_path,
+            available=False,
+            status="unavailable",
+            error=str(exc),
+        )
+
+    output = _first_output_line(completed.stdout) or _first_output_line(completed.stderr)
+    if completed.returncode != 0:
+        return RuntimeToolInfo(
+            name=name,
+            configured_binary=configured_binary,
+            resolved_path=resolved_path,
+            available=False,
+            status="unavailable",
+            version=output,
+            error=output or f"Version check failed with exit code {completed.returncode}",
+        )
+
+    return RuntimeToolInfo(
+        name=name,
+        configured_binary=configured_binary,
+        resolved_path=resolved_path,
+        available=True,
+        status="ok",
+        version=output,
+    )
+
+
+def _collect_youtube_download_info() -> YoutubeDownloadInfo:
+    assets_config = fast_domain_config.assets
+    enabled = bool(getattr(assets_config, "youtube_download_enabled", False))
+    tools = [
+        _collect_runtime_tool_info(
+            name="yt-dlp",
+            configured_binary=getattr(
+                assets_config,
+                "youtube_download_ytdlp_binary",
+                "yt-dlp",
+            ),
+        ),
+        _collect_runtime_tool_info(
+            name="ffmpeg",
+            configured_binary=getattr(
+                assets_config,
+                "youtube_download_ffmpeg_binary",
+                "ffmpeg",
+            ),
+            version_args=["-version"],
+        ),
+        _collect_runtime_tool_info(
+            name="ffprobe",
+            configured_binary=getattr(
+                assets_config,
+                "youtube_download_ffprobe_binary",
+                "ffprobe",
+            ),
+            version_args=["-version"],
+        ),
+    ]
+
+    if not enabled:
+        status = "disabled"
+    elif all(tool.available for tool in tools):
+        status = "ok"
+    else:
+        status = "unavailable"
+
+    return YoutubeDownloadInfo(
+        enabled=enabled,
+        status=status,
+        tools=tools,
+    )
+
+
 def _get_cached_task_log_count(now: float | None = None) -> int | None:
     global _task_log_count_cache
 
@@ -420,6 +577,7 @@ async def _collect_asset_info_with_phase_async(
         asset_info.filesystem_size_text = format_size(filesystem_size)
         asset_info.filesystem_file_count = file_count
         asset_info.filesystem_cache_refresh_at = _format_refresh_at(filesystem_refresh_at)
+        asset_info.youtube_download = _collect_youtube_download_info()
         return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
 
     asset_info = AssetInfo(
@@ -429,6 +587,7 @@ async def _collect_asset_info_with_phase_async(
         filesystem_size_text=format_size(filesystem_size),
         filesystem_file_count=file_count,
         filesystem_cache_refresh_at=_format_refresh_at(filesystem_refresh_at),
+        youtube_download=_collect_youtube_download_info(),
         status="ok",
     )
     return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
@@ -532,6 +691,7 @@ def collect_runtime_info_sync() -> RuntimeInfo:
     asset_info.filesystem_size_bytes = filesystem_size
     asset_info.filesystem_size_text = format_size(filesystem_size)
     asset_info.filesystem_file_count = file_count
+    asset_info.youtube_download = _collect_youtube_download_info()
 
     return RuntimeInfo(
         response_cache_refresh_at=None,

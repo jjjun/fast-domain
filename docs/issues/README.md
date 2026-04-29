@@ -164,3 +164,4 @@ Fast Domain プロジェクトの問題管理。
 - [#096: assets task mode 引数と balanced 実装資料の整理](completed/096_assets_task_mode_and_balanced_docs_refactor.md)
 - [#097: auth optional dependency と schema/docs 整理](completed/097_auth_optional_dependency_and_schema_docs_refactor.md)
 - [#098: invoke guide 文字化けと互換残存の整理](completed/098_invoke_docs_mojibake_and_compat_cleanup.md)
+- [#099: YouTube asset の yt-dlp ダウンロードタスク追加](completed/099_youtube_asset_download_task.md)

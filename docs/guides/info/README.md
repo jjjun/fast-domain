@@ -54,6 +54,10 @@ admin 専用 endpoint です。
   - `filesystem_size_text`
   - `filesystem_file_count`
   - `filesystem_cache_refresh_at`
+  - `youtube_download`
+    - `enabled`
+    - `status`
+    - `tools`
   - `status`
 
 `assets.filesystem_cache_refresh_at` は assets upload root の filesystem 集計 cache が次に更新される予定時刻です。UTC の ISO 8601 文字列で返ります。
@@ -97,10 +101,16 @@ poetry run invoke info.fast-domain-info
 ```
 
 CLI は同期版の runtime 情報収集を使います。CLI 表示は API と同じデータ源を使いますが、表示整形は CLI 側で行います。
+YouTube download 機能に必要な `yt-dlp` / `ffmpeg` / `ffprobe` は CLI の
+`[YouTube Downloads]` に表示されます。各 tool は設定された binary 名、
+解決された実行パス、version check の実行結果、`ok` / `missing` /
+`unavailable` の状態を持ちます。`config.assets.youtube_download_enabled=True`
+で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。
 
 ## 運用メモ
 
 - assets 情報は `config.assets.enable` と upload path 解決結果を元に返します
+- YouTube download tool 情報は `config.assets.youtube_download_*` の runtime 設定を元に返します
 - DB 情報は repom config の backend 設定を元に返します
 - PostgreSQL サイズ取得は既定では無効です
 - `/info` 全体レスポンス cache の TTL は 1 時間です

@@ -104,6 +104,13 @@ These also accept `visibility`, even though they are not served by `/media/asset
 
 This keeps a consistent asset policy model across asset types.
 
+`POST /assets/youtubes` also accepts:
+
+- `download_requested`
+- `download_mode`: `normal`, `audio_only`, `video_only`, or `split_av`
+
+Use `PATCH /assets/youtubes/{id}/download` to change those settings after create.
+
 ## Delivery Endpoint
 
 Canonical media delivery endpoint:
@@ -117,6 +124,12 @@ This endpoint:
 - resolves the asset by id
 - checks `visibility`
 - serves file-backed media only
+
+YouTube assets with downloaded files use dedicated delivery endpoints:
+
+- `GET /media/assets/{id}/download`
+- `GET /media/assets/{id}/download/audio`
+- `GET /media/assets/{id}/download/video`
 
 The old direct file delivery endpoint is gone:
 

@@ -6,6 +6,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    YoutubeDownloadStatus,
+)
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
 
@@ -42,6 +47,44 @@ def _create_image_asset(
     )
     assert response.status_code == 200
     return response.json()["item"]
+
+
+async def _create_youtube_download_asset(
+    async_db_test,
+    *,
+    title: str,
+    visibility: AssetVisibility,
+    storage_path: str,
+) -> int:
+    asset = AssetItemModel(
+        title=title,
+        type=AssetType.YOUTUBE,
+        identity_type="youtube_video_id",
+        identity_key=f"{title}-id",
+        meta={},
+        storage_path="",
+        size_bytes=0,
+        note="",
+        visibility=visibility,
+    )
+    async_db_test.add(asset)
+    await async_db_test.flush()
+    async_db_test.add(
+        AssetItemYoutubeModel(
+            asset_item_id=asset.id,
+            video_id="abc123xyz00",
+            youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
+            channel_name="Test",
+            duration_ms=1000,
+            thumbnail_url="",
+            download_requested=True,
+            download_status=YoutubeDownloadStatus.DOWNLOADED,
+            download_storage_path=storage_path,
+            download_size_bytes=5,
+        )
+    )
+    await async_db_test.commit()
+    return asset.id
 
 
 def test_media_asset_public_allows_unauthenticated_cookie_access(
@@ -160,3 +203,36 @@ def test_media_asset_admin_forbids_non_admin_cookie(
     admin_response = client.get(item["content_url"])
     assert admin_response.status_code == 200
     assert admin_response.headers["content-type"] == "image/png"
+
+
+async def test_youtube_download_media_public_allows_file_download(
+    auth_client_factory,
+    configure_upload_dirs,
+    async_db_test,
+):
+    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.auth.api.routes import create_auth_router
+
+    download_path = configure_upload_dirs / "assets" / "youtube" / "download.mp4"
+    download_path.parent.mkdir(parents=True, exist_ok=True)
+    download_path.write_bytes(b"video")
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    app.include_router(assets_router)
+    app.include_router(media_router)
+    client = auth_client_factory(app)
+
+    item_id = await _create_youtube_download_asset(
+        async_db_test,
+        title="yt-download",
+        visibility=AssetVisibility.PUBLIC,
+        storage_path="assets/youtube/download.mp4",
+    )
+
+    client.cookies.clear()
+    response = client.get(f"/media/assets/{item_id}/download")
+
+    assert response.status_code == 200
+    assert response.content == b"video"
+    assert response.headers["content-disposition"].startswith("attachment;")

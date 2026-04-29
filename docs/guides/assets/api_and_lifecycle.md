@@ -30,6 +30,10 @@ Create endpoints:
 - `POST /assets/youtubes`
 - `POST /assets/links`
 
+YouTube download settings:
+
+- `PATCH /assets/youtubes/{item_id}/download`
+
 Tag endpoints:
 
 - `GET /assets/tags`
@@ -49,11 +53,17 @@ Base prefix:
 /media
 ```
 
-Current endpoint:
+Current endpoints:
 
 - `GET /media/assets/{item_id}`
+- `GET /media/assets/{item_id}/thumbnail`
+- `GET /media/assets/{item_id}/screenshot`
+- `GET /media/assets/{item_id}/download`
+- `GET /media/assets/{item_id}/download/audio`
+- `GET /media/assets/{item_id}/download/video`
 
-This endpoint serves `audio`, `video`, and `image` assets only.
+`GET /media/assets/{item_id}` serves `audio`, `video`, and `image` assets only.
+The other endpoints serve files attached to `youtube` or `link` assets.
 
 ## Create Flow
 
@@ -135,6 +145,9 @@ Rules:
 
 - file-backed active assets return `content_url = "/media/assets/{id}"`
 - non-file-backed assets return `content_url = null`
+- YouTube assets may additionally return `thumbnail_content_url`,
+  `download_content_url`, `download_audio_content_url`, and
+  `download_video_content_url`
 
 ## Source Discovery
 
@@ -209,6 +222,7 @@ Purge is handled by service and task code, not by an HTTP endpoint.
 Effects:
 
 - owned file is removed for file-backed assets
+- owned YouTube thumbnail and downloaded media files are removed
 - DB row is physically removed
 
 ## Examples

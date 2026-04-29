@@ -77,6 +77,30 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
             else None
         )
         data["thumbnail_sync_status"] = asset.youtube.thumbnail_sync_status
+        data["download_requested"] = asset.youtube.download_requested
+        data["download_mode"] = asset.youtube.download_mode
+        data["download_status"] = asset.youtube.download_status
+        data["download_content_url"] = (
+            f"/media/assets/{asset.id}/download"
+            if asset.youtube.download_storage_path
+            else None
+        )
+        data["download_audio_content_url"] = (
+            f"/media/assets/{asset.id}/download/audio"
+            if asset.youtube.download_audio_storage_path
+            else None
+        )
+        data["download_video_content_url"] = (
+            f"/media/assets/{asset.id}/download/video"
+            if asset.youtube.download_video_storage_path
+            else None
+        )
+        data["downloaded_at"] = (
+            asset.youtube.downloaded_at.isoformat()
+            if asset.youtube.downloaded_at
+            else None
+        )
+        data["download_error"] = asset.youtube.download_error or ""
         data["type_id"] = asset.youtube.id
     elif asset.type == AssetType.LINK and asset.link:
         data["url"] = asset.link.url

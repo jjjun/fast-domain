@@ -121,6 +121,21 @@ class AssetPurgeService:
             self._delete_single_file(asset.youtube.thumbnail_storage_path)
             file_deleted = True
 
+        # Delete youtube downloaded media files
+        if asset.type == AssetType.YOUTUBE and asset.youtube:
+            download_paths = {
+                path
+                for path in [
+                    asset.youtube.download_storage_path,
+                    asset.youtube.download_audio_storage_path,
+                    asset.youtube.download_video_storage_path,
+                ]
+                if path
+            }
+            for storage_path in download_paths:
+                if self._delete_single_file(storage_path):
+                    file_deleted = True
+
         return file_deleted
 
     def _delete_single_file(self, storage_path: str) -> bool:
