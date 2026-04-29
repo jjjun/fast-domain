@@ -80,6 +80,8 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["download_requested"] = asset.youtube.download_requested
         data["download_mode"] = asset.youtube.download_mode
         data["download_status"] = asset.youtube.download_status
+        data["download_task_log_id"] = asset.youtube.download_task_log_id
+        data["download_arq_job_id"] = asset.youtube.download_arq_job_id
         data["download_content_url"] = (
             f"/media/assets/{asset.id}/download"
             if asset.youtube.download_storage_path
@@ -98,6 +100,21 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["downloaded_at"] = (
             asset.youtube.downloaded_at.isoformat()
             if asset.youtube.downloaded_at
+            else None
+        )
+        data["download_requested_at"] = (
+            asset.youtube.download_requested_at.isoformat()
+            if asset.youtube.download_requested_at
+            else None
+        )
+        data["download_started_at"] = (
+            asset.youtube.download_started_at.isoformat()
+            if asset.youtube.download_started_at
+            else None
+        )
+        data["download_finished_at"] = (
+            asset.youtube.download_finished_at.isoformat()
+            if asset.youtube.download_finished_at
             else None
         )
         data["download_error"] = asset.youtube.download_error or ""

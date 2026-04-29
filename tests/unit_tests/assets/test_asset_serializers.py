@@ -102,6 +102,9 @@ def test_serialize_asset_item_includes_content_url_for_file_backed_assets():
 
 
 def test_serialize_youtube_asset_includes_thumbnail_content_url():
+    requested_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
+    started_at = datetime(2026, 4, 30, 1, 3, 3, tzinfo=timezone.utc)
+    finished_at = datetime(2026, 4, 30, 1, 4, 3, tzinfo=timezone.utc)
     asset = make_test_asset_item(
         id=20,
         title="YT video",
@@ -124,8 +127,13 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
         download_requested=True,
         download_mode=YoutubeDownloadMode.AUDIO_ONLY,
         download_status=YoutubeDownloadStatus.DOWNLOADED,
+        download_task_log_id=42,
+        download_arq_job_id="job-42",
         download_audio_storage_path="assets/youtube/audio.m4a",
         download_audio_size_bytes=1234,
+        download_requested_at=requested_at,
+        download_started_at=started_at,
+        download_finished_at=finished_at,
     )
 
     data = serialize_asset_item(asset)
@@ -135,9 +143,14 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
     assert data["download_requested"] is True
     assert data["download_mode"] == "audio_only"
     assert data["download_status"] == "downloaded"
+    assert data["download_task_log_id"] == 42
+    assert data["download_arq_job_id"] == "job-42"
     assert data["download_content_url"] is None
     assert data["download_audio_content_url"] == "/media/assets/20/download/audio"
     assert data["download_video_content_url"] is None
+    assert data["download_requested_at"] == requested_at.isoformat()
+    assert data["download_started_at"] == started_at.isoformat()
+    assert data["download_finished_at"] == finished_at.isoformat()
     assert data["download_error"] == ""
     assert data["video_id"] == "abc123"
     assert data["type_id"] == 30

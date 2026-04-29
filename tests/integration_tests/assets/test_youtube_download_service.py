@@ -20,7 +20,14 @@ class FakeDownloadClient:
         self.calls = []
 
     def download(self, youtube, *, mode, output_dir: Path):
-        self.calls.append((youtube.asset_item_id, mode))
+        self.calls.append(
+            (
+                youtube.asset_item_id,
+                mode,
+                youtube.download_status,
+                youtube.download_started_at is not None,
+            )
+        )
         if self.fail:
             raise RuntimeError("download failed")
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -39,12 +46,13 @@ def _make_youtube_asset(
     download_requested: bool = True,
     download_mode: YoutubeDownloadMode = YoutubeDownloadMode.AUDIO_ONLY,
     download_status: YoutubeDownloadStatus = YoutubeDownloadStatus.NONE,
+    video_id: str = "abc123xyz00",
 ) -> AssetItemYoutubeModel:
     asset = AssetItemModel(
         title="YouTube Download",
         type=AssetType.YOUTUBE,
         identity_type="youtube_video_id",
-        identity_key="abc123xyz00",
+        identity_key=video_id,
         meta={},
         storage_path="",
         size_bytes=0,
@@ -55,11 +63,11 @@ def _make_youtube_asset(
 
     youtube = AssetItemYoutubeModel(
         asset_item_id=asset.id,
-        video_id="abc123xyz00",
-        youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
+        video_id=video_id,
+        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
         channel_name="Test",
         duration_ms=1000,
-        thumbnail_url="https://img.youtube.com/vi/abc123xyz00/hqdefault.jpg",
+        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg",
         download_requested=download_requested,
         download_mode=download_mode,
         download_status=download_status,
@@ -85,8 +93,17 @@ def test_youtube_download_service_stores_audio_file(
 
     db_test.refresh(youtube)
     assert result.status == "downloaded"
-    assert client.calls == [(youtube.asset_item_id, YoutubeDownloadMode.AUDIO_ONLY)]
+    assert client.calls == [
+        (
+            youtube.asset_item_id,
+            YoutubeDownloadMode.AUDIO_ONLY,
+            YoutubeDownloadStatus.PROCESSING,
+            True,
+        )
+    ]
     assert youtube.download_status == YoutubeDownloadStatus.DOWNLOADED
+    assert youtube.download_started_at is not None
+    assert youtube.download_finished_at is not None
     assert youtube.download_audio_storage_path
     assert youtube.download_audio_size_bytes == len(b"audio bytes")
     stored = config.files.resolve_storage_path(config.data_path, youtube.download_audio_storage_path)
@@ -112,6 +129,24 @@ def test_youtube_download_service_skips_when_not_requested(
     assert client.calls == []
 
 
+def test_youtube_download_service_skips_processing_without_force(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    client = FakeDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    result = service.download_asset(youtube.asset_item_id)
+
+    assert result.status == "skipped_processing"
+    assert client.calls == []
+
+
 def test_youtube_download_service_records_failure(
     db_test,
     configure_upload_dirs,
@@ -132,6 +167,38 @@ def test_youtube_download_service_records_failure(
     stored = db_test.get(AssetItemYoutubeModel, youtube_id)
     assert result.status == "failed"
     assert stored.download_status == YoutubeDownloadStatus.FAILED
+    assert stored.download_started_at is not None
+    assert stored.download_finished_at is not None
     assert stored.download_retry_count == 1
     assert stored.download_attempted_at is not None
     assert stored.download_error == "download failed"
+
+
+def test_youtube_download_service_treats_queued_as_new_candidate(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    queued = _make_youtube_asset(
+        db_test,
+        download_status=YoutubeDownloadStatus.QUEUED,
+        video_id="queued12345",
+    )
+    failed = _make_youtube_asset(
+        db_test,
+        download_status=YoutubeDownloadStatus.FAILED,
+        video_id="failed12345",
+    )
+    client = FakeDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    results = service.download_assets(mode="new")
+
+    db_test.refresh(queued)
+    db_test.refresh(failed)
+    assert [result.asset_id for result in results] == [queued.asset_item_id]
+    assert queued.download_status == YoutubeDownloadStatus.DOWNLOADED
+    assert failed.download_status == YoutubeDownloadStatus.FAILED

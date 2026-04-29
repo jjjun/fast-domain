@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from repom.database import get_async_db_session
 from repom import build_order_by_query_depends
@@ -14,7 +14,10 @@ from fast_domain.auth.models import User
 from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
-from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
+from fast_domain.assets.models.asset_item_youtube import (
+    ThumbnailSyncStatus,
+    YoutubeDownloadStatus,
+)
 from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
@@ -40,6 +43,8 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemVideoCreateResponse,
     AssetItemYoutubeCreate,
     AssetItemYoutubeCreateResponse,
+    AssetItemYoutubeDownloadRequest,
+    AssetItemYoutubeDownloadRequestResponse,
     AssetItemYoutubeDownloadUpdate,
     AssetItemYoutubeDownloadUpdateResponse,
     RemoveTagResponse,
@@ -62,6 +67,12 @@ from fast_domain.exceptions import (
     ValidationError,
 )
 from fast_domain.files import file_upload_service
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.service import (
+    TaskNotApiEnabledError,
+    TaskNotFoundError,
+    enqueue_invoke_task,
+)
 
 router = APIRouter(
     prefix="/assets",
@@ -665,6 +676,103 @@ async def update_youtube_download_settings(
         options=AssetItemRepository.detail_load_options(),
     )
     return item_response(serialize_asset_item(asset))
+
+
+@router.post(
+    "/youtubes/{item_id}/download-request",
+    response_model=AssetItemYoutubeDownloadRequestResponse,
+)
+async def request_youtube_download(
+    item_id: int,
+    payload: AssetItemYoutubeDownloadRequest = Body(
+        default_factory=AssetItemYoutubeDownloadRequest
+    ),
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Mark a YouTube asset as queued and enqueue its download task."""
+    if not fast_domain_config.assets.youtube_download_enabled:
+        raise HTTPException(status_code=409, detail="YouTube download is disabled")
+    if not getattr(fast_domain_config.arq, "enable", False):
+        raise HTTPException(status_code=503, detail="ARQ is not enabled")
+
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    )
+    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+        raise HTTPException(status_code=404, detail="YouTube asset not found")
+    if asset.youtube.download_status in {
+        YoutubeDownloadStatus.QUEUED,
+        YoutubeDownloadStatus.PROCESSING,
+    }:
+        raise HTTPException(
+            status_code=409,
+            detail="YouTube download is already queued or processing",
+        )
+
+    now = datetime.now(timezone.utc)
+    asset.youtube.download_requested = True
+    if payload.download_mode is not None:
+        asset.youtube.download_mode = payload.download_mode
+    asset.youtube.download_status = YoutubeDownloadStatus.QUEUED
+    asset.youtube.download_requested_at = now
+    asset.youtube.download_started_at = None
+    asset.youtube.download_finished_at = None
+    asset.youtube.download_error = ""
+    asset.youtube.download_task_log_id = None
+    asset.youtube.download_arq_job_id = None
+    await session.commit()
+
+    try:
+        enqueue_result = await enqueue_invoke_task(
+            "assets.youtube.download",
+            asset_ids=str(item_id),
+            force=True,
+        )
+    except (TaskNotFoundError, TaskNotApiEnabledError, TaskRegistryNotReadyError) as exc:
+        await _mark_youtube_download_enqueue_failed(session, item_id, exc)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        await _mark_youtube_download_enqueue_failed(session, item_id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Failed to enqueue YouTube download: {exc}",
+        ) from exc
+
+    await session.refresh(asset.youtube)
+    asset.youtube.download_task_log_id = int(enqueue_result["task_log_id"])
+    asset.youtube.download_arq_job_id = str(enqueue_result.get("arq_job_id") or "")
+    await session.commit()
+
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.detail_load_options(),
+    )
+    return {
+        "item": serialize_asset_item(asset),
+        "task_log_id": enqueue_result["task_log_id"],
+        "arq_job_id": enqueue_result.get("arq_job_id") or "",
+        "status": enqueue_result["status"],
+    }
+
+
+async def _mark_youtube_download_enqueue_failed(
+    session: AsyncSession,
+    item_id: int,
+    exc: Exception,
+) -> None:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    )
+    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+        return
+    asset.youtube.download_status = YoutubeDownloadStatus.FAILED
+    asset.youtube.download_error = f"Failed to enqueue YouTube download: {exc}"
+    asset.youtube.download_finished_at = datetime.now(timezone.utc)
+    await session.commit()
 
 
 @router.put("/youtubes/{item_id}/thumbnail")

@@ -497,6 +497,12 @@ When `asset_ids` is supplied, the explicit IDs are processed directly and balanc
 - `force=True` to process explicit `asset_ids` even when not requested, and to override manual skip behavior
 - no default cron schedule
 
+Client-initiated requests should use
+`POST /assets/youtubes/{item_id}/download-request`. That endpoint marks the
+asset `queued`, stores TaskLog / ARQ job IDs, and enqueues
+`assets.youtube.download` for the single asset. Worker execution transitions the
+asset through `processing` to `downloaded` or `failed`.
+
 Failed task variants support the shared failed retry policy described above. Their default limits are:
 
 - `assets.verify-failed`: `limit=50`

@@ -107,6 +107,7 @@ def _execute_download_youtube_assets(
                 "skipped_disabled",
                 "skipped_manual",
                 "skipped_not_requested",
+                "skipped_processing",
                 "not_found",
             },
         },

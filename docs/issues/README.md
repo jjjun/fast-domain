@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足の棚卸し](active/102_assets_refactoring_perf_security_structure_tests.md)
+- [#103: assets sync service の追加並列化設計](active/103_assets_sync_additional_parallelization.md)
 
 ## ✅ Completed Issues
 
@@ -167,3 +167,5 @@ Fast Domain プロジェクトの問題管理。
 - [#099: YouTube asset の yt-dlp ダウンロードタスク追加](completed/099_youtube_asset_download_task.md)
 - [#100: YouTube asset API download E2E check script](completed/100_youtube_asset_api_download_e2e_script.md)
 - [#101: Video asset verification API E2E check script](completed/101_video_asset_verification_api_e2e_script.md)
+- [#102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足の棚卸し](completed/102_assets_refactoring_perf_security_structure_tests.md)
+- [#104: YouTube download request lifecycle status](completed/104_youtube_download_request_lifecycle_status.md)

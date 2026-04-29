@@ -361,6 +361,139 @@ async def test_update_youtube_download_settings(
     assert stored_youtube_records[0].download_mode.value == "audio_only"
 
 
+@pytest.mark.asyncio
+async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.config import config
+
+    mock_metadata = {
+        "video_id": "req123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=req123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/req123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(config.arq, "enable", True)
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    async def fake_enqueue(task_name, **kwargs):
+        assert task_name == "assets.youtube.download"
+        assert kwargs == {"asset_ids": str(item_id), "force": True}
+        return {
+            "task_log_id": 123,
+            "arq_job_id": "job-123",
+            "status": "queued",
+        }
+
+    monkeypatch.setattr(
+        "fast_domain.assets.api.routes.enqueue_invoke_task",
+        fake_enqueue,
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download request target",
+            "youtube_url": "https://www.youtube.com/watch?v=req123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    response = assets_api_client.post(
+        f"/assets/youtubes/{item_id}/download-request",
+        json={"download_mode": "video_only"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    item = body["item"]
+    assert body["task_log_id"] == 123
+    assert body["arq_job_id"] == "job-123"
+    assert body["status"] == "queued"
+    assert item["download_requested"] is True
+    assert item["download_mode"] == "video_only"
+    assert item["download_status"] == "queued"
+    assert item["download_task_log_id"] == 123
+    assert item["download_arq_job_id"] == "job-123"
+    assert item["download_requested_at"] is not None
+    assert item["download_started_at"] is None
+    assert item["download_finished_at"] is None
+    assert item["download_error"] == ""
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored = stored_youtube_records[0]
+    assert stored.download_requested is True
+    assert stored.download_mode.value == "video_only"
+    assert stored.download_status.value == "queued"
+    assert stored.download_task_log_id == 123
+    assert stored.download_arq_job_id == "job-123"
+    assert stored.download_requested_at is not None
+
+    second_response = assets_api_client.post(
+        f"/assets/youtubes/{item_id}/download-request",
+        json={"download_mode": "audio_only"},
+    )
+
+    assert second_response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_request_youtube_download_rejects_when_disabled(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.config import config
+
+    mock_metadata = {
+        "video_id": "dis123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=dis123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/dis123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", False)
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Disabled download request target",
+            "youtube_url": "https://www.youtube.com/watch?v=dis123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    response = assets_api_client.post(
+        f"/assets/youtubes/{item_id}/download-request",
+        json={},
+    )
+
+    assert response.status_code == 409
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    assert stored_youtube_records[0].download_status.value == "none"
+
+
 def test_create_youtube_asset_invalid_url(assets_api_client) -> None:
     response = assets_api_client.post(
         "/assets/youtubes",

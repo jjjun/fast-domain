@@ -111,6 +111,22 @@ This keeps a consistent asset policy model across asset types.
 
 Use `PATCH /assets/youtubes/{id}/download` to change those settings after create.
 
+Use `POST /assets/youtubes/{id}/download-request` when a client wants to request
+an immediate worker-backed download for one YouTube asset. The request body may
+include `download_mode`; the server sets `download_requested=true`, marks the
+asset `download_status="queued"`, enqueues `assets.youtube.download` through
+ARQ, and returns `task_log_id` / `arq_job_id` for task polling.
+
+YouTube download lifecycle fields in the asset response:
+
+- `download_status`: `none`, `queued`, `processing`, `downloaded`, `failed`, or `manual`
+- `download_task_log_id`
+- `download_arq_job_id`
+- `download_requested_at`
+- `download_started_at`
+- `download_finished_at`
+- `download_error`
+
 ## Delivery Endpoint
 
 Canonical media delivery endpoint:

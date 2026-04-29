@@ -80,6 +80,17 @@ class AssetItemYoutubeDownloadUpdate(BaseModel):
     )
 
 
+class AssetItemYoutubeDownloadRequest(BaseModel):
+    """Request payload for enqueueing a YouTube asset download."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    download_mode: YoutubeDownloadMode | None = Field(
+        default=None,
+        description="Preferred download mode for this request",
+    )
+
+
 class AssetItemLinkCreate(BaseModel):
     """Link asset create payload."""
 
@@ -218,10 +229,15 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     download_requested: bool = False
     download_mode: YoutubeDownloadMode | None = None
     download_status: YoutubeDownloadStatus | None = None
+    download_task_log_id: int | None = None
+    download_arq_job_id: str | None = None
     download_content_url: str | None = None
     download_audio_content_url: str | None = None
     download_video_content_url: str | None = None
     downloaded_at: str | None = None
+    download_requested_at: str | None = None
+    download_started_at: str | None = None
+    download_finished_at: str | None = None
     download_error: str = ""
     type_id: int | None = None
     tags: List["AssetItemTagResponse"] | None = None
@@ -315,6 +331,15 @@ class AssetItemYoutubeDownloadUpdateResponse(BaseModel):
     """YouTube download setting update response."""
 
     item: AssetItemYoutubeResponse
+
+
+class AssetItemYoutubeDownloadRequestResponse(BaseModel):
+    """YouTube download request enqueue response."""
+
+    item: AssetItemYoutubeResponse
+    task_log_id: int
+    arq_job_id: str
+    status: str
 
 
 class AssetItemLinkCreateResponse(BaseModel):

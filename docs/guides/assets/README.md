@@ -227,6 +227,12 @@ Download tasks:
 - `assets.youtube.download`
 - `assets.youtube.download-failed`
 
+Clients can request a download through `POST /assets/youtubes/{id}/download-request`.
+The endpoint marks the YouTube asset as `queued`, enqueues
+`assets.youtube.download` for that asset through ARQ, and stores the returned
+TaskLog / ARQ job IDs on the asset. Workers transition the asset to
+`processing`, then to `downloaded` or `failed`.
+
 Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
 `poetry run invoke fast-domain.info` in the `[YouTube Downloads]` section.
 

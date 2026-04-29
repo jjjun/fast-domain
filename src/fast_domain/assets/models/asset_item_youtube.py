@@ -42,6 +42,8 @@ class YoutubeDownloadStatus(str, Enum):
     """YouTube media download states."""
 
     NONE = "none"
+    QUEUED = "queued"
+    PROCESSING = "processing"
     DOWNLOADED = "downloaded"
     FAILED = "failed"
     MANUAL = "manual"
@@ -159,7 +161,19 @@ class AssetItemYoutubeModel(BaseModelAuto):
         ),
         nullable=False,
         default=YoutubeDownloadStatus.NONE,
-        info={'description': 'Download status (none/downloaded/failed/manual)'}
+        info={'description': 'Download status (none/queued/processing/downloaded/failed/manual)'}
+    )
+    download_task_log_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        nullable=True,
+        default=None,
+        info={'description': 'TaskLog ID for the latest API-triggered download request'}
+    )
+    download_arq_job_id: Mapped[Optional[str]] = mapped_column(
+        String(255),
+        nullable=True,
+        default=None,
+        info={'description': 'ARQ job ID for the latest API-triggered download request'}
     )
     download_storage_path: Mapped[Optional[str]] = mapped_column(
         String(512),
@@ -184,6 +198,24 @@ class AssetItemYoutubeModel(BaseModelAuto):
         nullable=True,
         default=None,
         info={'description': 'Last successful download timestamp'}
+    )
+    download_requested_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Timestamp when a client last requested download'}
+    )
+    download_started_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Timestamp when a worker last started download processing'}
+    )
+    download_finished_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Timestamp when the latest download processing finished'}
     )
     download_attempted_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),

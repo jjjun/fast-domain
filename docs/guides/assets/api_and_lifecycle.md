@@ -33,6 +33,7 @@ Create endpoints:
 YouTube download settings:
 
 - `PATCH /assets/youtubes/{item_id}/download`
+- `POST /assets/youtubes/{item_id}/download-request`
 
 Tag endpoints:
 
@@ -64,6 +65,25 @@ Current endpoints:
 
 `GET /media/assets/{item_id}` serves `audio`, `video`, and `image` assets only.
 The other endpoints serve files attached to `youtube` or `link` assets.
+
+## YouTube Download Lifecycle
+
+`PATCH /assets/youtubes/{item_id}/download` only updates download settings.
+
+`POST /assets/youtubes/{item_id}/download-request` is the worker-backed request
+path. It requires `config.assets.youtube_download_enabled=True` and ARQ to be
+enabled. The endpoint:
+
+1. sets `download_requested=true`
+2. optionally updates `download_mode`
+3. sets `download_status="queued"` and `download_requested_at`
+4. enqueues `assets.youtube.download` for the single asset
+5. stores `download_task_log_id` and `download_arq_job_id`
+
+The worker sets `download_status="processing"` and `download_started_at` when
+it begins the item. It then sets `download_status="downloaded"` with
+`download_finished_at` on success, or `download_status="failed"` with
+`download_error` and `download_finished_at` on failure.
 
 ## Create Flow
 

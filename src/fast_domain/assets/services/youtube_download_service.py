@@ -260,10 +260,13 @@ class YoutubeDownloadService:
             return YoutubeDownloadResult(asset_id, "skipped_not_requested")
         if youtube.download_status == YoutubeDownloadStatus.MANUAL and not force:
             return YoutubeDownloadResult(asset_id, "skipped_manual")
+        if youtube.download_status == YoutubeDownloadStatus.PROCESSING and not force:
+            return YoutubeDownloadResult(asset_id, "skipped_processing")
         if not fast_domain_config.assets.youtube_download_enabled:
             return YoutubeDownloadResult(asset_id, "skipped_disabled")
 
         try:
+            self._mark_download_processing(youtube)
             mode = self._normalize_mode(youtube.download_mode)
             with tempfile.TemporaryDirectory(prefix="fast_domain_ytdlp_") as temp_dir_name:
                 client_result = self.download_client.download(
@@ -281,7 +284,9 @@ class YoutubeDownloadService:
             youtube.download_audio_size_bytes = stored.download_audio_size_bytes
             youtube.download_video_size_bytes = stored.download_video_size_bytes
             youtube.download_status = YoutubeDownloadStatus.DOWNLOADED
-            youtube.downloaded_at = datetime.now(timezone.utc)
+            finished_at = datetime.now(timezone.utc)
+            youtube.downloaded_at = finished_at
+            youtube.download_finished_at = finished_at
             youtube.download_error = ""
             mark_retry_success(
                 youtube,
@@ -319,10 +324,18 @@ class YoutubeDownloadService:
             .all()
         )
 
+    def _mark_download_processing(self, youtube: AssetItemYoutubeModel) -> None:
+        youtube.download_status = YoutubeDownloadStatus.PROCESSING
+        youtube.download_started_at = datetime.now(timezone.utc)
+        youtube.download_finished_at = None
+        youtube.download_error = ""
+        self.session.commit()
+
     @staticmethod
     def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
         youtube.download_status = YoutubeDownloadStatus.FAILED
         youtube.download_error = str(exc)
+        youtube.download_finished_at = datetime.now(timezone.utc)
         mark_retry_failure(
             youtube,
             attempted_at_attr="download_attempted_at",
@@ -341,6 +354,19 @@ class YoutubeDownloadService:
         query = self.session.query(AssetItemYoutubeModel).filter(
             AssetItemYoutubeModel.download_requested.is_(True)
         )
+        if mode == "new":
+            query = query.filter(
+                AssetItemYoutubeModel.download_status.in_(
+                    [
+                        YoutubeDownloadStatus.NONE,
+                        YoutubeDownloadStatus.QUEUED,
+                    ]
+                )
+            )
+            if limit is not None:
+                query = query.limit(limit)
+            return query.all()
+
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
