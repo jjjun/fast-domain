@@ -71,6 +71,19 @@ def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_p
     assert second.status == "already_purged"
 
 
+def test_delete_single_file_refuses_paths_outside_upload_root(db_test, tmp_path):
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    outside_file = tmp_path / "outside.txt"
+    outside_file.write_bytes(b"keep")
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=upload_root)
+
+    assert service._delete_single_file(str(outside_file)) is False
+    assert service._delete_single_file("../outside.txt") is False
+    assert outside_file.exists() is True
+
+
 def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):
     audio_path = tmp_path / "assets" / "youtube" / "audio.m4a"
     video_path = tmp_path / "assets" / "youtube" / "video.mp4"

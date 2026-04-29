@@ -106,6 +106,25 @@ class TestLinkSiteCheckService:
         assert result.status == "error"
         assert result.http_status == 404
 
+    def test_check_site_sanitizes_exception_message(self):
+        asset = self._make_asset_with_link()
+        session = Mock()
+        service = LinkSiteCheckService(session=session)
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch.object(
+            service,
+            "_fetch_status",
+            side_effect=ValueError("blocked private URL http://127.0.0.1/admin"),
+        ):
+            result = service.check_site(1)
+
+        assert result.status == "error"
+        assert result.message == "invalid_url"
+        assert "127.0.0.1" not in result.message
+
     def test_check_site_handles_empty_url(self):
         asset = self._make_asset_with_link(link_kwargs={"url": ""})
         session = Mock()

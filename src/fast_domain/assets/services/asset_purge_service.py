@@ -147,6 +147,13 @@ class AssetPurgeService:
         if not file_path.is_absolute():
             file_path = self.upload_root / storage_path
 
+        upload_root = self.upload_root.resolve()
+        try:
+            file_path = file_path.resolve()
+            file_path.relative_to(upload_root)
+        except (OSError, ValueError):
+            return False
+
         if not file_path.exists():
             return False
 

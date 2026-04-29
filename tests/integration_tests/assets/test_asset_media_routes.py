@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadStatus,
@@ -87,6 +88,75 @@ async def _create_youtube_download_asset(
     return asset.id
 
 
+async def _create_youtube_thumbnail_asset(
+    async_db_test,
+    *,
+    title: str,
+    visibility: AssetVisibility,
+    storage_path: str,
+) -> int:
+    asset = AssetItemModel(
+        title=title,
+        type=AssetType.YOUTUBE,
+        identity_type="youtube_video_id",
+        identity_key=f"{title}-id",
+        meta={},
+        storage_path="",
+        size_bytes=0,
+        note="",
+        visibility=visibility,
+    )
+    async_db_test.add(asset)
+    await async_db_test.flush()
+    async_db_test.add(
+        AssetItemYoutubeModel(
+            asset_item_id=asset.id,
+            video_id="abc123xyz00",
+            youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
+            channel_name="Test",
+            duration_ms=1000,
+            thumbnail_url="",
+            thumbnail_storage_path=storage_path,
+        )
+    )
+    await async_db_test.commit()
+    return asset.id
+
+
+async def _create_link_screenshot_asset(
+    async_db_test,
+    *,
+    title: str,
+    visibility: AssetVisibility,
+    storage_path: str,
+) -> int:
+    asset = AssetItemModel(
+        title=title,
+        type=AssetType.LINK,
+        identity_type="url",
+        identity_key=f"https://example.com/{title}",
+        meta={},
+        storage_path="",
+        size_bytes=0,
+        note="",
+        visibility=visibility,
+    )
+    async_db_test.add(asset)
+    await async_db_test.flush()
+    async_db_test.add(
+        AssetItemLinkModel(
+            asset_item_id=asset.id,
+            url=f"https://example.com/{title}",
+            link_type="official_site",
+            site_name="Example",
+            description="",
+            screenshot_storage_path=storage_path,
+        )
+    )
+    await async_db_test.commit()
+    return asset.id
+
+
 def test_media_asset_public_allows_unauthenticated_cookie_access(
     auth_client_factory,
     configure_upload_dirs,
@@ -117,6 +187,7 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "public, max-age=3600"
     assert response.content
 
 
@@ -158,6 +229,7 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
     user_response = client.get(item["content_url"])
     assert user_response.status_code == 200
     assert user_response.headers["content-type"] == "image/png"
+    assert user_response.headers["cache-control"] == "private, no-store"
 
 
 def test_media_asset_admin_forbids_non_admin_cookie(
@@ -203,6 +275,56 @@ def test_media_asset_admin_forbids_non_admin_cookie(
     admin_response = client.get(item["content_url"])
     assert admin_response.status_code == 200
     assert admin_response.headers["content-type"] == "image/png"
+    assert admin_response.headers["cache-control"] == "private, no-store"
+
+
+async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
+    auth_client_factory,
+    configure_upload_dirs,
+    async_db_test,
+):
+    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.auth.api.routes import create_auth_router
+
+    thumbnail_path = configure_upload_dirs / "assets" / "youtube" / "thumb.png"
+    screenshot_path = configure_upload_dirs / "assets" / "link" / "screen.png"
+    thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
+    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+    thumbnail_path.write_bytes(b"thumbnail")
+    screenshot_path.write_bytes(b"screenshot")
+
+    public_thumbnail_id = await _create_youtube_thumbnail_asset(
+        async_db_test,
+        title="yt-thumb-public",
+        visibility=AssetVisibility.PUBLIC,
+        storage_path="assets/youtube/thumb.png",
+    )
+    private_screenshot_id = await _create_link_screenshot_asset(
+        async_db_test,
+        title="link-screen-auth",
+        visibility=AssetVisibility.AUTHENTICATED,
+        storage_path="assets/link/screen.png",
+    )
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    app.include_router(assets_router)
+    app.include_router(media_router)
+    client = auth_client_factory(app)
+
+    client.cookies.clear()
+    public_response = client.get(f"/media/assets/{public_thumbnail_id}/thumbnail")
+    assert public_response.status_code == 200
+    assert public_response.headers["cache-control"] == "public, max-age=3600"
+
+    create_test_user_with_role(
+        client,
+        email="media-cache-user@example.com",
+        role="user",
+    )
+    private_response = client.get(f"/media/assets/{private_screenshot_id}/screenshot")
+    assert private_response.status_code == 200
+    assert private_response.headers["cache-control"] == "private, no-store"
 
 
 async def test_youtube_download_media_public_allows_file_download(
@@ -235,4 +357,5 @@ async def test_youtube_download_media_public_allows_file_download(
 
     assert response.status_code == 200
     assert response.content == b"video"
+    assert response.headers["cache-control"] == "public, max-age=3600"
     assert response.headers["content-disposition"].startswith("attachment;")

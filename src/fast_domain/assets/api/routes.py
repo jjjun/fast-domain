@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -60,6 +61,7 @@ from fast_domain.exceptions import (
     ServiceError,
     ValidationError,
 )
+from fast_domain.files import file_upload_service
 
 router = APIRouter(
     prefix="/assets",
@@ -132,6 +134,18 @@ def _ensure_asset_media_access(asset, current_user: User | None) -> None:
     raise HTTPException(status_code=403, detail="Insufficient permissions")
 
 
+def _asset_media_headers(visibility: AssetVisibility) -> dict[str, str]:
+    cache_control = (
+        "public, max-age=3600"
+        if visibility == AssetVisibility.PUBLIC
+        else "private, no-store"
+    )
+    return {
+        "Cache-Control": cache_control,
+        "Vary": "Origin, Cookie",
+    }
+
+
 @media_router.get("/assets/{item_id}")
 async def serve_asset_media(
     item_id: int,
@@ -147,28 +161,8 @@ async def serve_asset_media(
 
     _ensure_asset_media_access(asset, current_user)
 
-    upload_root_str = fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path)
-    if upload_root_str is None:
-        raise HTTPException(status_code=500, detail="Upload path is not configured")
-
-    upload_root = Path(upload_root_str)
-    full_path = fast_domain_config.files.resolve_storage_path(
-        fast_domain_config.data_path,
-        asset.storage_path,
-    )
-    try:
-        full_path.resolve().relative_to(upload_root.resolve())
-    except ValueError as exc:
-        raise HTTPException(status_code=403, detail="Access denied") from exc
-
-    if not full_path.exists() or not full_path.is_file():
-        raise HTTPException(status_code=404, detail="File not found")
-
-    headers = {
-        "Cache-Control": "public, max-age=3600",
-        "Vary": "Origin, Cookie",
-    }
-    return FileResponse(full_path, headers=headers)
+    full_path = _resolve_and_validate_file_path(asset.storage_path)
+    return FileResponse(full_path, headers=_asset_media_headers(asset.visibility))
 
 
 def _resolve_and_validate_file_path(storage_path: str) -> Path:
@@ -210,11 +204,7 @@ async def serve_asset_thumbnail(
     _ensure_asset_media_access(asset, current_user)
 
     full_path = _resolve_and_validate_file_path(asset.youtube.thumbnail_storage_path)
-    headers = {
-        "Cache-Control": "public, max-age=3600",
-        "Vary": "Origin, Cookie",
-    }
-    return FileResponse(full_path, headers=headers)
+    return FileResponse(full_path, headers=_asset_media_headers(asset.visibility))
 
 
 async def _serve_youtube_download_file(
@@ -238,13 +228,9 @@ async def _serve_youtube_download_file(
     _ensure_asset_media_access(asset, current_user)
 
     full_path = _resolve_and_validate_file_path(storage_path)
-    headers = {
-        "Cache-Control": "private, max-age=3600",
-        "Vary": "Origin, Cookie",
-    }
     return FileResponse(
         full_path,
-        headers=headers,
+        headers=_asset_media_headers(asset.visibility),
         filename=full_path.name,
         media_type="application/octet-stream",
     )
@@ -312,11 +298,7 @@ async def serve_asset_screenshot(
     _ensure_asset_media_access(asset, current_user)
 
     full_path = _resolve_and_validate_file_path(asset.link.screenshot_storage_path)
-    headers = {
-        "Cache-Control": "public, max-age=3600",
-        "Vary": "Origin, Cookie",
-    }
-    return FileResponse(full_path, headers=headers)
+    return FileResponse(full_path, headers=_asset_media_headers(asset.visibility))
 
 
 @router.get("/items", response_model=AssetItemListResponse)
@@ -588,14 +570,11 @@ async def upload_youtube_thumbnail(
     youtube = asset.youtube
     if youtube.thumbnail_storage_path:
         try:
-            from fast_domain.files import file_upload_service
             file_upload_service.delete_file(youtube.thumbnail_storage_path)
         except Exception:
             pass
 
     # Save new file
-    from fast_domain.files import file_upload_service
-
     ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".jpg")
     file_info = await file_upload_service.upload_file(
         contents,
@@ -606,7 +585,6 @@ async def upload_youtube_thumbnail(
 
     youtube.thumbnail_storage_path = file_info["relative_path"]
     youtube.thumbnail_sync_status = ThumbnailSyncStatus.MANUAL
-    from datetime import datetime, timezone
     youtube.thumbnail_synced_at = datetime.now(timezone.utc)
     await session.commit()
     await session.refresh(asset)
@@ -628,7 +606,6 @@ async def delete_youtube_thumbnail(
     youtube = asset.youtube
     if youtube.thumbnail_storage_path:
         try:
-            from fast_domain.files import file_upload_service
             file_upload_service.delete_file(youtube.thumbnail_storage_path)
         except Exception:
             pass
@@ -693,12 +670,9 @@ async def upload_link_screenshot(
     link = asset.link
     if link.screenshot_storage_path:
         try:
-            from fast_domain.files import file_upload_service
             file_upload_service.delete_file(link.screenshot_storage_path)
         except Exception:
             pass
-
-    from fast_domain.files import file_upload_service
 
     ext = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, ".png")
     file_info = await file_upload_service.upload_file(
@@ -710,7 +684,6 @@ async def upload_link_screenshot(
 
     link.screenshot_storage_path = file_info["relative_path"]
     link.screenshot_sync_status = ScreenshotSyncStatus.MANUAL
-    from datetime import datetime, timezone
     link.screenshot_synced_at = datetime.now(timezone.utc)
     await session.commit()
     await session.refresh(asset)
@@ -732,7 +705,6 @@ async def delete_link_screenshot(
     link = asset.link
     if link.screenshot_storage_path:
         try:
-            from fast_domain.files import file_upload_service
             file_upload_service.delete_file(link.screenshot_storage_path)
         except Exception:
             pass

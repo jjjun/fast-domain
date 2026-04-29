@@ -109,7 +109,21 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 self.session.commit()
             except Exception:
                 self.session.rollback()
-            return SiteCheckResult(link_asset_id, "error", message=str(exc))
+            return SiteCheckResult(
+                link_asset_id,
+                "error",
+                message=self._sanitize_site_check_exception(exc),
+            )
+
+    @staticmethod
+    def _sanitize_site_check_exception(exc: Exception) -> str:
+        if isinstance(exc, ValueError):
+            return "invalid_url"
+        if isinstance(exc, httpx.TimeoutException):
+            return "timeout"
+        if isinstance(exc, httpx.RequestError):
+            return "connection_error"
+        return "site_check_error"
 
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
         """Issue an HTTP HEAD request and return (http_status_code, SiteCheckStatus)."""
