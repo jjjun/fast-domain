@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import urlparse
 
+import httpx
 import requests
-from requests import Response
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import (
@@ -19,6 +21,7 @@ from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
+from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
@@ -28,6 +31,15 @@ from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.files import file_upload_service
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+
+
+@dataclass
+class _DownloadedResponse:
+    status_code: int
+    headers: dict[str, str]
+    content: bytes
+    history: list[Any]
+    raise_for_status: Any
 
 
 class SyncAssetIngestionService:
@@ -42,7 +54,7 @@ class SyncAssetIngestionService:
         max_retries: int = 2,
         max_download_size_bytes: int | None = None,
         max_redirects: int = 3,
-        request_session: requests.Session | None = None,
+        request_session: Any | None = None,
         image_strategy: ImageStrategy | None = None,
     ):
         self.session = session
@@ -55,7 +67,7 @@ class SyncAssetIngestionService:
             else int(file_upload_service.settings.max_file_size)
         )
         self.max_redirects = max_redirects
-        self.request_session = request_session or requests.Session()
+        self.request_session = request_session
         self.image_strategy = image_strategy or ImageStrategy()
 
     def create_or_link_image_from_bytes(
@@ -156,22 +168,29 @@ class SyncAssetIngestionService:
                 response = self._get_with_redirect_guard(current_url)
                 response.raise_for_status()
                 return self._read_image_bytes_from_response(response, url=current_url)
-            except (requests.RequestException, ValidationError) as exc:
+            except (httpx.HTTPError, requests.RequestException, ValidationError) as exc:
                 last_error = exc
                 if isinstance(exc, ValidationError):
                     break
         raise ServiceError(f"Failed to download image from URL: {last_error}") from last_error
 
-    def _get_with_redirect_guard(self, url: str) -> Response:
+    def _get_with_redirect_guard(self, url: str) -> "_DownloadedResponse":
+        cfg = fast_domain_config.assets
+        if self.request_session is not None:
+            return self._get_with_redirect_guard_client(self.request_session, url)
+
+        with build_guarded_httpx_client(
+            timeout=self.timeout_seconds,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
+            return self._get_with_redirect_guard_client(client, url)
+
+    def _get_with_redirect_guard_client(self, client: Any, url: str) -> "_DownloadedResponse":
         cfg = fast_domain_config.assets
         current_url = url
         for _ in range(min(self.max_redirects, cfg.external_fetch_max_redirects) + 1):
-            response = self.request_session.get(
-                current_url,
-                timeout=self.timeout_seconds,
-                allow_redirects=False,
-                stream=True,
-            )
+            response = self._get_one_response(client, current_url)
             if 300 <= response.status_code < 400:
                 try:
                     current_url = validate_external_redirect_url(
@@ -185,6 +204,39 @@ class SyncAssetIngestionService:
                 continue
             return response
         raise ValidationError("too many redirects while downloading image")
+
+    def _get_one_response(self, client: Any, url: str) -> Any:
+        stream = getattr(client, "stream", None)
+        if callable(stream):
+            stream_context = stream("GET", url, follow_redirects=False)
+            if hasattr(stream_context, "__enter__"):
+                with stream_context as response:
+                    return self._download_response_body(response, url=url)
+        return client.get(
+            url,
+            timeout=self.timeout_seconds,
+            allow_redirects=False,
+            stream=True,
+        )
+
+    def _download_response_body(self, response: Any, *, url: str) -> "_DownloadedResponse":
+        chunks: list[bytes] = []
+        total_size = 0
+        for chunk in self._iter_response_bytes(response):
+            if not chunk:
+                continue
+            total_size += len(chunk)
+            if total_size > self.max_download_size_bytes:
+                raise ValidationError("downloaded image exceeds max size")
+            chunks.append(chunk)
+
+        return _DownloadedResponse(
+            status_code=response.status_code,
+            headers=dict(response.headers),
+            content=b"".join(chunks),
+            history=list(getattr(response, "history", [])),
+            raise_for_status=response.raise_for_status,
+        )
 
     def _prepare_image_create_data(
         self,
@@ -292,7 +344,7 @@ class SyncAssetIngestionService:
                 raise
             raise ServiceError(f"Failed to ingest image asset: {exc}") from exc
 
-    def _read_image_bytes_from_response(self, response: Response, *, url: str) -> tuple[bytes, str, str]:
+    def _read_image_bytes_from_response(self, response: Any, *, url: str) -> tuple[bytes, str, str]:
         if len(getattr(response, "history", [])) > self.max_redirects:
             raise ValidationError("too many redirects while downloading image")
 
@@ -300,20 +352,26 @@ class SyncAssetIngestionService:
         filename = self._resolve_filename_from_response(url=url, content_type=content_type)
         self._validate_image_file_metadata(filename=filename, content_type=content_type)
 
-        chunks: list[bytes] = []
-        total_size = 0
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if not chunk:
-                continue
-            total_size += len(chunk)
-            if total_size > self.max_download_size_bytes:
-                raise ValidationError("downloaded image exceeds max size")
-            chunks.append(chunk)
-
-        content = b"".join(chunks)
+        content = getattr(response, "content", b"")
+        if not content:
+            chunks: list[bytes] = []
+            total_size = 0
+            for chunk in self._iter_response_bytes(response):
+                if chunk:
+                    total_size += len(chunk)
+                    if total_size > self.max_download_size_bytes:
+                        raise ValidationError("downloaded image exceeds max size")
+                    chunks.append(chunk)
+            content = b"".join(chunks)
         if not content:
             raise ValidationError("downloaded image is empty")
         return content, filename, content_type
+
+    @staticmethod
+    def _iter_response_bytes(response: Any) -> Iterable[bytes]:
+        if hasattr(response, "iter_bytes"):
+            return response.iter_bytes(chunk_size=64 * 1024)
+        return response.iter_content(chunk_size=64 * 1024)
 
     def _resolve_filename_from_response(self, *, url: str, content_type: str) -> str:
         parsed = urlparse(url)

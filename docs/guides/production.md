@@ -88,12 +88,11 @@ For httpx-based asset fetches, fast-domain uses a guarded transport that resolve
 and validates the target host at TCP connect time, then connects to the validated
 IP while preserving the original hostname for HTTP `Host`, TLS SNI, and
 certificate verification. This covers link metadata, link site checks, YouTube
-metadata, and thumbnail sync.
+metadata, thumbnail sync, and image ingestion from URL.
 
-The image-ingestion `requests` path and Playwright screenshot navigation still
-depend on their underlying client/browser connection behavior after validation.
-Host allowlists and network policy are therefore part of the production SSRF
-baseline, not optional hardening.
+Playwright screenshot navigation still depends on Chromium connection behavior
+after validation. Host allowlists and network policy are therefore part of the
+production SSRF baseline, not optional hardening.
 
 ## Dependency Audit
 

@@ -19,9 +19,10 @@
 - `external_fetch_allowed_hosts` で未許可の public host を拒否するテストを追加した。
 - `assets.services.guarded_httpx` を追加し、httpx 系 fetch で接続直前の DNS 解決結果を検証してから、その IP に TCP 接続するようにした。
 - HTTP `Host`、TLS SNI、証明書検証は元 hostname のまま維持する。
-- 対象は link metadata、link site check、YouTube metadata、YouTube thumbnail sync。
+- 対象は link metadata、link site check、image ingestion from URL、YouTube metadata、YouTube thumbnail sync。
 - redirect target も既存 guard で検証してから、次の接続時に同じ pinned transport を通る。
-- production / assets configuration guide に、httpx 系の改善範囲と `requests` image ingestion / Playwright screenshot の残リスクを明記した。
+- `SyncAssetIngestionService` の image ingestion from URL を guarded httpx client に移行した。
+- production / assets configuration guide に、httpx 系の改善範囲と Playwright screenshot の残リスクを明記した。
 
 ### SEC-2: purge の path traversal 防御
 
@@ -109,12 +110,11 @@
 
 ## 未対応 / 残課題
 
-### SEC-1: requests / Playwright の接続層 pinning
+### SEC-1: Playwright の接続層 pinning
 
-- httpx 系 fetch は guarded transport 対応済み。
-- `SyncAssetIngestionService` の `requests` image ingestion は URL / redirect validation 済みだが、接続層 pinning は未対応。
+- httpx 系 fetch と image ingestion from URL は guarded transport 対応済み。
 - Playwright screenshot は initial URL と subresource URL を validation 済みだが、Chromium の接続層 pinning は未対応。
-- どちらも client/browser の低レベル接続制御に踏み込むため、production では引き続き host allowlist と worker egress restriction を併用する。
+- Chromium の低レベル接続制御に踏み込むため、production では引き続き host allowlist と worker egress restriction を併用する。
 
 ### PERF-2: sync 系 service の追加並列化
 
@@ -124,6 +124,12 @@
 - DB 更新まで並列化する場合は、item ごとに独立 session を作る worker 関数へ分離する必要がある。
 
 ## 確認済みテスト
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_sync_asset_ingestion_service.py tests/unit_tests/assets/test_guarded_httpx.py tests/unit_tests/assets/test_url_fetch_guard.py tests/integration_tests/assets/test_sync_asset_ingestion_flow.py --no-cov -q
+```
+
+結果: 24 passed
 
 ```bash
 poetry run pytest tests/unit_tests/assets/test_guarded_httpx.py tests/unit_tests/assets/test_url_fetch_guard.py tests/unit_tests/assets/test_link_site_check_service.py tests/unit_tests/assets/test_youtube_thumbnail_sync_service.py --no-cov -q
@@ -195,7 +201,7 @@ poetry run pytest tests/unit_tests/assets/test_bounded_parallel.py tests/unit_te
 poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
 ```
 
-結果: 278 passed, 1 skipped
+結果: 279 passed, 1 skipped
 
 ```bash
 poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all

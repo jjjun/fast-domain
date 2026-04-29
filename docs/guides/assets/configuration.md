@@ -320,15 +320,14 @@ httpx-based asset fetches use the guarded transport in
 `assets.services.guarded_httpx`. The transport resolves and validates the target
 host at TCP connect time, then connects to that validated IP while preserving the
 original hostname for HTTP `Host`, TLS SNI, and certificate verification. This
-reduces the DNS rebinding window for link metadata, link site checks, YouTube
-metadata, and thumbnail sync.
+reduces the DNS rebinding window for link metadata, link site checks, image
+ingestion from URL, YouTube metadata, and thumbnail sync.
 
-The `requests` image ingestion path and Playwright screenshot navigation still
-depend on their underlying client/browser connection behavior after validation.
-In production, prefer explicit `external_fetch_allowed_hosts` values for every
-feature that fetches user-controlled URLs, and run workers with network egress
-restrictions so they cannot reach metadata services or private control planes
-even if a DNS answer changes after validation.
+Playwright screenshot navigation still depends on Chromium connection behavior
+after validation. In production, prefer explicit `external_fetch_allowed_hosts`
+values for every feature that fetches user-controlled URLs, and run workers with
+network egress restrictions so they cannot reach metadata services or private
+control planes even if a browser DNS answer changes after validation.
 
 ## Screenshot Worker Security
 

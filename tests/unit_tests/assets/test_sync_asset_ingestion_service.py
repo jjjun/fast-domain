@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -193,6 +194,47 @@ def test_download_image_bytes_rejects_redirect_to_private_network():
 
     with pytest.raises(ValidationError, match="non-public"):
         service._get_with_redirect_guard("https://example.com/image.png")
+
+
+def test_get_with_redirect_guard_uses_guarded_httpx_client(monkeypatch: pytest.MonkeyPatch):
+    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+
+    service = SyncAssetIngestionService(session=Mock())
+    response = SimpleNamespace(
+        status_code=200,
+        headers={"Content-Type": "image/png"},
+        history=[],
+        iter_bytes=lambda chunk_size: iter([_MINIMAL_PNG]),
+        raise_for_status=lambda: None,
+    )
+    class FakeClient:
+        def stream(self, method, url, follow_redirects):
+            return fake_stream(method, url, follow_redirects)
+
+    client = FakeClient()
+
+    @contextmanager
+    def fake_stream(method, url, follow_redirects):
+        assert method == "GET"
+        assert url == "https://example.com/image.png"
+        assert follow_redirects is False
+        yield response
+
+    @contextmanager
+    def fake_client(**kwargs):
+        assert kwargs["follow_redirects"] is False
+        assert kwargs["allow_private_networks"] is False
+        yield client
+
+    monkeypatch.setattr(
+        "fast_domain.assets.services.sync_asset_ingestion_service.build_guarded_httpx_client",
+        fake_client,
+    )
+
+    downloaded = service._get_with_redirect_guard("https://example.com/image.png")
+
+    assert downloaded.status_code == 200
+    assert downloaded.content == _MINIMAL_PNG
 
 
 def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: pytest.MonkeyPatch):
