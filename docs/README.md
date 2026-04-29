@@ -19,7 +19,6 @@ docs/
 │   ├── architecture_vision.md
 │   ├── lifecycle_hooks_guide.md
 │   └── logging_guide.md
-├── ideas/              💡 機能提案・アイデア
 ├── proposals/          🤝 他 package / project への提案
 └── issue/              📋 問題管理
     ├── README.md
@@ -57,11 +56,6 @@ docs/
 - **default_user_creation.md**: デフォルトユーザー自動作成
 - **implementation_check.md**: 実装とドキュメントの整合性チェック
 
-### ideas/ - 機能提案
-アイデア段階の提案（250-350行制限）。
-
-**命名**: `<feature_name>.md`
-
 ### proposals/ - 他 package / project への提案
 `fast-domain` から downstream project や関連 package に向けて出す提案文書。
 未確定だが共有したい仕様調整、修正依頼、責務分離の整理を扱う。
@@ -78,7 +72,7 @@ docs/
 ## 🔄 情報のライフサイクル
 
 ```text
-ideas/ → issue/active/ → issue/completed/ → guides/
+issue/active/ → issue/completed/ → guides/
 proposals/ → issue/active/ または target project 共有 → guides/
 ```
 
