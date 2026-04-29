@@ -143,5 +143,5 @@ Docker Desktop を導入し、`docker --version` が通ることを確認しま�
 ## 関連資料
 
 - [Arq Integration](./arq_integration.md)
-- [repom Redis Manager Guide](../../../submod/repom/docs/guides/redis/redis_manager_guide.md)
-- [repom Redis Guide](../../../submod/repom/docs/guides/redis/README.md)
+- `submod/repom/docs/guides/redis/redis_manager_guide.md`（`submod/repom` が存在する場合）
+- `submod/repom/docs/guides/redis/README.md`（`submod/repom` が存在する場合）

@@ -28,6 +28,6 @@ feature-based auto-registration の仕様を確認するときは、まずこの
 ## 関連ドキュメント
 
 - [Config Hook Guide](../config_hook.md)
-- [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md)
+- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
 
 Last updated: 2026-03-28

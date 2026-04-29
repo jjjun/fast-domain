@@ -301,7 +301,7 @@ def read_tasks(...):
 
 - **[Async Support Guide](../async_support_guide.md)**: 非同期サポートの詳細
 - **[Repository Pattern Guide](../repository_pattern_guide.md)**: Pattern A/B の補足
-- **[repom README](../../../submod/repom/README.md)**: BaseRepository と BaseModel の詳細
+- **repom README: `submod/repom/README.md`（`submod/repom` が存在する場合）**: BaseRepository と BaseModel の詳細
 
 ---
 

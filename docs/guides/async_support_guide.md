@@ -242,7 +242,7 @@ async def read_tasks(
 
 repom v2.0 から `AsyncBaseRepository` が追加されました。
 
-詳細は [repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md) を参照してください。
+詳細は `submod/repom/docs/guides/repository/async_repository_guide.md`（`submod/repom` が存在する場合） を参照してください。
 
 ### リポジトリの定義
 
@@ -549,7 +549,7 @@ class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
 ### 関連ドキュメント
 
 - **[Decorators Guide](./decorators/README.md)**: デコレータの基本
-- **[repom Async Repository Guide](../../submod/repom/docs/guides/repository/async_repository_guide.md)**: AsyncBaseRepository の詳細
+- **`submod/repom/docs/guides/repository/async_repository_guide.md`（`submod/repom` が存在する場合）**: AsyncBaseRepository の詳細
 
 ---
 

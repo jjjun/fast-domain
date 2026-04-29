@@ -311,7 +311,7 @@ def some_function():
 
 ## 📖 関連ドキュメント
 
-- **[repom の logging guide](../../submod/repom/docs/guides/features/logging_guide.md)**: ハイブリッドアプローチの詳細
+- **repom の logging guide: `submod/repom/docs/guides/features/logging_guide.md`（`submod/repom` が存在する場合）**: ハイブリッドアプローチの詳細
 - **[Python Logging HOWTO](https://docs.python.org/3/howto/logging.html)**: Python 公式ドキュメント
 - **[FastAPI Logging](https://fastapi.tiangolo.com/advanced/behind-a-proxy/)**: FastAPI とのログ統合
 

@@ -37,7 +37,7 @@
 
 - [Config Hook Guide](./config_hook.md)
 - [Feature Declaration Guide](./feature/feature_declaration_guide.md)
-- [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md)
+- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
 
 ### 新機能を追加する
 
@@ -108,10 +108,10 @@
 
 ## あわせて読む repom docs
 
-- [repom Repository Guide](../../submod/repom/docs/guides/repository/README.md)
-- [repom Session Patterns](../../submod/repom/docs/guides/repository/repository_session_patterns.md)
-- [repom Testing Guide](../../submod/repom/docs/guides/testing/README.md)
-- [repom Config Hook Guide](../../submod/repom/docs/guides/features/config_hook_guide.md)
+- `submod/repom/docs/guides/repository/README.md`（`submod/repom` が存在する場合）
+- `submod/repom/docs/guides/repository/repository_session_patterns.md`（`submod/repom` が存在する場合）
+- `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合）
+- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
 
 ## メモ
 

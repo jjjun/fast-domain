@@ -591,7 +591,7 @@ poetry run pytest -v
 - [README](README.md) - 全体概要とナビゲーション
 - [基本的なテスト](basic_testing.md) - Fixtures、Factory の基本
 - [Decorators README](../decorators/README.md) - デコレータの詳細
-- [repom Testing Guide](../../../submod/repom/docs/guides/testing/README.md) - Transaction Rollback の詳細
+- `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合） - Transaction Rollback の詳細
 
 ---
 
