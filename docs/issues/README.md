@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#103: assets sync service の追加並列化設計](active/103_assets_sync_additional_parallelization.md)
+- [#106: `*_e2e.py` runtime check の自動オーケストレーションと poetry コマンド整備](active/106_e2e_runtime_orchestration_for_agents.md)
 
 ## ✅ Completed Issues
 
