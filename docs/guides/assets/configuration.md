@@ -169,7 +169,9 @@ AssetConfig(
 : Per-download timeout used by the built-in `yt-dlp` client.
 
 `youtube_download_max_file_size_bytes`
-: Optional maximum size for each produced download file. `None` disables the size cap.
+: Optional maximum size for each produced download file. When set, fast-domain
+  passes the value to `yt-dlp --max-filesize` and also validates produced files
+  before storing them. `None` disables the size cap.
 
 `youtube_download_normal_format`
 : `yt-dlp` format selector for normal audio+video downloads.
@@ -500,8 +502,10 @@ When `asset_ids` is supplied, the explicit IDs are processed directly and balanc
 Client-initiated requests should use
 `POST /assets/youtubes/{item_id}/download-request`. That endpoint marks the
 asset `queued`, stores TaskLog / ARQ job IDs, and enqueues
-`assets.youtube.download` for the single asset. Worker execution transitions the
-asset through `processing` to `downloaded` or `failed`.
+`assets.youtube.download` for the single asset with `force=false`. It rejects
+assets in `manual` download status; use the invoke task directly with explicit
+`force=True` only for operator-controlled overrides. Worker execution
+transitions the asset through `processing` to `downloaded` or `failed`.
 
 Failed task variants support the shared failed retry policy described above. Their default limits are:
 

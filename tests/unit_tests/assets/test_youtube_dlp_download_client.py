@@ -23,11 +23,12 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             "--no-playlist",
             "-f",
             "bestaudio",
+            "-o",
+            str(tmp_path / "audio.%(ext)s"),
             "-x",
             "--audio-format",
             "m4a",
-            "-o",
-            str(tmp_path / "audio.%(ext)s"),
+            "--",
             "https://example.com/watch?v=1",
         ]
         assert kwargs["timeout"] == 123
@@ -60,6 +61,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             str(tmp_path / "download.%(ext)s"),
             "--merge-output-format",
             "mp4",
+            "--",
             "https://example.com/watch?v=1",
         ]
 

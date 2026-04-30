@@ -32,6 +32,7 @@ def task(
     *,
     track: bool = False,
     api_enabled: bool = False,
+    item_scoped: bool = False,
     arq_cron: Optional[dict[str, Any]] = None,
     arq_job: Optional[dict[str, Any]] = None,
     name: Optional[str] = None,
@@ -153,6 +154,7 @@ def task(
 
         # api_enabled=True の場合のみ、API 一覧・実行の対象となる
         task_obj.api_enabled = api_enabled
+        task_obj.item_scoped = item_scoped
         task_obj.arq_cron = _normalize_arq_cron(arq_cron)
         task_obj.arq_job = _normalize_arq_job(arq_job)
 

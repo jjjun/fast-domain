@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -113,18 +114,12 @@ class YoutubeDlpDownloadClient:
 
     def _run_audio(self, youtube_url: str, *, temp_dir: Path) -> Path:
         cfg = fast_domain_config.assets
-        command = [
-            cfg.youtube_download_ytdlp_binary,
-            "--no-playlist",
-            "-f",
-            cfg.youtube_download_audio_format,
-            "-x",
-            "--audio-format",
-            cfg.youtube_download_audio_ext,
-            "-o",
-            str(temp_dir / "audio.%(ext)s"),
+        command = self._build_ytdlp_command(
             youtube_url,
-        ]
+            format_selector=cfg.youtube_download_audio_format,
+            output_template=str(temp_dir / "audio.%(ext)s"),
+            extra_args=["-x", "--audio-format", cfg.youtube_download_audio_ext],
+        )
         return self._run_and_find_output(command, temp_dir=temp_dir, prefix="audio")
 
     def _run_single(
@@ -137,18 +132,40 @@ class YoutubeDlpDownloadClient:
         merge: bool,
     ) -> Path:
         cfg = fast_domain_config.assets
+        extra_args: list[str] = []
+        if merge and cfg.youtube_download_container:
+            extra_args.extend(["--merge-output-format", cfg.youtube_download_container])
+        command = self._build_ytdlp_command(
+            youtube_url,
+            format_selector=format_selector,
+            output_template=str(temp_dir / f"{prefix}.%(ext)s"),
+            extra_args=extra_args,
+        )
+        return self._run_and_find_output(command, temp_dir=temp_dir, prefix=prefix)
+
+    @staticmethod
+    def _build_ytdlp_command(
+        youtube_url: str,
+        *,
+        format_selector: str,
+        output_template: str,
+        extra_args: list[str] | None = None,
+    ) -> list[str]:
+        cfg = fast_domain_config.assets
         command = [
             cfg.youtube_download_ytdlp_binary,
             "--no-playlist",
             "-f",
             format_selector,
             "-o",
-            str(temp_dir / f"{prefix}.%(ext)s"),
+            output_template,
         ]
-        if merge and cfg.youtube_download_container:
-            command.extend(["--merge-output-format", cfg.youtube_download_container])
-        command.append(youtube_url)
-        return self._run_and_find_output(command, temp_dir=temp_dir, prefix=prefix)
+        max_size = cfg.youtube_download_max_file_size_bytes
+        if max_size is not None:
+            command.extend(["--max-filesize", str(max_size)])
+        command.extend(extra_args or [])
+        command.extend(["--", youtube_url])
+        return command
 
     def _run_and_find_output(
         self,
@@ -173,7 +190,7 @@ class YoutubeDlpDownloadClient:
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("yt-dlp download timed out") from exc
         except subprocess.CalledProcessError as exc:
-            stderr = (exc.stderr or "").strip()
+            stderr = sanitize_download_error(exc.stderr)
             raise RuntimeError(stderr or "yt-dlp download failed") from exc
 
         candidates = [
@@ -312,7 +329,7 @@ class YoutubeDownloadService:
                 result_factory=lambda error: YoutubeDownloadResult(
                     asset_id,
                     "failed",
-                    str(error),
+                    sanitize_download_error(str(error)),
                 ),
                 rollback_before_mark=False,
             )
@@ -334,7 +351,7 @@ class YoutubeDownloadService:
     @staticmethod
     def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
         youtube.download_status = YoutubeDownloadStatus.FAILED
-        youtube.download_error = str(exc)
+        youtube.download_error = sanitize_download_error(str(exc))
         youtube.download_finished_at = datetime.now(timezone.utc)
         mark_retry_failure(
             youtube,
@@ -468,3 +485,23 @@ class YoutubeDownloadService:
         if isinstance(mode, YoutubeDownloadMode):
             return mode
         return YoutubeDownloadMode(str(mode))
+
+
+def sanitize_download_error(value: Any, *, max_length: int = 2048) -> str:
+    """Normalize external tool errors before storing or returning them."""
+    text = str(value or "")
+    chars: list[str] = []
+    previous_space = False
+    for char in text:
+        if char in "\r\n\t" or char == " ":
+            if not previous_space:
+                chars.append(" ")
+                previous_space = True
+            continue
+        if ord(char) < 32 or ord(char) == 127:
+            continue
+        chars.append(char)
+        previous_space = False
+        if len(chars) >= max_length:
+            break
+    return "".join(chars).strip()

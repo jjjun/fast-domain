@@ -162,7 +162,7 @@ def sync_thumbnails_failed(
     )
 
 
-@task(track=True, api_enabled=True)
+@task(track=True, api_enabled=True, item_scoped=True)
 def download(
     c,
     asset_ids: str = None,

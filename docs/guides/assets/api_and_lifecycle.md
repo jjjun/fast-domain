@@ -65,6 +65,9 @@ Current endpoints:
 
 `GET /media/assets/{item_id}` serves `audio`, `video`, and `image` assets only.
 The other endpoints serve files attached to `youtube` or `link` assets.
+YouTube download endpoints infer the response media type from the stored file
+extension and return inline file responses, so browser media tags can render
+downloaded audio/video directly when the codec/container is supported.
 
 ## YouTube Download Lifecycle
 
@@ -77,13 +80,32 @@ enabled. The endpoint:
 1. sets `download_requested=true`
 2. optionally updates `download_mode`
 3. sets `download_status="queued"` and `download_requested_at`
-4. enqueues `assets.youtube.download` for the single asset
+4. enqueues `assets.youtube.download` for the single asset with `force=false`
 5. stores `download_task_log_id` and `download_arq_job_id`
+
+The endpoint returns `409` when the asset is already `queued` / `processing`, or
+when `download_status="manual"`. `manual` means operator-managed download state;
+the client request API does not override it. Operators can still use the invoke
+task directly with explicit `force=True` when they intentionally want to bypass
+that skip behavior.
+
+`download_arq_job_id` is nullable. If ARQ does not return a job id, API responses
+return `null` rather than an empty string.
+
+If enqueue fails after the asset has been marked queued, the endpoint marks the
+download as `failed`, stores a sanitized failure message in `download_error`, and
+returns `503`.
 
 The worker sets `download_status="processing"` and `download_started_at` when
 it begins the item. It then sets `download_status="downloaded"` with
 `download_finished_at` on success, or `download_status="failed"` with
 `download_error` and `download_finished_at` on failure.
+
+`downloaded_at` is retained as a compatibility alias for successful downloads.
+New clients should use `download_finished_at` for lifecycle state.
+
+`PATCH /assets/youtubes/{item_id}/download` updates stored settings only. It does
+not cancel an already queued ARQ job.
 
 ## Create Flow
 

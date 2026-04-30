@@ -348,7 +348,7 @@ class TestEnqueueInvokeTask:
         async def fake_get_redis_pool():
             return FakeRedis()
 
-        task = Mock(api_enabled=True)
+        task = Mock(api_enabled=True, item_scoped=True)
         monkeypatch.setattr("fast_domain.invoke.service.get_task_by_name", lambda _name: task)
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
@@ -460,3 +460,19 @@ class TestEnqueueInvokeTask:
             "task_log_id": 456,
             "kwargs": {"allow_duplicate": True},
         }
+
+    @pytest.mark.asyncio
+    async def test_duplicate_allowed_helper_requires_item_scoped_task(
+        self,
+        monkeypatch,
+    ):
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: Mock(api_enabled=True, item_scoped=False),
+        )
+
+        with pytest.raises(ValueError, match="not item-scoped"):
+            await enqueue_invoke_task_allowing_duplicate_task_log(
+                "sample.task",
+                asset_ids="1",
+            )

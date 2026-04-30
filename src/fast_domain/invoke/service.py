@@ -168,6 +168,10 @@ async def _enqueue_invoke_task(
         raise TaskNotApiEnabledError(
             f"Task '{task_name}' is not API-enabled (api_enabled=False)"
         )
+    if allow_duplicate_task_log and not getattr(task, "item_scoped", False):
+        raise ValueError(
+            f"Task '{task_name}' is not item-scoped and cannot bypass duplicate TaskLog checks"
+        )
 
     tracking_settings = get_task_tracking_settings()
     if allow_duplicate_task_log:

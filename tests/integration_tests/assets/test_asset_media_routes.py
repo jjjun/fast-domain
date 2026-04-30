@@ -358,4 +358,5 @@ async def test_youtube_download_media_public_allows_file_download(
     assert response.status_code == 200
     assert response.content == b"video"
     assert response.headers["cache-control"] == "public, max-age=3600"
-    assert response.headers["content-disposition"].startswith("attachment;")
+    assert response.headers["content-type"] == "video/mp4"
+    assert "content-disposition" not in response.headers

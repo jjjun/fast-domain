@@ -386,7 +386,7 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
 
     async def fake_enqueue(task_name, **kwargs):
         assert task_name == "assets.youtube.download"
-        assert kwargs == {"asset_ids": str(item_id), "force": True}
+        assert kwargs == {"asset_ids": str(item_id), "force": False}
         return {
             "task_log_id": 123,
             "arq_job_id": "job-123",
@@ -447,6 +447,56 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
     )
 
     assert second_response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_request_youtube_download_rejects_manual_status(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.config import config
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+
+    mock_metadata = {
+        "video_id": "man123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=man123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/man123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(config.arq, "enable", True)
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Manual download target",
+            "youtube_url": "https://www.youtube.com/watch?v=man123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored_youtube_records[0].download_status = YoutubeDownloadStatus.MANUAL
+    await async_db_test.commit()
+
+    response = assets_api_client.post(
+        f"/assets/youtubes/{item_id}/download-request",
+        json={},
+    )
+
+    assert response.status_code == 409
+    assert "manual" in response.json()["detail"]
 
 
 @pytest.mark.asyncio

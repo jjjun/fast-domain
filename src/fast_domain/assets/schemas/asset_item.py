@@ -338,7 +338,7 @@ class AssetItemYoutubeDownloadRequestResponse(BaseModel):
 
     item: AssetItemYoutubeResponse
     task_log_id: int
-    arq_job_id: str
+    arq_job_id: str | None = None
     status: str
 
 

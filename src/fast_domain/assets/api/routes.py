@@ -1,4 +1,5 @@
 import json
+import mimetypes
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -56,6 +57,7 @@ from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
+from fast_domain.assets.services.youtube_download_service import sanitize_download_error
 from fast_domain.config import config as fast_domain_config
 from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import pagination_params
@@ -147,14 +149,14 @@ async def _upload_image_subresource(
     filename_factory: Callable[[Any, str], str],
     default_ext: str,
 ) -> dict:
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(expected_type),
+    asset, detail = await _get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=expected_type,
+        detail_attr=detail_attr,
+        not_found_detail=not_found_detail,
     )
-    detail = getattr(asset, detail_attr, None) if asset is not None else None
-    if asset is None or asset.type != expected_type or detail is None:
-        raise HTTPException(status_code=404, detail=not_found_detail)
+    service = AssetItemService(session=session)
 
     contents = await file.read()
     if len(contents) > max_size:
@@ -207,14 +209,14 @@ async def _delete_image_subresource(
     synced_at_attr: str,
     none_status_value: Any,
 ) -> dict:
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(expected_type),
+    asset, detail = await _get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=expected_type,
+        detail_attr=detail_attr,
+        not_found_detail=not_found_detail,
     )
-    detail = getattr(asset, detail_attr, None) if asset is not None else None
-    if asset is None or asset.type != expected_type or detail is None:
-        raise HTTPException(status_code=404, detail=not_found_detail)
+    service = AssetItemService(session=session)
 
     existing_path = getattr(detail, storage_path_attr)
     if existing_path:
@@ -267,6 +269,40 @@ def _asset_media_headers(visibility: AssetVisibility) -> dict[str, str]:
     }
 
 
+async def _get_typed_asset_or_404(
+    *,
+    item_id: int,
+    session: AsyncSession,
+    expected_type: AssetType,
+    detail_attr: str,
+    not_found_detail: str,
+):
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.type_detail_load_options(expected_type),
+    )
+    detail = getattr(asset, detail_attr, None) if asset is not None else None
+    if asset is None or asset.type != expected_type or detail is None:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+    return asset, detail
+
+
+async def _get_youtube_asset_or_404(
+    *,
+    item_id: int,
+    session: AsyncSession,
+    not_found_detail: str = "YouTube asset not found",
+):
+    return await _get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.YOUTUBE,
+        detail_attr="youtube",
+        not_found_detail=not_found_detail,
+    )
+
+
 @media_router.get("/assets/{item_id}")
 async def serve_asset_media(
     item_id: int,
@@ -315,19 +351,17 @@ async def serve_asset_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> FileResponse:
     """Serve a YouTube asset's thumbnail image."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    asset, youtube = await _get_youtube_asset_or_404(
+        item_id=item_id,
+        session=session,
+        not_found_detail="Asset not found",
     )
-    if asset is None or asset.type != AssetType.YOUTUBE:
-        raise HTTPException(status_code=404, detail="Asset not found")
-    if not asset.youtube or not asset.youtube.thumbnail_storage_path:
+    if not youtube.thumbnail_storage_path:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
 
     _ensure_asset_media_access(asset, current_user)
 
-    full_path = _resolve_and_validate_file_path(asset.youtube.thumbnail_storage_path)
+    full_path = _resolve_and_validate_file_path(youtube.thumbnail_storage_path)
     return FileResponse(full_path, headers=_asset_media_headers(asset.visibility))
 
 
@@ -338,28 +372,24 @@ async def _serve_youtube_download_file(
     current_user: User | None,
     session: AsyncSession,
 ) -> FileResponse:
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    asset, youtube = await _get_youtube_asset_or_404(
+        item_id=item_id,
+        session=session,
+        not_found_detail="Asset not found",
     )
-    if asset is None or asset.type != AssetType.YOUTUBE:
-        raise HTTPException(status_code=404, detail="Asset not found")
-    if not asset.youtube:
-        raise HTTPException(status_code=404, detail="Download not found")
 
-    storage_path = getattr(asset.youtube, storage_path_attr)
+    storage_path = getattr(youtube, storage_path_attr)
     if not storage_path:
         raise HTTPException(status_code=404, detail="Download not found")
 
     _ensure_asset_media_access(asset, current_user)
 
     full_path = _resolve_and_validate_file_path(storage_path)
+    media_type, _ = mimetypes.guess_type(full_path.name)
     return FileResponse(
         full_path,
         headers=_asset_media_headers(asset.visibility),
-        filename=full_path.name,
-        media_type="application/octet-stream",
+        media_type=media_type or "application/octet-stream",
     )
 
 
@@ -415,19 +445,19 @@ async def serve_asset_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> FileResponse:
     """Serve a Link asset's screenshot image."""
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.LINK),
+    asset, link = await _get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.LINK,
+        detail_attr="link",
+        not_found_detail="Asset not found",
     )
-    if asset is None or asset.type != AssetType.LINK:
-        raise HTTPException(status_code=404, detail="Asset not found")
-    if not asset.link or not asset.link.screenshot_storage_path:
+    if not link.screenshot_storage_path:
         raise HTTPException(status_code=404, detail="Screenshot not found")
 
     _ensure_asset_media_access(asset, current_user)
 
-    full_path = _resolve_and_validate_file_path(asset.link.screenshot_storage_path)
+    full_path = _resolve_and_validate_file_path(link.screenshot_storage_path)
     return FileResponse(full_path, headers=_asset_media_headers(asset.visibility))
 
 
@@ -658,17 +688,15 @@ async def update_youtube_download_settings(
 ):
     """Update download settings for a YouTube asset."""
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    asset, youtube = await _get_youtube_asset_or_404(
+        item_id=item_id,
+        session=session,
     )
-    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
-        raise HTTPException(status_code=404, detail="YouTube asset not found")
 
     if payload.download_requested is not None:
-        asset.youtube.download_requested = payload.download_requested
+        youtube.download_requested = payload.download_requested
     if payload.download_mode is not None:
-        asset.youtube.download_mode = payload.download_mode
+        youtube.download_mode = payload.download_mode
 
     await session.commit()
     asset = await service.get_asset_by_id(
@@ -696,13 +724,11 @@ async def request_youtube_download(
         raise HTTPException(status_code=503, detail="ARQ is not enabled")
 
     service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+    asset, youtube = await _get_youtube_asset_or_404(
+        item_id=item_id,
+        session=session,
     )
-    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
-        raise HTTPException(status_code=404, detail="YouTube asset not found")
-    if asset.youtube.download_status in {
+    if youtube.download_status in {
         YoutubeDownloadStatus.QUEUED,
         YoutubeDownloadStatus.PROCESSING,
     }:
@@ -710,25 +736,30 @@ async def request_youtube_download(
             status_code=409,
             detail="YouTube download is already queued or processing",
         )
+    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
+        raise HTTPException(
+            status_code=409,
+            detail="YouTube download is set to manual; update the download status before requesting",
+        )
 
     now = datetime.now(timezone.utc)
-    asset.youtube.download_requested = True
+    youtube.download_requested = True
     if payload.download_mode is not None:
-        asset.youtube.download_mode = payload.download_mode
-    asset.youtube.download_status = YoutubeDownloadStatus.QUEUED
-    asset.youtube.download_requested_at = now
-    asset.youtube.download_started_at = None
-    asset.youtube.download_finished_at = None
-    asset.youtube.download_error = ""
-    asset.youtube.download_task_log_id = None
-    asset.youtube.download_arq_job_id = None
+        youtube.download_mode = payload.download_mode
+    youtube.download_status = YoutubeDownloadStatus.QUEUED
+    youtube.download_requested_at = now
+    youtube.download_started_at = None
+    youtube.download_finished_at = None
+    youtube.download_error = ""
+    youtube.download_task_log_id = None
+    youtube.download_arq_job_id = None
     await session.commit()
 
     try:
         enqueue_result = await enqueue_invoke_task_allowing_duplicate_task_log(
             "assets.youtube.download",
             asset_ids=str(item_id),
-            force=True,
+            force=False,
         )
     except (TaskNotFoundError, TaskNotApiEnabledError, TaskRegistryNotReadyError) as exc:
         await _mark_youtube_download_enqueue_failed(session, item_id, exc)
@@ -742,7 +773,7 @@ async def request_youtube_download(
 
     await session.refresh(asset.youtube)
     asset.youtube.download_task_log_id = int(enqueue_result["task_log_id"])
-    asset.youtube.download_arq_job_id = str(enqueue_result.get("arq_job_id") or "")
+    asset.youtube.download_arq_job_id = enqueue_result.get("arq_job_id") or None
     await session.commit()
 
     asset = await service.get_asset_by_id(
@@ -752,7 +783,7 @@ async def request_youtube_download(
     return {
         "item": serialize_asset_item(asset),
         "task_log_id": enqueue_result["task_log_id"],
-        "arq_job_id": enqueue_result.get("arq_job_id") or "",
+        "arq_job_id": enqueue_result.get("arq_job_id") or None,
         "status": enqueue_result["status"],
     }
 
@@ -762,16 +793,16 @@ async def _mark_youtube_download_enqueue_failed(
     item_id: int,
     exc: Exception,
 ) -> None:
-    service = AssetItemService(session=session)
-    asset = await service.get_asset_by_id(
-        item_id,
-        options=AssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
-    )
-    if asset is None or asset.type != AssetType.YOUTUBE or not asset.youtube:
+    try:
+        _, youtube = await _get_youtube_asset_or_404(
+            item_id=item_id,
+            session=session,
+        )
+    except HTTPException:
         return
-    asset.youtube.download_status = YoutubeDownloadStatus.FAILED
-    asset.youtube.download_error = f"Failed to enqueue YouTube download: {exc}"
-    asset.youtube.download_finished_at = datetime.now(timezone.utc)
+    youtube.download_status = YoutubeDownloadStatus.FAILED
+    youtube.download_error = sanitize_download_error(f"Failed to enqueue YouTube download: {exc}")
+    youtube.download_finished_at = datetime.now(timezone.utc)
     await session.commit()
 
 
