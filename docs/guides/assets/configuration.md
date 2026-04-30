@@ -53,6 +53,7 @@ Current fields:
 - `screenshot_viewport_width`
 - `screenshot_viewport_height`
 - `screenshot_timeout_seconds`
+- `screenshot_parallelism`
 - `screenshot_blocked_resource_types`
 - `screenshot_allowed_formats`
 - `image_max_pixels`
@@ -106,6 +107,7 @@ AssetConfig(
     screenshot_viewport_width=1280,
     screenshot_viewport_height=800,
     screenshot_timeout_seconds=30,
+    screenshot_parallelism=1,
     screenshot_blocked_resource_types=["media", "font"],
     screenshot_allowed_formats=["PNG", "JPEG"],
     image_max_pixels=50_000_000,
@@ -264,6 +266,13 @@ def cleanup(session: Session, asset_id: int) -> None:
 `screenshot_timeout_seconds`
 : Page navigation and screenshot timeout.
 
+`screenshot_parallelism`
+: Maximum number of concurrent Playwright screenshot capture attempts inside one
+  task run. The default is `1`, preserving sequential behavior. Values above
+  `1` are opt-in and only parallelize browser context capture work; DB updates,
+  retry counters, file persistence, and commit/rollback handling are still
+  applied sequentially in candidate order on the task session.
+
 `screenshot_blocked_resource_types`
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
 
@@ -344,7 +353,9 @@ Current safeguards:
 - browser subresource requests are intercepted and validated with the same guard
 - configured resource types such as `media` and `font` are aborted
 - the browser context is created without extra permissions
-- screenshot tasks process items sequentially within the current worker task
+- screenshot tasks process items sequentially by default within the current worker task
+- `screenshot_parallelism>1` can parallelize capture contexts, but persistence
+  remains sequential and should be used only with conservative task limits
 
 Production recommendation:
 
@@ -352,6 +363,8 @@ Production recommendation:
 - keep `external_fetch_allow_private_networks=False` unless private targets are intentional
 - use `external_fetch_allowed_hosts` for narrow allowlists when possible
 - keep task `limit` conservative for scheduled runs
+- keep `screenshot_parallelism=1` unless the worker host has enough CPU, memory,
+  browser process capacity, and outbound I/O headroom
 
 ## How Enabling Works
 
@@ -506,6 +519,13 @@ asset `queued`, stores TaskLog / ARQ job IDs, and enqueues
 assets in `manual` download status; use the invoke task directly with explicit
 `force=True` only for operator-controlled overrides. Worker execution
 transitions the asset through `processing` to `downloaded` or `failed`.
+
+`YoutubeDownloadService` does not add service-internal parallel download
+workers. Control concurrent YouTube downloads at the deployment layer with ARQ
+worker concurrency, queue separation, and the task `limit`. This keeps
+download process count, disk I/O, temporary file cleanup, and failure
+persistence bounded by worker/task configuration instead of one service call
+starting many heavyweight `yt-dlp` processes.
 
 Failed task variants support the shared failed retry policy described above. Their default limits are:
 

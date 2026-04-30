@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
@@ -16,8 +19,15 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.bounded_parallel import (
+    ParallelOutcome,
+    normalize_parallelism,
+)
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
+from fast_domain.assets.services.guarded_httpx import (
+    build_guarded_async_httpx_client,
+    build_guarded_httpx_client,
+)
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -60,6 +70,12 @@ class ScreenshotSyncResult:
         self.asset_id = asset_id
         self.status = status
         self.message = message
+
+
+@dataclass(frozen=True)
+class _ScreenshotCaptureInput:
+    asset_id: int
+    url: str
 
 
 class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, ScreenshotSyncResult]):
@@ -245,6 +261,14 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         if not any(self._needs_screenshot_capture(link, force=force) for link in link_models):
             return [self._sync_screenshot_model(link, force=force) for link in link_models]
 
+        parallelism = normalize_parallelism(fast_domain_config.assets.screenshot_parallelism)
+        if parallelism > 1:
+            return self._sync_screenshot_models_with_parallel_capture(
+                link_models,
+                force=force,
+                parallelism=parallelism,
+            )
+
         with ExitStack() as stack:
             browser = None
             try:
@@ -256,6 +280,46 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 self._sync_screenshot_model(link, force=force, browser=browser)
                 for link in link_models
             ]
+
+    def _sync_screenshot_models_with_parallel_capture(
+        self,
+        link_models: list[AssetItemLinkModel],
+        *,
+        force: bool,
+        parallelism: int,
+    ) -> list[ScreenshotSyncResult]:
+        capture_targets = [
+            link
+            for link in link_models
+            if self._needs_screenshot_capture(link, force=force)
+        ]
+        capture_inputs = [
+            _ScreenshotCaptureInput(asset_id=link.asset_item_id, url=link.url)
+            for link in capture_targets
+        ]
+        outcomes = self._capture_screenshot_inputs_parallel(
+            capture_inputs,
+            parallelism=parallelism,
+        )
+        outcomes_by_asset_id = {
+            link.asset_item_id: outcome
+            for link, outcome in zip(capture_targets, outcomes)
+        }
+
+        results: list[ScreenshotSyncResult] = []
+        for link in link_models:
+            outcome = outcomes_by_asset_id.get(link.asset_item_id)
+            if outcome is None:
+                results.append(self._sync_screenshot_model(link, force=force))
+                continue
+            results.append(
+                self._sync_screenshot_model_with_capture_outcome(
+                    link,
+                    outcome,
+                    force=force,
+                )
+            )
+        return results
 
     def _needs_screenshot_capture(
         self,
@@ -277,6 +341,179 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             attempted_at_attr="screenshot_attempted_at",
             retry_count_attr="screenshot_retry_count",
         )
+
+    def _sync_screenshot_model_with_capture_outcome(
+        self,
+        link: AssetItemLinkModel,
+        outcome: ParallelOutcome[bytes | None],
+        *,
+        force: bool = False,
+    ) -> ScreenshotSyncResult:
+        link_asset_id = link.asset_item_id
+
+        if link.screenshot_sync_status == ScreenshotSyncStatus.MANUAL and not force:
+            return ScreenshotSyncResult(link_asset_id, "skipped_manual")
+
+        if not fast_domain_config.assets.screenshot_enabled:
+            return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
+
+        if not link.url:
+            self._mark_screenshot_failed(link)
+            return commit_and_return(
+                self.session,
+                ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
+            )
+
+        if outcome.error is not None:
+            return rollback_mark_failure_and_return(
+                self.session,
+                outcome.error,
+                logger=logger,
+                log_message="Screenshot sync failed for asset %d: %s",
+                log_args=(link_asset_id, outcome.error),
+                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                result_factory=lambda error: ScreenshotSyncResult(
+                    link_asset_id,
+                    "failed",
+                    str(error),
+                ),
+            )
+
+        image_bytes = outcome.value
+        if image_bytes is None:
+            self._mark_screenshot_failed(link)
+            return commit_and_return(
+                self.session,
+                ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
+            )
+
+        try:
+            storage_path = self._save_screenshot(link, image_bytes)
+            link.screenshot_storage_path = storage_path
+            link.screenshot_synced_at = datetime.now(timezone.utc)
+            link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
+            mark_retry_success(
+                link,
+                attempted_at_attr="screenshot_attempted_at",
+                retry_count_attr="screenshot_retry_count",
+            )
+            return commit_and_return(
+                self.session,
+                ScreenshotSyncResult(link_asset_id, "synced"),
+            )
+        except Exception as exc:
+            return rollback_mark_failure_and_return(
+                self.session,
+                exc,
+                logger=logger,
+                log_message="Screenshot sync failed for asset %d: %s",
+                log_args=(link_asset_id, exc),
+                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                result_factory=lambda error: ScreenshotSyncResult(
+                    link_asset_id,
+                    "failed",
+                    str(error),
+                ),
+            )
+
+    def _capture_screenshot_inputs_parallel(
+        self,
+        inputs: list[_ScreenshotCaptureInput],
+        *,
+        parallelism: int,
+    ) -> list[ParallelOutcome[bytes | None]]:
+        def run_capture() -> list[ParallelOutcome[bytes | None]]:
+            return asyncio.run(
+                self._capture_screenshot_inputs_parallel_async(
+                    inputs,
+                    parallelism=parallelism,
+                )
+            )
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return run_capture()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(run_capture).result()
+
+    async def _capture_screenshot_inputs_parallel_async(
+        self,
+        inputs: list[_ScreenshotCaptureInput],
+        *,
+        parallelism: int,
+    ) -> list[ParallelOutcome[bytes | None]]:
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError:
+            exc = RuntimeError(
+                "playwright is not installed. "
+                "Install it with: pip install playwright && playwright install chromium"
+            )
+            return [ParallelOutcome(error=exc) for _ in inputs]
+
+        try:
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=["--disable-dev-shm-usage"],
+                )
+                try:
+                    semaphore = asyncio.Semaphore(parallelism)
+
+                    async def capture_one(
+                        item: _ScreenshotCaptureInput,
+                    ) -> ParallelOutcome[bytes | None]:
+                        async with semaphore:
+                            try:
+                                image_bytes = await self._capture_screenshot_async(
+                                    item.url,
+                                    browser=browser,
+                                )
+                                return ParallelOutcome(value=image_bytes)
+                            except Exception as exc:
+                                return ParallelOutcome(error=exc)
+
+                    return await asyncio.gather(*(capture_one(item) for item in inputs))
+                finally:
+                    await browser.close()
+        except Exception as exc:
+            logger.warning("Shared screenshot browser launch failed: %s", exc)
+            return [ParallelOutcome(error=exc) for _ in inputs]
+
+    async def _capture_screenshot_async(self, url: str, *, browser) -> bytes | None:
+        url = self._validate_screenshot_url(url)
+        try:
+            return await self._capture_screenshot_with_async_browser(url, browser)
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+
+    async def _capture_screenshot_with_async_browser(self, url: str, browser) -> bytes | None:
+        cfg = fast_domain_config.assets
+        timeout_ms = cfg.screenshot_timeout_seconds * 1000
+        width = cfg.screenshot_viewport_width
+        height = cfg.screenshot_viewport_height
+        context = None
+        try:
+            context = await browser.new_context(
+                viewport={"width": width, "height": height},
+                permissions=[],
+                service_workers="block",
+            )
+            page = await context.new_page()
+
+            await page.route("**/*", self._handle_screenshot_route_async)
+            await page.goto(url, timeout=timeout_ms, wait_until="networkidle")
+            image_bytes = await page.screenshot(type="png", full_page=False)
+            return image_bytes
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+        finally:
+            if context is not None:
+                await context.close()
 
     def _capture_screenshot(self, url: str, *, browser=None) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""
@@ -356,6 +593,20 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
             route.abort()
 
+    async def _handle_screenshot_route_async(self, route: Any, request: Any) -> None:
+        if not self._should_allow_screenshot_request(
+            request.url,
+            request.resource_type,
+        ):
+            await route.abort()
+            return
+
+        try:
+            await self._fulfill_screenshot_route_async(route, request)
+        except Exception as exc:
+            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            await route.abort()
+
     def _fulfill_screenshot_route(self, route: Any, request: Any) -> None:
         method = str(request.method).upper()
         if method not in _SCREENSHOT_ROUTE_METHODS:
@@ -380,6 +631,35 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                         max_bytes=cfg.external_fetch_max_response_bytes,
                     )
                 route.fulfill(
+                    status=response.status_code,
+                    headers=self._screenshot_response_headers(response.headers),
+                    body=body,
+                )
+
+    async def _fulfill_screenshot_route_async(self, route: Any, request: Any) -> None:
+        method = str(request.method).upper()
+        if method not in _SCREENSHOT_ROUTE_METHODS:
+            await route.abort()
+            return
+
+        cfg = fast_domain_config.assets
+        async with build_guarded_async_httpx_client(
+            timeout=cfg.screenshot_timeout_seconds,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
+            async with client.stream(
+                method,
+                request.url,
+                headers=self._screenshot_request_headers(request.headers),
+            ) as response:
+                body = b""
+                if method != "HEAD":
+                    body = await self._read_screenshot_route_body_async(
+                        response,
+                        max_bytes=cfg.external_fetch_max_response_bytes,
+                    )
+                await route.fulfill(
                     status=response.status_code,
                     headers=self._screenshot_response_headers(response.headers),
                     body=body,
@@ -410,6 +690,23 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         chunks: list[bytes] = []
         total_size = 0
         for chunk in response.iter_bytes(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise ValueError("screenshot route response exceeds max size")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    @staticmethod
+    async def _read_screenshot_route_body_async(
+        response: httpx.Response,
+        *,
+        max_bytes: int,
+    ) -> bytes:
+        chunks: list[bytes] = []
+        total_size = 0
+        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
             if not chunk:
                 continue
             total_size += len(chunk)

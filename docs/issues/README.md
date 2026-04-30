@@ -59,7 +59,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#103: assets sync service の追加並列化設計](active/103_assets_sync_additional_parallelization.md)
 - [#108: YouTube download request enqueue/cancel lifecycle の整理](active/108_youtube_download_request_enqueue_cancel_lifecycle.md)
 
 ## ✅ Completed Issues
@@ -169,6 +168,7 @@ Fast Domain プロジェクトの問題管理。
 - [#100: YouTube asset API download E2E check script](completed/100_youtube_asset_api_download_e2e_script.md)
 - [#101: Video asset verification API E2E check script](completed/101_video_asset_verification_api_e2e_script.md)
 - [#102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足の棚卸し](completed/102_assets_refactoring_perf_security_structure_tests.md)
+- [#103: assets sync service の追加並列化設計](completed/103_assets_sync_additional_parallelization.md)
 - [#104: YouTube download request lifecycle status](completed/104_youtube_download_request_lifecycle_status.md)
 - [#105: YouTube download request parallel enqueue](completed/105_youtube_download_request_parallel_enqueue.md)
 - [#106: `*_e2e.py` runtime check の自動オーケストレーションと poetry コマンド整備](completed/106_e2e_runtime_orchestration_for_agents.md)

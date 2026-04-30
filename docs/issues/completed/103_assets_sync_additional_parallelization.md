@@ -3,7 +3,8 @@
 ## ステータス
 
 - **作成日**: 2026-04-29
-- **状態**: active
+- **状態**: completed
+- **完了日**: 2026-04-30
 - **優先度**: 中
 - **対象**: `src/fast_domain/assets/`
 - **切り出し元**: [#102: assets 機能の refactoring - perf / security / structure / tests](../completed/102_assets_refactoring_perf_security_structure_tests.md)
@@ -54,6 +55,24 @@ DB 更新、retry counter 更新、file persistence、commit/rollback は従来�
 - 既存の逐次 contract が既定値で維持される unit / integration test を追加する。
 - opt-in 並列化の ordering、failure continuation、retry counter 更新をテストで固定する。
 - 必要に応じて runtime E2E を実行し、未実行の場合は理由と残リスクを記録する。
+
+## 対応結果
+
+- 追加並列化対象は Playwright link screenshot capture に限定した。
+- `AssetConfig.screenshot_parallelism` を追加し、既定値は `1` とした。
+- `screenshot_parallelism>1` の場合だけ async Playwright で 1 browser / 複数 context の capture を並列化する。
+- DB 更新、retry counter 更新、file persistence、commit/rollback は従来どおり task session 上で候補順に逐次処理する。
+- `YoutubeDownloadService` は service 内並列化しない方針とし、ARQ worker concurrency / queue separation / task `limit` で制御する運用を guide に追記した。
+- DB mutation まで含む item 単位並列化は session ownership と failure persistence contract を変えるため、今回の対象外とした。
+
+## 検証
+
+```bash
+poetry run pytest tests/unit_tests/assets/test_link_screenshot_sync_service.py tests/unit_tests/assets/test_bounded_parallel.py -q --no-cov
+poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+```
+
+Runtime E2E は未実行。今回の変更対象は link screenshot capture の opt-in 並列化で、現行の runtime E2E（video / youtube）は変更経路を直接通らないため、pytest の service contract 検証を完了条件とした。実ブラウザでの `screenshot_parallelism>1` の負荷・描画確認は、Playwright が入った隔離 worker 環境で別途確認する余地が残る。
 
 ## 関連ドキュメント
 

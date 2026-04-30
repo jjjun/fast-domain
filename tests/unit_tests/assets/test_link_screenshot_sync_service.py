@@ -9,6 +9,7 @@ import pytest
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
+from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,
     ScreenshotSyncResult,
@@ -200,6 +201,109 @@ class TestLinkScreenshotSyncService:
         assert opened == [True]
         assert capture.call_count == 2
         assert all(result.status == "synced" for result in results)
+
+    def test_sync_screenshots_uses_bounded_parallel_capture_snapshots(
+        self,
+        tmp_path,
+        monkeypatch,
+    ):
+        links = [
+            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
+            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+        ]
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+        seen_inputs = []
+
+        def fake_parallel_capture(items, *, parallelism):
+            seen_inputs.extend((item.asset_id, item.url) for item in items)
+            assert parallelism == 2
+            return [ParallelOutcome(value=f"png:{item.url}".encode()) for item in items]
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_enabled",
+            True,
+        )
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_parallelism",
+            2,
+        )
+        with patch.object(service, "_query_by_asset_ids", return_value=links):
+            with patch.object(service, "_open_screenshot_browser") as open_browser:
+                with patch.object(
+                    service,
+                    "_capture_screenshot_inputs_parallel",
+                    side_effect=fake_parallel_capture,
+                ):
+                    with patch.object(
+                        service,
+                        "_save_screenshot",
+                        side_effect=lambda link, _: f"assets/link/{link.asset_item_id}.png",
+                    ):
+                        results = service.sync_screenshots(asset_ids=[1, 2])
+
+        open_browser.assert_not_called()
+        assert seen_inputs == [
+            (1, "https://example.com/1"),
+            (2, "https://example.com/2"),
+        ]
+        assert [result.status for result in results] == ["synced", "synced"]
+        assert [link.screenshot_storage_path for link in links] == [
+            "assets/link/1.png",
+            "assets/link/2.png",
+        ]
+
+    def test_sync_screenshots_parallel_capture_preserves_order_and_failure_state(
+        self,
+        tmp_path,
+        monkeypatch,
+    ):
+        links = [
+            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
+            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+        ]
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+
+        def fake_parallel_capture(items, *, parallelism):
+            assert parallelism == 2
+            assert [(item.asset_id, item.url) for item in items] == [
+                (1, "https://example.com/1"),
+                (2, "https://example.com/2"),
+            ]
+            return [
+                ParallelOutcome(error=ValueError("blocked")),
+                ParallelOutcome(value=b"png"),
+            ]
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_enabled",
+            True,
+        )
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_parallelism",
+            2,
+        )
+        with patch.object(service, "_query_by_asset_ids", return_value=links):
+            with patch.object(
+                service,
+                "_capture_screenshot_inputs_parallel",
+                side_effect=fake_parallel_capture,
+            ):
+                with patch.object(
+                    service,
+                    "_save_screenshot",
+                    side_effect=lambda link, _: f"assets/link/{link.asset_item_id}.png",
+                ):
+                    results = service.sync_screenshots(asset_ids=[1, 2])
+
+        assert [result.status for result in results] == ["failed", "synced"]
+        assert links[0].screenshot_sync_status == ScreenshotSyncStatus.FAILED
+        assert links[0].screenshot_retry_count == 1
+        assert links[1].screenshot_sync_status == ScreenshotSyncStatus.SYNCED
+        assert links[1].screenshot_retry_count == 0
+        assert session.rollback.call_count == 1
+        assert session.commit.call_count == 2
 
     def test_sync_screenshots_does_not_open_browser_when_all_items_skip(
         self,
