@@ -226,12 +226,21 @@ Download tasks:
 
 - `assets.youtube.download`
 - `assets.youtube.download-failed`
+- `assets.youtube.delete-downloads`
 
 Clients can request a download through `POST /assets/youtubes/{id}/download-request`.
 The endpoint marks the YouTube asset as `queued`, enqueues
 `assets.youtube.download` for that asset through ARQ, and stores the returned
 TaskLog / ARQ job IDs on the asset. Workers transition the asset to
 `processing`, then to `downloaded` or `failed`.
+
+Admins can delete downloaded media without deleting the parent YouTube asset
+through `DELETE /assets/youtubes/{id}/download`. This removes the stored
+download file paths, clears the download lifecycle state, and sets
+`download_requested=false` so the asset is not immediately picked up by the
+normal download candidate query. The endpoint rejects `queued`, `processing`,
+and `manual` download states. Operators can use `assets.youtube.delete-downloads`
+with explicit `asset_ids` for the same operation from Invoke.
 
 Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
 `poetry run invoke fast-domain.info` in the `[YouTube Downloads]` section.

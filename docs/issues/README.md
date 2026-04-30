@@ -172,3 +172,4 @@ Fast Domain プロジェクトの問題管理。
 - [#106: `*_e2e.py` runtime check の自動オーケストレーションと poetry コマンド整備](completed/106_e2e_runtime_orchestration_for_agents.md)
 - [#107: YouTube asset download API リファクタリング候補の整理と第一弾対応](completed/107_youtube_download_api_refactor_candidates.md)
 - [#108: YouTube download request enqueue/cancel lifecycle の整理](completed/108_youtube_download_request_enqueue_cancel_lifecycle.md)
+- [#109: YouTube asset の download 済み media を削除する endpoint / task](completed/109_youtube_downloaded_media_delete.md)

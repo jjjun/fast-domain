@@ -45,6 +45,7 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemVideoCreateResponse,
     AssetItemYoutubeCreate,
     AssetItemYoutubeCreateResponse,
+    AssetItemYoutubeDownloadDeleteResponse,
     AssetItemYoutubeDownloadRequest,
     AssetItemYoutubeDownloadRequestResponse,
     AssetItemYoutubeDownloadUpdate,
@@ -58,7 +59,11 @@ from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
-from fast_domain.assets.services.youtube_download_service import sanitize_download_error
+from fast_domain.assets.services.youtube_download_service import (
+    delete_youtube_download_files,
+    reset_youtube_download_state,
+    sanitize_download_error,
+)
 from fast_domain.config import config as fast_domain_config
 from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import pagination_params
@@ -689,7 +694,7 @@ async def update_youtube_download_settings(
 ):
     """Update download settings for a YouTube asset."""
     service = AssetItemService(session=session)
-    asset, youtube = await _get_youtube_asset_or_404(
+    _, youtube = await _get_youtube_asset_or_404(
         item_id=item_id,
         session=session,
     )
@@ -790,6 +795,52 @@ async def request_youtube_download(
         "task_log_id": enqueue_result["task_log_id"],
         "arq_job_id": enqueue_result.get("arq_job_id") or None,
         "status": enqueue_result["status"],
+    }
+
+
+@router.delete(
+    "/youtubes/{item_id}/download",
+    response_model=AssetItemYoutubeDownloadDeleteResponse,
+)
+async def delete_youtube_download(
+    item_id: int,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Delete downloaded media files owned by a YouTube asset."""
+    service = AssetItemService(session=session)
+    _, youtube = await _get_youtube_asset_or_404(
+        item_id=item_id,
+        session=session,
+    )
+
+    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
+        raise HTTPException(
+            status_code=409,
+            detail="YouTube download is already processing and cannot be deleted",
+        )
+    if youtube.download_status == YoutubeDownloadStatus.QUEUED:
+        raise HTTPException(
+            status_code=409,
+            detail="Queued YouTube download must be cancelled before deletion",
+        )
+    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
+        raise HTTPException(
+            status_code=409,
+            detail="Manual YouTube download state cannot be deleted through this endpoint",
+        )
+
+    file_deleted = delete_youtube_download_files(youtube)
+    reset_youtube_download_state(youtube)
+    await session.commit()
+
+    asset = await service.get_asset_by_id(
+        item_id,
+        options=AssetItemRepository.detail_load_options(),
+    )
+    return {
+        "item": serialize_asset_item(asset),
+        "file_deleted": file_deleted,
+        "status": "deleted",
     }
 
 

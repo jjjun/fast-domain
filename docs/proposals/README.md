@@ -146,7 +146,8 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 - [005_mine_py_apply_invoke_arq_job_timeout_metadata.md](./005_mine_py_apply_invoke_arq_job_timeout_metadata.md)
 - [006_mine_py_apply_asset_failed_retry_policy.md](./006_mine_py_apply_asset_failed_retry_policy.md)
 - [007_mine_py_apply_video_asset_verification_e2e.md](./007_mine_py_apply_video_asset_verification_e2e.md)
+- [008_client_gui_youtube_download_delete.md](./008_client_gui_youtube_download_delete.md)
 
 ---
 
-最終更新: 2026-04-18
+最終更新: 2026-05-01

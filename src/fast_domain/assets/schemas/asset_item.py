@@ -342,6 +342,14 @@ class AssetItemYoutubeDownloadRequestResponse(BaseModel):
     status: str
 
 
+class AssetItemYoutubeDownloadDeleteResponse(BaseModel):
+    """YouTube downloaded media delete response."""
+
+    item: AssetItemYoutubeResponse
+    file_deleted: bool
+    status: str
+
+
 class AssetItemLinkCreateResponse(BaseModel):
     """Link asset create response."""
 

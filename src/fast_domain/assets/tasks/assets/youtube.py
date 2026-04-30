@@ -115,6 +115,35 @@ def _execute_download_youtube_assets(
     )
 
 
+def _execute_delete_youtube_downloads(*, asset_ids: list[int]) -> dict:
+    from fast_domain.assets.services.youtube_download_service import (
+        YoutubeDownloadService,
+    )
+
+    with _db_manager.get_sync_session() as session:
+        service = YoutubeDownloadService(session=session)
+        results = service.delete_downloads(asset_ids=asset_ids)
+
+    return _build_task_result(
+        mode="asset_ids",
+        results=results,
+        status_groups={
+            "deleted_count": {"deleted"},
+            "failed_count": {"failed"},
+            "skipped_count": {
+                "skipped_manual",
+                "skipped_processing",
+                "skipped_queued",
+                "not_found",
+            },
+        },
+        result_serializer=lambda result: _serialize_result_fields(
+            result,
+            ("asset_id", "status", "message", "file_deleted"),
+        ),
+    )
+
+
 def _parse_download_mode(mode: str) -> str:
     normalized = (mode or "").strip().lower()
     valid_modes = {"new", "failed", "all"}
@@ -203,3 +232,11 @@ def download_failed(
         max_retries=max_retries,
         force=force,
     )
+
+
+@task(track=True, api_enabled=True, item_scoped=True, name="delete-downloads")
+def delete_downloads(c, asset_ids: str = None):
+    """Delete downloaded media files owned by selected YouTube assets."""
+    if asset_ids is None or not str(asset_ids).strip():
+        raise ValueError("asset_ids is required")
+    return _execute_delete_youtube_downloads(asset_ids=_parse_asset_ids(asset_ids))

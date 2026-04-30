@@ -34,6 +34,7 @@ YouTube download settings:
 
 - `PATCH /assets/youtubes/{item_id}/download`
 - `POST /assets/youtubes/{item_id}/download-request`
+- `DELETE /assets/youtubes/{item_id}/download`
 
 Tag endpoints:
 
@@ -117,6 +118,26 @@ stored ARQ job id, the asset is reset to `download_status="none"` and stored
 TaskLog / ARQ ids are cleared. If ARQ abort fails, the endpoint returns `409`.
 If the asset is already `processing`, the endpoint returns `409` because running
 `yt-dlp` work is not force-cancelled through this settings endpoint.
+
+`DELETE /assets/youtubes/{item_id}/download` deletes only the downloaded media
+files owned by the YouTube asset. It does not delete the parent asset, YouTube
+metadata, thumbnail file, tags, source, or visibility setting. After deletion,
+the response has `download_content_url`, `download_audio_content_url`, and
+`download_video_content_url` set to `null`.
+
+The delete endpoint resets download state to a non-requested state:
+
+- `download_requested=false`
+- `download_status="none"`
+- stored download paths cleared
+- stored download sizes reset to `0`
+- TaskLog / ARQ job ids cleared
+- started / finished / downloaded timestamps cleared
+- `download_error=""`
+
+`download_mode` is preserved. The endpoint returns `409` for `queued`,
+`processing`, and `manual` states so queued/running/operator-managed work is not
+silently removed.
 
 ## Create Flow
 
@@ -277,6 +298,11 @@ Effects:
 - owned file is removed for file-backed assets
 - owned YouTube thumbnail and downloaded media files are removed
 - DB row is physically removed
+
+YouTube downloaded media can also be removed without purging the parent asset:
+
+- `DELETE /assets/youtubes/{item_id}/download`
+- `assets.youtube.delete-downloads` with explicit `asset_ids`
 
 ## Examples
 

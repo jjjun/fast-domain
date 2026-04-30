@@ -64,6 +64,16 @@ class YoutubeDownloadResult:
         self.message = message
 
 
+@dataclass
+class YoutubeDownloadDeleteResult:
+    """Result of deleting downloaded media owned by a YouTube asset."""
+
+    asset_id: int
+    status: str
+    message: str = ""
+    file_deleted: bool = False
+
+
 class YoutubeDlpDownloadClient:
     """Small wrapper around the yt-dlp executable."""
 
@@ -243,6 +253,20 @@ class YoutubeDownloadService:
             return YoutubeDownloadResult(youtube_asset_id, "not_found")
         return self._download_model(asset.youtube, force=force)
 
+    def delete_download(self, youtube_asset_id: int) -> YoutubeDownloadDeleteResult:
+        asset = self.asset_repo.get_by_id(
+            youtube_asset_id,
+            options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+        )
+        if asset is None or asset.type != AssetType.YOUTUBE or asset.youtube is None:
+            return YoutubeDownloadDeleteResult(youtube_asset_id, "not_found")
+        return self._delete_download_model(asset.youtube)
+
+    def delete_downloads(self, *, asset_ids: list[int]) -> list[YoutubeDownloadDeleteResult]:
+        if not asset_ids:
+            return []
+        return [self.delete_download(asset_id) for asset_id in asset_ids]
+
     def download_assets(
         self,
         *,
@@ -333,6 +357,30 @@ class YoutubeDownloadService:
                 ),
                 rollback_before_mark=False,
             )
+
+    def _delete_download_model(
+        self,
+        youtube: AssetItemYoutubeModel,
+    ) -> YoutubeDownloadDeleteResult:
+        asset_id = youtube.asset_item_id
+        if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
+            return YoutubeDownloadDeleteResult(asset_id, "skipped_processing")
+        if youtube.download_status == YoutubeDownloadStatus.QUEUED:
+            return YoutubeDownloadDeleteResult(asset_id, "skipped_queued")
+        if youtube.download_status == YoutubeDownloadStatus.MANUAL:
+            return YoutubeDownloadDeleteResult(asset_id, "skipped_manual")
+
+        file_deleted = delete_youtube_download_files(
+            youtube,
+            upload_root=self.upload_root,
+        )
+        reset_youtube_download_state(youtube)
+        self.session.commit()
+        return YoutubeDownloadDeleteResult(
+            asset_id,
+            "deleted",
+            file_deleted=file_deleted,
+        )
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemYoutubeModel]:
         return (
@@ -505,3 +553,75 @@ def sanitize_download_error(value: Any, *, max_length: int = 2048) -> str:
         if len(chars) >= max_length:
             break
     return "".join(chars).strip()
+
+
+def reset_youtube_download_state(youtube: AssetItemYoutubeModel) -> None:
+    """Clear downloaded media state while preserving metadata and preferred mode."""
+    youtube.download_requested = False
+    youtube.download_status = YoutubeDownloadStatus.NONE
+    youtube.download_task_log_id = None
+    youtube.download_arq_job_id = None
+    youtube.download_storage_path = None
+    youtube.download_audio_storage_path = None
+    youtube.download_video_storage_path = None
+    youtube.download_size_bytes = 0
+    youtube.download_audio_size_bytes = 0
+    youtube.download_video_size_bytes = 0
+    youtube.downloaded_at = None
+    youtube.download_requested_at = None
+    youtube.download_started_at = None
+    youtube.download_finished_at = None
+    youtube.download_error = ""
+
+
+def delete_youtube_download_files(
+    youtube: AssetItemYoutubeModel,
+    *,
+    upload_root: Path | None = None,
+) -> bool:
+    """Delete downloaded media files owned by a YouTube detail row."""
+    root = (
+        upload_root
+        if upload_root is not None
+        else Path(
+            fast_domain_config.files.resolve_upload_path(
+                fast_domain_config.data_path
+            )
+            or "."
+        )
+    )
+    file_deleted = False
+    for storage_path in {
+        path
+        for path in [
+            youtube.download_storage_path,
+            youtube.download_audio_storage_path,
+            youtube.download_video_storage_path,
+        ]
+        if path
+    }:
+        if _delete_download_file(storage_path, upload_root=root):
+            file_deleted = True
+    return file_deleted
+
+
+def _delete_download_file(storage_path: str, *, upload_root: Path) -> bool:
+    if not storage_path:
+        return False
+
+    file_path = Path(storage_path)
+    if not file_path.is_absolute():
+        file_path = upload_root / storage_path
+
+    try:
+        resolved_root = upload_root.resolve()
+        resolved_file = file_path.resolve()
+        resolved_file.relative_to(resolved_root)
+    except (OSError, ValueError):
+        return False
+
+    if not resolved_file.exists() or not resolved_file.is_file():
+        return False
+
+    resolved_file.unlink()
+    return True

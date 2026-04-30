@@ -1,4 +1,5 @@
 from fast_domain.assets.tasks.assets.youtube import (
+    delete_downloads,
     download,
     download_failed,
     sync_thumbnails,
@@ -219,3 +220,36 @@ def test_download_failed_uses_failed_mode_with_retry_policy(monkeypatch):
         "max_retries": 2,
         "force": True,
     }
+
+
+def test_delete_downloads_requires_asset_ids():
+    try:
+        delete_downloads.body(None)
+    except ValueError as exc:
+        assert "asset_ids is required" in str(exc)
+    else:
+        raise AssertionError("Expected missing asset_ids to raise ValueError")
+
+
+def test_delete_downloads_passes_asset_ids(monkeypatch):
+    captured = {}
+
+    def fake_execute(*, asset_ids):
+        captured["asset_ids"] = asset_ids
+        return {
+            "mode": "asset_ids",
+            "deleted_count": 0,
+            "failed_count": 0,
+            "skipped_count": 0,
+            "results": [],
+        }
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_delete_youtube_downloads",
+        fake_execute,
+    )
+
+    result = delete_downloads.body(None, asset_ids="1,2")
+
+    assert captured == {"asset_ids": [1, 2]}
+    assert result["mode"] == "asset_ids"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -232,3 +233,102 @@ def test_youtube_download_service_treats_queued_as_new_candidate(
     assert [result.asset_id for result in results] == [queued.asset_item_id]
     assert queued.download_status == YoutubeDownloadStatus.DOWNLOADED
     assert failed.download_status == YoutubeDownloadStatus.FAILED
+
+
+def test_youtube_download_service_deletes_downloaded_media(
+    db_test,
+    configure_upload_dirs,
+):
+    audio_path = configure_upload_dirs / "assets" / "youtube" / "audio.m4a"
+    video_path = configure_upload_dirs / "assets" / "youtube" / "video.mp4"
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
+    audio_path.write_bytes(b"audio")
+    video_path.write_bytes(b"video")
+
+    youtube = _make_youtube_asset(
+        db_test,
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+    )
+    youtube.download_audio_storage_path = "assets/youtube/audio.m4a"
+    youtube.download_video_storage_path = "assets/youtube/video.mp4"
+    youtube.download_audio_size_bytes = len(b"audio")
+    youtube.download_video_size_bytes = len(b"video")
+    youtube.downloaded_at = datetime.now(timezone.utc)
+    youtube.download_started_at = datetime.now(timezone.utc)
+    youtube.download_finished_at = datetime.now(timezone.utc)
+    youtube.download_task_log_id = 123
+    youtube.download_arq_job_id = "job-123"
+    db_test.commit()
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.delete_download(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "deleted"
+    assert result.file_deleted is True
+    assert audio_path.exists() is False
+    assert video_path.exists() is False
+    assert youtube.download_requested is False
+    assert youtube.download_status == YoutubeDownloadStatus.NONE
+    assert youtube.download_audio_storage_path is None
+    assert youtube.download_video_storage_path is None
+    assert youtube.download_audio_size_bytes == 0
+    assert youtube.download_video_size_bytes == 0
+    assert youtube.downloaded_at is None
+    assert youtube.download_started_at is None
+    assert youtube.download_finished_at is None
+    assert youtube.download_task_log_id is None
+    assert youtube.download_arq_job_id is None
+
+
+def test_youtube_download_service_delete_is_idempotent_when_file_missing(
+    db_test,
+    configure_upload_dirs,
+):
+    youtube = _make_youtube_asset(
+        db_test,
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+    )
+    youtube.download_storage_path = "assets/youtube/missing.mp4"
+    youtube.download_size_bytes = 10
+    db_test.commit()
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.delete_download(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "deleted"
+    assert result.file_deleted is False
+    assert youtube.download_storage_path is None
+    assert youtube.download_size_bytes == 0
+    assert youtube.download_requested is False
+    assert youtube.download_status == YoutubeDownloadStatus.NONE
+
+
+def test_youtube_download_service_refuses_active_lifecycle_states(
+    db_test,
+    configure_upload_dirs,
+):
+    queued = _make_youtube_asset(
+        db_test,
+        download_status=YoutubeDownloadStatus.QUEUED,
+        video_id="queueddel01",
+    )
+    processing = _make_youtube_asset(
+        db_test,
+        download_status=YoutubeDownloadStatus.PROCESSING,
+        video_id="processdel1",
+    )
+    manual = _make_youtube_asset(
+        db_test,
+        download_status=YoutubeDownloadStatus.MANUAL,
+        video_id="manualdel01",
+    )
+
+    service = YoutubeDownloadService(session=db_test)
+
+    assert service.delete_download(queued.asset_item_id).status == "skipped_queued"
+    assert service.delete_download(processing.asset_item_id).status == "skipped_processing"
+    assert service.delete_download(manual.asset_item_id).status == "skipped_manual"

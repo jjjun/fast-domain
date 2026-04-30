@@ -623,6 +623,121 @@ async def test_update_youtube_download_settings_rejects_processing_cancel(
 
 
 @pytest.mark.asyncio
+async def test_delete_youtube_download_media_resets_download_state(
+    assets_api_client,
+    configure_upload_dirs,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+
+    mock_metadata = {
+        "video_id": "del123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=del123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/del123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    download_path = configure_upload_dirs / "assets" / "youtube" / "download.mp4"
+    download_path.parent.mkdir(parents=True, exist_ok=True)
+    download_path.write_bytes(b"downloaded media")
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download delete target",
+            "youtube_url": "https://www.youtube.com/watch?v=del123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored.download_requested = True
+    stored.download_status = YoutubeDownloadStatus.DOWNLOADED
+    stored.download_storage_path = "assets/youtube/download.mp4"
+    stored.download_size_bytes = len(b"downloaded media")
+    stored.download_task_log_id = 123
+    stored.download_arq_job_id = "job-delete"
+    await async_db_test.commit()
+
+    response = assets_api_client.delete(f"/assets/youtubes/{item_id}/download")
+
+    assert response.status_code == 200
+    body = response.json()
+    item = body["item"]
+    assert body["status"] == "deleted"
+    assert body["file_deleted"] is True
+    assert item["download_requested"] is False
+    assert item["download_status"] == "none"
+    assert item["download_task_log_id"] is None
+    assert item["download_arq_job_id"] is None
+    assert item["download_content_url"] is None
+    assert item["download_audio_content_url"] is None
+    assert item["download_video_content_url"] is None
+    assert download_path.exists() is False
+
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    assert stored.download_requested is False
+    assert stored.download_status.value == "none"
+    assert stored.download_storage_path is None
+    assert stored.download_size_bytes == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_youtube_download_media_rejects_processing(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+
+    mock_metadata = {
+        "video_id": "dpr123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=dpr123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/dpr123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download delete processing target",
+            "youtube_url": "https://www.youtube.com/watch?v=dpr123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored.download_status = YoutubeDownloadStatus.PROCESSING
+    await async_db_test.commit()
+
+    response = assets_api_client.delete(f"/assets/youtubes/{item_id}/download")
+
+    assert response.status_code == 409
+    assert "processing" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_request_youtube_download_rejects_manual_status(
     assets_api_client,
     monkeypatch: pytest.MonkeyPatch,
