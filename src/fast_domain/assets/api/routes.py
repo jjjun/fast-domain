@@ -16,6 +16,7 @@ from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, As
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
     ThumbnailSyncStatus,
     YoutubeDownloadStatus,
 )
@@ -694,6 +695,8 @@ async def update_youtube_download_settings(
     )
 
     if payload.download_requested is not None:
+        if payload.download_requested is False:
+            await _cancel_youtube_download_request_if_queued(youtube)
         youtube.download_requested = payload.download_requested
     if payload.download_mode is not None:
         youtube.download_mode = payload.download_mode
@@ -746,7 +749,7 @@ async def request_youtube_download(
     youtube.download_requested = True
     if payload.download_mode is not None:
         youtube.download_mode = payload.download_mode
-    youtube.download_status = YoutubeDownloadStatus.QUEUED
+    youtube.download_status = YoutubeDownloadStatus.NONE
     youtube.download_requested_at = now
     youtube.download_started_at = None
     youtube.download_finished_at = None
@@ -774,6 +777,8 @@ async def request_youtube_download(
     await session.refresh(asset.youtube)
     asset.youtube.download_task_log_id = int(enqueue_result["task_log_id"])
     asset.youtube.download_arq_job_id = enqueue_result.get("arq_job_id") or None
+    if asset.youtube.download_status == YoutubeDownloadStatus.NONE:
+        asset.youtube.download_status = YoutubeDownloadStatus.QUEUED
     await session.commit()
 
     asset = await service.get_asset_by_id(
@@ -804,6 +809,47 @@ async def _mark_youtube_download_enqueue_failed(
     youtube.download_error = sanitize_download_error(f"Failed to enqueue YouTube download: {exc}")
     youtube.download_finished_at = datetime.now(timezone.utc)
     await session.commit()
+
+
+async def _cancel_youtube_download_request_if_queued(
+    youtube: AssetItemYoutubeModel,
+) -> None:
+    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
+        raise HTTPException(
+            status_code=409,
+            detail="YouTube download is already processing and cannot be cancelled",
+        )
+    if youtube.download_status != YoutubeDownloadStatus.QUEUED:
+        return
+
+    if youtube.download_arq_job_id:
+        try:
+            aborted = await _abort_arq_job(youtube.download_arq_job_id)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Failed to cancel queued YouTube download job: {exc}",
+            ) from exc
+        if not aborted:
+            raise HTTPException(
+                status_code=409,
+                detail="Queued YouTube download job could not be cancelled",
+            )
+
+    youtube.download_status = YoutubeDownloadStatus.NONE
+    youtube.download_task_log_id = None
+    youtube.download_arq_job_id = None
+    youtube.download_started_at = None
+    youtube.download_finished_at = None
+    youtube.download_error = ""
+
+
+async def _abort_arq_job(arq_job_id: str) -> bool:
+    from arq.jobs import Job
+    from fast_domain.arq.dependencies import get_redis_pool
+
+    redis = await get_redis_pool()
+    return await Job(arq_job_id, redis).abort(timeout=1)
 
 
 @router.put("/youtubes/{item_id}/thumbnail")

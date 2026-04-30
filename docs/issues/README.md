@@ -59,8 +59,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#108: YouTube download request enqueue/cancel lifecycle の整理](active/108_youtube_download_request_enqueue_cancel_lifecycle.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -173,3 +171,4 @@ Fast Domain プロジェクトの問題管理。
 - [#105: YouTube download request parallel enqueue](completed/105_youtube_download_request_parallel_enqueue.md)
 - [#106: `*_e2e.py` runtime check の自動オーケストレーションと poetry コマンド整備](completed/106_e2e_runtime_orchestration_for_agents.md)
 - [#107: YouTube asset download API リファクタリング候補の整理と第一弾対応](completed/107_youtube_download_api_refactor_candidates.md)
+- [#108: YouTube download request enqueue/cancel lifecycle の整理](completed/108_youtube_download_request_enqueue_cancel_lifecycle.md)

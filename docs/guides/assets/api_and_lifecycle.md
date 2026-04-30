@@ -79,9 +79,11 @@ enabled. The endpoint:
 
 1. sets `download_requested=true`
 2. optionally updates `download_mode`
-3. sets `download_status="queued"` and `download_requested_at`
+3. stores `download_requested_at` while keeping `download_status="none"`
 4. enqueues `assets.youtube.download` for the single asset with `force=false`
 5. stores `download_task_log_id` and `download_arq_job_id`
+6. sets `download_status="queued"` if the worker has not already advanced the
+   asset state
 
 The endpoint returns `409` when the asset is already `queued` / `processing`, or
 when `download_status="manual"`. `manual` means operator-managed download state;
@@ -92,9 +94,13 @@ that skip behavior.
 `download_arq_job_id` is nullable. If ARQ does not return a job id, API responses
 return `null` rather than an empty string.
 
-If enqueue fails after the asset has been marked queued, the endpoint marks the
-download as `failed`, stores a sanitized failure message in `download_error`, and
-returns `503`.
+The endpoint does not persist `download_status="queued"` before ARQ enqueue
+succeeds. If enqueue fails, the asset is marked `failed`, no TaskLog / ARQ job id
+is stored on the asset, a sanitized failure message is stored in
+`download_error`, and the endpoint returns `503`. If the API process stops after
+`download_requested=true` is committed but before enqueue completes, the asset
+remains `download_status="none"` and can be picked up by the normal download
+task candidate query instead of becoming a stale queued request with no job id.
 
 The worker sets `download_status="processing"` and `download_started_at` when
 it begins the item. It then sets `download_status="downloaded"` with
@@ -104,8 +110,13 @@ it begins the item. It then sets `download_status="downloaded"` with
 `downloaded_at` is retained as a compatibility alias for successful downloads.
 New clients should use `download_finished_at` for lifecycle state.
 
-`PATCH /assets/youtubes/{item_id}/download` updates stored settings only. It does
-not cancel an already queued ARQ job.
+`PATCH /assets/youtubes/{item_id}/download` updates stored settings. When
+`download_requested=false` is sent for a `queued` asset, the endpoint attempts to
+abort the stored ARQ job id. If abort succeeds, or if the queued asset has no
+stored ARQ job id, the asset is reset to `download_status="none"` and stored
+TaskLog / ARQ ids are cleared. If ARQ abort fails, the endpoint returns `409`.
+If the asset is already `processing`, the endpoint returns `409` because running
+`yt-dlp` work is not force-cancelled through this settings endpoint.
 
 ## Create Flow
 

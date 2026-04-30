@@ -450,6 +450,179 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
 
 
 @pytest.mark.asyncio
+async def test_request_youtube_download_enqueue_failure_marks_failed_without_queued_job(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.config import config
+
+    mock_metadata = {
+        "video_id": "fail123xyz0",
+        "youtube_url": "https://www.youtube.com/watch?v=fail123xyz0",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/fail123xyz0/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(config.arq, "enable", True)
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    async def fake_enqueue(task_name, **kwargs):
+        raise RuntimeError("redis unavailable\nwith control\tchars")
+
+    monkeypatch.setattr(
+        "fast_domain.assets.api.routes.enqueue_invoke_task_allowing_duplicate_task_log",
+        fake_enqueue,
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download request enqueue failure target",
+            "youtube_url": "https://www.youtube.com/watch?v=fail123xyz0",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    response = assets_api_client.post(
+        f"/assets/youtubes/{item_id}/download-request",
+        json={},
+    )
+
+    assert response.status_code == 503
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    assert stored.download_requested is True
+    assert stored.download_status.value == "failed"
+    assert stored.download_task_log_id is None
+    assert stored.download_arq_job_id is None
+    assert stored.download_error == (
+        "Failed to enqueue YouTube download: redis unavailable with control chars"
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_youtube_download_settings_cancels_queued_job(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+
+    mock_metadata = {
+        "video_id": "can123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=can123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/can123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+    abort_job = AsyncMock(return_value=True)
+    monkeypatch.setattr("fast_domain.assets.api.routes._abort_arq_job", abort_job)
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Queued cancel target",
+            "youtube_url": "https://www.youtube.com/watch?v=can123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored.download_requested = True
+    stored.download_status = YoutubeDownloadStatus.QUEUED
+    stored.download_task_log_id = 123
+    stored.download_arq_job_id = "job-cancel"
+    await async_db_test.commit()
+
+    response = assets_api_client.patch(
+        f"/assets/youtubes/{item_id}/download",
+        json={"download_requested": False},
+    )
+
+    assert response.status_code == 200
+    item = response.json()["item"]
+    assert item["download_requested"] is False
+    assert item["download_status"] == "none"
+    assert item["download_task_log_id"] is None
+    assert item["download_arq_job_id"] is None
+    abort_job.assert_awaited_once_with("job-cancel")
+
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    assert stored.download_requested is False
+    assert stored.download_status.value == "none"
+    assert stored.download_task_log_id is None
+    assert stored.download_arq_job_id is None
+
+
+@pytest.mark.asyncio
+async def test_update_youtube_download_settings_rejects_processing_cancel(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+
+    mock_metadata = {
+        "video_id": "pro123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=pro123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/pro123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Processing cancel target",
+            "youtube_url": "https://www.youtube.com/watch?v=pro123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored.download_requested = True
+    stored.download_status = YoutubeDownloadStatus.PROCESSING
+    stored.download_task_log_id = 456
+    stored.download_arq_job_id = "job-processing"
+    await async_db_test.commit()
+
+    response = assets_api_client.patch(
+        f"/assets/youtubes/{item_id}/download",
+        json={"download_requested": False},
+    )
+
+    assert response.status_code == 409
+    assert "processing" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_request_youtube_download_rejects_manual_status(
     assets_api_client,
     monkeypatch: pytest.MonkeyPatch,

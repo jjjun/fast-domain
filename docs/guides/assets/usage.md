@@ -113,9 +113,16 @@ Use `PATCH /assets/youtubes/{id}/download` to change those settings after create
 
 Use `POST /assets/youtubes/{id}/download-request` when a client wants to request
 an immediate worker-backed download for one YouTube asset. The request body may
-include `download_mode`; the server sets `download_requested=true`, marks the
-asset `download_status="queued"`, enqueues `assets.youtube.download` through
-ARQ, and returns `task_log_id` / `arq_job_id` for task polling.
+include `download_mode`; the server sets `download_requested=true`, enqueues
+`assets.youtube.download` through ARQ, then marks the asset
+`download_status="queued"` with `task_log_id` / `arq_job_id` for task polling.
+If enqueue fails, the asset is marked `failed` and is never left in `queued`
+without an ARQ job id.
+
+Sending `download_requested=false` to `PATCH /assets/youtubes/{id}/download`
+attempts to abort a queued ARQ job. Successful queued cancellation resets the
+download state to `none`. Downloads already in `processing` are not cancelled by
+the settings endpoint and return `409`.
 
 YouTube download lifecycle fields in the asset response:
 
