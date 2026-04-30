@@ -186,19 +186,28 @@ poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-co
 Runtime API E2E checks:
 
 ```bash
-poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+poetry run e2e video --cases all
 ```
 
 When YouTube asset download behavior is affected, also run:
 
 ```bash
-poetry run python -m fast_domain.scripts.youtube_asset_download_e2e
+poetry run e2e youtube
 ```
 
-These runtime checks require a running API server, an admin user, writable upload
-storage, the task API, and the relevant external tools. If a runtime E2E check
-cannot be run in the current environment, record the reason in the final work
-summary and make clear which risk remains unverified.
+To run both runtime checks in sequence:
+
+```bash
+poetry run e2e all
+```
+
+The `e2e` command starts the API server when `--base-url` is not already
+reachable, sets `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process,
+ensures the configured admin user can log in, runs the selected runtime check,
+and stops a server it started. These runtime checks still require a working DB,
+writable upload storage, the task API, and the relevant external tools. If a
+runtime E2E check cannot be run in the current environment, record the reason in
+the final work summary and make clear which risk remains unverified.
 
 ## Runtime Check Helper
 
@@ -231,8 +240,15 @@ API server and exercise real external/runtime tools.
 
 Current scripts:
 
+- `poetry run e2e all`
+- `poetry run e2e youtube`
+- `poetry run e2e video --cases all`
 - `python -m fast_domain.scripts.youtube_asset_download_e2e`
 - `python -m fast_domain.scripts.video_asset_verification_e2e`
+
+Prefer `poetry run e2e ...` for agent-driven checks because it orchestrates the
+server lifecycle and admin login setup. The direct `python -m ...` commands are
+kept for cases where a downstream project already manages the runtime server.
 
 `video_asset_verification_e2e` verifies the generic assets contract for real
 multipart uploads, `assets.verify`, media delivery, soft delete, and purge. It

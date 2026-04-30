@@ -167,10 +167,12 @@ That internal detail should remain server-side.
 For manual runtime verification of the YouTube download flow, use:
 
 ```bash
-poetry run python -m fast_domain.scripts.youtube_asset_download_e2e \
+poetry run e2e youtube
 ```
 
-The script talks to a running API server and checks:
+The command starts the API server when needed, ensures the configured admin user
+can log in, runs the YouTube E2E script, and stops a server it started. The check
+covers:
 
 - admin login
 - `/info` YouTube download readiness
@@ -183,6 +185,7 @@ The script talks to a running API server and checks:
 The purge step targets only the asset created by the script. For a server-wide
 runtime override, `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` can also be set
 before starting the API server, but do not use that setting for normal operation.
+The `e2e` command applies that override automatically for the E2E process.
 
 `youtube_api_key` is not required for this check. YouTube metadata enrichment uses
 the API key when configured, but the actual media download is performed by
@@ -199,18 +202,21 @@ fast-domain port before starting the server:
 FAST_DOMAIN_SERVER_PORT=8111
 ```
 
-Then restart the server and run the script without `--base-url`; it will use the
-configured port from runtime config.
+Then run the command without `--base-url`; it will use the configured port from
+runtime config. If you already manage the server externally, pass `--no-server`
+or `--base-url` before the subcommand.
 
 ## Runtime Video Verification E2E Check
 
 For manual runtime verification of generic video metadata verification, use:
 
 ```bash
-poetry run python -m fast_domain.scripts.video_asset_verification_e2e
+poetry run e2e video
 ```
 
-The script talks to a running API server and checks:
+The command starts the API server when needed, ensures the configured admin user
+can log in, runs the video verification E2E script, and stops a server it
+started. The check covers:
 
 - admin login
 - `/info` assets readiness
@@ -230,7 +236,7 @@ By default the script runs:
 Run every available case, including mixed video and audio/image regression checks:
 
 ```bash
-poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+poetry run e2e video --cases all
 ```
 
 The script uses `--fixture-dir` when you want to point it at existing fixture
@@ -250,3 +256,11 @@ Required fixture names are:
 This is a runtime check, not a pytest replacement. Use it when you need to
 confirm the real server, upload storage, task API, ffprobe, and purge path work
 together.
+
+The direct module entrypoints remain available when a downstream project already
+owns server startup and cleanup:
+
+```bash
+poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+poetry run python -m fast_domain.scripts.youtube_asset_download_e2e
+```

@@ -51,6 +51,7 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.scripts]
 server = "fast_domain.run:main"
+e2e = "fast_domain.scripts.run_e2e:main"
 fast-domain-info = "fast_domain.info.cli:main"
 asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 

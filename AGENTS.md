@@ -2,11 +2,12 @@
 
 ## 基本方針
 
-このリポジトリの実装事実は `docs/guides/` を基準に判断してください。  
-feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/README.md](docs/guides/README.md) を参照します。
+このリポジトリの実装事実は `docs/guides/` を基準に判断してください。
+feature 構成、設定名、読み順、推奨運用は、まず
+`docs/guides/README.md` を参照します。
 
-`AGENTS.md` は Codex 向けの作業ルールを持ちます。  
-実装事実の長い説明はここに重複記載せず、guide への入口だけを示します。
+`AGENTS.md` は Codex 向けの作業ルールを持ちます。実装事実の長い説明は
+ここに重複記載せず、guide への入口だけを示します。
 
 ## 最初に確認する資料
 
@@ -31,7 +32,7 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 必ず最初に:
 
 - `docs/guides/config_hook.md`
-- （`submod/repom` が存在する環境では）`submod/repom/docs/guides/features/config_hook_guide.md`
+- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する環境）
 
 ### 新機能を追加するとき
 
@@ -51,6 +52,17 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 
 - `docs/guides/assets/README.md`
 - `docs/guides/testing/assets_testing.md`
+
+assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺を
+変更した場合は、該当する runtime E2E も実行対象に含めます。
+
+```bash
+poetry run e2e video --cases all
+poetry run e2e youtube
+poetry run e2e all
+```
+
+runtime E2E を実行できない場合は、環境上の理由と未検証リスクを最終報告に明記します。
 
 ### auth / invoke / info / files を触るとき
 
@@ -112,4 +124,4 @@ feature 構成、設定名、読み順、推奨運用は、まず [docs/guides/R
 
 ---
 
-**最終更新:** 2026-04-29
+**最終更新:** 2026-04-30

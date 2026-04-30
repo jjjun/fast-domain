@@ -15,6 +15,12 @@ def test_parse_modes_deduplicates_and_preserves_order() -> None:
     ]
 
 
+def test_parse_modes_expands_all() -> None:
+    assert script.parse_modes("normal,all,normal") == list(
+        script.DOWNLOAD_MODE_URL_FIELDS
+    )
+
+
 def test_parse_modes_rejects_unknown_mode() -> None:
     with pytest.raises(argparse.ArgumentTypeError):
         script.parse_modes("normal,unknown")

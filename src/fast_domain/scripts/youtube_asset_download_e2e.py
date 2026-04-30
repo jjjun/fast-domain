@@ -54,21 +54,21 @@ class CheckConfig:
 
 
 def parse_modes(raw_modes: str) -> list[str]:
-    modes = [mode.strip() for mode in raw_modes.split(",") if mode.strip()]
-    if not modes:
+    raw_values = [mode.strip() for mode in raw_modes.split(",") if mode.strip()]
+    if not raw_values:
         raise argparse.ArgumentTypeError("at least one download mode is required")
 
-    invalid = [mode for mode in modes if mode not in DOWNLOAD_MODE_URL_FIELDS]
-    if invalid:
-        choices = ", ".join(DOWNLOAD_MODE_URL_FIELDS)
-        raise argparse.ArgumentTypeError(
-            f"invalid download mode(s): {', '.join(invalid)}; choices: {choices}"
-        )
-
     deduplicated: list[str] = []
-    for mode in modes:
-        if mode not in deduplicated:
-            deduplicated.append(mode)
+    for raw_value in raw_values:
+        modes = DOWNLOAD_MODE_URL_FIELDS if raw_value == "all" else (raw_value,)
+        for mode in modes:
+            if mode not in DOWNLOAD_MODE_URL_FIELDS:
+                choices = ", ".join((*DOWNLOAD_MODE_URL_FIELDS, "all"))
+                raise argparse.ArgumentTypeError(
+                    f"invalid download mode: {mode}; choices: {choices}"
+                )
+            if mode not in deduplicated:
+                deduplicated.append(mode)
     return deduplicated
 
 
@@ -135,7 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--modes",
         type=parse_modes,
         default=list(DOWNLOAD_MODE_URL_FIELDS),
-        help="comma-separated modes: normal,audio_only,video_only,split_av",
+        help="comma-separated modes: normal,audio_only,video_only,split_av,all",
     )
     parser.add_argument(
         "--title-prefix",
