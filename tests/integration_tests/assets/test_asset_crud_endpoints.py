@@ -394,7 +394,7 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
         }
 
     monkeypatch.setattr(
-        "fast_domain.assets.api.routes.enqueue_invoke_task",
+        "fast_domain.assets.api.routes.enqueue_invoke_task_allowing_duplicate_task_log",
         fake_enqueue,
     )
 

@@ -169,3 +169,4 @@ Fast Domain プロジェクトの問題管理。
 - [#101: Video asset verification API E2E check script](completed/101_video_asset_verification_api_e2e_script.md)
 - [#102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足の棚卸し](completed/102_assets_refactoring_perf_security_structure_tests.md)
 - [#104: YouTube download request lifecycle status](completed/104_youtube_download_request_lifecycle_status.md)
+- [#105: YouTube download request parallel enqueue](completed/105_youtube_download_request_parallel_enqueue.md)

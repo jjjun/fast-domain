@@ -71,7 +71,7 @@ from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
-    enqueue_invoke_task,
+    enqueue_invoke_task_allowing_duplicate_task_log,
 )
 
 router = APIRouter(
@@ -725,7 +725,7 @@ async def request_youtube_download(
     await session.commit()
 
     try:
-        enqueue_result = await enqueue_invoke_task(
+        enqueue_result = await enqueue_invoke_task_allowing_duplicate_task_log(
             "assets.youtube.download",
             asset_ids=str(item_id),
             force=True,

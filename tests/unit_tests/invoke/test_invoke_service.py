@@ -1,4 +1,5 @@
 import pytest
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fast_domain.invoke.registry import CachedTaskMetadata, TaskRegistryNotReadyError
@@ -8,6 +9,8 @@ from fast_domain.invoke.service import (
     TaskMetadata,
     TaskNotApiEnabledError,
     TaskNotFoundError,
+    enqueue_invoke_task,
+    enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
     get_cron_configured_tasks,
     get_api_enabled_tasks,
@@ -294,3 +297,166 @@ class TestExecuteInvokeTask:
 
         assert result.status == "success"
         assert result.task_log_id is None
+
+
+class TestEnqueueInvokeTask:
+    @pytest.mark.asyncio
+    async def test_duplicate_allowed_helper_disables_duplicate_check_for_task_log(
+        self,
+        monkeypatch,
+    ):
+        created_settings = {}
+        captured_job = {}
+
+        class FakeTaskLogManager:
+            def __init__(self, settings):
+                created_settings.update(settings)
+
+            def create(self, task_name, *, status):
+                assert task_name == "assets.youtube.download"
+                assert status == "queued"
+                return 123
+
+            def _get_db_session(self):
+                class SessionContext:
+                    def __enter__(self):
+                        return object()
+
+                    def __exit__(self, exc_type, exc, tb):
+                        return False
+
+                return SessionContext()
+
+        class FakeTaskLogRepository:
+            def __init__(self, session):
+                self.session = session
+
+            def get_by_id(self, task_log_id):
+                return SimpleNamespace(id=task_log_id, arq_job_id=None)
+
+        class FakeRedis:
+            async def enqueue_job(self, job_name, *, task_log_id, kwargs):
+                captured_job.update(
+                    {
+                        "job_name": job_name,
+                        "task_log_id": task_log_id,
+                        "kwargs": kwargs,
+                    }
+                )
+                return SimpleNamespace(job_id="job-123")
+
+        async def fake_get_redis_pool():
+            return FakeRedis()
+
+        task = Mock(api_enabled=True)
+        monkeypatch.setattr("fast_domain.invoke.service.get_task_by_name", lambda _name: task)
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
+        monkeypatch.setattr(
+            "fast_domain.invoke.repository.TaskLogRepository",
+            FakeTaskLogRepository,
+        )
+        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.arq.invoke_bridge.get_invoke_job_name",
+            lambda task_name: f"invoke:{task_name}",
+        )
+
+        result = await enqueue_invoke_task_allowing_duplicate_task_log(
+            "assets.youtube.download",
+            asset_ids="1",
+            force=True,
+        )
+
+        assert created_settings["check_duplicate"] is False
+        assert captured_job == {
+            "job_name": "invoke:assets.youtube.download",
+            "task_log_id": 123,
+            "kwargs": {"asset_ids": "1", "force": True},
+        }
+        assert result == {
+            "task_log_id": 123,
+            "arq_job_id": "job-123",
+            "status": "queued",
+        }
+
+    @pytest.mark.asyncio
+    async def test_enqueue_invoke_task_preserves_allow_duplicate_task_parameter(
+        self,
+        monkeypatch,
+    ):
+        captured_job = {}
+
+        class FakeTaskLogManager:
+            def __init__(self, settings):
+                self.settings = settings
+
+            def create(self, task_name, *, status):
+                return 456
+
+            def _get_db_session(self):
+                class SessionContext:
+                    def __enter__(self):
+                        return object()
+
+                    def __exit__(self, exc_type, exc, tb):
+                        return False
+
+                return SessionContext()
+
+        class FakeTaskLogRepository:
+            def __init__(self, session):
+                self.session = session
+
+            def get_by_id(self, task_log_id):
+                return SimpleNamespace(id=task_log_id, arq_job_id=None)
+
+        class FakeRedis:
+            async def enqueue_job(self, job_name, *, task_log_id, kwargs):
+                captured_job.update({"task_log_id": task_log_id, "kwargs": kwargs})
+                return SimpleNamespace(job_id="job-456")
+
+        async def fake_get_redis_pool():
+            return FakeRedis()
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: Mock(api_enabled=True),
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
+        monkeypatch.setattr(
+            "fast_domain.invoke.repository.TaskLogRepository",
+            FakeTaskLogRepository,
+        )
+        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.arq.invoke_bridge.get_invoke_job_name",
+            lambda task_name: f"invoke:{task_name}",
+        )
+
+        await enqueue_invoke_task(
+            "sample.task",
+            allow_duplicate=True,
+        )
+
+        assert captured_job == {
+            "task_log_id": 456,
+            "kwargs": {"allow_duplicate": True},
+        }

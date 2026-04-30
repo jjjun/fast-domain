@@ -120,6 +120,32 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
 
 
 async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
+    """Enqueue an invoke task as an arq job."""
+    return await _enqueue_invoke_task(
+        task_name,
+        task_kwargs=kwargs,
+        allow_duplicate_task_log=False,
+    )
+
+
+async def enqueue_invoke_task_allowing_duplicate_task_log(
+    task_name: str,
+    **kwargs,
+) -> Dict[str, Any]:
+    """Enqueue an item-scoped invoke task without task-name duplicate blocking."""
+    return await _enqueue_invoke_task(
+        task_name,
+        task_kwargs=kwargs,
+        allow_duplicate_task_log=True,
+    )
+
+
+async def _enqueue_invoke_task(
+    task_name: str,
+    *,
+    task_kwargs: dict[str, Any],
+    allow_duplicate_task_log: bool,
+) -> Dict[str, Any]:
     """Enqueue an invoke task as an arq job.
 
     Creates a TaskLog with status=queued, then enqueues the job.
@@ -144,6 +170,8 @@ async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
         )
 
     tracking_settings = get_task_tracking_settings()
+    if allow_duplicate_task_log:
+        tracking_settings = {**tracking_settings, "check_duplicate": False}
     task_log_manager = TaskLogManager(tracking_settings)
 
     task_log_id = task_log_manager.create(
@@ -154,7 +182,7 @@ async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
     job = await redis.enqueue_job(
         get_invoke_job_name(task_name),
         task_log_id=task_log_id,
-        kwargs=kwargs or None,
+        kwargs=task_kwargs or None,
     )
 
     # Store arq_job_id in TaskLog
