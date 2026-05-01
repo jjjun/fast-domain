@@ -8,6 +8,10 @@ def test_extract_video_id():
 
     assert strategy._extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert strategy._extract_video_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert (
+        strategy._extract_video_id("https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b")
+        == "Tvx-jhw2WJY"
+    )
     assert strategy._extract_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert strategy._extract_video_id("https://example.com") is None
 
@@ -22,6 +26,18 @@ def test_fetch_metadata_without_api_key():
     assert metadata["youtube_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     assert "thumbnail_url" in metadata
     assert metadata["title"] == ""
+
+
+def test_fetch_metadata_canonicalizes_short_url_without_api_key():
+    strategy = YoutubeStrategy(api_key=None)
+
+    metadata = strategy.fetch_metadata(
+        youtube_url="https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b"
+    )
+
+    assert metadata is not None
+    assert metadata["video_id"] == "Tvx-jhw2WJY"
+    assert metadata["youtube_url"] == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
 
 
 @pytest.mark.skip(reason="Requires a real YouTube API key and network access")

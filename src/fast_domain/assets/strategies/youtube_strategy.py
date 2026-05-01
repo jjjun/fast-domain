@@ -3,6 +3,7 @@
 import re
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
+from urllib.parse import parse_qs, urlsplit
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from fast_domain.assets.models.asset_item_youtube import (
@@ -160,19 +161,32 @@ class YoutubeStrategy(AssetTypeStrategy):
         if not url:
             return None
 
-        match = re.search(r"[?&]v=([a-zA-Z0-9_-]{11})", url)
-        if match:
-            return match.group(1)
+        parts = urlsplit(url.strip())
+        host = parts.netloc.lower()
+        path = parts.path.rstrip("/")
 
-        match = re.search(r"youtu\.be/([a-zA-Z0-9_-]{11})", url)
-        if match:
-            return match.group(1)
+        if host == "youtu.be":
+            video_id = path.lstrip("/").split("/", 1)[0]
+            return video_id if self._is_valid_video_id(video_id) else None
 
-        match = re.search(r"youtube\.com/embed/([a-zA-Z0-9_-]{11})", url)
-        if match:
-            return match.group(1)
+        if host == "youtube.com" or host.endswith(".youtube.com"):
+            if path == "/watch":
+                video_id = (parse_qs(parts.query).get("v") or [""])[0]
+                return video_id if self._is_valid_video_id(video_id) else None
+
+            match = re.fullmatch(r"/embed/([a-zA-Z0-9_-]{11})", path)
+            if match:
+                return match.group(1)
 
         return None
+
+    @staticmethod
+    def _is_valid_video_id(video_id: str) -> bool:
+        return bool(re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id or ""))
+
+    @staticmethod
+    def _canonical_youtube_url(video_id: str) -> str:
+        return f"https://www.youtube.com/watch?v={video_id}"
 
     async def _fetch_from_api_async(self, video_id: str) -> Dict[str, Any]:
         if self.metadata_fetcher is not None:
@@ -261,7 +275,7 @@ class YoutubeStrategy(AssetTypeStrategy):
     ) -> Dict[str, Any]:
         return {
             "video_id": video_id,
-            "youtube_url": youtube_url or f"https://www.youtube.com/watch?v={video_id}",
+            "youtube_url": self._canonical_youtube_url(video_id),
             "title": metadata.get("title", ""),
             "channel_name": metadata.get("channel_name", ""),
             "duration_ms": metadata.get("duration_ms", 0),
@@ -279,7 +293,7 @@ class YoutubeStrategy(AssetTypeStrategy):
     ) -> Dict[str, Any]:
         return {
             "video_id": video_id,
-            "youtube_url": youtube_url or f"https://www.youtube.com/watch?v={video_id}",
+            "youtube_url": self._canonical_youtube_url(video_id),
             "title": "",
             "channel_name": "",
             "duration_ms": 0,

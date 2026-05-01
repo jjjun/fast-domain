@@ -10,6 +10,7 @@ from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
 from fast_domain.assets.repositories.asset_item_youtube import AssetItemYoutubeRepository
+from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
 
@@ -309,6 +310,50 @@ async def test_create_youtube_asset(
     stored_youtube_records = await youtube_repo.get_by("asset_item_id", stored_item.id)
     assert stored_youtube_records
     assert stored_youtube_records[0].video_id == "dQw4w9WgXcQ"
+
+
+@pytest.mark.asyncio
+async def test_create_youtube_asset_accepts_short_url_with_share_query(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    monkeypatch.setattr(StrategyFactory, "_strategies", {})
+    monkeypatch.setattr(
+        StrategyFactory,
+        "_load_youtube_api_key",
+        staticmethod(lambda: None),
+    )
+
+    response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Short YouTube Video",
+            "youtube_url": "https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b",
+            "note": "",
+            "meta": {},
+        },
+    )
+
+    assert response.status_code == 200
+    item = response.json()["item"]
+    assert item["video_id"] == "Tvx-jhw2WJY"
+    assert item["youtube_url"] == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
+    assert item["identity_type"] == "video_id"
+    assert item["identity_key"] == "Tvx-jhw2WJY"
+
+    repo = AssetItemRepository(session=async_db_test)
+    stored_item = await repo.get_by_title("Short YouTube Video")
+    assert stored_item is not None
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored_youtube_records = await youtube_repo.get_by("asset_item_id", stored_item.id)
+    assert stored_youtube_records
+    assert stored_youtube_records[0].video_id == "Tvx-jhw2WJY"
+    assert (
+        stored_youtube_records[0].youtube_url
+        == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
+    )
 
 
 @pytest.mark.asyncio

@@ -106,6 +106,10 @@ This keeps a consistent asset policy model across asset types.
 
 `POST /assets/youtubes` also accepts:
 
+- `youtube_url`: accepts canonical watch URLs such as
+  `https://www.youtube.com/watch?v=<video_id>`, short share URLs such as
+  `https://youtu.be/<video_id>?si=...`, and embed URLs. Stored responses
+  canonicalize this field to `https://www.youtube.com/watch?v=<video_id>`.
 - `download_requested`
 - `download_mode`: `normal`, `audio_only`, `video_only`, or `split_av`
 

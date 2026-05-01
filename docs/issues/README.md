@@ -174,3 +174,4 @@ Fast Domain プロジェクトの問題管理。
 - [#108: YouTube download request enqueue/cancel lifecycle の整理](completed/108_youtube_download_request_enqueue_cancel_lifecycle.md)
 - [#109: YouTube asset の download 済み media を削除する endpoint / task](completed/109_youtube_downloaded_media_delete.md)
 - [#110: PostgreSQL / pgAdmin のサーバ起動時 Docker 自動起動](completed/110_postgres_pgadmin_auto_start.md)
+- [#111: YouTube short URL support](completed/111_youtube_short_url_support.md)
