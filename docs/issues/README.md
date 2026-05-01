@@ -59,6 +59,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#110: PostgreSQL / pgAdmin のサーバ起動時 Docker 自動起動](active/110_postgres_pgadmin_auto_start.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
