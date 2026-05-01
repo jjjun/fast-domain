@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
@@ -11,6 +12,28 @@ class AssetItemFilterParams(FilterParams):
     q: Optional[str] = None
     type: Optional[AssetType] = None
     source: Optional[str] = None
+    tags: Optional[list[str]] = None
+
+
+def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> list:
+    filters = []
+    if params is None:
+        return filters
+
+    if params.q is not None:
+        filters.append(
+            or_(
+                repo.model.title.contains(params.q),
+                repo.model.note.contains(params.q),
+            )
+        )
+    if params.type is not None:
+        filters.append(repo.model.type == params.type)
+    if params.source is not None:
+        filters.append(repo.model.source == params.source)
+    if params.tags:
+        filters.append(repo.model.tags.any(AssetItemTagModel.name.in_(params.tags)))
+    return filters
 
 
 class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
@@ -53,22 +76,7 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         return [selectinload(AssetItemModel.tags)]
 
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
-        filters = []
-        if params is None:
-            return filters
-
-        if params.q is not None:
-            filters.append(
-                or_(
-                    self.model.title.contains(params.q),
-                    self.model.note.contains(params.q),
-                )
-            )
-        if params.type is not None:
-            filters.append(self.model.type == params.type)
-        if params.source is not None:
-            filters.append(self.model.source == params.source)
-        return filters
+        return _build_asset_item_filters(self, params)
 
     async def find(
         self,
@@ -154,6 +162,9 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
     detail_load_options = staticmethod(AssetItemRepository.detail_load_options)
     type_detail_load_options = staticmethod(AssetItemRepository.type_detail_load_options)
     tag_load_options = staticmethod(AssetItemRepository.tag_load_options)
+
+    def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
+        return _build_asset_item_filters(self, params)
 
     def find(
         self,

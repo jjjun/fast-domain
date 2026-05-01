@@ -245,6 +245,28 @@ source filters. The endpoint intentionally reports runtime data only; consumer
 projects remain responsible for source labels, grouping, and source candidates
 that do not yet have rows.
 
+## Item Filtering
+
+`GET /assets/items` supports these asset-specific filters:
+
+- `q`: title or note contains the value
+- `type`: exact asset type
+- `source`: exact registration source
+- `tags`: repeated tag names, matched by OR
+
+Examples:
+
+```http
+GET /assets/items?tags=sample
+GET /assets/items?tags=bgm&tags=sample
+GET /assets/items?type=youtube&source=admin&tags=bgm&order_by=id:desc&offset=0&limit=50
+```
+
+`tags` values are exact matches against `AssetItemTagModel.name`. Multiple
+values return assets that have at least one of the requested tags. Tag filtering
+is combined with other filters by AND and is applied before `offset` and
+`limit`. Blank tag query values are ignored after trimming.
+
 ## Storage Layout
 
 File-backed assets are stored under:

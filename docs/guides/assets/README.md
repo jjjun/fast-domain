@@ -200,6 +200,23 @@ This endpoint returns source values that currently exist on active asset rows,
 with per-source counts. It does not define project-specific display labels or
 future source candidates with zero rows.
 
+## Tag Filtering
+
+`GET /assets/items` accepts repeated `tags` query parameters:
+
+```http
+GET /assets/items?tags=bgm&tags=sample
+```
+
+Multiple tag values use OR semantics. The example above returns assets that have
+either the `bgm` tag or the `sample` tag. Tag filtering is combined with existing
+`q`, `type`, `source`, `deleted_only`, ordering, and pagination behavior; the
+tag filter is applied before `offset` and `limit`.
+
+Tag names are exact matches against canonical tag names. Blank tag query values
+are ignored after trimming, so accidental empty repeated parameters do not
+filter out all rows.
+
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`

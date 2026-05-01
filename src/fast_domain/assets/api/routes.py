@@ -248,8 +248,15 @@ def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
     source: Optional[str] = Query(None, description="Filter by registration origin"),
+    tags: Optional[list[str]] = Query(None, description="Filter by tag names using OR"),
 ):
-    return AssetItemFilterParams(q=q, type=type, source=source)
+    normalized_tags = [tag.strip() for tag in tags or [] if tag and tag.strip()]
+    return AssetItemFilterParams(
+        q=q,
+        type=type,
+        source=source,
+        tags=normalized_tags or None,
+    )
 
 
 def _ensure_asset_media_access(asset, current_user: User | None) -> None:
