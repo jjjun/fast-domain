@@ -307,6 +307,42 @@ def test_youtube_download_service_delete_is_idempotent_when_file_missing(
     assert youtube.download_status == YoutubeDownloadStatus.NONE
 
 
+def test_youtube_download_service_reports_file_delete_error_without_resetting_state(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    download_path = configure_upload_dirs / "assets" / "youtube" / "locked.mp4"
+    download_path.parent.mkdir(parents=True, exist_ok=True)
+    download_path.write_bytes(b"locked")
+
+    youtube = _make_youtube_asset(
+        db_test,
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+    )
+    youtube.download_storage_path = "assets/youtube/locked.mp4"
+    youtube.download_size_bytes = len(b"locked")
+    db_test.commit()
+
+    def fake_unlink(self):
+        raise PermissionError("file is locked")
+
+    monkeypatch.setattr(Path, "unlink", fake_unlink)
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.delete_download(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "failed_file_delete"
+    assert "could not be deleted" in result.message
+    assert download_path.exists() is True
+    assert youtube.download_requested is True
+    assert youtube.download_status == YoutubeDownloadStatus.DOWNLOADED
+    assert youtube.download_storage_path == "assets/youtube/locked.mp4"
+    assert youtube.download_size_bytes == len(b"locked")
+
+
 def test_youtube_download_service_refuses_active_lifecycle_states(
     db_test,
     configure_upload_dirs,

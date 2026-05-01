@@ -8,6 +8,7 @@ from fast_domain._.config_hook import Config, get_config_from_hook
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
+from fast_domain.db.config import DatabaseConfig
 from fast_domain.files.config import FileConfig
 from fast_domain.feature_registry import DEFAULT_FEATURE_DECLARATIONS, FeatureDeclaration
 from fast_domain.info.config import InfoConfig
@@ -22,6 +23,7 @@ class FastDomainConfig(Config):
     lifecycle_hooks: list[str] = field(default_factory=list)
     auth: AuthConfig = field(default_factory=AuthConfig)
     arq: ArqConfig = field(default_factory=ArqConfig)
+    db: DatabaseConfig = field(default_factory=DatabaseConfig)
     tasks: TaskConfig = field(default_factory=TaskConfig)
     assets: AssetConfig = field(default_factory=AssetConfig)
     files: FileConfig = field(default_factory=FileConfig)

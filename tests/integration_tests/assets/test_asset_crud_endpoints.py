@@ -738,6 +738,72 @@ async def test_delete_youtube_download_media_rejects_processing(
 
 
 @pytest.mark.asyncio
+async def test_delete_youtube_download_media_reports_locked_file_without_reset(
+    assets_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+    async_db_test,
+) -> None:
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+    from fast_domain.assets.services.youtube_download_service import (
+        YoutubeDownloadFileDeletionError,
+    )
+
+    mock_metadata = {
+        "video_id": "dlk123xyz00",
+        "youtube_url": "https://www.youtube.com/watch?v=dlk123xyz00",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://i.ytimg.com/vi/dlk123xyz00/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+
+    create_response = assets_api_client.post(
+        "/assets/youtubes",
+        json={
+            "title": "Download locked delete target",
+            "youtube_url": "https://www.youtube.com/watch?v=dlk123xyz00",
+            "note": "",
+            "meta": {},
+        },
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored.download_requested = True
+    stored.download_status = YoutubeDownloadStatus.DOWNLOADED
+    stored.download_storage_path = "assets/youtube/locked.mp4"
+    stored.download_size_bytes = 123
+    await async_db_test.commit()
+
+    def fake_delete_files(youtube):
+        raise YoutubeDownloadFileDeletionError(
+            youtube.download_storage_path,
+            "Downloaded YouTube file could not be deleted because it is in use",
+        )
+
+    monkeypatch.setattr(
+        "fast_domain.assets.api.routes.delete_youtube_download_files",
+        fake_delete_files,
+    )
+
+    response = assets_api_client.delete(f"/assets/youtubes/{item_id}/download")
+
+    assert response.status_code == 409
+    assert "could not be deleted" in response.json()["detail"]
+    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    assert stored.download_requested is True
+    assert stored.download_status == YoutubeDownloadStatus.DOWNLOADED
+    assert stored.download_storage_path == "assets/youtube/locked.mp4"
+    assert stored.download_size_bytes == 123
+
+
+@pytest.mark.asyncio
 async def test_request_youtube_download_rejects_manual_status(
     assets_api_client,
     monkeypatch: pytest.MonkeyPatch,

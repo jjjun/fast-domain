@@ -112,6 +112,8 @@ def hook_config(config: dataclass) -> dataclass:
         config.arq.enable = True
         config.assets.enable = True
         config.assets.youtube_download_enabled = True
+        config.db.postgres_docker_auto_start = config.exec_env != "test"
+        config.db.postgres_docker_start_timeout = 30
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
         # Note: arq と repom は同じ Redis コンテナを共有します。
@@ -171,6 +173,7 @@ def hook_config_runtime_check(config: dataclass) -> dataclass:
         config.assets.enable = True
         config.tasks.enable = False
         config.arq.enable = False
+        config.db.postgres_docker_auto_start = False
         config.arq.redis_docker_auto_start = False
         config.arq.cron_enabled = False
         config.model_locations = []

@@ -59,8 +59,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#110: PostgreSQL / pgAdmin のサーバ起動時 Docker 自動起動](active/110_postgres_pgadmin_auto_start.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -175,3 +173,4 @@ Fast Domain プロジェクトの問題管理。
 - [#107: YouTube asset download API リファクタリング候補の整理と第一弾対応](completed/107_youtube_download_api_refactor_candidates.md)
 - [#108: YouTube download request enqueue/cancel lifecycle の整理](completed/108_youtube_download_request_enqueue_cancel_lifecycle.md)
 - [#109: YouTube asset の download 済み media を削除する endpoint / task](completed/109_youtube_downloaded_media_delete.md)
+- [#110: PostgreSQL / pgAdmin のサーバ起動時 Docker 自動起動](completed/110_postgres_pgadmin_auto_start.md)

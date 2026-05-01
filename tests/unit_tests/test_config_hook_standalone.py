@@ -23,9 +23,35 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert config.assets.enable is True
     assert config.tasks.enable is False
     assert config.arq.enable is False
+    assert config.db.postgres_docker_auto_start is False
     assert config.arq.redis_docker_auto_start is False
     assert config.arq.cron_enabled is False
     assert "fast_domain.assets" in config.model_locations
+
+
+def test_hook_config_enables_postgres_auto_start_for_dev() -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    config = FastDomainConfig()
+    config.exec_env = "dev"
+
+    config = hook_config(config)
+
+    assert config.db.postgres_docker_auto_start is True
+    assert config.db.postgres_docker_start_timeout == 30
+
+
+def test_hook_config_disables_postgres_auto_start_for_tests() -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    config = FastDomainConfig()
+    config.exec_env = "test"
+
+    config = hook_config(config)
+
+    assert config.db.postgres_docker_auto_start is False
 
 
 def test_hook_config_applies_asset_purge_retention_env(monkeypatch) -> None:

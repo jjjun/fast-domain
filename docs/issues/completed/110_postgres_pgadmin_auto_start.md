@@ -2,9 +2,10 @@
 
 ## ステータス
 - **作成日**: 2026-05-01
+- **完了日**: 2026-05-01
 - **優先度**: 中
 - **複雑度**: 中
-- **状態**: Active
+- **状態**: Completed
 
 ## 背景
 
@@ -205,6 +206,50 @@ PostgreSQL の状態だけで skip すると、pgAdmin 単独停止時に要件�
 - Docker 起動失敗時の例外が明確で、サーバ起動失敗理由を追える
 - unit test で主要分岐が検証されている
 - 関連 guide / issue が更新されている
+
+## 実装結果
+
+### 完了した内容
+
+1. fast-domain 側の DB runtime policy を追加した
+   - `src/fast_domain/db/config.py`
+   - `FastDomainConfig.db`
+   - `config.db.postgres_docker_auto_start`
+   - `config.db.postgres_docker_start_timeout`
+
+2. PostgreSQL / pgAdmin bootstrap を追加した
+   - `src/fast_domain/db/bootstrap.py`
+   - `ensure_postgres_running()`
+   - `postgres_bootstrap_lifespan`
+   - repom の `PostgresManager` と `generate()` を再利用
+   - `SystemExit` / `TimeoutError` を `RuntimeError` に変換
+
+3. pgAdmin 停止状態も起動対象に含めた
+   - `config.pgadmin.container.enabled` の場合、pgAdmin container の running 状態も確認する
+   - PostgreSQL が running でも pgAdmin が stopped なら compose `up -d` を再実行する
+
+4. app lifecycle に統合した
+   - `config.db.postgres_docker_auto_start = True` の場合に
+     `postgres_bootstrap_lifespan` を自動登録
+   - 登録順は repom lifecycle の後、Redis / Arq / task registry の前
+
+5. 標準 config hook を更新した
+   - `EXEC_ENV != "test"` で PostgreSQL Docker auto-start を有効化
+   - `hook_config_runtime_check` と test 環境では無効化
+
+6. guide を追加・更新した
+   - `docs/guides/postgres_docker.md`
+   - `docs/guides/README.md`
+   - `docs/guides/config_hook.md`
+   - `docs/guides/lifecycle_hooks_guide.md`
+
+### 検証
+
+```bash
+poetry run pytest tests/unit_tests -q
+```
+
+結果: 645 passed, 6 skipped
 
 ## 関連ファイル
 

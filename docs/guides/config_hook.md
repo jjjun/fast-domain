@@ -197,4 +197,30 @@ overrides:
   - overrides `config.assets.purge_retention_days`; use `0` only in disposable
     verification environments
 
+## PostgreSQL / pgAdmin Docker Auto-start
+
+The built-in `fast_domain.config_hook:hook_config` enables PostgreSQL Docker
+auto-start for non-test environments:
+
+```python
+config.db.postgres_docker_auto_start = config.exec_env != "test"
+config.db.postgres_docker_start_timeout = 30
+```
+
+When enabled and repom resolves `config.db_type == "postgres"`, the FastAPI app
+lifecycle starts PostgreSQL and, when `config.pgadmin.container.enabled=True`,
+pgAdmin before DB-backed startup work runs.
+
+Disable this in production or when using an externally managed PostgreSQL
+instance:
+
+```python
+def hook_config(config):
+    if config.package_name == "fast_domain":
+        config.db.postgres_docker_auto_start = False
+    return config
+```
+
+See [PostgreSQL / pgAdmin Docker](./postgres_docker.md).
+
 Last updated: 2026-04-25

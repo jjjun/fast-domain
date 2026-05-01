@@ -14,6 +14,8 @@ def test_config_initialization():
     assert config.package_name == "fast_domain"
     assert config._server_port == 8110
     assert config.router_paths is None
+    assert config.db.postgres_docker_auto_start is False
+    assert config.db.postgres_docker_start_timeout == 30
 
 
 def test_router_paths_single():

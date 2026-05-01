@@ -148,6 +148,8 @@ def load_lifecycle_hooks() -> Callable | None:
 
     Automatically includes:
         - repom.database:get_lifespan_manager (if repom is installed)
+        - fast_domain.db.bootstrap:postgres_bootstrap_lifespan
+          if config.db.postgres_docker_auto_start=True
         - fast_domain.arq.bootstrap:redis_bootstrap_lifespan
           followed by fast_domain.arq:arq_lifespan (if config.arq.enable=True)
         - User-defined hooks from config.lifecycle_hooks
@@ -166,7 +168,19 @@ def load_lifecycle_hooks() -> Callable | None:
     # 1. Auto-register repom lifecycle (if available)
     lifecycle_funcs.extend(_auto_register_repom_lifecycle())
 
-    # 2. Auto-register arq bootstrap and pool lifecycle (if enabled)
+    # 2. Auto-register PostgreSQL Docker bootstrap (if enabled)
+    if getattr(getattr(config, "db", None), "postgres_docker_auto_start", False) is True:
+        try:
+            from fast_domain.db.bootstrap import postgres_bootstrap_lifespan
+
+            lifecycle_funcs.append(postgres_bootstrap_lifespan)
+            _get_logger().info("Auto-registered PostgreSQL bootstrap lifecycle")
+        except ImportError:
+            _get_logger().debug(
+                "repom not installed, skipping PostgreSQL bootstrap lifecycle"
+            )
+
+    # 3. Auto-register arq bootstrap and pool lifecycle (if enabled)
     if config.arq.enable:
         try:
             from fast_domain.arq.bootstrap import redis_bootstrap_lifespan
@@ -184,14 +198,14 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise
 
-    # 3. Auto-register task registry warmup (if enabled)
+    # 4. Auto-register task registry warmup (if enabled)
     if config.tasks.enable:
         from fast_domain.invoke.registry import task_registry_lifespan
 
         lifecycle_funcs.append(task_registry_lifespan)
         _get_logger().info("Auto-registered task registry lifecycle")
 
-    # 4. Load user-defined lifecycle hooks
+    # 5. Load user-defined lifecycle hooks
     for hook in config.lifecycle_hooks:
         try:
             # 'module:function' 形式をパース
@@ -214,7 +228,7 @@ def load_lifecycle_hooks() -> Callable | None:
             )
             raise  # 起動を中断
 
-    # 5. Return combined lifecycle or None if empty
+    # 6. Return combined lifecycle or None if empty
     if not lifecycle_funcs:
         return None
 

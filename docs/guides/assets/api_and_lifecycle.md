@@ -137,7 +137,10 @@ The delete endpoint resets download state to a non-requested state:
 
 `download_mode` is preserved. The endpoint returns `409` for `queued`,
 `processing`, and `manual` states so queued/running/operator-managed work is not
-silently removed.
+silently removed. It also returns `409` when the underlying file cannot be
+deleted because another process is using it or the server process lacks delete
+permission. In that case the DB download state is not reset; close the media
+player/browser tab or release the file lock, then retry.
 
 ## Create Flow
 

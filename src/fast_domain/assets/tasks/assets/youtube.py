@@ -129,7 +129,7 @@ def _execute_delete_youtube_downloads(*, asset_ids: list[int]) -> dict:
         results=results,
         status_groups={
             "deleted_count": {"deleted"},
-            "failed_count": {"failed"},
+            "failed_count": {"failed", "failed_file_delete"},
             "skipped_count": {
                 "skipped_manual",
                 "skipped_processing",

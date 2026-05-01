@@ -74,6 +74,14 @@ class YoutubeDownloadDeleteResult:
     file_deleted: bool = False
 
 
+class YoutubeDownloadFileDeletionError(RuntimeError):
+    """Raised when a downloaded media file cannot be physically deleted."""
+
+    def __init__(self, storage_path: str, message: str):
+        self.storage_path = storage_path
+        super().__init__(message)
+
+
 class YoutubeDlpDownloadClient:
     """Small wrapper around the yt-dlp executable."""
 
@@ -370,10 +378,17 @@ class YoutubeDownloadService:
         if youtube.download_status == YoutubeDownloadStatus.MANUAL:
             return YoutubeDownloadDeleteResult(asset_id, "skipped_manual")
 
-        file_deleted = delete_youtube_download_files(
-            youtube,
-            upload_root=self.upload_root,
-        )
+        try:
+            file_deleted = delete_youtube_download_files(
+                youtube,
+                upload_root=self.upload_root,
+            )
+        except YoutubeDownloadFileDeletionError as exc:
+            return YoutubeDownloadDeleteResult(
+                asset_id,
+                "failed_file_delete",
+                str(exc),
+            )
         reset_youtube_download_state(youtube)
         self.session.commit()
         return YoutubeDownloadDeleteResult(
@@ -623,5 +638,14 @@ def _delete_download_file(storage_path: str, *, upload_root: Path) -> bool:
     if not resolved_file.exists() or not resolved_file.is_file():
         return False
 
-    resolved_file.unlink()
+    try:
+        resolved_file.unlink()
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise YoutubeDownloadFileDeletionError(
+            storage_path,
+            "Downloaded YouTube file could not be deleted because it is in use "
+            "or the server process does not have permission to delete it",
+        ) from exc
     return True

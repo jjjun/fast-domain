@@ -63,6 +63,7 @@ from fast_domain.assets.services.youtube_download_service import (
     delete_youtube_download_files,
     reset_youtube_download_state,
     sanitize_download_error,
+    YoutubeDownloadFileDeletionError,
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.endpoints import create_endpoint
@@ -829,7 +830,10 @@ async def delete_youtube_download(
             detail="Manual YouTube download state cannot be deleted through this endpoint",
         )
 
-    file_deleted = delete_youtube_download_files(youtube)
+    try:
+        file_deleted = delete_youtube_download_files(youtube)
+    except YoutubeDownloadFileDeletionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     reset_youtube_download_state(youtube)
     await session.commit()
 
