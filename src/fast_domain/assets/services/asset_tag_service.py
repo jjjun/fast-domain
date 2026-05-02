@@ -8,6 +8,7 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagRepository
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
+from fast_domain.assets.tag_names import normalize_asset_tag_name, normalize_asset_tag_names
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError, ValidationError
 
 
@@ -24,6 +25,20 @@ class AssetTagService:
         self.session = session
         self.asset_repo = asset_repo or AssetItemRepository(AssetItemModel, session=session)
         self.tag_repo = tag_repo or AssetItemTagRepository(session=session)
+
+    @staticmethod
+    def _normalize_tag_name(name: str) -> str:
+        try:
+            return normalize_asset_tag_name(name)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    @staticmethod
+    def _normalize_tag_names(names: list[str]) -> list[str]:
+        try:
+            return normalize_asset_tag_names(names)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
 
     async def get_tag_detail(self, tag_id: int) -> Dict[str, Any]:
         tag = await self.tag_repo.get_by_id(tag_id)
@@ -42,11 +57,12 @@ class AssetTagService:
             if not tag:
                 raise ResourceNotFoundError(f"Tag with id {tag_id} not found")
 
-            if name is not None and name != tag.name:
-                existing_tag = await self.tag_repo.get_by_name(name)
+            normalized_name = self._normalize_tag_name(name) if name is not None else None
+            if normalized_name is not None and normalized_name != tag.name:
+                existing_tag = await self.tag_repo.get_by_name(normalized_name)
                 if existing_tag and existing_tag.id != tag_id:
                     raise ValidationError("Tag with this name already exists")
-                tag.name = name
+                tag.name = normalized_name
 
             await self.tag_repo.save(tag)
             return serialize_asset_tag(tag)
@@ -90,20 +106,18 @@ class AssetTagService:
             if not tag_names:
                 raise ValidationError("tag_names is required and must not be empty")
 
+            normalized_tag_names = self._normalize_tag_names(tag_names)
             added_tags = []
             existing_tag_names = {tag.name for tag in asset.tags}
 
-            for tag_name in tag_names:
-                if not tag_name or not tag_name.strip():
-                    raise ValidationError("Tag name cannot be empty")
-
-                tag_name = tag_name.strip()
+            for tag_name in normalized_tag_names:
                 if tag_name in existing_tag_names:
                     continue
 
                 tag = await self.tag_repo.get_or_create(tag_name)
                 asset.tags.append(tag)
                 added_tags.append(serialize_asset_tag(tag))
+                existing_tag_names.add(tag_name)
 
             await self.session.commit()
 
@@ -157,6 +171,72 @@ class AssetTagService:
                 f"Failed to remove tag {tag_id} from asset {asset_id}: {exc}"
             ) from exc
 
+    async def bulk_remove_tags(
+        self,
+        pairs: list[dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Remove tag associations across multiple assets with partial success."""
+        try:
+            updated_items_by_id: dict[int, Dict[str, Any]] = {}
+            failed_pairs: list[dict[str, Any]] = []
+
+            for pair in pairs:
+                asset_id = pair["asset_item_id"]
+                tag_ids = list(dict.fromkeys(pair["tag_ids"]))
+                asset = await self.asset_repo.get_by_id(
+                    asset_id,
+                    options=AssetItemRepository.detail_load_options(),
+                )
+                if not asset:
+                    failed_pairs.append(
+                        {
+                            "asset_item_id": asset_id,
+                            "tag_ids": tag_ids,
+                            "reason": "asset_not_found",
+                        }
+                    )
+                    continue
+
+                asset_tags_by_id = {tag.id: tag for tag in asset.tags}
+                removed_any = False
+
+                for tag_id in tag_ids:
+                    tag = await self.tag_repo.get_by_id(tag_id)
+                    if not tag:
+                        failed_pairs.append(
+                            {
+                                "asset_item_id": asset_id,
+                                "tag_ids": [tag_id],
+                                "reason": "tag_not_found",
+                            }
+                        )
+                        continue
+                    if tag_id not in asset_tags_by_id:
+                        failed_pairs.append(
+                            {
+                                "asset_item_id": asset_id,
+                                "tag_ids": [tag_id],
+                                "reason": "tag_not_associated",
+                            }
+                        )
+                        continue
+
+                    asset.tags.remove(asset_tags_by_id[tag_id])
+                    removed_any = True
+
+                if removed_any:
+                    updated_items_by_id[asset_id] = serialize_asset_item(asset)
+
+            await self.session.commit()
+
+            return {
+                "updated_items": list(updated_items_by_id.values()),
+                "failed_pairs": failed_pairs,
+            }
+        except Exception as exc:
+            await self.session.rollback()
+            raise ServiceError(f"Failed to bulk remove asset tags: {exc}") from exc
+
     async def set_tags(
         self,
         asset_id: int,
@@ -174,17 +254,14 @@ class AssetTagService:
             if tag_names is None:
                 raise ValidationError("tag_names is required (use empty list to clear all tags)")
 
+            normalized_tag_names = self._normalize_tag_names(tag_names)
             removed_count = len(asset.tags)
             asset.tags.clear()
 
             added_tags = []
             unique_tag_names = set()
 
-            for tag_name in tag_names:
-                if not tag_name or not tag_name.strip():
-                    raise ValidationError("Tag name cannot be empty")
-
-                tag_name = tag_name.strip()
+            for tag_name in normalized_tag_names:
                 if tag_name in unique_tag_names:
                     continue
                 unique_tag_names.add(tag_name)

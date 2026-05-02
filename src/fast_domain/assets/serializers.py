@@ -137,8 +137,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["screenshot_sync_status"] = asset.link.screenshot_sync_status
         data["type_id"] = asset.link.id
 
-    if asset.tags:
-        data["tags"] = [serialize_asset_tag(tag) for tag in asset.tags]
+    data["tags"] = [serialize_asset_tag(tag) for tag in asset.tags or []]
 
     return data
 

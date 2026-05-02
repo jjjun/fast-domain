@@ -52,6 +52,27 @@ async def test_add_tags_skips_existing_names_and_serializes_result():
     session.commit.assert_awaited_once()
 
 
+async def test_add_tags_normalizes_names_before_lookup():
+    service, asset_repo, tag_repo, session = _build_service()
+    new_tag = AssetItemTagModel(id=2, name="featured")
+    asset = make_test_asset_item(
+        id=10,
+        title="Asset",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+    )
+    asset.tags = []
+
+    asset_repo.get_by_id = AsyncMock(return_value=asset)
+    tag_repo.get_or_create = AsyncMock(return_value=new_tag)
+
+    result = await service.add_tags(10, [" Featured "])
+
+    tag_repo.get_or_create.assert_awaited_once_with("featured")
+    assert result["added_tags"] == [{"id": 2, "name": "featured"}]
+
+
 async def test_add_tags_rejects_blank_names():
     service, asset_repo, tag_repo, session = _build_service()
     asset = make_test_asset_item(
@@ -124,3 +145,44 @@ async def test_delete_tag_returns_serialized_tag():
 
     assert result == {"id": 5, "name": "featured"}
     tag_repo.remove.assert_awaited_once_with(tag)
+
+
+async def test_bulk_remove_tags_removes_associations_and_reports_failures():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag_1 = AssetItemTagModel(id=1, name="featured")
+    tag_2 = AssetItemTagModel(id=2, name="sample")
+    tag_3 = AssetItemTagModel(id=3, name="unattached")
+    asset = make_test_asset_item(
+        id=10,
+        title="Asset",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+    )
+    asset.tags = [tag_1, tag_2]
+
+    asset_repo.get_by_id = AsyncMock(side_effect=[asset, None])
+    tag_repo.get_by_id = AsyncMock(
+        side_effect=[
+            tag_1,
+            tag_3,
+            None,
+        ]
+    )
+
+    result = await service.bulk_remove_tags(
+        [
+            {"asset_item_id": 10, "tag_ids": [1, 1, 3, 99]},
+            {"asset_item_id": 404, "tag_ids": [1]},
+        ]
+    )
+
+    assert [tag.id for tag in asset.tags] == [2]
+    assert result["updated_items"][0]["id"] == 10
+    assert result["updated_items"][0]["tags"] == [{"id": 2, "name": "sample"}]
+    assert result["failed_pairs"] == [
+        {"asset_item_id": 10, "tag_ids": [3], "reason": "tag_not_associated"},
+        {"asset_item_id": 10, "tag_ids": [99], "reason": "tag_not_found"},
+        {"asset_item_id": 404, "tag_ids": [1], "reason": "asset_not_found"},
+    ]
+    session.commit.assert_awaited_once()

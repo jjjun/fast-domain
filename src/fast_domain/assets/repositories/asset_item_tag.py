@@ -1,6 +1,7 @@
-﻿from typing import Optional
+from typing import Optional
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.tag_names import normalize_asset_tag_name
 from repom import AsyncBaseRepository, FilterParams
 
 
@@ -10,7 +11,7 @@ class AssetItemTagFilterParams(FilterParams):
 
 class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
     # Extend allowed order columns to include 'name'
-    allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ['name']
+    allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ["name"]
     default_order_by = "name:asc"
 
     def _build_filters(self, params: Optional[AssetItemTagFilterParams]) -> list:
@@ -26,7 +27,7 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
         """指定された名前のタグを取得"""
         if name is None:
             return None
-        return await self.get_by("name", name, single=True)
+        return await self.get_by("name", normalize_asset_tag_name(name), single=True)
 
     async def get_or_create(self, name: str) -> AssetItemTagModel:
         """
@@ -41,9 +42,10 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
         Returns:
             AssetItemTagModel: タグインスタンス
         """
-        tag = await self.get_by_name(name)
+        normalized_name = normalize_asset_tag_name(name)
+        tag = await self.get_by_name(normalized_name)
         if not tag:
-            tag = self.model(name=name)
+            tag = self.model(name=normalized_name)
             self.session.add(tag)
             await self.session.flush()
         return tag

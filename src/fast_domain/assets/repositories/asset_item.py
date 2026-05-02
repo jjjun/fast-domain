@@ -3,6 +3,7 @@ from typing import Callable, Optional
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.tag_names import normalize_asset_tag_names
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
@@ -32,7 +33,10 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
     if params.source is not None:
         filters.append(repo.model.source == params.source)
     if params.tags:
-        filters.append(repo.model.tags.any(AssetItemTagModel.name.in_(params.tags)))
+        normalized_tags = normalize_asset_tag_names(params.tags)
+        filters.append(
+            repo.model.tags.any(func.lower(AssetItemTagModel.name).in_(normalized_tags))
+        )
     return filters
 
 

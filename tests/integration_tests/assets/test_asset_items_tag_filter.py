@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
@@ -85,6 +86,25 @@ async def test_asset_item_repository_filters_tags_with_or(async_db_test) -> None
 
 
 @pytest.mark.asyncio
+async def test_asset_item_repository_filters_tags_case_insensitively(async_db_test) -> None:
+    await _seed_tagged_assets(
+        async_db_test,
+        [
+            {"title": "Mixed Tag Asset", "identity_key": "repo-mixed", "tags": ["Sample"]},
+            {"title": "Other Asset", "identity_key": "repo-case-other", "tags": ["other"]},
+        ],
+    )
+
+    repo = AssetItemRepository(session=async_db_test)
+    records = await repo.find(
+        params=AssetItemFilterParams(tags=["sample"]),
+        order_by="id:asc",
+    )
+
+    assert [record.title for record in records] == ["Mixed Tag Asset"]
+
+
+@pytest.mark.asyncio
 async def test_asset_item_repository_combines_tags_with_type_and_source(async_db_test) -> None:
     await _seed_tagged_assets(
         async_db_test,
@@ -144,6 +164,34 @@ async def test_assets_items_tags_query_filters_before_pagination(
 
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [assets[1].id]
+
+
+@pytest.mark.asyncio
+async def test_assets_items_tags_query_total_is_deduped_before_pagination(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Multi Tag",
+                "identity_key": "api-total-multi",
+                "tags": ["sample", "bgm"],
+            },
+            {"title": "Sample Only", "identity_key": "api-total-sample", "tags": ["sample"]},
+            {"title": "Other", "identity_key": "api-total-other", "tags": ["other"]},
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items?tags=sample&tags=bgm&order_by=id:asc&limit=1"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
 
 
 @pytest.mark.asyncio
@@ -226,6 +274,86 @@ async def test_assets_items_blank_tags_query_preserves_unfiltered_behavior(
 
     assert response.status_code == 200
     assert [item["id"] for item in response.json()["items"]] == [asset.id for asset in assets]
+    assert all(item["tags"] for item in response.json()["items"])
+
+
+@pytest.mark.asyncio
+async def test_assets_items_response_includes_empty_tags_for_untagged_asset(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [{"title": "Untagged API", "identity_key": "api-untagged-response"}],
+    )
+
+    response = assets_api_client.get("/assets/items?order_by=id:asc")
+
+    assert response.status_code == 200
+    item = next(item for item in response.json()["items"] if item["id"] == assets[0].id)
+    assert item["tags"] == []
+
+
+@pytest.mark.asyncio
+async def test_assets_tags_bulk_remove_supports_partial_success(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Bulk Target",
+                "identity_key": "api-bulk-target",
+                "tags": ["sample", "bgm"],
+            },
+            {
+                "title": "Bulk Other",
+                "identity_key": "api-bulk-other",
+                "tags": ["other"],
+            },
+        ],
+    )
+    tags = (
+        (await async_db_test.execute(select(AssetItemTagModel)))
+        .scalars()
+        .all()
+    )
+    tag_ids = {tag.name: tag.id for tag in tags}
+
+    response = assets_api_client.post(
+        "/assets/tags/bulk-remove",
+        json={
+            "pairs": [
+                {
+                    "asset_item_id": assets[0].id,
+                    "tag_ids": [
+                        tag_ids["sample"],
+                        tag_ids["sample"],
+                        tag_ids["other"],
+                    ],
+                },
+                {"asset_item_id": 999999, "tag_ids": [tag_ids["bgm"]]},
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body["updated_items"]] == [assets[0].id]
+    assert body["updated_items"][0]["tags"] == [{"id": tag_ids["bgm"], "name": "bgm"}]
+    assert body["failed_pairs"] == [
+        {
+            "asset_item_id": assets[0].id,
+            "tag_ids": [tag_ids["other"]],
+            "reason": "tag_not_associated",
+        },
+        {
+            "asset_item_id": 999999,
+            "tag_ids": [tag_ids["bgm"]],
+            "reason": "asset_not_found",
+        },
+    ]
 
 
 def test_assets_items_openapi_exposes_tags_filter(assets_api_client) -> None:
@@ -237,6 +365,33 @@ def test_assets_items_openapi_exposes_tags_filter(assets_api_client) -> None:
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
     tags_param = next(param for param in parameters if param["name"] == "tags")
 
-    assert tags_param["description"] == "Filter by tag names using OR"
+    assert "Multiple values use OR semantics" in tags_param["description"]
+    assert "case-insensitive" in tags_param["description"]
+    assert "total is the de-duplicated count before offset/limit" in tags_param["description"]
     assert tags_param["schema"]["anyOf"][0]["type"] == "array"
     assert tags_param["schema"]["anyOf"][0]["items"]["type"] == "string"
+
+
+def test_assets_openapi_exposes_non_nullable_response_tags_and_tag_validation(
+    assets_api_client,
+) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schemas = response.json()["components"]["schemas"]
+
+    link_tags_schema = schemas["AssetItemLinkResponse"]["properties"]["tags"]
+    assert link_tags_schema["type"] == "array"
+    assert link_tags_schema["default"] == []
+    assert "anyOf" not in link_tags_schema
+
+    create_name_schema = schemas["AssetItemTagCreate"]["properties"]["name"]
+    assert create_name_schema["maxLength"] == 255
+    assert create_name_schema["pattern"] == r"^[^\r\n\t\x00-\x1f\x7f]+$"
+    assert "case-folded" in create_name_schema["description"]
+
+    add_tag_name_schema = (
+        schemas["AddTagsRequest"]["properties"]["tag_names"]["items"]
+    )
+    assert add_tag_name_schema["maxLength"] == 255
+    assert add_tag_name_schema["pattern"] == r"^[^\r\n\t\x00-\x1f\x7f]+$"

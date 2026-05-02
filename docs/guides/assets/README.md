@@ -213,9 +213,23 @@ either the `bgm` tag or the `sample` tag. Tag filtering is combined with existin
 `q`, `type`, `source`, `deleted_only`, ordering, and pagination behavior; the
 tag filter is applied before `offset` and `limit`.
 
-Tag names are exact matches against canonical tag names. Blank tag query values
-are ignored after trimming, so accidental empty repeated parameters do not
-filter out all rows.
+Tag names are normalized with the asset tag name rule before filtering:
+leading/trailing whitespace is trimmed, names are case-folded, blank names are
+ignored for query filters, and control characters are rejected for mutation
+payloads. Multiple tag values use OR semantics. Assets are de-duplicated by
+asset id before pagination, and `total` is the de-duplicated count before
+`offset` and `limit`.
+
+Bulk tag removal is available for dashboard-style multi-select operations:
+
+```http
+POST /assets/tags/bulk-remove
+```
+
+The request accepts `pairs` of `asset_item_id` and `tag_ids`. Duplicate `tag_ids`
+inside one pair are ignored. The endpoint allows partial success: successful
+asset updates are returned in `updated_items`, while missing assets, missing
+tags, or missing associations are reported in `failed_pairs`.
 
 ## Main Components
 

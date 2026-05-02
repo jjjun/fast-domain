@@ -1,5 +1,5 @@
 ﻿from typing import List, TYPE_CHECKING
-from sqlalchemy import CheckConstraint, String
+from sqlalchemy import CheckConstraint, Index, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repom import BaseModelAuto
@@ -31,4 +31,5 @@ class AssetItemTagModel(BaseModelAuto):
 
     __table_args__ = (
         CheckConstraint("name != ''", name="ck_asset_item_tags_name_not_empty"),
+        Index("ix_asset_item_tags_lower_name", func.lower(name)),
     )

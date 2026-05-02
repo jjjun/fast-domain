@@ -4,6 +4,13 @@ from pydantic import BaseModel, ConfigDict, field_validator, Field
 
 from fast_domain.assets.models.asset_item import AssetVisibility
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.tag_names import (
+    ASSET_TAG_NAME_DESCRIPTION,
+    ASSET_TAG_NAME_MAX_LENGTH,
+    ASSET_TAG_NAME_PATTERN,
+    normalize_asset_tag_name,
+    normalize_asset_tag_names,
+)
 from fast_domain.assets.models.asset_item_youtube import (
     ThumbnailSyncStatus,
     YoutubeDownloadMode,
@@ -113,41 +120,102 @@ class AssetItemLinkCreate(BaseModel):
 
 
 class AssetItemTagCreate(BaseModel):
-    name: str
+    name: Annotated[
+        str,
+        Field(
+            min_length=1,
+            max_length=ASSET_TAG_NAME_MAX_LENGTH,
+            pattern=ASSET_TAG_NAME_PATTERN,
+            description=ASSET_TAG_NAME_DESCRIPTION,
+        ),
+    ]
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
-        if not v or not v.strip():
-            raise ValueError("Tag name cannot be empty")
-        return v.strip()
+        return normalize_asset_tag_name(v)
 
 
 class AssetItemTagUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=ASSET_TAG_NAME_MAX_LENGTH,
+                pattern=ASSET_TAG_NAME_PATTERN,
+                description=ASSET_TAG_NAME_DESCRIPTION,
+            ),
+        ]
+    ] = None
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, v):
-        if v is not None and (not v or not v.strip()):
-            raise ValueError("Tag name cannot be empty")
-        return v.strip() if v else v
+        if v is None:
+            return v
+        return normalize_asset_tag_name(v)
+
+
+AssetTagName = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=ASSET_TAG_NAME_MAX_LENGTH,
+        pattern=ASSET_TAG_NAME_PATTERN,
+        description=ASSET_TAG_NAME_DESCRIPTION,
+    ),
+]
 
 
 class AddTagsRequest(BaseModel):
     """Request payload for attaching tags to an asset."""
 
-    tag_names: list[str]
+    tag_names: list[AssetTagName] = Field(
+        ...,
+        min_length=1,
+        description="Tag names to attach. Names are normalized and duplicates are ignored.",
+    )
 
     @field_validator("tag_names")
     @classmethod
     def validate_tag_names(cls, v):
-        if not v:
-            raise ValueError("At least one tag name is required")
-        cleaned = [name.strip() for name in v if name and name.strip()]
-        if not cleaned:
-            raise ValueError("At least one valid tag name is required")
-        return cleaned
+        return normalize_asset_tag_names(v)
+
+
+class AssetTagMutationPair(BaseModel):
+    """One asset/tag-id removal pair for bulk tag mutation."""
+
+    asset_item_id: int = Field(..., ge=1, description="Asset item id to mutate")
+    tag_ids: list[int] = Field(
+        ...,
+        min_length=1,
+        description="Tag ids to remove from this asset. Duplicate ids are ignored.",
+    )
+
+    @field_validator("tag_ids")
+    @classmethod
+    def validate_tag_ids(cls, v):
+        deduped: list[int] = []
+        seen: set[int] = set()
+        for tag_id in v:
+            if tag_id <= 0:
+                raise ValueError("tag_ids must contain positive integers")
+            if tag_id in seen:
+                continue
+            seen.add(tag_id)
+            deduped.append(tag_id)
+        return deduped
+
+
+class BulkRemoveAssetTagsRequest(BaseModel):
+    """Bulk removal request for asset tag associations."""
+
+    pairs: list[AssetTagMutationPair] = Field(
+        ...,
+        min_length=1,
+        description="Asset/tag-id pairs to process. Each pair can partially fail.",
+    )
 
 
 # =============================================================================
@@ -183,13 +251,19 @@ class AssetItemBaseResponse(BaseModel):
     source: str
 
 
+ASSET_TAGS_RESPONSE_FIELD = Field(
+    default_factory=list,
+    json_schema_extra={"default": []},
+)
+
+
 class AssetItemAudioResponse(AssetItemBaseResponse):
     """Audio asset response."""
 
     type: Literal["audio"]
     duration_ms: int | None = None
     type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
+    tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 
 
 class AssetItemVideoResponse(AssetItemBaseResponse):
@@ -202,7 +276,7 @@ class AssetItemVideoResponse(AssetItemBaseResponse):
     duration_ms: int | None = None
     codec: str | None = None
     type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
+    tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 
 
 class AssetItemImageResponse(AssetItemBaseResponse):
@@ -212,7 +286,7 @@ class AssetItemImageResponse(AssetItemBaseResponse):
     width: int | None = None
     height: int | None = None
     type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
+    tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 
 
 class AssetItemYoutubeResponse(AssetItemBaseResponse):
@@ -240,7 +314,7 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     download_finished_at: str | None = None
     download_error: str = ""
     type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
+    tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 
 
 class AssetItemLinkResponse(AssetItemBaseResponse):
@@ -257,7 +331,7 @@ class AssetItemLinkResponse(AssetItemBaseResponse):
     screenshot_content_url: str | None = None
     screenshot_sync_status: ScreenshotSyncStatus | None = None
     type_id: int | None = None
-    tags: List["AssetItemTagResponse"] | None = None
+    tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 
 
 AssetItemResponse = Annotated[
@@ -389,6 +463,21 @@ class RemoveTagResponse(BaseModel):
 
     message: str
     item: AssetItemResponse
+
+
+class BulkAssetTagMutationFailure(BaseModel):
+    """One failed bulk tag mutation subset."""
+
+    asset_item_id: int
+    tag_ids: list[int]
+    reason: str
+
+
+class BulkAssetTagMutationResponse(BaseModel):
+    """Bulk tag mutation response with pair-level partial success."""
+
+    updated_items: list[AssetItemResponse]
+    failed_pairs: list[BulkAssetTagMutationFailure] = Field(default_factory=list)
 
 
 class AssetItemTagListResponse(BaseModel):

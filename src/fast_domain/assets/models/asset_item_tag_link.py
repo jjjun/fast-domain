@@ -1,6 +1,7 @@
-﻿from sqlalchemy import ForeignKey, Integer, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import TYPE_CHECKING
+
+from sqlalchemy import ForeignKey, Index, Integer, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from repom import BaseModelAuto
 from repom.utility import get_plural_tablename
@@ -40,5 +41,15 @@ class AssetItemTagLinkModel(BaseModelAuto):
             "asset_item_id",
             "asset_item_tag_id",
             name="uq_asset_item_tag_link",
+        ),
+        Index(
+            "ix_asset_item_tag_links_item_tag",
+            "asset_item_id",
+            "asset_item_tag_id",
+        ),
+        Index(
+            "ix_asset_item_tag_links_tag_item",
+            "asset_item_tag_id",
+            "asset_item_id",
         ),
     )

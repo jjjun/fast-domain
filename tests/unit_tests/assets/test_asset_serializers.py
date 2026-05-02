@@ -83,6 +83,23 @@ def test_serialize_asset_item_includes_deleted_at():
     assert data["verification_status"] == "not_required"
 
 
+def test_serialize_asset_item_returns_empty_tags_for_untagged_asset():
+    asset = make_test_asset_item(
+        id=111,
+        title="Untagged link",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.tags = []
+
+    data = serialize_asset_item(asset)
+
+    assert data["tags"] == []
+
+
 def test_serialize_asset_item_includes_content_url_for_file_backed_assets():
     asset = make_test_asset_item(
         id=12,

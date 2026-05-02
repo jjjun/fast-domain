@@ -24,6 +24,8 @@ from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
+    BulkAssetTagMutationResponse,
+    BulkRemoveAssetTagsRequest,
     AssetItemAudioCreateResponse,
     AssetItemDeleteResponse,
     AssetItemDetailResponse,
@@ -53,6 +55,7 @@ from fast_domain.assets.schemas.asset_item import (
     RemoveTagResponse,
 )
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_items, serialize_asset_tag
+from fast_domain.assets.tag_names import normalize_asset_tag_names
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
 from fast_domain.assets.services.asset_item_service import AssetItemService
@@ -117,8 +120,8 @@ def item_response(item: dict) -> dict:
     return {"item": item}
 
 
-def list_response(items: list[dict]) -> dict:
-    return {"items": items, "total": None}
+def list_response(items: list[dict], *, total: int | None = None) -> dict:
+    return {"items": items, "total": total}
 
 
 def message_item_response(message: str, item: dict) -> dict:
@@ -248,9 +251,21 @@ def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
     source: Optional[str] = Query(None, description="Filter by registration origin"),
-    tags: Optional[list[str]] = Query(None, description="Filter by tag names using OR"),
+    tags: Optional[list[str]] = Query(
+        None,
+        description=(
+            "Repeated tag names. Multiple values use OR semantics. Matching is "
+            "case-insensitive according to the asset tag normalization rule. "
+            "Assets are de-duplicated by asset id before pagination, and total "
+            "is the de-duplicated count before offset/limit."
+        ),
+    ),
 ):
-    normalized_tags = [tag.strip() for tag in tags or [] if tag and tag.strip()]
+    raw_tags = [tag for tag in tags or [] if tag and tag.strip()]
+    try:
+        normalized_tags = normalize_asset_tag_names(raw_tags) if raw_tags else []
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return AssetItemFilterParams(
         q=q,
         type=type,
@@ -490,12 +505,16 @@ async def read_asset_items(
     if deleted_only:
         filters.append(repo.model.deleted_at.is_not(None))
         find_options["include_deleted"] = True
+    total = await repo.count(
+        filters=filters or None,
+        include_deleted=find_options.get("include_deleted", False),
+    )
     records = await repo.find(
         filters=filters or None,
         options=AssetItemRepository.detail_load_options(),
         **find_options,
     )
-    return list_response(serialize_asset_items(records))
+    return list_response(serialize_asset_items(records), total=total)
 
 
 @router.get("/sources", response_model=AssetSourceListResponse)
@@ -1106,6 +1125,21 @@ async def add_tags_to_asset(
             "added_tags": result["added_tags"],
             "item": result["asset"],
         }
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
+
+
+@router.post("/tags/bulk-remove", response_model=BulkAssetTagMutationResponse)
+async def bulk_remove_tags_from_assets(
+    payload: BulkRemoveAssetTagsRequest,
+    session: AsyncSession = Depends(get_async_db_session),
+):
+    """Remove tag associations across multiple assets with partial success."""
+    tag_service = AssetTagService(session=session)
+
+    try:
+        pairs = [pair.model_dump() for pair in payload.pairs]
+        return await tag_service.bulk_remove_tags(pairs)
     except Exception as exc:
         raise_http_from_service_exception(exc)
 

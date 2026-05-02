@@ -44,6 +44,7 @@ Tag endpoints:
 - `PUT /assets/tags/{tag_id}`
 - `PATCH /assets/tags/{tag_id}`
 - `DELETE /assets/tags/{tag_id}`
+- `POST /assets/tags/bulk-remove`
 - `POST /assets/items/{item_id}/tags`
 - `DELETE /assets/items/{item_id}/tags/{tag_id}`
 
@@ -262,10 +263,61 @@ GET /assets/items?tags=bgm&tags=sample
 GET /assets/items?type=youtube&source=admin&tags=bgm&order_by=id:desc&offset=0&limit=50
 ```
 
-`tags` values are exact matches against `AssetItemTagModel.name`. Multiple
-values return assets that have at least one of the requested tags. Tag filtering
-is combined with other filters by AND and is applied before `offset` and
-`limit`. Blank tag query values are ignored after trimming.
+`tags` values are normalized before filtering. The current normalization rule
+trims leading/trailing whitespace and case-folds names, so matching is
+case-insensitive. Multiple values return assets that have at least one of the
+requested tags. Tag filtering is combined with other filters by AND and is
+applied before `offset` and `limit`. Assets are de-duplicated by asset id before
+pagination, and `total` is the de-duplicated count before `offset` and `limit`.
+Blank tag query values are ignored after trimming.
+
+## Tag Mutation Contract
+
+Tag names used by create, update, and add-tags payloads follow the same
+normalization and validation contract:
+
+- leading and trailing whitespace is trimmed
+- names are case-folded before storage and lookup
+- empty names are rejected
+- names longer than 255 characters are rejected
+- control characters, tabs, and newlines are rejected
+
+Bulk removal endpoint:
+
+```http
+POST /assets/tags/bulk-remove
+```
+
+Request:
+
+```json
+{
+  "pairs": [
+    {"asset_item_id": 1, "tag_ids": [10, 11]},
+    {"asset_item_id": 2, "tag_ids": [10]}
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "updated_items": [],
+  "failed_pairs": []
+}
+```
+
+The endpoint allows partial success. Duplicate `tag_ids` inside one pair are
+ignored. Missing assets, missing tags, and tags that are not associated with the
+target asset are reported in `failed_pairs`; successful asset updates are
+returned in `updated_items`.
+
+Tag filtering and bulk mutation are backed by these indexes:
+
+- `asset_item_tag_links(asset_item_id, asset_item_tag_id)`
+- `asset_item_tag_links(asset_item_tag_id, asset_item_id)`
+- `lower(asset_item_tags.name)`
 
 ## Storage Layout
 
