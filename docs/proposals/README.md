@@ -147,7 +147,8 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 - [006_mine_py_apply_asset_failed_retry_policy.md](./006_mine_py_apply_asset_failed_retry_policy.md)
 - [007_mine_py_apply_video_asset_verification_e2e.md](./007_mine_py_apply_video_asset_verification_e2e.md)
 - [008_client_gui_youtube_download_delete.md](./008_client_gui_youtube_download_delete.md)
+- [009_repom_logging_active_daily_file_handler.md](./009_repom_logging_active_daily_file_handler.md)
 
 ---
 
-最終更新: 2026-05-01
+最終更新: 2026-05-05
