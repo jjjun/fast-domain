@@ -148,6 +148,7 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 - [007_mine_py_apply_video_asset_verification_e2e.md](./007_mine_py_apply_video_asset_verification_e2e.md)
 - [008_client_gui_youtube_download_delete.md](./008_client_gui_youtube_download_delete.md)
 - [009_repom_logging_active_daily_file_handler.md](./009_repom_logging_active_daily_file_handler.md)
+- [010_mine_py_apply_auth_jwt_contract.md](./010_mine_py_apply_auth_jwt_contract.md)
 
 ---
 

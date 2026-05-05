@@ -13,6 +13,7 @@ from fast_domain.auth.backend import (
     current_active_user,
     get_jwt_strategy,
 )
+from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm, public_key_to_jwk
 from fast_domain.auth.manager import (
     get_user_manager,
     normalize_avatar_url,
@@ -51,10 +52,23 @@ def create_auth_router() -> APIRouter:
 
         base_path = config.auth.base_path
         allow_registration = config.auth.allow_user_registration
+        jwks_enabled = config.auth.jwks_enabled
+        jwks_path = config.auth.jwks_path
+        jwks_cache_control = config.auth.jwks_cache_control
+        jwt_algorithm = config.auth.algorithm
+        public_key = config.auth.public_key
+        key_id = config.auth.key_id
     except ImportError:
         base_path = "/auth"
         allow_registration = True
+        jwks_enabled = False
+        jwks_path = "/.well-known/jwks.json"
+        jwks_cache_control = "public, max-age=300"
+        jwt_algorithm = "HS256"
+        public_key = None
+        key_id = None
 
+    root_router = APIRouter()
     auth_router = APIRouter(prefix=base_path, tags=["Authentication"])
 
     @auth_router.post(
@@ -351,7 +365,29 @@ def create_auth_router() -> APIRouter:
             bio=user.bio,
         )
 
-    return auth_router
+    root_router.include_router(auth_router)
+
+    if jwks_enabled and public_key and is_asymmetric_jwt_algorithm(jwt_algorithm):
+        @root_router.get(
+            jwks_path,
+            status_code=status.HTTP_200_OK,
+            tags=["Authentication"],
+            summary="JSON Web Key Set",
+            description="Returns public signing keys for access token verification.",
+        )
+        async def jwks(response: Response) -> dict:
+            response.headers["Cache-Control"] = jwks_cache_control
+            return {
+                "keys": [
+                    public_key_to_jwk(
+                        public_key,
+                        algorithm=jwt_algorithm,
+                        key_id=key_id,
+                    )
+                ]
+            }
+
+    return root_router
 
 
 router = create_auth_router()

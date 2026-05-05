@@ -40,6 +40,16 @@ class AuthConfig:
     secret_key: str | None = field(default=None)
     algorithm: str = field(default="HS256")
     access_token_expire_minutes: int = field(default=30)
+    access_token_issuer: str | None = field(default=None)
+    access_token_audience: str | list[str] = field(default_factory=lambda: ["fastapi-users:auth"])
+    access_token_include_iat: bool = field(default=True)
+    access_token_include_role: bool = field(default=False)
+    private_key: str | None = field(default=None)
+    public_key: str | None = field(default=None)
+    key_id: str | None = field(default=None)
+    jwks_enabled: bool = field(default=True)
+    jwks_path: str = field(default="/.well-known/jwks.json")
+    jwks_cache_control: str = field(default="public, max-age=300")
 
     # Transport設定（認証方法）
     # デフォルトで両方有効（APIクライアントとブラウザの両方に対応）
@@ -106,8 +116,18 @@ class AuthConfig:
 
         errors: list[str] = []
 
-        if not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
+        asymmetric_algorithm = self.algorithm.upper().startswith("RS")
+
+        if not asymmetric_algorithm and (
+            not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY
+        ):
             errors.append("config.auth.secret_key must be set in production")
+
+        if asymmetric_algorithm:
+            if not self.private_key:
+                errors.append("config.auth.private_key must be set for RS* JWT algorithms")
+            if not self.public_key:
+                errors.append("config.auth.public_key must be set for RS* JWT algorithms")
 
         if self.enable_cookie and not self.cookie_secure:
             errors.append("config.auth.cookie_secure must be True in production")

@@ -1,0 +1,137 @@
+"""JWT helpers for fast-domain authentication."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import jwt
+from cryptography.hazmat.primitives import hashes
+from fastapi_users import exceptions, models
+from fastapi_users.authentication import JWTStrategy
+from fastapi_users.manager import BaseUserManager
+from jwt.algorithms import RSAAlgorithm
+
+
+DEFAULT_TOKEN_AUDIENCE = ["fastapi-users:auth"]
+ASYMMETRIC_JWT_ALGORITHMS = {"RS256", "RS384", "RS512"}
+
+
+def normalize_token_audience(audience: str | list[str] | tuple[str, ...]) -> list[str]:
+    if isinstance(audience, str):
+        return [audience]
+    return list(audience)
+
+
+def is_asymmetric_jwt_algorithm(algorithm: str) -> bool:
+    return algorithm.upper() in ASYMMETRIC_JWT_ALGORITHMS
+
+
+def _secret_value(value: Any) -> Any:
+    if hasattr(value, "get_secret_value"):
+        return value.get_secret_value()
+    return value
+
+
+class FastDomainJWTStrategy(JWTStrategy):
+    """JWT strategy with configurable client-verification claims."""
+
+    def __init__(
+        self,
+        *,
+        secret: str,
+        lifetime_seconds: int | None,
+        token_audience: str | list[str],
+        algorithm: str,
+        public_key: str | None = None,
+        issuer: str | None = None,
+        include_iat: bool = True,
+        include_role: bool = False,
+        key_id: str | None = None,
+    ):
+        token_audience_claim = (
+            token_audience if isinstance(token_audience, str) else list(token_audience)
+        )
+        super().__init__(
+            secret=secret,
+            lifetime_seconds=lifetime_seconds,
+            token_audience=normalize_token_audience(token_audience),
+            algorithm=algorithm,
+            public_key=public_key,
+        )
+        self.token_audience_claim = token_audience_claim
+        self.issuer = issuer
+        self.include_iat = include_iat
+        self.include_role = include_role
+        self.key_id = key_id
+
+    async def write_token(self, user: models.UP) -> str:
+        now = datetime.now(timezone.utc)
+        payload: dict[str, Any] = {
+            "sub": str(user.id),
+            "aud": self.token_audience_claim,
+        }
+
+        if self.issuer:
+            payload["iss"] = self.issuer
+        if self.include_iat:
+            payload["iat"] = now
+        if self.lifetime_seconds:
+            payload["exp"] = now + timedelta(seconds=self.lifetime_seconds)
+        if self.include_role:
+            role = getattr(user, "role", None)
+            if role is not None:
+                payload["role"] = role
+
+        headers = {"kid": self.key_id} if self.key_id else None
+        return jwt.encode(
+            payload,
+            _secret_value(self.encode_key),
+            algorithm=self.algorithm,
+            headers=headers,
+        )
+
+    async def read_token(
+        self,
+        token: str | None,
+        user_manager: BaseUserManager[models.UP, models.ID],
+    ) -> models.UP | None:
+        if token is None:
+            return None
+
+        try:
+            data = jwt.decode(
+                token,
+                _secret_value(self.decode_key),
+                algorithms=[self.algorithm],
+                audience=self.token_audience,
+                issuer=self.issuer,
+            )
+            user_id = data.get("sub")
+            if user_id is None:
+                return None
+        except jwt.PyJWTError:
+            return None
+
+        try:
+            parsed_id = user_manager.parse_id(user_id)
+            return await user_manager.get(parsed_id)
+        except (exceptions.UserNotExists, exceptions.InvalidID):
+            return None
+
+
+def public_key_to_jwk(
+    public_key: str,
+    *,
+    algorithm: str,
+    key_id: str | None,
+) -> dict[str, Any]:
+    rsa_algorithm = RSAAlgorithm(hashes.SHA256)
+    prepared_public_key = rsa_algorithm.prepare_key(public_key)
+    jwk = json.loads(RSAAlgorithm.to_jwk(prepared_public_key))
+    jwk["use"] = "sig"
+    jwk["alg"] = algorithm
+    if key_id:
+        jwk["kid"] = key_id
+    return jwk

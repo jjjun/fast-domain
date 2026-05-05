@@ -54,3 +54,28 @@ def test_non_production_keeps_development_defaults_allowed():
     config = AuthConfig(enable=True)
 
     config.validate_production_safety(exec_env="test")
+
+
+def test_production_rs_algorithm_requires_key_pair():
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="private_key"):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_production_rs_algorithm_allows_key_pair_without_hs_secret():
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        private_key="private-key",
+        public_key="public-key",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    config.validate_production_safety(exec_env="production")

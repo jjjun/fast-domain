@@ -194,6 +194,8 @@ def create_auth_test_client(
             - secret_key: JWT secret key
             - algorithm: JWT algorithm (default: "HS256")
             - access_token_expire_minutes: Token expiration (default: 30)
+            - access_token_issuer / access_token_audience: JWT validation claims
+            - private_key / public_key / key_id: RS256 signing and JWKS settings
         sync_db_session: Optional sync database session (typically repom's
             ``db_test``). If provided, overrides ``get_db_session`` to use
             this session, ensuring sync and async operations share the same

@@ -65,6 +65,16 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.secret_key`
 - `auth.algorithm`
 - `auth.access_token_expire_minutes`
+- `auth.access_token_issuer`
+- `auth.access_token_audience`
+- `auth.access_token_include_iat`
+- `auth.access_token_include_role`
+- `auth.private_key`
+- `auth.public_key`
+- `auth.key_id`
+- `auth.jwks_enabled`
+- `auth.jwks_path`
+- `auth.jwks_cache_control`
 - `auth.enable_bearer`
 - `auth.enable_cookie`
 - `auth.cookie_name`
@@ -110,6 +120,7 @@ Removed fields (no longer in `AuthConfig`):
 - Bearer and Cookie backends are both supported
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
+- `GET /.well-known/jwks.json` is registered only when auth uses an RS* algorithm and `auth.public_key` is configured
 
 ## Schema Notes
 
@@ -141,6 +152,18 @@ Main verified behaviors:
 3. role-based admin endpoints return `401/403/success` as expected
 4. profile update works independently from admin management
 5. Bearer and Cookie auth continue to work together
+6. configurable JWT claims support issuer, audience, iat, and optional role
+7. RS256 tokens validate with public key and publish public key data through JWKS
+8. invalid, wrong-audience, and expired tokens are rejected before user lookup
+
+## Access Token Contract Notes
+
+- `User.role` in the database remains the authorization source.
+- `role` claim is optional and intended for UI optimization only.
+- Local JWT validation cannot detect logout, revocation, inactive users, deleted users, or role changes after token issuance.
+- `/auth/me` remains the server-side source for current auth state and profile data.
+- HS256 is backward-compatible but requires sharing a symmetric secret with any verifier.
+- RS256 is recommended when a separate BFF / SSR / middleware layer should verify tokens using public key material.
 
 ## Feature Declaration
 

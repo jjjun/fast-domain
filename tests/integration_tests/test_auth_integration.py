@@ -1,8 +1,38 @@
 """Integration tests for FastAPI Users authentication."""
 
+from fastapi import FastAPI
+import jwt
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
+
+
+def _generate_rsa_key_pair() -> tuple[str, str]:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    return private_pem, public_pem
+
+
+def _configured_auth_client(auth_client_factory, test_config, auth_config: dict):
+    from fast_domain.auth.api.routes import create_auth_router
+
+    test_config.auth.enable = True
+    for key, value in auth_config.items():
+        setattr(test_config.auth, key, value)
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    return auth_client_factory(app, auth_config=auth_config)
 
 
 class TestAuthenticationEndpoints:
@@ -111,6 +141,125 @@ class TestAuthenticationEndpoints:
     async def test_get_current_user_without_token_fails(self, auth_api_client):
         response = auth_api_client.get("/auth/me")
         assert response.status_code == 401
+
+
+class TestAccessTokenContract:
+    @pytest.mark.asyncio
+    async def test_login_token_includes_configured_client_validation_claims(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "secret_key": "claim-test-secret-with-at-least-32-bytes",
+                "access_token_issuer": "mine-api",
+                "access_token_audience": "mine-dashboard",
+                "access_token_include_iat": True,
+                "access_token_include_role": True,
+            },
+        )
+        auth_data = create_test_user_with_role(
+            client,
+            email="claim-user@example.com",
+            password="password123",
+            role="user",
+        )
+
+        payload = jwt.decode(
+            auth_data["access_token"],
+            "claim-test-secret-with-at-least-32-bytes",
+            algorithms=["HS256"],
+            audience="mine-dashboard",
+            issuer="mine-api",
+        )
+
+        assert payload["sub"] == str(auth_data["user"]["id"])
+        assert payload["aud"] == "mine-dashboard"
+        assert payload["iss"] == "mine-api"
+        assert payload["role"] == "user"
+        assert "iat" in payload
+        assert "exp" in payload
+
+        response = authenticated_request(client, "GET", "/auth/me", auth_data["access_token"])
+        assert response.status_code == 200
+        assert response.json()["email"] == "claim-user@example.com"
+
+    @pytest.mark.asyncio
+    async def test_rs256_token_validates_with_public_key_and_jwks(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        private_key, public_key = _generate_rsa_key_pair()
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "algorithm": "RS256",
+                "private_key": private_key,
+                "public_key": public_key,
+                "key_id": "mine-api-2026-05",
+                "access_token_issuer": "mine-api",
+                "access_token_audience": "mine-dashboard",
+                "access_token_include_role": True,
+            },
+        )
+        auth_data = create_test_user_with_role(
+            client,
+            email="rs-user@example.com",
+            password="password123",
+            role="user",
+        )
+
+        header = jwt.get_unverified_header(auth_data["access_token"])
+        payload = jwt.decode(
+            auth_data["access_token"],
+            public_key,
+            algorithms=["RS256"],
+            audience="mine-dashboard",
+            issuer="mine-api",
+        )
+
+        assert header["kid"] == "mine-api-2026-05"
+        assert payload["role"] == "user"
+
+        me_response = authenticated_request(client, "GET", "/auth/me", auth_data["access_token"])
+        assert me_response.status_code == 200
+        assert me_response.json()["email"] == "rs-user@example.com"
+
+        jwks_response = client.get("/.well-known/jwks.json")
+        assert jwks_response.status_code == 200
+        assert jwks_response.headers["cache-control"] == "public, max-age=300"
+
+        jwk = jwks_response.json()["keys"][0]
+        assert jwk["kty"] == "RSA"
+        assert jwk["use"] == "sig"
+        assert jwk["alg"] == "RS256"
+        assert jwk["kid"] == "mine-api-2026-05"
+        assert "n" in jwk
+        assert "e" in jwk
+        assert "d" not in jwk
+
+    def test_jwks_route_is_not_registered_for_hs256(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "secret_key": "hs-test-secret",
+                "algorithm": "HS256",
+            },
+        )
+
+        response = client.get("/.well-known/jwks.json")
+
+        assert response.status_code == 404
 
 
 class TestUserRoleHierarchy:

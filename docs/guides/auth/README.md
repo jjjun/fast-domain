@@ -85,6 +85,96 @@ Relevant settings:
 - `config.auth.cookie_httponly`
 - `config.auth.cookie_samesite`
 
+## Access Token Contract
+
+`/auth/login` returns a JWT access token. Bearer and Cookie auth use the same
+token strategy.
+
+Default token claims:
+
+- `sub`: user id
+- `aud`: token audience, default `["fastapi-users:auth"]`
+- `exp`: expiration time
+- `iat`: issued-at time, enabled by default
+
+Project-level validation claims can be configured:
+
+```python
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
+    config.auth.access_token_issuer = "mine-api"
+    config.auth.access_token_audience = "mine-dashboard"
+    config.auth.access_token_include_iat = True
+    config.auth.access_token_include_role = False
+    return config
+```
+
+`config.auth.access_token_include_role=True` adds the user's current `role` to
+newly issued tokens. This claim is for UI branching or early rendering hints
+only. Authorization remains based on the database `User.role`; a role claim can
+stay stale until the token expires.
+
+Local JWT validation can reject malformed, expired, wrong-audience, or
+wrong-issuer tokens without calling the API. It cannot detect logout, token
+revocation, account deletion, inactive users, or role changes after token
+issuance. Use `/auth/me` when the client needs the current server-side auth
+state.
+
+## HS256 And RS256
+
+HS256 remains the default and is backward-compatible with existing projects:
+
+- signing and verification use `config.auth.secret_key`
+- do not distribute this secret to untrusted browser/runtime environments
+- for production, set a project-specific secret through environment or vault
+
+RS256 can be used when a BFF / SSR / middleware layer should verify tokens with
+a public key:
+
+```python
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.algorithm = "RS256"
+    config.auth.private_key = os.environ["FAST_DOMAIN_AUTH_PRIVATE_KEY"]
+    config.auth.public_key = os.environ["FAST_DOMAIN_AUTH_PUBLIC_KEY"]
+    config.auth.key_id = "mine-api-2026-05"
+    config.auth.access_token_issuer = "mine-api"
+    config.auth.access_token_audience = "mine-dashboard"
+    return config
+```
+
+With RS256:
+
+- access tokens are signed with `private_key`
+- fast-domain validates incoming tokens with `public_key`
+- `key_id` is emitted as JWT header `kid` when set
+- production safety checks require both private and public keys
+
+## JWKS Endpoint
+
+When auth is enabled with an RS* algorithm and `public_key` is configured,
+fast-domain exposes:
+
+```text
+GET /.well-known/jwks.json
+```
+
+The endpoint returns public JWK material only. It never returns
+`private_key`, `secret_key`, or symmetric HS256 secrets.
+
+Relevant settings:
+
+- `config.auth.jwks_enabled`: default `True`
+- `config.auth.jwks_path`: default `/.well-known/jwks.json`
+- `config.auth.jwks_cache_control`: default `public, max-age=300`
+
+The built-in JWKS response publishes the currently configured public key. During
+key rotation, coordinate API and client deployment carefully: clients must fetch
+the new `kid` / public key before they receive tokens signed by the new private
+key, and old tokens should be allowed to expire before removing old verification
+material from client-side caches.
+
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
@@ -92,7 +182,10 @@ fast-domain now fails fast for unsafe auth defaults.
 
 Required production settings:
 
-- `config.auth.secret_key` must be set and must not be `CHANGE_THIS_SECRET_KEY`
+- for HS* algorithms, `config.auth.secret_key` must be set and must not be
+  `CHANGE_THIS_SECRET_KEY`
+- for RS* algorithms, `config.auth.private_key` and `config.auth.public_key`
+  must be set
 - if cookie auth is enabled, `config.auth.cookie_secure` must be `True`
 - public registration requires explicit opt-in:
   - `config.auth.allow_user_registration=True`

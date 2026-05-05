@@ -15,6 +15,7 @@ from fastapi_users.authentication import (
 )
 
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
+from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.models import User
 
@@ -55,20 +56,47 @@ def get_jwt_strategy() -> JWTStrategy:
     try:
         from fast_domain.config import config
 
-        secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
         algorithm = config.auth.algorithm
         lifetime_seconds = config.auth.access_token_expire_minutes * 60
+        if is_asymmetric_jwt_algorithm(algorithm):
+            config.auth.validate_production_safety(exec_env=config.exec_env)
+            secret = config.auth.private_key or ""
+            public_key = config.auth.public_key
+        else:
+            secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
+            public_key = None
+        token_audience = config.auth.access_token_audience
+        issuer = config.auth.access_token_issuer
+        include_iat = config.auth.access_token_include_iat
+        include_role = config.auth.access_token_include_role
+        key_id = config.auth.key_id
     except ImportError:
         secret = DEFAULT_AUTH_SECRET_KEY
         algorithm = "HS256"
         lifetime_seconds = 30 * 60
+        public_key = None
+        token_audience = ["fastapi-users:auth"]
+        issuer = None
+        include_iat = True
+        include_role = False
+        key_id = None
 
     if secret == DEFAULT_AUTH_SECRET_KEY:
         logger.warning(
             "Using default secret key for JWT. Please set config.auth.secret_key in production!"
         )
 
-    return JWTStrategy(secret=secret, lifetime_seconds=lifetime_seconds, algorithm=algorithm)
+    return FastDomainJWTStrategy(
+        secret=secret,
+        lifetime_seconds=lifetime_seconds,
+        token_audience=token_audience,
+        algorithm=algorithm,
+        public_key=public_key,
+        issuer=issuer,
+        include_iat=include_iat,
+        include_role=include_role,
+        key_id=key_id,
+    )
 
 
 def get_bearer_transport() -> BearerTransport:
