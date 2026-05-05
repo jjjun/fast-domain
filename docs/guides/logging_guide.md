@@ -1,6 +1,6 @@
 # Logging Guide for fast-domain
 
-**最終更新:** 2025-11-19
+**最終更新:** 2026-05-05
 
 ## 🎯 fast-domain のロギング戦略
 
@@ -50,9 +50,10 @@ app = create_app(config)
 
 ```python
 # config.log_file_path に出力
-# 例: data/fast_domain/logs/main.log
+# 例: data/fast_domain/logs/main_2026-05-05.log
 
 # ログレベル: DEBUG（ファイル）, INFO（コンソール）
+# ファイル形式: <区分>_<YYYY-MM-DD>.log（日次切替、30日保持）
 # フォーマット: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 ```
 
@@ -74,11 +75,8 @@ def get_logger(name: str) -> logging.Logger:
     if not _logger_initialized:
         _logger_initialized = True
         
-        # fast-domain のルートロガーを取得
-        package_root_logger = logging.getLogger('fast_domain')
-        
-        # ハンドラーがない場合のみ、デフォルト設定を追加
-        if not package_root_logger.handlers:
+        # fast-domain / root logger にハンドラーがない場合のみ、デフォルト設定を追加
+        if not _has_logging_handlers('fast_domain'):
             # config.log_file_path を使ってデフォルト設定
             # ...
     
@@ -86,9 +84,10 @@ def get_logger(name: str) -> logging.Logger:
 ```
 
 **重要なポイント:**
-- `logging.getLogger('fast_domain').handlers` をチェック
+- `logging.getLogger('fast_domain').handlers` と root logger のアプリ側 handler をチェック
 - **ハンドラーがない** → デフォルト設定を適用
 - **ハンドラーがある** → アプリの設定を尊重（何もしない）
+- fast-domain のデフォルト file handler は repom の `make_timed_rotating_handler()` を使う
 
 ---
 
@@ -105,7 +104,7 @@ poetry run server
 **動作:**
 - アプリケーション側の設定なし
 - fast-domain のデフォルト設定が適用
-- ログ出力先: `config.log_file_path`（例: `data/fast_domain/logs/main.log`）
+- ログ出力先: `config.log_file_path` を base path とした日付付きファイル（例: `data/fast_domain/logs/main_2026-05-05.log`）
 - コンソールにも出力
 
 **ログ例:**
@@ -154,8 +153,9 @@ app = create_app(config)
 ```python
 # mine-server/config_hook.py
 def hook_config(config):
-    # ログファイルパスをカスタマイズ
-    config.log_file_path = "logs/mine-server-api.log"
+    # ログ出力先と区分名をカスタマイズ（拡張子・日付なし）
+    config.log_path = "logs"
+    config.log_file = "mine-server-api"
     
     # ルーティングパスを設定
     config.router_paths = ["src.routes", "plugins.routes"]
@@ -172,7 +172,7 @@ poetry run server
 **動作:**
 - アプリケーション側の設定なし
 - fast-domain のデフォルト設定が適用
-- ログ出力先: `logs/mine-server-api.log`（config_hook で指定）
+- ログ出力先: `logs/mine-server-api_<YYYY-MM-DD>.log`（config_hook で指定）
 
 ---
 
@@ -346,5 +346,5 @@ logging.basicConfig(...)  # 設定したい場合のみ
 
 ---
 
-**最終更新:** 2025-11-19  
-**関連 Issue:** #004 (Router discovery error handling)
+**最終更新:** 2026-05-05
+**関連 Issue:** #004 (Router discovery error handling), #114 (repom logging handler migration)

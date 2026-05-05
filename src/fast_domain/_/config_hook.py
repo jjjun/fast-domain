@@ -165,10 +165,10 @@ class Config:
 
     @property
     def log_file(self) -> Optional[str]:
-        """ログファイル名。exec_env によりファイル名を切り替える"""
+        """ログファイルの区分名。exec_env により切り替える（拡張子・日付なし）"""
         return self._get_or_default(
             '_log_file',
-            'test.log' if self.exec_env == 'test' else 'main.log',
+            'test' if self.exec_env == 'test' else 'main',
         )
 
     @log_file.setter

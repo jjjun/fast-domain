@@ -29,6 +29,17 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert "fast_domain.assets" in config.model_locations
 
 
+def test_fast_domain_config_log_file_uses_base_name_by_environment() -> None:
+    from fast_domain.config import FastDomainConfig
+
+    config = FastDomainConfig()
+    config.exec_env = "dev"
+    assert config.log_file == "main"
+
+    config.exec_env = "test"
+    assert config.log_file == "test"
+
+
 def test_hook_config_enables_postgres_auto_start_for_dev() -> None:
     from fast_domain.config import FastDomainConfig
     from fast_domain.config_hook import hook_config

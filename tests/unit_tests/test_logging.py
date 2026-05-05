@@ -1,8 +1,41 @@
 """Tests for hybrid logging configuration."""
 import logging
+from datetime import date
 from unittest.mock import MagicMock
 
+import pytest
+
 from fast_domain.logging import get_logger
+from repom.logging import DateNamedDailyFileHandler
+
+
+@pytest.fixture(autouse=True)
+def reset_logging_state():
+    root_logger = logging.getLogger()
+    original_root_handlers = list(root_logger.handlers)
+    fast_domain_logger = logging.getLogger('fast_domain')
+
+    for handler in original_root_handlers:
+        root_logger.removeHandler(handler)
+    for handler in fast_domain_logger.handlers[:]:
+        handler.close()
+        fast_domain_logger.removeHandler(handler)
+
+    yield
+
+    for handler in fast_domain_logger.handlers[:]:
+        handler.close()
+        fast_domain_logger.removeHandler(handler)
+    for handler in root_logger.handlers[:]:
+        if handler not in original_root_handlers:
+            handler.close()
+            root_logger.removeHandler(handler)
+    for handler in original_root_handlers:
+        if handler not in root_logger.handlers:
+            root_logger.addHandler(handler)
+
+    import fast_domain.logging as logging_module
+    logging_module._logger_initialized = False
 
 
 class TestHybridLogging:
@@ -39,6 +72,17 @@ class TestHybridLogging:
         # ハンドラーは1つのまま（追加されない）
         assert len(fast_domain_logger.handlers) == 1
         assert fast_domain_logger.handlers[0] is app_handler
+
+    def test_get_logger_with_root_handler_does_not_add_default_handler(self, tmp_path):
+        """root logger にアプリ側 handler がある場合、default handler を追加しない"""
+        root_logger = logging.getLogger()
+        app_handler = logging.FileHandler(tmp_path / "app.log", encoding="utf-8")
+        root_logger.addHandler(app_handler)
+
+        logger = get_logger(__name__)
+
+        assert logger.name.startswith("fast_domain.")
+        assert len(logging.getLogger('fast_domain').handlers) == 0
 
     def test_multiple_get_logger_calls_same_logger(self):
         """get_logger を複数回呼んでも同じロガーインスタンスが返される"""
@@ -77,3 +121,27 @@ class TestHybridLogging:
 
         assert logger.name == "fast_domain.test_invalid_path"
         assert len(fast_domain_logger.handlers) == 0
+
+    def test_default_logging_setup_uses_repom_dated_handler(self, tmp_path, monkeypatch):
+        """default logging は repom の日付付き handler を使う"""
+        fast_domain_logger = logging.getLogger('fast_domain')
+
+        from fast_domain.config import config
+        monkeypatch.setattr(
+            config.__class__,
+            'log_file_path',
+            property(lambda self: tmp_path / "main"),
+        )
+
+        logger = get_logger("test_default_logging")
+        logger.debug("Dated handler message")
+
+        file_handlers = [
+            handler
+            for handler in fast_domain_logger.handlers
+            if isinstance(handler, DateNamedDailyFileHandler)
+        ]
+        assert len(file_handlers) == 1
+        active_log_file = tmp_path / f"main_{date.today().isoformat()}.log"
+        assert active_log_file.exists()
+        assert "Dated handler message" in active_log_file.read_text(encoding="utf-8")
