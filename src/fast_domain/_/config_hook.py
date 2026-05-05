@@ -74,9 +74,6 @@ class Config:
     auto_create_dirs: bool = field(default=True)
     # データ保存先
     _data_path: Optional[str] = field(default=None, init=False, repr=False)
-    # ログ関連
-    _log_path: Optional[str] = field(default=None, init=False, repr=False)
-    _log_file: Optional[str] = field(default=None, init=False, repr=False)
 
     def _get_or_default(self, private_attr: str, default_value):
         """プライベート属性が設定されていれば返し、そうでなければデフォルト値を返す"""
@@ -119,7 +116,6 @@ class Config:
         if self.auto_create_dirs:
             self._ensure_path_exists([
                 self.data_path,
-                self.log_path,
             ])
 
     def cleanup(self) -> None:
@@ -150,33 +146,3 @@ class Config:
     def data_path(self, value: Optional[str]):
         """data_pathのsetter - 明示的に設定したい場合"""
         self._data_path = value
-
-    @property
-    def log_path(self) -> Optional[str]:
-        """ログファイルの保存先。デフォルトで data_path となる"""
-        return self._get_or_default(
-            '_log_path',
-            str(Path(self.data_path) / 'logs') if self.data_path else None,
-        )
-
-    @log_path.setter
-    def log_path(self, value: Optional[str]):
-        self._log_path = value
-
-    @property
-    def log_file(self) -> Optional[str]:
-        """ログファイルの区分名。exec_env により切り替える（拡張子・日付なし）"""
-        return self._get_or_default(
-            '_log_file',
-            'test' if self.exec_env == 'test' else 'main',
-        )
-
-    @log_file.setter
-    def log_file(self, value: Optional[str]):
-        self._log_file = value
-
-    @property
-    def log_file_path(self) -> Optional[str]:
-        if not self.log_path:
-            return None
-        return str(Path(self.log_path) / self.log_file)

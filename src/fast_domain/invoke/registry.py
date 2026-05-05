@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 
 from invoke import Collection, Task
 
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 logger = get_logger(__name__)
 

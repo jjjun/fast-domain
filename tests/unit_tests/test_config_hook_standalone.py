@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 
 
@@ -29,15 +30,17 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert "fast_domain.assets" in config.model_locations
 
 
-def test_fast_domain_config_log_file_uses_base_name_by_environment() -> None:
+def test_fast_domain_config_does_not_expose_logging_paths() -> None:
     from fast_domain.config import FastDomainConfig
 
     config = FastDomainConfig()
-    config.exec_env = "dev"
-    assert config.log_file == "main"
+    assert not hasattr(config, "log_path")
+    assert not hasattr(config, "log_file")
+    assert not hasattr(config, "log_file_path")
 
-    config.exec_env = "test"
-    assert config.log_file == "test"
+
+def test_fast_domain_logging_wrapper_is_removed() -> None:
+    assert importlib.util.find_spec("fast_domain.logging") is None
 
 
 def test_hook_config_enables_postgres_auto_start_for_dev() -> None:

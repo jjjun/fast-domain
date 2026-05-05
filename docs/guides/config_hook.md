@@ -79,7 +79,6 @@ hook では shared root と split root のどちらも構成できます。
 - `config.files.upload_file_path`
 - `config.files.upload_asset_path`
 - `config.files.default_group`
-- `config.log_path`
 
 `config.init()` は hook 適用後の値を使って directory を解決します。
 

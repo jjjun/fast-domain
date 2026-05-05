@@ -16,7 +16,7 @@ from fast_domain.invoke.registry import (
     build_task_registry,
     get_task_registry,
 )
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 logger = get_logger(__name__)
 

@@ -59,8 +59,6 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#114: repom logging handler migration](active/114_repom_logging_migration.md)
-
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
@@ -178,3 +176,5 @@ Fast Domain プロジェクトの問題管理。
 - [#110: PostgreSQL / pgAdmin のサーバ起動時 Docker 自動起動](completed/110_postgres_pgadmin_auto_start.md)
 - [#111: YouTube short URL support](completed/111_youtube_short_url_support.md)
 - [#113: assets_tag_followup_api_contract](completed/113_assets_tag_followup_api_contract.md)
+- [#114: repom logging handler migration](completed/114_repom_logging_migration.md)
+- [#115: remove fast-domain logging wrapper](completed/115_remove_fast_domain_logging_wrapper.md)

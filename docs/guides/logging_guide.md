@@ -2,349 +2,118 @@
 
 **最終更新:** 2026-05-05
 
-## 🎯 fast-domain のロギング戦略
+## 方針
 
-fast-domain は**ハイブリッド型パッケージ**です：
+fast-domain のロギングは repom の logging 機能を標準として使います。
 
-| 側面 | 使われ方 | 実行方法 |
-|-----|---------|---------|
-| **CLI ツール** | fast-domain 単体で実行 | `poetry run server` |
-| **ライブラリ** | 他プロジェクトから1利用 | `from fast_domain.endpoints import list_endpoint` |
-
-このため、ロギング戦略も**ハイブリッドアプローチ**を採用しています。
-
----
-
-## 📚 ロギングの優先順位
-
-fast-domain のロギングは以下の優先順位で動作します：
-
-### 1. アプリケーション側の設定（最優先）
-
-親プロジェクト（例: mine-server）が `logging.basicConfig()` または `dictConfig()` を使って設定している場合、**その設定が最優先**されます。
+fast-domain 側には独自の logging wrapper を置きません。新しいコードでは必ず
+`repom.logging.get_logger` を直接 import してください。
 
 ```python
-# mine-server/main.py
+from repom.logging import get_logger
+
+logger = get_logger(__name__)
+```
+
+`fast_domain.logging` は存在しません。互換 import を追加しないでください。
+
+## 参照元
+
+実装仕様、命名規則、config hook でのカスタマイズ、SQLAlchemy query log は repom の guide を基準にします。
+
+- `submod/repom/docs/guides/features/logging_guide.md`
+
+この guide は fast-domain 側での使い方と注意点だけを補足します。
+
+## ログファイル
+
+アプリケーション側が logging を設定していない場合、repom の default logging が使われます。
+
+```text
+data/repom/logs/
+  main_2026-05-05.log
+  test_2026-05-05.log
+```
+
+- ファイル形式: `<区分>_<YYYY-MM-DD>.log`
+- 通常環境: `main_<YYYY-MM-DD>.log`
+- `EXEC_ENV=test`: `test_<YYYY-MM-DD>.log`
+- 保持期間: repom default の 30 日
+
+fast-domain 独自の `config.log_path` / `config.log_file` / `config.log_file_path`
+はありません。ログ出力先や区分名を変える場合は repom の config hook を使います。
+
+## アプリケーション側の logging 設定
+
+親アプリケーションが `logging.basicConfig()` または `dictConfig()` を使って
+root logger を設定している場合、その設定が優先されます。
+
+```python
 import logging
 
-# アプリケーション側でログ設定
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler('logs/mine-server.log'),
-        logging.StreamHandler()
-    ]
+        logging.FileHandler("logs/app.log", encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
 )
-
-# fast-domain を使う
-from fast_domain import create_app
-app = create_app(config)
-
-# fast-domain のログも mine-server の設定に従う
 ```
 
-### 2. fast-domain のデフォルト設定
+この場合、fast-domain から出るログもアプリケーション側の handler に流れます。
 
-アプリケーション側が設定していない場合、**fast-domain のデフォルト設定**が自動的に適用されます。
+## fast-domain 内部での使い方
 
 ```python
-# config.log_file_path に出力
-# 例: data/fast_domain/logs/main_2026-05-05.log
-
-# ログレベル: DEBUG（ファイル）, INFO（コンソール）
-# ファイル形式: <区分>_<YYYY-MM-DD>.log（日次切替、30日保持）
-# フォーマット: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-```
-
----
-
-## 🔧 実装の仕組み
-
-### get_logger() のハイブリッドアプローチ
-
-```python
-# src/fast_domain/logging.py
-
-def get_logger(name: str) -> logging.Logger:
-    """fast-domain 用のロガーを取得（ハイブリッドアプローチ）"""
-    global _logger_initialized
-    
-    logger = logging.getLogger(f'fast_domain.{name}')
-    
-    if not _logger_initialized:
-        _logger_initialized = True
-        
-        # fast-domain / root logger にハンドラーがない場合のみ、デフォルト設定を追加
-        if not _has_logging_handlers('fast_domain'):
-            # config.log_file_path を使ってデフォルト設定
-            # ...
-    
-    return logger
-```
-
-**重要なポイント:**
-- `logging.getLogger('fast_domain').handlers` と root logger のアプリ側 handler をチェック
-- **ハンドラーがない** → デフォルト設定を適用
-- **ハンドラーがある** → アプリの設定を尊重（何もしない）
-- fast-domain のデフォルト file handler は repom の `make_timed_rotating_handler()` を使う
-
----
-
-## 📋 使用例
-
-### パターン1: CLI ツールとして実行（fast-domain 単体）
-
-```bash
-# fast-domain のディレクトリで実行
-cd ~/projects/fast-domain
-poetry run server
-```
-
-**動作:**
-- アプリケーション側の設定なし
-- fast-domain のデフォルト設定が適用
-- ログ出力先: `config.log_file_path` を base path とした日付付きファイル（例: `data/fast_domain/logs/main_2026-05-05.log`）
-- コンソールにも出力
-
-**ログ例:**
-```
-2025-11-19 10:30:15 - fast_domain.routes - INFO - Discovering routers from 1 path(s): ['src.routes']
-2025-11-19 10:30:15 - fast_domain.routes - INFO - ✓ Successfully imported 'src.routes.users' (3 router(s))
-```
-
-### パターン2: ライブラリとして利用（親プロジェクトから）
-
-```python
-# mine-server/main.py
-import logging
-
-# アプリケーション側でログ設定
-logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-    handlers=[
-        logging.FileHandler('logs/mine-server.log'),
-        logging.StreamHandler()
-    ]
-)
-
-# fast-domain を使う
-from fast_domain import create_app
-from my_config import config
-
-app = create_app(config)
-```
-
-**動作:**
-- アプリケーション側の設定が優先
-- fast-domain のログも `logs/mine-server.log` に出力
-- フォーマットは mine-server の設定に従う
-
-**ログ例:**
-```
-2025-11-19 10:30:15 [INFO] fast_domain.routes: Discovering routers from 2 path(s): ['src.routes', 'plugins.routes']
-2025-11-19 10:30:15 [INFO] fast_domain.routes: ✓ Successfully imported 'src.routes.products' (5 router(s))
-2025-11-19 10:30:15 [INFO] mine_server.service: Product service initialized
-```
-
-### パターン3: config_hook でカスタマイズ
-
-```python
-# mine-server/config_hook.py
-def hook_config(config):
-    # ログ出力先と区分名をカスタマイズ（拡張子・日付なし）
-    config.log_path = "logs"
-    config.log_file = "mine-server-api"
-    
-    # ルーティングパスを設定
-    config.router_paths = ["src.routes", "plugins.routes"]
-    
-    return config
-```
-
-```bash
-# 環境変数で config_hook を指定
-export CONFIG_HOOK=config_hook:hook_config
-poetry run server
-```
-
-**動作:**
-- アプリケーション側の設定なし
-- fast-domain のデフォルト設定が適用
-- ログ出力先: `logs/mine-server-api_<YYYY-MM-DD>.log`（config_hook で指定）
-
----
-
-## 🛠️ fast-domain 内部でのログ使用
-
-### 基本的な使い方
-
-```python
-# src/fast_domain/routes.py
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 logger = get_logger(__name__)
 
 def discover_routers(config):
-    logger.info(f"Discovering routers from {len(paths)} path(s): {paths}")
-    # ...
-    logger.error(f"✗ Failed to import module '{module_name}': {e}", exc_info=True)
+    logger.info("Discovering routers")
 ```
 
-**重要:**
-- ✅ `from fast_domain.logging import get_logger` を使う
-- ✅ `logger = get_logger(__name__)` でロガーを取得
-- ❌ `logging.getLogger(__name__)` は使わない（ハイブリッドロジックが動かない）
-- ❌ `setup_logging()` は存在しない（削除済み）
+注意点:
 
-### ログレベルの使い分け
+- module level で `logger = get_logger(__name__)` を一度だけ定義する。
+- `from fast_domain.logging import get_logger` は使わない。
+- `logging.getLogger(__name__)` を直接使わない。repom の default logging 初期化が走らないため。
+- `setup_logging()` のような fast-domain 側 bootstrap を追加しない。
+
+`repom.logging.get_logger(__name__)` は repom の logger namespace 配下に logger を作ります。
+たとえば fast-domain の `fast_domain.routes` から呼ぶと、logger 名は
+`repom.fast_domain.routes` になります。
+
+## config hook でのカスタマイズ
+
+ログ区分名や出力先を変える場合は、repom 側の config に対して設定します。
+詳細は repom の logging guide と config hook guide を参照してください。
+
+例:
 
 ```python
-logger = get_logger(__name__)
-
-# DEBUG: 詳細な情報（開発時のみ）
-logger.debug(f"Processing package: {package_name}")
-
-# INFO: 正常な処理の進行状況
-logger.info(f"✓ Successfully imported '{module_name}' ({router_count} router(s))")
-
-# WARNING: 問題ではないが注意が必要
-logger.warning(f"No router paths configured in config.router_paths")
-
-# ERROR: エラーが発生した（スタックトレース付き）
-logger.error(f"✗ Failed to import module '{module_name}': {e}", exc_info=True)
+def hook_config(config):
+    if config.package_name == "repom":
+        config.log_file = "main"
+    return config
 ```
 
----
+fast-domain の `FastDomainConfig` に logging path 設定はありません。
 
-## 🧪 テストでのログ使用
+## テストでの扱い
 
-### テストコードでのログ設定
+ログ出力を検証する場合は repom の logging test を基準にしてください。
 
-```python
-# tests/unit_tests/test_example.py
-import logging
+- `submod/repom/tests/unit_tests/test_logging.py`
 
-def test_example():
-    # テスト用のログ設定
-    logging.basicConfig(level=logging.DEBUG)
-    
-    # fast-domain の機能を使う
-    from fast_domain.routes import discover_routers
-    routers = discover_routers(config)
-    
-    # fast-domain のログもテスト用設定に従う
-```
+fast-domain 側では、通常の機能テストで logging handler の詳細を再検証しません。
+ログそのものを assertion したい場合は pytest の `caplog` を使います。
 
-### ログ出力を無効化
+## 関連ファイル
 
-```python
-def test_without_logging():
-    # ログ出力を無効化
-    logging.disable(logging.CRITICAL)
-    
-    # テスト実行
-    # ...
-    
-    # 再度有効化
-    logging.disable(logging.NOTSET)
-```
-
----
-
-## 🔍 トラブルシューティング
-
-### Q: fast-domain のログが出力されない
-
-**A:** 以下を確認してください：
-
-1. **`config.log_file_path` が設定されているか？**
-   ```python
-   from fast_domain.config import config
-   print(config.log_file_path)  # None でない？
-   ```
-
-2. **ログディレクトリの権限は正しいか？**
-   ```bash
-   ls -la data/fast_domain/logs/
-   ```
-
-3. **アプリケーション側でログレベルを CRITICAL にしていないか？**
-   ```python
-   # これがあると全てのログが無効化される
-   logging.disable(logging.CRITICAL)
-   ```
-
-### Q: fast-domain のログフォーマットが変わらない
-
-**A:** アプリケーション側で `logging.basicConfig()` を呼んでいませんか？
-
-```python
-# アプリ側の設定が優先される
-import logging
-logging.basicConfig(
-    format='%(message)s'  # ← この設定が fast-domain にも適用される
-)
-```
-
-fast-domain のデフォルト設定を使いたい場合、アプリ側で `logging.basicConfig()` を呼ばないでください。
-
-### Q: ログが重複して出力される
-
-**A:** `get_logger()` を複数回呼んでいませんか？
-
-```python
-# ❌ 毎回 get_logger() を呼ぶ
-def some_function():
-    logger = get_logger(__name__)  # ← 毎回呼ばない
-    logger.info("...")
-
-# ✅ モジュールレベルで一度だけ
-logger = get_logger(__name__)
-
-def some_function():
-    logger.info("...")
-```
-
----
-
-## 📖 関連ドキュメント
-
-- **repom の logging guide: `submod/repom/docs/guides/features/logging_guide.md`（`submod/repom` が存在する場合）**: ハイブリッドアプローチの詳細
-- **[Python Logging HOWTO](https://docs.python.org/3/howto/logging.html)**: Python 公式ドキュメント
-- **[FastAPI Logging](https://fastapi.tiangolo.com/advanced/behind-a-proxy/)**: FastAPI とのログ統合
-
----
-
-## 🎯 まとめ
-
-### fast-domain のロギング戦略
-
-| ポイント | 説明 |
-|---------|------|
-| **ハイブリッドアプローチ** | CLI ツール + ライブラリ の両方に対応 |
-| **優先順位** | アプリ側の設定 > fast-domain のデフォルト |
-| **自動判定** | ハンドラーの有無で判断 |
-| **設定不要** | `poetry run server` だけで動作 |
-| **柔軟性** | アプリ側で完全に制御可能 |
-
-### 基本的な使い方
-
-```python
-# fast-domain 内部
-from fast_domain.logging import get_logger
-logger = get_logger(__name__)
-logger.info("Message")
-
-# アプリケーション側（オプション）
-import logging
-logging.basicConfig(...)  # 設定したい場合のみ
-```
-
-**これだけです！** 🎉
-
----
-
-**最終更新:** 2026-05-05
-**関連 Issue:** #004 (Router discovery error handling), #114 (repom logging handler migration)
+- `submod/repom/repom/logging.py`
+- `submod/repom/docs/guides/features/logging_guide.md`
+- `src/fast_domain/_/config_hook.py`
+- `docs/issues/completed/114_repom_logging_migration.md`
+- `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`

@@ -17,7 +17,7 @@
 
 repom の logging guide は、ログファイルを `<区分>_<YYYY-MM-DD>.log` 形式で日次ローテーションし、当日の active file も `main_2026-05-05.log` のような日付付きファイルに出力すると説明している。
 
-今回、fast-domain でも repom の logging handler を利用してログ機能を統一するため、repom 側の `make_timed_rotating_handler()` の実挙動を guide と一致させた。あわせて fast-domain 側では `FileHandler` 直生成をやめ、repom の handler を使うように移行した。
+今回、fast-domain でも repom の logging handler を利用してログ機能を統一するため、repom 側の `make_timed_rotating_handler()` の実挙動を guide と一致させた。その後、fast-domain 側の独自 logging wrapper も削除し、fast-domain 内部は `repom.logging.get_logger` を直接使う方針へ移行した。
 
 この proposal は、repom 側へ今回の変更内容、意図、互換性、fast-domain 側の利用前提を共有するための文書である。
 
@@ -107,11 +107,10 @@ repom 側の変更:
 
 fast-domain 側の変更:
 
-- `config.log_file` の default を `main.log` / `test.log` から `main` / `test` に変更。
-- `config.log_file_path` は拡張子・日付なしの base path を返す。
-- `fast_domain.logging` は `logging.FileHandler` 直生成をやめ、`repom.logging.make_timed_rotating_handler()` を使う。
-- 親アプリの root logging handler がある場合は fast-domain default handler を追加しない。
-- `docs/guides/logging_guide.md` を `main_YYYY-MM-DD.log` 前提に更新。
+- `fast_domain.logging` を削除した。
+- fast-domain 内部の logger import を `from repom.logging import get_logger` に統一した。
+- fast-domain 独自の `config.log_path` / `config.log_file` / `config.log_file_path` を削除した。
+- `docs/guides/logging_guide.md` を repom logging guide 基準へ更新した。
 
 ---
 
@@ -127,8 +126,9 @@ repom 側:
 fast-domain 側:
 
 - commit: `4a3b0af Use repom dated logging handler`
+- follow-up: fast-domain logging wrapper を削除し、repom logging 直接利用へ移行
 - fast-domain の submodule pointer は repom `104b019` を参照する。
-- default logging の出力先は `data/fast_domain/logs/main_YYYY-MM-DD.log` / `test_YYYY-MM-DD.log` になる。
+- default logging の出力先と設定は repom logging guide に従う。
 
 ---
 
@@ -139,12 +139,12 @@ fast-domain 側:
 - `submod/repom/tests/unit_tests/test_logging.py`
 - `submod/repom/docs/guides/features/logging_guide.md`
 - `submod/repom/docs/issue/active/057_logging_active_daily_file_handler.md`
-- `src/fast_domain/logging.py`
 - `src/fast_domain/_/config_hook.py`
 - `tests/unit_tests/test_logging.py`
 - `tests/unit_tests/test_config_hook_standalone.py`
 - `docs/guides/logging_guide.md`
-- `docs/issues/active/114_repom_logging_migration.md`
+- `docs/issues/completed/114_repom_logging_migration.md`
+- `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`
 
 ---
 
@@ -198,6 +198,13 @@ passed for repom and fast-domain
 - fast-domain 側に Issue #114 を作成し、repom handler への移行を実装した。
 - repom `main` に `104b019` を push 済み。
 
+### 2026-05-05 follow-up
+
+- fast-domain 側から `fast_domain.logging` wrapper を削除した。
+- fast-domain 内部 logger import を `repom.logging.get_logger` へ統一した。
+- fast-domain 独自の logging path config を削除した。
+- fast-domain logging guide を repom logging guide 基準へ書き換えた。
+
 ---
 
 ## Decision
@@ -206,7 +213,8 @@ passed for repom and fast-domain
 - Date: 2026-05-05
 - Related issue:
   - repom: `docs/issue/active/057_logging_active_daily_file_handler.md`
-  - fast-domain: `docs/issues/active/114_repom_logging_migration.md`
+  - fast-domain: `docs/issues/completed/114_repom_logging_migration.md`
+  - fast-domain: `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`
 - Related commits:
   - repom: `104b019 Fix dated logging handler`
   - fast-domain: `4a3b0af Use repom dated logging handler`

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke.models import TaskLog
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 logger = get_logger(__name__)
 

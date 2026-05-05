@@ -113,6 +113,7 @@
 - `submod/repom/docs/guides/repository/repository_session_patterns.md`（`submod/repom` が存在する場合）
 - `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合）
 - `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
+- `submod/repom/docs/guides/features/logging_guide.md`（logging を触る場合）
 
 ## メモ
 

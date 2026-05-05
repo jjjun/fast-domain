@@ -17,7 +17,7 @@ from typing import Any, Iterator
 from fastapi import APIRouter
 from repom._.discovery import import_from_packages
 
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 logger = get_logger(__name__)
 

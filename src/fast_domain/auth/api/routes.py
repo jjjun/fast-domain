@@ -35,7 +35,7 @@ from fast_domain.auth.schemas import (
     TokenResponse,
     UserCreate,
 )
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 from repom.database import get_async_db_session
 
 router = APIRouter()

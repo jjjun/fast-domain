@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from importlib import import_module
 from typing import Callable, Iterable
 
-from fast_domain.logging import get_logger
+from repom.logging import get_logger
 
 
 _CONFIG_DEFAULT = object()
