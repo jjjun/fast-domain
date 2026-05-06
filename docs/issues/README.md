@@ -59,7 +59,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-現在 active issue はありません。
+- [#123: dependency inventory update and cleanup](active/123_dependency_inventory_update_and_cleanup.md)
+- [#124: YouTube runtime E2E purge can fail on Windows file lock](active/124_youtube_e2e_windows_purge_file_lock.md)
 
 ## ✅ Completed Issues
 

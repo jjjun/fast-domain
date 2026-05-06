@@ -9,37 +9,36 @@ include = ["src/fast_domain/scripts/powershell/*.ps1"]
 
 [tool.poetry.dependencies]
 python = "^3.12"
-fastapi = "^0.135.1"
-uvicorn = "^0.34.0"
+fastapi = "^0.136.1"
+uvicorn = "^0.46.0"
 repom = { path = "./submod/repom", develop = true }
-python-multipart = ">=0.0.22,<0.0.27"
+python-multipart = ">=0.0.27,<0.1.0"
 python-dotenv = "^1.0.0"
 fastapi-users = "^15.0.4"
-python-jose = { extras = ["cryptography"], version = "^3.3.0" }
 passlib = { extras = ["bcrypt", "argon2"], version = "^1.7.4" }
 bcrypt = "^4.1.0"
-argon2-cffi = "^23.1.0"
+argon2-cffi = "^25.1.0"
 aiosqlite = "^0.22.0"
-invoke = "^2.2.1"
-psutil = "^6.1.1"
+invoke = "^3.0.3"
+psutil = "^7.2.2"
 psycopg = { version = "^3.1", extras = ["binary"] }
 Pillow = "^12.2.0"
 requests = "^2.33.0"
 beautifulsoup4 = "^4.12.3"
-httpx = "^0.27.2"
-starlette = "^0.49.1"
+httpx = "^0.28.1"
+starlette = ">=0.49.1,<1.1"
 fastapi-users-db-sqlalchemy = "^7.0.0"
 playwright = "^1.40"
-asyncpg = ">=0.30,<0.31"
+asyncpg = ">=0.31,<0.32"
+arq = { version = "^0.28.0", optional = true }
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8,<10"
 pytest-asyncio = ">=0.24.0"
-httpx = "^0.27.0"
-pytest-cov = "^6.0.0"
+pytest-cov = "^7.1.0"
 factory-boy = "^3.3.0"
 fakeredis = "^2.20"
-arq = "^0.26"
+arq = "^0.28.0"
 pip-audit = "^2.10.0"
 
 [tool.poetry.extras]
