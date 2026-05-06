@@ -34,6 +34,13 @@ class _Tee:
         self.original.flush()
         self.buffer.flush()
 
+    def isatty(self) -> bool:
+        isatty = getattr(self.original, "isatty", None)
+        return bool(isatty and isatty())
+
+    def fileno(self) -> int:
+        return self.original.fileno()
+
 
 @contextmanager
 def capture_io(*, tee: bool = False) -> Generator[CapturedIO, None, None]:

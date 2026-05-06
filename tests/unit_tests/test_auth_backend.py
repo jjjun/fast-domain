@@ -1,5 +1,9 @@
 """Unit tests for auth backend runtime helpers."""
 
+import inspect
+
+import pytest
+
 from fast_domain.auth import backend
 from fast_domain.auth.backend import get_jwt_strategy
 
@@ -31,3 +35,32 @@ def test_get_jwt_strategy_rebuilds_when_config_changes(test_config):
     second = get_jwt_strategy()
 
     assert second is not first
+
+
+def test_configure_auth_syncs_stable_dependency_signatures(test_config):
+    test_config.auth.secret_key = "dependency-signature-test-secret"
+
+    backend.configure_auth()
+
+    assert "DynamicDependency" not in vars(backend)
+    assert inspect.signature(backend.current_user) == inspect.signature(
+        backend.get_current_user_dependency()
+    )
+    assert inspect.signature(backend.current_active_user) == inspect.signature(
+        backend.get_current_active_user_dependency()
+    )
+    assert inspect.signature(backend.current_user_optional) == inspect.signature(
+        backend.get_current_optional_user_dependency()
+    )
+
+
+@pytest.mark.asyncio
+async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypatch):
+    async def dependency(jwtbearer: str):
+        return jwtbearer
+
+    monkeypatch.setattr(backend, "_current_user_dependency", dependency)
+
+    result = await backend.current_user(jwtbearer="token", jwtcookie="stale")
+
+    assert result == "token"

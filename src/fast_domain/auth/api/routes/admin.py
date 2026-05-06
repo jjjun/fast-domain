@@ -1,0 +1,176 @@
+"""Admin user management routes."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fast_domain.auth.config import AuthProductionConfigError
+from fast_domain.auth.dependencies import require_admin
+from fast_domain.auth.manager import get_user_manager
+from fast_domain.auth.models import User
+from fast_domain.auth.normalization import (
+    normalize_avatar_url,
+    normalize_bio,
+    normalize_display_name,
+    normalize_role,
+)
+from fast_domain.auth.schemas import (
+    AdminUserCreate,
+    AdminUserUpdate,
+    ErrorResponse,
+    ManagedUserRead,
+    UserCreate,
+)
+from repom.database import get_async_db_session
+
+from ._shared import raise_invalid_password, to_managed_user_read
+
+
+def create_admin_router() -> APIRouter:
+    """Create admin user management routes."""
+    router = APIRouter()
+
+    @router.post(
+        "/admin/users",
+        response_model=ManagedUserRead,
+        status_code=status.HTTP_201_CREATED,
+        responses={
+            400: {"model": ErrorResponse, "description": "Invalid admin create payload"},
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+        },
+        summary="Create user as admin",
+        description="Creates a user with an explicit role. Admin only.",
+    )
+    async def admin_create_user(
+        payload: AdminUserCreate,
+        _: User = Depends(require_admin),
+        user_manager=Depends(get_user_manager),
+    ) -> ManagedUserRead:
+        create_payload = UserCreate(
+            email=payload.email,
+            password=payload.password,
+            is_active=payload.is_active,
+            is_superuser=False,
+            is_verified=False,
+            display_name=payload.display_name,
+            avatar_url=payload.avatar_url,
+            bio=payload.bio,
+            role=normalize_role(payload.role),
+        )
+        try:
+            user = await user_manager.create(create_payload, safe=False)
+        except UserAlreadyExists as exc:
+            raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
+        except InvalidPasswordException as exc:
+            raise_invalid_password(exc)
+        except AuthProductionConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        return to_managed_user_read(user)
+
+    @router.get(
+        "/admin/users",
+        response_model=list[ManagedUserRead],
+        status_code=status.HTTP_200_OK,
+        responses={
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+        },
+        summary="List users as admin",
+        description="Returns users ordered by id. Admin only. Use limit/offset for pagination.",
+    )
+    async def admin_list_users(
+        _: User = Depends(require_admin),
+        session: AsyncSession = Depends(get_async_db_session),
+        limit: int = Query(default=100, ge=1, le=1000, description="Maximum number of users to return."),
+        offset: int = Query(default=0, ge=0, description="Number of users to skip."),
+    ) -> list[ManagedUserRead]:
+        result = await session.execute(
+            select(User).order_by(User.id.asc()).limit(limit).offset(offset)
+        )
+        users = result.scalars().all()
+        return [to_managed_user_read(user) for user in users]
+
+    @router.patch(
+        "/admin/users/{user_id}",
+        response_model=ManagedUserRead,
+        status_code=status.HTTP_200_OK,
+        responses={
+            400: {"model": ErrorResponse, "description": "Invalid admin update payload"},
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+            404: {"model": ErrorResponse, "description": "User not found"},
+        },
+        summary="Update user as admin",
+        description="Updates role-managed fields for any user. Admin only.",
+    )
+    async def admin_update_user(
+        user_id: int,
+        payload: AdminUserUpdate,
+        _: User = Depends(require_admin),
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> ManagedUserRead:
+        result = await session.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
+
+        updates = payload.model_dump(exclude_unset=True)
+        if not updates:
+            raise HTTPException(status_code=400, detail="No admin fields provided")
+
+        if "display_name" in updates:
+            user.display_name = normalize_display_name(updates["display_name"])
+        if "role" in updates:
+            user.role = normalize_role(updates["role"])
+        if "is_active" in updates:
+            user.is_active = updates["is_active"]
+        if "avatar_url" in updates:
+            user.avatar_url = normalize_avatar_url(updates["avatar_url"])
+        if "bio" in updates:
+            user.bio = normalize_bio(updates["bio"])
+
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        return to_managed_user_read(user)
+
+    @router.delete(
+        "/admin/users/{user_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        responses={
+            400: {"model": ErrorResponse, "description": "Invalid delete request"},
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+            404: {"model": ErrorResponse, "description": "User not found"},
+        },
+        summary="Delete user as admin",
+        description="Deletes a user account. Admin only.",
+    )
+    async def admin_delete_user(
+        user_id: int,
+        current_user: User = Depends(require_admin),
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> Response:
+        if current_user.id == user_id:
+            raise HTTPException(status_code=400, detail="ADMIN_SELF_DELETE_NOT_ALLOWED")
+
+        result = await session.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
+
+        await session.delete(user)
+        await session.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return router
+
+
+__all__ = ["create_admin_router"]

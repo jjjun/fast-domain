@@ -151,6 +151,7 @@ proposal が確定ガイドに変わったら、guide へ昇格させて proposa
 - [010_mine_py_apply_auth_jwt_contract.md](./010_mine_py_apply_auth_jwt_contract.md)
 - [011_mine_py_apply_auth_jwt_ops_tasks.md](./011_mine_py_apply_auth_jwt_ops_tasks.md)
 - [012_mine_py_update_auth_router_import.md](./012_mine_py_update_auth_router_import.md)
+- [013_mine_py_apply_auth_runtime_refactor.md](./013_mine_py_apply_auth_runtime_refactor.md)
 
 ---
 

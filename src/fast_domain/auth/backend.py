@@ -32,26 +32,42 @@ _jwt_strategy_cache_key: tuple[Any, ...] | None = None
 _jwt_strategy_cache: JWTStrategy | None = None
 
 
-class DynamicDependency:
-    """Proxy object whose callable signature can be refreshed."""
+def _sync_dependency_signature(target: Callable, dependency: Callable | None) -> None:
+    """Synchronize a stable dependency function with a FastAPI Users dependency."""
+    if dependency is not None:
+        target.__signature__ = inspect.signature(dependency)
 
-    def __init__(self, getter: Callable[[], Callable | None]):
-        self._getter = getter
 
-    def refresh(self) -> None:
-        dependency = self._getter()
-        if dependency is not None:
-            self.__signature__ = inspect.signature(dependency)
+async def _call_dependency(dependency: Callable | None, *args, **kwargs):
+    """Call a configured dependency while tolerating stale extra keyword values."""
+    if dependency is None:
+        raise RuntimeError("Authentication dependency is not configured")
 
-    async def __call__(self, *args, **kwargs):
-        dependency = self._getter()
-        if dependency is None:
-            raise RuntimeError("Authentication dependency is not configured")
+    signature = inspect.signature(dependency)
+    accepted_kwargs = {
+        name: value
+        for name, value in kwargs.items()
+        if name in signature.parameters
+    }
+    result = dependency(*args, **accepted_kwargs)
+    if inspect.isawaitable(result):
+        return await result
+    return result
 
-        result = dependency(*args, **kwargs)
-        if inspect.isawaitable(result):
-            return await result
-        return result
+
+async def current_user(*args: Any, **kwargs: Any):
+    """FastAPI dependency returning the current authenticated user."""
+    return await _call_dependency(get_current_user_dependency(), *args, **kwargs)
+
+
+async def current_active_user(*args: Any, **kwargs: Any):
+    """FastAPI dependency returning the current active authenticated user."""
+    return await _call_dependency(get_current_active_user_dependency(), *args, **kwargs)
+
+
+async def current_user_optional(*args: Any, **kwargs: Any):
+    """FastAPI dependency returning the current active user or None."""
+    return await _call_dependency(get_current_optional_user_dependency(), *args, **kwargs)
 
 
 def get_jwt_strategy() -> JWTStrategy:
@@ -223,9 +239,9 @@ def configure_auth() -> FastAPIUsers[User, int]:
     _current_active_user_dependency = _fastapi_users.current_user(active=True)
     _current_optional_user_dependency = _fastapi_users.current_user(optional=True, active=True)
 
-    current_user.refresh()
-    current_active_user.refresh()
-    current_user_optional.refresh()
+    _sync_dependency_signature(current_user, _current_user_dependency)
+    _sync_dependency_signature(current_active_user, _current_active_user_dependency)
+    _sync_dependency_signature(current_user_optional, _current_optional_user_dependency)
 
     return _fastapi_users
 
@@ -246,9 +262,5 @@ def get_current_active_user_dependency() -> Callable:
 def get_current_optional_user_dependency() -> Callable:
     return _current_optional_user_dependency or configure_auth().current_user(optional=True, active=True)
 
-
-current_user = DynamicDependency(get_current_user_dependency)
-current_active_user = DynamicDependency(get_current_active_user_dependency)
-current_user_optional = DynamicDependency(get_current_optional_user_dependency)
 
 configure_auth()
