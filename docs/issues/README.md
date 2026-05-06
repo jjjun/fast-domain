@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#118: auth リファクタリング — JWT 運用機能追加後の重複・デッドコード・構造論点](active/118_auth_refactoring_jwt_ops_followup.md)
+- [#119: invoke の `_Tee` ラッパが `isatty()` を持たず TTY 配下でも色が無効化される](active/119_invoke_tee_missing_isatty_breaks_color_detection.md)
 
 ## ✅ Completed Issues
 
