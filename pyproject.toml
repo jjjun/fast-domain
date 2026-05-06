@@ -5,6 +5,7 @@ description = "Modular FastAPI development framework for domain-based routing"
 authors = ["jj <soft.management943@gmail.com>"]
 readme = "README.md"
 packages = [{ include = "fast_domain", from = "src" }]
+include = ["src/fast_domain/scripts/powershell/*.ps1"]
 
 [tool.poetry.dependencies]
 python = "^3.12"
