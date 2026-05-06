@@ -41,12 +41,18 @@ class TestTokenResponse:
         response = TokenResponse(
             access_token="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
             token_type="bearer",
+            expires_in=1800,
+            expires_at="2026-05-06T12:34:56Z",
         )
         assert response.token_type == "bearer"
+        assert response.expires_in == 1800
+        assert response.expires_at == "2026-05-06T12:34:56Z"
 
     def test_default_token_type(self):
         response = TokenResponse(access_token="some_token")
         assert response.token_type == "bearer"
+        assert response.expires_in is None
+        assert response.expires_at is None
 
 
 class TestLogoutResponse:

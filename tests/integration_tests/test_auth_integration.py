@@ -1,5 +1,7 @@
 """Integration tests for FastAPI Users authentication."""
 
+from datetime import datetime
+
 from fastapi import FastAPI
 import jwt
 import pytest
@@ -144,6 +146,52 @@ class TestAuthenticationEndpoints:
 
 
 class TestAccessTokenContract:
+    @pytest.mark.asyncio
+    async def test_login_response_exposes_expiration_metadata(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "secret_key": "expiration-test-secret-with-at-least-32-bytes",
+                "access_token_expire_minutes": 60,
+                "access_token_issuer": "mine-api",
+                "access_token_audience": "mine-dashboard",
+            },
+        )
+        create_test_user_with_role(
+            client,
+            email="expiration-user@example.com",
+            password="password123",
+            role="user",
+        )
+
+        response = client.post(
+            "/auth/login",
+            data={
+                "username": "expiration-user@example.com",
+                "password": "password123",
+            },
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        payload = jwt.decode(
+            data["access_token"],
+            "expiration-test-secret-with-at-least-32-bytes",
+            algorithms=["HS256"],
+            audience="mine-dashboard",
+            issuer="mine-api",
+        )
+        expires_at = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00"))
+
+        assert 0 < data["expires_in"] <= 60 * 60
+        assert data["expires_in"] >= 60 * 60 - 5
+        assert int(expires_at.timestamp()) == payload["exp"]
+
     @pytest.mark.asyncio
     async def test_login_token_includes_configured_client_validation_claims(
         self,

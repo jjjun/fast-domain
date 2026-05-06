@@ -185,6 +185,11 @@ Main verified behaviors:
 
 ## Access Token Contract Notes
 
+- `/auth/login` response includes `access_token`, `token_type`, `expires_in`,
+  and `expires_at`.
+- `expires_at` mirrors the JWT `exp` instant.
+- `expires_in` is calculated from JWT `exp` at response creation time and is
+  suitable for client cookie/storage TTLs.
 - `User.role` in the database remains the authorization source.
 - `role` claim is optional and intended for UI optimization only.
 - Local JWT validation cannot detect logout, revocation, inactive users, deleted users, or role changes after token issuance.

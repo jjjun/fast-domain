@@ -90,6 +90,18 @@ Relevant settings:
 `/auth/login` returns a JWT access token. Bearer and Cookie auth use the same
 token strategy.
 
+Successful login responses include token expiration metadata:
+
+- `access_token`: JWT access token
+- `token_type`: always `bearer`
+- `expires_in`: remaining lifetime in seconds at response creation time
+- `expires_at`: UTC timestamp matching the JWT `exp` claim
+
+`exp` remains the source of truth. `expires_at` is derived from that claim, and
+clients should treat it as the same instant. `expires_in` is derived from
+`exp - response_time` and is intended for client storage TTLs such as HTTPOnly
+cookie `Max-Age`.
+
 Default token claims:
 
 - `sub`: user id

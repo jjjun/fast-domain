@@ -40,12 +40,24 @@ class TokenResponse(BaseModel):
 
     access_token: str = Field(..., description="JWT access token.")
     token_type: str = Field(default="bearer", description="Token type.")
+    expires_in: int | None = Field(
+        default=None,
+        ge=0,
+        description="Remaining access token lifetime in seconds at response creation time.",
+    )
+    expires_at: str | None = Field(
+        default=None,
+        description="UTC ISO 8601 timestamp matching the JWT exp claim.",
+        examples=["2026-05-06T12:34:56Z"],
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
                 "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
                 "token_type": "bearer",
+                "expires_in": 1800,
+                "expires_at": "2026-05-06T12:34:56Z",
             }
         }
     )

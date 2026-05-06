@@ -34,6 +34,37 @@ def _secret_value(value: Any) -> Any:
     return value
 
 
+def _utc_isoformat_from_epoch(epoch_seconds: int) -> str:
+    return (
+        datetime.fromtimestamp(epoch_seconds, timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def get_token_expiration_metadata(token: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """Return response expiration metadata derived from a JWT exp claim."""
+    payload = jwt.decode(
+        token,
+        options={
+            "verify_signature": False,
+            "verify_exp": False,
+            "verify_aud": False,
+            "verify_iss": False,
+        },
+    )
+    exp = payload.get("exp")
+    if isinstance(exp, bool) or not isinstance(exp, int):
+        raise ValueError("JWT access token must include a numeric exp claim")
+
+    response_now = now or datetime.now(timezone.utc)
+    return {
+        "expires_in": max(0, exp - int(response_now.timestamp())),
+        "expires_at": _utc_isoformat_from_epoch(exp),
+    }
+
+
 class FastDomainJWTStrategy(JWTStrategy):
     """JWT strategy with configurable client-verification claims."""
 
@@ -77,7 +108,7 @@ class FastDomainJWTStrategy(JWTStrategy):
             payload["iss"] = self.issuer
         if self.include_iat:
             payload["iat"] = now
-        if self.lifetime_seconds:
+        if self.lifetime_seconds is not None:
             payload["exp"] = now + timedelta(seconds=self.lifetime_seconds)
         if self.include_role:
             role = getattr(user, "role", None)

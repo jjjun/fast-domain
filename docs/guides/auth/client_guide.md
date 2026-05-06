@@ -100,12 +100,16 @@ export async function POST(request: NextRequest) {
 
   const data = await response.json();
   const res = NextResponse.json({ success: true });
+  const maxAge =
+    typeof data.expires_in === "number" && data.expires_in > 0
+      ? data.expires_in
+      : 1800;
 
   res.cookies.set("access_token", data.access_token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    maxAge: 1800,
+    maxAge,
     path: "/",
   });
 
