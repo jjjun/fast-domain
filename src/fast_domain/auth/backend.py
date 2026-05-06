@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import inspect
 import logging
-from typing import Callable
+from typing import Any, Callable
 
+from fastapi import Response
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import (
     AuthenticationBackend,
@@ -14,6 +15,7 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 
+from fast_domain.auth._config import load_auth_config_or_default
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
 from fast_domain.auth.manager import get_user_manager
@@ -25,8 +27,9 @@ _auth_backends: list[AuthenticationBackend] = []
 _fastapi_users: FastAPIUsers[User, int] | None = None
 _current_user_dependency: Callable | None = None
 _current_active_user_dependency: Callable | None = None
-_current_verified_user_dependency: Callable | None = None
 _current_optional_user_dependency: Callable | None = None
+_jwt_strategy_cache_key: tuple[Any, ...] | None = None
+_jwt_strategy_cache: JWTStrategy | None = None
 
 
 class DynamicDependency:
@@ -53,40 +56,52 @@ class DynamicDependency:
 
 def get_jwt_strategy() -> JWTStrategy:
     """Return the current JWT strategy."""
-    try:
-        from fast_domain.config import config
+    global _jwt_strategy_cache_key
+    global _jwt_strategy_cache
 
-        algorithm = config.auth.algorithm
-        lifetime_seconds = config.auth.access_token_expire_minutes * 60
-        if is_asymmetric_jwt_algorithm(algorithm):
-            config.auth.validate_production_safety(exec_env=config.exec_env)
-            secret = config.auth.private_key or ""
-            public_key = config.auth.public_key
-        else:
-            secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
-            public_key = None
-        token_audience = config.auth.access_token_audience
-        issuer = config.auth.access_token_issuer
-        include_iat = config.auth.access_token_include_iat
-        include_role = config.auth.access_token_include_role
-        key_id = config.auth.key_id
-    except ImportError:
-        secret = DEFAULT_AUTH_SECRET_KEY
-        algorithm = "HS256"
-        lifetime_seconds = 30 * 60
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+
+    algorithm = auth_config.algorithm
+    lifetime_seconds = auth_config.access_token_expire_minutes * 60
+    if is_asymmetric_jwt_algorithm(algorithm):
+        auth_config.validate_production_safety(exec_env=runtime.exec_env)
+        secret = auth_config.private_key or ""
+        public_key = auth_config.public_key
+    else:
+        secret = auth_config.get_runtime_secret_key(exec_env=runtime.exec_env)
         public_key = None
-        token_audience = ["fastapi-users:auth"]
-        issuer = None
-        include_iat = True
-        include_role = False
-        key_id = None
+    token_audience = auth_config.access_token_audience
+    issuer = auth_config.access_token_issuer
+    include_iat = auth_config.access_token_include_iat
+    include_role = auth_config.access_token_include_role
+    key_id = auth_config.key_id
+
+    audience_key = (
+        ("str", token_audience)
+        if isinstance(token_audience, str)
+        else ("list", tuple(token_audience))
+    )
+    cache_key = (
+        secret,
+        public_key,
+        algorithm,
+        key_id,
+        issuer,
+        audience_key,
+        lifetime_seconds,
+        include_iat,
+        include_role,
+    )
+    if _jwt_strategy_cache_key == cache_key and _jwt_strategy_cache is not None:
+        return _jwt_strategy_cache
 
     if secret == DEFAULT_AUTH_SECRET_KEY:
         logger.warning(
             "Using default secret key for JWT. Please set config.auth.secret_key in production!"
         )
 
-    return FastDomainJWTStrategy(
+    strategy = FastDomainJWTStrategy(
         secret=secret,
         lifetime_seconds=lifetime_seconds,
         token_audience=token_audience,
@@ -97,56 +112,71 @@ def get_jwt_strategy() -> JWTStrategy:
         include_role=include_role,
         key_id=key_id,
     )
+    _jwt_strategy_cache_key = cache_key
+    _jwt_strategy_cache = strategy
+    return strategy
 
 
 def get_bearer_transport() -> BearerTransport:
     """Return the current bearer transport."""
-    try:
-        from fast_domain.config import config
-
-        token_url = config.auth.token_url
-    except ImportError:
-        token_url = "auth/login"
-
-    return BearerTransport(tokenUrl=token_url)
+    runtime = load_auth_config_or_default()
+    return BearerTransport(tokenUrl=runtime.auth.token_url)
 
 
 def get_cookie_transport() -> CookieTransport:
     """Return the current cookie transport."""
-    try:
-        from fast_domain.config import config
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    return CookieTransport(
+        cookie_name=auth_config.cookie_name,
+        cookie_max_age=auth_config.access_token_expire_minutes * 60,
+        cookie_secure=auth_config.cookie_secure,
+        cookie_httponly=auth_config.cookie_httponly,
+        cookie_samesite=auth_config.cookie_samesite,
+    )
 
-        return CookieTransport(
-            cookie_name=config.auth.cookie_name,
-            cookie_max_age=config.auth.access_token_expire_minutes * 60,
-            cookie_secure=config.auth.cookie_secure,
-            cookie_httponly=config.auth.cookie_httponly,
-            cookie_samesite=config.auth.cookie_samesite,
-        )
-    except ImportError:
-        logger.warning("Config not available, using default cookie settings")
-        return CookieTransport(
-            cookie_name="access_token",
-            cookie_max_age=30 * 60,
-            cookie_secure=False,
-            cookie_httponly=True,
-            cookie_samesite="lax",
-        )
+
+def apply_login_cookie(response: Response, token: str) -> None:
+    """Set the auth cookie on a login response when cookie auth is enabled."""
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    if not auth_config.enable_cookie:
+        return
+
+    response.set_cookie(
+        key=auth_config.cookie_name,
+        value=token,
+        max_age=auth_config.access_token_expire_minutes * 60,
+        httponly=auth_config.cookie_httponly,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+    )
+
+
+def clear_auth_cookie(response: Response) -> None:
+    """Clear the auth cookie on a logout response when cookie auth is enabled."""
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    if not auth_config.enable_cookie:
+        return
+
+    response.delete_cookie(
+        key=auth_config.cookie_name,
+        httponly=auth_config.cookie_httponly,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+    )
 
 
 def get_auth_backends() -> list[AuthenticationBackend]:
     """Build authentication backends from current config."""
     backends: list[AuthenticationBackend] = []
 
-    try:
-        from fast_domain.config import config
-
-        config.auth.validate_production_safety(exec_env=config.exec_env)
-        enable_bearer = config.auth.enable_bearer
-        enable_cookie = config.auth.enable_cookie
-    except (ImportError, AttributeError):
-        enable_bearer = True
-        enable_cookie = False
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    auth_config.validate_production_safety(exec_env=runtime.exec_env)
+    enable_bearer = auth_config.enable_bearer
+    enable_cookie = auth_config.enable_cookie
 
     if enable_bearer:
         backends.append(
@@ -185,19 +215,16 @@ def configure_auth() -> FastAPIUsers[User, int]:
     global _fastapi_users
     global _current_user_dependency
     global _current_active_user_dependency
-    global _current_verified_user_dependency
     global _current_optional_user_dependency
 
     _auth_backends = get_auth_backends()
     _fastapi_users = FastAPIUsers[User, int](get_user_manager, _auth_backends)
     _current_user_dependency = _fastapi_users.current_user()
     _current_active_user_dependency = _fastapi_users.current_user(active=True)
-    _current_verified_user_dependency = _fastapi_users.current_user(active=True, verified=True)
     _current_optional_user_dependency = _fastapi_users.current_user(optional=True, active=True)
 
     current_user.refresh()
     current_active_user.refresh()
-    current_verified_user.refresh()
     current_user_optional.refresh()
 
     return _fastapi_users
@@ -216,17 +243,12 @@ def get_current_active_user_dependency() -> Callable:
     return _current_active_user_dependency or configure_auth().current_user(active=True)
 
 
-def get_current_verified_user_dependency() -> Callable:
-    return _current_verified_user_dependency or configure_auth().current_user(active=True, verified=True)
-
-
 def get_current_optional_user_dependency() -> Callable:
     return _current_optional_user_dependency or configure_auth().current_user(optional=True, active=True)
 
 
 current_user = DynamicDependency(get_current_user_dependency)
 current_active_user = DynamicDependency(get_current_active_user_dependency)
-current_verified_user = DynamicDependency(get_current_verified_user_dependency)
 current_user_optional = DynamicDependency(get_current_optional_user_dependency)
 
 configure_auth()

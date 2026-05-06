@@ -7,20 +7,28 @@ Usage:
 
     # 設定
     from fast_domain.auth.config import AuthConfig
-    
+
     # モデル
     from fast_domain.auth.models import User, UserRole
-    
+
     # スキーマ
-    from fast_domain.auth.schemas import UserCreate, UserRead, UserUpdate
-    
+    from fast_domain.auth.schemas import (
+        AdminUserCreate,
+        AdminUserUpdate,
+        ManagedUserRead,
+        ProfileUpdateRequest,
+        PublicUserCreate,
+    )
+
     # デコレータ
-    from fast_domain.auth.decorators import require_role, require_auth
-    
+    from fast_domain.auth.decorators import require_role
+
     # 依存関数
     from fast_domain.auth.dependencies import (
         get_current_active_user,
+        get_current_user_with_role,
         get_optional_user,
+        require_admin,
     )
 
 Example:
@@ -31,12 +39,11 @@ Example:
         return config
 
     # routes/admin.py
-    from fast_domain.auth.decorators import require_role
+    from fast_domain.auth.dependencies import require_admin
     from fast_domain.endpoints import list_endpoint
 
-    @require_role("admin")
     @list_endpoint(UserRepository)
-    def list_users():
+    def list_users(current_user = Depends(require_admin)):
         pass
 """
 

@@ -13,7 +13,6 @@ from fast_domain.auth.backend import (
     current_active_user,
     current_user_optional,
     current_user,
-    current_verified_user,
 )
 from fast_domain.auth.models import User, UserRole
 
@@ -21,7 +20,6 @@ from fast_domain.auth.models import User, UserRole
 # Re-export common dependencies
 get_current_user = current_user
 get_current_active_user = current_active_user
-get_current_verified_user = current_verified_user
 
 def get_current_user_with_role(required_role: str | UserRole):
     """指定されたロールを持つユーザを要求する依存関数ファクトリ

@@ -22,7 +22,6 @@ class UserRole(str, Enum):
 
     ADMIN = "admin"
     USER = "user"
-    GUEST = "guest"
 
 
 class User(RepomBase, SQLAlchemyBaseUserTable[int]):
@@ -55,9 +54,8 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
             required_role = required_role.value
 
         role_hierarchy = {
-            UserRole.ADMIN.value: 3,
-            UserRole.USER.value: 2,
-            UserRole.GUEST.value: 1,
+            UserRole.ADMIN.value: 2,
+            UserRole.USER.value: 1,
         }
 
         user_level = role_hierarchy.get(self.role, 0)

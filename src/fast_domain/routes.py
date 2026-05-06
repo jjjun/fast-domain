@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from fastapi import APIRouter
 from repom._.discovery import import_from_packages
@@ -22,6 +22,8 @@ from repom.logging import get_logger
 logger = get_logger(__name__)
 
 RouterTuple = tuple[APIRouter, ...]
+RouterFactory = Callable[[], APIRouter]
+RouterDeclaration = APIRouter | RouterFactory
 
 
 @dataclass(frozen=True)
@@ -129,8 +131,7 @@ def _iter_router_attributes(module: ModuleType) -> Iterator[tuple[str | None, AP
 
     if hasattr(module, "router"):
         router = getattr(module, "router")
-        _validate_router(module, router)
-        yield "router", router
+        yield "router", _resolve_router_declaration(module, router)
 
 
 def _resolve_router_name(module: ModuleType, router: APIRouter) -> str | None:
@@ -150,9 +151,15 @@ def _normalise_router_collection(module: ModuleType, routers: Any) -> RouterTupl
             message = f"Module {module.__name__} declares ROUTERS that is not iterable"
             raise TypeError(message) from exc
 
-    for router in routers:
-        _validate_router(module, router)
-    return routers
+    return tuple(_resolve_router_declaration(module, router) for router in routers)
+
+
+def _resolve_router_declaration(module: ModuleType, router: RouterDeclaration) -> APIRouter:
+    """Resolve an APIRouter or a zero-argument APIRouter factory."""
+    if callable(router) and not isinstance(router, APIRouter):
+        router = router()
+    _validate_router(module, router)
+    return router
 
 
 def _validate_router(module: ModuleType, router: Any) -> None:

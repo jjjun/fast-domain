@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from fast_domain.auth.decorators import require_auth, require_role
+from fast_domain.auth.decorators import require_role
 from fast_domain.auth.models import User as AuthUser
 from fast_domain.endpoints import list_endpoint
 from fast_domain.dependencies import pagination_params
@@ -33,7 +33,7 @@ def _build_router() -> APIRouter:
     router = APIRouter(prefix="/protected", tags=["protected"])
 
     @router.get("/users")
-    @require_auth()
+    @require_role("user")
     @list_endpoint(ProtectedUserRepository, include_count=True)
     def list_users(
         pagination: dict = Depends(pagination_params),
@@ -71,7 +71,7 @@ def _seed_test_users(db_test: Session) -> None:
     db_test.commit()
 
 
-def test_require_auth_works_with_list_endpoint_and_injects_current_user(
+def test_require_role_user_works_with_list_endpoint_and_injects_current_user(
     auth_api_client,
     db_test,
 ):

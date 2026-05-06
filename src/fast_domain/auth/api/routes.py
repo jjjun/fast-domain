@@ -8,14 +8,18 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth._config import load_auth_config_or_default
 from fast_domain.auth.backend import (
+    apply_login_cookie,
+    clear_auth_cookie,
     configure_auth,
     current_active_user,
     get_jwt_strategy,
 )
+from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm, public_key_to_jwk
-from fast_domain.auth.manager import (
-    get_user_manager,
+from fast_domain.auth.manager import get_user_manager
+from fast_domain.auth.normalization import (
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
@@ -36,37 +40,23 @@ from fast_domain.auth.schemas import (
     TokenResponse,
     UserCreate,
 )
-from repom.logging import get_logger
 from repom.database import get_async_db_session
-
-router = APIRouter()
-logger = get_logger(__name__)
 
 
 def create_auth_router() -> APIRouter:
     """Create the authentication router."""
     configure_auth()
 
-    try:
-        from fast_domain.config import config
-
-        base_path = config.auth.base_path
-        allow_registration = config.auth.allow_user_registration
-        jwks_enabled = config.auth.jwks_enabled
-        jwks_path = config.auth.jwks_path
-        jwks_cache_control = config.auth.jwks_cache_control
-        jwt_algorithm = config.auth.algorithm
-        public_key = config.auth.public_key
-        key_id = config.auth.key_id
-    except ImportError:
-        base_path = "/auth"
-        allow_registration = True
-        jwks_enabled = False
-        jwks_path = "/.well-known/jwks.json"
-        jwks_cache_control = "public, max-age=300"
-        jwt_algorithm = "HS256"
-        public_key = None
-        key_id = None
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    base_path = auth_config.base_path
+    allow_registration = auth_config.allow_user_registration
+    jwks_enabled = auth_config.jwks_enabled
+    jwks_path = auth_config.jwks_path
+    jwks_cache_control = auth_config.jwks_cache_control
+    jwt_algorithm = auth_config.algorithm
+    public_key = auth_config.public_key
+    key_id = auth_config.key_id
 
     root_router = APIRouter()
     auth_router = APIRouter(prefix=base_path, tags=["Authentication"])
@@ -90,21 +80,7 @@ def create_auth_router() -> APIRouter:
 
         strategy = get_jwt_strategy()
         token = await strategy.write_token(user)
-
-        try:
-            from fast_domain.config import config
-
-            if config.auth.enable_cookie:
-                response.set_cookie(
-                    key=config.auth.cookie_name,
-                    value=token,
-                    max_age=config.auth.access_token_expire_minutes * 60,
-                    httponly=config.auth.cookie_httponly,
-                    secure=config.auth.cookie_secure,
-                    samesite=config.auth.cookie_samesite,
-                )
-        except (ImportError, AttributeError):
-            pass
+        apply_login_cookie(response, token)
 
         return TokenResponse(access_token=token, token_type="bearer")
 
@@ -116,18 +92,7 @@ def create_auth_router() -> APIRouter:
         description="Clears the auth cookie when cookie auth is enabled.",
     )
     async def logout(response: Response) -> LogoutResponse:
-        try:
-            from fast_domain.config import config
-
-            if config.auth.enable_cookie:
-                response.delete_cookie(
-                    key=config.auth.cookie_name,
-                    httponly=config.auth.cookie_httponly,
-                    secure=config.auth.cookie_secure,
-                    samesite=config.auth.cookie_samesite,
-                )
-        except (ImportError, AttributeError):
-            pass
+        clear_auth_cookie(response)
 
         return LogoutResponse(success=True, message="Successfully logged out")
 
@@ -165,6 +130,8 @@ def create_auth_router() -> APIRouter:
                 raise HTTPException(status_code=400, detail="REGISTER_USER_ALREADY_EXISTS") from exc
             except InvalidPasswordException as exc:
                 _raise_invalid_password(exc)
+            except AuthProductionConfigError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -186,11 +153,13 @@ def create_auth_router() -> APIRouter:
         payload: AdminUserCreate,
         _: User = Depends(require_admin),
         user_manager=Depends(get_user_manager),
-        session: AsyncSession = Depends(get_async_db_session),
     ) -> ManagedUserRead:
         create_payload = UserCreate(
             email=payload.email,
             password=payload.password,
+            is_active=payload.is_active,
+            is_superuser=False,
+            is_verified=False,
             display_name=payload.display_name,
             avatar_url=payload.avatar_url,
             bio=payload.bio,
@@ -202,17 +171,11 @@ def create_auth_router() -> APIRouter:
             raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:
             _raise_invalid_password(exc)
+        except AuthProductionConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        user.role = normalize_role(payload.role)
-        user.is_active = payload.is_active
-        # is_superuser は DB / FastAPI Users 互換のためカラムとして残しているが
-        # fast-domain の認可ロジックでは role を正とする（Issue #057）
-        user.is_superuser = False
-        session.add(user)
-        await session.commit()
-        await session.refresh(user)
         return _to_managed_user_read(user)
 
     @auth_router.get(
@@ -277,9 +240,6 @@ def create_auth_router() -> APIRouter:
         if "bio" in updates:
             user.bio = normalize_bio(updates["bio"])
 
-        # is_superuser は DB / FastAPI Users 互換のためカラムとして残しているが
-        # fast-domain の認可ロジックでは role を正とする（Issue #057）
-        user.is_superuser = False
         session.add(user)
         await session.commit()
         await session.refresh(user)
@@ -388,6 +348,3 @@ def create_auth_router() -> APIRouter:
             }
 
     return root_router
-
-
-router = create_auth_router()

@@ -8,10 +8,7 @@ from typing import Any, Callable, TypeVar
 
 from fastapi import Depends
 
-from fast_domain.auth.dependencies import (
-    get_current_active_user,
-    get_current_user_with_role,
-)
+from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.auth.models import User, UserRole
 from fast_domain.config import config
 
@@ -81,18 +78,6 @@ def require_role(required_role: str | UserRole) -> Callable[[F], F]:
 
         dependency = get_current_user_with_role(required_role)
         return _decorate_with_dependency(func, dependency)
-
-    return decorator
-
-
-def require_auth() -> Callable[[F], F]:
-    """Require an authenticated user for endpoint access."""
-
-    def decorator(func: F) -> F:
-        if not config.auth.enable:
-            return func
-
-        return _decorate_with_dependency(func, get_current_active_user)
 
     return decorator
 

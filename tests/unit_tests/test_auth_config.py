@@ -56,6 +56,32 @@ def test_non_production_keeps_development_defaults_allowed():
     config.validate_production_safety(exec_env="test")
 
 
+def test_samesite_none_requires_secure_even_outside_production():
+    config = AuthConfig(
+        enable=True,
+        enable_cookie=True,
+        cookie_samesite="none",
+        cookie_secure=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError) as exc_info:
+        config.validate_production_safety(exec_env="dev")
+
+    assert "cookie_secure" in str(exc_info.value)
+    assert "cookie_samesite='none'" in str(exc_info.value)
+
+
+def test_samesite_none_allows_secure_cookie():
+    config = AuthConfig(
+        enable=True,
+        enable_cookie=True,
+        cookie_samesite="none",
+        cookie_secure=True,
+    )
+
+    config.validate_production_safety(exec_env="dev")
+
+
 def test_production_rs_algorithm_requires_key_pair():
     config = AuthConfig(
         enable=True,

@@ -82,6 +82,7 @@ class FastDomainJWTStrategy(JWTStrategy):
         if self.include_role:
             role = getattr(user, "role", None)
             if role is not None:
+                # Display hint only. Authorization must read the current DB role.
                 payload["role"] = role
 
         headers = {"kid": self.key_id} if self.key_id else None

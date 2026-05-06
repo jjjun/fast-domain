@@ -290,6 +290,45 @@ admin API (`admin_create_user`) → `user_manager.create()` 経由では同チ�
 - `tests/unit_tests/test_auth_decorators.py` と `tests/integration_tests/test_auth_decorator_crud_integration.py` を含む既存テストが green
 - `poetry run invoke auth.status` / `auth.doctor` が引き続き動作
 
+## 対応メモ: 2026-05-06
+
+今回対応済み:
+
+- Phase 1:
+  - `decorators.require_auth` を削除し、該当 unit / integration test を `require_role("user")` ベースへ更新。
+  - `dependencies.get_current_verified_user` / `backend.current_verified_user` / verified dependency getter を削除。
+  - `api/routes.py` の import 時 dummy `router = APIRouter()` と未使用 `logger` を削除。
+  - `UserRole.GUEST` と role 階層から guest を削除。
+  - `auth/__init__.py` の Usage docstring と `docs/guides/auth/README.md` を現行 API に合わせて更新。
+
+- Phase 2:
+  - `auth/_config.py` に `load_auth_config_or_default()` を追加し、`backend.py` / `api/routes.py` / `manager.py` / `scripts/create_admin.py` の defensive config import を集約。
+  - `auth/normalization.py` に profile / role normalization と display name derivation を集約。
+  - `scripts/create_admin.py` を `get_password_helper()` と normalization 経由に変更。
+  - login/logout cookie 操作を `backend.apply_login_cookie()` / `backend.clear_auth_cookie()` に集約。
+
+- Phase 3:
+  - router discovery が `ROUTERS = (create_router_factory,)` を受け取れるようにし、`fast_domain.auth.api` は import 時に `create_auth_router()` を実行しない形へ変更。
+
+- Phase 4:
+  - `get_jwt_strategy()` を config key ベースでキャッシュし、同一設定では同一 strategy instance を返すように変更。
+  - `admin_create_user` の二重 commit を解消し、`UserCreate` に `is_active` / compatibility flags を渡して作成時に完結。
+  - `cookie_samesite="none"` + `cookie_secure=False` を環境に関係なく拒否。
+  - `UserManager.create()` でも production の default admin password を拒否。
+  - `jwt.py` に role claim は表示 hint であり、認可は DB role を使う旨をコメント追記。
+
+検証:
+
+- `poetry run pytest tests/unit_tests/test_auth_decorators.py tests/unit_tests/test_auth_models.py tests/unit_tests/test_auth_config.py tests/unit_tests/test_auth_backend.py tests/unit_tests/test_auth_normalization.py tests/unit_tests/test_routes.py tests/integration_tests/test_auth_decorator_crud_integration.py tests/integration_tests/test_auth_integration.py tests/integration_tests/test_create_admin_command.py -q` → 88 passed
+- `poetry run pytest tests/unit_tests -q` → 689 passed, 6 skipped
+- `poetry run invoke auth.status` → pass
+- `poetry run invoke auth.doctor` → pass
+
+未対応として分離:
+
+- `api/routes.py` の endpoint 単位ファイル分割は、差分が大きく review 単位を分けるべきため [#120](./120_auth_api_routes_endpoint_split.md) で扱う。
+- `DynamicDependency` の全面置換は FastAPI Users dependency signature と既存 test fixture への影響が大きいため [#121](./121_auth_dynamic_dependency_removal.md) で扱う。
+
 ## 関連ドキュメント
 
 - [docs/guides/auth/README.md](../../guides/auth/README.md)

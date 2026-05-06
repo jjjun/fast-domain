@@ -111,10 +111,25 @@ class AuthConfig:
 
     def validate_production_safety(self, *, exec_env: str | None) -> None:
         """Fail fast when production auth settings are unsafe."""
-        if not self.enable or not self.is_production_env(exec_env):
+        if not self.enable:
             return
 
         errors: list[str] = []
+
+        if (
+            self.enable_cookie
+            and self.cookie_samesite.strip().lower() == "none"
+            and not self.cookie_secure
+        ):
+            errors.append(
+                "config.auth.cookie_secure must be True when "
+                "config.auth.cookie_samesite='none'"
+            )
+
+        if not self.is_production_env(exec_env):
+            if errors:
+                raise AuthProductionConfigError("; ".join(errors))
+            return
 
         asymmetric_algorithm = self.algorithm.upper().startswith("RS")
 

@@ -62,6 +62,20 @@ def test_iter_router_attributes_with_routers_tuple():
     assert len(result) == 2
 
 
+def test_iter_router_attributes_accepts_router_factory():
+    """ROUTERS may contain factories for delayed router construction."""
+    module = ModuleType("test_module")
+    router = APIRouter()
+
+    def create_router():
+        return router
+
+    module.ROUTERS = (create_router,)
+
+    result = list(_iter_router_attributes(module))
+    assert result == [(None, router)]
+
+
 def test_iter_router_attributes_no_router():
     """Test _iter_router_attributes with module having no router."""
     module = ModuleType("test_module")

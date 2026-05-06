@@ -7,7 +7,6 @@ class TestUserRole:
     def test_role_values(self):
         assert UserRole.ADMIN.value == "admin"
         assert UserRole.USER.value == "user"
-        assert UserRole.GUEST.value == "guest"
 
     def test_role_is_string_enum(self):
         assert UserRole.ADMIN == "admin"
@@ -48,18 +47,16 @@ class TestUserModel:
             display_name="Admin",
         )
         assert admin.has_role("user") is True
-        assert admin.has_role("guest") is True
 
     def test_has_role_with_lower_role(self):
-        guest = User(
+        user = User(
             id=1,
-            email="guest@example.com",
+            email="user@example.com",
             hashed_password="hashed",
-            role="guest",
-            display_name="Guest",
+            role="user",
+            display_name="User",
         )
-        assert guest.has_role("user") is False
-        assert guest.has_role("admin") is False
+        assert user.has_role("admin") is False
 
     def test_has_role_superuser_does_not_bypass_role_hierarchy(self):
         superuser = User(
@@ -72,24 +69,16 @@ class TestUserModel:
         )
         assert superuser.has_role("admin") is False
         assert superuser.has_role("user") is True
-        assert superuser.has_role("guest") is True
 
     def test_has_role_role_hierarchy(self):
         admin = User(id=1, email="admin@example.com", hashed_password="hashed", role="admin", display_name="Admin")
         user = User(id=2, email="user@example.com", hashed_password="hashed", role="user", display_name="User")
-        guest = User(id=3, email="guest@example.com", hashed_password="hashed", role="guest", display_name="Guest")
 
         assert admin.has_role("admin") is True
         assert admin.has_role("user") is True
-        assert admin.has_role("guest") is True
 
         assert user.has_role("admin") is False
         assert user.has_role("user") is True
-        assert user.has_role("guest") is True
-
-        assert guest.has_role("admin") is False
-        assert guest.has_role("user") is False
-        assert guest.has_role("guest") is True
 
     def test_has_role_with_unknown_role(self):
         user = User(

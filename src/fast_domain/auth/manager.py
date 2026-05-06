@@ -13,43 +13,18 @@ from fastapi_users.password import PasswordHelper
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth._config import load_auth_config_or_default
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.models import User, UserRole
+from fast_domain.auth.normalization import (
+    normalize_avatar_url,
+    normalize_bio,
+    normalize_display_name,
+    normalize_role,
+)
 from repom.database import get_async_db_session
 
 logger = logging.getLogger(__name__)
-
-
-def normalize_display_name(display_name: str) -> str:
-    """Normalize a display name before persistence."""
-    normalized = display_name.strip()
-    if not normalized:
-        raise ValueError("display_name must not be blank")
-    return normalized[:100]
-
-
-def normalize_avatar_url(avatar_url: Optional[str]) -> Optional[str]:
-    """Normalize an avatar URL before persistence."""
-    if not isinstance(avatar_url, str):
-        return None
-    stripped = avatar_url.strip()
-    return stripped if stripped else None
-
-
-def normalize_bio(bio: Optional[str]) -> Optional[str]:
-    """Normalize a profile bio before persistence."""
-    if not isinstance(bio, str):
-        return None
-    stripped = bio.strip()
-    return stripped[:1000] if stripped else None
-
-
-def normalize_role(role: str) -> str:
-    """Normalize a role string before persistence."""
-    normalized = role.strip()
-    if not normalized:
-        raise ValueError("role must not be blank")
-    return normalized[:50]
 
 
 @lru_cache(maxsize=1)
@@ -61,12 +36,8 @@ def _get_password_helper_cached(scheme: str) -> PasswordHelper:
 
 def get_password_helper() -> PasswordHelper:
     """Return the configured PasswordHelper (cached per scheme)."""
-    try:
-        from fast_domain.config import config
-
-        scheme = config.auth.password_hash_scheme
-    except (ImportError, AttributeError):
-        scheme = "argon2"
+    runtime = load_auth_config_or_default()
+    scheme = runtime.auth.password_hash_scheme
 
     return _get_password_helper_cached(scheme)
 
@@ -108,13 +79,23 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         request: Optional[Request] = None,
     ) -> User:
         """Create a user while applying fast-domain defaults."""
-        if not getattr(user_create, "role", None):
-            try:
-                from fast_domain.config import config
+        runtime = load_auth_config_or_default()
+        auth_config = runtime.auth
 
-                user_create.role = config.auth.default_user_role
-            except ImportError:
-                user_create.role = UserRole.USER.value
+        if not getattr(user_create, "role", None):
+            user_create.role = auth_config.default_user_role or UserRole.USER.value
+
+        user_create.role = normalize_role(user_create.role)
+        default_admin_role = (
+            normalize_role(auth_config.default_admin_role)
+            if auth_config.default_admin_role
+            else UserRole.ADMIN.value
+        )
+        if user_create.role == default_admin_role:
+            auth_config.validate_admin_password_for_environment(
+                password=user_create.password,
+                exec_env=runtime.exec_env,
+            )
 
         user_create.display_name = normalize_display_name(user_create.display_name)
         if hasattr(user_create, "avatar_url"):
@@ -134,11 +115,9 @@ async def get_user_db(
 
 async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db)):
     """Yield the configured user manager."""
-    try:
-        from fast_domain.config import config
-
-        secret = config.auth.get_runtime_secret_key(exec_env=config.exec_env)
-    except ImportError:
+    runtime = load_auth_config_or_default()
+    secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
+    if not secret:
         secret = DEFAULT_AUTH_SECRET_KEY
 
     password_helper = get_password_helper()
