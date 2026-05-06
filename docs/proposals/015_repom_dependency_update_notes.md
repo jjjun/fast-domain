@@ -7,19 +7,25 @@
 | ID | 015 |
 | Target package | `repom` |
 | Type | `migration` |
-| Status | `proposed` |
+| Status | `implemented` |
 | Created | 2026-05-06 |
-| Updated | 2026-05-06 |
+| Updated | 2026-05-07 |
 
 ---
 
 ## Summary
 
 fast-domain の dependency refresh は完了したが、local path dependency である
-`submod/repom` には top-level outdated package が残っている。
+`submod/repom` に top-level outdated package が残っていた。
 
 `repom` は fast-domain とは別 package なので、この proposal では fast-domain
 側で確認した残件と、repom 側で実施すべき検証観点を分離して記録する。
+
+2026-05-07 時点で、repom 側の dependency constraints / lock / PEP 621 metadata
+更新は完了した。full pytest で見つかった migration file と PostgreSQL test
+global config の問題は、dependency refresh 自体ではなく test suite hygiene の
+残件として [Proposal #017](./017_repom_test_suite_hygiene_after_dependency_refresh.md)
+へ分離する。
 
 ---
 
@@ -38,7 +44,8 @@ config hook / optional backend integration に影響する可能性がある。
 
 ### Current state
 
-`submod/repom` で確認した outdated top-level packages:
+Issue #123 の調査時点では、`submod/repom` で以下の outdated top-level packages
+を確認していた:
 
 | package | current | latest | note |
 | --- | ---: | ---: | --- |
@@ -55,14 +62,21 @@ config hook / optional backend integration に影響する可能性がある。
 | requests | 2.32.5 | 2.33.1 | utility/client usage |
 | sqlalchemy | 2.0.46 | 2.0.49 | repository core |
 
-`poetry check --lock` は通るが、repom も Poetry 2 metadata deprecation warnings
-を出している。
+2026-05-07 の更新後、`poetry show --outdated --top-level` は no output になり、
+`poetry check --lock` も `All set!` になった。
 
 ### Problem
 
 repom の dependency update は fast-domain 内の lock refresh だけでは完結しない。
 特に SQLAlchemy / pytest-asyncio / redis / optional postgres 周辺は、repom
-自身のテストと fast-domain 連携テストの両方で確認する必要がある。
+自身のテストと fast-domain 連携テストの両方で確認する必要があった。
+
+Dependency refresh は完了したが、repom full pytest の完走には以下の別問題が残る:
+
+- `alembic/versions/dbdcc59b0b68_comment.py` が tracked migration file として残っている。
+- `tests/integration_tests/test_postgres_integration.py` が import 時に global
+  `config.db_type` を `postgres` に変更し、PostgreSQL 未起動環境で unrelated
+  tests の session fixture まで PostgreSQL 接続に向かわせる。
 
 ---
 
@@ -120,6 +134,7 @@ Suggested rollout order:
 - `fast-domain/poetry.lock`
 - `fast-domain/docs/issues/completed/123_dependency_inventory_update_and_cleanup.md`
 - `fast-domain/docs/proposals/014_mine_py_dependency_update_notes.md`
+- `fast-domain/docs/proposals/017_repom_test_suite_hygiene_after_dependency_refresh.md`
 
 ---
 
@@ -131,12 +146,22 @@ Suggested rollout order:
 - repom 側の outdated package は別 package の更新作業として分離。
 - fast-domain 側の `poetry show --outdated --top-level` は no output になった。
 
+### 2026-05-07
+
+- repom 側で dependency constraints / lock / PEP 621 metadata 更新が反映された。
+- `submod/repom`: `poetry check --lock` は pass。
+- `submod/repom`: `poetry show --outdated --top-level` は no output。
+- `submod/repom`: `poetry install --all-extras` で optional backend deps の install を確認。
+- fast-domain 側: `poetry check --lock` は pass。
+- fast-domain 側: `poetry show --outdated --top-level` は no output。
+- fast-domain 側: `poetry run pip-audit` は known vulnerabilities なし。
+- fast-domain 連携 focused tests は `94 passed`。
+- repom full pytest の完走を妨げる test suite hygiene 問題は Proposal #017 に分離。
+
 ---
 
 ## Decision
 
-<!--
-- Decision: Accepted / Rejected / Withdrawn / Implemented
-- Date:
-- Related issue / PR:
--->
+- Decision: Implemented
+- Date: 2026-05-07
+- Notes: Dependency refresh / metadata migration is complete. Remaining full-test blockers are tracked separately in Proposal #017.

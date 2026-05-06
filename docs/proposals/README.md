@@ -86,7 +86,8 @@ proposal の metadata table では次の値を目安にします。
 - [014_mine_py_dependency_update_notes.md](./014_mine_py_dependency_update_notes.md)
 - [015_repom_dependency_update_notes.md](./015_repom_dependency_update_notes.md)
 - [016_fast_domain_consumers_dependency_refresh_notice.md](./016_fast_domain_consumers_dependency_refresh_notice.md)
+- [017_repom_test_suite_hygiene_after_dependency_refresh.md](./017_repom_test_suite_hygiene_after_dependency_refresh.md)
 
 ---
 
-最終更新: 2026-05-06
+最終更新: 2026-05-07
