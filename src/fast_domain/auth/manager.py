@@ -10,7 +10,9 @@ from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from fastapi_users.password import PasswordHelper
-from passlib.context import CryptContext
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
@@ -27,11 +29,28 @@ from repom.database import get_async_db_session
 logger = logging.getLogger(__name__)
 
 
+def build_password_helper_for_scheme(scheme: str) -> PasswordHelper:
+    """Build a PasswordHelper that hashes with the configured scheme.
+
+    Both configured modes keep verification support for Argon2 and Bcrypt so
+    existing hashes remain usable while new hashes follow the selected scheme.
+    """
+    normalized_scheme = scheme.strip().lower()
+    if normalized_scheme == "argon2":
+        hashers = (Argon2Hasher(), BcryptHasher())
+    elif normalized_scheme == "bcrypt":
+        hashers = (BcryptHasher(), Argon2Hasher())
+    else:
+        raise ValueError("password_hash_scheme must be one of: argon2, bcrypt")
+
+    return PasswordHelper(PasswordHash(hashers))
+
+
 @lru_cache(maxsize=1)
 def _get_password_helper_cached(scheme: str) -> PasswordHelper:
     """Return a cached PasswordHelper for the given scheme."""
-    pwd_context = CryptContext(schemes=[scheme], deprecated="auto")
-    return PasswordHelper(pwd_context)
+    return build_password_helper_for_scheme(scheme)
+
 
 
 def get_password_helper() -> PasswordHelper:

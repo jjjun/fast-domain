@@ -6,6 +6,7 @@ from fast_domain.assets.tasks.assets.lifecycle import (
     _execute_purge_assets,
     _execute_restore_assets,
     _list_deleted_assets,
+    purge,
 )
 from tests.fixtures.assets import make_test_asset_item
 
@@ -98,6 +99,47 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
     assert len(calls) == 1
     assert calls[0][0] is db_test
     assert calls[0][1] == asset.id
+
+
+def test_purge_task_parses_string_numeric_options(db_test, monkeypatch, tmp_path):
+    from fast_domain.config import config
+
+    original_upload_path = config.files.upload_path
+
+    @contextmanager
+    def fake_session():
+        yield db_test
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        fake_session,
+    )
+
+    config.files.upload_path = str(tmp_path)
+
+    purge_target = make_test_asset_item(
+        title="purge-target",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    extra_target = make_test_asset_item(
+        title="extra-target",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add_all([purge_target, extra_target])
+    db_test.flush()
+    purge_target.deleted_at = datetime.now() - timedelta(days=1)
+    extra_target.deleted_at = datetime.now() - timedelta(days=1)
+    db_test.commit()
+
+    try:
+        result = purge(None, limit="1", retention_days="0")
+    finally:
+        config.files.upload_path = original_upload_path
+
+    assert result["retention_days"] == 0
+    assert result["purged_count"] == 1
 
 
 def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(

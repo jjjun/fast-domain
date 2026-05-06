@@ -118,17 +118,17 @@ class UserFactory(BaseFactory):
             user = UserFactory.with_password("testpass123", email="test@test.com")
             user = UserFactory.with_password("admin123", role="admin", is_superuser=False)
         """
+        from fast_domain.auth.manager import build_password_helper_for_scheme
         from fast_domain.auth.models import User
-        from passlib.context import CryptContext
         from fast_domain.config import config
 
         # Use the same password hashing scheme as the app
-        pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
+        password_helper = build_password_helper_for_scheme(config.auth.password_hash_scheme)
 
         # デフォルト値
         defaults = {
             'email': kwargs.get('email', fake.email()),
-            'hashed_password': pwd_context.hash(password),
+            'hashed_password': password_helper.hash(password),
             'role': kwargs.get('role', 'user'),
             'display_name': kwargs.get('display_name', fake.name()),
             'avatar_url': kwargs.get('avatar_url', None),
@@ -143,7 +143,7 @@ class UserFactory(BaseFactory):
         # hashed_password は password から作るので削除
         if 'hashed_password' in kwargs:
             del defaults['hashed_password']
-        defaults['hashed_password'] = pwd_context.hash(password)
+        defaults['hashed_password'] = password_helper.hash(password)
 
         return User(**defaults)
 

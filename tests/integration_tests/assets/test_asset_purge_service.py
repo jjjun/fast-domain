@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
@@ -82,6 +83,33 @@ def test_delete_single_file_refuses_paths_outside_upload_root(db_test, tmp_path)
     assert service._delete_single_file(str(outside_file)) is False
     assert service._delete_single_file("../outside.txt") is False
     assert outside_file.exists() is True
+
+
+def test_delete_single_file_retries_transient_file_lock(db_test, tmp_path, monkeypatch):
+    upload_root = tmp_path / "uploads"
+    file_path = upload_root / "assets" / "youtube" / "locked.mp4"
+    file_path.parent.mkdir(parents=True)
+    file_path.write_bytes(b"video")
+    original_unlink = Path.unlink
+    attempts = {"count": 0}
+
+    def flaky_unlink(self, *args, **kwargs):
+        if self == file_path and attempts["count"] < 2:
+            attempts["count"] += 1
+            raise PermissionError("file is temporarily locked")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", flaky_unlink)
+    service = AssetPurgeService(
+        db_test,
+        retention_days=3,
+        upload_root=upload_root,
+        file_delete_retry_delay_seconds=0,
+    )
+
+    assert service._delete_single_file("assets/youtube/locked.mp4") is True
+    assert attempts["count"] == 2
+    assert file_path.exists() is False
 
 
 def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):

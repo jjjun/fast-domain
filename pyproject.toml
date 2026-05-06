@@ -1,9 +1,22 @@
-[tool.poetry]
+[project]
 name = "fast-domain"
 version = "0.1.0"
 description = "Modular FastAPI development framework for domain-based routing"
-authors = ["jj <soft.management943@gmail.com>"]
+authors = [{ name = "jj", email = "soft.management943@gmail.com" }]
 readme = "README.md"
+requires-python = ">=3.12,<4.0"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+arq = ["arq"]
+
+[project.scripts]
+server = "fast_domain.run:main"
+e2e = "fast_domain.scripts.run_e2e:main"
+fast-domain-info = "fast_domain.info.cli:main"
+asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
+
+[tool.poetry]
 packages = [{ include = "fast_domain", from = "src" }]
 include = ["src/fast_domain/scripts/powershell/*.ps1"]
 
@@ -15,8 +28,7 @@ repom = { path = "./submod/repom", develop = true }
 python-multipart = ">=0.0.27,<0.1.0"
 python-dotenv = "^1.0.0"
 fastapi-users = "^15.0.4"
-passlib = { extras = ["bcrypt", "argon2"], version = "^1.7.4" }
-bcrypt = "^4.1.0"
+pwdlib = "^0.3.0"
 argon2-cffi = "^25.1.0"
 aiosqlite = "^0.22.0"
 invoke = "^3.0.3"
@@ -41,19 +53,9 @@ fakeredis = "^2.20"
 arq = "^0.28.0"
 pip-audit = "^2.10.0"
 
-[tool.poetry.extras]
-arq = ["arq"]
-
-
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
-
-[tool.poetry.scripts]
-server = "fast_domain.run:main"
-e2e = "fast_domain.scripts.run_e2e:main"
-fast-domain-info = "fast_domain.info.cli:main"
-asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -79,4 +81,3 @@ addopts = [
   "--cov-report=html",
 ]
 markers = ["run_benchmark: Run the benchmark"]
-filterwarnings = ["ignore::DeprecationWarning:passlib.handlers.argon2"]

@@ -59,6 +59,16 @@ def _execute_restore_assets(asset_ids: list[int]) -> dict:
     }
 
 
+def _parse_optional_non_negative_int(value, *, name: str) -> int | None:
+    if value is None or not str(value).strip():
+        return None
+
+    parsed_value = int(value)
+    if parsed_value < 0:
+        raise ValueError(f"{name} must be zero or positive")
+    return parsed_value
+
+
 def _list_deleted_assets() -> list[dict]:
     with get_reusable_sync_transaction() as session:
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -120,10 +130,15 @@ def _select_deleted_asset_ids() -> list[int]:
 def purge(c, limit: int = None, asset_ids: str = None, retention_days: int = None):
     """Purge retained soft-deleted assets and delete owned files when present."""
     parsed_asset_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_limit = _parse_optional_non_negative_int(limit, name="limit")
+    parsed_retention_days = _parse_optional_non_negative_int(
+        retention_days,
+        name="retention_days",
+    )
     result = _execute_purge_assets(
-        limit=limit,
+        limit=parsed_limit,
         asset_ids=parsed_asset_ids,
-        retention_days=retention_days,
+        retention_days=parsed_retention_days,
     )
     print(json.dumps(result, ensure_ascii=False))
     return result

@@ -76,18 +76,18 @@ class TestCreateAdminUser:
     def test_create_admin_user_duplicate_email_fails(self, db_test, test_config):
         """重複メールアドレスでエラーが発生する"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
+        from fast_domain.auth.manager import build_password_helper_for_scheme
         from fast_domain.auth.models import User
-        from passlib.context import CryptContext
 
         # 認証を有効化
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
 
         # 既存ユーザーを作成
-        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+        password_helper = build_password_helper_for_scheme("bcrypt")
         existing_user = User(
             email="duplicate@example.com",
-            hashed_password=pwd_context.hash("password"),
+            hashed_password=password_helper.hash("password"),
             role="user",
             display_name="duplicate",
             is_active=True,
@@ -171,7 +171,6 @@ class TestCreateAdminUser:
     def test_create_admin_user_password_is_hashed(self, db_test, test_config):
         """パスワードが正しくハッシュ化される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
-        from passlib.context import CryptContext
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -195,8 +194,15 @@ class TestCreateAdminUser:
         assert user.hashed_password.startswith("$argon2")  # argon2 ハッシュ（デフォルト）
 
         # パスワード検証（config の scheme を使用）
-        pwd_context = CryptContext(schemes=[config.auth.password_hash_scheme], deprecated="auto")
-        assert pwd_context.verify(plain_password, user.hashed_password)
+        from fast_domain.auth.manager import build_password_helper_for_scheme
+
+        password_helper = build_password_helper_for_scheme(config.auth.password_hash_scheme)
+        valid, updated_hash = password_helper.verify_and_update(
+            plain_password,
+            user.hashed_password,
+        )
+        assert valid is True
+        assert updated_hash is None
 
 
 class TestCreateAdminUserSync:
@@ -268,18 +274,18 @@ class TestCreateAdminUserSync:
         create_admin_user() の重複チェックロジックが正しく動作することを確認。
         """
         from fast_domain.auth.scripts.create_admin import create_admin_user
+        from fast_domain.auth.manager import build_password_helper_for_scheme
         from fast_domain.auth.models import User
-        from passlib.context import CryptContext
 
         # 認証を有効化
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
 
         # 既存ユーザーを作成
-        pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+        password_helper = build_password_helper_for_scheme("bcrypt")
         existing_user = User(
             email="admin@localhost",
-            hashed_password=pwd_context.hash("password"),
+            hashed_password=password_helper.hash("password"),
             role="admin",
             display_name="admin",
             is_active=True,

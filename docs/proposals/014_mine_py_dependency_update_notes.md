@@ -31,9 +31,10 @@ environment differences.
 
 fast-domain is used by `mine-py`, so dependency cleanup can remove transitive
 packages or alter runtime behavior that `mine-py` may have been relying on
-implicitly. During verification, unit/integration tests passed in fast-domain,
-but Windows runtime E2E exposed environment-specific issues around excluded
-ports, console encoding, and YouTube purge file locks.
+implicitly. During verification, unit/integration tests passed in fast-domain.
+Windows runtime E2E also exposed environment-specific issues around excluded
+ports, console encoding, and YouTube purge file locks; the purge file-lock issue
+has since been fixed in fast-domain Issue #124.
 
 ---
 
@@ -45,8 +46,10 @@ ports, console encoding, and YouTube purge file locks.
 - fast-domain still uses `PyJWT` / `cryptography` for JWT handling.
 - fast-domain now exposes `arq` as a valid optional extra in main dependencies.
 - `httpx` is only declared once in fast-domain main dependencies.
-- `bcrypt` remains on 4.x intentionally because `passlib 1.7.4` compatibility
-  needs a separate migration before adopting bcrypt 5.x.
+- fast-domain no longer depends on `passlib`; password hashing now uses
+  FastAPI Users' `pwdlib` based helper.
+- `bcrypt 5.0.0` is resolved transitively through `pwdlib`.
+- `poetry show --outdated --top-level` has no remaining output in fast-domain.
 
 ### Problem
 
@@ -67,8 +70,8 @@ block server startup.
   an explicit `arq` dependency in `mine-py`.
 - Run auth, asset media, invoke task, ARQ worker, and YouTube download checks
   after adopting the updated fast-domain lock.
-- Do not move to `bcrypt 5.x` until fast-domain has completed a passlib/pwdlib
-  migration plan and verified legacy hash compatibility.
+- If `mine-py` creates or verifies password hashes outside fast-domain helpers,
+  update that code to use `pwdlib` or FastAPI Users' `PasswordHelper`.
 - On Windows runtime E2E, set:
   - `FAST_DOMAIN_SERVER_PORT` to a port outside excluded ranges.
   - `--base-url` to the same port.
@@ -88,13 +91,13 @@ block server startup.
 - Potential dependency declaration changes if `mine-py` relied on transitive
   `python-jose` or `arq`.
 - Potential CI/environment changes for Windows E2E.
-- YouTube purge E2E may need to wait for fast-domain Issue #124 if `mine-py`
-  reproduces the same Windows file lock.
+- YouTube purge E2E should run with purge enabled after the fast-domain revision
+  containing Issue #124 is adopted.
 
 ### Impact on fast-domain
 
-- fast-domain should keep Issue #123 and Issue #124 as the source of truth for
-  package cleanup and runtime purge verification.
+- fast-domain keeps completed Issue #123 and Issue #124 as the source of truth
+  for package cleanup and runtime purge verification.
 
 ---
 
@@ -105,9 +108,9 @@ Suggested rollout order for `mine-py`:
 1. Refresh the fast-domain dependency and lock in a branch.
 2. Run import checks for `jose`, `arq`, `invoke`, and `httpx`.
 3. Run auth login/JWT checks and asset media checks.
-4. Run YouTube download E2E with purge disabled first.
-5. Run purge-enabled E2E after Issue #124 is resolved, or document the Windows
-   file-lock risk if it remains environment-specific.
+4. Run YouTube download E2E with purge enabled.
+5. If Windows startup fails, set a non-excluded `FAST_DOMAIN_SERVER_PORT` and
+   matching `--base-url`.
 
 ---
 
@@ -115,8 +118,8 @@ Suggested rollout order for `mine-py`:
 
 - `fast-domain/pyproject.toml`
 - `fast-domain/poetry.lock`
-- `fast-domain/docs/issues/active/123_dependency_inventory_update_and_cleanup.md`
-- `fast-domain/docs/issues/active/124_youtube_e2e_windows_purge_file_lock.md`
+- `fast-domain/docs/issues/completed/123_dependency_inventory_update_and_cleanup.md`
+- `fast-domain/docs/issues/completed/124_youtube_e2e_windows_purge_file_lock.md`
 - `mine-py/pyproject.toml`
 
 ---
@@ -130,6 +133,11 @@ Suggested rollout order for `mine-py`:
 - YouTube download modes passed with `--skip-purge`.
 - Purge-enabled YouTube E2E failed on Windows file lock and was split into
   fast-domain Issue #124.
+- Issue #124 was implemented. Purge-enabled YouTube E2E completed on Windows
+  with `FAST_DOMAIN_SERVER_PORT=49156` and `PYTHONIOENCODING=utf-8`.
+- fast-domain migrated password hashing from `passlib` to `pwdlib` and resolved
+  `bcrypt 5.0.0`; legacy passlib-generated bcrypt and argon2 hashes are covered
+  by regression tests.
 
 ---
 

@@ -59,8 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#123: dependency inventory update and cleanup](active/123_dependency_inventory_update_and_cleanup.md)
-- [#124: YouTube runtime E2E purge can fail on Windows file lock](active/124_youtube_e2e_windows_purge_file_lock.md)
+- なし
 
 ## ✅ Completed Issues
 
@@ -188,3 +187,5 @@ Fast Domain プロジェクトの問題管理。
 - [#120: auth API routes の endpoint 単位分割](completed/120_auth_api_routes_endpoint_split.md)
 - [#121: auth DynamicDependency 機構の置換検討と撤去](completed/121_auth_dynamic_dependency_removal.md)
 - [#122: auth.doctor の `--color` option を削除する](completed/122_auth_doctor_remove_color_option.md)
+- [#123: dependency inventory update and cleanup](completed/123_dependency_inventory_update_and_cleanup.md)
+- [#124: YouTube runtime E2E purge can fail on Windows file lock](completed/124_youtube_e2e_windows_purge_file_lock.md)

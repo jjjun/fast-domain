@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+import time
 from typing import Callable, Optional
 
 from fast_domain.config import config as fast_domain_config
@@ -35,6 +36,8 @@ class AssetPurgeService:
         retention_days: Optional[int] = None,
         upload_root: Optional[Path] = None,
         relation_cleanup: Optional[Callable[[int], None]] = None,
+        file_delete_retry_attempts: int = 6,
+        file_delete_retry_delay_seconds: float = 0.25,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -51,6 +54,8 @@ class AssetPurgeService:
             )
         )
         self.relation_cleanup = relation_cleanup
+        self.file_delete_retry_attempts = max(1, file_delete_retry_attempts)
+        self.file_delete_retry_delay_seconds = max(0.0, file_delete_retry_delay_seconds)
 
     def build_cutoff(self, *, now: Optional[datetime] = None) -> datetime:
         current = now or datetime.now()
@@ -161,5 +166,18 @@ class AssetPurgeService:
         if not file_path.exists():
             return False
 
-        file_path.unlink()
+        self._unlink_with_retry(file_path)
         return True
+
+    def _unlink_with_retry(self, file_path: Path) -> None:
+        """Retry transient Windows file locks before surfacing the delete error."""
+        for attempt in range(self.file_delete_retry_attempts):
+            try:
+                file_path.unlink()
+                return
+            except FileNotFoundError:
+                return
+            except OSError:
+                if attempt + 1 >= self.file_delete_retry_attempts:
+                    raise
+                time.sleep(self.file_delete_retry_delay_seconds)
