@@ -7,7 +7,6 @@ from fast_domain.auth.schemas import (
     AdminUserCreate,
     AdminUserUpdate,
     ErrorResponse,
-    LoginRequest,
     LogoutResponse,
     ManagedUserRead,
     MeResponse,
@@ -20,21 +19,6 @@ from fast_domain.auth.schemas import (
     UserRead,
     UserUpdate,
 )
-
-
-class TestLoginRequest:
-    def test_valid_login_request(self):
-        request = LoginRequest(username="user@example.com", password="password123")
-        assert request.username == "user@example.com"
-        assert request.password == "password123"
-
-    def test_invalid_email_format(self):
-        with pytest.raises(ValidationError):
-            LoginRequest(username="invalid-email", password="password123")
-
-    def test_short_password(self):
-        with pytest.raises(ValidationError):
-            LoginRequest(username="user@example.com", password="short")
 
 
 class TestTokenResponse:

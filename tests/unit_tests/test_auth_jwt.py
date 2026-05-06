@@ -5,7 +5,11 @@ from datetime import datetime, timedelta, timezone
 import jwt
 import pytest
 
-from fast_domain.auth.jwt import FastDomainJWTStrategy, public_key_to_jwk
+from fast_domain.auth.jwt import (
+    FastDomainJWTStrategy,
+    build_token_expiration_metadata,
+    public_key_to_jwk,
+)
 
 
 TEST_SECRET = "test-secret-key-for-jwt-tests-32-bytes"
@@ -125,3 +129,25 @@ Z4Z22IUCkfpS8TvdNm0mlTD0b7PE0NODrtt2vv/jkP7XoU0/EJZseGG6WUrMkp7p
     assert "n" in jwk
     assert "e" in jwk
     assert "d" not in jwk
+
+
+@pytest.mark.asyncio
+async def test_jwt_strategy_writes_token_with_matching_expiration_metadata():
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="mine-dashboard",
+        algorithm="HS256",
+    )
+
+    token, metadata = await strategy.write_token_with_metadata(_FakeUser())
+    payload = jwt.decode(
+        token,
+        TEST_SECRET,
+        algorithms=["HS256"],
+        audience="mine-dashboard",
+    )
+
+    assert metadata["expires_at"] == build_token_expiration_metadata(payload["exp"])["expires_at"]
+    assert metadata["expires_in"] <= 1800
+    assert metadata["expires_in"] > 0

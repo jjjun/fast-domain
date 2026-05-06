@@ -6,15 +6,9 @@ from enum import Enum
 from typing import Optional
 
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
+from repom.database import Base as RepomBase
 from sqlalchemy import Boolean, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
-
-try:
-    from repom.database import Base as RepomBase
-except ImportError:
-    from sqlalchemy.ext.declarative import declarative_base
-
-    RepomBase = declarative_base()
 
 
 class UserRole(str, Enum):

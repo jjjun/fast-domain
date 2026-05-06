@@ -30,12 +30,26 @@ _current_active_user_dependency: Callable | None = None
 _current_optional_user_dependency: Callable | None = None
 _jwt_strategy_cache_key: tuple[Any, ...] | None = None
 _jwt_strategy_cache: JWTStrategy | None = None
+_dependency_parameter_cache: dict[int, tuple[Callable, frozenset[str]]] = {}
 
 
 def _sync_dependency_signature(target: Callable, dependency: Callable | None) -> None:
     """Synchronize a stable dependency function with a FastAPI Users dependency."""
     if dependency is not None:
         target.__signature__ = inspect.signature(dependency)
+        _get_dependency_parameter_names(dependency)
+
+
+def _get_dependency_parameter_names(dependency: Callable) -> frozenset[str]:
+    """Return accepted dependency parameter names without repeated signature work."""
+    cache_key = id(dependency)
+    cached = _dependency_parameter_cache.get(cache_key)
+    if cached is not None and cached[0] is dependency:
+        return cached[1]
+
+    parameter_names = frozenset(inspect.signature(dependency).parameters)
+    _dependency_parameter_cache[cache_key] = (dependency, parameter_names)
+    return parameter_names
 
 
 async def _call_dependency(dependency: Callable | None, *args, **kwargs):
@@ -43,11 +57,11 @@ async def _call_dependency(dependency: Callable | None, *args, **kwargs):
     if dependency is None:
         raise RuntimeError("Authentication dependency is not configured")
 
-    signature = inspect.signature(dependency)
+    parameter_names = _get_dependency_parameter_names(dependency)
     accepted_kwargs = {
         name: value
         for name, value in kwargs.items()
-        if name in signature.parameters
+        if name in parameter_names
     }
     result = dependency(*args, **accepted_kwargs)
     if inspect.isawaitable(result):
@@ -191,6 +205,15 @@ def get_auth_backends() -> list[AuthenticationBackend]:
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
     auth_config.validate_production_safety(exec_env=runtime.exec_env)
+    if (
+        auth_config.login_rate_limit_enabled
+        and auth_config.login_rate_limit_store.strip().lower() == "memory"
+        and auth_config.is_production_env(runtime.exec_env)
+    ):
+        logger.warning(
+            "config.auth.login_rate_limit_store='memory' is process-local; "
+            "use 'redis' for production login rate limiting."
+        )
     enable_bearer = auth_config.enable_bearer
     enable_cookie = auth_config.enable_cookie
 
@@ -261,6 +284,3 @@ def get_current_active_user_dependency() -> Callable:
 
 def get_current_optional_user_dependency() -> Callable:
     return _current_optional_user_dependency or configure_auth().current_user(optional=True, active=True)
-
-
-configure_auth()

@@ -10,7 +10,14 @@ Last updated: 2026-05-07
 - backend: `src/fast_domain/auth/backend.py`
 - manager: `src/fast_domain/auth/manager.py`
 - rate limit: `src/fast_domain/auth/rate_limit.py`
-- API: `src/fast_domain/auth/api/routes.py`
+- API package: `src/fast_domain/auth/api/routes/`
+  - router assembly: `src/fast_domain/auth/api/routes/__init__.py`
+  - login/logout: `src/fast_domain/auth/api/routes/login.py`
+  - public registration: `src/fast_domain/auth/api/routes/register.py`
+  - admin user management: `src/fast_domain/auth/api/routes/admin.py`
+  - profile: `src/fast_domain/auth/api/routes/profile.py`
+  - JWKS: `src/fast_domain/auth/api/routes/jwks.py`
+  - shared helpers: `src/fast_domain/auth/api/routes/_shared.py`
 - decorators: `src/fast_domain/auth/decorators.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 
@@ -142,9 +149,13 @@ Removed fields (no longer in `AuthConfig`):
 - Login rate limiting is enforced in `POST /auth/login` when `auth.login_rate_limit_enabled=True`.
 - Login rate limit block checks run before password verification.
 - Failed credential attempts increment email, IP, and email+IP counters when their configured limits are greater than zero.
+- If the request has no client host, only the email counter is updated; IP and email+IP counters are skipped.
 - Successful login clears only the email+IP counter.
 - `auth.login_rate_limit_store="memory"` is process-local and intended for tests/local development.
+  It sweeps expired entries on writes and caps retained counters to avoid unbounded process memory growth.
+- Production startup logs a warning when login rate limiting is enabled with the process-local memory store.
 - `auth.login_rate_limit_store="redis"` requires `auth.login_rate_limit_redis_url` and is the shared-store option for production.
+  Redis increments set the fixed-window TTL atomically with the counter creation path.
 
 ## JWT Ops Notes
 
@@ -175,9 +186,11 @@ Removed fields (no longer in `AuthConfig`):
 ## Tests That Cover Current Auth Behavior
 
 - `tests/unit_tests/test_auth_models.py`
+- `tests/unit_tests/test_auth_normalization.py`
 - `tests/unit_tests/test_auth_schemas.py`
 - `tests/unit_tests/test_auth_rate_limit.py`
 - `tests/unit_tests/test_auth_decorators.py`
+- `tests/unit_tests/test_auth_backend.py`
 - `tests/integration_tests/test_auth_integration.py`
 - `tests/integration_tests/test_cookie_auth.py`
 - `tests/integration_tests/test_optional_auth.py`

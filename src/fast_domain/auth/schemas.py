@@ -10,31 +10,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from fast_domain.auth.models import UserRole
 
 
-class LoginRequest(BaseModel):
-    """Explicit login request schema for OpenAPI."""
-
-    username: EmailStr = Field(
-        ...,
-        description="Login identifier (email address).",
-        examples=["user@example.com"],
-    )
-    password: str = Field(
-        ...,
-        min_length=8,
-        description="Plain text password.",
-        examples=["password123"],
-    )
-
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "username": "user@example.com",
-                "password": "password123",
-            }
-        }
-    )
-
-
 class TokenResponse(BaseModel):
     """Token response returned by login."""
 

@@ -1,6 +1,7 @@
 """Unit tests for authentication models."""
 
 from fast_domain.auth.models import User, UserRole
+from fast_domain.auth.manager import requires_admin_password_guard
 
 
 class TestUserRole:
@@ -89,3 +90,14 @@ class TestUserModel:
             display_name="Test User",
         )
         assert user.has_role("unknown") is False
+
+
+class TestAdminPasswordGuardRoles:
+    def test_default_admin_role_requires_guard(self):
+        assert requires_admin_password_guard("super-admin", "super-admin") is True
+
+    def test_builtin_admin_role_requires_guard_even_with_custom_default_admin_role(self):
+        assert requires_admin_password_guard("admin", "super-admin") is True
+
+    def test_regular_user_role_does_not_require_guard(self):
+        assert requires_admin_password_guard("user", "super-admin") is False

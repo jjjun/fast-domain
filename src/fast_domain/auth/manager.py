@@ -61,6 +61,26 @@ def get_password_helper() -> PasswordHelper:
     return _get_password_helper_cached(scheme)
 
 
+def requires_admin_password_guard(role: str, default_admin_role: str | None) -> bool:
+    """Return whether creating this role should reject default admin passwords."""
+    normalized_role = normalize_role(role)
+    normalized_default_admin_role = (
+        normalize_role(default_admin_role)
+        if default_admin_role
+        else UserRole.ADMIN.value
+    )
+    if normalized_role == normalized_default_admin_role:
+        return True
+
+    probe_user = User(
+        email="role-check@example.invalid",
+        hashed_password="unused",
+        role=normalized_role,
+        display_name="Role Check",
+    )
+    return probe_user.has_role(UserRole.ADMIN)
+
+
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     """FastAPI Users manager."""
 
@@ -105,12 +125,10 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             user_create.role = auth_config.default_user_role or UserRole.USER.value
 
         user_create.role = normalize_role(user_create.role)
-        default_admin_role = (
-            normalize_role(auth_config.default_admin_role)
-            if auth_config.default_admin_role
-            else UserRole.ADMIN.value
-        )
-        if user_create.role == default_admin_role:
+        if requires_admin_password_guard(
+            user_create.role,
+            auth_config.default_admin_role,
+        ):
             auth_config.validate_admin_password_for_environment(
                 password=user_create.password,
                 exec_env=runtime.exec_env,

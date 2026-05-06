@@ -18,6 +18,16 @@ logger = logging.getLogger(__name__)
 
 
 LOGIN_RATE_LIMIT_KEY_PREFIX = "auth:login:failed"
+DEFAULT_MEMORY_MAX_ENTRIES = 10_000
+REDIS_INCREMENT_SCRIPT = """
+local count = redis.call("INCR", KEYS[1])
+local ttl = redis.call("TTL", KEYS[1])
+if ttl < 0 then
+  ttl = tonumber(ARGV[1])
+  redis.call("EXPIRE", KEYS[1], ttl)
+end
+return {count, ttl}
+"""
 
 
 @dataclass(frozen=True)
@@ -34,9 +44,9 @@ class LoginRateLimitSubject:
     """Normalized identifiers used by login rate limiting."""
 
     email_hash: str
-    ip_hash: str
-    email_ip_hash: str
-    client_ip: str
+    ip_hash: str | None
+    email_ip_hash: str | None
+    client_ip: str | None
 
 
 @dataclass(frozen=True)
@@ -69,8 +79,14 @@ class LoginRateLimitStore(Protocol):
 class InMemoryLoginRateLimitStore:
     """Process-local fixed-window store for tests and local development."""
 
-    def __init__(self, *, clock=time.monotonic) -> None:
+    def __init__(
+        self,
+        *,
+        clock=time.monotonic,
+        max_entries: int = DEFAULT_MEMORY_MAX_ENTRIES,
+    ) -> None:
         self._clock = clock
+        self._max_entries = max(1, max_entries)
         self._items: dict[str, tuple[int, float]] = {}
         self._lock = asyncio.Lock()
 
@@ -81,10 +97,12 @@ class InMemoryLoginRateLimitStore:
     async def increment(self, key: str, window_seconds: int) -> LoginRateLimitCounter:
         async with self._lock:
             now = self._clock()
+            self._sweep_expired_unlocked(now=now)
             current = self._get_unlocked(key, now=now)
             if current is None:
                 expires_at = now + max(1, window_seconds)
                 self._items[key] = (1, expires_at)
+                self._evict_over_limit_unlocked()
                 return LoginRateLimitCounter(count=1, retry_after=max(1, window_seconds))
 
             count, expires_at = self._items[key]
@@ -120,6 +138,27 @@ class InMemoryLoginRateLimitStore:
             retry_after=max(1, int(expires_at - current_time)),
         )
 
+    def _sweep_expired_unlocked(self, *, now: float) -> None:
+        expired_keys = [
+            key
+            for key, (_count, expires_at) in self._items.items()
+            if expires_at <= now
+        ]
+        for key in expired_keys:
+            self._items.pop(key, None)
+
+    def _evict_over_limit_unlocked(self) -> None:
+        excess = len(self._items) - self._max_entries
+        if excess <= 0:
+            return
+
+        oldest_keys = sorted(
+            self._items,
+            key=lambda key: self._items[key][1],
+        )[:excess]
+        for key in oldest_keys:
+            self._items.pop(key, None)
+
 
 class RedisLoginRateLimitStore:
     """Redis fixed-window store for multi-process deployments."""
@@ -145,11 +184,12 @@ class RedisLoginRateLimitStore:
 
     async def increment(self, key: str, window_seconds: int) -> LoginRateLimitCounter:
         redis = self._get_redis()
-        count = await redis.incr(key)
-        retry_after = await redis.ttl(key)
-        if count == 1 or retry_after is None or retry_after < 0:
-            retry_after = max(1, window_seconds)
-            await redis.expire(key, retry_after)
+        count, retry_after = await redis.eval(
+            REDIS_INCREMENT_SCRIPT,
+            1,
+            key,
+            max(1, window_seconds),
+        )
 
         return LoginRateLimitCounter(
             count=int(count),
@@ -199,12 +239,13 @@ def build_login_rate_limit_subject(
     email = (username or "").strip().lower()
     client_ip = _get_client_ip(request, config)
     email_hash = _hash_identifier(email or "unknown")
-    ip_hash = _hash_identifier(client_ip)
+    ip_hash = _hash_identifier(client_ip) if client_ip else None
+    email_ip_hash = _hash_identifier(f"{email_hash}:{ip_hash}") if ip_hash else None
 
     return LoginRateLimitSubject(
         email_hash=email_hash,
         ip_hash=ip_hash,
-        email_ip_hash=_hash_identifier(f"{email_hash}:{ip_hash}"),
+        email_ip_hash=email_ip_hash,
         client_ip=client_ip,
     )
 
@@ -295,7 +336,7 @@ def _buckets(
                 limit=config.login_rate_limit_max_failed_by_email,
             )
         )
-    if config.login_rate_limit_max_failed_by_ip > 0:
+    if config.login_rate_limit_max_failed_by_ip > 0 and subject.ip_hash:
         buckets.append(
             LoginRateLimitBucket(
                 key_type="ip",
@@ -316,6 +357,8 @@ def _email_ip_bucket(
     config: AuthConfig,
 ) -> LoginRateLimitBucket | None:
     if config.login_rate_limit_max_failed_by_email_ip <= 0:
+        return None
+    if subject.email_ip_hash is None:
         return None
 
     return LoginRateLimitBucket(
@@ -347,7 +390,7 @@ def _get_store(config: AuthConfig) -> LoginRateLimitStore:
     )
 
 
-def _get_client_ip(request: Request, config: AuthConfig) -> str:
+def _get_client_ip(request: Request, config: AuthConfig) -> str | None:
     if config.login_rate_limit_trust_forwarded_for:
         forwarded_for = request.headers.get("x-forwarded-for")
         if forwarded_for:
@@ -356,7 +399,7 @@ def _get_client_ip(request: Request, config: AuthConfig) -> str:
                 return candidate
 
     if request.client is None or not request.client.host:
-        return "unknown"
+        return None
 
     return request.client.host
 

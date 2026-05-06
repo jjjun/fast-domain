@@ -186,11 +186,17 @@ Stores:
 
 Production deployments should use `redis` or another shared upstream control
 because a process-local memory counter resets on restart and does not coordinate
-between workers.
+between workers. When login rate limiting is enabled in production with the
+memory store, fast-domain logs a startup warning. The memory store sweeps
+expired counters on writes and caps retained counters to prevent unbounded
+process growth, but it remains a local-development option rather than a
+production coordination mechanism.
 
 By default, rate limiting uses `request.client.host`. Set
 `config.auth.login_rate_limit_trust_forwarded_for=True` only when the app is
 behind a trusted proxy that sanitizes `X-Forwarded-For`.
+If no client host is available, only the email counter is used for that request;
+IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
 ## HS256 And RS256
 

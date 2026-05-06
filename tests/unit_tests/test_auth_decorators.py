@@ -33,6 +33,9 @@ def _build_user(
 
 
 def _build_app(func, overrides: dict | None = None) -> TestClient:
+    from fast_domain.auth.backend import configure_auth
+
+    configure_auth()
     app = FastAPI()
     router = APIRouter()
     router.get("/test")(func)

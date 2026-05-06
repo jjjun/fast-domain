@@ -55,6 +55,28 @@ def test_configure_auth_syncs_stable_dependency_signatures(test_config):
 
 
 @pytest.mark.asyncio
+async def test_current_user_dependency_caches_signature_parameters(monkeypatch):
+    async def dependency(jwtbearer: str):
+        return jwtbearer
+
+    calls = []
+    real_signature = inspect.signature
+
+    def fake_signature(target):
+        calls.append(target)
+        return real_signature(target)
+
+    monkeypatch.setattr(backend, "_current_user_dependency", dependency)
+    monkeypatch.setattr(backend, "_dependency_parameter_cache", {})
+    monkeypatch.setattr(backend.inspect, "signature", fake_signature)
+
+    assert await backend.current_user(jwtbearer="one", jwtcookie="stale") == "one"
+    assert await backend.current_user(jwtbearer="two", jwtcookie="stale") == "two"
+
+    assert calls == [dependency]
+
+
+@pytest.mark.asyncio
 async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypatch):
     async def dependency(jwtbearer: str):
         return jwtbearer

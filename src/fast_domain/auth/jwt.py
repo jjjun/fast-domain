@@ -65,6 +65,19 @@ def get_token_expiration_metadata(token: str, *, now: datetime | None = None) ->
     }
 
 
+def build_token_expiration_metadata(
+    exp_epoch: int,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return response expiration metadata from a known JWT exp epoch."""
+    response_now = now or datetime.now(timezone.utc)
+    return {
+        "expires_in": max(0, exp_epoch - int(response_now.timestamp())),
+        "expires_at": _utc_isoformat_from_epoch(exp_epoch),
+    }
+
+
 class FastDomainJWTStrategy(JWTStrategy):
     """JWT strategy with configurable client-verification claims."""
 
@@ -97,8 +110,7 @@ class FastDomainJWTStrategy(JWTStrategy):
         self.include_role = include_role
         self.key_id = key_id
 
-    async def write_token(self, user: models.UP) -> str:
-        now = datetime.now(timezone.utc)
+    def _build_token_payload(self, user: models.UP, now: datetime) -> tuple[dict[str, Any], int | None]:
         payload: dict[str, Any] = {
             "sub": str(user.id),
             "aud": self.token_audience_claim,
@@ -108,14 +120,22 @@ class FastDomainJWTStrategy(JWTStrategy):
             payload["iss"] = self.issuer
         if self.include_iat:
             payload["iat"] = now
+        exp_epoch = None
         if self.lifetime_seconds is not None:
-            payload["exp"] = now + timedelta(seconds=self.lifetime_seconds)
+            exp_at = now + timedelta(seconds=self.lifetime_seconds)
+            exp_epoch = int(exp_at.timestamp())
+            payload["exp"] = exp_at
         if self.include_role:
             role = getattr(user, "role", None)
             if role is not None:
                 # Display hint only. Authorization must read the current DB role.
                 payload["role"] = role
 
+        return payload, exp_epoch
+
+    async def write_token(self, user: models.UP) -> str:
+        now = datetime.now(timezone.utc)
+        payload, exp_epoch = self._build_token_payload(user, now)
         headers = {"kid": self.key_id} if self.key_id else None
         return jwt.encode(
             payload,
@@ -123,6 +143,21 @@ class FastDomainJWTStrategy(JWTStrategy):
             algorithm=self.algorithm,
             headers=headers,
         )
+
+    async def write_token_with_metadata(self, user: models.UP) -> tuple[str, dict[str, Any]]:
+        now = datetime.now(timezone.utc)
+        payload, exp_epoch = self._build_token_payload(user, now)
+        if exp_epoch is None:
+            raise ValueError("JWT access token must include an exp claim")
+
+        headers = {"kid": self.key_id} if self.key_id else None
+        token = jwt.encode(
+            payload,
+            _secret_value(self.encode_key),
+            algorithm=self.algorithm,
+            headers=headers,
+        )
+        return token, build_token_expiration_metadata(exp_epoch, now=now)
 
     async def read_token(
         self,

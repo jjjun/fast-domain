@@ -5,6 +5,8 @@ from starlette.requests import Request
 
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.rate_limit import (
+    InMemoryLoginRateLimitStore,
+    RedisLoginRateLimitStore,
     build_login_rate_limit_subject,
     check_login_rate_limit,
     record_login_failure,
@@ -125,3 +127,99 @@ def test_forwarded_for_header_can_be_trusted_explicitly():
     )
 
     assert subject.client_ip == "203.0.113.10"
+
+
+@pytest.mark.asyncio
+async def test_memory_store_sweeps_expired_entries_on_increment():
+    now = 0.0
+
+    def clock():
+        return now
+
+    store = InMemoryLoginRateLimitStore(clock=clock)
+
+    await store.increment("expired", 1)
+    now = 2.0
+    await store.increment("active", 60)
+
+    assert await store.get("expired") is None
+    assert await store.get("active") is not None
+
+
+@pytest.mark.asyncio
+async def test_memory_store_evicts_oldest_entries_above_limit():
+    store = InMemoryLoginRateLimitStore(max_entries=2)
+
+    await store.increment("first", 60)
+    await store.increment("second", 60)
+    await store.increment("third", 60)
+
+    assert await store.get("first") is None
+    assert await store.get("second") is not None
+    assert await store.get("third") is not None
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.calls = []
+        self.values = {}
+        self.ttls = {}
+
+    async def eval(self, script, numkeys, key, window_seconds):
+        self.calls.append((script, numkeys, key, window_seconds))
+        self.values[key] = self.values.get(key, 0) + 1
+        ttl = self.ttls.get(key, -1)
+        if ttl < 0:
+            ttl = window_seconds
+            self.ttls[key] = ttl
+        return [self.values[key], ttl]
+
+    async def get(self, key):
+        value = self.values.get(key)
+        return None if value is None else str(value)
+
+    async def ttl(self, key):
+        return self.ttls.get(key, -2)
+
+    async def delete(self, key):
+        self.values.pop(key, None)
+        self.ttls.pop(key, None)
+
+
+@pytest.mark.asyncio
+async def test_redis_store_increment_sets_ttl_atomically():
+    fake_redis = _FakeRedis()
+    store = RedisLoginRateLimitStore("redis://example")
+    store._redis = fake_redis
+
+    first = await store.increment("login-key", 60)
+    second = await store.increment("login-key", 60)
+
+    assert first.count == 1
+    assert first.retry_after == 60
+    assert second.count == 2
+    assert second.retry_after == 60
+    assert len(fake_redis.calls) == 2
+    assert fake_redis.calls[0][1:] == (1, "login-key", 60)
+
+
+def test_missing_client_host_skips_ip_buckets():
+    config = _config(
+        login_rate_limit_max_failed_by_email=2,
+        login_rate_limit_max_failed_by_ip=2,
+        login_rate_limit_max_failed_by_email_ip=2,
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/auth/login",
+            "headers": [],
+        }
+    )
+
+    subject = build_login_rate_limit_subject(request, "user@example.com", config)
+
+    assert subject.client_ip is None
+    assert subject.ip_hash is None
+    assert subject.email_ip_hash is None

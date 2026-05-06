@@ -80,11 +80,3 @@ def require_role(required_role: str | UserRole) -> Callable[[F], F]:
         return _decorate_with_dependency(func, dependency)
 
     return decorator
-
-
-def inject_current_user_dependency(
-    func: Callable[..., Any],
-    dependency: Callable[..., User],
-) -> Callable[..., Any]:
-    """Attach a user dependency to an endpoint function."""
-    return _decorate_with_dependency(func, dependency)
