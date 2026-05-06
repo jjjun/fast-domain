@@ -6,7 +6,27 @@ param(
 )
 
 $FastDomainRepo = (Resolve-Path -LiteralPath $ProjectRoot).Path
-$FastDomainInvokeTaskCache = Join-Path $env:TEMP "fast-domain-invoke-tasks.txt"
+
+function Get-FastDomainProjectCacheKey {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $Value
+    )
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value.ToLowerInvariant())
+        $hash = [System.BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace("-", "").ToLowerInvariant()
+        return $hash.Substring(0, 12)
+    }
+    finally {
+        $sha256.Dispose()
+    }
+}
+
+$FastDomainProjectName = Split-Path -Leaf $FastDomainRepo
+$FastDomainProjectCacheKey = Get-FastDomainProjectCacheKey $FastDomainRepo
+$FastDomainInvokeTaskCache = Join-Path $env:TEMP "fast-domain-invoke-tasks-$FastDomainProjectName-$FastDomainProjectCacheKey.txt"
 
 function Update-FastDomainInvokeTasks {
     param(
