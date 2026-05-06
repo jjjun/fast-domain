@@ -14,6 +14,7 @@ from fast_domain.auth.schemas import (
     ProfileResponse,
     ProfileUpdateRequest,
     PublicUserCreate,
+    RateLimitErrorResponse,
     TokenResponse,
     UserCreate,
     UserRead,
@@ -221,6 +222,20 @@ class TestErrorResponse:
     def test_valid_error_response(self):
         response = ErrorResponse(detail="Invalid credentials")
         assert response.detail == "Invalid credentials"
+
+
+class TestRateLimitErrorResponse:
+    def test_valid_rate_limit_error_response(self):
+        response = RateLimitErrorResponse(
+            detail="Too many login attempts. Please try again later.",
+            retry_after=300,
+        )
+        assert response.detail == "Too many login attempts. Please try again later."
+        assert response.retry_after == 300
+
+    def test_retry_after_must_be_positive(self):
+        with pytest.raises(ValidationError):
+            RateLimitErrorResponse(detail="Too many requests", retry_after=0)
 
 
 class TestSchemaExamples:

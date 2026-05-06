@@ -88,6 +88,8 @@ proposal の metadata table では次の値を目安にします。
 - [016_fast_domain_consumers_dependency_refresh_notice.md](./016_fast_domain_consumers_dependency_refresh_notice.md)
 - [017_repom_test_suite_hygiene_after_dependency_refresh.md](./017_repom_test_suite_hygiene_after_dependency_refresh.md)
 - [018_mine_js_apply_auth_token_expiration_contract.md](./018_mine_js_apply_auth_token_expiration_contract.md)
+- [019_mine_py_apply_auth_login_rate_limit_contract.md](./019_mine_py_apply_auth_login_rate_limit_contract.md)
+- [020_mine_js_apply_auth_login_rate_limit_contract.md](./020_mine_js_apply_auth_login_rate_limit_contract.md)
 
 ---
 

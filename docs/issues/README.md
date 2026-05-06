@@ -189,3 +189,4 @@ Fast Domain プロジェクトの問題管理。
 - [#122: auth.doctor の `--color` option を削除する](completed/122_auth_doctor_remove_color_option.md)
 - [#123: dependency inventory update and cleanup](completed/123_dependency_inventory_update_and_cleanup.md)
 - [#124: YouTube runtime E2E purge can fail on Windows file lock](completed/124_youtube_e2e_windows_purge_file_lock.md)
+- [#125: auth login rate limit contract](completed/125_auth_login_rate_limit_contract.md)

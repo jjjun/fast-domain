@@ -1,6 +1,6 @@
 # Authentication Implementation Check
 
-Last updated: 2026-04-18
+Last updated: 2026-05-07
 
 ## Current Structure
 
@@ -9,6 +9,7 @@ Last updated: 2026-04-18
 - schemas: `src/fast_domain/auth/schemas.py`
 - backend: `src/fast_domain/auth/backend.py`
 - manager: `src/fast_domain/auth/manager.py`
+- rate limit: `src/fast_domain/auth/rate_limit.py`
 - API: `src/fast_domain/auth/api/routes.py`
 - decorators: `src/fast_domain/auth/decorators.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
@@ -92,6 +93,15 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.default_user_role`
 - `auth.allow_user_registration`
 - `auth.password_hash_scheme`
+- `auth.login_rate_limit_enabled`
+- `auth.login_rate_limit_window_seconds`
+- `auth.login_rate_limit_max_failed_by_email`
+- `auth.login_rate_limit_max_failed_by_ip`
+- `auth.login_rate_limit_max_failed_by_email_ip`
+- `auth.login_rate_limit_store`
+- `auth.login_rate_limit_redis_url`
+- `auth.login_rate_limit_trust_forwarded_for`
+- `auth.login_rate_limit_detail`
 - `auth.default_admin_email`
 - `auth.default_admin_password`
 - `auth.default_admin_role`
@@ -129,6 +139,12 @@ Removed fields (no longer in `AuthConfig`):
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
 - `GET /.well-known/jwks.json` is registered only when auth uses an RS* algorithm and `auth.public_key` is configured
+- Login rate limiting is enforced in `POST /auth/login` when `auth.login_rate_limit_enabled=True`.
+- Login rate limit block checks run before password verification.
+- Failed credential attempts increment email, IP, and email+IP counters when their configured limits are greater than zero.
+- Successful login clears only the email+IP counter.
+- `auth.login_rate_limit_store="memory"` is process-local and intended for tests/local development.
+- `auth.login_rate_limit_store="redis"` requires `auth.login_rate_limit_redis_url` and is the shared-store option for production.
 
 ## JWT Ops Notes
 
@@ -154,11 +170,13 @@ Removed fields (no longer in `AuthConfig`):
 - `MeResponse` and `ManagedUserRead` share the same role-managed public fields.
 - `ProfileResponse` uses the identity/profile subset and intentionally omits `role` and `is_active`.
 - `UserRead` / `UserCreate` / `UserUpdate` remain for FastAPI Users compatibility. The primary fast-domain admin/profile APIs use managed/public schemas instead.
+- `RateLimitErrorResponse` documents the login `429` body with `detail` and `retry_after`.
 
 ## Tests That Cover Current Auth Behavior
 
 - `tests/unit_tests/test_auth_models.py`
 - `tests/unit_tests/test_auth_schemas.py`
+- `tests/unit_tests/test_auth_rate_limit.py`
 - `tests/unit_tests/test_auth_decorators.py`
 - `tests/integration_tests/test_auth_integration.py`
 - `tests/integration_tests/test_cookie_auth.py`
@@ -182,6 +200,8 @@ Main verified behaviors:
 7. RS256 tokens validate with public key and publish public key data through JWKS
 8. invalid, wrong-audience, and expired tokens are rejected before user lookup
 9. auth JWT ops tasks expose safe status, diagnostics, and explicit RS256 key generation
+10. login rate limiting returns `429` with `Retry-After` after configured failed credential attempts
+11. successful login clears the email+IP rate limit counter without clearing broader counters
 
 ## Access Token Contract Notes
 
@@ -196,6 +216,16 @@ Main verified behaviors:
 - `/auth/me` remains the server-side source for current auth state and profile data.
 - HS256 is backward-compatible and acceptable for simple single-service setups, but requires sharing a symmetric secret with any trusted verifier.
 - RS256 + JWKS is recommended for new production deployments where another service, BFF, gateway, worker, or external runtime verifies access tokens.
+
+## Login Rate Limit Contract Notes
+
+- The contract is opt-in and disabled by default.
+- Blocked login returns HTTP `429`.
+- `Retry-After` header and JSON `retry_after` body field use the same seconds value.
+- Response `detail` is generic and must not reveal whether an email exists.
+- Malformed login requests remain validation errors and are not counted as credential failures.
+- Client IP comes from `request.client.host` unless `auth.login_rate_limit_trust_forwarded_for=True`.
+- `X-Forwarded-For` should be trusted only behind a proxy that sanitizes it.
 
 ## Feature Declaration
 

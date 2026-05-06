@@ -117,6 +117,40 @@ export async function POST(request: NextRequest) {
 }
 ```
 
+### Login Rate Limit Handling
+
+When fast-domain login rate limiting is enabled, `POST /auth/login` can return
+HTTP `429`. Client and BFF layers should preserve the status and retry metadata
+instead of mapping it to a generic `500` or invalid-credentials-only response.
+
+Relevant upstream response fields:
+
+- status: `429`
+- header: `Retry-After`
+- JSON body: `detail`, `retry_after`
+
+Suggested BFF handling:
+
+```typescript
+if (response.status === 429) {
+  const data = await response.json().catch(() => ({}));
+  const retryAfter =
+    Number(response.headers.get("retry-after")) ||
+    (typeof data.retry_after === "number" ? data.retry_after : undefined);
+
+  return NextResponse.json(
+    {
+      error: data.detail ?? "Too many login attempts. Please try again later.",
+      retry_after: retryAfter,
+    },
+    {
+      status: 429,
+      headers: retryAfter ? { "Retry-After": String(retryAfter) } : undefined,
+    },
+  );
+}
+```
+
 ### Current User API Route
 
 ```typescript

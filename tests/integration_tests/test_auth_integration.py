@@ -310,6 +310,114 @@ class TestAccessTokenContract:
         assert response.status_code == 404
 
 
+class TestLoginRateLimitContract:
+    @staticmethod
+    def _rate_limited_client(auth_client_factory, test_config):
+        from fast_domain.auth.rate_limit import reset_login_rate_limit_store
+
+        reset_login_rate_limit_store()
+        return _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "login_rate_limit_enabled": True,
+                "login_rate_limit_store": "memory",
+                "login_rate_limit_window_seconds": 60,
+                "login_rate_limit_max_failed_by_email": 0,
+                "login_rate_limit_max_failed_by_ip": 0,
+                "login_rate_limit_max_failed_by_email_ip": 2,
+            },
+        )
+
+    def test_failed_logins_return_429_with_retry_after_before_password_check(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = self._rate_limited_client(auth_client_factory, test_config)
+        create_test_user_with_role(
+            client,
+            email="rate-limit-user@example.com",
+            password="password123",
+            role="user",
+        )
+
+        for _ in range(2):
+            response = client.post(
+                "/auth/login",
+                data={
+                    "username": "rate-limit-user@example.com",
+                    "password": "wrong-password",
+                },
+            )
+            assert response.status_code == 400
+
+        blocked_response = client.post(
+            "/auth/login",
+            data={
+                "username": "rate-limit-user@example.com",
+                "password": "password123",
+            },
+        )
+
+        assert blocked_response.status_code == 429
+        assert "retry-after" in blocked_response.headers
+        data = blocked_response.json()
+        assert data["detail"] == "Too many login attempts. Please try again later."
+        assert data["retry_after"] == int(blocked_response.headers["retry-after"])
+        assert data["retry_after"] > 0
+
+    def test_successful_login_clears_email_ip_failure_counter(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = self._rate_limited_client(auth_client_factory, test_config)
+        create_test_user_with_role(
+            client,
+            email="rate-limit-clear@example.com",
+            password="password123",
+            role="user",
+        )
+
+        first_failure = client.post(
+            "/auth/login",
+            data={
+                "username": "rate-limit-clear@example.com",
+                "password": "wrong-password",
+            },
+        )
+        assert first_failure.status_code == 400
+
+        success = client.post(
+            "/auth/login",
+            data={
+                "username": "rate-limit-clear@example.com",
+                "password": "password123",
+            },
+        )
+        assert success.status_code == 200
+
+        for _ in range(2):
+            response = client.post(
+                "/auth/login",
+                data={
+                    "username": "rate-limit-clear@example.com",
+                    "password": "wrong-password",
+                },
+            )
+            assert response.status_code == 400
+
+        blocked_response = client.post(
+            "/auth/login",
+            data={
+                "username": "rate-limit-clear@example.com",
+                "password": "wrong-password",
+            },
+        )
+        assert blocked_response.status_code == 429
+
+
 class TestUserRoleHierarchy:
     @pytest.mark.asyncio
     async def test_admin_can_access_admin_endpoint(self, auth_api_client, admin_user):

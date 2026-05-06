@@ -133,6 +133,65 @@ revocation, account deletion, inactive users, or role changes after token
 issuance. Use `/auth/me` when the client needs the current server-side auth
 state.
 
+## Login Rate Limit Contract
+
+Login rate limiting is disabled by default for backward compatibility. Enable it
+explicitly at the project level:
+
+```python
+def hook_config(config):
+    config.auth.login_rate_limit_enabled = True
+    config.auth.login_rate_limit_store = "redis"
+    config.auth.login_rate_limit_redis_url = os.environ["AUTH_RATE_LIMIT_REDIS_URL"]
+    config.auth.login_rate_limit_window_seconds = 300
+    config.auth.login_rate_limit_max_failed_by_email = 10
+    config.auth.login_rate_limit_max_failed_by_ip = 50
+    config.auth.login_rate_limit_max_failed_by_email_ip = 5
+    return config
+```
+
+Configured limits use fixed-window counters for failed credential attempts:
+
+- email
+- client IP
+- email + client IP
+
+The block check runs before password verification. Failed credential attempts
+are recorded after authentication rejects the login. Malformed login requests
+continue to use FastAPI validation and are not counted as credential failures.
+
+When a limit is reached, `POST /auth/login` returns HTTP `429` with:
+
+- `Retry-After` response header
+- JSON body field `retry_after`
+- generic `detail` from `config.auth.login_rate_limit_detail`
+
+Example:
+
+```json
+{
+  "detail": "Too many login attempts. Please try again later.",
+  "retry_after": 300
+}
+```
+
+Successful login clears only the narrow email+IP counter. Broader email and IP
+counters remain intact so one successful attempt does not erase wider attack
+signals.
+
+Stores:
+
+- `memory`: process-local store for tests and local development
+- `redis`: shared store for multi-process or production deployments
+
+Production deployments should use `redis` or another shared upstream control
+because a process-local memory counter resets on restart and does not coordinate
+between workers.
+
+By default, rate limiting uses `request.client.host`. Set
+`config.auth.login_rate_limit_trust_forwarded_for=True` only when the app is
+behind a trusted proxy that sanitizes `X-Forwarded-For`.
+
 ## HS256 And RS256
 
 HS256 remains the runtime default for backward compatibility and simple

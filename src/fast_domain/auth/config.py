@@ -77,6 +77,17 @@ class AuthConfig:
     # パスワードハッシュ化アルゴリズム
     password_hash_scheme: str = field(default="argon2")  # "argon2" or "bcrypt"
 
+    # Login rate limit settings
+    login_rate_limit_enabled: bool = field(default=False)
+    login_rate_limit_window_seconds: int = field(default=300)
+    login_rate_limit_max_failed_by_email: int = field(default=10)
+    login_rate_limit_max_failed_by_ip: int = field(default=50)
+    login_rate_limit_max_failed_by_email_ip: int = field(default=5)
+    login_rate_limit_store: str = field(default="memory")  # "memory" or "redis"
+    login_rate_limit_redis_url: str | None = field(default=None)
+    login_rate_limit_trust_forwarded_for: bool = field(default=False)
+    login_rate_limit_detail: str = field(default="Too many login attempts. Please try again later.")
+
     # エンドポイントパス設定
     base_path: str = field(default="/auth")
 

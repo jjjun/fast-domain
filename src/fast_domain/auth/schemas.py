@@ -143,6 +143,25 @@ class ErrorResponse(BaseModel):
     )
 
 
+class RateLimitErrorResponse(ErrorResponse):
+    """Rate limit error response schema."""
+
+    retry_after: int = Field(
+        ...,
+        ge=1,
+        description="Seconds until the client may retry the request.",
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "detail": "Too many login attempts. Please try again later.",
+                "retry_after": 300,
+            }
+        }
+    )
+
+
 class UserRead(schemas.BaseUser[int]):
     """User read schema for FastAPI Users."""
 

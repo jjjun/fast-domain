@@ -56,6 +56,19 @@ def test_non_production_keeps_development_defaults_allowed():
     config.validate_production_safety(exec_env="test")
 
 
+def test_login_rate_limit_defaults_are_backwards_compatible():
+    config = AuthConfig(enable=True)
+
+    assert config.login_rate_limit_enabled is False
+    assert config.login_rate_limit_store == "memory"
+    assert config.login_rate_limit_window_seconds == 300
+    assert config.login_rate_limit_max_failed_by_email == 10
+    assert config.login_rate_limit_max_failed_by_ip == 50
+    assert config.login_rate_limit_max_failed_by_email_ip == 5
+    assert config.login_rate_limit_redis_url is None
+    assert config.login_rate_limit_trust_forwarded_for is False
+
+
 def test_samesite_none_requires_secure_even_outside_production():
     config = AuthConfig(
         enable=True,
