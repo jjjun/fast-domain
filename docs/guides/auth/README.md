@@ -123,14 +123,17 @@ state.
 
 ## HS256 And RS256
 
-HS256 remains the default and is backward-compatible with existing projects:
+HS256 remains the runtime default for backward compatibility and simple
+single-service setups:
 
 - signing and verification use `config.auth.secret_key`
 - do not distribute this secret to untrusted browser/runtime environments
 - for production, set a project-specific secret through environment or vault
 
-RS256 can be used when a BFF / SSR / middleware layer should verify tokens with
-a public key:
+For new production deployments, RS256 + JWKS is recommended when tokens may be
+verified outside the API server, for example by a BFF, SSR middleware, API
+gateway, worker, mobile backend, or another service. In that shape, only the API
+server holds the private key, and verifiers use the public key from JWKS:
 
 ```python
 def hook_config(config):
@@ -150,6 +153,10 @@ With RS256:
 - fast-domain validates incoming tokens with `public_key`
 - `key_id` is emitted as JWT header `kid` when set
 - production safety checks require both private and public keys
+
+Client applications such as browser apps and mobile apps may use token claims
+for UI hints, but final authorization decisions should still happen on trusted
+server-side code.
 
 ## JWKS Endpoint
 
@@ -174,6 +181,119 @@ key rotation, coordinate API and client deployment carefully: clients must fetch
 the new `kid` / public key before they receive tokens signed by the new private
 key, and old tokens should be allowed to expire before removing old verification
 material from client-side caches.
+
+## JWT Ops Tasks
+
+When `config.auth.enable=True`, auth maintenance tasks are registered through
+feature declaration.
+
+Inspect the effective JWT configuration without printing secret material:
+
+```bash
+poetry run invoke auth.status
+```
+
+Run offline diagnostics:
+
+```bash
+poetry run invoke auth.doctor \
+  --expected-issuer mine-api \
+  --expected-audience mine-dashboard
+```
+
+Run diagnostics with an online JWKS endpoint check:
+
+```bash
+poetry run invoke auth.doctor \
+  --base-url http://localhost:8110 \
+  --expected-issuer mine-api \
+  --expected-audience mine-dashboard
+```
+
+Use `--strict` when the command should exit non-zero on `fail` diagnostics.
+Diagnostic levels are colorized on interactive terminals. Use `--color`,
+`FORCE_COLOR=1`, or `CLICOLOR_FORCE=1` to force color when the terminal is not
+detected automatically. Set `NO_COLOR=1` or pass `--no-color` to force plain
+text output for logs and CI. `--no-color` takes precedence over `--color`.
+
+Generate an RS256 key pair:
+
+```bash
+poetry run invoke auth.generate-rs256-keypair
+```
+
+Default output directory:
+
+```text
+<config.data_path>/secrets/auth
+```
+
+The key generation task:
+
+- chooses a default `key_id` from project name, exec environment, and month
+- chooses default issuer / audience from project name
+- accepts `--issuer` and `--audience` when project-specific values should be emitted
+- never prints private key or secret key contents
+- reprints the config helper without overwriting when the target key pair already exists
+- refuses partial existing key pairs unless `--force` is passed
+- does not run during app startup or config loading
+- keeps generated keys outside `uploads/`
+- prints a compact `config_hook.py` helper and guarded `hook_config` call that read the generated PEM files by path
+
+To use generated keys, load the PEM files from your project `config_hook.py`
+or vault integration and assign the contents to `config.auth.private_key` and
+`config.auth.public_key`. The command output is designed so the generated
+helper can be copied into an existing hook and adjusted for project-specific
+package, issuer, and audience values.
+
+For example, downstream projects can emit custom claims in the snippet:
+
+```bash
+poetry run invoke auth.generate-rs256-keypair \
+  --issuer mine-api \
+  --audience mine-dashboard
+```
+
+Example:
+
+```python
+def apply_auth_rs256_config(config):
+    key_id = "fast_domain-dev-rs256-2026-05"
+    key_dir = Path(config.data_path) / "secrets" / "auth"
+    private_key_path = key_dir / f"{key_id}-private.pem"
+    public_key_path = key_dir / f"{key_id}-public.pem"
+
+    if not private_key_path.exists() or not public_key_path.exists():
+        return
+
+    config.auth.enable = True
+    config.auth.algorithm = "RS256"
+    config.auth.private_key = private_key_path.read_text(encoding="utf-8")
+    config.auth.public_key = public_key_path.read_text(encoding="utf-8")
+    config.auth.key_id = key_id
+    config.auth.access_token_issuer = "fast_domain-api"
+    config.auth.access_token_audience = "fast_domain-client"
+    config.auth.jwks_enabled = True
+
+
+def hook_config(config):
+    ...
+    if config.package_name == "fast_domain":
+        apply_auth_rs256_config(config)
+    return config
+```
+
+`auth.status` also displays the recommended algorithm for new integrations,
+recommended key directory, default `key_id`, and recommended issuer / audience.
+When `auth.doctor` sees HS256, it reports the compatibility tradeoff as a
+warning and prints a hint for `poetry run invoke auth.generate-rs256-keypair`.
+When it finds missing RS256 key material, it also prints the same generation
+hint.
+
+The built-in JWKS endpoint currently publishes the configured public key only.
+If zero-downtime key rotation is required, treat multi-key JWKS publishing as a
+separate design task. With a single configured key, replacing the key pair can
+invalidate existing tokens for clients that can no longer verify the old `kid`.
 
 ## Production Safety Checks
 

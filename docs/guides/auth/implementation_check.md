@@ -19,6 +19,14 @@ Last updated: 2026-04-18
 - Invoke name: `auth.create-admin`
 - guide: [default_user_creation.md](./default_user_creation.md)
 
+### JWT ops
+- service: `src/fast_domain/auth/ops.py`
+- Invoke tasks: `src/fast_domain/auth/tasks/auth.py`
+- Invoke names:
+  - `auth.status`
+  - `auth.doctor`
+  - `auth.generate-rs256-keypair`
+
 ## Current Auth Policy
 
 ### Authentication
@@ -122,6 +130,24 @@ Removed fields (no longer in `AuthConfig`):
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
 - `GET /.well-known/jwks.json` is registered only when auth uses an RS* algorithm and `auth.public_key` is configured
 
+## JWT Ops Notes
+
+- `auth.status` and `auth.doctor` must not print `private_key`, `secret_key`, or PEM body contents.
+- `auth.generate-rs256-keypair` defaults to `<config.data_path>/secrets/auth`.
+- Without `--key-id`, `auth.generate-rs256-keypair` chooses a project/env/month based key id.
+- Without `--issuer` / `--audience`, `auth.generate-rs256-keypair` emits project-name based issuer / audience settings.
+- The key generation task prints a compact path-based `config_hook.py` helper plus guarded `hook_config` call snippet, and never prints PEM body contents.
+- `auth.status` displays the recommended algorithm, key directory, default key id, issuer, and audience.
+- `auth.doctor` should treat HS256 as backward-compatible but not preferred for external verification.
+- `auth.doctor` should warn when HS256 uses the built-in development default secret.
+- `auth.doctor` should emit a generation hint for HS256 and when RS256 key material is missing.
+- `auth.doctor` colorizes diagnostic level labels on interactive terminals, supports forced color with `--color` / `FORCE_COLOR=1` / `CLICOLOR_FORCE=1`, and supports plain output with `--no-color` or `NO_COLOR`.
+- Generated keys are intentionally outside `uploads/`.
+- A complete existing key pair reprints the helper without overwriting; partial existing key files require `--force` or another `--key-id`.
+- Key generation is an explicit operator action only. It must not run during app startup or config loading.
+- fast-domain tasks must remain generic. Project-specific expected issuer / audience values are passed as CLI arguments or handled by downstream project docs.
+- Online JWKS checks require `auth.doctor --base-url ...`; offline checks should not require a running API server.
+
 ## Schema Notes
 
 - `UserProfileFields`, `UserIdentityProfile`, and `RoleManagedUserResponse` are internal base schemas used to keep public response fields consistent.
@@ -155,6 +181,7 @@ Main verified behaviors:
 6. configurable JWT claims support issuer, audience, iat, and optional role
 7. RS256 tokens validate with public key and publish public key data through JWKS
 8. invalid, wrong-audience, and expired tokens are rejected before user lookup
+9. auth JWT ops tasks expose safe status, diagnostics, and explicit RS256 key generation
 
 ## Access Token Contract Notes
 
@@ -162,8 +189,8 @@ Main verified behaviors:
 - `role` claim is optional and intended for UI optimization only.
 - Local JWT validation cannot detect logout, revocation, inactive users, deleted users, or role changes after token issuance.
 - `/auth/me` remains the server-side source for current auth state and profile data.
-- HS256 is backward-compatible but requires sharing a symmetric secret with any verifier.
-- RS256 is recommended when a separate BFF / SSR / middleware layer should verify tokens using public key material.
+- HS256 is backward-compatible and acceptable for simple single-service setups, but requires sharing a symmetric secret with any trusted verifier.
+- RS256 + JWKS is recommended for new production deployments where another service, BFF, gateway, worker, or external runtime verifies access tokens.
 
 ## Feature Declaration
 

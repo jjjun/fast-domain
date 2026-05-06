@@ -1,0 +1,246 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from fast_domain.auth.config import AuthConfig
+from fast_domain.auth.ops import (
+    KeyPairResult,
+    build_auth_status,
+    default_auth_audience,
+    default_auth_issuer,
+    default_auth_key_dir,
+    default_auth_key_id,
+    default_auth_package_name,
+    format_diagnostics,
+    format_hook_config_call_snippet,
+    format_hook_config_snippet,
+    format_status_lines,
+    generate_rs256_keypair,
+    run_auth_doctor,
+)
+
+
+def _config(**auth_overrides):
+    auth = AuthConfig(enable=True)
+    for key, value in auth_overrides.items():
+        setattr(auth, key, value)
+    return SimpleNamespace(
+        auth=auth,
+        exec_env="dev",
+        data_path="C:/tmp/fast-domain-data",
+    )
+
+
+def test_status_does_not_include_secret_material():
+    config = _config(
+        algorithm="RS256",
+        private_key="PRIVATE KEY BODY",
+        public_key="PUBLIC KEY BODY",
+        secret_key="SECRET BODY",
+    )
+
+    status = build_auth_status(config)
+    lines = "\n".join(format_status_lines(status))
+
+    assert status["has_private_key"] is True
+    assert status["has_public_key"] is True
+    assert status["has_secret_key"] is True
+    assert status["recommended_algorithm_for_new_integrations"] == "RS256"
+    assert "RS256/JWKS" in status["recommendation"]
+    assert status["recommended_key_dir"] == Path("C:/tmp/fast-domain-data") / "secrets" / "auth"
+    assert status["recommended_key_id"].startswith("auth-dev-rs256-")
+    assert status["recommended_issuer"] == "auth-api"
+    assert status["recommended_audience"] == "auth-client"
+    assert "PRIVATE KEY BODY" not in lines
+    assert "PUBLIC KEY BODY" not in lines
+    assert "SECRET BODY" not in lines
+
+
+def test_doctor_reports_missing_rs256_keys_and_jwks():
+    config = _config(
+        algorithm="RS256",
+        private_key=None,
+        public_key=None,
+        jwks_enabled=False,
+        key_id=None,
+    )
+
+    diagnostics = run_auth_doctor(config)
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[fail] private_key" in formatted
+    assert "[fail] public_key" in formatted
+    assert "[fail] jwks_enabled" in formatted
+    assert "[warn] key_id" in formatted
+    assert "[hint] generate_rs256_keypair" in formatted
+
+
+def test_doctor_checks_expected_issuer_and_audience():
+    config = _config(
+        access_token_issuer="mine-api",
+        access_token_audience="mine-dashboard",
+    )
+
+    diagnostics = run_auth_doctor(
+        config,
+        expected_issuer="mine-api",
+        expected_audience="mine-dashboard",
+    )
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[ok] issuer" in formatted
+    assert "[ok] audience" in formatted
+
+
+def test_doctor_reports_expected_issuer_mismatch():
+    config = _config(access_token_issuer="other-api")
+
+    diagnostics = run_auth_doctor(config, expected_issuer="mine-api")
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[fail] issuer" in formatted
+    assert "expected mine-api" in formatted
+
+
+def test_doctor_reports_production_cookie_failure():
+    config = _config(
+        algorithm="HS256",
+        secret_key="prod-secret",
+        cookie_secure=False,
+        allow_user_registration=False,
+    )
+    config.exec_env = "production"
+
+    diagnostics = run_auth_doctor(config)
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[fail] cookie_secure" in formatted
+
+
+def test_doctor_warns_for_dev_hs256_default_secret_and_suggests_rs256():
+    config = _config(algorithm="HS256", secret_key=None)
+
+    diagnostics = run_auth_doctor(config)
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[warn] hs_algorithm" in formatted
+    assert "RS256/JWKS is recommended" in formatted
+    assert "[warn] secret_key" in formatted
+    assert "built-in development default" in formatted
+    assert "[hint] generate_rs256_keypair" in formatted
+
+
+def test_doctor_reports_configured_hs256_secret_but_still_recommends_rs256():
+    config = _config(algorithm="HS256", secret_key="dev-secret")
+
+    diagnostics = run_auth_doctor(config)
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[warn] hs_algorithm" in formatted
+    assert "[ok] secret_key" in formatted
+    assert "project-specific secret_key is configured" in formatted
+    assert "[hint] generate_rs256_keypair" in formatted
+
+
+def test_generate_rs256_keypair_writes_files_without_printing_private_material(tmp_path, capsys):
+    result = generate_rs256_keypair(
+        out_dir=tmp_path,
+        key_id="test-key",
+    )
+
+    captured = capsys.readouterr()
+
+    assert captured.out == ""
+    assert captured.err == ""
+    assert result.private_key_path == tmp_path / "test-key-private.pem"
+    assert result.public_key_path == tmp_path / "test-key-public.pem"
+    assert result.private_key_path.read_text(encoding="utf-8").startswith("-----BEGIN PRIVATE KEY-----")
+    assert result.public_key_path.read_text(encoding="utf-8").startswith("-----BEGIN PUBLIC KEY-----")
+
+
+def test_default_auth_key_id_uses_project_env_and_month():
+    config = SimpleNamespace(project_name="Fast Domain!", exec_env="Dev Local")
+    now = datetime(2026, 5, 6, tzinfo=timezone.utc)
+
+    assert default_auth_key_id(config, now=now) == "fast-domain-dev-local-rs256-2026-05"
+
+
+def test_default_auth_issuer_and_audience_use_project_name():
+    config = SimpleNamespace(project_name="Fast Domain!")
+
+    assert default_auth_issuer(config) == "fast-domain-api"
+    assert default_auth_audience(config) == "fast-domain-client"
+
+
+def test_default_auth_package_name_prefers_package_name():
+    config = SimpleNamespace(project_name="Fast Domain", package_name="fast_domain")
+
+    assert default_auth_package_name(config) == "fast_domain"
+
+
+def test_format_hook_config_snippet_uses_path_references_not_key_material(tmp_path):
+    result = KeyPairResult(
+        private_key_path=tmp_path / "test-key-private.pem",
+        public_key_path=tmp_path / "test-key-public.pem",
+        key_id="test-key",
+    )
+
+    snippet = "\n".join(
+        format_hook_config_snippet(
+            result,
+            issuer="fast-domain-api",
+            audience="fast-domain-client",
+        )
+    )
+
+    assert "def apply_auth_rs256_config(config):" in snippet
+    assert 'if config.package_name != "fast_domain":' not in snippet
+    assert "from pathlib import Path" not in snippet
+    assert 'key_id = "test-key"' in snippet
+    assert 'private_key_path = key_dir / f"{key_id}-private.pem"' in snippet
+    assert 'public_key_path = key_dir / f"{key_id}-public.pem"' in snippet
+    assert "if not private_key_path.exists() or not public_key_path.exists():" in snippet
+    assert 'config.auth.access_token_issuer = "fast-domain-api"' in snippet
+    assert 'config.auth.access_token_audience = "fast-domain-client"' in snippet
+    assert 'Path(config.data_path) / "secrets" / "auth"' in snippet
+    assert "config.auth.private_key" in snippet
+    assert "config.auth.public_key" in snippet
+    assert "BEGIN PRIVATE KEY" not in snippet
+
+
+def test_format_hook_config_call_snippet_calls_helper():
+    snippet = "\n".join(format_hook_config_call_snippet(package_name="fast_domain"))
+
+    assert "def hook_config(config):" in snippet
+    assert 'if config.package_name == "fast_domain":' in snippet
+    assert "    ..." in snippet
+    assert "        apply_auth_rs256_config(config)" in snippet
+    assert "return config" in snippet
+
+
+def test_generate_rs256_keypair_refuses_overwrite_without_force(tmp_path):
+    generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+
+    with pytest.raises(FileExistsError, match="Refusing to overwrite"):
+        generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+
+
+def test_generate_rs256_keypair_allows_force(tmp_path):
+    first = generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+    first_private = first.private_key_path.read_text(encoding="utf-8")
+
+    second = generate_rs256_keypair(out_dir=tmp_path, key_id="test-key", force=True)
+    second_private = second.private_key_path.read_text(encoding="utf-8")
+
+    assert first.private_key_path == second.private_key_path
+    assert first_private != second_private
+
+
+def test_default_auth_key_dir_uses_data_path():
+    config = SimpleNamespace(data_path="C:/tmp/data")
+
+    assert default_auth_key_dir(config) == Path("C:/tmp/data") / "secrets" / "auth"

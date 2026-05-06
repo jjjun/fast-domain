@@ -179,3 +179,4 @@ Fast Domain プロジェクトの問題管理。
 - [#114: repom logging handler migration](completed/114_repom_logging_migration.md)
 - [#115: remove fast-domain logging wrapper](completed/115_remove_fast_domain_logging_wrapper.md)
 - [#116: auth access token のクライアント検証契約と JWKS 対応](completed/116_auth_jwt_verification_contract_and_jwks.md)
+- [#117: auth JWT 運用タスクの追加](completed/117_auth_jwt_ops_tasks.md)
