@@ -59,6 +59,8 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
+- [#118: auth リファクタリング — JWT 運用機能追加後の重複・デッドコード・構造論点](active/118_auth_refactoring_jwt_ops_followup.md)
+
 ## ✅ Completed Issues
 
 - [#001: test_environment_improvements](completed/001_test_environment_improvements.md)
