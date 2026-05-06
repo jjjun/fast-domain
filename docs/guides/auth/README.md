@@ -7,7 +7,7 @@
 - config: `src/fast_domain/auth/config.py`
 - backend: `src/fast_domain/auth/backend.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
-- API: `src/fast_domain/auth/api/routes.py`
+- API: `src/fast_domain/auth/api/routes/`
 - models: `src/fast_domain/auth/models.py`
 
 ## Core Endpoints
@@ -211,10 +211,10 @@ poetry run invoke auth.doctor \
 ```
 
 Use `--strict` when the command should exit non-zero on `fail` diagnostics.
-Diagnostic levels are colorized on interactive terminals. Use `--color`,
-`FORCE_COLOR=1`, or `CLICOLOR_FORCE=1` to force color when the terminal is not
-detected automatically. Set `NO_COLOR=1` or pass `--no-color` to force plain
-text output for logs and CI. `--no-color` takes precedence over `--color`.
+Diagnostic levels are colorized on interactive terminals. Use `FORCE_COLOR=1`
+or `CLICOLOR_FORCE=1` to force color when the terminal is not detected
+automatically. Set `NO_COLOR=1` or pass `--no-color` to force plain text output
+for logs and CI.
 
 Generate an RS256 key pair:
 

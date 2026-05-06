@@ -75,29 +75,6 @@ def test_doctor_task_prints_colored_diagnostics_when_stdout_is_tty(monkeypatch, 
     assert "\033[33m[warn]\033[0m secret_key: not configured" in output
 
 
-def test_doctor_task_color_forces_colored_output(monkeypatch, capsys):
-    config = SimpleNamespace()
-    captured = {}
-
-    monkeypatch.setattr("fast_domain.config.config", config)
-    monkeypatch.setattr(
-        "fast_domain.auth.tasks.auth.run_auth_doctor",
-        lambda _config, **_kwargs: [Diagnostic("warn", "secret_key", "not configured")],
-    )
-
-    def fake_should_use_color(**kwargs):
-        captured.update(kwargs)
-        return kwargs["color"] is True
-
-    monkeypatch.setattr("fast_domain.auth.tasks.auth.should_use_color", fake_should_use_color)
-
-    doctor.body(object(), color=True)
-
-    output = capsys.readouterr().out
-    assert captured == {"color": True}
-    assert "\033[33m[warn]\033[0m secret_key: not configured" in output
-
-
 def test_doctor_task_no_color_forces_plain_output(monkeypatch, capsys):
     config = SimpleNamespace()
     captured = {}
@@ -115,30 +92,6 @@ def test_doctor_task_no_color_forces_plain_output(monkeypatch, capsys):
     monkeypatch.setattr("fast_domain.auth.tasks.auth.should_use_color", fake_should_use_color)
 
     doctor.body(object(), no_color=True)
-
-    output = capsys.readouterr().out
-    assert captured == {"color": False}
-    assert "[warn] secret_key: not configured" in output
-    assert "\033[" not in output
-
-
-def test_doctor_task_no_color_wins_over_color(monkeypatch, capsys):
-    config = SimpleNamespace()
-    captured = {}
-
-    monkeypatch.setattr("fast_domain.config.config", config)
-    monkeypatch.setattr(
-        "fast_domain.auth.tasks.auth.run_auth_doctor",
-        lambda _config, **_kwargs: [Diagnostic("warn", "secret_key", "not configured")],
-    )
-
-    def fake_should_use_color(**kwargs):
-        captured.update(kwargs)
-        return kwargs["color"] is not False
-
-    monkeypatch.setattr("fast_domain.auth.tasks.auth.should_use_color", fake_should_use_color)
-
-    doctor.body(object(), color=True, no_color=True)
 
     output = capsys.readouterr().out
     assert captured == {"color": False}

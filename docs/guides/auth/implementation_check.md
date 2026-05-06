@@ -141,7 +141,7 @@ Removed fields (no longer in `AuthConfig`):
 - `auth.doctor` should treat HS256 as backward-compatible but not preferred for external verification.
 - `auth.doctor` should warn when HS256 uses the built-in development default secret.
 - `auth.doctor` should emit a generation hint for HS256 and when RS256 key material is missing.
-- `auth.doctor` colorizes diagnostic level labels on interactive terminals, supports forced color with `--color` / `FORCE_COLOR=1` / `CLICOLOR_FORCE=1`, and supports plain output with `--no-color` or `NO_COLOR`.
+- `auth.doctor` colorizes diagnostic level labels on interactive terminals, supports forced color with `FORCE_COLOR=1` / `CLICOLOR_FORCE=1`, and supports plain output with `--no-color` or `NO_COLOR`.
 - Generated keys are intentionally outside `uploads/`.
 - A complete existing key pair reprints the helper without overwriting; partial existing key files require `--force` or another `--key-id`.
 - Key generation is an explicit operator action only. It must not run during app startup or config loading.

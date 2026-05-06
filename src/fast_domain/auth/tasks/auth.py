@@ -46,7 +46,6 @@ def doctor(
     expected_issuer=None,
     expected_audience=None,
     base_url=None,
-    color=False,
     no_color=False,
     strict=False,
 ):
@@ -60,7 +59,7 @@ def doctor(
         expected_audience=expected_audience,
         base_url=base_url,
     )
-    use_color = should_use_color(color=False if no_color else True if color else None)
+    use_color = should_use_color(color=False if no_color else None)
     for line in format_diagnostic_lines(diagnostics, color=use_color):
         print(line)
 

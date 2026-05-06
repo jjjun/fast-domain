@@ -49,7 +49,7 @@ fast-domain で利用できる task:
   - 推奨 key directory、`key_id`、issuer、audience も表示する。
 - `poetry run invoke auth.doctor`
   - algorithm、key material、JWKS、issuer、audience、production safety を診断する。
-  - `--color` / `--no-color` に対応する。
+  - TTY 自動判定 / `FORCE_COLOR=1` / `CLICOLOR_FORCE=1` / `--no-color` に対応する。
 - `poetry run invoke auth.generate-rs256-keypair`
   - `<config.data_path>/secrets/auth` 配下に RS256 private/public PEM を生成する。
   - 既存の完全な鍵ペアがある場合は上書きせず、設定 helper を再表示する。

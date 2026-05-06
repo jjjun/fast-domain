@@ -59,8 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#118: auth リファクタリング — JWT 運用機能追加後の重複・デッドコード・構造論点](active/118_auth_refactoring_jwt_ops_followup.md)
-- [#119: invoke の `_Tee` ラッパが `isatty()` を持たず TTY 配下でも色が無効化される](active/119_invoke_tee_missing_isatty_breaks_color_detection.md)
+現在 active issue はありません。
 
 ## ✅ Completed Issues
 
@@ -183,3 +182,8 @@ Fast Domain プロジェクトの問題管理。
 - [#115: remove fast-domain logging wrapper](completed/115_remove_fast_domain_logging_wrapper.md)
 - [#116: auth access token のクライアント検証契約と JWKS 対応](completed/116_auth_jwt_verification_contract_and_jwks.md)
 - [#117: auth JWT 運用タスクの追加](completed/117_auth_jwt_ops_tasks.md)
+- [#118: auth リファクタリング — JWT 運用機能追加後の重複・デッドコード・構造論点](completed/118_auth_refactoring_jwt_ops_followup.md)
+- [#119: invoke の `_Tee` ラッパが `isatty()` を持たず TTY 配下でも色が無効化される](completed/119_invoke_tee_missing_isatty_breaks_color_detection.md)
+- [#120: auth API routes の endpoint 単位分割](completed/120_auth_api_routes_endpoint_split.md)
+- [#121: auth DynamicDependency 機構の置換検討と撤去](completed/121_auth_dynamic_dependency_removal.md)
+- [#122: auth.doctor の `--color` option を削除する](completed/122_auth_doctor_remove_color_option.md)
