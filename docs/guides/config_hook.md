@@ -185,16 +185,49 @@ See [Production Guide](./production.md) for the recommended production baseline.
 
 ## fast-domain Runtime Environment Overrides
 
-The built-in `fast_domain.config_hook:hook_config` supports these environment
-overrides:
+`fast_domain.config_hook:hook_config` は起動時に次の環境変数を読み取り、
+config 値を上書きします。コードを変更せずにポートや動作を切り替えたい場合に使います。
 
-- `FAST_DOMAIN_SERVER_PORT`
-  - overrides `config.server_port`
-- `FAST_DOMAIN_YOUTUBE_API_KEY`
-  - overrides `config.assets.youtube_api_key`
-- `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS`
-  - overrides `config.assets.purge_retention_days`; use `0` only in disposable
-    verification environments
+env → `hook_config()` → `config.*` → 利用先という流れで反映されます。
+e2e スクリプト（`video_asset_verification_e2e.py` / `youtube_asset_download_e2e.py`）は
+`config.server_port` を読んで接続先ポートを決定するため、
+`FAST_DOMAIN_SERVER_PORT` を変えるだけで e2e の向き先を切り替えられます。
+
+| 環境変数 | 対応する config 値 | 主な利用場面 |
+|---|---|---|
+| `FAST_DOMAIN_SERVER_PORT` | `config.server_port` | CI/CD でポート衝突を避ける・e2e スクリプトの接続先変更 |
+| `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | CI/CD で API キーを secret から注入する |
+| `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | 検証環境で purge 保持期間を短縮する（`0` は使い捨て環境のみ） |
+| `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | invoke task から worker モジュールを切り替える |
+| `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | cron を有効化する（`1` / `true` / `yes` / `on`） |
+
+### 設定例
+
+CI/CD でポートと API キーを注入する場合:
+
+```env
+FAST_DOMAIN_SERVER_PORT=9000
+FAST_DOMAIN_YOUTUBE_API_KEY=<secret>
+```
+
+e2e スクリプトを別ポートのサーバに向ける場合:
+
+```bash
+FAST_DOMAIN_SERVER_PORT=9000 poetry run e2e video --cases all
+```
+
+cron を有効にして worker を起動する場合:
+
+```bash
+FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker poetry run server
+```
+
+### 注意点
+
+- これらの env は fast-domain 組み込みの `hook_config()` のみが読みます。
+  downstream project の `hook_config()` では自動適用されません。
+- downstream project で同様の env override が必要な場合は、
+  project 側の `hook_config()` または `config_hooks/` の helper に同じパターンで追加してください。
 
 ## PostgreSQL / pgAdmin Docker Auto-start
 
@@ -222,4 +255,50 @@ def hook_config(config):
 
 See [PostgreSQL / pgAdmin Docker](./postgres_docker.md).
 
-Last updated: 2026-04-25
+## fast-domain 組み込み apply helper（config_hooks/）
+
+`src/fast_domain/config_hooks/` には、`hook_config()` が内部で呼び出す apply helper が
+領域別に配置されています。
+
+```text
+src/fast_domain/
+├── config_hook.py          # hook_config() の入口。CONFIG_HOOK の指定先
+└── config_hooks/
+    ├── __init__.py          # 空。再エクスポートは置かない
+    ├── auth.py              # apply_auth_rs256_config
+    ├── assets.py            # apply_asset_env_overrides
+    └── model.py             # apply_model_settings
+```
+
+### 各 helper の役割
+
+| ファイル | 関数 | 概要 |
+|---|---|---|
+| `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | RS256 鍵ファイルが存在すれば auth 設定を適用する |
+| `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
+| `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
+
+`config_hook.py` に残っている `_apply_server_env_overrides` は小さいため分割していません。
+
+### downstream project での構成パターン
+
+設定が増えた場合は、同じ方針で project 側の `config_hooks/` を切り出せます。
+
+```text
+src/<project>/
+├── config_hook.py          # hook_config() の入口のみ
+└── config_hooks/
+    ├── __init__.py
+    ├── auth.py
+    └── assets.py
+```
+
+基本ルール:
+
+- `CONFIG_HOOK` の指定先は `<project>.config_hook:hook_config` のまま変えない
+- `hook_config()` は orchestrator として実行順序・`config.init()` 呼び出しを一手に担う
+- `config_hooks/` の helper から `project.config` / `project.config_hook` を import しない（循環防止）
+- `__init__.py` は空のままにする（再エクスポートを置かない）
+- router path / task package / model location など一覧性が重要な設定は無理に切り出さなくてよい
+
+Last updated: 2026-05-09
