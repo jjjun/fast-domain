@@ -233,3 +233,12 @@ Still open:
 - PERF-4: lazy arq worker settings build / entrypoint compatibility.
 - COMPAT-1 / COMPAT-2 / COMPAT-3: alias and `is_running` compatibility cleanup.
 - DEAD-1 / DEAD-2 / DEAD-3: executor flag semantics, arq `__init__` export docs, and `_to_bool` review.
+
+## 2026-05-10 Completion Note
+
+Closed after the implemented SEC / PERF-2 / COMMON changes were committed in
+`f253846` (`Harden invoke arq task logging`).
+
+Deferred items listed above are intentionally not handled in this issue anymore.
+If they become actionable, create focused follow-up issues rather than reopening
+this broad inventory issue.
