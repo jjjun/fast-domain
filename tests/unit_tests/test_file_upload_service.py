@@ -1,4 +1,7 @@
+from io import BytesIO
+
 import pytest
+from starlette.datastructures import UploadFile
 
 from fast_domain.exceptions import (
     FileSizeExceededError,
@@ -10,7 +13,7 @@ from fast_domain.files.service import FileUploadService
 
 
 class ChunkedUpload:
-    filename = "large.png"
+    filename = "large.txt"
 
     def __init__(self, chunks: list[bytes]):
         self._chunks = list(chunks)
@@ -112,3 +115,38 @@ def test_bytes_upload_validates_content_type(tmp_path, monkeypatch):
                 content_type="application/x-msdownload",
             )
         )
+
+
+def test_bytes_upload_rejects_image_extension_with_non_image_content(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    service = FileUploadService()
+
+    with pytest.raises(InvalidMimeTypeError):
+        import asyncio
+
+        asyncio.run(
+            service.upload_file(
+                b"<?php echo 'not an image'; ?>",
+                filename="avatar.png",
+                content_type="image/png",
+            )
+        )
+
+
+def test_upload_file_rejects_mismatched_binary_content(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    service = FileUploadService()
+    upload = UploadFile(
+        file=BytesIO(b"%PDF-not-a-png"),
+        filename="image.png",
+        headers={"content-type": "image/png"},
+    )
+
+    with pytest.raises(InvalidMimeTypeError):
+        import asyncio
+
+        asyncio.run(service.upload_file(upload))

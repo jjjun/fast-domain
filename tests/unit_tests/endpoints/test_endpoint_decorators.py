@@ -611,6 +611,19 @@ class TestDeleteEndpoint:
 class TestHelperFunctions:
     """Tests for internal helper functions"""
 
+    def test_endpoint_package_exports_only_public_decorators(self):
+        """Private helpers stay available from base.py but not package exports."""
+        import fast_domain.endpoints as endpoints
+
+        assert endpoints.__all__ == [
+            "list_endpoint",
+            "read_endpoint",
+            "create_endpoint",
+            "update_endpoint",
+            "delete_endpoint",
+        ]
+        assert not hasattr(endpoints, "_call_with_optional_result")
+
     def test_hide_parameter_from_signature(self):
         """Test that _hide_parameter_from_signature correctly modifies signature"""
         from fast_domain.endpoints.base import _hide_parameter_from_signature

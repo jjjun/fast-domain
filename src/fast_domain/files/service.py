@@ -23,6 +23,22 @@ from fast_domain.files.storage.local import LocalStorage
 
 logger = logging.getLogger(__name__)
 
+_BINARY_MIME_BY_EXTENSION = {
+    ".jpg": {"image/jpeg"},
+    ".jpeg": {"image/jpeg"},
+    ".png": {"image/png"},
+    ".gif": {"image/gif"},
+    ".webp": {"image/webp"},
+    ".mp4": {"video/mp4"},
+    ".mov": {"video/quicktime"},
+    ".webm": {"video/webm"},
+    ".avi": {"video/x-msvideo"},
+    ".mp3": {"audio/mpeg"},
+    ".wav": {"audio/wav"},
+    ".ogg": {"audio/ogg"},
+    ".pdf": {"application/pdf"},
+}
+
 
 class FileUploadService:
     """Validate, store, and delete uploaded files."""
@@ -72,6 +88,59 @@ class FileUploadService:
         if mime_type and mime_type not in self.settings.allowed_mime_types:
             raise InvalidMimeTypeError(mime_type)
 
+    def detect_mime_from_header(self, data: bytes) -> str | None:
+        """Return a high-confidence MIME guess from file header bytes."""
+        if data.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        if data.startswith((b"GIF87a", b"GIF89a")):
+            return "image/gif"
+        if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+            return "image/webp"
+        if data.startswith(b"%PDF-"):
+            return "application/pdf"
+        if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+            return "audio/wav"
+        if data.startswith(b"OggS"):
+            return "audio/ogg"
+        if data.startswith(b"ID3") or (
+            len(data) >= 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+        ):
+            return "audio/mpeg"
+        if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"AVI ":
+            return "video/x-msvideo"
+        if data.startswith(b"\x1a\x45\xdf\xa3"):
+            return "video/webm"
+        if len(data) >= 12 and data[4:8] == b"ftyp":
+            return "video/quicktime" if data[8:12] == b"qt  " else "video/mp4"
+        return None
+
+    def validate_file_content(
+        self,
+        *,
+        filename: str,
+        content_type: str | None = None,
+        data: bytes,
+    ) -> None:
+        """Validate high-confidence content signatures against file metadata."""
+        file_ext = Path(filename).suffix.lower()
+        detected_mime = self.detect_mime_from_header(data)
+        expected_mimes = _BINARY_MIME_BY_EXTENSION.get(file_ext)
+
+        if expected_mimes is not None and detected_mime not in expected_mimes:
+            raise InvalidMimeTypeError(detected_mime or "application/octet-stream")
+
+        if (
+            detected_mime is not None
+            and content_type is not None
+            and content_type != detected_mime
+        ):
+            raise InvalidMimeTypeError(content_type)
+
+        if file_ext in {".txt", ".md"} and b"\x00" in data:
+            raise InvalidMimeTypeError("application/octet-stream")
+
     def generate_safe_filename(self, original_filename: str, prefix: str = "general") -> str:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         unique_id = str(uuid.uuid4())[:8]
@@ -94,12 +163,20 @@ class FileUploadService:
     async def save_file(self, file: UploadFile, file_path: Path) -> Dict[str, Any]:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         total_size = 0
+        content_checked = False
         try:
             with open(file_path, "wb") as f:
                 while chunk := await file.read(1024 * 1024):
                     total_size += len(chunk)
                     if total_size > self.settings.max_file_size:
                         raise FileSizeExceededError(total_size, self.settings.max_file_size)
+                    if not content_checked:
+                        self.validate_file_content(
+                            filename=file.filename,
+                            content_type=getattr(file, "content_type", None),
+                            data=chunk,
+                        )
+                        content_checked = True
                     f.write(chunk)
         except Exception:
             if file_path.exists():
@@ -151,6 +228,11 @@ class FileUploadService:
                 raise ValueError("filename is required when file is bytes")
 
             self.validate_file_metadata(filename=filename, content_type=content_type)
+            self.validate_file_content(
+                filename=filename,
+                content_type=content_type,
+                data=file,
+            )
 
             if len(file) > self.settings.max_file_size:
                 raise FileSizeExceededError(len(file), self.settings.max_file_size)

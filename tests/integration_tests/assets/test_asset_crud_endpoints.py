@@ -13,13 +13,17 @@ from fast_domain.assets.repositories.asset_item_youtube import AssetItemYoutubeR
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
+MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00audio data"
+MP4_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00video data"
+WEBM_BYTES = b"\x1a\x45\xdf\xa3webm data"
+
 
 def _post_audio_asset(
     assets_api_client,
     *,
     title: str | None = "Sample Audio",
     group: str = "general",
-    audio_bytes: bytes = b"fake audio data",
+    audio_bytes: bytes = MP3_BYTES,
     duration_ms: str = "1234",
     note: str = "Sample note",
     meta: dict | None = None,
@@ -43,7 +47,7 @@ def _post_video_asset(
     *,
     title: str | None = "Sample Video",
     group: str = "general",
-    video_bytes: bytes = b"fake video data",
+    video_bytes: bytes = MP4_BYTES,
     width: str = "1920",
     height: str = "1080",
     fps: str = "30",
@@ -76,7 +80,7 @@ async def test_create_audio_asset_upload(
     configure_upload_dirs,
     async_db_test,
 ) -> None:
-    audio_bytes = b"fake audio data"
+    audio_bytes = MP3_BYTES
     response = _post_audio_asset(assets_api_client, audio_bytes=audio_bytes)
     assert response.status_code == 200
 
@@ -105,7 +109,7 @@ async def test_create_video_asset_upload(
     configure_upload_dirs,
     async_db_test,
 ) -> None:
-    video_bytes = b"fake video data"
+    video_bytes = MP4_BYTES
     response = _post_video_asset(assets_api_client, video_bytes=video_bytes)
     assert response.status_code == 200
 
@@ -142,7 +146,7 @@ def test_create_audio_asset_upload_with_group_override(
     response = _post_audio_asset(
         assets_api_client,
         group="anime",
-        audio_bytes=b"grouped audio data",
+        audio_bytes=MP3_BYTES,
     )
 
     assert response.status_code == 200
@@ -214,7 +218,7 @@ def test_create_audio_asset_generates_title_from_filename(
     response = _post_audio_asset(
         assets_api_client,
         title=None,
-        audio_bytes=b"generated audio data",
+        audio_bytes=MP3_BYTES,
     )
 
     assert response.status_code == 200
@@ -228,7 +232,7 @@ def test_create_video_asset_generates_title_from_filename(
     response = _post_video_asset(
         assets_api_client,
         title="   ",
-        video_bytes=b"generated video data",
+        video_bytes=MP4_BYTES,
     )
 
     assert response.status_code == 200
@@ -240,7 +244,7 @@ def test_create_video_asset_rejects_non_mp4(
     configure_upload_dirs,
 ) -> None:
     files = {
-        "file": ("sample.webm", io.BytesIO(b"fake"), "video/webm"),
+        "file": ("sample.webm", io.BytesIO(WEBM_BYTES), "video/webm"),
     }
     data = {
         "title": "Non-MP4 Video Test",

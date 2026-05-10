@@ -271,3 +271,46 @@ Still open:
 - COMPAT-1 / COMPAT-2 / DEAD-3 remain open. Current repo references still use
   `upload_general_path` / `resolve_upload_general_path`, and package-level
   private endpoint exports need compatibility confirmation before removal.
+
+---
+
+## Progress 2026-05-10 follow-up
+
+Completed in this pass:
+
+- SEC-4: Added lightweight header sniffing for known binary upload formats
+  (JPEG, PNG, GIF, WebP, MP4, MOV, WebM, AVI, MP3, WAV, Ogg, PDF). Uploads with
+  allowed extensions/MIME types but mismatched content are rejected before
+  storage. Text/Markdown uploads reject NUL bytes.
+- COMMON-1: Added `_decorate_endpoint(...)` in `endpoints/base.py` and applied it
+  to CRUD endpoint decorators so sync/async wrapper creation and injected result
+  signature hiding are shared.
+- COMMON-2: Added `_run_write_operation_sync(...)` and
+  `_run_write_operation_async(...)` for the external-session vs internal
+  transaction branch, and applied them to create/update/delete decorators.
+- COMMON-3: Reduced sync/async duplication in optional-result handling and
+  lookup fetch helpers through shared finalization, lookup-value, and 404 helper
+  functions.
+- COMPAT-1 / COMPAT-2: Kept `upload_general_path`,
+  `resolve_upload_general_path(...)`, and `get_category_dir(...)` as
+  compatibility APIs because repo tests/docs and likely downstream projects still
+  reference them. Added comments/docstrings marking the preferred modern
+  helpers.
+- DEAD-3: Stopped exporting private endpoint helpers from
+  `fast_domain.endpoints`; they remain importable from
+  `fast_domain.endpoints.base` for internal tests and maintenance.
+
+Verified so far:
+
+```bash
+poetry run pytest tests/unit_tests/test_file_upload_service.py tests/unit_tests/endpoints tests/integration_tests/test_file_upload_routes.py tests/integration_tests/test_repository_pattern_a.py tests/integration_tests/test_auth_decorator_crud_integration.py -q
+poetry run pytest tests/unit_tests/assets/test_sync_asset_ingestion_service.py tests/integration_tests/assets/test_asset_crud_endpoints.py -q
+poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov -q
+poetry run ruff check src/fast_domain/files/config.py src/fast_domain/files/service.py src/fast_domain/endpoints tests/unit_tests/test_file_upload_service.py tests/unit_tests/endpoints tests/integration_tests/test_file_upload_routes.py tests/integration_tests/assets/test_asset_crud_endpoints.py
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 FAST_DOMAIN_SERVER_PORT=8114 poetry run e2e all
+```
+
+Note: On Windows, the first runtime E2E attempt without UTF-8 environment
+variables failed during server startup because a PostgreSQL bootstrap log line
+contained a Unicode check mark that CP932 could not encode. The UTF-8 rerun
+passed. Port 8114 was used to avoid a stale listener detected on 8112.

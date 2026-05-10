@@ -4,17 +4,50 @@ import inspect
 from typing import Any, Callable
 
 from fastapi import HTTPException
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_transaction
 
 from fast_domain.dependencies import create_repository_instance
 
 __all__ = [
+    "_decorate_endpoint",
     "_hide_parameter_from_signature",
+    "_run_write_operation_sync",
+    "_run_write_operation_async",
     "_call_with_optional_result",
     "_call_with_optional_result_async",
     "_fetch_model_by_lookup",
     "_fetch_model_by_lookup_async",
 ]
+
+
+def _decorate_endpoint(
+    func: Callable,
+    *,
+    result_param_name: str,
+    sync_handler: Callable[[inspect.Signature, tuple, dict], dict],
+    async_handler: Callable[[inspect.Signature, tuple, dict], Any],
+) -> Callable:
+    """Create a sync or async endpoint wrapper and hide injected result params."""
+    original_sig = inspect.signature(func)
+
+    if inspect.iscoroutinefunction(func):
+        from functools import wraps
+
+        @wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            return await async_handler(original_sig, args, kwargs)
+
+        _hide_parameter_from_signature(func, result_param_name, async_wrapper)
+        return async_wrapper
+
+    from functools import wraps
+
+    @wraps(func)
+    def sync_wrapper(*args, **kwargs):
+        return sync_handler(original_sig, args, kwargs)
+
+    _hide_parameter_from_signature(func, result_param_name, sync_wrapper)
+    return sync_wrapper
 
 
 def _hide_parameter_from_signature(
@@ -39,6 +72,79 @@ def _hide_parameter_from_signature(
     return sig
 
 
+def _refresh_result_model_sync(session: Any, result: dict) -> None:
+    if result and "_model" in result:
+        session.refresh(result["_model"])
+        result["item"] = result["_model"].to_dict()
+
+
+async def _refresh_result_model_async(session: Any, result: dict) -> None:
+    if result and "_model" in result:
+        await session.refresh(result["_model"])
+        result["item"] = result["_model"].to_dict()
+
+
+def _finalize_optional_result(
+    result: dict,
+    custom_result: dict | None,
+    *,
+    remove_model: bool,
+) -> dict:
+    final_result = custom_result if custom_result is not None else result
+    if remove_model:
+        final_result.pop("_model", None)
+    return final_result
+
+
+def _run_write_operation_sync(
+    session: Any | None,
+    operation: Callable[[Any], dict],
+    *,
+    refresh_model: bool = False,
+) -> dict:
+    """Run a write operation using an external session or internal transaction."""
+    if session is not None:
+        result = operation(session)
+        session.commit()
+        if refresh_model:
+            _refresh_result_model_sync(session, result)
+        return result
+
+    with get_reusable_sync_transaction() as session_ctx:
+        return operation(session_ctx)
+
+
+async def _run_write_operation_async(
+    session: Any | None,
+    operation: Callable[[Any], Any],
+    *,
+    refresh_model: bool = False,
+) -> dict:
+    """Run an async write operation using an external session or internal transaction."""
+    if session is not None:
+        result = await operation(session)
+        await session.commit()
+        if refresh_model:
+            await _refresh_result_model_async(session, result)
+        return result
+
+    async with _db_manager.get_async_transaction() as session_ctx:
+        return await operation(session_ctx)
+
+
+def _get_lookup_value(kwargs: dict, sig: inspect.Signature) -> Any:
+    param_names = list(sig.parameters.keys())
+    return kwargs.get(param_names[0]) if param_names else None
+
+
+def _raise_if_model_missing(repo: Any, model: Any) -> None:
+    if not model:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{repo.model.__name__} not found",
+        )
+
+
 def _call_with_optional_result(
     func: Callable,
     sig: inspect.Signature,
@@ -52,14 +158,13 @@ def _call_with_optional_result(
     if result_param_name in sig.parameters:
         kwargs[result_param_name] = result
         custom_result = func(*args, **kwargs)
-        if custom_result is not None:
-            if remove_model:
-                custom_result.pop("_model", None)
-            return custom_result
+        return _finalize_optional_result(
+            result,
+            custom_result,
+            remove_model=remove_model,
+        )
 
-    if remove_model:
-        result.pop("_model", None)
-    return result
+    return _finalize_optional_result(result, None, remove_model=remove_model)
 
 
 async def _call_with_optional_result_async(
@@ -75,14 +180,13 @@ async def _call_with_optional_result_async(
     if result_param_name in sig.parameters:
         kwargs[result_param_name] = result
         custom_result = await func(*args, **kwargs)
-        if custom_result is not None:
-            if remove_model:
-                custom_result.pop("_model", None)
-            return custom_result
+        return _finalize_optional_result(
+            result,
+            custom_result,
+            remove_model=remove_model,
+        )
 
-    if remove_model:
-        result.pop("_model", None)
-    return result
+    return _finalize_optional_result(result, None, remove_model=remove_model)
 
 
 async def _fetch_model_by_lookup_async(
@@ -93,8 +197,7 @@ async def _fetch_model_by_lookup_async(
     session: Any | None,
 ) -> tuple[Any, Any]:
     """Fetch a model using repository lookup (async version)."""
-    param_names = list(sig.parameters.keys())
-    lookup_value = kwargs.get(param_names[0]) if param_names else None
+    lookup_value = _get_lookup_value(kwargs, sig)
 
     if lookup_value is None:
         raise HTTPException(status_code=400, detail="Lookup value not provided")
@@ -106,11 +209,7 @@ async def _fetch_model_by_lookup_async(
             repo = create_repository_instance(repository_class, session)
     model = await repo.get_by(lookup_field, lookup_value, single=True)
 
-    if not model:
-        raise HTTPException(
-            status_code=404,
-            detail=f"{repo.model.__name__} not found",
-        )
+    _raise_if_model_missing(repo, model)
 
     return repo, model
 
@@ -123,8 +222,7 @@ def _fetch_model_by_lookup(
     session: Any | None,
 ) -> tuple[Any, Any]:
     """Fetch a model using repository lookup (sync version)."""
-    param_names = list(sig.parameters.keys())
-    lookup_value = kwargs.get(param_names[0]) if param_names else None
+    lookup_value = _get_lookup_value(kwargs, sig)
 
     if lookup_value is None:
         raise HTTPException(status_code=400, detail="Lookup value not provided")
@@ -136,10 +234,6 @@ def _fetch_model_by_lookup(
             repo = create_repository_instance(repository_class, session)
     model = repo.get_by(lookup_field, lookup_value, single=True)
 
-    if not model:
-        raise HTTPException(
-            status_code=404,
-            detail=f"{repo.model.__name__} not found",
-        )
+    _raise_if_model_missing(repo, model)
 
     return repo, model

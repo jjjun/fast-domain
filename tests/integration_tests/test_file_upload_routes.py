@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
+PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+
 
 @pytest.fixture
 def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestClient, object]:
@@ -30,7 +32,7 @@ def test_file_upload_route_requires_admin_authentication(files_auth_client):
     client, _ = files_auth_client
     response = client.post(
         "/files/upload",
-        files={"file": ("poster.png", b"poster-bytes", "image/png")},
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
         data={"group": "anime"},
     )
     assert response.status_code == 401
@@ -49,7 +51,7 @@ def test_file_upload_route_forbids_non_admin_user(files_auth_client):
         "POST",
         "/files/upload",
         user_auth["access_token"],
-        files={"file": ("poster.png", b"poster-bytes", "image/png")},
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
         data={"group": "anime"},
     )
     assert response.status_code == 403
@@ -68,7 +70,7 @@ def test_file_upload_route_stores_under_files_group_for_admin(files_auth_client)
         "POST",
         "/files/upload",
         admin_auth["access_token"],
-        files={"file": ("poster.png", b"poster-bytes", "image/png")},
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
         data={"group": "anime"},
     )
 

@@ -12,6 +12,8 @@ from fast_domain.assets.models import (
 from fast_domain.assets.tasks.assets.verification import _execute_verify_assets
 from tests.fixtures.assets import make_test_asset_item
 
+MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00audio data"
+
 
 def test_create_audio_asset_starts_pending_verification(
     assets_api_client,
@@ -19,7 +21,7 @@ def test_create_audio_asset_starts_pending_verification(
 ):
     response = assets_api_client.post(
         "/assets/audios",
-        files={"file": ("sample.mp3", b"fake audio", "audio/mpeg")},
+        files={"file": ("sample.mp3", MP3_BYTES, "audio/mpeg")},
         data={"title": "Pending Audio", "duration_ms": 1234, "meta": "{}"},
     )
 

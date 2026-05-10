@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import inspect
-from functools import wraps
 from typing import Any, Callable, Dict
 
 from fast_domain.dependencies import (
@@ -12,7 +10,7 @@ from fast_domain.dependencies import (
 from .base import (
     _call_with_optional_result,
     _call_with_optional_result_async,
-    _hide_parameter_from_signature,
+    _decorate_endpoint,
 )
 
 __all__ = ["list_endpoint"]
@@ -45,42 +43,7 @@ def list_endpoint(
     """List retrieval endpoint decorator with automatic pagination, filtering, and sorting."""
 
     def decorator(func: Callable):
-        original_sig = inspect.signature(func)
-        if inspect.iscoroutinefunction(func):
-
-            @wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                pagination = kwargs.get("pagination")
-                order_params = kwargs.get("order_params")
-                filter_params = kwargs.get("filter_params")
-                session = kwargs.get("session")
-                runtime_include_count = kwargs.get("include_count", include_count)
-
-                if default_order_by and not order_params.get("order_by"):
-                    _apply_default_order_by_sync(
-                        repository_class, default_order_by, order_params
-                    )
-
-                result = await async_find_and_serialize(
-                    repository_class,
-                    filter_params,
-                    pagination,
-                    order_params,
-                    record_modifier=None,
-                    query_modifier=query_modifier,
-                    include_count=runtime_include_count,
-                    session=session,
-                )
-
-                return await _call_with_optional_result_async(
-                    func, original_sig, "_list_result", result, args, kwargs, remove_model=False
-                )
-
-            _hide_parameter_from_signature(func, "_list_result", async_wrapper)
-            return async_wrapper
-
-        @wraps(func)
-        def sync_wrapper(*args, **kwargs):
+        def _prepare_params(kwargs: dict) -> tuple[Any, Any, Any, Any, bool]:
             pagination = kwargs.get("pagination")
             order_params = kwargs.get("order_params")
             filter_params = kwargs.get("filter_params")
@@ -91,6 +54,33 @@ def list_endpoint(
                 _apply_default_order_by_sync(
                     repository_class, default_order_by, order_params
                 )
+
+            return pagination, order_params, filter_params, session, runtime_include_count
+
+        async def async_handler(original_sig, args, kwargs):
+            pagination, order_params, filter_params, session, runtime_include_count = (
+                _prepare_params(kwargs)
+            )
+
+            result = await async_find_and_serialize(
+                repository_class,
+                filter_params,
+                pagination,
+                order_params,
+                record_modifier=None,
+                query_modifier=query_modifier,
+                include_count=runtime_include_count,
+                session=session,
+            )
+
+            return await _call_with_optional_result_async(
+                func, original_sig, "_list_result", result, args, kwargs, remove_model=False
+            )
+
+        def sync_handler(original_sig, args, kwargs):
+            pagination, order_params, filter_params, session, runtime_include_count = (
+                _prepare_params(kwargs)
+            )
 
             result = find_and_serialize(
                 repository_class,
@@ -107,7 +97,11 @@ def list_endpoint(
                 func, original_sig, "_list_result", result, args, kwargs, remove_model=False
             )
 
-        _hide_parameter_from_signature(func, "_list_result", sync_wrapper)
-        return sync_wrapper
+        return _decorate_endpoint(
+            func,
+            result_param_name="_list_result",
+            sync_handler=sync_handler,
+            async_handler=async_handler,
+        )
 
     return decorator

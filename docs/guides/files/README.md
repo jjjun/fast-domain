@@ -45,6 +45,9 @@ Upload handling:
 - partial files are deleted when the size limit is exceeded
 - bytes-based internal uploads use the same filename extension and MIME allowlist
   validation as `UploadFile` uploads
+- known binary formats are checked against high-confidence file headers; for
+  example, a `.png` upload must start with a PNG header, and a `.pdf` upload must
+  start with a PDF header
 
 ## Removed API
 
@@ -88,6 +91,16 @@ Generic uploads use:
 - `config.files.max_file_size`
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
+
+Content validation uses lightweight header sniffing for common binary formats:
+
+- images: JPEG, PNG, GIF, WebP
+- video: MP4, MOV, WebM, AVI
+- audio: MP3, WAV, Ogg
+- documents: PDF
+
+Text and Markdown files do not have stable magic bytes, but uploads containing
+NUL bytes are rejected as binary content.
 
 Image-specific validation also uses `config.assets.image_max_pixels` when assets
 or image-derived files need Pillow validation.

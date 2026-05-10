@@ -341,3 +341,19 @@ Pydantic は先頭アンダースコアのフィールド名を拒否するた�
 - 隠しパラメータの命名や注入条件はデコレータ間で一貫させる
 - 詳細な利用例は `update_endpoint` ガイドを参照
 
+## Public imports
+
+Use `fast_domain.endpoints` for public decorator imports only:
+
+```python
+from fast_domain.endpoints import (
+    list_endpoint,
+    read_endpoint,
+    create_endpoint,
+    update_endpoint,
+    delete_endpoint,
+)
+```
+
+Internal helper functions live in `fast_domain.endpoints.base` and are not
+exported from the package root.
