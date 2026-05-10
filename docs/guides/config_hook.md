@@ -140,7 +140,51 @@ def hook_config(config):
     return config
 ```
 
-## 注意点
+## 設定値の override 推奨パターン
+
+環境変数・TOML・その他の外部ソースで設定値を上書きする場合は、
+**override の適用順を `hook_config()` 内に明示する** ことを推奨します。
+
+```python
+from fast_domain.config_hooks.assets import apply_asset_env_overrides
+from my_app.config_hooks.assets import apply_asset_toml_overrides
+
+def hook_config(config):
+    ...
+    apply_asset_env_overrides(config)   # 1. env を適用
+    apply_asset_toml_overrides(config)  # 2. TOML を上書き（より優先度が高い）
+    return config
+```
+
+この書き方により:
+
+- どのソースから設定が読み込まれるかが一目でわかる
+- 優先度（後に呼ばれた方が勝つ）がコードで表現される
+- 各 override helper を独立して単体テストできる
+
+### 優先度の決め方
+
+| 順序（低 → 高） | 手法 | 向いている用途 |
+|---|---|---|
+| 1 | ハードコード | 変わらないデフォルト値 |
+| 2 | `exec_env` 分岐 | 環境ごとの恒久的な差分 |
+| 3 | env 変数 overlay | CI/CD・一時的な差し替え |
+| 4 | TOML / ファイル overlay | プロジェクト固有の静的設定 |
+
+**env より TOML を優先したい場合**は env → TOML の順に呼ぶ。
+**env で実行時に上書きしたい場合**は TOML → env の順に呼ぶ。
+どちらを優先するかを先に決めてから実装する。
+
+### TOML overlay helper の配置
+
+TOML 読み込みを伴う helper は `config_hooks/` の別ファイルに切り出し、
+`config_hooks/assets.py`（env のみ）と依存を分離することを推奨します。
+
+```text
+config_hooks/
+├── assets.py        # apply_asset_env_overrides（os のみ依存）
+└── assets_toml.py   # apply_asset_toml_overrides（TOML ライブラリに依存）
+```
 
 - `config.py` の default だけで runtime を判断しない
 - `config.files.*` は helper 経由で読む
