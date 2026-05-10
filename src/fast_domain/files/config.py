@@ -114,14 +114,21 @@ class FileConfig:
         return self.resolve_upload_group_path(data_path, upload_kind="file", group=self.default_group)
 
     def resolve_storage_path(self, data_path: Optional[str], storage_path: str) -> Path:
-        path = Path(storage_path)
-        if path.is_absolute():
-            return path
-
         upload_root = self.resolve_upload_path(data_path)
         if upload_root is None:
             raise ValueError("Upload path is not configured")
-        return Path(upload_root) / path
+
+        root = Path(upload_root).resolve(strict=False)
+        path = Path(storage_path)
+        candidate = path if path.is_absolute() else root / path
+        resolved = candidate.resolve(strict=False)
+
+        try:
+            resolved.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("storage_path resolves outside upload root") from exc
+
+        return resolved
 
     def get_category_dir(self, *, data_path: Optional[str], category: str) -> Path:
         return self.get_upload_dir(data_path, upload_kind="file", group=category)

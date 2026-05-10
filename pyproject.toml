@@ -52,6 +52,7 @@ factory-boy = "^3.3.0"
 fakeredis = "^2.20"
 arq = "^0.28.0"
 pip-audit = "^2.10.0"
+ruff = "^0.15.12"
 
 [build-system]
 requires = ["poetry-core"]

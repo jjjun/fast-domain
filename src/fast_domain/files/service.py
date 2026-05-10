@@ -1,6 +1,7 @@
 """File upload service."""
 from __future__ import annotations
 
+import logging
 import mimetypes
 import uuid
 from datetime import datetime
@@ -19,6 +20,8 @@ from fast_domain.exceptions import (
 )
 from fast_domain.files.storage.base import Storage
 from fast_domain.files.storage.local import LocalStorage
+
+logger = logging.getLogger(__name__)
 
 
 class FileUploadService:
@@ -45,14 +48,27 @@ class FileUploadService:
         )
 
     def validate_file(self, file: UploadFile) -> None:
-        if not file.filename:
+        self.validate_file_metadata(
+            filename=file.filename,
+            content_type=getattr(file, "content_type", None),
+        )
+
+    def validate_file_metadata(
+        self,
+        *,
+        filename: str | None,
+        content_type: str | None = None,
+    ) -> None:
+        if not filename:
             raise MissingFilenameError()
 
-        file_ext = Path(file.filename).suffix.lower()
+        file_ext = Path(filename).suffix.lower()
         if file_ext not in self.settings.allowed_extensions:
             raise InvalidFileExtensionError(file_ext, self.settings.allowed_extensions)
 
-        mime_type, _ = mimetypes.guess_type(file.filename)
+        mime_type = content_type
+        if mime_type is None:
+            mime_type, _ = mimetypes.guess_type(filename)
         if mime_type and mime_type not in self.settings.allowed_mime_types:
             raise InvalidMimeTypeError(mime_type)
 
@@ -134,6 +150,8 @@ class FileUploadService:
             if not filename:
                 raise ValueError("filename is required when file is bytes")
 
+            self.validate_file_metadata(filename=filename, content_type=content_type)
+
             if len(file) > self.settings.max_file_size:
                 raise FileSizeExceededError(len(file), self.settings.max_file_size)
 
@@ -167,24 +185,15 @@ class FileUploadService:
         )
 
     def delete_file(self, file_path: str) -> bool:
+        path = self.settings.resolve_storage_path(fast_domain_config.data_path, file_path)
+
         try:
-            path = self.settings.resolve_storage_path(fast_domain_config.data_path, file_path)
-
             return self.storage.delete(path)
-        except Exception:
+        except FileNotFoundError:
             return False
-
-    def get_resource_type_from_mime(self, mime_type: str) -> str:
-        if mime_type:
-            if mime_type.startswith("image/"):
-                return "image"
-            if mime_type.startswith("video/"):
-                return "video"
-            if mime_type.startswith("audio/"):
-                return "audio"
-            if mime_type == "application/pdf":
-                return "document"
-        return "file"
+        except OSError:
+            logger.exception("Failed to delete file: %s", path)
+            return False
 
 
 file_upload_service = FileUploadService()

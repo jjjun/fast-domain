@@ -43,6 +43,8 @@ Upload handling:
 - files are written in chunks instead of being read fully into memory
 - `config.files.max_file_size` is enforced during streaming
 - partial files are deleted when the size limit is exceeded
+- bytes-based internal uploads use the same filename extension and MIME allowlist
+  validation as `UploadFile` uploads
 
 ## Removed API
 
@@ -73,6 +75,11 @@ Asset uploads are stored separately under:
   assets/
     <group>/
 ```
+
+Stored paths are resolved under the configured upload root. Relative paths that
+traverse outside that root are rejected. Absolute paths are accepted only when
+they still resolve inside the upload root; this keeps internal cleanup paths
+working while preventing deletes outside upload storage.
 
 ## Size Limits
 

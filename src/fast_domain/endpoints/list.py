@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import inspect
-import logging
 from functools import wraps
 from typing import Any, Callable, Dict
 
 from fast_domain.dependencies import (
     async_find_and_serialize,
-    create_repository_instance,
     find_and_serialize,
 )
-from repom.database import _db_manager
 
-from .base import _call_with_optional_result, _call_with_optional_result_async
+from .base import (
+    _call_with_optional_result,
+    _call_with_optional_result_async,
+    _hide_parameter_from_signature,
+)
 
 __all__ = ["list_endpoint"]
 
@@ -35,24 +36,6 @@ def _apply_default_order_by_sync(
     order_params["order_by"] = default_order_by
 
 
-async def _apply_default_order_by_async(
-    repository_class: type,
-    default_order_by: str | None,
-    order_params: Dict[str, Any],
-) -> None:
-    """Apply default order_by when missing (async).
-
-    Note: Passes the order_by string directly to repom.
-    repom will parse it via parse_order_by() internally.
-    This avoids SQLAlchemy object boolean evaluation issues in repom.
-    """
-    if not default_order_by or order_params.get("order_by"):
-        return
-
-    # Pass string directly - repom will handle parsing
-    order_params["order_by"] = default_order_by
-
-
 def list_endpoint(
     repository_class: type,
     query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
@@ -62,6 +45,7 @@ def list_endpoint(
     """List retrieval endpoint decorator with automatic pagination, filtering, and sorting."""
 
     def decorator(func: Callable):
+        original_sig = inspect.signature(func)
         if inspect.iscoroutinefunction(func):
 
             @wraps(func)
@@ -73,7 +57,7 @@ def list_endpoint(
                 runtime_include_count = kwargs.get("include_count", include_count)
 
                 if default_order_by and not order_params.get("order_by"):
-                    await _apply_default_order_by_async(
+                    _apply_default_order_by_sync(
                         repository_class, default_order_by, order_params
                     )
 
@@ -88,11 +72,11 @@ def list_endpoint(
                     session=session,
                 )
 
-                sig = inspect.signature(func)
                 return await _call_with_optional_result_async(
-                    func, sig, "_list_result", result, args, kwargs, remove_model=False
+                    func, original_sig, "_list_result", result, args, kwargs, remove_model=False
                 )
 
+            _hide_parameter_from_signature(func, "_list_result", async_wrapper)
             return async_wrapper
 
         @wraps(func)
@@ -119,11 +103,11 @@ def list_endpoint(
                 session=session,
             )
 
-            sig = inspect.signature(func)
             return _call_with_optional_result(
-                func, sig, "_list_result", result, args, kwargs, remove_model=False
+                func, original_sig, "_list_result", result, args, kwargs, remove_model=False
             )
 
+        _hide_parameter_from_signature(func, "_list_result", sync_wrapper)
         return sync_wrapper
 
     return decorator

@@ -14,8 +14,10 @@ Test Strategy:
 - Verifies error handling (404, 400, IntegrityError)
 """
 
+import inspect
+from unittest.mock import Mock, patch
+
 import pytest
-from unittest.mock import Mock, MagicMock, patch
 from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
@@ -188,6 +190,24 @@ class TestListEndpoint:
             )
 
             assert mock_find.call_args.kwargs["session"] is session
+
+    def test_list_hides_optional_result_param_from_signature(self, mock_repository):
+        """_list_result is injected internally and must not be exposed to FastAPI."""
+        mock_repo_class = Mock(return_value=mock_repository)
+
+        @list_endpoint(mock_repo_class)
+        def endpoint(
+            pagination: dict,
+            order_params: dict,
+            filter_params: TaskFilterParams,
+            _list_result: dict = None,
+        ):
+            return _list_result
+
+        sig = inspect.signature(endpoint)
+
+        assert "_list_result" not in sig.parameters
+        assert "pagination" in sig.parameters
 
 
 # --- read_endpoint Tests ---
@@ -467,7 +487,7 @@ class TestUpdateEndpoint:
         with patch('fast_domain.endpoints.update.update_model_fields'):
             # Valid payload
             payload = TaskUpdate(title="Valid")
-            result = endpoint(task_id=1, payload=payload)
+            endpoint(task_id=1, payload=payload)
             assert len(validator_called) == 1
 
             # Invalid payload

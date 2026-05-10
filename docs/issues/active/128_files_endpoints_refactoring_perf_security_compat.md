@@ -234,3 +234,40 @@ assets 経由の振る舞い変化が出る可能性があるため、SEC-1 対�
 - [Issue #088: external_url_fetch SSRF controls](../completed/088_external_url_fetch_ssrf_controls.md)
 - [Issue #090: upload and image processing DoS limits](../completed/090_upload_and_image_processing_dos_limits.md)
 - [Issue #102: assets 機能のリファクタリング — パフォーマンス・セキュリティ・構造化・テスト不足](../completed/102_assets_refactoring_perf_security_structure_tests.md)
+
+---
+
+## Progress 2026-05-10
+
+Completed in this pass:
+
+- SEC-1: `FileConfig.resolve_storage_path()` now resolves candidate paths
+  against the configured upload root and rejects traversal / outside-root paths.
+  Absolute paths remain usable only when they resolve inside the upload root.
+- SEC-2 / PERF-3: `FileUploadService.delete_file()` no longer swallows invalid
+  storage paths. It lets `ValueError` surface and only treats filesystem delete
+  failures as a failed delete.
+- SEC-3: bytes uploads now validate filename extension and MIME allowlists before
+  writing.
+- COMMON-4: upload metadata validation is shared through
+  `validate_file_metadata(...)`; returned metadata shape is unchanged.
+- DEAD-1: removed unused `get_resource_type_from_mime()`.
+- DEAD-2 / PERF-1 / PERF-2: `list_endpoint` now captures the original signature
+  at decoration time, hides `_list_result` from FastAPI inspection, and uses the
+  sync default-order helper from both sync and async wrappers.
+
+Verified:
+
+```bash
+poetry run pytest tests/unit_tests/test_file_upload_service.py tests/unit_tests/endpoints/test_endpoint_decorators.py tests/unit_tests/endpoints/test_decorators_async.py tests/integration_tests/test_file_upload_routes.py -q
+poetry run pytest tests/unit_tests/assets/test_sync_asset_ingestion_service.py tests/integration_tests/assets/test_asset_crud_endpoints.py -q
+```
+
+Still open:
+
+- SEC-4 magic-byte/content inspection remains a separate design decision.
+- COMMON-1 / COMMON-2 / COMMON-3 remain open because they are broader decorator
+  refactors and should be done with dedicated behavior-preserving tests.
+- COMPAT-1 / COMPAT-2 / DEAD-3 remain open. Current repo references still use
+  `upload_general_path` / `resolve_upload_general_path`, and package-level
+  private endpoint exports need compatibility confirmation before removal.

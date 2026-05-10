@@ -13,8 +13,10 @@ Test Strategy:
 - Verifies await is used for repository operations
 """
 
-import pytest
+import inspect
 from unittest.mock import Mock, AsyncMock, patch
+
+import pytest
 from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
@@ -186,7 +188,7 @@ class TestListEndpointAsync:
         with patch('fast_domain.endpoints.list.async_find_and_serialize') as mock_find:
             mock_find.return_value = {"items": [], "total": 10}
 
-            result = await endpoint(
+            await endpoint(
                 pagination={},
                 order_params={},
                 filter_params=TaskFilterParams()
@@ -222,6 +224,24 @@ class TestListEndpointAsync:
 
             call_kwargs = mock_find.call_args[1]
             assert call_kwargs["include_count"] is False
+
+    def test_async_list_hides_optional_result_param_from_signature(self, mock_async_repository):
+        """_list_result is injected internally and must not be exposed to FastAPI."""
+        mock_repo_class = Mock(return_value=mock_async_repository)
+
+        @list_endpoint(mock_repo_class)
+        async def endpoint(
+            pagination: dict,
+            order_params: dict,
+            filter_params: TaskFilterParams,
+            _list_result: dict = None,
+        ):
+            return _list_result
+
+        sig = inspect.signature(endpoint)
+
+        assert "_list_result" not in sig.parameters
+        assert "pagination" in sig.parameters
 
 
 # --- read_endpoint Tests (Async) ---
@@ -466,7 +486,7 @@ class TestUpdateEndpointAsync:
         with patch('fast_domain.endpoints.update.update_model_fields'):
             # Valid payload
             payload = TaskUpdate(title="Valid")
-            result = await endpoint(task_id=1, payload=payload)
+            await endpoint(task_id=1, payload=payload)
             assert len(validator_called) == 1
 
 
