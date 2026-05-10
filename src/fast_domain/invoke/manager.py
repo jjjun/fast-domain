@@ -1,5 +1,6 @@
 """TaskLogManager: Unified TaskLog management for CLI and API execution paths"""
 import logging
+import re
 import traceback
 from datetime import datetime, timezone
 from typing import Dict, Optional
@@ -17,6 +18,16 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+MAX_STORED_TRACEBACK_CHARS = 8192
+_SENSITIVE_TRACEBACK_PATTERNS = (
+    re.compile(
+        r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\s,;]+)",
+    ),
+    re.compile(
+        r"(?i)((?:password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*)(['\"]?)([^'\"\s,;}]+)(['\"]?)",
+    ),
+)
+
 TERMINAL_STATUSES = frozenset(
     {
         TaskStatus.success.value,
@@ -29,6 +40,28 @@ class TaskAlreadyRunningError(Exception):
     """Task is already running"""
 
     pass
+
+
+def _redact_traceback(traceback_text: str) -> str:
+    """Redact common credential patterns from stored traceback text."""
+    redacted = traceback_text
+    for pattern in _SENSITIVE_TRACEBACK_PATTERNS:
+        if pattern.groups >= 4:
+            redacted = pattern.sub(r"\1\2[REDACTED]\4", redacted)
+        else:
+            redacted = pattern.sub(r"\1\2[REDACTED]", redacted)
+    return redacted
+
+
+def _truncate_traceback(traceback_text: str) -> str:
+    if len(traceback_text) <= MAX_STORED_TRACEBACK_CHARS:
+        return traceback_text
+    suffix = "\n...[traceback truncated]"
+    return traceback_text[: MAX_STORED_TRACEBACK_CHARS - len(suffix)] + suffix
+
+
+def _sanitize_traceback(traceback_text: str) -> str:
+    return _truncate_traceback(_redact_traceback(traceback_text))
 
 
 class TaskLogManager:
@@ -183,6 +216,17 @@ class TaskLogManager:
                 log.status = TaskStatus.running.value
                 log.started_at = now
 
+    def set_arq_job_id(self, task_log_id: int, arq_job_id: str | None) -> None:
+        """Store the arq job id for a queued TaskLog."""
+        if not arq_job_id:
+            return
+
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if log:
+                log.arq_job_id = arq_job_id
+
     def update_error(
         self, task_log_id: int, exception: BaseException, message: str
     ) -> None:
@@ -194,7 +238,7 @@ class TaskLogManager:
             message: Output message from task execution
         """
         error_type = type(exception).__name__
-        tb_message = traceback.format_exc()
+        tb_message = _sanitize_traceback(traceback.format_exc())
         message_content = message if self.enable_message_logging else ""
 
         with self._get_db_session() as session:

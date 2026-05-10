@@ -4,6 +4,7 @@ from typing import List, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
+from repom.logging import get_logger
 
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.endpoints import list_endpoint, read_endpoint
@@ -26,6 +27,8 @@ from fast_domain.invoke.service import (
 )
 from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
+
+logger = get_logger(__name__)
 
 
 def _is_arq_available() -> bool:
@@ -106,10 +109,11 @@ def create_task_router() -> APIRouter:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
             )
-        except Exception as exc:
+        except Exception:
+            logger.exception("Task execution failed for task_name=%s", task_name)
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Task execution failed: {str(exc)}",
+                detail="Task execution failed",
             )
 
     task_logs_router = APIRouter(prefix="/tasks/logs")

@@ -6,7 +6,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from fast_domain.invoke.manager import TaskLogManager, TaskAlreadyRunningError
+from fast_domain.invoke.manager import (
+    MAX_STORED_TRACEBACK_CHARS,
+    TaskAlreadyRunningError,
+    TaskLogManager,
+)
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from repom.database import get_reusable_sync_transaction
 
@@ -450,6 +454,74 @@ class TestTaskLogManagerUpdateError:
 
         # Verify traceback contains the error
         assert "ValueError: Test error" in traceback_content
+
+    def test_update_error_redacts_sensitive_traceback_values(self):
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        task_log_id = manager.create("test_task")
+
+        try:
+            raise RuntimeError(
+                "Request failed with Authorization: Bearer secret-token "
+                "password=super-secret token='abc123'"
+            )
+        except RuntimeError as e:
+            manager.update_error(task_log_id, e, "Output")
+
+        traceback_content = _get_latest_task_log()["option_json"]["traceback"]
+        assert "secret-token" not in traceback_content
+        assert "super-secret" not in traceback_content
+        assert "abc123" not in traceback_content
+        assert "[REDACTED]" in traceback_content
+
+    def test_update_error_truncates_traceback(self, monkeypatch):
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        task_log_id = manager.create("test_task")
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.traceback.format_exc",
+            lambda: "x" * (MAX_STORED_TRACEBACK_CHARS + 100),
+        )
+
+        manager.update_error(task_log_id, RuntimeError("boom"), "Output")
+
+        traceback_content = _get_latest_task_log()["option_json"]["traceback"]
+        assert len(traceback_content) == MAX_STORED_TRACEBACK_CHARS
+        assert traceback_content.endswith("...[traceback truncated]")
+
+
+class TestTaskLogManagerSetArqJobId:
+    def test_set_arq_job_id_updates_task_log(self):
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        task_log_id = manager.create("test_task", status=TaskStatus.queued.value)
+
+        manager.set_arq_job_id(task_log_id, "job-123")
+
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(id=task_log_id).first()
+            assert log.arq_job_id == "job-123"
 
 
 class TestTaskLogManagerFinalize:

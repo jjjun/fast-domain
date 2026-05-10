@@ -380,3 +380,5 @@ def test_post_invoke_tasks_run_error(client):
         response = client.post("/tasks/backup/run", json={"parameters": {}})
 
     assert response.status_code == 500
+    assert response.json()["detail"] == "Task execution failed"
+    assert "Database connection failed" not in response.text

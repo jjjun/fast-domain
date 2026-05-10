@@ -29,7 +29,6 @@ class TaskNotApiEnabledError(Exception):
     """Raised when an API request targets a non API-enabled task."""
 
 
-# CronTaskMetadata is now an alias for TaskMetadata (arq_cron is an optional field)
 CronTaskMetadata = TaskMetadata
 
 
@@ -182,21 +181,27 @@ async def _enqueue_invoke_task(
         task_name, status=TaskStatus.queued.value
     )
 
-    redis = await get_redis_pool()
-    job = await redis.enqueue_job(
-        get_invoke_job_name(task_name),
-        task_log_id=task_log_id,
-        kwargs=task_kwargs or None,
-    )
+    try:
+        redis = await get_redis_pool()
+        job = await redis.enqueue_job(
+            get_invoke_job_name(task_name),
+            task_log_id=task_log_id,
+            kwargs=task_kwargs or None,
+        )
+    except Exception as exc:
+        try:
+            task_log_manager.update_error(task_log_id, exc, "")
+            task_log_manager.finalize(task_log_id)
+        except Exception as log_error:
+            logger.warning(
+                "Failed to mark TaskLog(id=%s) after enqueue failure: %s",
+                task_log_id,
+                log_error,
+            )
+        raise
 
-    # Store arq_job_id in TaskLog
-    with task_log_manager._get_db_session() as session:
-        from fast_domain.invoke.repository import TaskLogRepository
-
-        repo = TaskLogRepository(session=session)
-        log = repo.get_by_id(task_log_id)
-        if log and job:
-            log.arq_job_id = job.job_id
+    if job:
+        task_log_manager.set_arq_job_id(task_log_id, job.job_id)
 
     return {
         "task_log_id": task_log_id,

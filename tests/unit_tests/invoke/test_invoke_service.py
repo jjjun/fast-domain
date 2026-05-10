@@ -307,6 +307,7 @@ class TestEnqueueInvokeTask:
     ):
         created_settings = {}
         captured_job = {}
+        captured_arq_job = {}
 
         class FakeTaskLogManager:
             def __init__(self, settings):
@@ -317,22 +318,10 @@ class TestEnqueueInvokeTask:
                 assert status == "queued"
                 return 123
 
-            def _get_db_session(self):
-                class SessionContext:
-                    def __enter__(self):
-                        return object()
-
-                    def __exit__(self, exc_type, exc, tb):
-                        return False
-
-                return SessionContext()
-
-        class FakeTaskLogRepository:
-            def __init__(self, session):
-                self.session = session
-
-            def get_by_id(self, task_log_id):
-                return SimpleNamespace(id=task_log_id, arq_job_id=None)
+            def set_arq_job_id(self, task_log_id, arq_job_id):
+                captured_arq_job.update(
+                    {"task_log_id": task_log_id, "arq_job_id": arq_job_id}
+                )
 
         class FakeRedis:
             async def enqueue_job(self, job_name, *, task_log_id, kwargs):
@@ -360,10 +349,6 @@ class TestEnqueueInvokeTask:
             },
         )
         monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
-        monkeypatch.setattr(
-            "fast_domain.invoke.repository.TaskLogRepository",
-            FakeTaskLogRepository,
-        )
         monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
         monkeypatch.setattr(
             "fast_domain.arq.invoke_bridge.get_invoke_job_name",
@@ -382,6 +367,10 @@ class TestEnqueueInvokeTask:
             "task_log_id": 123,
             "kwargs": {"asset_ids": "1", "force": True},
         }
+        assert captured_arq_job == {
+            "task_log_id": 123,
+            "arq_job_id": "job-123",
+        }
         assert result == {
             "task_log_id": 123,
             "arq_job_id": "job-123",
@@ -394,6 +383,7 @@ class TestEnqueueInvokeTask:
         monkeypatch,
     ):
         captured_job = {}
+        captured_arq_job = {}
 
         class FakeTaskLogManager:
             def __init__(self, settings):
@@ -402,22 +392,10 @@ class TestEnqueueInvokeTask:
             def create(self, task_name, *, status):
                 return 456
 
-            def _get_db_session(self):
-                class SessionContext:
-                    def __enter__(self):
-                        return object()
-
-                    def __exit__(self, exc_type, exc, tb):
-                        return False
-
-                return SessionContext()
-
-        class FakeTaskLogRepository:
-            def __init__(self, session):
-                self.session = session
-
-            def get_by_id(self, task_log_id):
-                return SimpleNamespace(id=task_log_id, arq_job_id=None)
+            def set_arq_job_id(self, task_log_id, arq_job_id):
+                captured_arq_job.update(
+                    {"task_log_id": task_log_id, "arq_job_id": arq_job_id}
+                )
 
         class FakeRedis:
             async def enqueue_job(self, job_name, *, task_log_id, kwargs):
@@ -441,10 +419,6 @@ class TestEnqueueInvokeTask:
             },
         )
         monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
-        monkeypatch.setattr(
-            "fast_domain.invoke.repository.TaskLogRepository",
-            FakeTaskLogRepository,
-        )
         monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
         monkeypatch.setattr(
             "fast_domain.arq.invoke_bridge.get_invoke_job_name",
@@ -460,6 +434,72 @@ class TestEnqueueInvokeTask:
             "task_log_id": 456,
             "kwargs": {"allow_duplicate": True},
         }
+        assert captured_arq_job == {
+            "task_log_id": 456,
+            "arq_job_id": "job-456",
+        }
+
+    @pytest.mark.asyncio
+    async def test_enqueue_invoke_task_marks_task_log_error_when_enqueue_fails(
+        self,
+        monkeypatch,
+    ):
+        calls = []
+
+        class FakeTaskLogManager:
+            def __init__(self, settings):
+                self.settings = settings
+
+            def create(self, task_name, *, status):
+                calls.append(("create", task_name, status))
+                return 789
+
+            def update_error(self, task_log_id, exception, message):
+                calls.append(
+                    ("update_error", task_log_id, type(exception).__name__, message)
+                )
+
+            def finalize(self, task_log_id):
+                calls.append(("finalize", task_log_id))
+
+            def set_arq_job_id(self, task_log_id, arq_job_id):
+                calls.append(("set_arq_job_id", task_log_id, arq_job_id))
+
+        class FakeRedis:
+            async def enqueue_job(self, job_name, *, task_log_id, kwargs):
+                raise ConnectionError("redis unavailable")
+
+        async def fake_get_redis_pool():
+            return FakeRedis()
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: Mock(api_enabled=True),
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
+        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.arq.invoke_bridge.get_invoke_job_name",
+            lambda task_name: f"invoke:{task_name}",
+        )
+
+        with pytest.raises(ConnectionError, match="redis unavailable"):
+            await enqueue_invoke_task("sample.task")
+
+        assert calls == [
+            ("create", "sample.task", "queued"),
+            ("update_error", 789, "ConnectionError", ""),
+            ("finalize", 789),
+        ]
 
     @pytest.mark.asyncio
     async def test_duplicate_allowed_helper_requires_item_scoped_task(

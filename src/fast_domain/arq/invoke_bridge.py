@@ -66,11 +66,12 @@ def register_invoke_task_jobs(
         if not getattr(task_obj, "api_enabled", False):
             continue
 
+        arq_job = getattr(task_obj, "arq_job", None) or {}
         registry.job(
             create_invoke_job_task(task_name, task_obj),
             name=get_invoke_job_name(task_name),
-            timeout=(getattr(task_obj, "arq_job", None) or {}).get("timeout"),
-            max_tries=(getattr(task_obj, "arq_job", None) or {}).get("max_tries"),
+            timeout=arq_job.get("timeout"),
+            max_tries=arq_job.get("max_tries"),
         )
 
 

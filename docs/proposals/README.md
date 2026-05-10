@@ -91,6 +91,10 @@ proposal の metadata table では次の値を目安にします。
 - [019_mine_py_apply_auth_login_rate_limit_contract.md](./019_mine_py_apply_auth_login_rate_limit_contract.md)
 - [020_mine_js_apply_auth_login_rate_limit_contract.md](./020_mine_js_apply_auth_login_rate_limit_contract.md)
 
+- [021_mine_py_adopt_config_hooks_helpers.md](./021_mine_py_adopt_config_hooks_helpers.md)
+- [022_repom_remove_unused_imports_in_config_hook.md](./022_repom_remove_unused_imports_in_config_hook.md)
+- [023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md](./023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md)
+
 ---
 
 最終更新: 2026-05-07
