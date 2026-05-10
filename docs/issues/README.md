@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
+- [#128: files / endpoints リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](active/128_files_endpoints_refactoring_perf_security_compat.md)
 
 ## ✅ Completed Issues
 
@@ -190,3 +191,4 @@ Fast Domain プロジェクトの問題管理。
 - [#123: dependency inventory update and cleanup](completed/123_dependency_inventory_update_and_cleanup.md)
 - [#124: YouTube runtime E2E purge can fail on Windows file lock](completed/124_youtube_e2e_windows_purge_file_lock.md)
 - [#125: auth login rate limit contract](completed/125_auth_login_rate_limit_contract.md)
+- [#127: arq / invoke リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](completed/127_arq_invoke_refactoring_perf_security_compat.md)
