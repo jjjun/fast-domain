@@ -314,3 +314,14 @@ Note: On Windows, the first runtime E2E attempt without UTF-8 environment
 variables failed during server startup because a PostgreSQL bootstrap log line
 contained a Unicode check mark that CP932 could not encode. The UTF-8 rerun
 passed. Port 8114 was used to avoid a stale listener detected on 8112.
+
+---
+
+## Completed 2026-05-11
+
+All tracked findings in this issue are now handled:
+
+- Stage A/B items were completed in the first pass.
+- SEC-4, COMMON-1/2/3, COMPAT-1/2, and DEAD-3 were completed in the follow-up
+  pass.
+- Runtime E2E was rerun successfully with UTF-8 environment variables.
