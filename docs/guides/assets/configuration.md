@@ -54,6 +54,7 @@ Current fields:
 - `screenshot_viewport_height`
 - `screenshot_timeout_seconds`
 - `screenshot_parallelism`
+- `screenshot_outbound_fetch_limit`
 - `screenshot_blocked_resource_types`
 - `screenshot_allowed_formats`
 - `image_max_pixels`
@@ -108,6 +109,7 @@ AssetConfig(
     screenshot_viewport_height=800,
     screenshot_timeout_seconds=30,
     screenshot_parallelism=1,
+    screenshot_outbound_fetch_limit=100,
     screenshot_blocked_resource_types=["media", "font"],
     screenshot_allowed_formats=["PNG", "JPEG"],
     image_max_pixels=50_000_000,
@@ -273,6 +275,14 @@ def cleanup(session: Session, asset_id: int) -> None:
   retry counters, file persistence, and commit/rollback handling are still
   applied sequentially in candidate order on the task session.
 
+`screenshot_outbound_fetch_limit`
+: Maximum number of allowed outbound HTTP fetches per Playwright screenshot
+  capture. Blocked resource types and rejected URLs do not consume the budget.
+  The default is `100`, which bounds pages that trigger large subresource
+  request bursts while keeping ordinary document, stylesheet, script, and image
+  loads available. Set to `None` only in tightly controlled worker environments
+  that provide equivalent egress and runtime limits.
+
 `screenshot_blocked_resource_types`
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
 
@@ -352,6 +362,7 @@ Current safeguards:
 - the initial page URL is validated by the external fetch guard before Chromium is started
 - browser subresource requests are intercepted and validated with the same guard
 - configured resource types such as `media` and `font` are aborted
+- each screenshot capture has a bounded allowed outbound fetch budget
 - the browser context is created without extra permissions
 - screenshot tasks process items sequentially by default within the current worker task
 - `screenshot_parallelism>1` can parallelize capture contexts, but persistence
