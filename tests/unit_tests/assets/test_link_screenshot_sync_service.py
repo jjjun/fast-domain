@@ -3,16 +3,16 @@
 from contextlib import contextmanager
 from pathlib import Path
 import socket
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,
-    _OutboundFetchBudget,
+    ScreenshotSyncResult,
 )
 from tests.fixtures.assets import make_test_asset_item
 
@@ -444,136 +444,6 @@ class TestLinkScreenshotSyncService:
         )
         route.abort.assert_not_called()
         route.continue_.assert_not_called()
-
-    def test_handle_screenshot_route_aborts_after_outbound_fetch_limit(self, monkeypatch):
-        session = Mock()
-        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
-        monkeypatch.setattr(
-            socket,
-            "getaddrinfo",
-            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
-        )
-        response = _FakeScreenshotResponse(chunks=[b"<html>ok</html>"])
-        client = _FakeScreenshotClient(response)
-        first_route = Mock()
-        second_route = Mock()
-        request = Mock(
-            url="https://example.com/page",
-            resource_type="document",
-            method="GET",
-            headers={},
-        )
-        fetch_budget = _OutboundFetchBudget(1)
-
-        with patch(
-            "fast_domain.assets.services.link_screenshot_sync_service.build_guarded_httpx_client",
-            return_value=client,
-        ):
-            service._handle_screenshot_route(
-                first_route,
-                request,
-                fetch_budget=fetch_budget,
-            )
-            service._handle_screenshot_route(
-                second_route,
-                request,
-                fetch_budget=fetch_budget,
-            )
-
-        first_route.fulfill.assert_called_once()
-        first_route.abort.assert_not_called()
-        second_route.abort.assert_called_once()
-        second_route.fulfill.assert_not_called()
-        assert len(client.calls) == 1
-
-    @pytest.mark.asyncio
-    async def test_handle_screenshot_route_async_aborts_after_outbound_fetch_limit(
-        self,
-        monkeypatch,
-    ):
-        session = Mock()
-        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
-        monkeypatch.setattr(
-            socket,
-            "getaddrinfo",
-            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
-        )
-        route = AsyncMock()
-        request = Mock(
-            url="https://example.com/page",
-            resource_type="document",
-            method="GET",
-            headers={},
-        )
-
-        with patch(
-            "fast_domain.assets.services.link_screenshot_sync_service.build_guarded_async_httpx_client"
-        ) as build_client:
-            await service._handle_screenshot_route_async(
-                route,
-                request,
-                fetch_budget=_OutboundFetchBudget(0),
-            )
-
-        route.abort.assert_awaited_once()
-        route.fulfill.assert_not_called()
-        build_client.assert_not_called()
-
-    def test_screenshot_fetch_budget_counts_only_allowed_requests(self, monkeypatch):
-        session = Mock()
-        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
-        monkeypatch.setattr(
-            socket,
-            "getaddrinfo",
-            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
-        )
-        budget = _OutboundFetchBudget(1)
-
-        assert (
-            service._should_allow_screenshot_request(
-                "https://example.com/font.woff2",
-                "font",
-                fetch_budget=budget,
-            )
-            is False
-        )
-        assert budget.used == 0
-        assert (
-            service._should_allow_screenshot_request(
-                "https://example.com",
-                "document",
-                fetch_budget=budget,
-            )
-            is True
-        )
-        assert budget.used == 1
-        assert (
-            service._should_allow_screenshot_request(
-                "https://example.com/style.css",
-                "stylesheet",
-                fetch_budget=budget,
-            )
-            is False
-        )
-        assert budget.used == 1
-
-    def test_screenshot_fetch_budget_exhaustion_skips_url_resolution(self, monkeypatch):
-        session = Mock()
-        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
-
-        def fail_getaddrinfo(*args, **kwargs):
-            raise AssertionError("DNS resolution should not run after budget exhaustion")
-
-        monkeypatch.setattr(socket, "getaddrinfo", fail_getaddrinfo)
-
-        assert (
-            service._should_allow_screenshot_request(
-                "https://example.com/style.css",
-                "stylesheet",
-                fetch_budget=_OutboundFetchBudget(0),
-            )
-            is False
-        )
 
     def test_handle_screenshot_route_aborts_blocked_request(self):
         session = Mock()

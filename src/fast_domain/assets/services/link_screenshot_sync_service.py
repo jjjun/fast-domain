@@ -78,21 +78,6 @@ class _ScreenshotCaptureInput:
     url: str
 
 
-class _OutboundFetchBudget:
-    def __init__(self, limit: int | None):
-        self.limit = limit
-        self.used = 0
-
-    def has_remaining(self) -> bool:
-        return self.limit is None or self.used < self.limit
-
-    def try_acquire(self) -> bool:
-        if not self.has_remaining():
-            return False
-        self.used += 1
-        return True
-
-
 class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, ScreenshotSyncResult]):
     """Capture and store page screenshots for link assets using Playwright."""
 
@@ -519,15 +504,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             )
             page = await context.new_page()
 
-            fetch_budget = self._make_screenshot_fetch_budget()
-            await page.route(
-                "**/*",
-                lambda route, request: self._handle_screenshot_route_async(
-                    route,
-                    request,
-                    fetch_budget=fetch_budget,
-                ),
-            )
+            await page.route("**/*", self._handle_screenshot_route_async)
             await page.goto(url, timeout=timeout_ms, wait_until="networkidle")
             image_bytes = await page.screenshot(type="png", full_page=False)
             return image_bytes
@@ -591,15 +568,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             )
             page = context.new_page()
 
-            fetch_budget = self._make_screenshot_fetch_budget()
-            page.route(
-                "**/*",
-                lambda route, request: self._handle_screenshot_route(
-                    route,
-                    request,
-                    fetch_budget=fetch_budget,
-                ),
-            )
+            page.route("**/*", self._handle_screenshot_route)
             page.goto(url, timeout=timeout_ms, wait_until="networkidle")
             image_bytes = page.screenshot(type="png", full_page=False)
             return image_bytes
@@ -610,17 +579,10 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             if context is not None:
                 context.close()
 
-    def _handle_screenshot_route(
-        self,
-        route: Any,
-        request: Any,
-        *,
-        fetch_budget: _OutboundFetchBudget | None = None,
-    ) -> None:
+    def _handle_screenshot_route(self, route: Any, request: Any) -> None:
         if not self._should_allow_screenshot_request(
             request.url,
             request.resource_type,
-            fetch_budget=fetch_budget,
         ):
             route.abort()
             return
@@ -631,17 +593,10 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
             route.abort()
 
-    async def _handle_screenshot_route_async(
-        self,
-        route: Any,
-        request: Any,
-        *,
-        fetch_budget: _OutboundFetchBudget | None = None,
-    ) -> None:
+    async def _handle_screenshot_route_async(self, route: Any, request: Any) -> None:
         if not self._should_allow_screenshot_request(
             request.url,
             request.resource_type,
-            fetch_budget=fetch_budget,
         ):
             await route.abort()
             return
@@ -769,33 +724,16 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             ),
         )
 
-    def _should_allow_screenshot_request(
-        self,
-        url: str,
-        resource_type: str,
-        *,
-        fetch_budget: _OutboundFetchBudget | None = None,
-    ) -> bool:
+    def _should_allow_screenshot_request(self, url: str, resource_type: str) -> bool:
         blocked_types = set(fast_domain_config.assets.screenshot_blocked_resource_types)
         if resource_type in blocked_types:
-            return False
-
-        if fetch_budget is not None and not fetch_budget.has_remaining():
             return False
 
         try:
             self._validate_screenshot_url(url)
         except ValueError:
             return False
-        if fetch_budget is not None and not fetch_budget.try_acquire():
-            return False
         return True
-
-    @staticmethod
-    def _make_screenshot_fetch_budget() -> _OutboundFetchBudget:
-        return _OutboundFetchBudget(
-            fast_domain_config.assets.screenshot_outbound_fetch_limit
-        )
 
     def _save_screenshot(self, link: AssetItemLinkModel, image_bytes: bytes) -> str:
         """Save screenshot bytes to disk. Returns the relative storage path."""
