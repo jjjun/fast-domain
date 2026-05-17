@@ -53,6 +53,7 @@ Thumbs.db
 __pycache__/
 .benchmarks/
 .venv/
+.ruff_cache/
 
 # pytest-cov coverage reports
 htmlcov/
