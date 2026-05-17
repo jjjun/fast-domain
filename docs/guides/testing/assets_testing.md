@@ -159,7 +159,7 @@ Tests should assert that old failed records are selected, recent/maxed/disabled 
 5. Run:
 
 ```bash
-poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
 ## Large Assets Change Verification
@@ -180,25 +180,25 @@ Treat a change as broad impact when it touches any of these areas:
 Baseline command:
 
 ```bash
-poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
 Runtime API E2E checks:
 
 ```bash
-poetry run e2e video --cases all
+uv run e2e video --cases all
 ```
 
 When YouTube asset download behavior is affected, also run:
 
 ```bash
-poetry run e2e youtube
+uv run e2e youtube
 ```
 
 To run both runtime checks in sequence:
 
 ```bash
-poetry run e2e all
+uv run e2e all
 ```
 
 The `e2e` command starts the API server when `--base-url` is not already
@@ -222,9 +222,9 @@ Use it when you need to confirm environment-dependent behavior that is awkward t
 Recommended standalone flow:
 
 ```bash
-poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check bootstrap
-poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check info
-poetry run python -m fast_domain.assets.manual_tests.asset_runtime_check list
+uv run python -m fast_domain.assets.manual_tests.asset_runtime_check bootstrap
+uv run python -m fast_domain.assets.manual_tests.asset_runtime_check info
+uv run python -m fast_domain.assets.manual_tests.asset_runtime_check list
 ```
 
 Notes:
@@ -240,13 +240,13 @@ API server and exercise real external/runtime tools.
 
 Current scripts:
 
-- `poetry run e2e all`
-- `poetry run e2e youtube`
-- `poetry run e2e video --cases all`
+- `uv run e2e all`
+- `uv run e2e youtube`
+- `uv run e2e video --cases all`
 - `python -m fast_domain.scripts.youtube_asset_download_e2e`
 - `python -m fast_domain.scripts.video_asset_verification_e2e`
 
-Prefer `poetry run e2e ...` for agent-driven checks because it orchestrates the
+Prefer `uv run e2e ...` for agent-driven checks because it orchestrates the
 server lifecycle and admin login setup. The direct `python -m ...` commands are
 kept for cases where a downstream project already manages the runtime server.
 

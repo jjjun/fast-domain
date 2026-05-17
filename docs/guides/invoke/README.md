@@ -63,8 +63,8 @@ ns = result.namespace if isinstance(result, Program) else result
 ```
 
 ```bash
-poetry run invoke --list
-poetry run invoke backup --destination=/var/backups
+uv run invoke --list
+uv run invoke backup --destination=/var/backups
 ```
 
 ## `track` と `api_enabled` の違い
@@ -106,7 +106,7 @@ API は毎回 task package を再探索せず、startup 時に build した task
 task 定義を変更した後は、手動で registry refresh task を実行します。
 
 ```bash
-poetry run invoke tasks.refresh-registry
+uv run invoke tasks.refresh-registry
 ```
 
 この task は API が参照する registry を再構築します。開発環境と本番環境で挙動は分岐しません。

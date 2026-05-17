@@ -28,9 +28,9 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺を
 変更した場合は、関連 guide を読んだうえで該当する runtime E2E も実行対象に含めます。
 
 ```bash
-poetry run e2e video --cases all
-poetry run e2e youtube
-poetry run e2e all
+uv run e2e video --cases all
+uv run e2e youtube
+uv run e2e all
 ```
 
 runtime E2E を実行できない場合は、環境上の理由と未検証リスクを最終報告に明記します。

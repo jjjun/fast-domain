@@ -178,7 +178,7 @@ That internal detail should remain server-side.
 For manual runtime verification of the YouTube download flow, use:
 
 ```bash
-poetry run e2e youtube
+uv run e2e youtube
 ```
 
 The command starts the API server when needed, ensures the configured admin user
@@ -222,7 +222,7 @@ or `--base-url` before the subcommand.
 For manual runtime verification of generic video metadata verification, use:
 
 ```bash
-poetry run e2e video
+uv run e2e video
 ```
 
 The command starts the API server when needed, ensures the configured admin user
@@ -247,7 +247,7 @@ By default the script runs:
 Run every available case, including mixed video and audio/image regression checks:
 
 ```bash
-poetry run e2e video --cases all
+uv run e2e video --cases all
 ```
 
 The script uses `--fixture-dir` when you want to point it at existing fixture
@@ -272,6 +272,6 @@ The direct module entrypoints remain available when a downstream project already
 owns server startup and cleanup:
 
 ```bash
-poetry run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
-poetry run python -m fast_domain.scripts.youtube_asset_download_e2e
+uv run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
+uv run python -m fast_domain.scripts.youtube_asset_download_e2e
 ```

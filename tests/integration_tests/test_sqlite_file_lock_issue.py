@@ -35,12 +35,12 @@ mine-py からの要望書（fast-domain-request-sync-async-testing.md）に
 
 ### In-memory（デフォルト）で実行:
 ```bash
-poetry run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v
+uv run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v
 ```
 
 ### File-based で実行:
 ```bash
-$env:TEST_DB_URL="sqlite:///./data/fast_domain/test.db"; poetry run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v
+$env:TEST_DB_URL="sqlite:///./data/fast_domain/test.db"; uv run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v
 ```
 
 ### 期待される結果:
@@ -218,9 +218,9 @@ class TestDocumentation:
         print(f"Is File-based: {IS_FILE_BASED}")
         print("\nTo test file-based SQLite:")
         print('  $env:TEST_DB_URL="sqlite:///./data/fast_domain/test.db"')
-        print('  poetry run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v')
+        print('  uv run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v')
         print("\nTo test in-memory SQLite (default):")
-        print('  poetry run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v')
+        print('  uv run pytest tests/integration_tests/test_sqlite_file_lock_issue.py -v')
         print("="*70)
 
     def test_sqlite_constraints(self):

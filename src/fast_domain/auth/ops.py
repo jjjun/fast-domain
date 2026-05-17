@@ -355,7 +355,7 @@ def _add_key_generation_hint(diagnostics: list[Diagnostic], config: Any) -> None
 
     key_id = default_auth_key_id(config)
     message = (
-        "run `poetry run invoke auth.generate-rs256-keypair` "
+        "run `uv run invoke auth.generate-rs256-keypair` "
         f"to create RS256 keys with key_id {key_id}"
     )
     if key_dir is not None:

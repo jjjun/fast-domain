@@ -11,12 +11,12 @@
     {
       "label": "🚀api_server",
       "type": "shell",
-      "command": "poetry run server"
+      "command": "uv run server"
     },
     {
       "label": "🧪Pytest/all",
       "type": "shell",
-      "command": "poetry run pytest",
+      "command": "uv run pytest",
       "group": {
         "kind": "test",
       },

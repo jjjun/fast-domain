@@ -25,7 +25,7 @@ from fast_domain.invoke import task
 @task
 def test(c, verbose=False):
     """テストを実行する"""
-    cmd = "poetry run pytest"
+    cmd = "uv run pytest"
     if verbose:
         cmd += " -v"
     c.run(cmd)
@@ -34,8 +34,8 @@ def test(c, verbose=False):
 ### 3. invoke から実行する
 
 ```bash
-poetry run invoke --list
-poetry run invoke dev.test --verbose
+uv run invoke --list
+uv run invoke dev.test --verbose
 ```
 
 ## task 名の決まり
@@ -56,8 +56,8 @@ def send_email(c):  # -> send-email
 実行例:
 
 ```bash
-poetry run invoke cleanup.old-files
-poetry run invoke report.send-email
+uv run invoke cleanup.old-files
+uv run invoke report.send-email
 ```
 
 ## ディレクトリ構成
@@ -156,7 +156,7 @@ API は request ごとに `load_tasks_from_config()` を呼びません。startu
 task 定義を変更した後は、次を実行して registry を更新します。
 
 ```bash
-poetry run invoke tasks.refresh-registry
+uv run invoke tasks.refresh-registry
 ```
 
 ## `get_task_packages()`
@@ -180,7 +180,7 @@ packages = config.get_task_packages()
 ### task が見つからない
 
 ```bash
-poetry run invoke --list
+uv run invoke --list
 No tasks found in collection!
 ```
 

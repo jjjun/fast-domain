@@ -21,40 +21,40 @@ CRUD エンドポイント、認証、Invoke タスク、Arq、assets、runtime 
 ## セットアップ
 
 ```bash
-poetry install
+uv sync
 ```
 
 ## 起動
 
 ```bash
-poetry run server
+uv run server
 ```
 
 または:
 
 ```bash
-poetry run python -m fast_domain.run
+uv run python -m fast_domain.run
 ```
 
 `CONFIG_HOOK` を使う場合:
 
 ```bash
 export CONFIG_HOOK="myproject.config_hook:hook_config"
-poetry run server
+uv run server
 ```
 
 Windows PowerShell:
 
 ```powershell
 $env:CONFIG_HOOK = "myproject.config_hook:hook_config"
-poetry run server
+uv run server
 ```
 
 ## テスト
 
 ```bash
-poetry run pytest -v
-poetry run pytest --cov
+uv run pytest -v
+uv run pytest --cov
 ```
 
 テスト実装の前に、必ず `docs/guides/testing/README.md` を確認してください。
@@ -81,13 +81,13 @@ poetry run pytest --cov
 runtime info の確認:
 
 ```bash
-poetry run fast-domain-info
+uv run fast-domain-info
 ```
 
 Invoke 経由:
 
 ```bash
-poetry run invoke info.fast-domain-info
+uv run invoke info.fast-domain-info
 ```
 
 ## 開発メモ

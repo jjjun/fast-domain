@@ -279,7 +279,7 @@ def test_users(db_test):
 
 3. **テスト実行**
    ```bash
-   poetry run pytest tests/ -v
+   uv run pytest tests/ -v
    ```
 
 4. **段階的修正**
@@ -498,11 +498,11 @@ def test_cross_database(postgres_db_test, mysql_db_test):
 
 ```bash
 # インストール
-poetry add --group dev pytest-xdist
+uv add --group dev pytest-xdist
 
 # 並列実行
-poetry run pytest -n auto  # CPU数に合わせて自動
-poetry run pytest -n 4     # 4プロセスで実行
+uv run pytest -n auto  # CPU数に合わせて自動
+uv run pytest -n 4     # 4プロセスで実行
 ```
 
 **注意事項:**
@@ -579,10 +579,10 @@ class TestAuthClientFactoryAsyncTransactionIsolation:
 
 ```bash
 # 非同期テストのみ実行
-poetry run pytest tests/integration_tests/test_auth_client_factory_async.py -v
+uv run pytest tests/integration_tests/test_auth_client_factory_async.py -v
 
 # 全テスト実行（同期 + 非同期）
-poetry run pytest -v
+uv run pytest -v
 ```
 
 ---

@@ -37,10 +37,10 @@
 ## 現行の正準導線
 
 ```bash
-poetry run invoke repom.redis.generate
-poetry run invoke repom.redis.start
-poetry run invoke tasks.worker-start
-poetry run invoke tasks.worker-start-no-cron
+uv run invoke repom.redis.generate
+uv run invoke repom.redis.start
+uv run invoke tasks.worker-start
+uv run invoke tasks.worker-start-no-cron
 ```
 
 worker module の正準値は `fast_domain.arq.worker.WorkerSettings` です。

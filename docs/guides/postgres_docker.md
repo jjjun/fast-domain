@@ -52,7 +52,7 @@ def hook_config(config):
 5. task registry lifecycle
 6. user-defined lifecycle hooks
 
-`poetry run server` だけでなく、`uvicorn fast_domain:app` のように app lifecycle を通る起動でも
+`uv run server` だけでなく、`uvicorn fast_domain:app` のように app lifecycle を通る起動でも
 同じ bootstrap 方針が適用されます。
 
 ## pgAdmin の扱い
@@ -68,25 +68,25 @@ pgAdmin を起動対象に含めます。
 compose 生成:
 
 ```bash
-poetry run invoke repom.postgres.generate
+uv run invoke repom.postgres.generate
 ```
 
 起動:
 
 ```bash
-poetry run invoke repom.postgres.start
+uv run invoke repom.postgres.start
 ```
 
 停止:
 
 ```bash
-poetry run invoke repom.postgres.stop
+uv run invoke repom.postgres.stop
 ```
 
 削除:
 
 ```bash
-poetry run invoke repom.postgres.remove
+uv run invoke repom.postgres.remove
 ```
 
 ## 確認
@@ -104,7 +104,7 @@ poetry run invoke repom.postgres.remove
 ```bash
 docker ps --filter "name=fast_domain_postgres"
 docker ps --filter "name=fast_domain_pgadmin"
-poetry run fast-domain-info
+uv run fast-domain-info
 ```
 
 ## 注意

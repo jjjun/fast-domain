@@ -16,7 +16,7 @@ import importlib
 def _exec_migrate(c):
     """データベースマイグレーションを実行（実装部分）"""
     print("Running database migrations...")
-    c.run("poetry run alembic upgrade head", pty=False)
+    c.run("uv run alembic upgrade head", pty=False)
 
 
 @task()
@@ -33,7 +33,7 @@ def _exec_rollback(c, steps=1):
         steps: ロールバックするステップ数（デフォルト: 1）
     """
     print(f"Rolling back {steps} migration(s)...")
-    c.run(f"poetry run alembic downgrade -{steps}", pty=False)
+    c.run(f"uv run alembic downgrade -{steps}", pty=False)
 
 
 @task()
@@ -64,11 +64,11 @@ def _exec_alembic_setup(c, message="init"):
 
     # 初期マイグレーションファイルを作成
     print("\nCreating initial migration file...")
-    c.run(f"poetry run alembic revision --autogenerate -m \"{message}\"", pty=False)
+    c.run(f"uv run alembic revision --autogenerate -m \"{message}\"", pty=False)
 
     # マイグレーションを適用
     print("\nApplying migrations...")
-    c.run("poetry run alembic upgrade head", pty=False)
+    c.run("uv run alembic upgrade head", pty=False)
 
     print("\n✓ Alembic setup complete!")
 
@@ -86,11 +86,11 @@ def _exec_reset_migration(c, message="init"):
 
     # 初期マイグレーションファイルを作成
     print("\nCreating initial migration file...")
-    c.run(f"poetry run alembic revision --autogenerate -m \"{message}\"", pty=False)
+    c.run(f"uv run alembic revision --autogenerate -m \"{message}\"", pty=False)
 
     # マイグレーションを適用（alembic_version テーブルに値を入れる）
     print("\nApplying migrations...")
-    c.run("poetry run alembic upgrade head", pty=False)
+    c.run("uv run alembic upgrade head", pty=False)
 
     print("\n✓ Migration reset complete!")
 
@@ -195,7 +195,7 @@ def _exec_debug_repository(repo_class: Optional[Type[BaseRepository]]):
         print()
         print("--repo パラメータでリポジトリを指定してください:")
         print()
-        print("   poetry run invoke repom.debug-repository \\")
+        print("   uv run invoke repom.debug-repository \\")
         print('     --repo="fast_domain.invoke.repository.TaskLogRepository"')
         print()
         print("=" * 70)
@@ -220,7 +220,7 @@ def debug_repository(c, repo=None):
             print(f"❌ Error: {e}")
             print()
             print("例:")
-            print('  poetry run invoke repom.debug-repository --repo="fast_domain.invoke.repository.TaskLogRepository"')
+            print('  uv run invoke repom.debug-repository --repo="fast_domain.invoke.repository.TaskLogRepository"')
             return
     else:
         repo_class = None

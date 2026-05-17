@@ -103,12 +103,12 @@ def task(
         # DB操作が必要なセットアップタスク
         @task(track=True)
         def migrate(c):
-            c.run("poetry run alembic upgrade head")
+            c.run("uv run alembic upgrade head")
 
         # API 経由でも実行可能なバックアップタスク
         @task(track=True, api_enabled=True)
         def backup(c):
-            c.run("poetry run backup-command")
+            c.run("uv run backup-command")
 
         # 標準 invoke パラメータとの併用
         @task(track=True, api_enabled=True, name="db-migrate", help="Run database migrations")

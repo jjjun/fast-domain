@@ -36,7 +36,7 @@ def worker_start(c, worker_module: str = None, cron_enabled: str = None):
     if env:
         print(f"Worker env overrides: {env}")
 
-    c.run(f"poetry run arq {module_path}", pty=False, env=env)
+    c.run(f"uv run arq {module_path}", pty=False, env=env)
 
 
 @task

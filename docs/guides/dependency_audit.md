@@ -5,13 +5,13 @@ images.
 
 ## Standard Audit
 
-Use the Poetry environment that will be used for release validation:
+Use the uv environment that will be used for release validation:
 
 ```powershell
-poetry run pip-audit
+uv run pip-audit
 ```
 
-This audits installed distributions in the current Poetry virtualenv. Local path
+This audits installed distributions in the current uv-managed environment. Local path
 packages such as `fast-domain` and `repom` may be skipped because they are not
 published PyPI distributions. Treat those skips as expected audit boundaries,
 not as proof that the local code was reviewed.
@@ -29,14 +29,14 @@ ambiguous archives that identify as both tar and ZIP files. Until a fixed `pip`
 version is available, the release gate may use this temporary allowlist:
 
 ```powershell
-poetry run pip-audit --ignore-vuln CVE-2026-3219
+uv run pip-audit --ignore-vuln CVE-2026-3219
 ```
 
 This allowlist is only acceptable when:
 
 - the deployment image does not install untrusted archives at runtime
 - build inputs are pinned or fetched from trusted package indexes
-- the non-allowlisted `poetry run pip-audit` result is reviewed before release
+- the non-allowlisted `uv run pip-audit` result is reviewed before release
 - the allowlist is removed as soon as `pip-audit` reports a fixed `pip` version
 
 ## Deployment Image Check

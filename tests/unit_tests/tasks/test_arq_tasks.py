@@ -24,7 +24,7 @@ def test_worker_start_uses_configured_worker_module():
         config.arq.worker_module = original_module
 
     mock_bootstrap.assert_called_once_with()
-    assert ctx.calls[0]["command"] == "poetry run arq pkg.worker.WorkerSettings"
+    assert ctx.calls[0]["command"] == "uv run arq pkg.worker.WorkerSettings"
     assert ctx.calls[0]["env"] == {"FAST_DOMAIN_ARQ_CRON_ENABLED": "1"}
 
 
@@ -38,7 +38,7 @@ def test_worker_start_with_overrides_sets_env():
         )
 
     mock_bootstrap.assert_called_once_with()
-    assert ctx.calls[0]["command"] == "poetry run arq custom.worker.WorkerSettings"
+    assert ctx.calls[0]["command"] == "uv run arq custom.worker.WorkerSettings"
     assert ctx.calls[0]["env"] == {
         "FAST_DOMAIN_ARQ_CRON_ENABLED": "1",
         "FAST_DOMAIN_ARQ_WORKER_MODULE": "custom.worker.WorkerSettings",

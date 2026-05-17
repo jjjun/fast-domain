@@ -47,7 +47,7 @@ def info(c):
 @task(track=True)
 def backup(c):
     """記録するタスク"""
-    c.run("poetry run backup-command")
+    c.run("uv run backup-command")
 ```
 
 挙動:
@@ -180,8 +180,8 @@ def hook_config(config):
 ## CLI 実行例
 
 ```bash
-poetry run invoke --list
-poetry run invoke backup
+uv run invoke --list
+uv run invoke backup
 ```
 
 ## TaskStatus

@@ -15,7 +15,7 @@ Redis コンテナの生成・起動・停止は `repom.redis.*` task を正準�
 ### compose 生成
 
 ```bash
-poetry run invoke repom.redis.generate
+uv run invoke repom.redis.generate
 ```
 
 生成物:
@@ -26,19 +26,19 @@ poetry run invoke repom.redis.generate
 ### 起動
 
 ```bash
-poetry run invoke repom.redis.start
+uv run invoke repom.redis.start
 ```
 
 ### 停止
 
 ```bash
-poetry run invoke repom.redis.stop
+uv run invoke repom.redis.stop
 ```
 
 ### 削除
 
 ```bash
-poetry run invoke repom.redis.remove
+uv run invoke repom.redis.remove
 ```
 
 ## config の考え方
@@ -80,7 +80,7 @@ config.arq.redis_docker_auto_start = True
 config.arq.redis_docker_start_timeout = 30
 ```
 
-これは `poetry run server` や `uvicorn fast_domain:app` のように
+これは `uv run server` や `uvicorn fast_domain:app` のように
 app lifecycle を通る起動で有効です。
 
 ## 確認方法
@@ -88,7 +88,7 @@ app lifecycle を通る起動で有効です。
 ### invoke 一覧
 
 ```bash
-poetry run invoke --list
+uv run invoke --list
 ```
 
 確認したい task:
@@ -101,7 +101,7 @@ poetry run invoke --list
 ### runtime info
 
 ```bash
-poetry run fast-domain-info
+uv run fast-domain-info
 ```
 
 ### コンテナログ
@@ -117,7 +117,7 @@ docker logs fast_domain_redis
 既存 Redis を止めるか、port を変更します。
 
 ```bash
-poetry run invoke repom.redis.stop
+uv run invoke repom.redis.stop
 ```
 
 port 変更例:
@@ -133,7 +133,7 @@ config.redis.container.host_port = 6382
 まず生成を実行します。
 
 ```bash
-poetry run invoke repom.redis.generate
+uv run invoke repom.redis.generate
 ```
 
 ### Docker not found

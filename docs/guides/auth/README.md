@@ -267,13 +267,13 @@ feature declaration.
 Inspect the effective JWT configuration without printing secret material:
 
 ```bash
-poetry run invoke auth.status
+uv run invoke auth.status
 ```
 
 Run offline diagnostics:
 
 ```bash
-poetry run invoke auth.doctor \
+uv run invoke auth.doctor \
   --expected-issuer mine-api \
   --expected-audience mine-dashboard
 ```
@@ -281,7 +281,7 @@ poetry run invoke auth.doctor \
 Run diagnostics with an online JWKS endpoint check:
 
 ```bash
-poetry run invoke auth.doctor \
+uv run invoke auth.doctor \
   --base-url http://localhost:8110 \
   --expected-issuer mine-api \
   --expected-audience mine-dashboard
@@ -296,7 +296,7 @@ for logs and CI.
 Generate an RS256 key pair:
 
 ```bash
-poetry run invoke auth.generate-rs256-keypair
+uv run invoke auth.generate-rs256-keypair
 ```
 
 Default output directory:
@@ -326,7 +326,7 @@ package, issuer, and audience values.
 For example, downstream projects can emit custom claims in the snippet:
 
 ```bash
-poetry run invoke auth.generate-rs256-keypair \
+uv run invoke auth.generate-rs256-keypair \
   --issuer mine-api \
   --audience mine-dashboard
 ```
@@ -363,7 +363,7 @@ def hook_config(config):
 `auth.status` also displays the recommended algorithm for new integrations,
 recommended key directory, default `key_id`, and recommended issuer / audience.
 When `auth.doctor` sees HS256, it reports the compatibility tradeoff as a
-warning and prints a hint for `poetry run invoke auth.generate-rs256-keypair`.
+warning and prints a hint for `uv run invoke auth.generate-rs256-keypair`.
 When it finds missing RS256 key material, it also prints the same generation
 hint.
 

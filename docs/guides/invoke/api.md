@@ -243,7 +243,7 @@ API は task package を毎回再探索せず、startup 時に build した task
 task 定義を変更した後は、次の task を手動実行して registry を更新します。
 
 ```bash
-poetry run invoke tasks.refresh-registry
+uv run invoke tasks.refresh-registry
 ```
 
 この方針は開発環境と本番環境で共通です。

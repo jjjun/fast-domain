@@ -85,10 +85,10 @@ Do not write new tests against the removed endpoint:
 ## Common Commands
 
 ```bash
-poetry run pytest -v
-poetry run pytest tests/unit_tests/ -v
-poetry run pytest tests/integration_tests/ -v
-poetry run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest -v
+uv run pytest tests/unit_tests/ -v
+uv run pytest tests/integration_tests/ -v
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
 ```
 
 For broad assets changes, also follow the runtime E2E checklist in

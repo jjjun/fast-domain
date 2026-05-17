@@ -43,7 +43,7 @@ function Update-FastDomainInvokeTasks {
 
     Push-Location $FastDomainRepo
     try {
-        $tasks = poetry run invoke --list 2>$null |
+        $tasks = uv run invoke --list 2>$null |
             Select-String '^\s{2}([A-Za-z0-9_.-]+)\s{2,}' |
             ForEach-Object { $_.Matches[0].Groups[1].Value } |
             Sort-Object -Unique
@@ -63,7 +63,7 @@ function fast-domain {
 
     Push-Location $FastDomainRepo
     try {
-        poetry run invoke @InvokeArgs
+        uv run invoke @InvokeArgs
     }
     finally {
         Pop-Location

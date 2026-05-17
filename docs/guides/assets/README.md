@@ -274,7 +274,7 @@ and `manual` download states. Operators can use `assets.youtube.delete-downloads
 with explicit `asset_ids` for the same operation from Invoke.
 
 Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
-`poetry run invoke fast-domain.info` in the `[YouTube Downloads]` section.
+`uv run invoke fast-domain.info` in the `[YouTube Downloads]` section.
 
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal

@@ -5,10 +5,31 @@ description = "Modular FastAPI development framework for domain-based routing"
 authors = [{ name = "jj", email = "soft.management943@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
-dynamic = ["dependencies"]
+dependencies = [
+  "fastapi>=0.136.1,<0.137.0",
+  "uvicorn>=0.46.0,<0.47.0",
+  "repom",
+  "python-multipart>=0.0.27,<0.1.0",
+  "python-dotenv>=1.0.0,<2.0.0",
+  "fastapi-users>=15.0.4,<16.0.0",
+  "pwdlib>=0.3.0,<0.4.0",
+  "argon2-cffi>=25.1.0,<26.0.0",
+  "aiosqlite>=0.22.0,<0.23.0",
+  "invoke>=3.0.3,<4.0.0",
+  "psutil>=7.2.2,<8.0.0",
+  "psycopg[binary]>=3.1,<4.0",
+  "Pillow>=12.2.0,<13.0.0",
+  "requests>=2.33.0,<3.0.0",
+  "beautifulsoup4>=4.12.3,<5.0.0",
+  "httpx>=0.28.1,<0.29.0",
+  "starlette>=0.49.1,<1.1",
+  "fastapi-users-db-sqlalchemy>=7.0.0,<8.0.0",
+  "playwright>=1.40,<2.0",
+  "asyncpg>=0.31,<0.32",
+]
 
 [project.optional-dependencies]
-arq = ["arq"]
+arq = ["arq>=0.28.0,<0.29.0"]
 
 [project.scripts]
 server = "fast_domain.run:main"
@@ -16,47 +37,27 @@ e2e = "fast_domain.scripts.run_e2e:main"
 fast-domain-info = "fast_domain.info.cli:main"
 asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 
-[tool.poetry]
-packages = [{ include = "fast_domain", from = "src" }]
-include = ["src/fast_domain/scripts/powershell/*.ps1"]
+[dependency-groups]
+dev = [
+  "pytest>=8,<10",
+  "pytest-asyncio>=0.24.0",
+  "pytest-cov>=7.1.0,<8.0.0",
+  "factory-boy>=3.3.0,<4.0.0",
+  "fakeredis>=2.20,<3.0",
+  "arq>=0.28.0,<0.29.0",
+  "pip-audit>=2.10.0,<3.0.0",
+  "ruff>=0.15.12,<0.16.0",
+]
 
-[tool.poetry.dependencies]
-python = "^3.12"
-fastapi = "^0.136.1"
-uvicorn = "^0.46.0"
-repom = { path = "./submod/repom", develop = true }
-python-multipart = ">=0.0.27,<0.1.0"
-python-dotenv = "^1.0.0"
-fastapi-users = "^15.0.4"
-pwdlib = "^0.3.0"
-argon2-cffi = "^25.1.0"
-aiosqlite = "^0.22.0"
-invoke = "^3.0.3"
-psutil = "^7.2.2"
-psycopg = { version = "^3.1", extras = ["binary"] }
-Pillow = "^12.2.0"
-requests = "^2.33.0"
-beautifulsoup4 = "^4.12.3"
-httpx = "^0.28.1"
-starlette = ">=0.49.1,<1.1"
-fastapi-users-db-sqlalchemy = "^7.0.0"
-playwright = "^1.40"
-asyncpg = ">=0.31,<0.32"
-arq = { version = "^0.28.0", optional = true }
-
-[tool.poetry.group.dev.dependencies]
-pytest = ">=8,<10"
-pytest-asyncio = ">=0.24.0"
-pytest-cov = "^7.1.0"
-factory-boy = "^3.3.0"
-fakeredis = "^2.20"
-arq = "^0.28.0"
-pip-audit = "^2.10.0"
-ruff = "^0.15.12"
+[tool.uv.sources]
+repom = { path = "./submod/repom", editable = true }
 
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fast_domain"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

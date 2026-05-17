@@ -259,13 +259,13 @@ FAST_DOMAIN_YOUTUBE_API_KEY=<secret>
 e2e スクリプトを別ポートのサーバに向ける場合:
 
 ```bash
-FAST_DOMAIN_SERVER_PORT=9000 poetry run e2e video --cases all
+FAST_DOMAIN_SERVER_PORT=9000 uv run e2e video --cases all
 ```
 
 cron を有効にして worker を起動する場合:
 
 ```bash
-FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker poetry run server
+FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run server
 ```
 
 ### 注意点

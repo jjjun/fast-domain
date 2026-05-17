@@ -6,7 +6,7 @@ for creating an initial admin user.
 ## Command
 
 ```bash
-poetry run invoke auth.create-admin
+uv run invoke auth.create-admin
 ```
 
 The task reads these settings:

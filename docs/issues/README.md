@@ -61,7 +61,7 @@ Fast Domain プロジェクトの問題管理。
 
 - [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
 - [#129: Dependabot 脆弱性対応（urllib3 2件・High）](active/129_dependabot_urllib3_vulnerability_remediation.md)
-- [#130: Poetry から uv へのパッケージマネージャ移行](active/130_migrate_package_manager_from_poetry_to_uv.md)
+- [#131: asset の create-or-get helper を fast-domain に追加する（YouTube / Link）](active/131_asset_create_or_get_helpers_for_youtube_and_link.md)
 
 ## ✅ Completed Issues
 
@@ -193,4 +193,5 @@ Fast Domain プロジェクトの問題管理。
 - [#124: YouTube runtime E2E purge can fail on Windows file lock](completed/124_youtube_e2e_windows_purge_file_lock.md)
 - [#125: auth login rate limit contract](completed/125_auth_login_rate_limit_contract.md)
 - [#127: arq / invoke リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](completed/127_arq_invoke_refactoring_perf_security_compat.md)
+- [#130: Poetry から uv へのパッケージマネージャ移行](completed/130_migrate_package_manager_from_poetry_to_uv.md)
 - [#128: files / endpoints リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](completed/128_files_endpoints_refactoring_perf_security_compat.md)

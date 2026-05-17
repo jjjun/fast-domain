@@ -1,9 +1,10 @@
 ---
 title: Poetry から uv へのパッケージマネージャ移行
-status: active
+status: completed
 priority: 中
 complexity: 高
 created: 2026-05-17
+completed: 2026-05-17
 ---
 
 # Issue #130: Poetry から uv へのパッケージマネージャ移行

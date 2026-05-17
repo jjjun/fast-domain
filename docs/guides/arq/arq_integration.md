@@ -42,8 +42,8 @@ Arq の主要設定は `ArqConfig` にあります。
 通常は invoke task から起動します。
 
 ```bash
-poetry run invoke tasks.worker-start
-poetry run invoke tasks.worker-start-no-cron
+uv run invoke tasks.worker-start
+uv run invoke tasks.worker-start-no-cron
 ```
 
 意味:
@@ -60,7 +60,7 @@ poetry run invoke tasks.worker-start-no-cron
 直接 Arq CLI を使う場合の例:
 
 ```bash
-poetry run arq fast_domain.arq.worker.WorkerSettings
+uv run arq fast_domain.arq.worker.WorkerSettings
 ```
 
 ## worker の組み立て
@@ -168,7 +168,7 @@ job 名は `invoke_task:{task_name}` の命名規則です。
     arq_job={"timeout": 900, "max_tries": 1},
 )
 def long_running_backup(c):
-    c.run("poetry run backup-command")
+    c.run("uv run backup-command")
 ```
 
 `arq_job` で使えるキー:

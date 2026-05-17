@@ -177,8 +177,8 @@ def setup_alembic() -> bool:
     print("=" * 60)
     print()
     print("Next steps:")
-    print("  1. poetry run alembic revision --autogenerate -m \"init\"")
-    print("  2. poetry run alembic upgrade head")
+    print("  1. uv run alembic revision --autogenerate -m \"init\"")
+    print("  2. uv run alembic upgrade head")
     print()
 
     return created_ini
