@@ -3,6 +3,8 @@ from typing import BinaryIO, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
@@ -60,6 +62,32 @@ class AssetIdentityService:
             return cls.build_link_identity(asset.link.url)
 
         raise ValidationError(f"Unsupported asset type for identity: {asset.type.value}")
+
+    @staticmethod
+    def find_existing_asset(
+        session: Session,
+        *,
+        identity_type: str,
+        identity_key: str,
+        type: AssetType | None = None,
+        include_deleted: bool = False,
+    ) -> AssetItemModel | None:
+        stmt = (
+            select(AssetItemModel)
+            .options(
+                selectinload(AssetItemModel.youtube),
+                selectinload(AssetItemModel.link),
+            )
+            .where(
+                AssetItemModel.identity_type == identity_type,
+                AssetItemModel.identity_key == identity_key,
+            )
+        )
+        if type is not None:
+            stmt = stmt.where(AssetItemModel.type == type)
+        if not include_deleted:
+            stmt = stmt.where(AssetItemModel.deleted_at.is_(None))
+        return session.execute(stmt).scalars().first()
 
     @classmethod
     async def ensure_unique_identity(

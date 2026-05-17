@@ -104,6 +104,51 @@ These also accept `visibility`, even though they are not served by `/media/asset
 
 This keeps a consistent asset policy model across asset types.
 
+## Service Create-Or-Get Helpers
+
+Consumer project domain services that need to register the same external
+YouTube or link asset repeatedly should use `AssetCreateService` with a sync
+SQLAlchemy session:
+
+```python
+from fast_domain.assets.services import AssetCreateService
+
+asset, metadata = await AssetCreateService().get_or_create_youtube_asset(
+    session,
+    video_url="https://youtu.be/dQw4w9WgXcQ",
+    source="my_domain",
+)
+
+asset, metadata = await AssetCreateService().get_or_create_link_asset(
+    session,
+    url="https://example.com/news",
+    source="my_domain",
+)
+```
+
+These helpers first look up an active asset by canonical identity. If an active
+row already exists, they return it as-is and do not overwrite
+`AssetItemModel.source`, title, note, visibility, or detail fields. Soft-deleted
+rows are ignored for reuse. When no active row exists, the helper creates a new
+generic `AssetItemModel` plus the YouTube or link detail row and flushes the
+provided session.
+
+YouTube lookup uses the canonical `video_id` identity and accepts either
+`video_url` or `video_id`. URL parsing is exposed as:
+
+```python
+from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
+
+video_id = YoutubeStrategy.extract_video_id(url)
+is_valid = YoutubeStrategy.is_valid_video_id(video_id)
+```
+
+Link lookup uses the normalized URL identity from
+`AssetIdentityService.build_link_identity()`. Link metadata fetch failures are
+treated as empty metadata so caller workflows can still create the link asset.
+YouTube metadata extraction failure remains a validation error because the
+`video_id` is required.
+
 `POST /assets/youtubes` also accepts:
 
 - `youtube_url`: accepts canonical watch URLs such as

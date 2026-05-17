@@ -1,8 +1,9 @@
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from fastapi import UploadFile
-
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -10,12 +11,21 @@ from fast_domain.assets.models.asset_item import (
     AssetVerificationStatus,
     AssetVisibility,
 )
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    YoutubeDownloadMode,
+)
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
+from fast_domain.assets.services.asset_verification_dispatcher import (
+    AssetVerificationDispatcher,
+)
 from fast_domain.assets.strategies import StrategyFactory
-from fast_domain.assets.services.asset_verification_dispatcher import AssetVerificationDispatcher
+from fast_domain.assets.strategies.link_strategy import LinkStrategy
+from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 
@@ -46,6 +56,167 @@ class AssetCreateService:
     async def create_asset_detail(self, asset_type: str, **kwargs: Any) -> dict[str, Any]:
         asset = await self.create_asset(asset_type, **kwargs)
         return serialize_asset_item(asset)
+
+    async def get_or_create_youtube_asset(
+        self,
+        session: Session,
+        *,
+        video_url: str | None = None,
+        video_id: str | None = None,
+        source: str,
+        title: str | None = None,
+        note: str = "",
+        meta_extra: dict[str, Any] | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        download_requested: bool | None = None,
+        download_mode: YoutubeDownloadMode | None = None,
+    ) -> tuple[AssetItemModel, dict[str, Any]]:
+        resolved_video_id = video_id or (
+            YoutubeStrategy.extract_video_id(video_url) if video_url else None
+        )
+        if resolved_video_id is not None and not YoutubeStrategy.is_valid_video_id(resolved_video_id):
+            raise ValidationError("Invalid YouTube video_id")
+
+        if resolved_video_id:
+            identity_type, identity_key = AssetIdentityService.build_youtube_identity(
+                resolved_video_id
+            )
+            existing = AssetIdentityService.find_existing_asset(
+                session,
+                identity_type=identity_type,
+                identity_key=identity_key,
+                type=AssetType.YOUTUBE,
+            )
+            if existing is not None:
+                return existing, self._youtube_metadata_from_asset(existing)
+
+        metadata = await YoutubeStrategy().fetch_metadata_async(
+            youtube_url=video_url,
+            video_id=video_id,
+        )
+        if not metadata:
+            raise ValidationError("Failed to extract metadata from YouTube URL or video_id")
+
+        identity_type, identity_key = AssetIdentityService.build_youtube_identity(
+            metadata["video_id"]
+        )
+        existing = AssetIdentityService.find_existing_asset(
+            session,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            type=AssetType.YOUTUBE,
+        )
+        if existing is not None:
+            return existing, self._youtube_metadata_from_asset(existing)
+
+        resolved_title = (title or metadata.get("title") or "").strip()
+        if not resolved_title:
+            resolved_title = f"YouTube Video: {metadata['video_id']}"
+
+        asset = AssetItemModel(
+            title=resolved_title,
+            type=AssetType.YOUTUBE,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta=dict(meta_extra or {}),
+            storage_path="",
+            size_bytes=0,
+            note=note,
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            visibility=visibility,
+            source=source,
+        )
+        session.add(asset)
+        session.flush()
+
+        youtube_data: dict[str, Any] = {
+            "asset_item_id": asset.id,
+            "video_id": metadata["video_id"],
+            "youtube_url": metadata["youtube_url"],
+            "channel_name": metadata.get("channel_name", ""),
+            "duration_ms": metadata.get("duration_ms", 0),
+            "thumbnail_url": metadata.get("thumbnail_url", ""),
+        }
+        if download_requested is not None:
+            youtube_data["download_requested"] = download_requested
+        if download_mode is not None:
+            youtube_data["download_mode"] = download_mode
+
+        asset.youtube = AssetItemYoutubeModel(**youtube_data)
+        session.add(asset.youtube)
+        session.flush()
+        return asset, metadata
+
+    async def get_or_create_link_asset(
+        self,
+        session: Session,
+        *,
+        url: str,
+        source: str,
+        link_type: str = "news",
+        title: str | None = None,
+        note: str = "",
+        meta_extra: dict[str, Any] | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+    ) -> tuple[AssetItemModel, dict[str, Any]]:
+        identity_type, identity_key = AssetIdentityService.build_link_identity(url)
+        existing = AssetIdentityService.find_existing_asset(
+            session,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            type=AssetType.LINK,
+        )
+        if existing is not None:
+            return existing, self._link_metadata_from_asset(existing)
+
+        try:
+            metadata = await LinkStrategy().fetch_metadata_async(url=url)
+        except Exception:
+            metadata = {}
+        metadata = metadata or {}
+
+        parsed = urlparse(url)
+        resolved_title = (title or metadata.get("title") or f"Link: {parsed.netloc}").strip()
+        site_name = metadata.get("site_name", "")
+        description = metadata.get("description", "")
+
+        try:
+            LinkStrategy().validate_create(
+                {
+                    "title": resolved_title,
+                    "url": url,
+                    "link_type": link_type,
+                }
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+        asset = AssetItemModel(
+            title=resolved_title,
+            type=AssetType.LINK,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta=dict(meta_extra or {}),
+            storage_path="",
+            size_bytes=0,
+            note=note,
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            visibility=visibility,
+            source=source,
+        )
+        session.add(asset)
+        session.flush()
+
+        asset.link = AssetItemLinkModel(
+            asset_item_id=asset.id,
+            url=url,
+            link_type=link_type,
+            site_name=site_name,
+            description=description,
+        )
+        session.add(asset.link)
+        session.flush()
+        return asset, metadata
 
     async def create_file_backed_asset(
         self,
@@ -129,3 +300,30 @@ class AssetCreateService:
                 message=f"Failed to create {asset_type.value} asset",
                 cleanup=((lambda: file_upload_service.delete_file(file_path)) if file_path else None),
             )
+
+    @staticmethod
+    def _youtube_metadata_from_asset(asset: AssetItemModel) -> dict[str, Any]:
+        metadata: dict[str, Any] = {"title": asset.title}
+        if asset.youtube:
+            metadata.update(
+                {
+                    "video_id": asset.youtube.video_id,
+                    "youtube_url": asset.youtube.youtube_url,
+                    "channel_name": asset.youtube.channel_name,
+                    "duration_ms": asset.youtube.duration_ms,
+                    "thumbnail_url": asset.youtube.thumbnail_url,
+                }
+            )
+        return metadata
+
+    @staticmethod
+    def _link_metadata_from_asset(asset: AssetItemModel) -> dict[str, Any]:
+        metadata: dict[str, Any] = {"title": asset.title}
+        if asset.link:
+            metadata.update(
+                {
+                    "site_name": asset.link.site_name,
+                    "description": asset.link.description,
+                }
+            )
+        return metadata

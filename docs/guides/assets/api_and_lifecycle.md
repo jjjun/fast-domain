@@ -160,6 +160,33 @@ High-level flow:
 9. serialize response
 10. enqueue verification for audio and video when needed
 
+### Service Create-Or-Get Flow
+
+`AssetCreateService` also exposes sync-session helpers for consumer project
+domain services:
+
+- `get_or_create_youtube_asset(session, *, video_url=None, video_id=None, source, ...)`
+- `get_or_create_link_asset(session, *, url, source, ...)`
+
+These helpers are not admin HTTP endpoints. They are intended for project-side
+ingestion flows that need "reuse active asset, otherwise create" semantics.
+
+Reuse behavior:
+
+- active rows are matched by canonical identity
+- YouTube identity is `video_id`
+- link identity is `normalized_url`
+- soft-deleted rows are not reused
+- existing rows are returned without changing `source` or other asset fields
+
+Create behavior:
+
+- the helper creates the generic asset row and type detail row
+- `verification_status` is `not_required`
+- the supplied sync session is flushed but not committed
+- YouTube metadata extraction must provide a valid `video_id`
+- link metadata fetch failures fall back to empty metadata and still allow create
+
 ## Visibility
 
 `AssetItemModel.visibility` controls media delivery.

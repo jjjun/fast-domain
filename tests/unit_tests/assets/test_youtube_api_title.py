@@ -6,14 +6,20 @@ from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 def test_extract_video_id():
     strategy = YoutubeStrategy()
 
-    assert strategy._extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-    assert strategy._extract_video_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert strategy.extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert strategy.extract_video_id("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
     assert (
-        strategy._extract_video_id("https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b")
+        strategy.extract_video_id("https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b")
         == "Tvx-jhw2WJY"
     )
-    assert strategy._extract_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-    assert strategy._extract_video_id("https://example.com") is None
+    assert strategy.extract_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert strategy.extract_video_id("https://www.youtube.com/v/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert strategy.extract_video_id("https://example.com") is None
+
+
+def test_is_valid_video_id():
+    assert YoutubeStrategy.is_valid_video_id("dQw4w9WgXcQ") is True
+    assert YoutubeStrategy.is_valid_video_id("too-short") is False
 
 
 def test_fetch_metadata_without_api_key():

@@ -5,17 +5,21 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlsplit
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVisibility,
+)
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
 )
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
-from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
@@ -123,7 +127,7 @@ class YoutubeStrategy(AssetTypeStrategy):
         if "youtube_url" not in data or not data["youtube_url"]:
             raise ValueError("youtube_url is required")
 
-        video_id = self._extract_video_id(data["youtube_url"])
+        video_id = self.extract_video_id(data["youtube_url"])
         if not video_id:
             raise ValueError("Invalid YouTube URL format")
 
@@ -139,7 +143,7 @@ class YoutubeStrategy(AssetTypeStrategy):
         video_id = kwargs.get("video_id")
 
         if not video_id and youtube_url:
-            video_id = self._extract_video_id(youtube_url)
+            video_id = self.extract_video_id(youtube_url)
 
         if not video_id:
             return None
@@ -157,7 +161,8 @@ class YoutubeStrategy(AssetTypeStrategy):
         except Exception:
             return self._build_fallback_metadata(video_id=video_id, youtube_url=youtube_url)
 
-    def _extract_video_id(self, url: str) -> Optional[str]:
+    @staticmethod
+    def extract_video_id(url: str) -> Optional[str]:
         if not url:
             return None
 
@@ -167,22 +172,33 @@ class YoutubeStrategy(AssetTypeStrategy):
 
         if host == "youtu.be":
             video_id = path.lstrip("/").split("/", 1)[0]
-            return video_id if self._is_valid_video_id(video_id) else None
+            return video_id if YoutubeStrategy.is_valid_video_id(video_id) else None
 
         if host == "youtube.com" or host.endswith(".youtube.com"):
             if path == "/watch":
                 video_id = (parse_qs(parts.query).get("v") or [""])[0]
-                return video_id if self._is_valid_video_id(video_id) else None
+                return video_id if YoutubeStrategy.is_valid_video_id(video_id) else None
 
             match = re.fullmatch(r"/embed/([a-zA-Z0-9_-]{11})", path)
+            if match:
+                return match.group(1)
+
+            match = re.fullmatch(r"/v/([a-zA-Z0-9_-]{11})", path)
             if match:
                 return match.group(1)
 
         return None
 
     @staticmethod
-    def _is_valid_video_id(video_id: str) -> bool:
+    def is_valid_video_id(video_id: str) -> bool:
         return bool(re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id or ""))
+
+    def _extract_video_id(self, url: str) -> Optional[str]:
+        return self.extract_video_id(url)
+
+    @staticmethod
+    def _is_valid_video_id(video_id: str) -> bool:
+        return YoutubeStrategy.is_valid_video_id(video_id)
 
     @staticmethod
     def _canonical_youtube_url(video_id: str) -> str:

@@ -1,0 +1,237 @@
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock
+
+import pytest
+
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVerificationStatus,
+    AssetVisibility,
+)
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    YoutubeDownloadMode,
+)
+from fast_domain.assets.services.asset_create_service import AssetCreateService
+from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.strategies.link_strategy import LinkStrategy
+from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
+
+pytestmark = pytest.mark.anyio
+
+
+def _add_youtube_asset(
+    db_test,
+    *,
+    video_id: str,
+    title: str = "Existing Video",
+    source: str = "first-domain",
+    deleted: bool = False,
+) -> AssetItemModel:
+    asset = AssetItemModel(
+        title=title,
+        type=AssetType.YOUTUBE,
+        identity_type="video_id",
+        identity_key=video_id,
+        meta={"existing": True},
+        storage_path="",
+        size_bytes=0,
+        note="existing note",
+        verification_status=AssetVerificationStatus.NOT_REQUIRED,
+        visibility=AssetVisibility.AUTHENTICATED,
+        source=source,
+    )
+    if deleted:
+        asset.deleted_at = datetime.now(timezone.utc)
+    db_test.add(asset)
+    db_test.flush()
+    asset.youtube = AssetItemYoutubeModel(
+        asset_item_id=asset.id,
+        video_id=video_id,
+        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
+        channel_name="Existing Channel",
+        duration_ms=1000,
+        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+    )
+    db_test.add(asset.youtube)
+    db_test.flush()
+    return asset
+
+
+def _add_link_asset(
+    db_test,
+    *,
+    url: str,
+    title: str = "Existing Link",
+    source: str = "first-domain",
+) -> AssetItemModel:
+    identity_type, identity_key = AssetIdentityService.build_link_identity(url)
+    asset = AssetItemModel(
+        title=title,
+        type=AssetType.LINK,
+        identity_type=identity_type,
+        identity_key=identity_key,
+        meta={"existing": True},
+        storage_path="",
+        size_bytes=0,
+        note="existing note",
+        verification_status=AssetVerificationStatus.NOT_REQUIRED,
+        visibility=AssetVisibility.AUTHENTICATED,
+        source=source,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    asset.link = AssetItemLinkModel(
+        asset_item_id=asset.id,
+        url=url,
+        link_type="news",
+        site_name="Existing Site",
+        description="Existing description",
+    )
+    db_test.add(asset.link)
+    db_test.flush()
+    return asset
+
+
+async def test_find_existing_asset_filters_type_and_deleted_rows(db_test):
+    active = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    _add_youtube_asset(db_test, video_id="Tvx-jhw2WJY", deleted=True)
+    db_test.commit()
+
+    found = AssetIdentityService.find_existing_asset(
+        db_test,
+        identity_type="video_id",
+        identity_key="dQw4w9WgXcQ",
+        type=AssetType.YOUTUBE,
+    )
+    deleted = AssetIdentityService.find_existing_asset(
+        db_test,
+        identity_type="video_id",
+        identity_key="Tvx-jhw2WJY",
+        type=AssetType.YOUTUBE,
+    )
+    included_deleted = AssetIdentityService.find_existing_asset(
+        db_test,
+        identity_type="video_id",
+        identity_key="Tvx-jhw2WJY",
+        type=AssetType.YOUTUBE,
+        include_deleted=True,
+    )
+
+    assert found.id == active.id
+    assert found.youtube.video_id == "dQw4w9WgXcQ"
+    assert deleted is None
+    assert included_deleted is not None
+
+
+async def test_get_or_create_youtube_asset_reuses_active_asset_without_source_overwrite(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    existing = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    db_test.commit()
+    metadata_mock = AsyncMock()
+    monkeypatch.setattr(YoutubeStrategy, "fetch_metadata_async", metadata_mock)
+
+    asset, metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="second-domain",
+        title="Ignored Title",
+    )
+
+    assert asset.id == existing.id
+    assert asset.source == "first-domain"
+    assert metadata["video_id"] == "dQw4w9WgXcQ"
+    metadata_mock.assert_not_called()
+
+
+async def test_get_or_create_youtube_asset_creates_when_only_deleted_duplicate_exists(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ", deleted=True)
+    db_test.commit()
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(
+            return_value={
+                "video_id": "dQw4w9WgXcQ",
+                "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "title": "",
+                "channel_name": "New Channel",
+                "duration_ms": 2000,
+                "thumbnail_url": "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+            }
+        ),
+    )
+
+    asset, metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="new-domain",
+        download_requested=True,
+        download_mode=YoutubeDownloadMode.AUDIO_ONLY,
+    )
+
+    assert asset.id is not None
+    assert asset.deleted_at is None
+    assert asset.title == "YouTube Video: dQw4w9WgXcQ"
+    assert asset.source == "new-domain"
+    assert asset.youtube.channel_name == "New Channel"
+    assert asset.youtube.download_requested is True
+    assert asset.youtube.download_mode == YoutubeDownloadMode.AUDIO_ONLY
+    assert metadata["video_id"] == "dQw4w9WgXcQ"
+
+
+async def test_get_or_create_link_asset_reuses_active_asset_without_source_overwrite(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    existing = _add_link_asset(db_test, url="https://example.com/news?utm_source=x")
+    db_test.commit()
+    metadata_mock = AsyncMock()
+    monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", metadata_mock)
+
+    asset, metadata = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/news",
+        source="second-domain",
+        title="Ignored Title",
+    )
+
+    assert asset.id == existing.id
+    assert asset.source == "first-domain"
+    assert metadata["site_name"] == "Existing Site"
+    metadata_mock.assert_not_called()
+
+
+async def test_get_or_create_link_asset_uses_fallback_metadata_when_fetch_fails(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        LinkStrategy,
+        "fetch_metadata_async",
+        AsyncMock(side_effect=RuntimeError("network failed")),
+    )
+
+    asset, metadata = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/article",
+        source="news-domain",
+        link_type="news",
+        meta_extra={"source": "manual"},
+        visibility=AssetVisibility.PUBLIC,
+    )
+
+    assert asset.title == "Link: example.com"
+    assert asset.source == "news-domain"
+    assert asset.meta == {"source": "manual"}
+    assert asset.visibility == AssetVisibility.PUBLIC
+    assert asset.link.url == "https://example.com/article"
+    assert asset.link.site_name == ""
+    assert metadata == {}

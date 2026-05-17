@@ -94,7 +94,8 @@ proposal の metadata table では次の値を目安にします。
 - [021_mine_py_adopt_config_hooks_helpers.md](./021_mine_py_adopt_config_hooks_helpers.md)
 - [022_repom_remove_unused_imports_in_config_hook.md](./022_repom_remove_unused_imports_in_config_hook.md)
 - [023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md](./023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md)
+- [024_mine_py_apply_asset_create_or_get_helpers.md](./024_mine_py_apply_asset_create_or_get_helpers.md)
 
 ---
 
-最終更新: 2026-05-07
+最終更新: 2026-05-17
