@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
+- [#129: Dependabot 脆弱性対応（urllib3 2件・High）](active/129_dependabot_urllib3_vulnerability_remediation.md)
 
 ## ✅ Completed Issues
 
