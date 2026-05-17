@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls \"C:\\\\Users\\\\jj\\\\Desktop\\\\workspace_main\\\\projects\\\\mine-py\\\\submod\\\\fast-domain\" 2>&1 | head -5; echo \"---\"; ls \"C:\\\\Users\\\\jj\\\\Desktop\\\\workspace_main\\\\projects\\\\mine-py\\\\submod\\\\sample\" 2>&1 | head -5)",
+      "Read(//c/Users/jj/Desktop/workspace_main/projects/mine-py/submod/fast-domain/**)",
+      "Read(//c/Users/jj/Desktop/workspace_main/projects/mine-py/submod/sample/**)",
+      "Bash(cat \"C:\\\\Users\\\\jj\\\\Desktop\\\\workspace_main\\\\projects\\\\mine-py\\\\pyproject.toml\" 2>&1 | head -60)",
+      "Read(//c/Users/jj/Desktop/workspace_main/projects/mine-py/**)",
+      "Bash(cd \"C:\\\\Users\\\\jj\\\\Desktop\\\\workspace_main\\\\projects\\\\repom\" && ls tests/unit_tests/docker_manager/)",
+      "Read(//c/Users/jj/Desktop/workspace_main/projects/repom/**)",
+      "Bash(uv run *)",
+      "Bash(git config *)",
+      "Bash(xxd)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git push *)",
+      "Bash(git mv *)",
+      "Bash(git checkout *)"
+    ],
+    "additionalDirectories": [
+      "c:\\Users\\jj\\Desktop\\workspace_main\\projects\\repom\\repom\\redis",
+      "c:\\Users\\jj\\Desktop\\workspace_main\\projects\\repom\\tests\\unit_tests",
+      "c:\\Users\\jj\\Desktop\\workspace_main\\projects\\repom"
+    ]
+  }
+}
