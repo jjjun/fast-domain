@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Type, get_args
+from typing import Any, Callable, Dict, Iterable, List, Mapping
 
 from fastapi import Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from repom.database import _db_manager
+from repom.repositories import (
+    create_repository_instance,
+    get_model_from_repository_class,
+)
 
 from fast_domain.schemas import (
     CreateResponse,
@@ -17,34 +21,6 @@ from fast_domain.schemas import (
     ListResponse,
     UpdateResponse,
 )
-
-
-def get_model_from_repository_class(repository_class: type) -> Type:
-    """Extract a model class from ``BaseRepository[Model]`` style declarations."""
-
-    if hasattr(repository_class, "__orig_bases__"):
-        for base in repository_class.__orig_bases__:
-            args = get_args(base)
-            if args:
-                return args[0]
-    raise TypeError(f"Could not extract model from {repository_class.__name__}")
-
-
-def is_pattern_a_repository(repository_class: type) -> bool:
-    """Return True when the repository relies on ``BaseRepository.__init__``."""
-
-    from repom import BaseRepository
-
-    return repository_class.__init__ is BaseRepository.__init__
-
-
-def create_repository_instance(repository_class: type, session):
-    """Instantiate Pattern A/B repositories with the provided session."""
-
-    if is_pattern_a_repository(repository_class):
-        model = get_model_from_repository_class(repository_class)
-        return repository_class(model, session)
-    return repository_class(session=session)
 
 
 def update_model_fields(
@@ -195,4 +171,8 @@ __all__ = [
     "serialize_records",
     "find_and_serialize",
     "async_find_and_serialize",
+    # Re-exported from repom.repositories for backwards compatibility
+    # (canonical home: repom.repositories). See issue #135.
+    "create_repository_instance",
+    "get_model_from_repository_class",
 ]

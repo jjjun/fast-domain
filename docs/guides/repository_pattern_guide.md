@@ -89,23 +89,21 @@ fast-domain は **Pattern A/B を自動検出**し、適切にインスタンス
 
 ### 自動検出の仕組み
 
-```python
-# dependencies.py より
-def is_pattern_a_repository(repository_class: type) -> bool:
-    """Pattern A かどうかを判定"""
-    from repom import BaseRepository
-    return repository_class.__init__ is BaseRepository.__init__
+repom 側 (`repom.repositories`) で公開されている `create_repository_instance` を呼ぶだけで、 Pattern A/B が自動判定される (issue #135 で repom へ移管):
 
-def create_repository_instance(repository_class: type, session):
-    """Pattern A/B を自動検出してインスタンス化"""
-    if is_pattern_a_repository(repository_class):
-        # Pattern A: model を Generic から取得
-        model = get_model_from_repository_class(repository_class)
-        return repository_class(model, session)
-    else:
-        # Pattern B: session のみを渡す
-        return repository_class(session=session)
+```python
+from repom.repositories import (
+    create_repository_instance,
+    get_model_from_repository_class,
+)
+
+# fast-domain では from fast_domain.dependencies import ... でも参照可能
+# (repom.repositories からの re-export)
 ```
+
+`is_pattern_a_repository` 相当の判定は repom の `_introspection.py` 内に
+``_uses_framework_init`` として内部化されているため、 consumer 側で
+`BaseRepository.__init__` を覗き込む必要はない。
 
 ### 対応箇所
 
@@ -179,45 +177,31 @@ def read_users(
 
 ## 内部実装
 
+実装は repom 側 (`repom/repositories/_introspection.py`) にある。
+仕組みの概要は以下の通り。
+
 ### 1. Model 抽出
 
-```python
-from typing import get_args
+`get_model_from_repository_class(repository_class)` が `__orig_bases__` を
+辿り、 `BaseRepository[Model]` 形式の Generic パラメータから Model を取り出す。
+取得できない場合は `TypeError` を投げる。
 
-def get_model_from_repository_class(repository_class: type):
-    """Generic[Model] から Model を抽出"""
-    if hasattr(repository_class, '__orig_bases__'):
-        for base in repository_class.__orig_bases__:
-            args = get_args(base)
-            if args:
-                return args[0]  # BaseRepository[User] → User
-    raise TypeError(f"Could not extract model from {repository_class.__name__}")
-```
+### 2. Pattern 判定 (内部)
 
-### 2. Pattern 判定
-
-```python
-def is_pattern_a_repository(repository_class: type) -> bool:
-    """Pattern A かどうかを判定"""
-    from repom import BaseRepository
-    # Pattern A: __init__ が親クラスのものをそのまま使っている
-    # Pattern B: __init__ がサブクラスでオーバーライドされている
-    return repository_class.__init__ is BaseRepository.__init__
-```
+repom の `_introspection.py` 内 ``_uses_framework_init`` が、
+``repository_class.__init__`` が ``BaseRepository.__init__`` または
+``AsyncBaseRepository.__init__`` と一致するかで Pattern A を判定する。
+この関数は内部実装なので consumer が直接触る想定ではない。
 
 ### 3. インスタンス化
 
-```python
-def create_repository_instance(repository_class: type, session):
-    """Pattern A/B を自動検出してインスタンス化"""
-    if is_pattern_a_repository(repository_class):
-        # Pattern A: repository_class(model, session)
-        model = get_model_from_repository_class(repository_class)
-        return repository_class(model, session)
-    else:
-        # Pattern B: repository_class(session=session)
-        return repository_class(session=session)
-```
+`create_repository_instance(repository_class, session)`:
+
+- Pattern A: ``repository_class(model, session)`` で呼ぶ
+- Pattern B: ``repository_class(session=session)`` で呼ぶ
+
+同期 (`BaseRepository`) / 非同期 (`AsyncBaseRepository`) のどちらに対しても
+同じ API で動作する。
 
 ### 4. Session 管理
 
