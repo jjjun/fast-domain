@@ -9,12 +9,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, text
+from repom.diagnostics.database_info import (
+    DatabaseInfo,
+    format_size,
+)
+from repom.diagnostics.database_info import (
+    collect_database_info_async as collect_repom_database_info_async,
+)
+from repom.diagnostics.database_info import (
+    collect_database_info_sync as collect_repom_database_info_sync,
+)
+from repom.logging import get_logger
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke.models import TaskLog
-from repom.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -24,16 +34,6 @@ _TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _task_log_count_cache: tuple[float, int] | None = None
 _RUNTIME_INFO_CACHE_TTL_SECONDS = 60 * 60.0
 _runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo", float]] = {}
-
-
-@dataclass
-class DatabaseInfo:
-    backend: str
-    target: str
-    size_bytes: int | None
-    size_text: str
-    status: str
-    error: str = ""
 
 
 @dataclass
@@ -141,22 +141,6 @@ def _set_cached_runtime_info(
     _runtime_info_cache[cache_key] = (current, value, refresh_at)
 
 
-def format_size(size_bytes: int | None) -> str:
-    if size_bytes is None:
-        return "N/A"
-
-    if size_bytes < 1024:
-        return f"{size_bytes} B"
-
-    units = ["KB", "MB", "GB", "TB"]
-    size = float(size_bytes)
-    for unit in units:
-        size /= 1024
-        if size < 1024 or unit == units[-1]:
-            return f"{size:.2f} {unit}"
-    return f"{size_bytes} B"
-
-
 def _format_refresh_at(refresh_at: float | None) -> str | None:
     if refresh_at is None:
         return None
@@ -179,93 +163,8 @@ def _collect_directory_stats(path_str: str) -> tuple[int, int]:
     return total_size, file_count
 
 
-def _resolve_sqlite_db_path(db_url: str, root_path: str) -> Path | None:
-    if db_url == "sqlite:///:memory:":
-        return None
-
-    prefix = "sqlite:///"
-    if not db_url.startswith(prefix):
-        return None
-
-    raw_path = db_url.replace(prefix, "", 1)
-    candidate = Path(raw_path)
-    if candidate.is_absolute():
-        return candidate
-    return Path(root_path) / candidate
-
-
 def _collect_database_info_sync() -> DatabaseInfo:
-    from sqlalchemy import create_engine
-    from repom.config import config as repom_config
-
-    db_url = str(repom_config.db_url)
-
-    if repom_config.db_type == "sqlite":
-        db_path = _resolve_sqlite_db_path(db_url, str(repom_config.root_path))
-        if db_path is None:
-            return DatabaseInfo(
-                backend="sqlite",
-                target=":memory:",
-                size_bytes=None,
-                size_text="N/A (in-memory)",
-                status="ok",
-            )
-
-        exists = db_path.exists()
-        size_bytes = db_path.stat().st_size if exists else 0
-        return DatabaseInfo(
-            backend="sqlite",
-            target=str(db_path),
-            size_bytes=size_bytes,
-            size_text=format_size(size_bytes),
-            status="ok" if exists else "unavailable",
-            error="" if exists else "SQLite database file not found",
-        )
-
-    if repom_config.db_type == "postgres":
-        try:
-            engine = create_engine(
-                repom_config.db_url,
-                pool_pre_ping=True,
-                connect_args={"connect_timeout": 3},
-            )
-            try:
-                with engine.connect() as conn:
-                    size_bytes = int(
-                        conn.execute(
-                            text("SELECT pg_database_size(current_database())")
-                        ).scalar_one()
-                    )
-            finally:
-                engine.dispose()
-
-            target = str(getattr(repom_config, "postgres_db", "") or repom_config.db_name)
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=size_bytes,
-                size_text=format_size(size_bytes),
-                status="ok",
-            )
-        except Exception as exc:
-            target = str(getattr(repom_config, "postgres_db", "") or repom_config.db_name)
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=None,
-                size_text="N/A",
-                status="unavailable",
-                error=str(exc),
-            )
-
-    return DatabaseInfo(
-        backend=str(repom_config.db_type),
-        target="",
-        size_bytes=None,
-        size_text="N/A",
-        status="unsupported",
-        error=f"Unsupported database backend: {repom_config.db_type}",
-    )
+    return collect_repom_database_info_sync()
 
 
 async def _collect_database_info_async(
@@ -273,59 +172,9 @@ async def _collect_database_info_async(
     *,
     include_database_size: bool = False,
 ) -> DatabaseInfo:
-    from repom.config import config as repom_config
-
-    if repom_config.db_type == "sqlite":
-        return _collect_database_info_sync()
-
-    if repom_config.db_type == "postgres":
-        target = str(getattr(repom_config, "postgres_db", "") or repom_config.db_name)
-        if session is None:
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=None,
-                size_text="N/A",
-                status="unavailable",
-                error="Async session is not available",
-            )
-        if not include_database_size:
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=None,
-                size_text="N/A (skipped)",
-                status="ok",
-            )
-        try:
-            result = await session.execute(
-                text("SELECT pg_database_size(current_database())")
-            )
-            size_bytes = int(result.scalar_one())
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=size_bytes,
-                size_text=format_size(size_bytes),
-                status="ok",
-            )
-        except Exception as exc:
-            return DatabaseInfo(
-                backend="postgres",
-                target=target,
-                size_bytes=None,
-                size_text="N/A",
-                status="unavailable",
-                error=str(exc),
-            )
-
-    return DatabaseInfo(
-        backend=str(repom_config.db_type),
-        target=str(repom_config.db_url),
-        size_bytes=None,
-        size_text="N/A",
-        status="unsupported",
-        error=f"Unsupported database backend: {repom_config.db_type}",
+    return await collect_repom_database_info_async(
+        session,
+        include_database_size=include_database_size,
     )
 
 
