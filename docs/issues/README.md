@@ -62,7 +62,6 @@ Fast Domain プロジェクトの問題管理。
 - [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
 - [#129: Dependabot 脆弱性対応（urllib3 2件・High）](active/129_dependabot_urllib3_vulnerability_remediation.md)
 - [#131: asset の create-or-get helper を fast-domain に追加する（YouTube / Link）](active/131_asset_create_or_get_helpers_for_youtube_and_link.md)
-- [#133: PostgreSQL / Redis Docker auto-start ロジックを repom に集約する](active/133_move_docker_auto_start_logic_into_repom.md)
 - [#134: ArqConfig の Redis 接続フィールドを repom.config.redis に一本化する](active/134_unify_arq_redis_settings_with_repom_redis_config.md)
 - [#135: BaseRepository introspection ヘルパーを repom 側に公開する](active/135_expose_repository_introspection_helpers_in_repom.md)
 - [#136: DB 情報収集ロジックを repom 側に共通化する](active/136_share_database_info_collection_with_repom.md)
@@ -200,3 +199,4 @@ Fast Domain プロジェクトの問題管理。
 - [#127: arq / invoke リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](completed/127_arq_invoke_refactoring_perf_security_compat.md)
 - [#130: Poetry から uv へのパッケージマネージャ移行](completed/130_migrate_package_manager_from_poetry_to_uv.md)
 - [#128: files / endpoints リファクタリング — パフォーマンス・セキュリティ・互換残存・共通化・デッドコード棚卸し](completed/128_files_endpoints_refactoring_perf_security_compat.md)
+- [#133: PostgreSQL / Redis Docker auto-start ロジックを repom に集約する](completed/133_move_docker_auto_start_logic_into_repom.md)
