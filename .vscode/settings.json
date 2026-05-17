@@ -1,11 +1,17 @@
 {
   "editor.wordWrap": "on",
   "python.envFile": "${workspaceFolder}/.env",
-  "[python]": {
-    "editor.defaultFormatter": "ms-python.autopep8"
+  "terminal.integrated.env.windows": {
+    "VIRTUAL_ENV_DISABLE_PROMPT": "1"
   },
-  "esbonio.sphinx.confDir": "${workspaceFolder}",
-  "esbonio.sphinx.buildDir": "${workspaceFolder}/_build",
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.organizeImports": "never",
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
   "workbench.colorCustomizations": {
     "tab.activeBackground": "#666666cc",
     "activityBar.activeBackground": "#fa1b49",
@@ -27,5 +33,4 @@
     "titleBar.inactiveForeground": "#e7e7e799"
   },
   "peacock.color": "#dd0531",
-  "makefile.configureOnOpen": false
 }
