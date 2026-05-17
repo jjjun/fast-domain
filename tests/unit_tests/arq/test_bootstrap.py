@@ -1,14 +1,15 @@
 """Unit tests for Redis bootstrap lifespan."""
 
+from unittest.mock import patch
+
 import pytest
 from fastapi import FastAPI
-from unittest.mock import MagicMock, patch
 
 from fast_domain.config import config
 
 
 class TestRedisBootstrapLifespan:
-    """Tests for redis_bootstrap_lifespan and bootstrap helpers."""
+    """Tests for redis_bootstrap_lifespan and ensure_redis_running."""
 
     @pytest.mark.asyncio
     async def test_bootstrap_lifespan_calls_ensure_redis_running(self):
@@ -24,16 +25,49 @@ class TestRedisBootstrapLifespan:
         original_enable = config.arq.enable
         try:
             config.arq.enable = False
-            with patch("repom.redis.manage.RedisManager") as mock_manager:
-                with patch("repom.redis.manage.generate") as mock_generate:
-                    from fast_domain.arq.bootstrap import ensure_redis_running
+            with patch("repom.redis.manage.ensure_running") as ensure_running:
+                from fast_domain.arq.bootstrap import ensure_redis_running
 
-                    ensure_redis_running()
+                ensure_redis_running()
 
-                    mock_manager.assert_not_called()
-                    mock_generate.assert_not_called()
+                ensure_running.assert_not_called()
         finally:
             config.arq.enable = original_enable
+
+    def test_ensure_redis_running_disabled_when_auto_start_false(self):
+        original_enable = config.arq.enable
+        original_auto_start = config.arq.redis_docker_auto_start
+        try:
+            config.arq.enable = True
+            config.arq.redis_docker_auto_start = False
+            with patch("repom.redis.manage.ensure_running") as ensure_running:
+                from fast_domain.arq.bootstrap import ensure_redis_running
+
+                ensure_redis_running()
+
+                ensure_running.assert_not_called()
+        finally:
+            config.arq.enable = original_enable
+            config.arq.redis_docker_auto_start = original_auto_start
+
+    def test_ensure_redis_running_delegates_to_repom_with_configured_timeout(self):
+        original_enable = config.arq.enable
+        original_auto_start = config.arq.redis_docker_auto_start
+        original_timeout = config.arq.redis_docker_start_timeout
+        try:
+            config.arq.enable = True
+            config.arq.redis_docker_auto_start = True
+            config.arq.redis_docker_start_timeout = 12
+            with patch("repom.redis.manage.ensure_running") as ensure_running:
+                from fast_domain.arq.bootstrap import ensure_redis_running
+
+                ensure_redis_running()
+
+                ensure_running.assert_called_once_with(timeout_seconds=12)
+        finally:
+            config.arq.enable = original_enable
+            config.arq.redis_docker_auto_start = original_auto_start
+            config.arq.redis_docker_start_timeout = original_timeout
 
     @pytest.mark.asyncio
     async def test_bootstrap_lifespan_propagates_bootstrap_error(self):
@@ -48,19 +82,3 @@ class TestRedisBootstrapLifespan:
             with pytest.raises(RuntimeError, match="bootstrap failed"):
                 async with redis_bootstrap_lifespan(app):
                     pass
-
-    def test_start_redis_manager_uses_configured_wait_timeout(self):
-        from fast_domain.arq.bootstrap import _start_redis_manager
-
-        manager = type("DummyManager", (), {})()
-        original_wait_for_service = MagicMock()
-        manager.wait_for_service = original_wait_for_service
-        manager.start = lambda: manager.wait_for_service()
-
-        original_timeout = config.arq.redis_docker_start_timeout
-        try:
-            config.arq.redis_docker_start_timeout = 12
-            _start_redis_manager(manager)
-            original_wait_for_service.assert_called_once_with(max_retries=12)
-        finally:
-            config.arq.redis_docker_start_timeout = original_timeout
