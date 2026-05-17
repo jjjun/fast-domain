@@ -13,7 +13,7 @@ class TestGetRedisPool:
 
     @pytest.mark.asyncio
     async def test_get_redis_pool_creates_new_pool(self):
-        """Redis Pool が作成されることを確認"""
+        """Redis Pool が repom_config.redis.* から接続値を取って作成されることを確認"""
         # Setup: dependencies モジュールの _redis_pool をリセット
         import fast_domain.arq.dependencies as deps
         deps._redis_pool = None
@@ -22,25 +22,27 @@ class TestGetRedisPool:
         mock_pool = AsyncMock()
         mock_create_pool = AsyncMock(return_value=mock_pool)
 
-        with patch("fast_domain.config.config") as mock_config:
-            mock_config.arq.enable = True
-            mock_config.arq.redis_host = "localhost"
-            mock_config.arq.redis_port = 6379  # Mock: 標準ポート
-            mock_config.arq.redis_database = 0
+        with patch("fast_domain.config.config") as mock_fd_config:
+            mock_fd_config.arq.enable = True
 
-            with patch("arq.create_pool", mock_create_pool):
-                with patch("arq.connections.RedisSettings") as mock_redis_settings:
-                    # Test
-                    pool = await deps.get_redis_pool()
+            with patch("repom.config.config") as mock_repom_config:
+                mock_repom_config.redis.host = "localhost"
+                mock_repom_config.redis.port = 6379  # Mock: 標準ポート
+                mock_repom_config.redis.database = 0
 
-                    # Assert
-                    assert pool == mock_pool
-                    mock_redis_settings.assert_called_once_with(
-                        host="localhost",
-                        port=6379,
-                        database=0,
-                    )
-                    mock_create_pool.assert_called_once()
+                with patch("arq.create_pool", mock_create_pool):
+                    with patch("arq.connections.RedisSettings") as mock_redis_settings:
+                        # Test
+                        pool = await deps.get_redis_pool()
+
+                        # Assert
+                        assert pool == mock_pool
+                        mock_redis_settings.assert_called_once_with(
+                            host="localhost",
+                            port=6379,
+                            database=0,
+                        )
+                        mock_create_pool.assert_called_once()
 
         # Cleanup
         deps._redis_pool = None

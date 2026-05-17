@@ -5,6 +5,7 @@ import pytest
 
 from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 from fast_domain.config import config
+from repom.config import config as repom_config
 
 # 実 Redis を使う integration test は opt-in で実行する。
 USE_REAL_REDIS = os.getenv("USE_REAL_REDIS", "false").lower() == "true"
@@ -61,18 +62,19 @@ class TestArqIntegration:
     @pytest.mark.asyncio
     @pytest.mark.skipif(not USE_REAL_REDIS, reason="USE_REAL_REDIS=true required")
     async def test_get_redis_pool_with_real_redis(self):
+        # Redis 接続値は repom.config.redis.* を真実とする (issue #134)。
         original = {
             "enable": config.arq.enable,
-            "redis_host": config.arq.redis_host,
-            "redis_port": config.arq.redis_port,
-            "redis_database": config.arq.redis_database,
+            "redis_host": repom_config.redis.host,
+            "redis_port": repom_config.redis.port,
+            "redis_database": repom_config.redis.database,
         }
 
         try:
             config.arq.enable = True
-            config.arq.redis_host = os.getenv("REDIS_HOST", "localhost")
-            config.arq.redis_port = int(os.getenv("REDIS_PORT", "6379"))
-            config.arq.redis_database = int(os.getenv("REDIS_DB", "0"))
+            repom_config.redis.host = os.getenv("REDIS_HOST", "localhost")
+            repom_config.redis.port = int(os.getenv("REDIS_PORT", "6379"))
+            repom_config.redis.database = int(os.getenv("REDIS_DB", "0"))
 
             pool = await get_redis_pool()
             result = await pool.ping()
@@ -80,6 +82,6 @@ class TestArqIntegration:
         finally:
             await close_redis_pool()
             config.arq.enable = original["enable"]
-            config.arq.redis_host = original["redis_host"]
-            config.arq.redis_port = original["redis_port"]
-            config.arq.redis_database = original["redis_database"]
+            repom_config.redis.host = original["redis_host"]
+            repom_config.redis.port = original["redis_port"]
+            repom_config.redis.database = original["redis_database"]

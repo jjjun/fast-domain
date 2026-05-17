@@ -15,6 +15,7 @@ from fast_domain.arq.invoke_bridge import (
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
+from repom.config import config as repom_config
 
 logger = logging.getLogger(__name__)
 
@@ -98,9 +99,9 @@ def build_worker_settings(
         functions = _build_functions(registry.jobs, registry.cron_jobs)
         cron_jobs = _build_cron_jobs(registry.cron_jobs)
         redis_settings = RedisSettings(
-            host=fast_domain_config.arq.redis_host,
-            port=fast_domain_config.arq.redis_port,
-            database=fast_domain_config.arq.redis_database,
+            host=repom_config.redis.host,
+            port=repom_config.redis.port,
+            database=repom_config.redis.database,
         )
 
     return WorkerSettings

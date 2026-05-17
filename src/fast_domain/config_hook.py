@@ -47,9 +47,8 @@ def hook_config(config: dataclass) -> dataclass:
         config.db.postgres_docker_start_timeout = 30
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
-        # Note: arq と repom は同じ Redis コンテナを共有します。
-        # ポート番号を変更する場合は、両方を同じ値に設定してください。
-        config.arq.redis_port = 6381  # repomと同じポート（Docker: 6381:6379）
+        # Redis 接続値は repom.config.redis に一本化 (issue #134)。
+        # ポート変更は下の `config.redis.port` 行のみで完結する。
 
         # Worker 起動時の上書き用（invoke task から env で指定可能）
         env_worker_module = os.getenv("FAST_DOMAIN_ARQ_WORKER_MODULE")

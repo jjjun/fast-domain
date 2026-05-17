@@ -11,11 +11,12 @@ Features:
 
 Configuration:
     - `config.arq.enable`: enable Arq integration
-    - `config.arq.redis_host`: Redis host
-    - `config.arq.redis_port`: Redis port
-    - `config.arq.redis_database`: Redis database
     - `config.arq.redis_docker_auto_start`: auto-start Redis on app startup
     - `config.arq.redis_docker_start_timeout`: Redis readiness wait in seconds
+
+    Redis 接続情報 (host / port / database) は :mod:`repom.config.config.redis`
+    が唯一の真実。 arq とその他のコンポーネントはここを共有して参照する
+    (issue #134)。
 
 Note:
     - When `config.arq.enable = True`, fast-domain auto-registers

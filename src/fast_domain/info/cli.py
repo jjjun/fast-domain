@@ -6,6 +6,7 @@ import os
 import sys
 
 from fast_domain.config import config as fast_domain_config
+from repom.config import config as repom_config
 from fast_domain.info.service import collect_runtime_info_sync
 
 
@@ -101,9 +102,9 @@ def display_info() -> None:
 
     print("[Arq Configuration]")
     print(f"  Enable            : {fast_domain_config.arq.enable}")
-    print(f"  Redis Host        : {fast_domain_config.arq.redis_host}")
-    print(f"  Redis Port        : {fast_domain_config.arq.redis_port}")
-    print(f"  Redis Database    : {fast_domain_config.arq.redis_database}")
+    print(f"  Redis Host        : {repom_config.redis.host}")
+    print(f"  Redis Port        : {repom_config.redis.port}")
+    print(f"  Redis Database    : {repom_config.redis.database}")
     print(f"  Docker Start Wait : {fast_domain_config.arq.redis_docker_start_timeout}")
     print(f"  Redis Status      : {test_redis_connection()}")
     print()

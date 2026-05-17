@@ -59,6 +59,7 @@ async def get_redis_pool() -> "ArqRedis":
             ) from e
 
         from fast_domain.config import config
+        from repom.config import config as repom_config
 
         if not config.arq.enable:
             raise RuntimeError(
@@ -66,13 +67,13 @@ async def get_redis_pool() -> "ArqRedis":
             )
 
         redis_settings = RedisSettings(
-            host=config.arq.redis_host,
-            port=config.arq.redis_port,
-            database=config.arq.redis_database,
+            host=repom_config.redis.host,
+            port=repom_config.redis.port,
+            database=repom_config.redis.database,
         )
 
         logger.info(
-            f"Creating Redis Pool: {config.arq.redis_host}:{config.arq.redis_port}/{config.arq.redis_database}"
+            f"Creating Redis Pool: {repom_config.redis.host}:{repom_config.redis.port}/{repom_config.redis.database}"
         )
 
         _redis_pool = await create_pool(redis_settings)

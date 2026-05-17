@@ -34,13 +34,15 @@ def clear_info_service_caches():
 
 
 def _snapshot_arq_config():
+    """Arq 設定値のスナップショット。
+
+    Redis 接続値 (host / port / database) は :mod:`repom.config.config.redis`
+    側に一本化されたため (issue #134) ここでは保存しない。
+    """
     from fast_domain.config import config
 
     return {
         "enable": config.arq.enable,
-        "redis_host": config.arq.redis_host,
-        "redis_port": config.arq.redis_port,
-        "redis_database": config.arq.redis_database,
         "redis_docker_start_timeout": config.arq.redis_docker_start_timeout,
     }
 
@@ -49,9 +51,6 @@ def _restore_arq_config(snapshot):
     from fast_domain.config import config
 
     config.arq.enable = snapshot["enable"]
-    config.arq.redis_host = snapshot["redis_host"]
-    config.arq.redis_port = snapshot["redis_port"]
-    config.arq.redis_database = snapshot["redis_database"]
     config.arq.redis_docker_start_timeout = snapshot["redis_docker_start_timeout"]
 
 
@@ -127,9 +126,6 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
     snapshot = _snapshot_arq_config()
     try:
         config.arq.enable = True
-        config.arq.redis_host = "localhost"
-        config.arq.redis_port = 6379
-        config.arq.redis_database = 0
         config.arq.redis_docker_start_timeout = 10
 
         monkeypatch.setattr(cli, "collect_runtime_info_sync", _sample_runtime_info)

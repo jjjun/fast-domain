@@ -51,22 +51,29 @@ class TestArqConfigIntegration:
         )
 
     def test_arq_config_defaults(self):
-        """ArqConfig defaults should match the documented worker entrypoint."""
+        """ArqConfig defaults should match the documented worker entrypoint.
+
+        Redis 接続値 (host / port / database) は ArqConfig が保持しないため
+        ここでは検証しない (issue #134)。 接続値は ``repom.config.config.redis``
+        を直接参照する。
+        """
         config = ArqConfig()
 
         assert config.enable is False
-        assert config.redis_host == "localhost"
-        assert config.redis_port == 6379
-        assert config.redis_database == 0
         assert config.redis_docker_start_timeout == 30
         assert config.worker_module == "fast_domain.arq.worker.WorkerSettings"
         assert config.cron_enabled is True
+
+    def test_arq_config_does_not_redefine_redis_connection_fields(self):
+        """ArqConfig は Redis 接続フィールドを持たない (issue #134)。"""
+        config = ArqConfig()
+        for attr in ("redis_host", "redis_port", "redis_database"):
+            assert not hasattr(config, attr), (
+                f"ArqConfig should not redefine {attr}; "
+                "Redis connection values live on repom.config.config.redis"
+            )
 
     def test_fast_domain_config_root_path_set(self):
         """fast-domain の root_path が正しく設定されているか"""
         assert fast_domain_config.root_path is not None
         assert len(fast_domain_config.root_path) > 0
-
-    def test_arq_uses_same_redis_port_as_repom(self):
-        """arq と repom が同じ Redis ポートを使用しているか（統合性チェック）"""
-        assert fast_domain_config.arq.redis_port == repom_config.redis.port
