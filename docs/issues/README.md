@@ -201,3 +201,6 @@ Fast Domain プロジェクトの問題管理。
 - [#138: asset link repository helper を fast-domain assets に追加する](completed/138_asset_link_repository_helpers.md)
 - [#139: image asset link lifecycle helper を fast-domain assets に追加する](completed/139_image_asset_link_lifecycle_helpers.md)
 - [#140: uploaded asset create-or-link helper と role-aware title resolver を追加する](completed/140_asset_create_followup_uploaded_helpers_and_role_title.md)
+- [#141: 例外 contract と FastAPI handler helper を fast-domain に追加する](completed/141_exception_contract_and_handler_helpers.md)
+- [#142: asset link cleanup registry を fast-domain assets に追加する](completed/142_asset_link_cleanup_registry.md)
+- [#143: child thumbnail asset ingestion loop を fast-domain assets に追加する](completed/143_child_thumbnail_asset_ingestion_loop.md)

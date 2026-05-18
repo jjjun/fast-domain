@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from fast_domain.exception_handlers import (
+    DEFAULT_EXCEPTION_STATUS_CODES,
+    build_exception_handler,
+    exception_handlers_lifespan,
+    register_exception_handlers,
+)
+from fast_domain.exceptions import (
+    ConflictError,
+    DuplicateResourceError,
+    ExternalAPIPaymentRequiredError,
+    ResourceNotFoundError,
+    ValidationError,
+)
+
+
+class ProjectOnlyError(Exception):
+    pass
+
+
+def test_default_exception_status_codes_include_common_service_errors():
+    assert DEFAULT_EXCEPTION_STATUS_CODES[ResourceNotFoundError] == 404
+    assert DEFAULT_EXCEPTION_STATUS_CODES[ConflictError] == 409
+    assert DEFAULT_EXCEPTION_STATUS_CODES[DuplicateResourceError] == 409
+    assert DEFAULT_EXCEPTION_STATUS_CODES[ValidationError] == 422
+    assert DEFAULT_EXCEPTION_STATUS_CODES[ExternalAPIPaymentRequiredError] == 402
+
+
+def test_register_exception_handlers_maps_default_exceptions_to_json_response():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/duplicate")
+    async def duplicate():
+        raise DuplicateResourceError("already exists")
+
+    response = TestClient(app).get("/duplicate")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "already exists"}
+
+
+def test_register_exception_handlers_accepts_project_specific_mapping():
+    app = FastAPI()
+    register_exception_handlers(app, {ProjectOnlyError: 418})
+
+    @app.get("/project")
+    async def project():
+        raise ProjectOnlyError("project-specific")
+
+    response = TestClient(app).get("/project")
+
+    assert response.status_code == 418
+    assert response.json() == {"detail": "project-specific"}
+
+
+def test_build_exception_handler_can_exclude_default_mapping():
+    handler = build_exception_handler({ProjectOnlyError: 418}, include_default=False)
+
+    assert handler.status_codes == {ProjectOnlyError: 418}
+
+
+def test_exception_handlers_lifespan_registers_handlers_on_startup():
+    app = FastAPI(lifespan=exception_handlers_lifespan())
+
+    @app.get("/validation")
+    async def validation():
+        raise ValidationError("bad input")
+
+    with TestClient(app) as client:
+        response = client.get("/validation")
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "bad input"}

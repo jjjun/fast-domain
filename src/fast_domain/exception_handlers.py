@@ -1,0 +1,100 @@
+"""FastAPI exception handler helpers for fast-domain service exceptions."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import Request
+from starlette.responses import JSONResponse
+
+from fast_domain.exceptions import (
+    ConflictError,
+    DuplicateResourceError,
+    ExternalAPIPaymentRequiredError,
+    PermissionDeniedError,
+    ResourceNotFoundError,
+    ValidationError,
+)
+
+DEFAULT_EXCEPTION_STATUS_CODES: dict[type[Exception], int] = {
+    ResourceNotFoundError: 404,
+    PermissionDeniedError: 403,
+    ConflictError: 409,
+    DuplicateResourceError: 409,
+    ValidationError: 422,
+    ExternalAPIPaymentRequiredError: 402,
+}
+
+ExceptionHandler = Callable[[Request, Exception], Awaitable[JSONResponse]]
+
+
+def merge_exception_status_codes(
+    status_codes: Mapping[type[Exception], int] | None = None,
+    *,
+    include_default: bool = True,
+) -> dict[type[Exception], int]:
+    merged: dict[type[Exception], int] = {}
+    if include_default:
+        merged.update(DEFAULT_EXCEPTION_STATUS_CODES)
+    if status_codes:
+        merged.update(status_codes)
+    return merged
+
+
+def build_exception_handler(
+    status_codes: Mapping[type[Exception], int] | None = None,
+    *,
+    include_default: bool = True,
+) -> ExceptionHandler:
+    resolved_status_codes = merge_exception_status_codes(
+        status_codes,
+        include_default=include_default,
+    )
+
+    async def handler(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(
+            status_code=resolved_status_codes.get(type(exc), 500),
+            content={"detail": str(exc)},
+        )
+
+    handler.status_codes = resolved_status_codes  # type: ignore[attr-defined]
+    return handler
+
+
+def register_exception_handlers(
+    app: Any,
+    status_codes: Mapping[type[Exception], int] | None = None,
+    *,
+    include_default: bool = True,
+) -> None:
+    resolved_status_codes = merge_exception_status_codes(
+        status_codes,
+        include_default=include_default,
+    )
+    handler = build_exception_handler(
+        resolved_status_codes,
+        include_default=False,
+    )
+    for exception_type in resolved_status_codes:
+        app.add_exception_handler(exception_type, handler)
+    if hasattr(app, "middleware_stack"):
+        app.middleware_stack = None
+
+
+def exception_handlers_lifespan(
+    status_codes: Mapping[type[Exception], int] | None = None,
+    *,
+    include_default: bool = True,
+) -> Callable[..., Any]:
+    @asynccontextmanager
+    async def lifespan(app: Any):
+        register_exception_handlers(
+            app,
+            status_codes,
+            include_default=include_default,
+        )
+        yield
+
+    return lifespan

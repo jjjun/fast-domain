@@ -209,8 +209,9 @@ generic helper functions for common link row operations:
   - scores image asset links from image dimensions and source/preferred flags
   - marks a link as seen or missing
   - restores a soft-deleted link when the source appears again and the asset is active
-- `fast_domain.assets.services.asset_ingestion_loops.sync_role_asset_links`
-  - runs a callback-based image ingestion loop for `(role, source_url)` pairs
+- `fast_domain.assets.services.asset_ingestion_loops`
+  - `sync_role_asset_links` runs a callback-based image ingestion loop for `(role, source_url)` pairs
+  - `sync_child_thumbnail_asset_links` runs a callback-based child-record thumbnail ingestion loop
 
 These helpers expect project-owned link models to provide the fields they use,
 such as parent id, `asset_item_id`, `role`, `source_url`, lifecycle timestamps,

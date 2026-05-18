@@ -3,7 +3,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from fast_domain.assets.services.asset_ingestion_loops import sync_role_asset_links
+from fast_domain.assets.services.asset_ingestion_loops import (
+    sync_child_thumbnail_asset_links,
+    sync_role_asset_links,
+)
 from fast_domain.assets.services.asset_link_lifecycle import (
     asset_quality_score,
     has_active_asset,
@@ -169,3 +172,161 @@ def test_sync_role_asset_links_handles_ingest_error_and_marks_role_missing():
     assert result == {"created_or_updated": 0, "soft_deleted": 1}
     assert errors == [("cover, url=https://example.com/cover.png", "download failed")]
     assert existing.is_current_source is False
+
+
+def test_sync_child_thumbnail_asset_links_creates_link_and_sets_ready_status():
+    session = _Session()
+    record = SimpleNamespace(id=7, thumbnail_url="https://example.com/thumb.png", status=None)
+    asset = _asset(asset_id=12, width=20, height=20)
+
+    def make_link(parent_id, asset_item_id, role, source_url):
+        return _Link(
+            child_id=parent_id,
+            asset_item_id=asset_item_id,
+            role=role,
+            source_url=source_url,
+            is_deleted=False,
+            is_current_source=False,
+            is_preferred=False,
+        )
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=make_link,
+        role="thumbnail",
+        ingest_image=lambda url: asset,
+        is_valid_url=lambda url: url.startswith("https://"),
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+    )
+
+    assert result == {"created_or_updated": 1, "soft_deleted": 0}
+    assert record.status == "ready"
+    assert session.flushed is True
+    assert session.added[0].child_id == 7
+    assert session.added[0].asset_item_id == 12
+
+
+def test_sync_child_thumbnail_asset_links_marks_empty_url_missing_and_sets_empty_status():
+    session = _Session()
+    record = SimpleNamespace(id=7, thumbnail_url="", status=None)
+    existing = _Link(
+        child_id=7,
+        role="thumbnail",
+        source_url="https://example.com/old.png",
+        is_deleted=False,
+        is_current_source=True,
+        is_preferred=False,
+        asset_item=_asset(asset_id=4),
+    )
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[existing],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=lambda *args: None,
+        role="thumbnail",
+        ingest_image=lambda url: None,
+        is_valid_url=lambda url: True,
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 1}
+    assert record.status == "empty"
+    assert existing.is_current_source is False
+    assert session.flushed is True
+
+
+def test_sync_child_thumbnail_asset_links_reuses_active_link_and_marks_old_url_missing():
+    session = _Session()
+    record = SimpleNamespace(id=7, thumbnail_url="https://example.com/current.png", status=None)
+    active = _Link(
+        child_id=7,
+        role="thumbnail",
+        source_url="https://example.com/current.png",
+        is_deleted=False,
+        is_current_source=False,
+        is_preferred=False,
+        asset_item=_asset(asset_id=4),
+    )
+    old = _Link(
+        child_id=7,
+        role="thumbnail",
+        source_url="https://example.com/old.png",
+        is_deleted=False,
+        is_current_source=True,
+        is_preferred=False,
+        asset_item=_asset(asset_id=5),
+    )
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[active, old],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=lambda *args: None,
+        role="thumbnail",
+        ingest_image=lambda url: None,
+        is_valid_url=lambda url: True,
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 1}
+    assert record.status == "ready"
+    assert active.is_current_source is True
+    assert old.is_current_source is False
+    assert session.flushed is True
+
+
+def test_sync_child_thumbnail_asset_links_handles_ingest_error_with_callback():
+    session = _Session()
+    errors = []
+    record = SimpleNamespace(id=7, thumbnail_url="https://example.com/current.png", status=None)
+    existing = _Link(
+        child_id=7,
+        role="thumbnail",
+        source_url="https://example.com/old.png",
+        is_deleted=False,
+        is_current_source=True,
+        is_preferred=False,
+        asset_item=_asset(asset_id=5),
+    )
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[existing],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=lambda *args: None,
+        role="thumbnail",
+        ingest_image=lambda url: (_ for _ in ()).throw(ServiceError("download failed")),
+        is_valid_url=lambda url: True,
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+        failure_label=lambda item: f"record={item.id}",
+        on_ingest_error=lambda label, exc: errors.append((label, str(exc))),
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 1}
+    assert record.status == "missing"
+    assert errors == [("record=7, url=https://example.com/current.png", "download failed")]
+    assert existing.is_current_source is False
+    assert session.flushed is True

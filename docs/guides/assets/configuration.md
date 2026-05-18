@@ -212,6 +212,28 @@ def cleanup(session: Session, asset_id: int) -> None:
     ...
 ```
 
+Projects that only need to soft-delete or purge project-owned asset link rows
+can use `fast_domain.assets.cleanup.AssetLinkRegistry` from these hooks:
+
+```python
+from fast_domain.assets.cleanup import asset_link_registry
+
+asset_link_registry.register(MyAssetLinkModel)
+asset_link_registry.register(MyOtherAssetLinkModel, asset_fk="asset_id")
+
+
+async def soft_delete_cleanup(session: AsyncSession, asset_id: int) -> None:
+    await asset_link_registry.async_soft_delete_for_asset(session, asset_id)
+
+
+def purge_cleanup(session: Session, asset_id: int) -> None:
+    asset_link_registry.purge_for_asset(session, asset_id)
+```
+
+The registry only knows how to dispatch generic bulk operations by asset foreign
+key. Relation meaning, role policy, and any non-link cleanup remain project
+responsibilities.
+
 `thumbnail_allowed_hosts`
 : Host allowlist for automatic YouTube thumbnail downloads. Keep this narrow unless a project-specific metadata fetcher returns other trusted thumbnail hosts.
 
@@ -428,6 +450,7 @@ The generic core stays asset-centric:
 
 - Generic asset row lifecycle belongs in `fast-domain`
 - Project relation cleanup belongs in the consumer project
+- Generic asset link cleanup dispatch can use `fast_domain.assets.cleanup`
 
 If a behavior depends on project-only tables or relation meaning, inject it through the cleanup hooks instead of adding it to `fast_domain.assets`.
 

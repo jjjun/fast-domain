@@ -54,12 +54,20 @@ class DuplicateResourceError(ServiceError):
     """Raised when a resource conflicts with an existing unique identity."""
 
 
+class ConflictError(ServiceError):
+    """Raised when the requested operation conflicts with current state."""
+
+
 class ValidationError(ServiceError):
     """Raised when input validation fails."""
 
 
 class ExternalAPIError(ServiceError):
     """Raised when an upstream API call fails."""
+
+
+class ExternalAPIPaymentRequiredError(ExternalAPIError):
+    """Raised when an upstream API requires a paid plan or quota upgrade."""
 
 
 class PermissionDeniedError(ServiceError):

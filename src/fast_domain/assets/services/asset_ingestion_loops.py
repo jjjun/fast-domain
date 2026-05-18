@@ -18,6 +18,8 @@ AssetIngestor = Callable[[str], Any]
 AssetLinkFactory = Callable[[int, int, Any, str], Any]
 FailureLabelFactory = Callable[[Any], str]
 ServiceErrorHandler = Callable[[str, ServiceError], None]
+SourceUrlGetter = Callable[[Any], str]
+StatusSetter = Callable[[Any, str], None]
 
 
 def sync_role_asset_links(
@@ -92,6 +94,103 @@ def sync_role_asset_links(
             marked = mark_link_missing(link, now=now)
             soft_deleted += int(marked)
             changed = changed or marked
+
+    if changed:
+        session.flush()
+
+    return {
+        "created_or_updated": created_or_updated,
+        "soft_deleted": soft_deleted,
+    }
+
+
+def sync_child_thumbnail_asset_links(
+    *,
+    session: Any,
+    records: list[Any],
+    existing_links: list[Any],
+    parent_id_attr: str,
+    get_source_url: SourceUrlGetter,
+    set_status: StatusSetter,
+    make_link: AssetLinkFactory,
+    role: Any,
+    ingest_image: AssetIngestor,
+    is_valid_url: Callable[[str], bool],
+    status_empty: str,
+    status_missing: str,
+    status_ready: str,
+    failure_label: FailureLabelFactory | None = None,
+    on_ingest_error: ServiceErrorHandler | None = None,
+) -> dict[str, int]:
+    now = datetime.now(UTC)
+    created_or_updated = 0
+    soft_deleted = 0
+    changed = False
+    links_by_record: dict[int, list[Any]] = {}
+    for link in existing_links:
+        links_by_record.setdefault(getattr(link, parent_id_attr), []).append(link)
+
+    for record in records:
+        record_links = links_by_record.get(record.id, [])
+        link_by_url = {link.source_url: link for link in record_links}
+        source_url = get_source_url(record)
+
+        if not source_url or not is_valid_url(source_url):
+            for link in record_links:
+                marked = mark_link_missing(link, now=now)
+                soft_deleted += int(marked)
+                changed = changed or marked
+            set_status(record, status_empty if not source_url else status_missing)
+            changed = True
+            continue
+
+        existing = link_by_url.get(source_url)
+        if existing is not None and not _is_deleted(existing) and has_active_asset(existing):
+            mark_link_seen(existing, asset=existing.asset_item, now=now)
+            set_status(record, status_ready)
+            changed = True
+            for link in record_links:
+                if link.source_url != source_url:
+                    marked = mark_link_missing(link, now=now)
+                    soft_deleted += int(marked)
+                    changed = changed or marked
+            continue
+
+        try:
+            asset = ingest_image(source_url)
+        except ServiceError as exc:
+            if on_ingest_error is None:
+                raise
+            label = failure_label(record) if failure_label is not None else str(record.id)
+            on_ingest_error(f"{label}, url={source_url}", exc)
+            for link in record_links:
+                marked = mark_link_missing(link, now=now)
+                soft_deleted += int(marked)
+                changed = changed or marked
+            set_status(record, status_missing)
+            changed = True
+            continue
+
+        link = _upsert_asset_link(
+            session=session,
+            existing=existing,
+            parent_id=record.id,
+            asset=asset,
+            role=role,
+            source_url=source_url,
+            make_link=make_link,
+            now=now,
+        )
+        link_by_url[source_url] = link
+        links_by_record.setdefault(record.id, []).append(link)
+        set_status(record, status_ready)
+        changed = True
+        created_or_updated += 1
+        for old_link in record_links:
+            if old_link.source_url != source_url:
+                marked = mark_link_missing(old_link, now=now)
+                soft_deleted += int(marked)
+                changed = changed or marked
 
     if changed:
         session.flush()

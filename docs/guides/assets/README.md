@@ -241,6 +241,7 @@ tags, or missing associations are reported in `failed_pairs`.
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
 - Services: `src/fast_domain/assets/services/`
+- Cleanup registry: `src/fast_domain/assets/cleanup.py`
 
 ## YouTube Downloads
 
