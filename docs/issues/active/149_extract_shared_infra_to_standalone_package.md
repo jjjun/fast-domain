@@ -45,10 +45,11 @@
 
 ### repom
 
-`codex/basekit-integration` branch に `basekit` 採用を push 済み。
+`codex/basekit-integration` branch の `basekit` 採用 PR を merge 済み。
 
 - commit: `aa16507 Use basekit for shared config and logging`
-- PR: `https://github.com/jjjun/repom/pull/28`
+- merge commit: `ad44f96 Merge pull request #28 from jjjun/codex/basekit-integration`
+- PR: `https://github.com/jjjun/repom/pull/28`（merged）
 - `repom._.config_hook` は `basekit.config_hook` の互換 re-export に変更
 - `repom.logging` は `basekit.logging` を利用する互換 wrapper に変更
 - `repom` 自身は引き続き `repom.logging.get_logger` を公開する
@@ -60,7 +61,7 @@
 - commit: `006c75f Adopt basekit shared config dependency`
 - `FastDomainConfig` は `basekit.config_hook.Config` を直接継承する
 - `get_config_from_hook` も `basekit.config_hook` から直接 import する
-- `submod/repom` は `aa16507` を参照する
+- `submod/repom` は repom merge commit `ad44f96` を参照する
 
 ## 検証済み
 
@@ -82,15 +83,13 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 
 ## 残作業
 
-1. `repom` 側の PR #28 (`codex/basekit-integration`) を review / merge する。
-2. `fast-domain` の `submod/repom` を、repom merge 後の main commit に更新する。
-3. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
+1. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
    - 短期: `repom.logging` 互換 wrapper のまま維持
    - 中期: `basekit.logging` 直利用、または `fast_domain` 側 wrapper を再設計
-4. `mine-py` に `basekit` を導入する。
+2. `mine-py` に `basekit` を導入する。
    - config hook 系の import を `basekit.config_hook` に寄せる
    - logging 系の import を `repom.logging` から段階的に移行する
-5. `basekit` の PyPI 公開、release policy、README / guide の追加整備は今回の作業対象外とする。
+3. `basekit` の PyPI 公開、release policy、README / guide の追加整備は今回の作業対象外とする。
 
 ## 関連 proposal
 

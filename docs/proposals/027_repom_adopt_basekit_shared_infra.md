@@ -7,7 +7,7 @@
 | ID | 027 |
 | Target package | `repom` |
 | Type | `migration / contract` |
-| Status | `proposed` |
+| Status | `implemented` |
 | Created | 2026-05-18 |
 | Updated | 2026-05-18 |
 
@@ -42,7 +42,8 @@
 
 - branch: `codex/basekit-integration`
 - commit: `aa16507 Use basekit for shared config and logging`
-- PR: `https://github.com/jjjun/repom/pull/28`
+- PR: `https://github.com/jjjun/repom/pull/28`（merged）
+- merge commit: `ad44f96 Merge pull request #28 from jjjun/codex/basekit-integration`
 
 ### Problem
 
@@ -120,8 +121,8 @@ from basekit.config_hook import (
 ## Migration or rollout notes
 
 1. `basekit` を public repository として push する
-2. `repom` の PR #28 (`codex/basekit-integration`) を review / merge する
-3. `fast-domain` の `submod/repom` を merge 後の `repom/main` に更新する
+2. `repom` の PR #28 (`codex/basekit-integration`) を merge する（完了）
+3. `fast-domain` の `submod/repom` を merge 後の `repom/main` に更新する（完了）
 4. fast-domain / mine-py の direct import を段階的に `basekit` へ寄せる
 5. 互換 re-export / wrapper の削除時期は別 issue で扱う
 
@@ -145,14 +146,17 @@ from basekit.config_hook import (
 - `py-` prefix は使わない方針に決定
 - `basekit` repository は public として作成済み
 - `basekit/main`, `repom/codex/basekit-integration`, `fast-domain/main` へ初期反映済み
-- `repom` PR #28 を作成済み
+- `repom` PR #28 を merge 済み
+
+### 2026-05-18 - merge
+
+- `repom` PR #28 を merge
+- fast-domain の `submod/repom` を repom main merge commit `ad44f96` に更新
 
 ---
 
 ## Decision
 
-<!--
-- Decision: Accepted / Rejected / Withdrawn / Implemented
-- Date:
-- Related issue / PR:
--->
+- Decision: Implemented
+- Date: 2026-05-18
+- Related issue / PR: `https://github.com/jjjun/repom/pull/28`
