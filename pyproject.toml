@@ -6,6 +6,7 @@ authors = [{ name = "jj", email = "soft.management943@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [
+  "basekit",
   "fastapi>=0.136.1,<0.137.0",
   "uvicorn>=0.46.0,<0.47.0",
   "repom",
@@ -50,6 +51,7 @@ dev = [
 ]
 
 [tool.uv.sources]
+basekit = { path = "../basekit", editable = true }
 repom = { path = "./submod/repom", editable = true }
 
 [tool.ruff]

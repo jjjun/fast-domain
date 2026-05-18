@@ -5,8 +5,9 @@ from pathlib import Path
 
 
 def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
-    from fast_domain.config_hook import hook_config_runtime_check
     from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config_runtime_check
 
     config = hook_config_runtime_check(RepomConfig())
 
@@ -104,7 +105,7 @@ def test_hook_config_applies_server_port_env(monkeypatch) -> None:
 
 
 def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
-    from repom._.config_hook import Config, ConfigHookLoadError, get_config_from_hook
+    from basekit.config_hook import Config, ConfigHookLoadError, get_config_from_hook
 
     monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:not_found")
 
