@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
+from io import BytesIO
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import UploadFile
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -9,7 +11,9 @@ from fast_domain.assets.models.asset_item import (
     AssetVerificationStatus,
     AssetVisibility,
 )
+from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
@@ -18,8 +22,16 @@ from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
+from fast_domain.exceptions import DuplicateResourceError
 
 pytestmark = pytest.mark.anyio
+
+_MINIMAL_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03"
+    b"\x08\x02\x00\x00\x00\x12\x16\xf1M\x00\x00\x00\x16IDATx\x9cc\xfc\xcf"
+    b"\xc0\xc0\xc0\xc0\xc0\xc4\xc0\xc0\xc0\x00\x00\r\x1d\x01\x03j\xc2\x9b\xe9"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 def _add_youtube_asset(
@@ -235,3 +247,155 @@ async def test_get_or_create_link_asset_uses_fallback_metadata_when_fetch_fails(
     assert asset.link.url == "https://example.com/article"
     assert asset.link.site_name == ""
     assert metadata == {}
+
+
+async def test_get_or_create_uploaded_image_asset_reuses_active_asset_without_upload(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    identity_type, identity_key = AssetIdentityService.build_file_identity_from_bytes(_MINIMAL_PNG)
+    existing = AssetItemModel(
+        title="Existing Image",
+        type=AssetType.IMAGE,
+        identity_type=identity_type,
+        identity_key=identity_key,
+        meta={},
+        storage_path="assets/general/existing.png",
+        size_bytes=len(_MINIMAL_PNG),
+        note="",
+        verification_status=AssetVerificationStatus.NOT_REQUIRED,
+        visibility=AssetVisibility.PUBLIC,
+        source="first-domain",
+    )
+    db_test.add(existing)
+    db_test.flush()
+    existing.image = AssetItemImageModel(asset_item_id=existing.id, width=2, height=3)
+    db_test.add(existing.image)
+    db_test.commit()
+    upload_mock = AsyncMock()
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        upload_mock,
+    )
+
+    asset = await AssetCreateService().get_or_create_uploaded_image_asset(
+        db_test,
+        file=UploadFile(filename="same.png", file=BytesIO(_MINIMAL_PNG)),
+        upload_group="anime",
+        source="second-domain",
+    )
+
+    assert asset.id == existing.id
+    assert asset.source == "first-domain"
+    assert asset.image.width == 2
+    assert asset.image.height == 3
+    upload_mock.assert_not_called()
+
+
+async def test_get_or_create_uploaded_image_asset_creates_and_flushes(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        AsyncMock(
+            return_value={
+                "file_path": "C:/tmp/uploads/assets/anime/poster.png",
+                "relative_path": "assets/anime/poster.png",
+                "file_size": len(_MINIMAL_PNG),
+                "file_extension": ".png",
+                "mime_type": "image/png",
+            }
+        ),
+    )
+
+    asset = await AssetCreateService().get_or_create_uploaded_image_asset(
+        db_test,
+        file=UploadFile(filename="poster.png", file=BytesIO(_MINIMAL_PNG)),
+        upload_group="anime",
+        source="ani_video",
+        meta_extra={"source_url": "https://example.com/poster.png"},
+        visibility=AssetVisibility.PUBLIC,
+        width=2,
+        height=3,
+    )
+
+    assert asset.id is not None
+    assert asset.type == AssetType.IMAGE
+    assert asset.title == "poster"
+    assert asset.storage_path == "assets/anime/poster.png"
+    assert asset.meta == {"source_url": "https://example.com/poster.png"}
+    assert asset.visibility == AssetVisibility.PUBLIC
+    assert asset.source == "ani_video"
+    assert asset.image.width == 2
+    assert asset.image.height == 3
+
+
+async def test_get_or_create_uploaded_image_asset_rejects_deleted_duplicate(db_test):
+    identity_type, identity_key = AssetIdentityService.build_file_identity_from_bytes(_MINIMAL_PNG)
+    deleted = AssetItemModel(
+        title="Deleted Image",
+        type=AssetType.IMAGE,
+        identity_type=identity_type,
+        identity_key=identity_key,
+        meta={},
+        storage_path="assets/general/deleted.png",
+        size_bytes=len(_MINIMAL_PNG),
+        note="",
+        verification_status=AssetVerificationStatus.NOT_REQUIRED,
+        visibility=AssetVisibility.AUTHENTICATED,
+        source="first-domain",
+        deleted_at=datetime.now(timezone.utc),
+    )
+    db_test.add(deleted)
+    db_test.commit()
+
+    with pytest.raises(DuplicateResourceError):
+        await AssetCreateService().get_or_create_uploaded_image_asset(
+            db_test,
+            file=UploadFile(filename="same.png", file=BytesIO(_MINIMAL_PNG)),
+            upload_group="anime",
+            source="second-domain",
+        )
+
+
+async def test_get_or_create_uploaded_video_asset_creates_video_detail(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    content = b"fake mp4 bytes"
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        AsyncMock(
+            return_value={
+                "file_path": "C:/tmp/uploads/assets/anime/clip.mp4",
+                "relative_path": "assets/anime/clip.mp4",
+                "file_size": len(content),
+                "file_extension": ".mp4",
+                "mime_type": "video/mp4",
+            }
+        ),
+    )
+
+    asset = await AssetCreateService().get_or_create_uploaded_video_asset(
+        db_test,
+        file=UploadFile(filename="clip.mp4", file=BytesIO(content)),
+        upload_group="anime",
+        source="ani_video",
+        title="Clip",
+        width=1920,
+        height=1080,
+        fps=30,
+        duration_ms=1234,
+        codec="h264",
+    )
+
+    assert asset.type == AssetType.VIDEO
+    assert asset.title == "Clip"
+    assert asset.verification_status == AssetVerificationStatus.PENDING
+    assert isinstance(asset.video, AssetItemVideoModel)
+    assert asset.video.width == 1920
+    assert asset.video.height == 1080
+    assert asset.video.fps == 30
+    assert asset.video.duration_ms == 1234
+    assert asset.video.codec == "h264"

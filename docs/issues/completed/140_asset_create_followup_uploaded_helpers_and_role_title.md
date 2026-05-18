@@ -2,6 +2,7 @@
 
 ## ステータス
 - **作成日**: 2026-05-18
+- **完了日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 中
 
@@ -98,11 +99,18 @@ class AssetTitleService:
 7. assets guide / usage に consumer project 向け helper と責務分界を追記する。
 
 ## 完了基準
-- YouTube / Link の既存 create-or-get API と重複していない
-- uploaded image / video の create-or-link helper が public API として利用できる
-- file identity、soft-deleted duplicate、upload cleanup、visibility、source、meta_extra の contract がテストされている
-- role-aware title resolver が `AssetTitleService` に追加されている
-- mine-py の `ani_video` asset create helper を削減できる API になっている
+- [x] YouTube / Link の既存 create-or-get API と重複していない
+- [x] uploaded image / video の create-or-link helper が public API として利用できる
+- [x] file identity、soft-deleted duplicate、upload cleanup、visibility、source、meta_extra の contract がテストされている
+- [x] role-aware title resolver が `AssetTitleService` に追加されている
+- [x] mine-py の `ani_video` asset create helper を削減できる API になっている
+
+## 実装結果
+- `AssetCreateService.get_or_create_uploaded_image_asset(...)` を追加した。
+- `AssetCreateService.get_or_create_uploaded_video_asset(...)` を追加した。
+- `AssetTitleService.resolve_role_title(...)` を追加した。
+- `tests/integration_tests/assets/test_asset_create_or_get_service.py` に uploaded image/video helper の coverage を追加した。
+- `tests/unit_tests/assets/test_asset_title_service.py` に role title resolver の coverage を追加した。
 
 ## 関連ドキュメント
 - `docs/guides/assets/README.md`

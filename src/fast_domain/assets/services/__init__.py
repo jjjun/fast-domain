@@ -2,8 +2,16 @@
 
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
+from fast_domain.assets.services.asset_ingestion_loops import sync_role_asset_links
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.assets.services.asset_link_lifecycle import (
+    asset_quality_score,
+    has_active_asset,
+    mark_link_missing,
+    mark_link_seen,
+    score_asset_link,
+)
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from fast_domain.assets.services.asset_restore_service import (
     AssetRestoreResult,
@@ -24,6 +32,11 @@ __all__ = [
     "AsyncAssetRestoreService",
     "AssetIdentityService",
     "AssetItemService",
+    "asset_quality_score",
+    "has_active_asset",
+    "mark_link_missing",
+    "mark_link_seen",
+    "score_asset_link",
     "AssetPurgeService",
     "AssetRestoreResult",
     "AssetRestoreService",
@@ -31,5 +44,6 @@ __all__ = [
     "AssetVerificationDispatcher",
     "AssetVerificationResult",
     "AssetVerificationService",
+    "sync_role_asset_links",
     "SyncAssetIngestionService",
 ]

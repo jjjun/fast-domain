@@ -167,6 +167,8 @@ domain services:
 
 - `get_or_create_youtube_asset(session, *, video_url=None, video_id=None, source, ...)`
 - `get_or_create_link_asset(session, *, url, source, ...)`
+- `get_or_create_uploaded_image_asset(session, *, file, upload_group, source, ...)`
+- `get_or_create_uploaded_video_asset(session, *, file, upload_group, source, ...)`
 
 These helpers are not admin HTTP endpoints. They are intended for project-side
 ingestion flows that need "reuse active asset, otherwise create" semantics.
@@ -174,6 +176,7 @@ ingestion flows that need "reuse active asset, otherwise create" semantics.
 Reuse behavior:
 
 - active rows are matched by canonical identity
+- uploaded image/video identity is `content_hash`
 - YouTube identity is `video_id`
 - link identity is `normalized_url`
 - soft-deleted rows are not reused
@@ -183,9 +186,36 @@ Create behavior:
 
 - the helper creates the generic asset row and type detail row
 - `verification_status` is `not_required`
+- uploaded video uses `verification_status="pending"`
 - the supplied sync session is flushed but not committed
+- uploaded image/video helpers upload under `upload_kind="asset"`
+- uploaded files are cleaned up if DB persistence fails after upload
+- `source` is required for uploaded image/video helper calls
 - YouTube metadata extraction must provide a valid `video_id`
 - link metadata fetch failures fall back to empty metadata and still allow create
+
+### Project-Owned Asset Link Helpers
+
+Consumer projects own relation semantics such as parent model names, role
+meanings, and child-record synchronization. `fast_domain.assets` provides only
+generic helper functions for common link row operations:
+
+- `fast_domain.assets.repositories.asset_link_helpers`
+  - builds filters for parent id, `asset_item_id`, and `role`
+  - finds one link by parent id and role
+  - builds role maps or parent-id maps from link rows
+  - bulk-deletes link rows by parent ids
+- `fast_domain.assets.services.asset_link_lifecycle`
+  - scores image asset links from image dimensions and source/preferred flags
+  - marks a link as seen or missing
+  - restores a soft-deleted link when the source appears again and the asset is active
+- `fast_domain.assets.services.asset_ingestion_loops.sync_role_asset_links`
+  - runs a callback-based image ingestion loop for `(role, source_url)` pairs
+
+These helpers expect project-owned link models to provide the fields they use,
+such as parent id, `asset_item_id`, `role`, `source_url`, lifecycle timestamps,
+`is_current_source`, and `selection_score`. Role policy and child-record status
+updates remain consumer project responsibilities.
 
 ## Visibility
 

@@ -2,6 +2,7 @@
 
 ## ステータス
 - **作成日**: 2026-05-18
+- **完了日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 中
 
@@ -88,11 +89,16 @@ def bulk_delete_asset_links_by_parent_ids(
 5. assets guide に consumer project 向けの使用方針を追記する。
 
 ## 完了基準
-- fast-domain に generic asset link repository helper が追加されている
-- project-specific role 名や parent model に依存していない
-- parent column 名を変えて同一 helper を利用できる
-- soft delete 除外と include_deleted の挙動がテストされている
-- mine-py 側が `anime_shared` 固有 helper から置き換え可能な API になっている
+- [x] fast-domain に generic asset link repository helper が追加されている
+- [x] project-specific role 名や parent model に依存していない
+- [x] parent column 名を変えて同一 helper を利用できる
+- [x] soft delete 除外と include_deleted の挙動がテストされている
+- [x] mine-py 側が `anime_shared` 固有 helper から置き換え可能な API になっている
+
+## 実装結果
+- `src/fast_domain/assets/repositories/asset_link_helpers.py` を追加した。
+- `fast_domain.assets.repositories` から helper を export した。
+- `tests/unit_tests/assets/test_asset_link_helpers.py` を追加した。
 
 ## 関連ドキュメント
 - `docs/guides/assets/README.md`

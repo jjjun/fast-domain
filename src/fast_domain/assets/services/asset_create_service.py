@@ -2,8 +2,9 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 from fastapi import UploadFile
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -23,10 +24,13 @@ from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.asset_verification_dispatcher import (
     AssetVerificationDispatcher,
 )
+from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
+from fast_domain.assets.strategies.video_strategy import VideoStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.files import file_upload_service
 
 
 class AssetCreateService:
@@ -218,6 +222,81 @@ class AssetCreateService:
         session.flush()
         return asset, metadata
 
+    async def get_or_create_uploaded_image_asset(
+        self,
+        session: Session,
+        *,
+        file: UploadFile,
+        upload_group: str | None,
+        source: str,
+        title: str | None = None,
+        note: str = "",
+        meta_extra: dict[str, Any] | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        width: int = 0,
+        height: int = 0,
+    ) -> AssetItemModel:
+        if not source or not source.strip():
+            raise ValidationError("source is required for uploaded image asset")
+        strategy = ImageStrategy()
+        return await self._get_or_create_uploaded_file_asset(
+            session,
+            file=file,
+            upload_group=upload_group,
+            source=source,
+            title=title,
+            note=note,
+            meta_extra=meta_extra,
+            visibility=visibility,
+            asset_type=AssetType.IMAGE,
+            asset_label="Image",
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            strategy=strategy,
+            type_data={"width": width, "height": height},
+        )
+
+    async def get_or_create_uploaded_video_asset(
+        self,
+        session: Session,
+        *,
+        file: UploadFile,
+        upload_group: str | None,
+        source: str,
+        title: str | None = None,
+        note: str = "",
+        meta_extra: dict[str, Any] | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        width: int = 0,
+        height: int = 0,
+        fps: int = 0,
+        duration_ms: int = 0,
+        codec: str = "",
+    ) -> AssetItemModel:
+        if not source or not source.strip():
+            raise ValidationError("source is required for uploaded video asset")
+        strategy = VideoStrategy()
+        return await self._get_or_create_uploaded_file_asset(
+            session,
+            file=file,
+            upload_group=upload_group,
+            source=source,
+            title=title,
+            note=note,
+            meta_extra=meta_extra,
+            visibility=visibility,
+            asset_type=AssetType.VIDEO,
+            asset_label="Video",
+            verification_status=AssetVerificationStatus.PENDING,
+            strategy=strategy,
+            type_data={
+                "width": width,
+                "height": height,
+                "fps": fps,
+                "duration_ms": duration_ms,
+                "codec": codec,
+            },
+        )
+
     async def create_file_backed_asset(
         self,
         *,
@@ -300,6 +379,124 @@ class AssetCreateService:
                 message=f"Failed to create {asset_type.value} asset",
                 cleanup=((lambda: file_upload_service.delete_file(file_path)) if file_path else None),
             )
+
+    @staticmethod
+    async def _get_or_create_uploaded_file_asset(
+        session: Session,
+        *,
+        file: UploadFile,
+        upload_group: str | None,
+        source: str,
+        title: str | None,
+        note: str,
+        meta_extra: dict[str, Any] | None,
+        visibility: AssetVisibility,
+        asset_type: AssetType,
+        asset_label: str,
+        verification_status: AssetVerificationStatus,
+        strategy: Any,
+        type_data: dict[str, Any],
+    ) -> AssetItemModel:
+        if not file:
+            raise ValidationError(f"file is required for {asset_type.value} asset")
+
+        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(
+            file
+        )
+        existing = AssetCreateService._find_existing_uploaded_asset(
+            session,
+            asset_type=asset_type,
+            identity_type=identity_type,
+            identity_key=identity_key,
+        )
+        if existing is not None:
+            if getattr(existing, "deleted_at", None) is not None or getattr(
+                existing, "is_deleted", False
+            ):
+                raise DuplicateResourceError(
+                    f"Asset identity already exists: {identity_type}={identity_key}"
+                )
+            return existing
+
+        resolved_title = AssetTitleService.resolve_upload_title(
+            provided_title=title,
+            file=file,
+            asset_label=asset_label,
+        )
+        prepared_data = await strategy.prepare_file_backed_create_data(
+            title=resolved_title,
+            file=file,
+            type_data=dict(type_data),
+        )
+        try:
+            strategy.validate_create(prepared_data)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+        file_path = None
+        try:
+            file_info = await file_upload_service.upload_file(
+                file=file,
+                upload_kind="asset",
+                group=upload_group,
+            )
+            file_path = file_info["file_path"]
+            prepared_data = strategy.finalize_file_backed_create_data(
+                prepared_data,
+                file_info=file_info,
+            )
+            detail_model = strategy.build_detail_model(prepared_data)
+            asset = AssetItemModel(
+                title=resolved_title,
+                type=asset_type,
+                identity_type=identity_type,
+                identity_key=identity_key,
+                meta=dict(meta_extra or {}),
+                storage_path=file_info["relative_path"],
+                size_bytes=file_info["file_size"],
+                note=note,
+                verification_status=verification_status,
+                visibility=visibility,
+                source=source,
+            )
+            session.add(asset)
+            session.flush()
+            detail_model.asset_item_id = asset.id
+            setattr(asset, asset_type.value, detail_model)
+            session.add(detail_model)
+            session.flush()
+            return asset
+        except Exception as exc:
+            if file_path is not None:
+                try:
+                    file_upload_service.delete_file(file_path)
+                except Exception:
+                    pass
+            if isinstance(exc, (ValidationError, DuplicateResourceError)):
+                raise
+            raise ServiceError(f"Failed to create {asset_type.value} asset: {exc}") from exc
+
+    @staticmethod
+    def _find_existing_uploaded_asset(
+        session: Session,
+        *,
+        asset_type: AssetType,
+        identity_type: str,
+        identity_key: str,
+    ) -> AssetItemModel | None:
+        stmt = (
+            select(AssetItemModel)
+            .options(
+                selectinload(AssetItemModel.image),
+                selectinload(AssetItemModel.video),
+            )
+            .where(
+                AssetItemModel.identity_type == identity_type,
+                AssetItemModel.identity_key == identity_key,
+                AssetItemModel.type == asset_type,
+            )
+        )
+        return session.execute(stmt).scalars().first()
 
     @staticmethod
     def _youtube_metadata_from_asset(asset: AssetItemModel) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 ## ステータス
 - **作成日**: 2026-05-18
+- **完了日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 高
 
@@ -91,11 +92,17 @@ def sync_role_asset_links(
 5. guide に「fast-domain は lifecycle helper を提供し、role policy と child record 同期は consumer project が持つ」ことを明記する。
 
 ## 完了基準
-- fast-domain に image asset link lifecycle helper が追加されている
-- helper が anime 固有の role 名、parent model、child record に依存していない
-- seen / missing / restored current source / scoring の挙動が unit test で検証されている
-- external URL ingestion failure 時の戻り値または stats contract が定義されている
-- mine-py 側が `anime_shared` lifecycle helper から置き換え可能な API になっている
+- [x] fast-domain に image asset link lifecycle helper が追加されている
+- [x] helper が anime 固有の role 名、parent model、child record に依存していない
+- [x] seen / missing / restored current source / scoring の挙動が unit test で検証されている
+- [x] external URL ingestion failure 時の戻り値または stats contract が定義されている
+- [x] mine-py 側が `anime_shared` lifecycle helper から置き換え可能な API になっている
+
+## 実装結果
+- `src/fast_domain/assets/services/asset_link_lifecycle.py` を追加した。
+- `src/fast_domain/assets/services/asset_ingestion_loops.py` を追加した。
+- `fast_domain.assets.services` から lifecycle helper と `sync_role_asset_links` を export した。
+- `tests/unit_tests/assets/test_asset_link_lifecycle.py` を追加した。
 
 ## 関連ドキュメント
 - `docs/guides/assets/README.md`

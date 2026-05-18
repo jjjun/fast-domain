@@ -59,9 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#138: asset link repository helper を fast-domain assets に追加する](active/138_asset_link_repository_helpers.md)
-- [#139: image asset link lifecycle helper を fast-domain assets に追加する](active/139_image_asset_link_lifecycle_helpers.md)
-- [#140: uploaded asset create-or-link helper と role-aware title resolver を追加する](active/140_asset_create_followup_uploaded_helpers_and_role_title.md)
+現在 active issue はありません。
 
 ## ✅ Completed Issues
 
@@ -200,3 +198,6 @@ Fast Domain プロジェクトの問題管理。
 - [#135: BaseRepository introspection ヘルパーを repom 側に公開する](completed/135_expose_repository_introspection_helpers_in_repom.md)
 - [#136: DB 情報収集ロジックを repom 側に共通化する](completed/136_share_database_info_collection_with_repom.md)
 - [#137: Config 基底クラスを repom 側に一本化する（最後に実施 — mine-py workspace 横断調整が必要）](completed/137_consolidate_config_base_class_into_repom.md)
+- [#138: asset link repository helper を fast-domain assets に追加する](completed/138_asset_link_repository_helpers.md)
+- [#139: image asset link lifecycle helper を fast-domain assets に追加する](completed/139_image_asset_link_lifecycle_helpers.md)
+- [#140: uploaded asset create-or-link helper と role-aware title resolver を追加する](completed/140_asset_create_followup_uploaded_helpers_and_role_title.md)

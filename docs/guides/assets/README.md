@@ -10,6 +10,7 @@ This guide is the entry point for the current implementation.
 - Generic admin-only `/assets` API
 - Asset create, read, update, soft delete, restore, purge, and tag services
 - Canonical identity rules for duplicate prevention
+- Generic helper functions for consumer project asset link rows
 - Asset visibility policy for media delivery
 - Asset-aware media delivery endpoint
 - Optional project-side cleanup hooks for delete and purge
@@ -19,6 +20,7 @@ This guide is the entry point for the current implementation.
 
 - Project-specific relation semantics
 - Project-specific asset role meanings
+- Project-specific child-record synchronization
 - Project-specific cleanup implementations
 - Project-specific presentation policy beyond the generic visibility levels
 
