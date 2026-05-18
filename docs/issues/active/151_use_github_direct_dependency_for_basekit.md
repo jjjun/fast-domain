@@ -3,62 +3,83 @@
 ## ステータス
 
 - **作成日**: 2026-05-18
+- **更新日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 中
+- **状態**: 実装済み
 
-## 問題説明
+## 問題
 
-`basekit` 導入時点では、`repom` / `fast-domain` とも local editable path dependency で `basekit` を参照している。
+`basekit` 導入直後は、`repom` / `fast-domain` とも local editable path dependency で `basekit` を参照していた。
 
 ```toml
 basekit = { path = "../basekit", editable = true }
 basekit = { path = "../../../basekit", editable = true }
 ```
 
-この方式は monorepo 的な固定配置では便利だが、次の問題がある。
+この方式は local workspace では扱いやすいが、standalone `projects\repom` clone と `fast-domain/submod/repom` で相対 path が変わるため、junction / symlink のような環境依存の回避策が必要になる。
 
-- standalone `projects\repom` clone と `fast-domain/submod/repom` で、`../../../basekit` が別の場所を指す
-- ローカルでは junction / symlink のような環境依存の回避策が必要になる
-- 他環境で clone したときに、同じ workspace layout を強制してしまう
+`basekit` は public GitHub repository として作成済みだが、PyPI 公開は現時点の作業対象外とする。そのため、local path ではなく GitHub direct dependency に切り替える。
 
-今回の `basekit` は public GitHub repository として作成済みだが、PyPI 公開や private package index 運用までは行わない。そのため、local path ではなく GitHub direct dependency を使う方針に切り替える。
+## 方針
 
-## 期待される動作
-
-`repom` / `fast-domain` は、ローカル配置に依存せず `basekit` を解決できる。
+`repom` / `fast-domain` は、次の形で `basekit` を解決する。
 
 ```toml
-basekit = { git = "https://github.com/jjjun/basekit.git", rev = "<commit-sha>" }
+basekit = { git = "https://github.com/jjjun/basekit.git", rev = "ca97f2dba52120fa28c543678830d69b9ee608d9" }
 ```
 
-`rev` は `basekit` の既知の commit SHA に固定する。これにより、再現性を保ちつつ PyPI 公開を避ける。
+`rev` は `basekit` の既知 commit SHA に固定する。これにより再現性を保ちつつ、PyPI 公開なしで local layout 依存をなくす。
 
-## 実装計画
+## 実装チェックリスト
 
-1. `basekit` の採用 commit SHA を決める。
-   - 現時点の候補: `ca97f2d Initial basekit package`
-2. `repom/pyproject.toml` の `[tool.uv.sources] basekit` を path dependency から GitHub direct dependency に変更する。
-3. `repom` の `uv.lock` を更新する。
-4. `repom` の config hook / logging unit test を実行する。
-5. `fast-domain/pyproject.toml` の `[tool.uv.sources] basekit` を path dependency から GitHub direct dependency に変更する。
-6. `fast-domain` の `uv.lock` を更新する。
-7. `fast-domain` の config hook standalone test を実行する。
-8. `fast-domain/submod/repom` を repom 側の変更 commit に更新する。
-9. ローカル workaround として作成した junction が不要になることを確認する。
+- [x] `basekit` の採用 commit SHA を決める
+  - `ca97f2dba52120fa28c543678830d69b9ee608d9`
+- [x] standalone `repom/pyproject.toml` の `[tool.uv.sources] basekit` を GitHub direct dependency に変更する
+- [x] standalone `repom/uv.lock` を更新する
+- [x] standalone `repom` の config hook / logging unit test を実行する
+- [x] standalone `repom` の変更を PR 化して merge する
+  - PR: https://github.com/jjjun/repom/pull/29
+  - merge commit: `856f26bd1673d0611d5290dc5c1ab140822d728f`
+- [x] `fast-domain/pyproject.toml` の `[tool.uv.sources] basekit` を GitHub direct dependency に変更する
+- [x] `fast-domain/uv.lock` を更新する
+- [x] `fast-domain/submod/repom` を repom merge commit `856f26bd1673d0611d5290dc5c1ab140822d728f` に更新する
+- [x] `fast-domain` の config hook standalone test を実行する
+- [x] `fast-domain/submod/repom` の config hook / logging unit test を実行する
+- [x] local workaround として作成した `C:\Users\jj\Desktop\basekit` junction が不要になったことを確認する
 
-## 完了基準
+## 検証
 
-- `repom` が GitHub direct dependency で `basekit` を解決できる
-- `fast-domain` が GitHub direct dependency で `basekit` を解決できる
-- standalone `projects\repom` と `fast-domain/submod/repom` のどちらでも追加 junction なしに `uv run pytest tests/unit_tests/test_config_hook.py tests/unit_tests/test_logging.py` が通る
-- `fast-domain` で `uv run pytest tests/unit_tests/test_config_hook_standalone.py` が通る
-- docs の #149 から local editable path 前提の残作業が消えている
+```powershell
+# standalone repom
+uv run pytest tests/unit_tests/test_config_hook.py tests/unit_tests/test_logging.py
+
+# fast-domain
+uv run pytest tests/unit_tests/test_config_hook_standalone.py
+
+# fast-domain/submod/repom
+$env:PYTHON_DOTENV_DISABLED='1'
+uv run --project . --no-env-file pytest tests/unit_tests/test_config_hook.py tests/unit_tests/test_logging.py
+
+# local workaround がないこと
+Test-Path C:\Users\jj\Desktop\basekit
+```
+
+`fast-domain/submod/repom` の単体検証では、`basekit.config_hook` が `python-dotenv` 経由で上位の `fast-domain/.env` を拾うため、standalone repom として検証する場合は `PYTHON_DOTENV_DISABLED=1` を指定する。
+
+## 完了条件
+
+- [x] `repom` が GitHub direct dependency で `basekit` を解決できる
+- [x] `fast-domain` が GitHub direct dependency で `basekit` を解決できる
+- [x] standalone `projects\repom` と `fast-domain/submod/repom` のどちらでも追加 junction なしで config hook / logging tests が通る
+- [x] `fast-domain` で config hook standalone test が通る
+- [x] docs の #149 から local editable path 前提の残作業が消えている
 
 ## 注意点
 
-- GitHub direct dependency は PyPI より軽いが、public GitHub repository に依存する。
-- `rev` を branch 名ではなく commit SHA に固定し、意図しない更新を避ける。
-- 開発中に local `basekit` を使いたい場合は、tracked `pyproject.toml` ではなくローカル override の運用を別途検討する。
+- GitHub direct dependency は public GitHub repository に依存する。
+- `rev` は branch 名ではなく commit SHA に固定し、意図しない更新を避ける。
+- 開発中に local `basekit` を使いたい場合は、tracked `pyproject.toml` ではなく local override の運用を別途検討する。
 
 ## 関連ドキュメント
 
