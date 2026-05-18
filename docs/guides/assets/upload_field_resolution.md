@@ -68,6 +68,9 @@ The current implementation does not treat every create response as final.
 - Multipart endpoints expect `meta` as a JSON object string.
 - JSON endpoints expect `meta` as a JSON object.
 - If multipart `meta` is not a JSON object string, the API returns `400`.
+- Consumer project multipart asset routes can reuse
+  `fast_domain.assets.upload_helpers.parse_meta_field` to keep this validation
+  contract aligned with the generic assets API.
 
 ### `title`
 

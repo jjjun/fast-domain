@@ -96,6 +96,7 @@ proposal の metadata table では次の値を目安にします。
 - [023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md](./023_mine_py_apply_fast_domain_invoke_arq_safety_fix.md)
 - [024_mine_py_apply_asset_create_or_get_helpers.md](./024_mine_py_apply_asset_create_or_get_helpers.md)
 - [025_mine_py_arq_redis_settings_via_repom_config.md](./025_mine_py_arq_redis_settings_via_repom_config.md)
+- [026_mine_py_adopt_fast_domain_public_helpers.md](./026_mine_py_adopt_fast_domain_public_helpers.md)
 
 ---
 

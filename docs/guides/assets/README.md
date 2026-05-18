@@ -24,6 +24,28 @@ This guide is the entry point for the current implementation.
 - Project-specific cleanup implementations
 - Project-specific presentation policy beyond the generic visibility levels
 
+## Consumer Project Helpers
+
+Consumer projects can use small public helpers for asset link integration without
+moving project-specific relation semantics into fast-domain.
+
+Asset observability helpers:
+
+- Module: `fast_domain.assets.observability`
+- Use for URL normalization, live `source_url` collection from project-owned
+  asset link rows, and simple `empty` / `ready` / `missing` thumbnail status
+  calculation.
+- Keep project-specific role resolution, source URL extraction, and child
+  relation traversal in the consumer project.
+
+Multipart upload helper:
+
+- Module: `fast_domain.assets.upload_helpers`
+- `parse_meta_field(meta)` parses multipart `meta` form values as JSON object
+  strings and raises HTTP 400 for invalid JSON or non-object payloads.
+- The generic `/assets/audios`, `/assets/videos`, and `/assets/images`
+  endpoints use the same helper.
+
 ## Current Asset Types
 
 - `audio`

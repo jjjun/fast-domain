@@ -1,31 +1,41 @@
-import json
 import mimetypes
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
-from repom.database import get_async_db_session
 from repom import build_order_by_query_depends
+from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth.dependencies import get_current_user_with_role, get_optional_user
-from fast_domain.auth.models import User
-from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
-from fast_domain.assets.repositories.asset_item_tag import AssetItemTagFilterParams, AssetItemTagRepository
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     ThumbnailSyncStatus,
     YoutubeDownloadStatus,
 )
-from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
+from fast_domain.assets.repositories.asset_item import (
+    AssetItemFilterParams,
+    AssetItemRepository,
+)
+from fast_domain.assets.repositories.asset_item_tag import (
+    AssetItemTagFilterParams,
+    AssetItemTagRepository,
+)
 from fast_domain.assets.schemas.asset_item import (
     AddTagsRequest,
     AddTagsResponse,
-    BulkAssetTagMutationResponse,
-    BulkRemoveAssetTagsRequest,
     AssetItemAudioCreateResponse,
     AssetItemDeleteResponse,
     AssetItemDetailResponse,
@@ -34,7 +44,6 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemLinkCreateResponse,
     AssetItemListResponse,
     AssetItemRestoreResponse,
-    AssetSourceListResponse,
     AssetItemTagCreate,
     AssetItemTagCreateResponse,
     AssetItemTagDeleteResponse,
@@ -52,25 +61,35 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemYoutubeDownloadRequestResponse,
     AssetItemYoutubeDownloadUpdate,
     AssetItemYoutubeDownloadUpdateResponse,
+    AssetSourceListResponse,
+    BulkAssetTagMutationResponse,
+    BulkRemoveAssetTagsRequest,
     RemoveTagResponse,
 )
-from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_items, serialize_asset_tag
-from fast_domain.assets.tag_names import normalize_asset_tag_names
+from fast_domain.assets.serializers import (
+    serialize_asset_item,
+    serialize_asset_items,
+    serialize_asset_tag,
+)
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_delete_service import AsyncAssetDeleteService
 from fast_domain.assets.services.asset_item_service import AssetItemService
-from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
 from fast_domain.assets.services.asset_tag_service import AssetTagService
+from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.youtube_download_service import (
+    YoutubeDownloadFileDeletionError,
     delete_youtube_download_files,
     reset_youtube_download_state,
     sanitize_download_error,
-    YoutubeDownloadFileDeletionError,
 )
+from fast_domain.assets.tag_names import normalize_asset_tag_names
+from fast_domain.assets.upload_helpers import parse_meta_field
+from fast_domain.auth.dependencies import get_current_user_with_role, get_optional_user
+from fast_domain.auth.models import User
 from fast_domain.config import config as fast_domain_config
-from fast_domain.endpoints import create_endpoint
 from fast_domain.dependencies import pagination_params
+from fast_domain.endpoints import create_endpoint
 from fast_domain.exceptions import (
     DuplicateResourceError,
     FileServiceError,
@@ -92,17 +111,6 @@ router = APIRouter(
     dependencies=[Depends(get_current_user_with_role("admin"))],
 )
 media_router = APIRouter(prefix="/media", tags=["media"])
-
-
-def parse_meta_field(meta: str) -> dict:
-    """Parse multipart `meta` payload as a JSON object string."""
-    try:
-        parsed = json.loads(meta) if meta else {}
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=400, detail="meta must be a JSON object string") from exc
-    if not isinstance(parsed, dict):
-        raise HTTPException(status_code=400, detail="meta must be a JSON object string")
-    return parsed
 
 
 def raise_http_from_service_exception(exc: Exception) -> None:
@@ -927,6 +935,7 @@ async def _cancel_youtube_download_request_if_queued(
 
 async def _abort_arq_job(arq_job_id: str) -> bool:
     from arq.jobs import Job
+
     from fast_domain.arq.dependencies import get_redis_pool
 
     redis = await get_redis_pool()

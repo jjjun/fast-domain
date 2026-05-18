@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#144: #138-#143 で追加した asset/exception helper のリファクタリング棚卸し](active/144_fast_domain_asset_helpers_refactoring_post_138_143.md)
+現在 active issue はありません。
 
 ## ✅ Completed Issues
 
@@ -204,3 +204,8 @@ Fast Domain プロジェクトの問題管理。
 - [#141: 例外 contract と FastAPI handler helper を fast-domain に追加する](completed/141_exception_contract_and_handler_helpers.md)
 - [#142: asset link cleanup registry を fast-domain assets に追加する](completed/142_asset_link_cleanup_registry.md)
 - [#143: child thumbnail asset ingestion loop を fast-domain assets に追加する](completed/143_child_thumbnail_asset_ingestion_loop.md)
+- [#144: #138-#143 で追加した asset/exception helper のリファクタリング棚卸し](completed/144_fast_domain_asset_helpers_refactoring_post_138_143.md)
+- [#145: asset link registry batch cleanup dispatch](completed/145_asset_link_registry_batch_cleanup_dispatch.md)
+- [#146: consumer asset link 向け observability helper を追加する](completed/146_asset_observability_helpers_for_consumer_links.md)
+- [#147: Invoke task 向け CLI parameter helper を追加する](completed/147_task_cli_param_helpers.md)
+- [#148: multipart asset upload の meta field parser を public helper 化する](completed/148_public_asset_meta_field_parser.md)
