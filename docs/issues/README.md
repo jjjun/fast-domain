@@ -209,3 +209,4 @@ Fast Domain プロジェクトの問題管理。
 - [#146: consumer asset link 向け observability helper を追加する](completed/146_asset_observability_helpers_for_consumer_links.md)
 - [#147: Invoke task 向け CLI parameter helper を追加する](completed/147_task_cli_param_helpers.md)
 - [#148: multipart asset upload の meta field parser を public helper 化する](completed/148_public_asset_meta_field_parser.md)
+- [#149: config_hook / logging などの共通基盤を独立パッケージとして公開する調査と方針策定](completed/149_extract_shared_infra_to_standalone_package.md)
