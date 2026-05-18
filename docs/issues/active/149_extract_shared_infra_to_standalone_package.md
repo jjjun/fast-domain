@@ -6,7 +6,7 @@
 - **更新日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 高
-- **状態**: Phase 1 実装済み、周辺 project への反映待ち
+- **状態**: Phase 1 実装済み、依存形態と downstream 反映の整理待ち
 
 ## 背景
 
@@ -21,10 +21,29 @@
 - GitHub repository: `https://github.com/jjjun/basekit.git`
 - workspace 配置: `C:\Users\jj\Desktop\workspace_main\projects\basekit`
 - Python import root: `basekit`
-- 当面の依存形態は local editable path dependency とする。
+- 当初の依存形態は local editable path dependency とした。
+- ただし standalone `repom` clone と `fast-domain/submod/repom` で相対 path が変わるため、今後は GitHub direct dependency へ切り替える。
 - PyPI 公開、release policy、README / guide の追加整備は現時点では行わない。
 
-## 実装済み
+## 進捗チェックリスト
+
+- [x] package / repository 名を `basekit` に決定
+- [x] `basekit` repository を public で作成
+- [x] `basekit` の初期 package scaffold を作成
+- [x] `Config` / `CONFIG_HOOK` loader を `basekit.config_hook` に移設
+- [x] 日次ログ handler / logging setup helper を `basekit.logging` に移設
+- [x] `repom._.config_hook` を `basekit.config_hook` の互換 re-export に変更
+- [x] `repom.logging` を `basekit.logging` 利用の互換 wrapper に変更
+- [x] `repom` PR #28 を作成し merge
+- [x] `fast-domain` の `FastDomainConfig` を `basekit.config_hook.Config` 直接利用に変更
+- [x] `fast-domain/submod/repom` を repom merge commit `ad44f96` に更新
+- [x] repom / mine-py 向け proposal を起票
+- [x] PyPI 公開、release policy、README / guide の追加整備は今回行わないと決定
+- [ ] local editable path dependency を GitHub direct dependency に置き換える（Issue #151）
+- [ ] fast-domain の logging import 方針を整理する（Issue #150）
+- [ ] mine-py に `basekit` を導入する（Proposal #028）
+
+## 実装済み詳細
 
 ### basekit
 
@@ -83,13 +102,16 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 
 ## 残作業
 
-1. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
+1. local editable path dependency を GitHub direct dependency に置き換える。
+   - `basekit = { git = "https://github.com/jjjun/basekit.git", rev = "<commit-sha>" }`
+   - 詳細は [#151](151_use_github_direct_dependency_for_basekit.md) で扱う
+2. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
    - 短期: `repom.logging` 互換 wrapper のまま維持
    - 中期: `basekit.logging` 直利用、または `fast_domain` 側 wrapper を再設計
-2. `mine-py` に `basekit` を導入する。
+3. `mine-py` に `basekit` を導入する。
    - config hook 系の import を `basekit.config_hook` に寄せる
    - logging 系の import を `repom.logging` から段階的に移行する
-3. `basekit` の PyPI 公開、release policy、README / guide の追加整備は今回の作業対象外とする。
+4. `basekit` の PyPI 公開、release policy、README / guide の追加整備は今回の作業対象外とする。
 
 ## 関連 proposal
 
@@ -99,6 +121,7 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 ## 関連 issue
 
 - [#150: fast-domain logging import を basekit 前提で整理する](150_migrate_fast_domain_logging_to_basekit.md)
+- [#151: basekit dependency を GitHub direct dependency に切り替える](151_use_github_direct_dependency_for_basekit.md)
 - [#114 repom logging handler migration](../completed/114_repom_logging_migration.md)
 - [#115 remove fast-domain logging wrapper](../completed/115_remove_fast_domain_logging_wrapper.md)
 - [#137 Config 基底クラスを repom 側に一本化する](../completed/137_consolidate_config_base_class_into_repom.md)
