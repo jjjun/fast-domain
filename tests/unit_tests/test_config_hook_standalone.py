@@ -30,13 +30,15 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert "fast_domain.assets" in config.model_locations
 
 
-def test_fast_domain_config_does_not_expose_logging_paths() -> None:
+def test_fast_domain_config_uses_repom_logging_paths() -> None:
     from fast_domain.config import FastDomainConfig
 
     config = FastDomainConfig()
-    assert not hasattr(config, "log_path")
-    assert not hasattr(config, "log_file")
-    assert not hasattr(config, "log_file_path")
+    config.root_path = str(Path.cwd())
+
+    assert config.log_path == str(Path(config.data_path) / "logs")
+    assert config.log_file == ("test" if config.exec_env == "test" else "main")
+    assert config.log_file_path == str(Path(config.log_path) / config.log_file)
 
 
 def test_fast_domain_logging_wrapper_is_removed() -> None:
@@ -102,7 +104,7 @@ def test_hook_config_applies_server_port_env(monkeypatch) -> None:
 
 
 def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
-    from fast_domain._.config_hook import Config, ConfigHookLoadError, get_config_from_hook
+    from repom._.config_hook import Config, ConfigHookLoadError, get_config_from_hook
 
     monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:not_found")
 

@@ -169,3 +169,17 @@ mine-py の hook は RepomConfig 分岐で `config.log_path = ...` / `config.log
   - [submod/py_cr_wrapper/py_cr_wrapper/config.py](../../../../mine-py/submod/py_cr_wrapper/py_cr_wrapper/config.py)
   - [submod/py_file_loader/py_file_loader/config.py](../../../../mine-py/submod/py_file_loader/py_file_loader/config.py)
   - [submod/py_ps/py_ps/config.py](../../../../mine-py/submod/py_ps/py_ps/config.py)
+
+---
+
+## 完了メモ（2026-05-18）
+
+- repom 側で `repom._.config_hook.Config` に `ConfigHookLoadError`、CONFIG_HOOK hard-fail、`log_path` / `log_file` / `log_file_path` を集約済み。
+- fast-domain 側は `src/fast_domain/config.py` で `repom._.config_hook` から `Config` / `get_config_from_hook` を import するよう変更済み。
+- fast-domain 側の重複実装 `src/fast_domain/_/config_hook.py` は削除済み。
+- mine-py 側も repom 実装を取り込む提案と対応が進んでおり、この issue の fast-domain 側完了条件を満たした。
+- 検証:
+  - `uv run pytest tests/unit_tests/test_config_hook_standalone.py -q`
+  - `uv run pytest tests/unit_tests -q`
+  - `uv run pytest -q`
+  - `tests/feature/config` は存在しないため未実行。

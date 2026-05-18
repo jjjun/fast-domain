@@ -40,8 +40,9 @@ data/repom/logs/
 - `EXEC_ENV=test`: `test_<YYYY-MM-DD>.log`
 - 保持期間: repom default の 30 日
 
-fast-domain 独自の `config.log_path` / `config.log_file` / `config.log_file_path`
-はありません。ログ出力先や区分名を変える場合は repom の config hook を使います。
+`FastDomainConfig` は repom の `Config` 基底を継承するため、
+`config.log_path` / `config.log_file` / `config.log_file_path` を持ちます。
+ログ出力先や区分名を変える場合は repom の config hook と同じ setter を使います。
 
 ## アプリケーション側の logging 設定
 
@@ -99,7 +100,7 @@ def hook_config(config):
     return config
 ```
 
-fast-domain の `FastDomainConfig` に logging path 設定はありません。
+fast-domain の `FastDomainConfig` は repom と同じ logging path 設定を持ちます。
 
 ## テストでの扱い
 
@@ -114,6 +115,6 @@ fast-domain 側では、通常の機能テストで logging handler の詳細を
 
 - `submod/repom/repom/logging.py`
 - `submod/repom/docs/guides/features/logging_guide.md`
-- `src/fast_domain/_/config_hook.py`
+- `submod/repom/repom/_/config_hook.py`
 - `docs/issues/completed/114_repom_logging_migration.md`
 - `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`

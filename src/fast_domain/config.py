@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Set
 
-from fast_domain._.config_hook import Config, get_config_from_hook
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
@@ -13,6 +12,7 @@ from fast_domain.files.config import FileConfig
 from fast_domain.feature_registry import DEFAULT_FEATURE_DECLARATIONS, FeatureDeclaration
 from fast_domain.info.config import InfoConfig
 from fast_domain.invoke.config import TaskConfig
+from repom._.config_hook import Config, get_config_from_hook
 
 
 @dataclass

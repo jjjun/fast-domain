@@ -10,7 +10,7 @@
 関連ファイル:
 
 - `src/fast_domain/config.py`
-- `src/fast_domain/_/config_hook.py`
+- `submod/repom/repom/_/config_hook.py`
 - `src/fast_domain/config_hook.py`
 
 ## 関連ガイド

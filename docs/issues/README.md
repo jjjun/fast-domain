@@ -62,7 +62,6 @@ Fast Domain プロジェクトの問題管理。
 - [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
 - [#129: Dependabot 脆弱性対応（urllib3 2件・High）](active/129_dependabot_urllib3_vulnerability_remediation.md)
 - [#131: asset の create-or-get helper を fast-domain に追加する（YouTube / Link）](active/131_asset_create_or_get_helpers_for_youtube_and_link.md)
-- [#137: Config 基底クラスを repom 側に一本化する（最後に実施 — mine-py workspace 横断調整が必要）](active/137_consolidate_config_base_class_into_repom.md)
 
 ## ✅ Completed Issues
 
@@ -200,3 +199,4 @@ Fast Domain プロジェクトの問題管理。
 - [#134: ArqConfig の Redis 接続フィールドを repom.config.redis に一本化する](completed/134_unify_arq_redis_settings_with_repom_redis_config.md)
 - [#135: BaseRepository introspection ヘルパーを repom 側に公開する](completed/135_expose_repository_introspection_helpers_in_repom.md)
 - [#136: DB 情報収集ロジックを repom 側に共通化する](completed/136_share_database_info_collection_with_repom.md)
+- [#137: Config 基底クラスを repom 側に一本化する（最後に実施 — mine-py workspace 横断調整が必要）](completed/137_consolidate_config_base_class_into_repom.md)
