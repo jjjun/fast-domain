@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-現在 active issue はありません。
+- [#144: #138-#143 で追加した asset/exception helper のリファクタリング棚卸し](active/144_fast_domain_asset_helpers_refactoring_post_138_143.md)
 
 ## ✅ Completed Issues
 
