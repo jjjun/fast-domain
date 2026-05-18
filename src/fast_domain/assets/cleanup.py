@@ -82,14 +82,30 @@ class AssetLinkRegistry:
         deleted_at: datetime,
     ) -> Any:
         model = registration.model
-        deleted_at_column = getattr(model, "deleted_at")
-        return (
-            update(model)
-            .where(
-                getattr(model, registration.asset_fk) == asset_id,
-                deleted_at_column.is_(None),
+        deleted_at_column = getattr(model, "deleted_at", None)
+        if deleted_at_column is not None:
+            return (
+                update(model)
+                .where(
+                    getattr(model, registration.asset_fk) == asset_id,
+                    deleted_at_column.is_(None),
+                )
+                .values(deleted_at=deleted_at)
             )
-            .values(deleted_at=deleted_at)
+
+        is_deleted_column = getattr(model, "is_deleted", None)
+        if is_deleted_column is not None:
+            return (
+                update(model)
+                .where(
+                    getattr(model, registration.asset_fk) == asset_id,
+                    is_deleted_column.is_(False),
+                )
+                .values(is_deleted=True)
+            )
+
+        raise AttributeError(
+            f"{model.__name__} must define deleted_at or is_deleted for asset link cleanup"
         )
 
 

@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from fast_domain.assets.services.asset_link_lifecycle import (
     has_active_asset,
+    is_deleted,
     mark_link_missing,
     mark_link_seen,
     score_asset_link,
@@ -45,10 +47,13 @@ def sync_role_asset_links(
         for link in existing_links
         if getattr(link, "source_url", None)
     }
+    existing_by_role: dict[Any, list[Any]] = {}
+    for link in existing_links:
+        existing_by_role.setdefault(link.role, []).append(link)
 
     for index, (role, source_url) in enumerate(roles_and_urls):
         if not source_url or not is_valid_url(source_url):
-            marked_any = _mark_role_missing(existing_links, role=role, now=now)
+            marked_any = _mark_role_missing(existing_by_role, role=role, now=now)
             soft_deleted += marked_any
             changed = changed or bool(marked_any)
             continue
@@ -58,7 +63,7 @@ def sync_role_asset_links(
         display_order = (
             display_order_for(role, source_url, index) if display_order_for is not None else None
         )
-        if existing is not None and not _is_deleted(existing) and has_active_asset(existing):
+        if existing is not None and not is_deleted(existing) and has_active_asset(existing):
             mark_link_seen(existing, asset=existing.asset_item, now=now, display_order=display_order)
             continue
 
@@ -68,8 +73,8 @@ def sync_role_asset_links(
             if on_ingest_error is None:
                 raise
             label = failure_label(role) if failure_label is not None else str(role)
-            on_ingest_error(f"{label}, url={source_url}", exc)
-            marked_any = _mark_role_missing(existing_links, role=role, now=now)
+            on_ingest_error(_ingest_error_label(label, source_url), exc)
+            marked_any = _mark_role_missing(existing_by_role, role=role, now=now)
             soft_deleted += marked_any
             changed = changed or bool(marked_any)
             continue
@@ -140,15 +145,17 @@ def sync_child_thumbnail_asset_links(
                 marked = mark_link_missing(link, now=now)
                 soft_deleted += int(marked)
                 changed = changed or marked
-            set_status(record, status_empty if not source_url else status_missing)
-            changed = True
+            changed = _set_status_if_changed(
+                record,
+                status_empty if not source_url else status_missing,
+                set_status,
+            ) or changed
             continue
 
         existing = link_by_url.get(source_url)
-        if existing is not None and not _is_deleted(existing) and has_active_asset(existing):
+        if existing is not None and not is_deleted(existing) and has_active_asset(existing):
             mark_link_seen(existing, asset=existing.asset_item, now=now)
-            set_status(record, status_ready)
-            changed = True
+            changed = _set_status_if_changed(record, status_ready, set_status) or changed
             for link in record_links:
                 if link.source_url != source_url:
                     marked = mark_link_missing(link, now=now)
@@ -162,13 +169,12 @@ def sync_child_thumbnail_asset_links(
             if on_ingest_error is None:
                 raise
             label = failure_label(record) if failure_label is not None else str(record.id)
-            on_ingest_error(f"{label}, url={source_url}", exc)
+            on_ingest_error(_ingest_error_label(label, source_url), exc)
             for link in record_links:
                 marked = mark_link_missing(link, now=now)
                 soft_deleted += int(marked)
                 changed = changed or marked
-            set_status(record, status_missing)
-            changed = True
+            changed = _set_status_if_changed(record, status_missing, set_status) or changed
             continue
 
         link = _upsert_asset_link(
@@ -183,8 +189,7 @@ def sync_child_thumbnail_asset_links(
         )
         link_by_url[source_url] = link
         links_by_record.setdefault(record.id, []).append(link)
-        set_status(record, status_ready)
-        changed = True
+        changed = _set_status_if_changed(record, status_ready, set_status) or changed
         created_or_updated += 1
         for old_link in record_links:
             if old_link.source_url != source_url:
@@ -234,15 +239,22 @@ def _upsert_asset_link(
     return existing
 
 
-def _mark_role_missing(existing_links: list[Any], *, role: Any, now: datetime) -> int:
+def _mark_role_missing(existing_by_role: dict[Any, list[Any]], *, role: Any, now: datetime) -> int:
     changed = 0
-    for link in existing_links:
-        if link.role == role:
-            changed += int(mark_link_missing(link, now=now))
+    for link in existing_by_role.get(role, []):
+        changed += int(mark_link_missing(link, now=now))
     return changed
 
 
-def _is_deleted(row: Any) -> bool:
-    if hasattr(row, "is_deleted"):
-        return bool(getattr(row, "is_deleted"))
-    return getattr(row, "deleted_at", None) is not None
+def _set_status_if_changed(record: Any, status: str, set_status: StatusSetter) -> bool:
+    if getattr(record, "status", None) == status:
+        return False
+    set_status(record, status)
+    return True
+
+
+def _ingest_error_label(label: str, source_url: str) -> str:
+    host = urlsplit(source_url).netloc
+    if not host:
+        return label
+    return f"{label}, url_host={host}"

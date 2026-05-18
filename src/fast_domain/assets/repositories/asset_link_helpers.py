@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import delete, select
+
+from fast_domain.assets.services.asset_link_lifecycle import not_deleted_filter
+
 
 def build_asset_link_filters(
     *,
@@ -50,12 +54,12 @@ def find_asset_link_map_by_parent_id(
     parent_id: int,
     include_deleted: bool = False,
 ) -> dict[Any, Any]:
-    query = repo.session.query(repo.model).filter(
+    stmt = select(repo.model).where(
         getattr(repo.model, parent_column_name) == parent_id
     )
     if not include_deleted:
-        query = _filter_not_deleted(query, repo.model)
-    return {row.role: row for row in query.all()}
+        stmt = stmt.where(not_deleted_filter(repo.model))
+    return {row.role: row for row in repo.session.execute(stmt).scalars().all()}
 
 
 def find_asset_link_map_by_parent_ids_and_role(
@@ -70,13 +74,16 @@ def find_asset_link_map_by_parent_ids_and_role(
         return {}
 
     parent_column = getattr(repo.model, parent_column_name)
-    query = repo.session.query(repo.model).filter(
+    stmt = select(repo.model).where(
         parent_column.in_(parent_ids),
         repo.model.role == role,
     )
     if not include_deleted:
-        query = _filter_not_deleted(query, repo.model)
-    return {getattr(row, parent_column_name): row for row in query.all()}
+        stmt = stmt.where(not_deleted_filter(repo.model))
+    return {
+        getattr(row, parent_column_name): row
+        for row in repo.session.execute(stmt).scalars().all()
+    }
 
 
 def bulk_delete_asset_links_by_parent_ids(
@@ -87,20 +94,7 @@ def bulk_delete_asset_links_by_parent_ids(
 ) -> int:
     if not parent_ids:
         return 0
-    return (
-        repo.session.query(repo.model)
-        .filter(getattr(repo.model, parent_column_name).in_(parent_ids))
-        .delete(synchronize_session=False)
+    result = repo.session.execute(
+        delete(repo.model).where(getattr(repo.model, parent_column_name).in_(parent_ids))
     )
-
-
-def _filter_not_deleted(query: Any, model: type[Any]) -> Any:
-    is_deleted = getattr(model, "is_deleted", None)
-    if is_deleted is not None:
-        return query.filter(is_deleted.is_(False))
-
-    deleted_at = getattr(model, "deleted_at", None)
-    if deleted_at is not None:
-        return query.filter(deleted_at.is_(None))
-
-    return query
+    return int(getattr(result, "rowcount", 0) or 0)

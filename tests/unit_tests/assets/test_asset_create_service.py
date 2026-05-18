@@ -8,7 +8,6 @@ from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.exceptions import ServiceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
 
-
 pytestmark = pytest.mark.anyio
 
 
@@ -32,6 +31,36 @@ def _build_asset():
         description="desc",
     )
     return asset
+
+
+class _Statement:
+    def __init__(self):
+        self.options_payload = []
+        self.filters = []
+
+    def options(self, *options):
+        self.options_payload.extend(options)
+        return self
+
+    def where(self, *filters):
+        self.filters.extend(filters)
+        return self
+
+
+class _SyncSession:
+    def __init__(self, asset=None):
+        self.asset = asset
+        self.statement = None
+
+    def execute(self, statement):
+        self.statement = statement
+        return self
+
+    def scalars(self):
+        return self
+
+    def first(self):
+        return self.asset
 
 
 async def test_create_asset_detail_serializes_created_asset(monkeypatch: pytest.MonkeyPatch):
@@ -87,3 +116,53 @@ async def test_create_asset_enqueues_verification_after_create(monkeypatch: pyte
 
     assert result is asset
     enqueue_mock.assert_awaited_once_with(asset)
+
+
+def test_find_existing_uploaded_asset_loads_only_image_relation(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    statement = _Statement()
+    session = _SyncSession(asset=_build_asset())
+    loaded = []
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.select",
+        lambda model: statement,
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.selectinload",
+        lambda relation: loaded.append(relation) or f"load:{relation.key}",
+    )
+
+    result = AssetCreateService._find_existing_uploaded_asset(
+        session,
+        asset_type=AssetType.IMAGE,
+        identity_type="content_hash",
+        identity_key="abc",
+    )
+
+    assert result is session.asset
+    assert statement.options_payload == ["load:image"]
+
+
+def test_find_existing_uploaded_asset_loads_only_video_relation(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    statement = _Statement()
+    session = _SyncSession(asset=_build_asset())
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.select",
+        lambda model: statement,
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.selectinload",
+        lambda relation: f"load:{relation.key}",
+    )
+
+    AssetCreateService._find_existing_uploaded_asset(
+        session,
+        asset_type=AssetType.VIDEO,
+        identity_type="content_hash",
+        identity_key="abc",
+    )
+
+    assert statement.options_payload == ["load:video"]

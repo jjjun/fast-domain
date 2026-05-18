@@ -32,7 +32,7 @@ def score_asset_link(
 
 def has_active_asset(link: Any) -> bool:
     asset = getattr(link, "asset_item", None)
-    return asset is not None and not _is_deleted(asset)
+    return asset is not None and not is_deleted(asset)
 
 
 def mark_link_seen(
@@ -42,7 +42,7 @@ def mark_link_seen(
     now: datetime,
     display_order: int | None = None,
 ) -> None:
-    if _is_deleted(link):
+    if is_deleted(link):
         _restore(link)
     if display_order is not None:
         link.display_order = display_order
@@ -61,7 +61,7 @@ def mark_link_seen(
 def mark_link_missing(link: Any, *, now: datetime) -> bool:
     changed = False
     asset = getattr(link, "asset_item", None)
-    if _is_deleted(link) and asset is not None and not _is_deleted(asset):
+    if is_deleted(link) and asset is not None and not is_deleted(asset):
         _restore(link)
         changed = True
     if getattr(link, "is_current_source", False):
@@ -77,10 +77,24 @@ def mark_link_missing(link: Any, *, now: datetime) -> bool:
     return changed
 
 
-def _is_deleted(row: Any) -> bool:
+def is_deleted(row: Any) -> bool:
     if hasattr(row, "is_deleted"):
         return bool(getattr(row, "is_deleted"))
     return getattr(row, "deleted_at", None) is not None
+
+
+def not_deleted_filter(model: type[Any]) -> Any:
+    deleted_at = getattr(model, "deleted_at", None)
+    if deleted_at is not None:
+        return deleted_at.is_(None)
+
+    is_deleted = getattr(model, "is_deleted", None)
+    if is_deleted is not None:
+        return is_deleted.is_(False)
+
+    raise AttributeError(
+        f"{model.__name__} must define deleted_at or is_deleted for asset link helpers"
+    )
 
 
 def _restore(row: Any) -> None:

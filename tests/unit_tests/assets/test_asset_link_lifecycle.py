@@ -12,6 +12,7 @@ from fast_domain.assets.services.asset_link_lifecycle import (
     has_active_asset,
     mark_link_missing,
     mark_link_seen,
+    not_deleted_filter,
     score_asset_link,
 )
 from fast_domain.exceptions import ServiceError
@@ -60,6 +61,21 @@ def test_has_active_asset_rejects_missing_or_deleted_asset():
     assert has_active_asset(SimpleNamespace(asset_item=_asset(deleted=False))) is True
     assert has_active_asset(SimpleNamespace(asset_item=_asset(deleted=True))) is False
     assert has_active_asset(SimpleNamespace(asset_item=None)) is False
+
+
+def test_not_deleted_filter_prefers_deleted_at_column():
+    class _Column:
+        def __init__(self, name):
+            self.name = name
+
+        def is_(self, value):
+            return ("is", self.name, value)
+
+    class _Model:
+        deleted_at = _Column("deleted_at")
+        is_deleted = _Column("is_deleted")
+
+    assert not_deleted_filter(_Model) == ("is", "deleted_at", None)
 
 
 def test_mark_link_seen_restores_and_updates_lifecycle_fields():
@@ -170,7 +186,7 @@ def test_sync_role_asset_links_handles_ingest_error_and_marks_role_missing():
     )
 
     assert result == {"created_or_updated": 0, "soft_deleted": 1}
-    assert errors == [("cover, url=https://example.com/cover.png", "download failed")]
+    assert errors == [("cover, url_host=example.com", "download failed")]
     assert existing.is_current_source is False
 
 
@@ -293,6 +309,30 @@ def test_sync_child_thumbnail_asset_links_reuses_active_link_and_marks_old_url_m
     assert session.flushed is True
 
 
+def test_sync_child_thumbnail_asset_links_skips_flush_when_empty_status_is_unchanged():
+    session = _Session()
+    record = SimpleNamespace(id=7, thumbnail_url="", status="empty")
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=lambda *args: None,
+        role="thumbnail",
+        ingest_image=lambda url: None,
+        is_valid_url=lambda url: True,
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 0}
+    assert session.flushed is False
+
+
 def test_sync_child_thumbnail_asset_links_handles_ingest_error_with_callback():
     session = _Session()
     errors = []
@@ -327,6 +367,6 @@ def test_sync_child_thumbnail_asset_links_handles_ingest_error_with_callback():
 
     assert result == {"created_or_updated": 0, "soft_deleted": 1}
     assert record.status == "missing"
-    assert errors == [("record=7, url=https://example.com/current.png", "download failed")]
+    assert errors == [("record=7, url_host=example.com", "download failed")]
     assert existing.is_current_source is False
     assert session.flushed is True

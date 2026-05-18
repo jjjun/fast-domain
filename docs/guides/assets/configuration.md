@@ -234,6 +234,13 @@ The registry only knows how to dispatch generic bulk operations by asset foreign
 key. Relation meaning, role policy, and any non-link cleanup remain project
 responsibilities.
 
+Registered link models must expose the configured asset foreign key and either
+`deleted_at` or `is_deleted` for soft-delete cleanup. `deleted_at` is the
+preferred convention for new models; `is_deleted` is supported for compatibility.
+Models with neither column should not be registered because the cleanup registry
+will raise a model contract error instead of silently skipping soft-delete
+filtering.
+
 `thumbnail_allowed_hosts`
 : Host allowlist for automatic YouTube thumbnail downloads. Keep this narrow unless a project-specific metadata fetcher returns other trusted thumbnail hosts.
 

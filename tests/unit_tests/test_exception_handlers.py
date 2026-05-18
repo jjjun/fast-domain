@@ -58,6 +58,16 @@ def test_register_exception_handlers_accepts_project_specific_mapping():
     assert response.json() == {"detail": "project-specific"}
 
 
+def test_register_exception_handlers_does_not_rebuild_middleware_stack():
+    app = FastAPI()
+    sentinel = object()
+    app.middleware_stack = sentinel
+
+    register_exception_handlers(app)
+
+    assert app.middleware_stack is sentinel
+
+
 def test_build_exception_handler_can_exclude_default_mapping():
     handler = build_exception_handler({ProjectOnlyError: 418}, include_default=False)
 

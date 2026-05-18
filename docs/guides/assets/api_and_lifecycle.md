@@ -194,6 +194,28 @@ Create behavior:
 - YouTube metadata extraction must provide a valid `video_id`
 - link metadata fetch failures fall back to empty metadata and still allow create
 
+Role-specific titles can be composed with `AssetTitleService.resolve_role_title`
+before calling these helpers. This keeps project role labels outside the generic
+asset service while still producing stable asset titles:
+
+```python
+from fast_domain.assets.services.asset_title_service import AssetTitleService
+
+title = AssetTitleService.resolve_role_title(
+    provided_title=None,
+    parent_title="Episode 12",
+    role="thumbnail",
+    asset_label="Image",
+)
+asset = await AssetCreateService().get_or_create_uploaded_image_asset(
+    session,
+    file=file,
+    upload_group="episodes",
+    source="my_project",
+    title=title,
+)
+```
+
 ### Project-Owned Asset Link Helpers
 
 Consumer projects own relation semantics such as parent model names, role
@@ -217,6 +239,56 @@ These helpers expect project-owned link models to provide the fields they use,
 such as parent id, `asset_item_id`, `role`, `source_url`, lifecycle timestamps,
 `is_current_source`, and `selection_score`. Role policy and child-record status
 updates remain consumer project responsibilities.
+
+### Link Model Contract
+
+Project-owned link models used with the generic helpers should provide the
+columns required by the helper they call.
+
+Common repository helpers expect:
+
+| Field | Required by |
+|-------|-------------|
+| project parent id column, e.g. `episode_id` | parent/role lookup and bulk delete helpers |
+| `asset_item_id` or a configured asset FK | asset cleanup and asset lookup helpers |
+| `role` | role lookup helpers and role ingestion loop |
+| `source_url` | ingestion loops |
+
+Lifecycle and ingestion helpers additionally expect these fields when they are
+used by the project model:
+
+| Field | Purpose |
+|-------|---------|
+| `asset_item` | active linked asset check and quality scoring |
+| `first_seen_at` / `last_seen_at` / `last_missing_at` | source lifecycle tracking |
+| `is_current_source` | whether the URL is still the current source |
+| `selection_score` | generic image quality / preference score |
+| `is_preferred` | optional score boost |
+| `display_order` | optional stable display order |
+
+Soft-delete contract:
+
+- `deleted_at` is the preferred fast-domain convention for project-owned link rows.
+- `is_deleted` is also supported by lifecycle, repository, and cleanup helpers
+  for compatibility with existing consumer models.
+- A model passed to helpers with `include_deleted=False` or registered in
+  `AssetLinkRegistry` must define at least one of `deleted_at` or `is_deleted`.
+  Missing both is treated as a model contract error instead of silently returning
+  deleted rows.
+- If both columns exist, read/filter helpers prefer `deleted_at`.
+
+`AssetLinkRegistry` can soft-delete registered rows with either convention:
+`deleted_at` is set to the current UTC time, while `is_deleted` is set to
+`True`. Purge physically deletes rows by the configured asset foreign key.
+The registry currently exposes sync purge plus sync and async soft-delete
+dispatch. This matches the current asset purge task path, which uses a sync
+session. Add an async purge helper only when an async purge caller is introduced.
+
+Ingestion loop error callbacks receive a short label that includes the caller's
+role/record label and the URL host only. The full source URL is intentionally not
+included in the callback label because callers often store the label in logs or
+metrics. If a project needs the full URL for operator-only diagnostics, log it
+under that project's own redaction policy.
 
 ## Visibility
 

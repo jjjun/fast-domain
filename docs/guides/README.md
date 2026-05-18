@@ -97,6 +97,7 @@
 - [Async Support Guide](./async_support_guide.md)
 - [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)
 - [Logging Guide](./logging_guide.md)
+- [Exception Handler Guide](./exception_handlers.md)
 
 ## 主要 feature
 

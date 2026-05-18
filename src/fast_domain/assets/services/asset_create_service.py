@@ -24,8 +24,8 @@ from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.asset_verification_dispatcher import (
     AssetVerificationDispatcher,
 )
-from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.assets.strategies import StrategyFactory
+from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.video_strategy import VideoStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
@@ -320,25 +320,20 @@ class AssetCreateService:
         if not file:
             raise ValidationError(f"file is required for {asset_type.value} asset")
 
-        resolved_title = AssetTitleService.resolve_upload_title(
-            provided_title=title,
-            file=file,
-            asset_label=asset_label,
+        resolved_title, identity_type, identity_key, prepared_data = (
+            await self._prepare_file_backed_asset_payload(
+                strategy=strategy,
+                file=file,
+                title=title,
+                asset_label=asset_label,
+                type_data=type_data,
+            )
         )
-        resolved_metadata = metadata or {}
-        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(file)
         await AssetIdentityService.ensure_unique_identity(
             self.asset_repo,
             identity_type,
             identity_key,
         )
-
-        prepared_data = await strategy.prepare_file_backed_create_data(
-            title=resolved_title,
-            file=file,
-            type_data=dict(type_data),
-        )
-        strategy.validate_create(prepared_data)
 
         file_path = None
         try:
@@ -349,23 +344,19 @@ class AssetCreateService:
             )
             file_path = file_info["file_path"]
 
-            prepared_data = strategy.finalize_file_backed_create_data(
-                prepared_data,
-                file_info=file_info,
-            )
-            detail_model = strategy.build_detail_model(prepared_data)
-            asset_item = AssetItemModel(
-                title=resolved_title,
-                type=asset_type,
+            asset_item, detail_model = self._build_file_backed_asset_models(
+                strategy=strategy,
+                asset_type=asset_type,
                 identity_type=identity_type,
                 identity_key=identity_key,
-                meta=resolved_metadata,
-                storage_path=file_info["relative_path"],
-                size_bytes=file_info["file_size"],
+                title=resolved_title,
                 note=note,
+                metadata=metadata,
                 verification_status=verification_status,
                 visibility=visibility,
                 source=source,
+                prepared_data=prepared_data,
+                file_info=file_info,
             )
             return await strategy._persist_asset_with_detail(
                 service=self,
@@ -418,20 +409,15 @@ class AssetCreateService:
                 )
             return existing
 
-        resolved_title = AssetTitleService.resolve_upload_title(
-            provided_title=title,
-            file=file,
-            asset_label=asset_label,
+        resolved_title, _, _, prepared_data = (
+            await AssetCreateService._prepare_file_backed_asset_payload(
+                strategy=strategy,
+                file=file,
+                title=title,
+                asset_label=asset_label,
+                type_data=type_data,
+            )
         )
-        prepared_data = await strategy.prepare_file_backed_create_data(
-            title=resolved_title,
-            file=file,
-            type_data=dict(type_data),
-        )
-        try:
-            strategy.validate_create(prepared_data)
-        except ValueError as exc:
-            raise ValidationError(str(exc)) from exc
 
         file_path = None
         try:
@@ -441,23 +427,19 @@ class AssetCreateService:
                 group=upload_group,
             )
             file_path = file_info["file_path"]
-            prepared_data = strategy.finalize_file_backed_create_data(
-                prepared_data,
-                file_info=file_info,
-            )
-            detail_model = strategy.build_detail_model(prepared_data)
-            asset = AssetItemModel(
-                title=resolved_title,
-                type=asset_type,
+            asset, detail_model = AssetCreateService._build_file_backed_asset_models(
+                strategy=strategy,
+                asset_type=asset_type,
                 identity_type=identity_type,
                 identity_key=identity_key,
-                meta=dict(meta_extra or {}),
-                storage_path=file_info["relative_path"],
-                size_bytes=file_info["file_size"],
+                title=resolved_title,
                 note=note,
+                metadata=meta_extra,
                 verification_status=verification_status,
                 visibility=visibility,
                 source=source,
+                prepared_data=prepared_data,
+                file_info=file_info,
             )
             session.add(asset)
             session.flush()
@@ -484,19 +466,83 @@ class AssetCreateService:
         identity_type: str,
         identity_key: str,
     ) -> AssetItemModel | None:
-        stmt = (
-            select(AssetItemModel)
-            .options(
-                selectinload(AssetItemModel.image),
-                selectinload(AssetItemModel.video),
-            )
-            .where(
-                AssetItemModel.identity_type == identity_type,
-                AssetItemModel.identity_key == identity_key,
-                AssetItemModel.type == asset_type,
-            )
+        load_options = []
+        if asset_type == AssetType.IMAGE:
+            load_options.append(selectinload(AssetItemModel.image))
+        elif asset_type == AssetType.VIDEO:
+            load_options.append(selectinload(AssetItemModel.video))
+
+        stmt = select(AssetItemModel)
+        if load_options:
+            stmt = stmt.options(*load_options)
+        stmt = stmt.where(
+            AssetItemModel.identity_type == identity_type,
+            AssetItemModel.identity_key == identity_key,
+            AssetItemModel.type == asset_type,
         )
         return session.execute(stmt).scalars().first()
+
+    @staticmethod
+    async def _prepare_file_backed_asset_payload(
+        *,
+        strategy: Any,
+        file: UploadFile,
+        title: str | None,
+        asset_label: str,
+        type_data: dict[str, Any],
+    ) -> tuple[str, str, str, dict[str, Any]]:
+        resolved_title = AssetTitleService.resolve_upload_title(
+            provided_title=title,
+            file=file,
+            asset_label=asset_label,
+        )
+        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(file)
+        prepared_data = await strategy.prepare_file_backed_create_data(
+            title=resolved_title,
+            file=file,
+            type_data=dict(type_data),
+        )
+        try:
+            strategy.validate_create(prepared_data)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        return resolved_title, identity_type, identity_key, prepared_data
+
+    @staticmethod
+    def _build_file_backed_asset_models(
+        *,
+        strategy: Any,
+        asset_type: AssetType,
+        identity_type: str,
+        identity_key: str,
+        title: str,
+        note: str,
+        metadata: dict[str, Any] | None,
+        verification_status: AssetVerificationStatus,
+        visibility: AssetVisibility,
+        source: str,
+        prepared_data: dict[str, Any],
+        file_info: dict[str, Any],
+    ) -> tuple[AssetItemModel, Any]:
+        finalized_data = strategy.finalize_file_backed_create_data(
+            prepared_data,
+            file_info=file_info,
+        )
+        detail_model = strategy.build_detail_model(finalized_data)
+        asset = AssetItemModel(
+            title=title,
+            type=asset_type,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta=dict(metadata or {}),
+            storage_path=file_info["relative_path"],
+            size_bytes=file_info["file_size"],
+            note=note,
+            verification_status=verification_status,
+            visibility=visibility,
+            source=source,
+        )
+        return asset, detail_model
 
     @staticmethod
     def _youtube_metadata_from_asset(asset: AssetItemModel) -> dict[str, Any]:

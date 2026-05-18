@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
+from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.responses import JSONResponse
 
 from fast_domain.exceptions import (
@@ -79,8 +80,7 @@ def register_exception_handlers(
     )
     for exception_type in resolved_status_codes:
         app.add_exception_handler(exception_type, handler)
-    if hasattr(app, "middleware_stack"):
-        app.middleware_stack = None
+    _sync_exception_middleware_handlers(app, resolved_status_codes, handler)
 
 
 def exception_handlers_lifespan(
@@ -98,3 +98,17 @@ def exception_handlers_lifespan(
         yield
 
     return lifespan
+
+
+def _sync_exception_middleware_handlers(
+    app: Any,
+    status_codes: Mapping[type[Exception], int],
+    handler: ExceptionHandler,
+) -> None:
+    middleware = getattr(app, "middleware_stack", None)
+    while middleware is not None:
+        if isinstance(middleware, ExceptionMiddleware):
+            for exception_type in status_codes:
+                middleware.add_exception_handler(exception_type, handler)
+            return
+        middleware = getattr(middleware, "app", None)

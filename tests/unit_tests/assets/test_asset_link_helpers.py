@@ -3,6 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from fast_domain.assets.repositories.asset_link_helpers import (
     build_asset_link_filters,
     bulk_delete_asset_links_by_parent_ids,
@@ -28,6 +30,16 @@ class _BooleanColumn(_Column):
         return ("is", self.name, value)
 
 
+class _Statement:
+    def __init__(self, model):
+        self.model = model
+        self.filters = []
+
+    def where(self, *filters):
+        self.filters.extend(filters)
+        return self
+
+
 class _Model:
     parent_id = _Column("parent_id")
     asset_item_id = _Column("asset_item_id")
@@ -48,6 +60,10 @@ class _Query:
     def all(self):
         return list(self.rows)
 
+    @property
+    def rowcount(self):
+        return len(self.rows)
+
     def delete(self, synchronize_session):
         self.deleted = True
         self.synchronize_session = synchronize_session
@@ -56,11 +72,22 @@ class _Query:
 
 class _Session:
     def __init__(self, rows):
-        self.query_obj = _Query(rows)
+        self.rows = rows
+        self.statements = []
 
-    def query(self, model):
-        self.queried_model = model
-        return self.query_obj
+    def execute(self, statement):
+        self.statements.append(statement)
+        return self
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self.rows)
+
+    @property
+    def rowcount(self):
+        return len(self.rows)
 
 
 def test_build_asset_link_filters_uses_parent_asset_and_role_params():
@@ -100,7 +127,13 @@ def test_find_asset_link_by_parent_and_role_delegates_to_repo_find_one():
     )
 
 
-def test_find_asset_link_map_by_parent_id_excludes_deleted_by_default():
+def test_find_asset_link_map_by_parent_id_excludes_deleted_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "fast_domain.assets.repositories.asset_link_helpers.select",
+        lambda model: _Statement(model),
+    )
     rows = [
         SimpleNamespace(role="cover", id=1),
         SimpleNamespace(role="banner", id=2),
@@ -115,11 +148,17 @@ def test_find_asset_link_map_by_parent_id_excludes_deleted_by_default():
     )
 
     assert result == {"cover": rows[0], "banner": rows[1]}
-    assert ("eq", "parent_id", 10) in session.query_obj.filters
-    assert ("is", "is_deleted", False) in session.query_obj.filters
+    assert ("eq", "parent_id", 10) in session.statements[0].filters
+    assert ("is", "is_deleted", False) in session.statements[0].filters
 
 
-def test_find_asset_link_map_by_parent_ids_and_role_returns_parent_map():
+def test_find_asset_link_map_by_parent_ids_and_role_returns_parent_map(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "fast_domain.assets.repositories.asset_link_helpers.select",
+        lambda model: _Statement(model),
+    )
     rows = [
         SimpleNamespace(parent_id=10, role="cover"),
         SimpleNamespace(parent_id=11, role="cover"),
@@ -136,9 +175,9 @@ def test_find_asset_link_map_by_parent_ids_and_role_returns_parent_map():
     )
 
     assert result == {10: rows[0], 11: rows[1]}
-    assert ("in", "parent_id", [10, 11]) in session.query_obj.filters
-    assert ("eq", "role", "cover") in session.query_obj.filters
-    assert ("is", "is_deleted", False) not in session.query_obj.filters
+    assert ("in", "parent_id", [10, 11]) in session.statements[0].filters
+    assert ("eq", "role", "cover") in session.statements[0].filters
+    assert ("is", "is_deleted", False) not in session.statements[0].filters
 
 
 def test_bulk_delete_asset_links_by_parent_ids_returns_zero_for_empty_input():
@@ -150,3 +189,23 @@ def test_bulk_delete_asset_links_by_parent_ids_returns_zero_for_empty_input():
         parent_column_name="parent_id",
         parent_ids=[],
     ) == 0
+
+
+def test_bulk_delete_asset_links_by_parent_ids_uses_delete_statement(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    session = _Session([SimpleNamespace(parent_id=10)])
+    repo = SimpleNamespace(model=_Model, session=session)
+    monkeypatch.setattr(
+        "fast_domain.assets.repositories.asset_link_helpers.delete",
+        lambda model: _Statement(model),
+    )
+
+    result = bulk_delete_asset_links_by_parent_ids(
+        repo,
+        parent_column_name="parent_id",
+        parent_ids=[10],
+    )
+
+    assert result == 1
+    assert ("in", "parent_id", [10]) in session.statements[0].filters
