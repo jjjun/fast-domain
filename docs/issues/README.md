@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#149: config_hook / logging などの共通基盤を独立パッケージとして公開する調査と方針策定](active/149_extract_shared_infra_to_standalone_package.md)
+- [#150: fast-domain logging import を basekit 前提で整理する](active/150_migrate_fast_domain_logging_to_basekit.md)
 
 ## ✅ Completed Issues
 
