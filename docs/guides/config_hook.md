@@ -10,8 +10,9 @@
 関連ファイル:
 
 - `src/fast_domain/config.py`
-- `submod/repom/repom/_/config_hook.py`
 - `src/fast_domain/config_hook.py`
+- `basekit.config_hook`
+- `submod/repom/repom/config.py`
 
 ## 関連ガイド
 

@@ -46,6 +46,12 @@ def test_fast_domain_logging_wrapper_is_removed() -> None:
     assert importlib.util.find_spec("fast_domain.logging") is None
 
 
+def test_fast_domain_routes_logger_uses_fast_domain_namespace() -> None:
+    from fast_domain.routes import logger
+
+    assert logger.name == "fast_domain.routes"
+
+
 def test_hook_config_enables_postgres_auto_start_for_dev() -> None:
     from fast_domain.config import FastDomainConfig
     from fast_domain.config_hook import hook_config

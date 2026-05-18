@@ -1,16 +1,23 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
 import inspect
 import threading
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
+from basekit.logging import get_logger
 from invoke import Collection, Task
 
-from repom.logging import get_logger
+from fast_domain.config import config
 
-logger = get_logger(__name__)
+logger = get_logger(
+    __name__.removeprefix("fast_domain."),
+    logger_name="fast_domain",
+    log_file_path=config.log_file_path,
+    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
+    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
+)
 
 
 @dataclass(frozen=True)

@@ -23,14 +23,14 @@
 
 `basekit` は `Config` 基底クラス、`CONFIG_HOOK` loader、日次ログ handler などの ORM 非依存共通基盤を持つ standalone package として作成された。
 
-`mine-py` は現在、fast-domain / repom を submodule または workspace dependency として取り込み、次のような import を利用している。
+`mine-py` は現在、fast-domain / repom を submodule または workspace dependency として取り込み、次のような古い import を利用している可能性がある。
 
 ```python
 from repom.logging import get_logger
 from repom._.config_hook import Config, get_config_from_hook
 ```
 
-これらは今後 `basekit` 側が実装本体になるため、`mine-py` でも直接依存に移すことで参照経路を短くし、ORM 非依存の共通基盤を明確に扱えるようにする。
+`repom._.config_hook` は Proposal #029 で削除済みであり、今後の移行先には使わない。`mine-py` でも `basekit` を直接依存に移すことで参照経路を短くし、ORM 非依存の共通基盤を明確に扱えるようにする。
 
 ---
 
@@ -40,6 +40,7 @@ from repom._.config_hook import Config, get_config_from_hook
 
 - `basekit` repository は public として作成済み
 - `repom` は PR #28 で `basekit` 依存に移行済み
+- `repom` は Proposal #029 で `repom._.config_hook` を削除し、`basekit.config_hook` 直接利用へ統一済み
 - `fast-domain` は `basekit.config_hook` を直接利用し始めている
 - `repom.logging` は互換 wrapper として残っている
 

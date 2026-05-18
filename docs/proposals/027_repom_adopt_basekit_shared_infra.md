@@ -124,7 +124,8 @@ from basekit.config_hook import (
 2. `repom` の PR #28 (`codex/basekit-integration`) を merge する（完了）
 3. `fast-domain` の `submod/repom` を merge 後の `repom/main` に更新する（完了）
 4. fast-domain / mine-py の direct import を段階的に `basekit` へ寄せる
-5. 互換 re-export / wrapper の削除時期は別 issue で扱う
+5. `repom._.config_hook` 互換 re-export は Proposal #029 で削除済み
+6. `repom.logging` wrapper の削除時期は別 issue で扱う
 
 ---
 
@@ -132,7 +133,6 @@ from basekit.config_hook import (
 
 - `basekit/src/basekit/config_hook.py`
 - `basekit/src/basekit/logging.py`
-- `repom/repom/_/config_hook.py`
 - `repom/repom/logging.py`
 - `fast-domain/src/fast_domain/config.py`
 
@@ -152,6 +152,13 @@ from basekit.config_hook import (
 
 - `repom` PR #28 を merge
 - fast-domain の `submod/repom` を repom main merge commit `ad44f96` に更新
+
+### 2026-05-18 - follow-up
+
+- Proposal #029 により `repom._.config_hook` 互換 re-export は削除済み
+- `repom.config` は `basekit.config_hook` を直接 import する
+- implementation commit: `13920d4 Use basekit config hook directly`
+- docs commit: `199e63c Update config hook documentation for basekit`
 
 ---
 

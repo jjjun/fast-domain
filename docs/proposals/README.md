@@ -99,6 +99,7 @@ proposal の metadata table では次の値を目安にします。
 - [026_mine_py_adopt_fast_domain_public_helpers.md](./026_mine_py_adopt_fast_domain_public_helpers.md)
 - [027_repom_adopt_basekit_shared_infra.md](./027_repom_adopt_basekit_shared_infra.md)
 - [028_mine_py_migrate_shared_infra_to_basekit.md](./028_mine_py_migrate_shared_infra_to_basekit.md)
+- [029_repom_remove_config_hook_compat_layer.md](./029_repom_remove_config_hook_compat_layer.md)
 
 ---
 

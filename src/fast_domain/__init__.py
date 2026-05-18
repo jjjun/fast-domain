@@ -10,8 +10,7 @@ from contextlib import asynccontextmanager
 from importlib import import_module
 from typing import Callable, Iterable
 
-from repom.logging import get_logger
-
+from basekit.logging import get_logger
 
 _CONFIG_DEFAULT = object()
 
@@ -23,7 +22,15 @@ def _get_config():
 
 
 def _get_logger() -> logging.Logger:
-    return get_logger(__name__)
+    config = _get_config()
+    logger_segment = __name__.removeprefix("fast_domain.") or "__init__"
+    return get_logger(
+        logger_segment,
+        logger_name="fast_domain",
+        log_file_path=config.log_file_path,
+        sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
+        sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
+    )
 
 
 def configure_middleware(app) -> None:
@@ -58,6 +65,7 @@ def create_app(
 ) -> "FastAPI":
     """Application factory used by uvicorn entry points."""
     from fastapi import FastAPI
+
     from fast_domain.files.api.routes import router as file_router
 
     config = _get_config()

@@ -83,6 +83,6 @@ Test-Path C:\Users\jj\Desktop\basekit
 
 ## 関連ドキュメント
 
-- [Issue #149](149_extract_shared_infra_to_standalone_package.md)
+- [Issue #149](../active/149_extract_shared_infra_to_standalone_package.md)
 - [Proposal #027](../../proposals/027_repom_adopt_basekit_shared_infra.md)
 - [Proposal #028](../../proposals/028_mine_py_migrate_shared_infra_to_basekit.md)

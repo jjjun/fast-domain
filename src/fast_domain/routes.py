@@ -14,12 +14,19 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Callable, Iterator
 
+from basekit.logging import get_logger
 from fastapi import APIRouter
 from repom._.discovery import import_from_packages
 
-from repom.logging import get_logger
+from fast_domain.config import config
 
-logger = get_logger(__name__)
+logger = get_logger(
+    __name__.removeprefix("fast_domain."),
+    logger_name="fast_domain",
+    log_file_path=config.log_file_path,
+    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
+    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
+)
 
 RouterTuple = tuple[APIRouter, ...]
 RouterFactory = Callable[[], APIRouter]
@@ -44,8 +51,6 @@ def discover_routers() -> RouterTuple:
     repom の discovery インフラを使用してパッケージをインポートし、
     各モジュールから ``ROUTERS`` tuple または ``router`` 属性を検査します。
     """
-    from fast_domain.config import config
-
     router_paths = config.get_router_paths()
     if not router_paths:
         logger.warning("No router paths configured in config.router_paths")

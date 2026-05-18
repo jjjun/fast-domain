@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from basekit.logging import get_logger
 from repom.diagnostics.database_info import (
     DatabaseInfo,
     format_size,
@@ -19,14 +20,19 @@ from repom.diagnostics.database_info import (
 from repom.diagnostics.database_info import (
     collect_database_info_sync as collect_repom_database_info_sync,
 )
-from repom.logging import get_logger
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke.models import TaskLog
 
-logger = get_logger(__name__)
+logger = get_logger(
+    __name__.removeprefix("fast_domain."),
+    logger_name="fast_domain",
+    log_file_path=fast_domain_config.log_file_path,
+    sqlalchemy_echo=getattr(fast_domain_config, "enable_sqlalchemy_echo", False),
+    sqlalchemy_echo_level=getattr(fast_domain_config, "sqlalchemy_echo_level", "INFO"),
+)
 
 _FS_STATS_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _fs_stats_cache: dict[str, tuple[float, int, int, float]] = {}

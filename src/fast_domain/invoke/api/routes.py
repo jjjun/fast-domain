@@ -2,13 +2,16 @@
 
 from typing import List, Union
 
+from basekit.logging import get_logger
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
-from repom.logging import get_logger
 
 from fast_domain.auth.dependencies import get_current_user_with_role
-from fast_domain.endpoints import list_endpoint, read_endpoint
+from fast_domain.config import config
 from fast_domain.dependencies import pagination_params
+from fast_domain.endpoints import list_endpoint, read_endpoint
+from fast_domain.invoke.manager import TaskAlreadyRunningError
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 from fast_domain.invoke.schemas import (
     TaskEnqueueResponse,
@@ -17,7 +20,6 @@ from fast_domain.invoke.schemas import (
     TaskLogResponse,
     TaskMetadataResponse,
 )
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
@@ -25,10 +27,15 @@ from fast_domain.invoke.service import (
     execute_invoke_task,
     get_api_enabled_tasks,
 )
-from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
 
-logger = get_logger(__name__)
+logger = get_logger(
+    __name__.removeprefix("fast_domain."),
+    logger_name="fast_domain",
+    log_file_path=config.log_file_path,
+    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
+    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
+)
 
 
 def _is_arq_available() -> bool:

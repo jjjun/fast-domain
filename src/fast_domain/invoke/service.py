@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
-from invoke import Task, Context, Config
+from basekit.logging import get_logger
+from invoke import Config, Context, Task
 
+from fast_domain.config import config
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskStatus
@@ -16,9 +18,14 @@ from fast_domain.invoke.registry import (
     build_task_registry,
     get_task_registry,
 )
-from repom.logging import get_logger
 
-logger = get_logger(__name__)
+logger = get_logger(
+    __name__.removeprefix("fast_domain."),
+    logger_name="fast_domain",
+    log_file_path=config.log_file_path,
+    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
+    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
+)
 
 
 class TaskNotFoundError(Exception):

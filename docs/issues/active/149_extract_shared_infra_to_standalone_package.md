@@ -6,7 +6,7 @@
 - **更新日**: 2026-05-18
 - **優先度**: 中
 - **複雑度**: 高
-- **状態**: Phase 1 実装済み。残作業は logging import 整理と mine-py 反映。
+- **状態**: Phase 1 実装済み。残作業は mine-py 反映。
 
 ## 背景
 
@@ -31,7 +31,8 @@
 - [x] `basekit` の初期 package scaffold を作成
 - [x] `Config` / `CONFIG_HOOK` loader を `basekit.config_hook` に移設
 - [x] 日次ログ handler / logging setup helper を `basekit.logging` に移設
-- [x] `repom._.config_hook` を `basekit.config_hook` の互換 re-export に変更
+- [x] `repom` 内部の config hook import を `basekit.config_hook` 直接利用に変更
+- [x] `repom._.config_hook` 互換 re-export を削除
 - [x] `repom.logging` を `basekit.logging` 利用の互換 wrapper に変更
 - [x] `repom` PR #28 を作成して merge
 - [x] `fast-domain` の `FastDomainConfig` を `basekit.config_hook.Config` 直接利用に変更
@@ -39,9 +40,9 @@
 - [x] repom / mine-py 向け proposal を起票
 - [x] PyPI 公開、release policy、README / guide の追加整備は今回行わないと決定
 - [x] local editable path dependency を GitHub direct dependency に置き換える
-  - 詳細: [#151](151_use_github_direct_dependency_for_basekit.md)
-- [ ] fast-domain の logging import 方針を整理する
-  - 詳細: [#150](150_migrate_fast_domain_logging_to_basekit.md)
+  - 詳細: [#151](../completed/151_use_github_direct_dependency_for_basekit.md)
+- [x] fast-domain の logging import 方針を整理する
+  - 詳細: [#150](../completed/150_migrate_fast_domain_logging_to_basekit.md)
 - [ ] mine-py に `basekit` を導入する
   - 詳細: [Proposal #028](../../proposals/028_mine_py_migrate_shared_infra_to_basekit.md)
 
@@ -74,10 +75,13 @@
 - PR #29: `https://github.com/jjjun/repom/pull/29`
   - commit: `3a1fc91 Use GitHub source for basekit dependency`
   - merge commit: `856f26b Merge pull request #29 from jjjun/codex/basekit-git-dependency`
-- `repom._.config_hook` は `basekit.config_hook` の互換 re-export に変更
+- config hook は `basekit.config_hook` を直接利用する
+- `repom._.config_hook` 互換 re-export は削除済み
 - `repom.logging` は `basekit.logging` を利用する互換 wrapper に変更
 - `repom` 自身は引き続き `repom.logging.get_logger` を公開する
 - `basekit` は GitHub direct dependency で解決する
+- implementation commit: `13920d4 Use basekit config hook directly`
+- docs commit: `199e63c Update config hook documentation for basekit`
 
 ### fast-domain
 
@@ -88,6 +92,8 @@
 - `get_config_from_hook` を `basekit.config_hook` から直接 import する
 - `submod/repom` は repom merge commit `856f26b` を参照する
 - `basekit` は GitHub direct dependency で解決する
+- logging は `basekit.logging.get_logger` を直接利用する
+- fast-domain 内部コードは `repom.logging.get_logger` を直接利用しない
 
 ## 検証済み
 
@@ -98,11 +104,13 @@ uv run ruff check src tests
 
 # repom
 uv run pytest tests/unit_tests/test_config_hook.py tests/unit_tests/test_logging.py
-uv run ruff check repom/_/config_hook.py repom/logging.py
+uv run ruff check repom/config.py repom/logging.py tests/unit_tests/test_config_hook.py
 
 # fast-domain
 uv run pytest tests/unit_tests/test_config_hook_standalone.py
+uv run pytest tests/unit_tests/test_config_hook_standalone.py tests/unit_tests/test_routes.py
 uv run ruff check src/fast_domain/config.py tests/unit_tests/test_config_hook_standalone.py
+uv run ruff check src/fast_domain/__init__.py src/fast_domain/routes.py src/fast_domain/invoke/api/routes.py src/fast_domain/invoke/registry.py src/fast_domain/invoke/service.py src/fast_domain/info/service.py tests/unit_tests/test_config_hook_standalone.py
 
 # fast-domain/submod/repom
 PYTHON_DOTENV_DISABLED=1 uv run --project . --no-env-file pytest tests/unit_tests/test_config_hook.py tests/unit_tests/test_logging.py
@@ -112,10 +120,7 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 
 ## 残作業
 
-1. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
-   - 短期: `repom.logging` 互換 wrapper のまま維持
-   - 中期: `basekit.logging` 直接利用、または `fast_domain` 側 wrapper を設計
-2. `mine-py` に `basekit` を導入する。
+1. `mine-py` に `basekit` を導入する。
    - config hook 系の import を `basekit.config_hook` に寄せる
    - logging 系の import を `repom.logging` から段階的に移行する
 
@@ -126,8 +131,8 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 
 ## 関連 issue
 
-- [#150: fast-domain logging import を basekit 前提で整理する](150_migrate_fast_domain_logging_to_basekit.md)
-- [#151: basekit dependency を GitHub direct dependency に切り替える](151_use_github_direct_dependency_for_basekit.md)
+- [#150: fast-domain logging import を basekit 前提で整理する](../completed/150_migrate_fast_domain_logging_to_basekit.md)
+- [#151: basekit dependency を GitHub direct dependency に切り替える](../completed/151_use_github_direct_dependency_for_basekit.md)
 - [#114 repom logging handler migration](../completed/114_repom_logging_migration.md)
 - [#115 remove fast-domain logging wrapper](../completed/115_remove_fast_domain_logging_wrapper.md)
 - [#137 Config 基底クラスを repom 側に一本化する](../completed/137_consolidate_config_base_class_into_repom.md)
