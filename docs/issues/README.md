@@ -59,9 +59,9 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#126: auth リファクタリング — login rate limit / JWT ops 追加後の残存論点棚卸し](active/126_auth_refactoring_followup_after_rate_limit.md)
-- [#129: Dependabot 脆弱性対応（urllib3 2件・High）](active/129_dependabot_urllib3_vulnerability_remediation.md)
-- [#131: asset の create-or-get helper を fast-domain に追加する（YouTube / Link）](active/131_asset_create_or_get_helpers_for_youtube_and_link.md)
+- [#138: asset link repository helper を fast-domain assets に追加する](active/138_asset_link_repository_helpers.md)
+- [#139: image asset link lifecycle helper を fast-domain assets に追加する](active/139_image_asset_link_lifecycle_helpers.md)
+- [#140: uploaded asset create-or-link helper と role-aware title resolver を追加する](active/140_asset_create_followup_uploaded_helpers_and_role_title.md)
 
 ## ✅ Completed Issues
 
