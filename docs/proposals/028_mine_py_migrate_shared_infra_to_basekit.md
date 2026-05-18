@@ -39,7 +39,7 @@ from repom._.config_hook import Config, get_config_from_hook
 ### Current state
 
 - `basekit` repository は public として作成済み
-- `repom` は `codex/basekit-integration` branch で `basekit` 依存に移行済み
+- `repom` は PR #28 (`codex/basekit-integration`) で `basekit` 依存に移行中
 - `fast-domain` は `basekit.config_hook` を直接利用し始めている
 - `repom.logging` は互換 wrapper として残っている
 
@@ -133,7 +133,7 @@ logging は次の順序で扱う。
 ### 2026-05-18
 
 - `basekit` を standalone public repository として作成
-- `repom` は互換 wrapper を残す migration branch を作成
+- `repom` は互換 wrapper を残す migration PR #28 を作成
 - mine-py は `repom.logging` 互換があるうちに段階移行する方針とする
 
 ---

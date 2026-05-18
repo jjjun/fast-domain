@@ -22,7 +22,7 @@
 - workspace 配置: `C:\Users\jj\Desktop\workspace_main\projects\basekit`
 - Python import root: `basekit`
 - 当面の依存形態は local editable path dependency とする。
-- PyPI 公開は別判断とし、現時点では必須にしない。
+- PyPI 公開、release policy、README / guide の追加整備は現時点では行わない。
 
 ## 実装済み
 
@@ -48,6 +48,7 @@
 `codex/basekit-integration` branch に `basekit` 採用を push 済み。
 
 - commit: `aa16507 Use basekit for shared config and logging`
+- PR: `https://github.com/jjjun/repom/pull/28`
 - `repom._.config_hook` は `basekit.config_hook` の互換 re-export に変更
 - `repom.logging` は `basekit.logging` を利用する互換 wrapper に変更
 - `repom` 自身は引き続き `repom.logging.get_logger` を公開する
@@ -81,7 +82,7 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 
 ## 残作業
 
-1. `repom` 側の `codex/basekit-integration` branch を review / merge する。
+1. `repom` 側の PR #28 (`codex/basekit-integration`) を review / merge する。
 2. `fast-domain` の `submod/repom` を、repom merge 後の main commit に更新する。
 3. `fast-domain` 内の `from repom.logging import get_logger` をどう扱うか決める。
    - 短期: `repom.logging` 互換 wrapper のまま維持
@@ -89,8 +90,7 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 4. `mine-py` に `basekit` を導入する。
    - config hook 系の import を `basekit.config_hook` に寄せる
    - logging 系の import を `repom.logging` から段階的に移行する
-5. PyPI 公開が必要か判断する。
-6. `basekit` の README / guide / release policy を整備する。
+5. `basekit` の PyPI 公開、release policy、README / guide の追加整備は今回の作業対象外とする。
 
 ## 関連 proposal
 
