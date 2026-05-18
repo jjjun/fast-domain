@@ -234,6 +234,20 @@ The registry only knows how to dispatch generic bulk operations by asset foreign
 key. Relation meaning, role policy, and any non-link cleanup remain project
 responsibilities.
 
+For project maintenance paths that already operate on several asset ids, use
+the multiple-asset helpers to keep dispatch to one statement per registered link
+model:
+
+```python
+asset_link_registry.soft_delete_for_assets(session, asset_ids)
+await asset_link_registry.async_soft_delete_for_assets(session, asset_ids)
+asset_link_registry.purge_for_assets(session, asset_ids)
+```
+
+These helpers de-duplicate ids, use `asset_fk IN (...)`, and return the summed
+rowcount from all registered models. Empty id lists return `0` without issuing
+statements.
+
 Registered link models must expose the configured asset foreign key and either
 `deleted_at` or `is_deleted` for soft-delete cleanup. `deleted_at` is the
 preferred convention for new models; `is_deleted` is supported for compatibility.

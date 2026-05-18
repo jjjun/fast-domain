@@ -279,10 +279,25 @@ Soft-delete contract:
 
 `AssetLinkRegistry` can soft-delete registered rows with either convention:
 `deleted_at` is set to the current UTC time, while `is_deleted` is set to
-`True`. Purge physically deletes rows by the configured asset foreign key.
-The registry currently exposes sync purge plus sync and async soft-delete
-dispatch. This matches the current asset purge task path, which uses a sync
-session. Add an async purge helper only when an async purge caller is introduced.
+`True`. Purge physically deletes rows by the configured asset foreign key. The
+registry exposes single-asset and multiple-asset cleanup helpers:
+
+- `soft_delete_for_asset(session, asset_id)`
+- `soft_delete_for_assets(session, asset_ids)`
+- `async_soft_delete_for_asset(session, asset_id)`
+- `async_soft_delete_for_assets(session, asset_ids)`
+- `purge_for_asset(session, asset_id)`
+- `purge_for_assets(session, asset_ids)`
+
+The multiple-asset helpers dispatch one statement per registered model with
+`asset_fk IN (...)` and return the summed rowcount. Duplicate asset ids are
+de-duplicated before dispatch, and an empty id list returns `0` without issuing
+statements or flushing the session. The single-asset helpers delegate to the
+multiple-asset helpers so their rowcount and flush behavior stay aligned.
+
+The registry intentionally does not expose async purge yet. The current asset
+purge task path uses a sync session; add an async purge helper only when an async
+purge caller is introduced.
 
 Ingestion loop error callbacks receive a short label that includes the caller's
 role/record label and the URL host only. The full source URL is intentionally not
