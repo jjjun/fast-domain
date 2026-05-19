@@ -101,6 +101,7 @@ proposal の metadata table では次の値を目安にします。
 - [028_mine_py_migrate_shared_infra_to_basekit.md](./028_mine_py_migrate_shared_infra_to_basekit.md)
 - [029_repom_remove_config_hook_compat_layer.md](./029_repom_remove_config_hook_compat_layer.md)
 - [030_mine_py_fix_basekit_migration_runtime_imports.md](./030_mine_py_fix_basekit_migration_runtime_imports.md)
+- [031_mine_py_adopt_fast_domain_basekit_discovery.md](./031_mine_py_adopt_fast_domain_basekit_discovery.md)
 
 ---
 
