@@ -75,19 +75,13 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         nullable=True, default=None, info={"description": "実行完了日時"}
     )
 
-    @property
-    def is_running(self) -> bool:
-        """後方互換: status == running かどうかを返す"""
-        return self.status == TaskStatus.running.value
-
-    @BaseModelAuto.response_field(has_error=bool, is_running=bool)
+    @BaseModelAuto.response_field(has_error=bool)
     def to_dict(self):
-        """辞書形式に変換（has_error, is_running フィールドを追加）"""
+        """Convert to dict and add the computed has_error field."""
         data = super().to_dict()
         data.update(
             {
                 "has_error": bool(self.error_type),
-                "is_running": self.is_running,
             }
         )
         return data

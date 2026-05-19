@@ -20,8 +20,6 @@ class TaskLogFilterParams(FilterParams):
 
     task_name: Optional[str] = Field(None, description="タスク名で部分一致フィルタ")
 
-    is_running: Optional[bool] = Field(None, description="実行中フラグでフィルタ")
-
     status: Optional[str] = Field(None, description="ステータスでフィルタ（queued/running/success/error）")
 
     error_only: Optional[bool] = Field(
@@ -126,21 +124,6 @@ class TaskLogRepository(BaseRepository[TaskLog]):
                     self.model.error_type != "",
                 )
             )
-
-        # 実行中フラグ（後方互換: status ベースで判定）
-        if params.is_running is not None:
-            if params.is_running:
-                filters.append(
-                    self.model.status.in_(
-                        [TaskStatus.queued.value, TaskStatus.running.value]
-                    )
-                )
-            else:
-                filters.append(
-                    self.model.status.notin_(
-                        [TaskStatus.queued.value, TaskStatus.running.value]
-                    )
-                )
 
         # ステータスフィルタ
         if params.status is not None:

@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.invoke.registry import CachedTaskMetadata, TaskRegistryNotReadyError
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     CronTaskMetadata,
     TaskExecutionResult,
@@ -60,7 +60,7 @@ class TestGetApiEnabledTasks:
     def test_get_api_enabled_tasks_uses_registry_snapshot(self):
         snapshot = Mock()
         snapshot.api_metadata = [
-            CachedTaskMetadata(
+            TaskMetadata(
                 name="backup",
                 doc="Backup database.",
                 track=True,
@@ -90,7 +90,7 @@ class TestGetApiEnabledTasks:
     def test_get_api_enabled_tasks_can_skip_running_lookup(self):
         snapshot = Mock()
         snapshot.api_metadata = [
-            CachedTaskMetadata(
+            TaskMetadata(
                 name="backup",
                 doc="Backup database.",
                 track=True,

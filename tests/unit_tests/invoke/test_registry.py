@@ -6,8 +6,8 @@ from invoke import Collection
 from invoke import task as invoke_task
 
 from fast_domain.invoke.registry import (
-    CachedTaskMetadata,
     TaskRegistryNotReadyError,
+    TaskMetadata,
     clear_task_registry,
     get_task_registry,
     refresh_task_registry,
@@ -45,7 +45,7 @@ class TestTaskRegistry:
 
         assert "backup" in snapshot.tasks_by_name
         assert snapshot.api_metadata == [
-            CachedTaskMetadata(
+            TaskMetadata(
                 name="backup",
                 doc="Backup database.",
                 track=True,

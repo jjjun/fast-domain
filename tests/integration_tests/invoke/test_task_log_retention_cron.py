@@ -21,13 +21,13 @@ def setup_task_logs_table():
         TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
 
 
-def _insert_task_log(*, task_name: str, created_at: datetime, is_running: bool) -> int:
+def _insert_task_log(*, task_name: str, created_at: datetime, status: str) -> int:
     with TaskLogManager._get_db_session() as session:
         log = TaskLog(
             task_name=task_name,
             error_type="",
             message="seed",
-            status=TaskStatus.running.value if is_running else TaskStatus.success.value,
+            status=status,
             pid=1000,
             created_at=created_at,
         )
@@ -49,17 +49,17 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
         old_finished_id = _insert_task_log(
             task_name="old-finished",
             created_at=now - timedelta(days=31),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
         old_running_id = _insert_task_log(
             task_name="old-running",
             created_at=now - timedelta(days=31),
-            is_running=True,
+            status=TaskStatus.running.value,
         )
         recent_id = _insert_task_log(
             task_name="recent",
             created_at=now - timedelta(days=3),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
 
         async def run_inline(func, /, *args, **kwargs):
@@ -92,7 +92,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
             retention_log = session.get(TaskLog, result["task_log_id"])
             assert retention_log is not None
             assert retention_log.task_name == "tasks.cleanup-task-logs"
-            assert retention_log.is_running is False
+            assert retention_log.status == TaskStatus.success.value
             assert "deleted_count=1" in retention_log.message
     finally:
         config.tasks.task_log_retention_days = original_days

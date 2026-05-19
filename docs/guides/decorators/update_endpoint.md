@@ -19,10 +19,10 @@
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import update_endpoint
-from fast_domain.dependencies import UpdateResponse
+from fast_domain.schemas import GenericUpdateResponse
 
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
-@router.patch("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
+@router.patch("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, lookup_field="id")
 def update_task(
     task_id: int,
@@ -35,7 +35,7 @@ def update_task(
 ### カスタムルックアップフィールド
 
 ```python
-@router.put("/tasks/by-key/{key}", response_model=UpdateResponse)
+@router.put("/tasks/by-key/{key}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, lookup_field="key")
 def update_task_by_key(
     key: str,
@@ -52,7 +52,7 @@ def update_task_by_key(
 ### 同期版
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
 def update_task(
     task_id: int,
@@ -65,7 +65,7 @@ def update_task(
 ### 非同期版
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
 async def update_task(  # async def に変更するだけ
     task_id: int,
@@ -89,7 +89,7 @@ async def update_task(  # async def に変更するだけ
 ### 内部セッションモード（session パラメータなし）
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(task_id: int, payload: TaskUpdate):
     pass
@@ -106,7 +106,7 @@ def update_task(task_id: int, payload: TaskUpdate):
 from fastapi import Depends
 from fast_domain.dependencies import get_db_session
 
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(
     task_id: int,
@@ -134,7 +134,7 @@ def update_task(
 ### 配列フィールドの指定
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     lookup_field="id",
@@ -180,7 +180,7 @@ PATCH /tasks/1
 ### 追加情報の付与
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(
     task_id: int,
@@ -200,7 +200,7 @@ def update_task(
 ### 変更履歴の記録
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(
     task_id: int,
@@ -270,7 +270,7 @@ def validate_task_update(model, model_update, repo):
             detail="Description is required for completed tasks"
         )
 
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, pre_save_validator=validate_task_update)
 def update_task(task_id: int, payload: TaskUpdate):
     """タスクを更新"""
@@ -290,7 +290,7 @@ def validate_unique_name(model, model_update, repo):
                 detail="Task with this name already exists"
             )
 
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     pre_save_validator=validate_unique_name
@@ -338,7 +338,7 @@ def validate_task_update_complex(model, model_update, repo):
                 detail="Parent task not found"
             )
 
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     array_fields=["tags"],
@@ -358,7 +358,7 @@ def update_task(task_id: int, payload: TaskUpdate):
 レコードが見つからない場合：
 
 ```python
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(task_id: int, payload: TaskUpdate):
     pass
@@ -414,8 +414,8 @@ def update_task(task_id: int, payload: TaskUpdate):
 
 ```python
 # ✅ 両方のメソッドに対応
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
-@router.patch("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
+@router.patch("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(task_id: int, payload: TaskUpdate):
     pass
@@ -481,7 +481,7 @@ def validate_unique_name(model, model_update, repo):
 
 ```python
 # ✅ 必須: OpenAPI仕様が正確になる
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
 def update_task(task_id: int, payload: TaskUpdate):
     pass
@@ -494,14 +494,14 @@ def update_task(task_id: int, payload: TaskUpdate):
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import update_endpoint
-from fast_domain.dependencies import UpdateResponse
+from fast_domain.schemas import GenericUpdateResponse
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-@router.put("/{task_id}", response_model=UpdateResponse)
-@router.patch("/{task_id}", response_model=UpdateResponse)
+@router.put("/{task_id}", response_model=GenericUpdateResponse[dict])
+@router.patch("/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     lookup_field="id",
@@ -542,8 +542,8 @@ def validate_task_update(model, model_update, repo):
                 detail="At least one assignee is required for completed tasks"
             )
 
-@router.put("/{task_id}", response_model=UpdateResponse)
-@router.patch("/{task_id}", response_model=UpdateResponse)
+@router.put("/{task_id}", response_model=GenericUpdateResponse[dict])
+@router.patch("/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     lookup_field="id",
@@ -558,8 +558,8 @@ def update_task(task_id: int, payload: TaskUpdate):
 ### カスタム処理付き実装
 
 ```python
-@router.put("/{task_id}", response_model=UpdateResponse)
-@router.patch("/{task_id}", response_model=UpdateResponse)
+@router.put("/{task_id}", response_model=GenericUpdateResponse[dict])
+@router.patch("/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(
     TaskRepository,
     array_fields=["tags"]

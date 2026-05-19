@@ -108,8 +108,8 @@ def test_list_task_logs_filter_by_task_name(client, sample_task_logs):
     assert len(data["items"]) >= 2
 
 
-def test_list_task_logs_filter_by_is_running(client, sample_task_logs):
-    response = client.get("/tasks/logs?is_running=true")
+def test_list_task_logs_filter_by_status(client, sample_task_logs):
+    response = client.get("/tasks/logs?status=running")
 
     assert response.status_code == 200
     data = response.json()

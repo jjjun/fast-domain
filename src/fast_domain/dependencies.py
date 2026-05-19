@@ -7,19 +7,8 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 from fastapi import Query
 from pydantic import BaseModel
 from repom.database import _db_manager
-from repom.repositories import (
-    create_repository_instance,
-    get_model_from_repository_class,
-)
+from repom.repositories import create_repository_instance
 from sqlalchemy.orm import Session
-
-from fast_domain.schemas import (
-    CreateResponse,
-    DeleteResponse,
-    ItemResponse,
-    ListResponse,
-    UpdateResponse,
-)
 
 
 def update_model_fields(
@@ -105,7 +94,6 @@ def find_and_serialize(
     total: int | None = None,
     include_count: bool = False,
     session: Session | None = None,
-    is_async: bool = False,
 ) -> Dict[str, Any]:
     """Run ``repo.find()`` and return serialized list data."""
 
@@ -159,19 +147,10 @@ async def async_find_and_serialize(
 
 
 __all__ = [
-    "ListResponse",
-    "ItemResponse",
-    "CreateResponse",
-    "UpdateResponse",
-    "DeleteResponse",
     "update_model_fields",
     "pagination_params",
     "extract_params",
     "serialize_records",
     "find_and_serialize",
     "async_find_and_serialize",
-    # Re-exported from repom.repositories for backwards compatibility
-    # (canonical home: repom.repositories). See issue #135.
-    "create_repository_instance",
-    "get_model_from_repository_class",
 ]

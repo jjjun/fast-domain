@@ -34,7 +34,7 @@ def _get_latest_task_log() -> Dict[str, object]:
             "status": log.status,
             "error_type": log.error_type,
             "message": log.message,
-            "is_running": log.is_running,
+            "status": log.status,
             "pid": log.pid,
             "option_json": log.option_json,
         }
@@ -145,7 +145,7 @@ class TestTaskLogManagerCreate:
 
         log = _get_latest_task_log()
         assert log["task_name"] == "test_task"
-        assert log["is_running"] is True
+        assert log["status"] == TaskStatus.running.value
         assert log["error_type"] == ""
 
     def test_create_creates_table_if_not_exists(self):
@@ -188,7 +188,7 @@ class TestTaskLogManagerCreate:
         assert _get_task_logs_count() == 2
 
     def test_create_duplicate_check_enabled_same_task_completes(self):
-        """Create allows same task if is_running=False"""
+        """Create allows same task after the previous log is finalized"""
         _reset_task_logs_table()
 
         settings = {
@@ -212,7 +212,7 @@ class TestTaskLogManagerCreate:
         # Verify first one is not running
         with get_reusable_sync_transaction() as session:
             log1 = session.query(TaskLog).filter_by(id=task_log_id).first()
-            assert log1.is_running is False
+            assert log1.status == TaskStatus.success.value
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_create_duplicate_check_enabled_running_with_psutil(self, mock_psutil):
@@ -528,7 +528,7 @@ class TestTaskLogManagerFinalize:
     """Test TaskLogManager.finalize() method"""
 
     def test_finalize_basic(self):
-        """Finalize should set is_running=False"""
+        """Finalize should set a terminal status"""
         _reset_task_logs_table()
 
         settings = {
@@ -540,10 +540,10 @@ class TestTaskLogManagerFinalize:
         manager = TaskLogManager(settings)
 
         task_log_id = manager.create("test_task")
-        assert _get_latest_task_log()["is_running"] is True
+        assert _get_latest_task_log()["status"] == TaskStatus.running.value
 
         manager.finalize(task_log_id)
-        assert _get_latest_task_log()["is_running"] is False
+        assert _get_latest_task_log()["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
     def test_finalize_nonexistent_log(self):
         """Finalize should handle nonexistent log gracefully"""
@@ -605,7 +605,7 @@ class TestTaskLogManagerGetRunningTaskNames:
     """Test TaskLogManager.get_running_task_names() method"""
 
     def test_get_running_task_names_returns_only_running_tasks(self):
-        """Only TaskLog rows with is_running=True should be returned."""
+        """Only active TaskLog rows should be returned."""
         _reset_task_logs_table()
 
         settings = {
@@ -648,7 +648,7 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_clears_stale_records_via_psutil(self, mock_psutil):
-        """Stale is_running=True records whose process is no longer alive are cleaned up."""
+        """Stale active records whose process is no longer alive are cleaned up."""
         _reset_task_logs_table()
 
         settings = {
@@ -671,11 +671,11 @@ class TestTaskLogManagerGetRunningTaskNames:
         # Stale task should NOT appear as running
         assert "stale_task" not in running_names
 
-        # DB record should be cleaned up (is_running=False)
+        # DB record should be moved to a terminal status
         with get_reusable_sync_transaction() as session:
             from fast_domain.invoke.models import TaskLog as TL
             log = session.query(TL).filter_by(task_name="stale_task").first()
-            assert log.is_running is False
+            assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_keeps_alive_processes(self, mock_psutil):
@@ -758,7 +758,7 @@ class TestTaskLogManagerIntegration:
         # Finalize
         manager.finalize(task_log_id)
         log = _get_latest_task_log()
-        assert log["is_running"] is False
+        assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
     def test_complete_workflow_error(self):
         """Complete workflow: create -> update_error -> finalize"""
@@ -788,7 +788,7 @@ class TestTaskLogManagerIntegration:
         # Finalize
         manager.finalize(task_log_id)
         log = _get_latest_task_log()
-        assert log["is_running"] is False
+        assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
     def test_multiple_tasks_concurrent(self):
         """Test multiple tasks can be tracked concurrently"""
@@ -829,4 +829,4 @@ class TestTaskLogManagerIntegration:
         with get_reusable_sync_transaction() as session:
             all_logs = session.query(TaskLog).all()
             for log in all_logs:
-                assert log.is_running is False
+                assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}

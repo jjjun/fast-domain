@@ -5,8 +5,7 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 from repom.database import _db_manager, get_reusable_sync_transaction
-
-from fast_domain.dependencies import create_repository_instance
+from repom.repositories import create_repository_instance
 
 __all__ = [
     "_decorate_endpoint",

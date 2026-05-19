@@ -19,9 +19,10 @@
 from fastapi import APIRouter, Depends
 from repom import build_order_by_query_depends
 from fast_domain.endpoints import list_endpoint
-from fast_domain.dependencies import ListResponse, pagination_params
+from fast_domain.dependencies import pagination_params
+from fast_domain.schemas import GenericListResponse
 
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -34,7 +35,7 @@ def read_tasks(
 ### デフォルトソート順の指定
 
 ```python
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(
     TaskRepository,
     default_order_by="created_at:desc",  # 作成日時の降順
@@ -55,7 +56,7 @@ def read_tasks(
 ### 同期版
 
 ```python
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)  # BaseRepository
 def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -68,7 +69,7 @@ def read_tasks(
 ### 非同期版
 
 ```python
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)  # AsyncBaseRepository
 async def read_tasks(  # async def に変更するだけ
     pagination: dict = Depends(pagination_params),
@@ -92,7 +93,7 @@ async def read_tasks(  # async def に変更するだけ
 ### 追加情報の付与
 
 ```python
-@router.get("/tasks/with_summary", response_model=ListResponse)
+@router.get("/tasks/with_summary", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks_with_summary(
     pagination: dict = Depends(pagination_params),
@@ -111,7 +112,7 @@ def read_tasks_with_summary(
 ### 各アイテムの後処理
 
 ```python
-@router.get("/tasks/enriched", response_model=ListResponse)
+@router.get("/tasks/enriched", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks_enriched(
     pagination: dict = Depends(pagination_params),
@@ -123,7 +124,7 @@ def read_tasks_enriched(
     for item in _list_result["items"]:
         item["display_name"] = f"[{item['status']}] {item['title']}"
         item["formatted_date"] = format_date(item["created_at"])
-    
+
     return _list_result
 ```
 
@@ -157,7 +158,7 @@ def modify_task_query(query_params: dict, repo: TaskRepository):
         query_params["archived"] = False
     return query_params
 
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository, query_modifier=modify_task_query)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -227,7 +228,7 @@ class TaskFilterParams(BaseModel):
 class TaskFilterParams(BaseModel):
     status: Optional[TaskStatus] = None
     tag: Optional[str] = None
-    
+
     # バリデーションも追加可能
     @field_validator('tag')
     def validate_tag(cls, v):
@@ -240,7 +241,7 @@ class TaskFilterParams(BaseModel):
 
 ```python
 # ✅ 必須: OpenAPI仕様が正確になる
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks(...):
     pass
@@ -254,13 +255,14 @@ def read_tasks(...):
 from fastapi import APIRouter, Depends
 from repom import build_order_by_query_depends
 from fast_domain.endpoints import list_endpoint
-from fast_domain.dependencies import ListResponse, pagination_params
+from fast_domain.dependencies import pagination_params
+from fast_domain.schemas import GenericListResponse
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskFilterParams
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-@router.get("", response_model=ListResponse)
+@router.get("", response_model=GenericListResponse[dict])
 @list_endpoint(
     TaskRepository,
     default_order_by="created_at:desc",
@@ -273,7 +275,7 @@ def read_tasks(
 ):
     """
     タスク一覧を取得
-    
+
     - **offset**: スキップするアイテム数（デフォルト: 0）
     - **limit**: 取得するアイテム数（デフォルト: 10）
     - **order_by**: ソート順（例: "created_at:desc"）
@@ -291,5 +293,5 @@ def read_tasks(
 
 ---
 
-**最終更新**: 2025-11-17  
+**最終更新**: 2025-11-17
 **バージョン**: 1.0

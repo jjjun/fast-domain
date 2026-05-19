@@ -11,9 +11,6 @@ class FileConfig:
     """Feature settings for file uploads and file delivery."""
 
     upload_path: str | None = field(default=None)
-    # Legacy default-group override retained for downstream compatibility.
-    # Prefer upload_file_path plus default_group for new configuration.
-    upload_general_path: str | None = field(default=None)
     upload_file_path: str | None = field(default=None)
     upload_asset_path: str | None = field(default=None)
     default_group: str = field(default="general")
@@ -110,16 +107,6 @@ class FileConfig:
             return None
         return str(Path(kind_path) / self.normalize_group(group))
 
-    def resolve_upload_general_path(self, data_path: Optional[str]) -> Optional[str]:
-        """Resolve the legacy default general-file upload path.
-
-        Prefer resolve_upload_group_path(..., upload_kind="file", group=...) in
-        new code. This helper remains for downstream compatibility.
-        """
-        if self.upload_general_path is not None:
-            return self.upload_general_path
-        return self.resolve_upload_group_path(data_path, upload_kind="file", group=self.default_group)
-
     def resolve_storage_path(self, data_path: Optional[str], storage_path: str) -> Path:
         upload_root = self.resolve_upload_path(data_path)
         if upload_root is None:
@@ -136,10 +123,6 @@ class FileConfig:
             raise ValueError("storage_path resolves outside upload root") from exc
 
         return resolved
-
-    def get_category_dir(self, *, data_path: Optional[str], category: str) -> Path:
-        """Return the file upload directory for a legacy category name."""
-        return self.get_upload_dir(data_path, upload_kind="file", group=category)
 
     def get_upload_dir(
         self,

@@ -49,12 +49,12 @@ fast-domain v2.0 から、全ての CRUD デコレータが**同期・非同期�
 ```python
 from fastapi import APIRouter, Depends
 from fast_domain.endpoints import create_endpoint
-from fast_domain.dependencies import CreateResponse
+from fast_domain.schemas import GenericCreateResponse
 from your_project.repositories import TaskRepository  # BaseRepository
 
 router = APIRouter()
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):  # 普通の def
     pass
@@ -65,12 +65,12 @@ def create_task(payload: TaskCreate):  # 普通の def
 ```python
 from fastapi import APIRouter, Depends
 from fast_domain.endpoints import create_endpoint
-from fast_domain.dependencies import CreateResponse
+from fast_domain.schemas import GenericCreateResponse
 from your_project.repositories import TaskRepository  # AsyncBaseRepository
 
 router = APIRouter()
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 async def create_task(payload: TaskCreate):  # async def
     pass
@@ -124,7 +124,7 @@ def create_endpoint(repository_class, ...):
 
 ```python
 # 同期版
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository, default_order_by="created_at:desc")
 def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -134,7 +134,7 @@ def read_tasks(
     pass
 
 # 非同期版
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository, default_order_by="created_at:desc")
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -148,13 +148,13 @@ async def read_tasks(
 
 ```python
 # 同期版
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(payload: TaskCreate):
     pass
 
 # 非同期版
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 async def create_task(payload: TaskCreate):
     pass
@@ -164,13 +164,13 @@ async def create_task(payload: TaskCreate):
 
 ```python
 # 同期版
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, array_fields=["tags"])
 def update_task(task_id: int, payload: TaskUpdate):
     pass
 
 # 非同期版
-@router.put("/tasks/{task_id}", response_model=UpdateResponse)
+@router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository, array_fields=["tags"])
 async def update_task(task_id: int, payload: TaskUpdate):
     pass
@@ -189,7 +189,7 @@ async def update_task(task_id: int, payload: TaskUpdate):
 ```python
 from fast_domain.dependencies import find_and_serialize
 
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
@@ -209,7 +209,7 @@ def read_tasks(
 ```python
 from fast_domain.dependencies import async_find_and_serialize
 
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),

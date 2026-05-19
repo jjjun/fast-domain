@@ -19,9 +19,8 @@ def _insert_task_log(
     *,
     task_name: str,
     created_at: datetime,
-    is_running: bool,
+    status: str,
 ) -> int:
-    status = TaskStatus.running.value if is_running else TaskStatus.success.value
     with get_reusable_sync_transaction() as session:
         log = TaskLog(
             task_name=task_name,
@@ -53,17 +52,17 @@ def test_cleanup_task_logs_uses_config_retention_days_and_excludes_running_by_de
         _insert_task_log(
             task_name="old-finished",
             created_at=now - timedelta(days=31),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
         _insert_task_log(
             task_name="old-running",
             created_at=now - timedelta(days=31),
-            is_running=True,
+            status=TaskStatus.running.value,
         )
         _insert_task_log(
             task_name="recent-finished",
             created_at=now - timedelta(days=5),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
 
         result = _cleanup_task_logs()
@@ -87,17 +86,17 @@ def test_cleanup_task_logs_allows_cli_override_for_retention_and_include_running
         _insert_task_log(
             task_name="old-finished",
             created_at=now - timedelta(days=20),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
         _insert_task_log(
             task_name="old-running",
             created_at=now - timedelta(days=20),
-            is_running=True,
+            status=TaskStatus.running.value,
         )
         _insert_task_log(
             task_name="recent-finished",
             created_at=now - timedelta(days=10),
-            is_running=False,
+            status=TaskStatus.success.value,
         )
 
         result = _cleanup_task_logs(retention_days=15, include_running=True)

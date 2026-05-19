@@ -172,12 +172,10 @@ TaskLog 一覧を返します。
 curl "http://localhost:8000/tasks/logs"
 curl "http://localhost:8000/tasks/logs?task_name=backup"
 curl "http://localhost:8000/tasks/logs?status=running"
-curl "http://localhost:8000/tasks/logs?is_running=true"
 curl "http://localhost:8000/tasks/logs?error_type=ValueError"
 curl "http://localhost:8000/tasks/logs?order_by=id:desc"
 ```
 
-> **補足**: `is_running` フィルタは後方互換のため引き続き使えます。内部的には `status` ベースのクエリに変換されます。
 
 ### `GET /tasks/logs/{log_id}`
 

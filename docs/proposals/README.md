@@ -103,6 +103,7 @@ proposal の metadata table では次の値を目安にします。
 - [030_mine_py_fix_basekit_migration_runtime_imports.md](./030_mine_py_fix_basekit_migration_runtime_imports.md)
 - [031_mine_py_adopt_fast_domain_basekit_discovery.md](./031_mine_py_adopt_fast_domain_basekit_discovery.md)
 - [032_mine_py_repom_basekit_main_branch_updates.md](./032_mine_py_repom_basekit_main_branch_updates.md)
+- [033_mine_py_apply_fast_domain_compat_cleanup.md](./033_mine_py_apply_fast_domain_compat_cleanup.md)
 
 ---
 

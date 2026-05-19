@@ -97,8 +97,6 @@ from repom.repositories import (
     get_model_from_repository_class,
 )
 
-# fast-domain では from fast_domain.dependencies import ... でも参照可能
-# (repom.repositories からの re-export)
 ```
 
 `is_pattern_a_repository` 相当の判定は repom の `_introspection.py` 内に

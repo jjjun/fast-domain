@@ -30,7 +30,7 @@ def _get_latest_task_log() -> Dict[str, object]:
             "task_name": log.task_name,
             "error_type": log.error_type,
             "message": log.message,
-            "is_running": log.is_running,
+            "status": log.status,
             "pid": log.pid,
             "option_json": log.option_json,
         }
@@ -69,7 +69,7 @@ def test_executor_creates_task_log():
     log = _get_latest_task_log()
     assert log["task_name"] == "sample-task"
     assert log["error_type"] == ""
-    assert log["is_running"] is False
+    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
     assert log["pid"] == os.getpid()
 
 
@@ -137,7 +137,7 @@ def test_executor_records_error():
     assert log["error_type"] == "ValueError"
     assert "before failure" in log["message"]
     assert "ValueError: boom" in log["option_json"]["traceback"]
-    assert log["is_running"] is False
+    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
 
 def test_executor_blocks_duplicate_with_psutil():
@@ -263,7 +263,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
 
     log = _get_latest_task_log()
     assert log["task_name"] == "opt-out-task"
-    assert log["is_running"] is False
+    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
     assert log["pid"] == os.getpid()
     assert _get_task_logs_count() == 2
     assert any("psutil not installed" in record.message for record in caplog.records)
@@ -293,7 +293,7 @@ def test_executor_with_no_config():
 
     log = _get_latest_task_log()
     assert log["task_name"] == "no-config-task"
-    assert log["is_running"] is False
+    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
 
 def test_executor_marks_is_running_false_on_error():
@@ -323,7 +323,7 @@ def test_executor_marks_is_running_false_on_error():
         executor.execute(("error-task", {}))
 
     log = _get_latest_task_log()
-    assert log["is_running"] is False
+    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
 
 def test_executor_without_task_name():

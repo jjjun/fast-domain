@@ -16,9 +16,9 @@
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import delete_endpoint
-from fast_domain.dependencies import DeleteResponse
+from fast_domain.schemas import GenericGenericDeleteResponse
 
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task(task_id: int):
     """タスクを削除"""
@@ -30,7 +30,7 @@ def delete_task(task_id: int):
 ID以外のフィールドで検索する場合：
 
 ```python
-@router.delete("/tasks/by-key/{key}", response_model=DeleteResponse)
+@router.delete("/tasks/by-key/{key}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="key")
 def delete_task_by_key(key: str):
     """キーでタスクを削除"""
@@ -38,7 +38,7 @@ def delete_task_by_key(key: str):
 ```
 
 ```python
-@router.delete("/tasks/by-slug/{slug}", response_model=DeleteResponse)
+@router.delete("/tasks/by-slug/{slug}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="slug")
 def delete_task_by_slug(slug: str):
     """スラッグでタスクを削除"""
@@ -52,7 +52,7 @@ def delete_task_by_slug(slug: str):
 ### 同期版
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
 def delete_task(task_id: int):
     """タスクを削除"""
@@ -62,7 +62,7 @@ def delete_task(task_id: int):
 ### 非同期版
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
 async def delete_task(task_id: int):  # async def に変更するだけ
     """タスクを削除"""
@@ -83,7 +83,7 @@ async def delete_task(task_id: int):  # async def に変更するだけ
 ### 内部セッションモード（session パラメータなし）
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository)
 def delete_task(task_id: int):
     pass
@@ -100,7 +100,7 @@ def delete_task(task_id: int):
 from fastapi import Depends
 from fast_domain.dependencies import get_db_session
 
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository)
 def delete_task(
     task_id: int,
@@ -127,7 +127,7 @@ def delete_task(
 ### クリーンアップ処理
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_with_cleanup(
     task_id: int,
@@ -149,7 +149,7 @@ def delete_task_with_cleanup(
 ### 削除ログの記録
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_with_log(
     task_id: int,
@@ -173,7 +173,7 @@ def delete_task_with_log(
 ### 通知の送信
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_with_notification(
     task_id: int,
@@ -213,7 +213,7 @@ def delete_task_with_notification(
 }
 ```
 
-**注意**: `item` はリスト形式ではなく、単一オブジェクトです（DeleteResponseの仕様）。
+**注意**: `item` はリスト形式ではなく、単一オブジェクトです（GenericDeleteResponseの仕様）。
 
 ### `_model` フィールド
 
@@ -239,7 +239,7 @@ def delete_task_with_notification(
 レコードが見つからない場合、自動的に404エラーを返します：
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository)
 def delete_task(task_id: int):
     pass
@@ -262,14 +262,14 @@ DELETE /tasks/  # task_idがない
 
 ```python
 # ハードデリート（デフォルト）
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task(task_id: int):
     """タスクを完全に削除"""
     pass
 
 # ソフトデリート（フラグでマーク）
-@router.delete("/tasks/{task_id}/soft", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}/soft", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def soft_delete_task(
     task_id: int,
@@ -294,7 +294,7 @@ def soft_delete_task(
 ```python
 from fastapi import HTTPException
 
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_with_validation(
     task_id: int,
@@ -322,7 +322,7 @@ def delete_task_with_validation(
 ### 3. 関連データのクリーンアップ
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_complete(
     task_id: int,
@@ -349,7 +349,7 @@ def delete_task_complete(
 ### 4. 監査ログの記録
 
 ```python
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_with_audit(
     task_id: int,
@@ -378,7 +378,7 @@ def delete_task_with_audit(
 
 ```python
 # ✅ 必須: OpenAPI仕様が正確になる
-@router.delete("/tasks/{task_id}", response_model=DeleteResponse)
+@router.delete("/tasks/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository)
 def delete_task(task_id: int):
     pass
@@ -391,12 +391,12 @@ def delete_task(task_id: int):
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import delete_endpoint
-from fast_domain.dependencies import DeleteResponse
+from fast_domain.schemas import GenericGenericDeleteResponse
 from src.repositories.task_repository import TaskRepository
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-@router.delete("/{task_id}", response_model=DeleteResponse)
+@router.delete("/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task(task_id: int):
     """
@@ -411,21 +411,21 @@ def delete_task(task_id: int):
 
 ```python
 # IDで削除
-@router.delete("/{task_id}", response_model=DeleteResponse)
+@router.delete("/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task(task_id: int):
     """タスクを ID で削除"""
     pass
 
 # キーで削除
-@router.delete("/by-key/{key}", response_model=DeleteResponse)
+@router.delete("/by-key/{key}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="key")
 def delete_task_by_key(key: str):
     """タスクを キー で削除"""
     pass
 
 # スラッグで削除
-@router.delete("/by-slug/{slug}", response_model=DeleteResponse)
+@router.delete("/by-slug/{slug}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="slug")
 def delete_task_by_slug(slug: str):
     """タスクを スラッグ で削除"""
@@ -438,7 +438,7 @@ def delete_task_by_slug(slug: str):
 from fastapi import HTTPException
 from datetime import datetime
 
-@router.delete("/{task_id}", response_model=DeleteResponse)
+@router.delete("/{task_id}", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def delete_task_complete(
     task_id: int,
@@ -490,7 +490,7 @@ def delete_task_complete(
 ### ソフトデリート実装
 
 ```python
-@router.delete("/{task_id}/soft", response_model=DeleteResponse)
+@router.delete("/{task_id}/soft", response_model=GenericGenericDeleteResponse[dict])
 @delete_endpoint(TaskRepository, lookup_field="id")
 def soft_delete_task(
     task_id: int,
@@ -525,7 +525,7 @@ def soft_delete_task(
 削除したレコードを復元する機能の実装例：
 
 ```python
-@router.post("/{task_id}/restore", response_model=ItemResponse)
+@router.post("/{task_id}/restore", response_model=GenericItemResponse[dict])
 def restore_task(task_id: int):
     """
     削除されたタスクを復元

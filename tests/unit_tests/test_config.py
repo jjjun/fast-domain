@@ -125,8 +125,12 @@ def test_upload_paths():
     config.init()
 
     upload_path = config.files.resolve_upload_path(config.data_path)
-    upload_general_path = config.files.resolve_upload_general_path(config.data_path)
     file_upload_path = config.files.resolve_upload_kind_path(config.data_path, "file")
+    general_file_path = config.files.resolve_upload_group_path(
+        config.data_path,
+        upload_kind="file",
+        group=config.files.default_group,
+    )
     asset_upload_path = config.files.resolve_upload_kind_path(config.data_path, "asset")
     anime_asset_path = config.files.resolve_upload_group_path(
         config.data_path,
@@ -138,8 +142,8 @@ def test_upload_paths():
     assert "uploads" in upload_path
     assert "files" in file_upload_path
     assert "assets" in asset_upload_path
-    assert "files" in upload_general_path
-    assert "general" in upload_general_path
+    assert "files" in general_file_path
+    assert "general" in general_file_path
     assert anime_asset_path is not None
     assert "assets" in anime_asset_path
     assert "anime" in anime_asset_path

@@ -76,7 +76,6 @@ def backup(c):
 
 `message` には、設定次第で標準出力と標準エラーが入ります。
 
-`is_running` は computed property として残っており、`status == "running"` を返します。
 `to_dict()` に含まれるため、既存の API クライアントとの後方互換性があります。
 
 ## 同期実行の流れ
@@ -205,8 +204,6 @@ from fast_domain.invoke import TaskStatus
 - `track=False` のタスクは CLI 実行では TaskLog を作成しません
 - API 実行では `config.tasks.enable_tracking=True` であれば、`track` の値に関わらず TaskLog を作成します
 - API から TaskLog を参照する方法は [API ガイド](./api.md) を参照してください
-- `is_running` DB カラムは廃止され、`status` ベースに移行しています  
-  computed property として `is_running` は残っているため、既存コードとの互換性があります
 
 ## 関連ガイド
 

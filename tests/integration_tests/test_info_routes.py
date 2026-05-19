@@ -80,13 +80,11 @@ async def test_get_info_returns_runtime_information(
 
     original_assets_enable = config.assets.enable
     original_upload_path = config.files.upload_path
-    original_upload_general_path = config.files.upload_general_path
     original_upload_file_path = config.files.upload_file_path
     original_upload_asset_path = config.files.upload_asset_path
 
     config.assets.enable = True
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
-    monkeypatch.setattr(config.files, "upload_general_path", None)
     monkeypatch.setattr(config.files, "upload_file_path", None)
     monkeypatch.setattr(config.files, "upload_asset_path", None)
 
@@ -159,7 +157,6 @@ async def test_get_info_returns_runtime_information(
     finally:
         config.assets.enable = original_assets_enable
         config.files.upload_path = original_upload_path
-        config.files.upload_general_path = original_upload_general_path
         config.files.upload_file_path = original_upload_file_path
         config.files.upload_asset_path = original_upload_asset_path
 

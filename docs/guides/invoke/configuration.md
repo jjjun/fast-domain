@@ -182,7 +182,6 @@ config.tasks.block_without_psutil = True
 config.tasks.block_without_psutil = False
 ```
 
-- `True`: 直近の `is_running=True` レコードがあると実行をブロック
 - `False`: 警告を出しつつ実行を続行
 
 ## TaskLog retention cleanup

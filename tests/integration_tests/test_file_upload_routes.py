@@ -18,7 +18,6 @@ def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestC
 
     uploads_root = tmp_path / "uploads"
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
-    monkeypatch.setattr(config.files, "upload_general_path", None)
     monkeypatch.setattr(config.files, "upload_file_path", None)
     monkeypatch.setattr(config.files, "upload_asset_path", None)
 

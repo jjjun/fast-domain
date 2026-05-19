@@ -13,21 +13,10 @@ T = TypeVar('T')
 # =============================================================================
 
 
-class ListResponse(BaseModel):
-    """Standard response for list endpoints (non-generic version for backward compatibility)."""
-    items: List[Any]
-    total: int | None = None
-
-
 class GenericListResponse(BaseModel, Generic[T]):
     """Type-safe response for list endpoints."""
     items: List[T]
     total: int | None = None
-
-
-class ItemResponse(BaseModel):
-    """Standard response for single item retrieval."""
-    item: Any
 
 
 class GenericItemResponse(BaseModel, Generic[T]):
@@ -35,21 +24,14 @@ class GenericItemResponse(BaseModel, Generic[T]):
     item: T
 
 
-class CreateResponse(BaseModel):
-    """Standard response for create endpoints."""
-    item: Any
+class GenericCreateResponse(BaseModel, Generic[T]):
+    """Type-safe response for create endpoints."""
+    item: T
 
 
-class UpdateResponse(BaseModel):
-    """Standard response for update endpoints."""
-    item: Any
-
-
-class DeleteResponse(BaseModel):
-    """Standard response for delete endpoints."""
-    item: Any
-    success: bool
-    message: str
+class GenericUpdateResponse(BaseModel, Generic[T]):
+    """Type-safe response for update endpoints."""
+    item: T
 
 
 class GenericDeleteResponse(BaseModel, Generic[T]):
@@ -170,13 +152,10 @@ class StatusResponse(BaseModel):
 
 __all__ = [
     # CRUD Response Models
-    "ListResponse",
     "GenericListResponse",
-    "ItemResponse",
     "GenericItemResponse",
-    "CreateResponse",
-    "UpdateResponse",
-    "DeleteResponse",
+    "GenericCreateResponse",
+    "GenericUpdateResponse",
     "GenericDeleteResponse",
     # Specialized Response Models
     "AsyncOperationResponse",

@@ -139,7 +139,7 @@ def test_find_running_tasks(db_manager, sample_task_logs):
         assert len(logs) == 1
         # セッション内でアクセス
         assert logs[0].task_name == "task_b"
-        assert logs[0].is_running is True
+        assert logs[0].status == TaskStatus.running.value
 
 
 def test_find_error_logs(db_manager, sample_task_logs):

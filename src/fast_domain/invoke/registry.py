@@ -42,10 +42,6 @@ class TaskMetadata:
         return d
 
 
-# Backward compatibility alias
-CachedTaskMetadata = TaskMetadata
-
-
 @dataclass(frozen=True)
 class TaskRegistrySnapshot:
     collection: Collection

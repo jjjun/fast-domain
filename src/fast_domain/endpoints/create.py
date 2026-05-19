@@ -3,9 +3,8 @@ from __future__ import annotations
 from typing import Any, Callable, List
 
 from fastapi import HTTPException
+from repom.repositories import create_repository_instance
 from sqlalchemy.exc import IntegrityError
-
-from fast_domain.dependencies import create_repository_instance
 
 from .base import (
     _call_with_optional_result,

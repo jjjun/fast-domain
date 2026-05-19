@@ -35,8 +35,6 @@ file 関連設定は `config.files` に集約されています。
 主な項目:
 
 - `config.files.upload_path`
-- `config.files.upload_general_path` (legacy compatibility; prefer
-  `upload_file_path` plus `default_group` for new configuration)
 - `config.files.upload_file_path`
 - `config.files.upload_asset_path`
 - `config.files.default_group`
@@ -52,8 +50,6 @@ file 関連設定は `config.files` に集約されています。
 - `config.files.resolve_upload_path(config.data_path)`
 - `config.files.resolve_upload_kind_path(config.data_path, "file")`
 - `config.files.resolve_upload_kind_path(config.data_path, "asset")`
-- `config.files.resolve_upload_general_path(config.data_path)` (legacy helper;
-  prefer `resolve_upload_group_path(..., upload_kind="file", group=...)`)
 
 ## 現在の upload layout
 

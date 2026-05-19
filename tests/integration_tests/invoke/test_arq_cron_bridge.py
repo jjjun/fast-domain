@@ -5,7 +5,7 @@ from fast_domain.arq.invoke_bridge import register_invoke_task_crons
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
-from fast_domain.invoke.models import TaskLog
+from fast_domain.invoke.models import TaskLog, TaskStatus
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         task_log = session.get(TaskLog, result["task_log_id"])
         assert task_log is not None
         assert task_log.task_name == "ops.nightly-cleanup"
-        assert task_log.is_running is False
+        assert task_log.status == TaskStatus.success.value
         assert task_log.error_type == ""
         assert "nightly cleanup" in task_log.message
 
@@ -91,6 +91,6 @@ async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalize
         task_log = session.get(TaskLog, result["task_log_id"])
         assert task_log is not None
         assert task_log.task_name == "ops.nightly-cleanup"
-        assert task_log.is_running is False
+        assert task_log.status == TaskStatus.error.value
         assert task_log.error_type == "SystemExit"
         assert "traceback" in (task_log.option_json or {})

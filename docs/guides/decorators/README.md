@@ -24,7 +24,7 @@ FastAPI の CRUD エンドポイントを **0コード（または最小限の�
 #### 内部セッションモード（推奨）
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):
     pass  # デコレータがトランザクションを自動管理
@@ -41,7 +41,7 @@ def create_task(payload: TaskCreate):
 from fastapi import Depends
 from fast_domain.dependencies import get_db_session
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(
     payload: TaskCreate,
@@ -83,12 +83,12 @@ fast-domain は repom の BaseRepository Pattern A/B の両方をサポートし
 from fastapi import APIRouter, Depends
 from repom import build_order_by_query_depends
 from fast_domain.endpoints import list_endpoint, read_endpoint, create_endpoint
-from fast_domain.dependencies import ListResponse, ItemResponse, CreateResponse
+from fast_domain.schemas import GenericCreateResponse, GenericItemResponse, GenericListResponse
 
 router = APIRouter()
 
 # リスト取得（0コード）
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
@@ -97,13 +97,13 @@ def read_tasks(
     pass
 
 # 単一アイテム取得（0コード）
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int):
     pass
 
 # 作成（0コード）
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):
     pass
@@ -120,7 +120,7 @@ def create_task(payload: TaskCreate):
 ### 同期版（既存コード）
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)  # BaseRepository
 def create_task(payload: TaskCreate):
     pass
@@ -129,7 +129,7 @@ def create_task(payload: TaskCreate):
 ### 非同期版（async def にするだけ）
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)  # AsyncBaseRepository
 async def create_task(payload: TaskCreate):  # ← async def
     pass
@@ -158,7 +158,7 @@ async def create_task(payload: TaskCreate):  # ← async def
 Optional Result Pattern を非同期関数で使用する場合、結果パラメータは **通常の dict** として渡されます：
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 async def read_task(task_id: int, _item_result: dict = None):
     # _item_result は dict として渡される（coroutine ではない）
@@ -175,7 +175,7 @@ async def read_task(task_id: int, _item_result: dict = None):
 ### パターン 1: パラメータなし（80%のケース）
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int):
     pass  # デコレータが全ての処理を実行
@@ -184,7 +184,7 @@ def read_task(task_id: int):
 ### パターン 2: パラメータあり（20%のケース）
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int, _item_result: dict = None):
     # カスタム処理
@@ -265,7 +265,7 @@ def _hide_parameter_from_signature(func, param_name, wrapper=None):
 ### 1. 単純なケースは `pass` を使う
 
 ```python
-@router.get("/tasks", response_model=ListResponse)
+@router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
 def read_tasks(pagination: dict = Depends(pagination_params)):
     pass  # デコレータが全て処理
@@ -274,7 +274,7 @@ def read_tasks(pagination: dict = Depends(pagination_params)):
 ### 2. カスタム処理が必要な場合のみ結果パラメータを使う
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int, _item_result: dict = None):
     # 特殊な処理のみ記述
@@ -289,7 +289,7 @@ def read_task(task_id: int, _item_result: dict = None):
 ### 4. Response Modelを常に指定
 
 ```python
-@router.get("/tasks", response_model=ListResponse)  # 必須
+@router.get("/tasks", response_model=GenericListResponse[dict])  # 必須
 @list_endpoint(TaskRepository)
 def read_tasks(...):
     pass

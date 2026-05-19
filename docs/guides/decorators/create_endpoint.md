@@ -17,9 +17,9 @@
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import create_endpoint
-from fast_domain.dependencies import CreateResponse
+from fast_domain.schemas import GenericCreateResponse
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):
     """タスクを作成"""
@@ -31,7 +31,7 @@ def create_task(payload: TaskCreate):
 IntegrityErrorが発生した際、より明確なエラーメッセージを返します（現在は先頭のフィールドのみ使用）：
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(payload: TaskCreate):
     """タスクを作成"""
@@ -52,7 +52,7 @@ def create_task(payload: TaskCreate):
 ### 同期版
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)  # BaseRepository
 def create_task(payload: TaskCreate):
     """タスクを作成"""
@@ -62,7 +62,7 @@ def create_task(payload: TaskCreate):
 ### 非同期版
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)  # AsyncBaseRepository
 async def create_task(payload: TaskCreate):  # async def に変更するだけ
     """タスクを作成"""
@@ -83,7 +83,7 @@ async def create_task(payload: TaskCreate):  # async def に変更するだけ
 ### 通知の送信
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(
     payload: TaskCreate,
@@ -104,7 +104,7 @@ def create_task(
 ### 追加情報の付与
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(
     payload: TaskCreate,
@@ -127,7 +127,7 @@ def create_task(
 ### 内部セッションモード（session パラメータなし）
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):
     pass
@@ -144,7 +144,7 @@ def create_task(payload: TaskCreate):
 from fastapi import Depends
 from fast_domain.dependencies import get_db_session
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(
     payload: TaskCreate,
@@ -217,7 +217,7 @@ def validate_task_name(payload: TaskCreate, repo: TaskRepository):
             detail="Task with this name already exists"
         )
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, pre_save_validator=validate_task_name)
 def create_task(payload: TaskCreate):
     """タスクを作成"""
@@ -251,7 +251,7 @@ def validate_task_creation(payload: TaskCreate, repo: TaskRepository):
                 detail=f"Invalid tags: {', '.join(invalid_tags)}"
             )
 
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, pre_save_validator=validate_task_creation)
 def create_task(payload: TaskCreate):
     """タスクを作成"""
@@ -267,7 +267,7 @@ def create_task(payload: TaskCreate):
 ユニーク制約違反が発生した場合：
 
 ```python
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(payload: TaskCreate):
     pass
@@ -358,7 +358,7 @@ def validate_unique_title(payload, repo):
 
 ```python
 # ✅ 必須: OpenAPI仕様が正確になる
-@router.post("/tasks", response_model=CreateResponse)
+@router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
 def create_task(payload: TaskCreate):
     pass
@@ -388,13 +388,13 @@ def validate_task(payload, repo):
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import create_endpoint
-from fast_domain.dependencies import CreateResponse
+from fast_domain.schemas import GenericCreateResponse
 from src.repositories.task_repository import TaskRepository
 from src.schemas.task import TaskCreate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-@router.post("", response_model=CreateResponse)
+@router.post("", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(payload: TaskCreate):
     """
@@ -431,7 +431,7 @@ def validate_task_creation(payload: TaskCreate, repo: TaskRepository):
                 detail="Parent task not found"
             )
 
-@router.post("", response_model=CreateResponse)
+@router.post("", response_model=GenericCreateResponse[dict])
 @create_endpoint(
     TaskRepository,
     unique_fields=["title"],
@@ -445,7 +445,7 @@ def create_task(payload: TaskCreate):
 ### カスタム処理付き実装
 
 ```python
-@router.post("", response_model=CreateResponse)
+@router.post("", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
 def create_task(
     payload: TaskCreate,

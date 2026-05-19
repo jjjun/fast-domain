@@ -16,9 +16,9 @@
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import read_endpoint
-from fast_domain.dependencies import ItemResponse
+from fast_domain.schemas import GenericItemResponse
 
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")
 def read_task(task_id: int):
     """タスクを取得"""
@@ -30,7 +30,7 @@ def read_task(task_id: int):
 ID以外のフィールドで検索する場合：
 
 ```python
-@router.get("/tasks/by-key/{key}", response_model=ItemResponse)
+@router.get("/tasks/by-key/{key}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="key")
 def read_task_by_key(key: str):
     """キーでタスクを取得"""
@@ -38,7 +38,7 @@ def read_task_by_key(key: str):
 ```
 
 ```python
-@router.get("/tasks/by-slug/{slug}", response_model=ItemResponse)
+@router.get("/tasks/by-slug/{slug}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="slug")
 def read_task_by_slug(slug: str):
     """スラッグでタスクを取得"""
@@ -52,7 +52,7 @@ def read_task_by_slug(slug: str):
 ### 同期版
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")  # BaseRepository
 def read_task(task_id: int):
     """タスクを取得"""
@@ -62,7 +62,7 @@ def read_task(task_id: int):
 ### 非同期版
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")  # AsyncBaseRepository
 async def read_task(task_id: int):  # async def に変更するだけ
     """タスクを取得"""
@@ -83,7 +83,7 @@ async def read_task(task_id: int):  # async def に変更するだけ
 ### 追加情報の付与
 
 ```python
-@router.get("/tasks/{task_id}/with_stats", response_model=ItemResponse)
+@router.get("/tasks/{task_id}/with_stats", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task_with_stats(
     task_id: int,
@@ -106,7 +106,7 @@ def read_task_with_stats(
 ### フィールドの変換
 
 ```python
-@router.get("/tasks/{task_id}/formatted", response_model=ItemResponse)
+@router.get("/tasks/{task_id}/formatted", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task_formatted(
     task_id: int,
@@ -132,7 +132,7 @@ def read_task_formatted(
 ### 条件付き情報の追加
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(
     task_id: int,
@@ -211,7 +211,7 @@ def read_task(
 レコードが見つからない場合、自動的に404エラーを返します：
 
 ```python
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int):
     pass
@@ -251,7 +251,7 @@ def read_task_by_slug(slug: str):
 
 ```python
 # ✅ 必須: OpenAPI仕様が正確になる
-@router.get("/tasks/{task_id}", response_model=ItemResponse)
+@router.get("/tasks/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository)
 def read_task(task_id: int):
     pass
@@ -298,12 +298,12 @@ def read_task_by_key(key: str):
 ```python
 from fastapi import APIRouter
 from fast_domain.endpoints import read_endpoint
-from fast_domain.dependencies import ItemResponse
+from fast_domain.schemas import GenericItemResponse
 from src.repositories.task_repository import TaskRepository
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-@router.get("/{task_id}", response_model=ItemResponse)
+@router.get("/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")
 def read_task(task_id: int):
     """
@@ -318,21 +318,21 @@ def read_task(task_id: int):
 
 ```python
 # IDで取得
-@router.get("/{task_id}", response_model=ItemResponse)
+@router.get("/{task_id}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")
 def read_task(task_id: int):
     """タスクを ID で取得"""
     pass
 
 # キーで取得
-@router.get("/by-key/{key}", response_model=ItemResponse)
+@router.get("/by-key/{key}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="key")
 def read_task_by_key(key: str):
     """タスクを キー で取得"""
     pass
 
 # スラッグで取得
-@router.get("/by-slug/{slug}", response_model=ItemResponse)
+@router.get("/by-slug/{slug}", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="slug")
 def read_task_by_slug(slug: str):
     """タスクを スラッグ で取得"""
@@ -342,7 +342,7 @@ def read_task_by_slug(slug: str):
 ### カスタム処理の実装
 
 ```python
-@router.get("/{task_id}/full", response_model=ItemResponse)
+@router.get("/{task_id}/full", response_model=GenericItemResponse[dict])
 @read_endpoint(TaskRepository, lookup_field="id")
 def read_task_full(
     task_id: int,
