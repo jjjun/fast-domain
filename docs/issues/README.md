@@ -59,7 +59,7 @@ Fast Domain プロジェクトの問題管理。
 
 ## 🚧 Active Issues
 
-- [#153: ruff import sort baseline を整理する](active/153_ruff_import_sort_baseline.md)
+- [#154: fast-domain の後方互換残存とデッドコード整理 (mine-py 単独 consumer 前提)](active/154_dependencies_backward_compat_and_dead_code.md)
 
 ## ✅ Completed Issues
 
@@ -213,3 +213,4 @@ Fast Domain プロジェクトの問題管理。
 - [#150: fast-domain logging import を basekit 前提で整理する](completed/150_migrate_fast_domain_logging_to_basekit.md)
 - [#151: basekit dependency を GitHub direct dependency に切り替える](completed/151_use_github_direct_dependency_for_basekit.md)
 - [#152: basekit discovery utilities を fast-domain で利用する](completed/152_adopt_basekit_discovery_utilities.md)
+- [#153: ruff import sort baseline を整理する](completed/153_ruff_import_sort_baseline.md)
