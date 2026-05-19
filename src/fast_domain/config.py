@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import List, Optional, Set
 
 from basekit.config_hook import Config, get_config_from_hook
+from basekit.discovery import normalize_paths
 
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
@@ -128,8 +129,6 @@ class FastDomainConfig(Config):
         return paths
 
     def get_task_packages(self) -> list[str]:
-        from repom._.discovery import normalize_paths
-
         packages: list[str] = list(self.tasks.get_task_packages())
 
         for declaration in DEFAULT_FEATURE_DECLARATIONS:
@@ -150,8 +149,6 @@ class FastDomainConfig(Config):
         return packages
 
     def get_model_locations(self) -> list[str]:
-        from repom._.discovery import normalize_paths
-
         locations: list[str] = list(normalize_paths(self.model_locations))
 
         for declaration in DEFAULT_FEATURE_DECLARATIONS:
@@ -172,8 +169,6 @@ class FastDomainConfig(Config):
         return locations
 
     def get_arq_definition_packages(self) -> list[str]:
-        from repom._.discovery import normalize_paths
-
         packages: list[str] = []
 
         manual_packages = normalize_paths(self.arq.definition_packages)

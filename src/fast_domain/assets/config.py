@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from repom._.discovery import normalize_paths
+from basekit.discovery import normalize_paths
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 

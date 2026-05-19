@@ -36,5 +36,6 @@ class TaskConfig:
         Returns:
             タスクパッケージ名のリスト
         """
-        from repom._.discovery import normalize_paths
+        from basekit.discovery import normalize_paths
+
         return normalize_paths(self.task_packages)

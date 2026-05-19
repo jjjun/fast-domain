@@ -60,8 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#149: config_hook / logging などの共通基盤を独立パッケージとして公開する調査と方針策定](active/149_extract_shared_infra_to_standalone_package.md)
-- [#150: fast-domain logging import を basekit 前提で整理する](active/150_migrate_fast_domain_logging_to_basekit.md)
-- [#151: basekit dependency を GitHub direct dependency に切り替える](active/151_use_github_direct_dependency_for_basekit.md)
+- [#153: ruff import sort baseline を整理する](active/153_ruff_import_sort_baseline.md)
 
 ## ✅ Completed Issues
 
@@ -211,3 +210,6 @@ Fast Domain プロジェクトの問題管理。
 - [#146: consumer asset link 向け observability helper を追加する](completed/146_asset_observability_helpers_for_consumer_links.md)
 - [#147: Invoke task 向け CLI parameter helper を追加する](completed/147_task_cli_param_helpers.md)
 - [#148: multipart asset upload の meta field parser を public helper 化する](completed/148_public_asset_meta_field_parser.md)
+- [#150: fast-domain logging import を basekit 前提で整理する](completed/150_migrate_fast_domain_logging_to_basekit.md)
+- [#151: basekit dependency を GitHub direct dependency に切り替える](completed/151_use_github_direct_dependency_for_basekit.md)
+- [#152: basekit discovery utilities を fast-domain で利用する](completed/152_adopt_basekit_discovery_utilities.md)

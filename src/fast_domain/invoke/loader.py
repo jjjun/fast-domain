@@ -94,7 +94,7 @@ def _load_tasks_from_packages(
     package_names: list[str],
     namespace_name: Optional[str] = None,
 ) -> Collection:
-    from repom._.discovery import import_from_packages
+    from basekit.discovery import import_from_packages
 
     failures = import_from_packages(
         package_names=package_names,

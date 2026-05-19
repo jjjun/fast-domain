@@ -1,8 +1,9 @@
 """Unit tests for model auto-import functionality."""
 import sys
-import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def test_config_has_model_properties():
@@ -47,8 +48,8 @@ def test_load_models_imports_configured_packages(test_config):
     """load_models が config.model_locations からモデルをインポートすることを確認"""
     pytest.importorskip("repom")
 
-    from repom.utility import load_models
     from repom.database import Base
+    from repom.utility import load_models
 
     # test_config fixture により設定は既に適用済み
     load_models()
@@ -76,7 +77,7 @@ def test_model_import_with_excluded_dirs(test_config):
     """excluded_dirs の設定が機能することを確認"""
     pytest.importorskip("repom")
 
-    from repom._.discovery import import_from_packages
+    from basekit.discovery import import_from_packages
 
     # test_config fixture により設定は既に適用済み
     # モデルをインポート（エラーなく実行されることを確認）
@@ -96,7 +97,7 @@ def test_model_import_security_validation():
     """allowed_package_prefixes によるセキュリティ検証が機能することを確認"""
     pytest.importorskip("repom")
 
-    from repom._.discovery import import_from_packages
+    from basekit.discovery import import_from_packages
 
     # 許可されていないパッケージをインポートしようとする
     with pytest.raises(ValueError, match="Security"):
@@ -111,7 +112,7 @@ def test_model_import_strict_mode():
     """model_import_strict が True の場合、エラーで停止することを確認"""
     pytest.importorskip("repom")
 
-    from repom._.discovery import import_from_packages, DiscoveryError
+    from basekit.discovery import DiscoveryError, import_from_packages
 
     # 存在しないパッケージをインポート（strict モード）
     with pytest.raises((ImportError, ValueError, DiscoveryError)):

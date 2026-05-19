@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Callable, Iterator
 
+from basekit.discovery import import_from_packages
 from basekit.logging import get_logger
 from fastapi import APIRouter
-from repom._.discovery import import_from_packages
 
 from fast_domain.config import config
 
