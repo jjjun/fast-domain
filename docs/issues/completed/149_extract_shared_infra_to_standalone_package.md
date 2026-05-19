@@ -136,3 +136,14 @@ assets / YouTube / asset purge / video verification / ffprobe / yt-dlp 周辺の
 - [#114 repom logging handler migration](../completed/114_repom_logging_migration.md)
 - [#115 remove fast-domain logging wrapper](../completed/115_remove_fast_domain_logging_wrapper.md)
 - [#137 Config 基底クラスを repom 側に一本化する](../completed/137_consolidate_config_base_class_into_repom.md)
+
+## 完了メモ
+
+- **完了日**: 2026-05-19
+- `basekit` repository 作成、`basekit.config_hook` / `basekit.logging` 移設、GitHub direct dependency 化は完了済み。
+- repom 側の basekit 採用と config hook / logging 整理は完了済み。
+- fast-domain 側の basekit 採用は #150 / #151 / #152 で完了済み。
+- mine-py 側の basekit 導入と config hook / logging 移行は `mine-py` commit `3d999941 Migrate shared config and logging to basekit` で完了済み。
+- `mine-py/src` / `mine-py/tests` に `repom.logging` / `repom._.config_hook` の実装参照が残っていないことを確認済み。
+- `mine-py/submod/fast-domain` と `mine-py/submod/fast-domain/submod/repom` は dirty ではなく、再現可能な submodule 状態であることを確認済み。
+- proposal #028 / #030 は履歴文書として残るが、#149 の完了条件を阻害しない。
