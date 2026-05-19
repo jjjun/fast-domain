@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from repom.database import get_db_session
+from repom.repositories.base_repository import BaseRepository
 from sqlalchemy.orm import Session
 
 from fast_domain.auth.decorators import require_role
 from fast_domain.auth.models import User as AuthUser
-from fast_domain.endpoints import list_endpoint
 from fast_domain.dependencies import pagination_params
+from fast_domain.endpoints import list_endpoint
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-from repom.database import get_db_session
-from repom.repositories.base_repository import BaseRepository
 from tests.fixtures.test_models.user import User as SampleUser
 
 

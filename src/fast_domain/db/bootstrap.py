@@ -6,9 +6,9 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from repom.config import config as repom_config
 
 from fast_domain.config import config as fast_domain_config
-from repom.config import config as repom_config
 
 logger = logging.getLogger(__name__)
 

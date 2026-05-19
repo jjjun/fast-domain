@@ -98,8 +98,9 @@ class TestAuthClientFactoryAsyncWithAsyncData:
         self, auth_api_client_async, admin_users, regular_users, async_db_test
     ):
         """複数のユーザーグループにアクセスできる"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # 全ユーザーを確認（async query）
         result = await async_db_test.execute(select(User))
@@ -142,8 +143,9 @@ class TestAuthClientFactoryAsyncTransactionIsolation:
     @pytest.mark.asyncio
     async def test_users_rollback_after_test(self, async_db_test):
         """テスト終了後、ユーザーがロールバックされる"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # テスト前にユーザー数を確認（空のはず）
         result_before = await async_db_test.execute(select(User))
@@ -161,8 +163,9 @@ class TestAuthClientFactoryAsyncTransactionIsolation:
     @pytest.mark.asyncio
     async def test_users_were_rolled_back(self, async_db_test):
         """前のテストのユーザーがロールバックされている"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # 前のテストで作成されたユーザーは存在しない
         result = await async_db_test.execute(select(User))

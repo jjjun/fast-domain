@@ -1,9 +1,9 @@
 """Task logging schemas for API."""
-from typing import Optional, Any, Dict
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
-
 
 # Response スキーマを自動生成
 TaskLogResponse = TaskLog.get_response_schema()

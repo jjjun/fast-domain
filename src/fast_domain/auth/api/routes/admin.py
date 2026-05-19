@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
+from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +25,6 @@ from fast_domain.auth.schemas import (
     ManagedUserRead,
     UserCreate,
 )
-from repom.database import get_async_db_session
 
 from ._shared import raise_invalid_password, to_managed_user_read
 

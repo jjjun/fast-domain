@@ -145,8 +145,9 @@ class TestLoadLifecycleHooks:
 class TestCombineLifecycleHooks:
     @pytest.mark.asyncio
     async def test_combine_lifecycle_hooks_multiple_order(self):
-        from fast_domain import _combine_lifecycle_hooks
         from fastapi import FastAPI
+
+        from fast_domain import _combine_lifecycle_hooks
 
         execution_order = []
 

@@ -10,8 +10,8 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.youtube_download_service import (
-    YoutubeDownloadClientResult,
     YoutubeDlpDownloadClient,
+    YoutubeDownloadClientResult,
     YoutubeDownloadService,
     sanitize_download_error,
 )

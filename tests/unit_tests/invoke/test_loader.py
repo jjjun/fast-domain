@@ -4,9 +4,9 @@ from invoke import Collection
 
 from fast_domain.invoke import task
 from fast_domain.invoke.loader import (
+    list_tasks_from_config,
     load_task_collection_from_config,
     load_tasks_from_config,
-    list_tasks_from_config,
 )
 
 
@@ -71,8 +71,9 @@ class TestLoadTasksFromConfig:
 
     def test_assets_tasks_are_registered_under_assets_namespace(self):
         """Assets lifecycle tasks should be discoverable under the assets namespace."""
-        from fast_domain.config import config
         from invoke import Program
+
+        from fast_domain.config import config
 
         original_packages = config.tasks.task_packages
         original_tasks_enable = config.tasks.enable
@@ -107,8 +108,9 @@ class TestLoadTasksFromConfig:
 
     def test_arq_tasks_are_only_registered_under_tasks_namespace(self):
         """Arq worker tasks should not be duplicated at the collection root."""
-        from fast_domain.config import config
         from invoke import Program
+
+        from fast_domain.config import config
 
         original_packages = config.tasks.task_packages
         original_tasks_enable = config.tasks.enable

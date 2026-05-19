@@ -12,7 +12,6 @@ from fast_domain.invoke.service import (
     get_task_tracking_settings,
 )
 
-
 # ── On-demand job (API → arq worker) ──────────────────────────────
 
 

@@ -21,7 +21,6 @@ import httpx
 
 from fast_domain.config import config as fast_domain_config
 
-
 CASE_NAMES = (
     "omitted-video",
     "wrong-video",

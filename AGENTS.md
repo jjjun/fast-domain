@@ -32,7 +32,10 @@ feature 構成、設定名、読み順、推奨運用は、まず
 必ず最初に:
 
 - `docs/guides/config_hook.md`
-- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する環境）
+- `basekit.config_hook`
+
+`submod/repom` の config hook guide は repom 固有の補助資料です。fast-domain の
+config hook 判断では、fast-domain guide と basekit 実装を基準にします。
 
 ### 新機能を追加するとき
 
@@ -124,4 +127,4 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ---
 
-**最終更新:** 2026-04-30
+**最終更新:** 2026-05-19

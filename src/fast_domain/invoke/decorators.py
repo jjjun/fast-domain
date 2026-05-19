@@ -24,6 +24,7 @@ fast-domain が独自に invoke の @task デコレータを拡張し、
 """
 
 from typing import Any, Callable, Optional, Union
+
 from invoke import task as _invoke_task
 
 

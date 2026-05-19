@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -27,7 +27,9 @@ def _build_existing_asset(*, asset_id: int = 1):
 
 
 def test_create_or_link_image_from_bytes_reuses_existing_active_asset(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     existing = _build_existing_asset()
     session = Mock()
@@ -51,7 +53,9 @@ def test_create_or_link_image_from_bytes_reuses_existing_active_asset(monkeypatc
 
 
 def test_create_or_link_image_from_bytes_rejects_existing_deleted_asset():
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     deleted_asset = _build_existing_asset(asset_id=2)
     deleted_asset.deleted_at = "2026-03-26T00:00:00Z"
@@ -68,7 +72,9 @@ def test_create_or_link_image_from_bytes_rejects_existing_deleted_asset():
 
 
 def test_create_or_link_image_from_bytes_uploads_and_persists_new_asset(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     session = Mock()
     service = SyncAssetIngestionService(session=session)
@@ -113,7 +119,9 @@ def test_create_or_link_image_from_bytes_uploads_and_persists_new_asset(monkeypa
 def test_create_or_link_image_from_bytes_deletes_uploaded_file_when_commit_fails(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     session = Mock()
     session.commit.side_effect = RuntimeError("db failed")
@@ -153,7 +161,9 @@ def test_create_or_link_image_from_bytes_deletes_uploaded_file_when_commit_fails
 
 
 def test_download_image_bytes_rejects_non_image_content_type():
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     service = SyncAssetIngestionService(session=Mock())
     response = SimpleNamespace(
@@ -168,7 +178,9 @@ def test_download_image_bytes_rejects_non_image_content_type():
 
 
 def test_download_image_bytes_rejects_payload_over_limit():
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     service = SyncAssetIngestionService(session=Mock(), max_download_size_bytes=4)
     response = SimpleNamespace(
@@ -183,7 +195,9 @@ def test_download_image_bytes_rejects_payload_over_limit():
 
 
 def test_download_image_bytes_rejects_redirect_to_private_network():
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     service = SyncAssetIngestionService(session=Mock())
     service.request_session = Mock()
@@ -197,7 +211,9 @@ def test_download_image_bytes_rejects_redirect_to_private_network():
 
 
 def test_get_with_redirect_guard_uses_guarded_httpx_client(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     service = SyncAssetIngestionService(session=Mock())
     response = SimpleNamespace(
@@ -238,7 +254,9 @@ def test_get_with_redirect_guard_uses_guarded_httpx_client(monkeypatch: pytest.M
 
 
 def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     service = SyncAssetIngestionService(session=Mock())
     download_mock = Mock(
@@ -282,7 +300,9 @@ _MINIMAL_PNG = (
 
 
 def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     session = Mock()
     service = SyncAssetIngestionService(session=session)
@@ -313,7 +333,9 @@ def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.Mon
 
 
 def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeypatch: pytest.MonkeyPatch):
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     session = Mock()
     service = SyncAssetIngestionService(session=session)
@@ -343,7 +365,9 @@ def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeyp
 
 
 def test_create_or_link_image_from_bytes_does_not_overwrite_source_on_existing_asset():
-    from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
 
     existing = make_test_asset_item(
         id=99,

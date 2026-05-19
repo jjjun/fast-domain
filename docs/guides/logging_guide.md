@@ -1,12 +1,12 @@
 # Logging Guide for fast-domain
 
-**最終更新:** 2026-05-18
+**最終更新:** 2026-05-19
 
 ## 方針
 
 fast-domain のロギングは `basekit.logging` を直接利用します。
-
-新しいコードでは `repom.logging.get_logger` や `fast_domain.logging` wrapper を使わず、`basekit.logging.get_logger` に fast-domain 用の namespace と config 由来のログ設定を渡してください。
+新しいコードでは `repom.logging.get_logger` や `fast_domain.logging` wrapper を使わず、
+`basekit.logging.get_logger` に fast-domain 用の namespace と config 由来のログ設定を渡してください。
 
 ```python
 from basekit.logging import get_logger
@@ -22,7 +22,8 @@ logger = get_logger(
 )
 ```
 
-`src/fast_domain/__init__.py` のように module import 時の循環を避けたい場所では、config を遅延 import する helper 内で同じ引数を渡します。
+`src/fast_domain/__init__.py` のように module import 時の循環を避けたい場所では、
+config を遅延 import する helper 内で同じ引数を渡します。
 
 ## ログ名前空間
 
@@ -33,7 +34,9 @@ fast-domain 内部の logger namespace は `fast_domain` です。
 - `src/fast_domain/routes.py` -> `fast_domain.routes`
 - `src/fast_domain/invoke/service.py` -> `fast_domain.invoke.service`
 
-`basekit.logging.get_logger()` は `logger_name` と `name` を連結するため、`__name__` をそのまま渡すと `fast_domain.fast_domain.routes` のように重複します。fast-domain 内部では `__name__.removeprefix("fast_domain.")` を渡してください。
+`basekit.logging.get_logger()` は `logger_name` と `name` を連結するため、
+`__name__` をそのまま渡すと `fast_domain.fast_domain.routes` のように重複します。
+fast-domain 内部では `__name__.removeprefix("fast_domain.")` を渡してください。
 
 ## ログファイル
 
@@ -47,8 +50,8 @@ fast-domain 内部の logger namespace は `fast_domain` です。
 
 ```text
 data/fast_domain/logs/
-  main_2026-05-18.log
-  test_2026-05-18.log
+  main_2026-05-19.log
+  test_2026-05-19.log
 ```
 
 - ファイル形式: `<区分>_<YYYY-MM-DD>.log`
@@ -59,7 +62,6 @@ data/fast_domain/logs/
 ## アプリケーション側の logging 設定
 
 親アプリケーションが `logging.basicConfig()` または `dictConfig()` を使って root logger を設定している場合、その設定が優先されます。
-
 fast-domain 側で root logger の bootstrap helper は追加しません。ライブラリとして使われる場合は、親アプリケーションの logging 設定に従います。
 
 ## SQLAlchemy logging
@@ -76,9 +78,8 @@ logger = get_logger(
 )
 ```
 
-SQLAlchemy query log の詳細な挙動は repom の guide を参照してください。
-
-- `submod/repom/docs/guides/features/logging_guide.md`
+SQLAlchemy query log の handler / bootstrap 挙動は `basekit.logging` を基準にします。
+repom 側の guide は repom ORM integration を確認するときの補助資料です。
 
 ## 使わない import
 
@@ -93,7 +94,8 @@ from repom.logging import get_logger
 
 ## テストでの扱い
 
-通常の機能テストでは logging handler の詳細を fast-domain 側で再検証しません。日次 handler や保持期間の挙動は `basekit` / `repom` 側の logging tests を基準にします。
+通常の feature test では logging handler の詳細や保持期間を fast-domain 側で再検証しません。
+handler、日次ファイル、保持期間の挙動は `basekit` 側の logging tests を基準にします。
 
 fast-domain 側では次を確認します。
 
@@ -105,6 +107,6 @@ fast-domain 側では次を確認します。
 
 - `src/fast_domain/config.py`
 - `src/fast_domain/__init__.py`
-- `submod/repom/docs/guides/features/logging_guide.md`
+- `basekit.logging`
 - `docs/issues/completed/114_repom_logging_migration.md`
 - `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`

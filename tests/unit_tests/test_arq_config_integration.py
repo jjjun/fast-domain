@@ -1,8 +1,9 @@
 """Unit Tests for Arq Config integration with Repom."""
 
+from repom.config import config as repom_config
+
 from fast_domain.arq.config import ArqConfig
 from fast_domain.config import config as fast_domain_config
-from repom.config import config as repom_config
 
 
 class TestArqConfigIntegration:

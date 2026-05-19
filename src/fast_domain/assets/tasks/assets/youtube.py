@@ -1,3 +1,5 @@
+from repom.database import _db_manager
+
 from fast_domain.assets.tasks.assets.common import (
     _build_task_result,
     _parse_asset_ids,
@@ -5,7 +7,6 @@ from fast_domain.assets.tasks.assets.common import (
     _serialize_result_fields,
 )
 from fast_domain.invoke import task
-from repom.database import _db_manager
 
 
 def _serialize_status_message_result(result) -> dict:

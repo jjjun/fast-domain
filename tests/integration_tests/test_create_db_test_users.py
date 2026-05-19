@@ -95,8 +95,9 @@ class TestUserRepositoryIntegration:
     @pytest.mark.asyncio
     async def test_users_are_accessible_from_async_query(self, test_users, async_db_test):
         """async query から User が参照できる"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # async query で User を取得
         result = await async_db_test.execute(select(User))
@@ -110,8 +111,9 @@ class TestUserRepositoryIntegration:
     @pytest.mark.asyncio
     async def test_user_relationship_with_related_model(self, test_users, async_db_test):
         """User との関連モデルをテスト"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # 関連モデルを作成（例: ダミーの Status モデル）
         # ここでは User との関連を確認するだけ
@@ -136,8 +138,9 @@ class TestSessionIsolation:
     @pytest.mark.asyncio
     async def test_users_rollback_after_test(self, async_db_test):
         """テスト終了後、ユーザーがロールバックされる"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # テスト前にユーザー数を確認（空のはず）
         result_before = await async_db_test.execute(select(User))
@@ -157,8 +160,9 @@ class TestSessionIsolation:
     @pytest.mark.asyncio
     async def test_users_were_rolled_back(self, async_db_test):
         """前のテストのユーザーがロールバックされている"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # 前のテストで作成されたユーザーは存在しない
         result = await async_db_test.execute(select(User))
@@ -192,8 +196,9 @@ class TestMultipleTestUsersFixtures:
     @pytest.mark.asyncio
     async def test_multiple_user_groups(self, admin_users, regular_users, async_db_test):
         """複数のユーザーグループを同時に使用"""
-        from fast_domain.auth.models import User
         from sqlalchemy import select
+
+        from fast_domain.auth.models import User
 
         # 全ユーザーを取得
         result = await async_db_test.execute(select(User))

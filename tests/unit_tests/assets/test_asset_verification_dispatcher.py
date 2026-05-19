@@ -3,9 +3,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from fast_domain.assets.models import AssetType
-from fast_domain.assets.services.asset_verification_dispatcher import AssetVerificationDispatcher
+from fast_domain.assets.services.asset_verification_dispatcher import (
+    AssetVerificationDispatcher,
+)
 from tests.fixtures.assets import make_test_asset_item
-
 
 pytestmark = pytest.mark.anyio
 

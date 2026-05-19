@@ -3,10 +3,10 @@
 import os
 
 import pytest
+from repom.database import DatabaseManager
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
-from repom.database import DatabaseManager
 
 
 @pytest.fixture

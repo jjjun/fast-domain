@@ -10,7 +10,6 @@ from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError
 from tests.fixtures.assets import make_test_asset_item
 
-
 pytestmark = pytest.mark.anyio
 
 

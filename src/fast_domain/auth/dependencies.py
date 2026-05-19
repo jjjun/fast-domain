@@ -11,11 +11,10 @@ from fastapi import Depends, HTTPException, status
 
 from fast_domain.auth.backend import (
     current_active_user,
-    current_user_optional,
     current_user,
+    current_user_optional,
 )
 from fast_domain.auth.models import User, UserRole
-
 
 # Re-export common dependencies
 get_current_user = current_user

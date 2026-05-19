@@ -5,6 +5,7 @@ should_track と api_enabled 属性を正しく設定する動作を確認しま
 """
 
 import pytest
+
 from fast_domain.invoke import task
 
 

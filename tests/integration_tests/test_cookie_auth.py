@@ -20,6 +20,7 @@ Note: All tests automatically use dual_auth_config (autouse=True) for Cookie tes
 """
 
 import pytest
+
 from fast_domain.testing import create_test_user_with_role
 
 

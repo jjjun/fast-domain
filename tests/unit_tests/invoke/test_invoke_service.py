@@ -1,6 +1,7 @@
-import pytest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+import pytest
 
 from fast_domain.invoke.registry import CachedTaskMetadata, TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
@@ -12,8 +13,8 @@ from fast_domain.invoke.service import (
     enqueue_invoke_task,
     enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
-    get_cron_configured_tasks,
     get_api_enabled_tasks,
+    get_cron_configured_tasks,
 )
 
 

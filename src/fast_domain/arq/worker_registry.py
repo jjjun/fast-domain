@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition, ArqCoroutine, SecondsTimedelta
+from fast_domain.arq.worker_definitions import (
+    ArqCoroutine,
+    CronDefinition,
+    JobDefinition,
+    SecondsTimedelta,
+)
 
 
 class WorkerRegistry:

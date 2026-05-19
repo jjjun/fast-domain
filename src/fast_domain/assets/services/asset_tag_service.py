@@ -8,7 +8,10 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagRepository
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
-from fast_domain.assets.tag_names import normalize_asset_tag_name, normalize_asset_tag_names
+from fast_domain.assets.tag_names import (
+    normalize_asset_tag_name,
+    normalize_asset_tag_names,
+)
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError, ValidationError
 
 

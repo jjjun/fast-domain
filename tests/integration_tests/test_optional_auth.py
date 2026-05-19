@@ -19,13 +19,15 @@ Technical Details:
 - Test router is registered dynamically for each test
 """
 
-import pytest
 from typing import Optional
+
+import pytest
 from fastapi import APIRouter, Depends
+
 from fast_domain.auth.backend import get_jwt_strategy
 from fast_domain.auth.dependencies import get_optional_user
 from fast_domain.auth.models import User
-from fast_domain.testing import create_test_user_with_role, authenticated_request
+from fast_domain.testing import authenticated_request, create_test_user_with_role
 
 
 @pytest.fixture

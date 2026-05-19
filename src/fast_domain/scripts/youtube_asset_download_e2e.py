@@ -17,7 +17,6 @@ import httpx
 
 from fast_domain.config import config as fast_domain_config
 
-
 DOWNLOAD_MODE_URL_FIELDS: dict[str, tuple[str, ...]] = {
     "normal": ("download_content_url",),
     "audio_only": ("download_audio_content_url",),

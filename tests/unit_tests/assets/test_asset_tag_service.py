@@ -8,7 +8,6 @@ from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
 
-
 pytestmark = pytest.mark.anyio
 
 

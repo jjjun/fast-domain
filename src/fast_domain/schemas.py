@@ -1,7 +1,9 @@
 """Response models and shared dependencies for FastAPI endpoints."""
 
 from __future__ import annotations
-from typing import Any, List, TypeVar, Generic, Dict, Optional
+
+from typing import Any, Dict, Generic, List, Optional, TypeVar
+
 from pydantic import BaseModel, Field
 
 T = TypeVar('T')

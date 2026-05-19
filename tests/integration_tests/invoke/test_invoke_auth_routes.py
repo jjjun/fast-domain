@@ -5,11 +5,11 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from repom.database import _db_manager
 
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-from repom.database import _db_manager
 
 
 @pytest.fixture

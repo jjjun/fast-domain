@@ -14,7 +14,7 @@ Test Strategy:
 """
 
 import inspect
-from unittest.mock import Mock, AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -28,7 +28,6 @@ from fast_domain.endpoints import (
     read_endpoint,
     update_endpoint,
 )
-
 
 # --- Test Models and Schemas ---
 

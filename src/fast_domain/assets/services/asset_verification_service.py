@@ -13,7 +13,9 @@ from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,
 )
-from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
+from fast_domain.assets.models.asset_item_verification_log import (
+    AssetItemVerificationLogModel,
+)
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.retry_policy import (

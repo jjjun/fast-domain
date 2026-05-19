@@ -1,7 +1,8 @@
 """クリーンアップタスク"""
-from fast_domain.invoke import task
 import shutil
 from pathlib import Path
+
+from fast_domain.invoke import task
 
 
 def _exec_pycache(c):

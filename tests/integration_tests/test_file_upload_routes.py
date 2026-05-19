@@ -11,6 +11,7 @@ PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 @pytest.fixture
 def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestClient, object]:
     from fastapi import FastAPI
+
     from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
     from fast_domain.files.api.routes import router as files_router

@@ -1,3 +1,5 @@
+from repom.database import get_reusable_sync_transaction
+
 from fast_domain.assets.services.asset_verification_service import (
     AssetVerificationService,
     serialize_verification_result,
@@ -7,7 +9,6 @@ from fast_domain.assets.tasks.assets.common import (
     _parse_asset_ids,
     _parse_maintenance_mode,
 )
-from repom.database import get_reusable_sync_transaction
 
 
 def _execute_verify_assets(

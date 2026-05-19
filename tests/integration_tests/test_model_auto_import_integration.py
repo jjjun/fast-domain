@@ -13,8 +13,8 @@ def test_models_are_imported_on_app_creation(test_config):
     load_models()
 
     # モデルクラスが取得できることを確認（sys.modules チェックは不安定なため削除）
-    from tests.fixtures.test_models.user import User
     from tests.fixtures.test_models.product import Product
+    from tests.fixtures.test_models.user import User
 
     assert User.__name__ == 'User'
     assert Product.__name__ == 'Product'
@@ -32,8 +32,8 @@ def test_models_are_imported_on_app_creation(test_config):
 
 def test_app_works_without_model_locations():
     """model_locations が設定されていても正常に動作することを確認"""
-    from fast_domain.config import config
     from fast_domain import create_app
+    from fast_domain.config import config
 
     # apply_model_settings により model_locations が設定されている
     # （将来のドメインモデル実装用の準備）

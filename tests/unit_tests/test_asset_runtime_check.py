@@ -37,7 +37,9 @@ def test_ensure_runtime_hook_env_sets_default(monkeypatch) -> None:
 
 
 def test_ensure_runtime_hook_env_keeps_existing_value(monkeypatch) -> None:
-    from fast_domain.assets.manual_tests.asset_runtime_check import _ensure_runtime_hook_env
+    from fast_domain.assets.manual_tests.asset_runtime_check import (
+        _ensure_runtime_hook_env,
+    )
 
     monkeypatch.setenv("CONFIG_HOOK", "custom.module:hook")
 

@@ -1,13 +1,13 @@
 # Feature Guide
 
-fast-domain の feature 追加・有効化・自動登録の入口です。
+fast-domain の feature 追加、有効化、自動登録を確認するための入口です。
+router、task、model の登録は feature declaration の解決結果を基準に判断してください。
 
 ## 最重要ドキュメント
 
 ### [Feature Declaration Guide](./feature_declaration_guide.md)
 
 feature-based auto-registration の仕様を確認するときは、まずこの guide を読んでください。
-
 主に次を説明しています。
 
 - Feature Declaration とは何か
@@ -18,16 +18,19 @@ feature-based auto-registration の仕様を確認するときは、まずこの
 - manual 追加と auto 追加の共存
 - deduplicate の方針
 
-新機能追加の前に、まず declaration ベースで解決されることを理解する前提です。
+新機能を追加する前に、declaration ベースで何が解決されるかを確認してください。
 
 ## クイックリンク
 
-新機能を追加するときは、まず [Feature Declaration Guide](./feature_declaration_guide.md) の
-「新機能追加ガイド」を確認してください。
+新機能を追加するときは、まず [Feature Declaration Guide](./feature_declaration_guide.md) の「新機能追加ガイド」を確認してください。
 
 ## 関連ドキュメント
 
 - [Config Hook Guide](../config_hook.md)
-- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
+- [Testing Guide](../testing/README.md)
+- `basekit.config_hook`
+- `basekit.discovery`
 
-Last updated: 2026-03-28
+`submod/repom` の config hook guide は repom 側の固有実装を確認する補助資料です。fast-domain の config hook / discovery 判断では、fast-domain guide と basekit 実装を基準にします。
+
+Last updated: 2026-05-19

@@ -1,5 +1,5 @@
 """Test Product model."""
-from sqlalchemy import String, Float
+from sqlalchemy import Float, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from . import BaseModel, get_plural_tablename

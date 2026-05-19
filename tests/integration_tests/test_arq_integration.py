@@ -2,10 +2,10 @@ import os
 from typing import AsyncGenerator
 
 import pytest
+from repom.config import config as repom_config
 
 from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 from fast_domain.config import config
-from repom.config import config as repom_config
 
 # 実 Redis を使う integration test は opt-in で実行する。
 USE_REAL_REDIS = os.getenv("USE_REAL_REDIS", "false").lower() == "true"

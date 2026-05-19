@@ -1,13 +1,14 @@
 import json
 import sys
 
+from repom.database import _db_manager, get_reusable_sync_transaction
+
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from fast_domain.assets.services.asset_restore_service import AssetRestoreService
 from fast_domain.assets.tasks.assets.common import _parse_asset_ids
 from fast_domain.config import config as fast_domain_config
-from repom.database import _db_manager, get_reusable_sync_transaction
 
 
 def _execute_purge_assets(

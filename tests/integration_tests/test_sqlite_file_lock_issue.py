@@ -60,12 +60,12 @@ $env:TEST_DB_URL="sqlite:///./data/fast_domain/test.db"; uv run pytest tests/int
 """
 
 import os
+
 import pytest
 import pytest_asyncio
-from fastapi.testclient import TestClient
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import text
-
 
 # 現在のDB URLを取得
 TEST_DB_URL = os.environ.get('TEST_DB_URL', 'sqlite:///:memory:')

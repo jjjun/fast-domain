@@ -5,6 +5,7 @@ Uses Transaction Rollback pattern for test isolation.
 """
 
 import pytest
+
 from fast_domain.auth.models import User
 
 
@@ -75,9 +76,9 @@ class TestCreateAdminUser:
 
     def test_create_admin_user_duplicate_email_fails(self, db_test, test_config):
         """重複メールアドレスでエラーが発生する"""
-        from fast_domain.auth.scripts.create_admin import create_admin_user
         from fast_domain.auth.manager import build_password_helper_for_scheme
         from fast_domain.auth.models import User
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -273,9 +274,9 @@ class TestCreateAdminUserSync:
         Note: session.add() + session.flush() により、session.query() で既存ユーザーが見つかる。
         create_admin_user() の重複チェックロジックが正しく動作することを確認。
         """
-        from fast_domain.auth.scripts.create_admin import create_admin_user
         from fast_domain.auth.manager import build_password_helper_for_scheme
         from fast_domain.auth.models import User
+        from fast_domain.auth.scripts.create_admin import create_admin_user
 
         # 認証を有効化
         test_config.auth.enable = True

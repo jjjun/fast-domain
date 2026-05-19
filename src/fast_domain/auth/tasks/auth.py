@@ -15,8 +15,10 @@ from fast_domain.auth.ops import (
     format_hook_config_call_snippet,
     format_hook_config_snippet,
     format_status_lines,
-    generate_rs256_keypair as generate_rs256_keypair_files,
     run_auth_doctor,
+)
+from fast_domain.auth.ops import (
+    generate_rs256_keypair as generate_rs256_keypair_files,
 )
 from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 from fast_domain.cli.formatting import format_diagnostic_lines, should_use_color

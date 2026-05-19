@@ -1,16 +1,16 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-import time
 from typing import Callable, Optional
 
-from fast_domain.config import config as fast_domain_config
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ServiceError
 
 

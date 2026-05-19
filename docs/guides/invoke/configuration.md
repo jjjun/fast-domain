@@ -22,7 +22,7 @@ class TaskConfig:
 
 ## 推奨: task_packages（パッケージベース）
 
-**repom discovery を使用した安全で柔軟な方法です。**
+**basekit discovery を使用した安全で柔軟な方法です。**
 
 ### 基本的な使い方
 
@@ -40,7 +40,7 @@ def hook_config(config):
 
 ### 動作
 
-1. repom の `import_from_packages()` を使用してパッケージをインポート
+1. `basekit.discovery.import_from_packages()` を使用してパッケージをインポート
 2. セキュリティ検証（`allowed_prefixes` によるチェック）
 3. `sys.modules` から Task オブジェクトを収集
 4. 名前空間を構築してコレクションに追加
@@ -95,7 +95,7 @@ REST API 経由でタスクを実行できるようになります。
 
 ## task_packages（推奨）
 
-タスクパッケージ名を指定します（repom discovery を使用）。
+タスクパッケージ名を指定します（basekit discovery を使用）。
 
 **デフォルト:** `None`
 
@@ -117,7 +117,7 @@ config.tasks.task_packages = None
 
 ### メリット
 
-- ✅ repom discovery によるセキュリティ検証
+- ✅ basekit discovery によるセキュリティ検証
 - ✅ 複数パッケージに対応
 - ✅ Python のインポートシステムを活用
 - ✅ パッケージの依存関係を明示化
@@ -323,7 +323,7 @@ def hook_config(config):
 
 ### 1. セキュリティ
 
-repom discovery による検証：
+basekit discovery による検証:
 - `allowed_prefixes` で許可されたパッケージのみインポート
 - 不正なパッケージはエラーとしてログに記録
 

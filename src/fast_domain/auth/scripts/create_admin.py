@@ -17,9 +17,10 @@ def create_admin_user(
     session=None,
 ) -> None:
     """Create an admin user."""
+    from repom.database import _db_manager
+
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.manager import get_password_helper
-    from repom.database import _db_manager
 
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth

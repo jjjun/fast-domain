@@ -7,15 +7,13 @@ Pattern B: 明示的な __init__（非推奨パターン）
 """
 
 import pytest
-from fastapi import FastAPI, Depends
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-
-from sqlalchemy import Column, Integer, String
-from repom.database import Base, _db_manager
 from repom import BaseRepository, build_order_by_query_depends
+from repom.database import Base, _db_manager
+from sqlalchemy import Column, Integer, String
 
-from fast_domain.dependencies import find_and_serialize, async_find_and_serialize
-
+from fast_domain.dependencies import async_find_and_serialize, find_and_serialize
 
 # ========================================
 # Test Model
@@ -124,8 +122,8 @@ class TestListEndpointPatternA:
 
     def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
         """Pattern A: session=None でエラーが発生することを確認"""
-        from fast_domain.endpoints import list_endpoint
         from fast_domain.dependencies import pagination_params
+        from fast_domain.endpoints import list_endpoint
 
         app = FastAPI()
 
@@ -148,8 +146,8 @@ class TestListEndpointPatternA:
 
     def test_list_endpoint_pattern_b_without_session_works(self, db_test):
         """Pattern B: session=None でも動作することを確認"""
-        from fast_domain.endpoints import list_endpoint
         from fast_domain.dependencies import pagination_params
+        from fast_domain.endpoints import list_endpoint
 
         app = FastAPI()
 

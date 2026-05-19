@@ -1,5 +1,13 @@
 # fast-domain Config Hook Guide
 
+## Current Basis
+
+fast-domain の config hook 基盤は `basekit.config_hook` を直接利用します。
+`FastDomainConfig` は `basekit.config_hook.Config` を継承し、`CONFIG_HOOK` 適用後に `config.init()` を実行します。
+そのため、`config.py` の生値だけでは最終的な runtime 設定を判断できません。
+
+`submod/repom/repom/config.py` は repom 固有設定の補助資料です。fast-domain の config hook 判断では、fast-domain guide と basekit 実装を基準にします。
+
 ## 概要
 
 `fast_domain.config` は `FastDomainConfig` を組み立てた後に `CONFIG_HOOK` を適用し、
@@ -12,7 +20,6 @@
 - `src/fast_domain/config.py`
 - `src/fast_domain/config_hook.py`
 - `basekit.config_hook`
-- `submod/repom/repom/config.py`
 
 ## 関連ガイド
 

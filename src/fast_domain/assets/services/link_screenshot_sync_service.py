@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
 
 import httpx
-
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
+from fast_domain.assets.models.asset_item_link import (
+    AssetItemLinkModel,
+    ScreenshotSyncStatus,
+)
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.bounded_parallel import (

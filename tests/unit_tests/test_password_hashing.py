@@ -4,7 +4,6 @@ import pytest
 
 from fast_domain.auth.manager import build_password_helper_for_scheme
 
-
 LEGACY_PASSWORD = "LegacyPassword123!"
 LEGACY_PASSLIB_BCRYPT_HASH = (
     "$2b$12$jUFZItIBYl4UJLB5upFtdexxTxm.r1tngif0I3nf3hyz3z3g1Ou/W"

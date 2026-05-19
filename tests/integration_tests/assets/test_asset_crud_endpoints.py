@@ -9,7 +9,9 @@ import pytest
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
-from fast_domain.assets.repositories.asset_item_youtube import AssetItemYoutubeRepository
+from fast_domain.assets.repositories.asset_item_youtube import (
+    AssetItemYoutubeRepository,
+)
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
@@ -858,8 +860,8 @@ async def test_request_youtube_download_rejects_manual_status(
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
 ) -> None:
-    from fast_domain.config import config
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
+    from fast_domain.config import config
 
     mock_metadata = {
         "video_id": "man123xyz00",

@@ -51,11 +51,12 @@ def enable_assets_feature():
 
 @pytest.fixture
 def assets_api_client(db_test, async_db_test) -> TestClient:
+    from repom.database import get_async_db_session
+
     from fast_domain import create_app
     from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.dependencies import get_current_active_user
     from fast_domain.testing import create_test_client
-    from repom.database import get_async_db_session
 
     app = create_app(routers=[assets_router])
     client = create_test_client(app, db_test)

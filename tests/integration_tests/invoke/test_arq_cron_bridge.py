@@ -1,11 +1,11 @@
 import pytest
+from repom.database import _db_manager
 
 from fast_domain.arq.invoke_bridge import register_invoke_task_crons
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog
-from repom.database import _db_manager
 
 
 @pytest.fixture

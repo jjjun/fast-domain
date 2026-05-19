@@ -8,11 +8,12 @@ from typing import AsyncGenerator, Optional
 
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
-from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from fastapi_users.password import PasswordHelper
+from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
+from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
@@ -24,7 +25,6 @@ from fast_domain.auth.normalization import (
     normalize_display_name,
     normalize_role,
 )
-from repom.database import get_async_db_session
 
 logger = logging.getLogger(__name__)
 

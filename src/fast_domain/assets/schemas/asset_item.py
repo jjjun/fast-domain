@@ -1,9 +1,18 @@
-from typing import TYPE_CHECKING, Optional, Dict, Any, Union, Literal, List, Annotated
+from typing import TYPE_CHECKING, Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, field_validator, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fast_domain.assets.models.asset_item import AssetVisibility
+from fast_domain.assets.models.asset_item_link import (
+    ScreenshotSyncStatus,
+    SiteCheckStatus,
+)
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.models.asset_item_youtube import (
+    ThumbnailSyncStatus,
+    YoutubeDownloadMode,
+    YoutubeDownloadStatus,
+)
 from fast_domain.assets.tag_names import (
     ASSET_TAG_NAME_DESCRIPTION,
     ASSET_TAG_NAME_MAX_LENGTH,
@@ -11,13 +20,6 @@ from fast_domain.assets.tag_names import (
     normalize_asset_tag_name,
     normalize_asset_tag_names,
 )
-from fast_domain.assets.models.asset_item_youtube import (
-    ThumbnailSyncStatus,
-    YoutubeDownloadMode,
-    YoutubeDownloadStatus,
-)
-from fast_domain.assets.models.asset_item_link import SiteCheckStatus, ScreenshotSyncStatus
-
 
 # =============================================================================
 # Common Update Schema

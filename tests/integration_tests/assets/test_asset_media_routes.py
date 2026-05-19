@@ -6,7 +6,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVisibility,
+)
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -161,7 +165,8 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
     auth_client_factory,
     configure_upload_dirs,
 ):
-    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.assets.api.routes import media_router
+    from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.api.routes import create_auth_router
 
     app = FastAPI()
@@ -195,7 +200,8 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
     auth_client_factory,
     configure_upload_dirs,
 ):
-    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.assets.api.routes import media_router
+    from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.api.routes import create_auth_router
 
     app = FastAPI()
@@ -236,7 +242,8 @@ def test_media_asset_admin_forbids_non_admin_cookie(
     auth_client_factory,
     configure_upload_dirs,
 ):
-    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.assets.api.routes import media_router
+    from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.api.routes import create_auth_router
 
     app = FastAPI()
@@ -283,7 +290,8 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
     configure_upload_dirs,
     async_db_test,
 ):
-    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.assets.api.routes import media_router
+    from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.api.routes import create_auth_router
 
     thumbnail_path = configure_upload_dirs / "assets" / "youtube" / "thumb.png"
@@ -332,7 +340,8 @@ async def test_youtube_download_media_public_allows_file_download(
     configure_upload_dirs,
     async_db_test,
 ):
-    from fast_domain.assets.api.routes import media_router, router as assets_router
+    from fast_domain.assets.api.routes import media_router
+    from fast_domain.assets.api.routes import router as assets_router
     from fast_domain.auth.api.routes import create_auth_router
 
     download_path = configure_upload_dirs / "assets" / "youtube" / "download.mp4"

@@ -4,9 +4,10 @@ Arq Redis Pool Lifecycle Management
 FastAPI lifespan フックで Arq Redis Pool を管理する
 """
 
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
 import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ async def arq_lifespan(app: FastAPI):
         app = FastAPI(lifespan=arq_lifespan)
         ```
     """
-    from fast_domain.arq.dependencies import get_redis_pool, close_redis_pool
+    from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 
     # 起動時処理
     logger.info("🚀 Initializing Arq Redis Pool...")

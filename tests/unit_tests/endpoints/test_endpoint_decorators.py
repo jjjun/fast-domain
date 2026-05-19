@@ -30,7 +30,6 @@ from fast_domain.endpoints import (
     update_endpoint,
 )
 
-
 # --- Test Models and Schemas ---
 
 
@@ -626,8 +625,9 @@ class TestHelperFunctions:
 
     def test_hide_parameter_from_signature(self):
         """Test that _hide_parameter_from_signature correctly modifies signature"""
-        from fast_domain.endpoints.base import _hide_parameter_from_signature
         import inspect
+
+        from fast_domain.endpoints.base import _hide_parameter_from_signature
 
         def test_func(a: int, b: str, _hidden: dict = None):
             pass
@@ -645,8 +645,9 @@ class TestHelperFunctions:
 
     def test_call_with_optional_result_no_param(self):
         """Test _call_with_optional_result when function doesn't have result param"""
-        from fast_domain.endpoints.base import _call_with_optional_result
         import inspect
+
+        from fast_domain.endpoints.base import _call_with_optional_result
 
         def test_func():
             pass
@@ -663,8 +664,9 @@ class TestHelperFunctions:
 
     def test_call_with_optional_result_with_param(self):
         """Test _call_with_optional_result when function has result param"""
-        from fast_domain.endpoints.base import _call_with_optional_result
         import inspect
+
+        from fast_domain.endpoints.base import _call_with_optional_result
 
         def test_func(_result: dict = None):
             _result["custom"] = "value"

@@ -7,7 +7,11 @@ from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.backend import apply_login_cookie, clear_auth_cookie, get_jwt_strategy
+from fast_domain.auth.backend import (
+    apply_login_cookie,
+    clear_auth_cookie,
+    get_jwt_strategy,
+)
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.rate_limit import (

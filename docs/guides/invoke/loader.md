@@ -1,6 +1,6 @@
 # タスクローダーガイド
 
-fast-domain は repom discovery を使って task package を読み込み、invoke task を `Collection` として組み立てます。
+fast-domain は basekit discovery を使って task package を読み込み、invoke task を `Collection` として組み立てます。
 
 このガイドは、CLI 用ローダーと API 用 registry build の役割を整理したものです。
 
@@ -118,7 +118,7 @@ ns = load_task_collection_from_config()
 主な処理:
 
 1. `config.get_task_packages()` から package 一覧を解決
-2. repom の `import_from_packages()` で package を import
+2. `basekit.discovery.import_from_packages()` で package を import
 3. `sys.modules` から `Task` オブジェクトを収集
 4. namespace ごとに `Collection` を組み立てる
 5. 同一 namespace は merge する

@@ -21,7 +21,6 @@ from jwt import PyJWTError
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm, public_key_to_jwk
 
-
 PRIVATE_MATERIAL_FIELDS = {"d", "p", "q", "dp", "dq", "qi", "oth"}
 
 

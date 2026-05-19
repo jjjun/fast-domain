@@ -2,12 +2,13 @@
 
 from datetime import datetime, timedelta, timezone
 
+from repom.database import get_reusable_sync_transaction
+
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
-from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.registry import refresh_task_registry
+from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.service import get_cron_configured_tasks
-from repom.database import get_reusable_sync_transaction
 
 
 @task(track=True)

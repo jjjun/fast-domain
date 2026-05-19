@@ -6,13 +6,12 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 
 from fastapi import Query
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
-
 from repom.database import _db_manager
 from repom.repositories import (
     create_repository_instance,
     get_model_from_repository_class,
 )
+from sqlalchemy.orm import Session
 
 from fast_domain.schemas import (
     CreateResponse,

@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
-
 DEFAULT_RUNTIME_CONFIG_HOOK = "fast_domain.config_hook:hook_config_runtime_check"
 DEFAULT_PROJECT_CONFIG_HOOKS = {
     "fast_domain.config_hook",

@@ -5,8 +5,9 @@ import logging
 import os
 import sys
 
-from fast_domain.config import config as fast_domain_config
 from repom.config import config as repom_config
+
+from fast_domain.config import config as fast_domain_config
 from fast_domain.info.service import collect_runtime_info_sync
 
 
@@ -16,7 +17,7 @@ async def _test_redis_connection() -> str:
 
     close_pool = None
     try:
-        from fast_domain.arq.dependencies import get_redis_pool, close_redis_pool
+        from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 
         close_pool = close_redis_pool
         pool = await get_redis_pool()

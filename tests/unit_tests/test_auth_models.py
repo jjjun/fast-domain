@@ -1,7 +1,7 @@
 """Unit tests for authentication models."""
 
-from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.manager import requires_admin_password_guard
+from fast_domain.auth.models import User, UserRole
 
 
 class TestUserRole:

@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from repom.database import _db_manager
 
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
@@ -16,7 +17,6 @@ from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
 )
-from repom.database import _db_manager
 
 
 @pytest.fixture

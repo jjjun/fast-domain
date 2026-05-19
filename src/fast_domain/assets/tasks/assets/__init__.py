@@ -1,16 +1,15 @@
 """Namespaced Invoke tasks for fast_domain.assets."""
 
-from fast_domain.assets.tasks.assets.lifecycle import purge as _purge
-from fast_domain.assets.tasks.assets.lifecycle import restore as _restore
-from fast_domain.assets.tasks.assets.verification import verify as _verify
-from fast_domain.assets.tasks.assets.verification import verify_failed as _verify_failed
-from fast_domain.invoke import task
-
 # Import submodules so package-based discovery registers namespaced task modules.
 import fast_domain.assets.tasks.assets.lifecycle  # noqa: F401
 import fast_domain.assets.tasks.assets.link  # noqa: F401
 import fast_domain.assets.tasks.assets.verification  # noqa: F401
 import fast_domain.assets.tasks.assets.youtube  # noqa: F401
+from fast_domain.assets.tasks.assets.lifecycle import purge as _purge
+from fast_domain.assets.tasks.assets.lifecycle import restore as _restore
+from fast_domain.assets.tasks.assets.verification import verify as _verify
+from fast_domain.assets.tasks.assets.verification import verify_failed as _verify_failed
+from fast_domain.invoke import task
 
 purge = task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 15})(_purge)
 restore = task(track=True, api_enabled=True)(_restore)

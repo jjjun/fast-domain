@@ -4,8 +4,8 @@ Arq Redis Pool Dependencies
 FastAPI で Arq Redis Pool を管理するためのユーティリティ
 """
 
-from typing import Any, Optional, TYPE_CHECKING
 import logging
+from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
     from arq.connections import ArqRedis
@@ -58,8 +58,9 @@ async def get_redis_pool() -> "ArqRedis":
                 "Install with: pip install fast-domain[arq]"
             ) from e
 
-        from fast_domain.config import config
         from repom.config import config as repom_config
+
+        from fast_domain.config import config
 
         if not config.arq.enable:
             raise RuntimeError(

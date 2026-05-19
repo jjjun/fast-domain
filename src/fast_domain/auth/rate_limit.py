@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from hashlib import sha256
 import logging
 import time
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Protocol
 
 from fastapi import Request
 
 from fast_domain.auth.config import AuthConfig
-
 
 logger = logging.getLogger(__name__)
 

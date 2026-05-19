@@ -16,11 +16,17 @@ from fast_domain.assets.models.asset_item_youtube import (
     ThumbnailSyncStatus,
     YoutubeDownloadStatus,
 )
-from fast_domain.assets.services.asset_verification_service import AssetVerificationService
-from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
+from fast_domain.assets.services.asset_verification_service import (
+    AssetVerificationService,
+)
+from fast_domain.assets.services.link_screenshot_sync_service import (
+    LinkScreenshotSyncService,
+)
 from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
-from fast_domain.assets.services.youtube_thumbnail_sync_service import YoutubeThumbnailSyncService
 from fast_domain.assets.services.youtube_download_service import YoutubeDownloadService
+from fast_domain.assets.services.youtube_thumbnail_sync_service import (
+    YoutubeThumbnailSyncService,
+)
 
 
 def _asset(asset_id: int | None, asset_type: AssetType) -> AssetItemModel:

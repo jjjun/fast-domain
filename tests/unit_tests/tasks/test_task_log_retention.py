@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from repom.database import get_reusable_sync_transaction
+
 from fast_domain.config import config
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.tasks.tasks import _cleanup_task_logs, cleanup_task_logs
-from repom.database import get_reusable_sync_transaction
 
 
 def _reset_task_logs_table() -> None:

@@ -6,6 +6,7 @@ import logging
 from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func as arq_func
+from repom.config import config as repom_config
 
 from fast_domain.arq.invoke_bridge import (
     register_invoke_task_crons,
@@ -15,7 +16,6 @@ from fast_domain.arq.invoke_bridge import (
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
-from repom.config import config as repom_config
 
 logger = logging.getLogger(__name__)
 

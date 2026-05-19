@@ -1,6 +1,7 @@
 """Unit tests for FastDomainConfig."""
-import pytest
 from pathlib import Path
+
+import pytest
 
 from fast_domain.config import FastDomainConfig
 

@@ -9,7 +9,9 @@ from sqlalchemy.orm import selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
-from fast_domain.assets.services.sync_asset_ingestion_service import SyncAssetIngestionService
+from fast_domain.assets.services.sync_asset_ingestion_service import (
+    SyncAssetIngestionService,
+)
 
 
 def _build_png_bytes(*, color: str = "red") -> bytes:

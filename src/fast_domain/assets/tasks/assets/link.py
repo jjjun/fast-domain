@@ -1,3 +1,5 @@
+from repom.database import _db_manager
+
 from fast_domain.assets.tasks.assets.common import (
     _build_task_result,
     _parse_asset_ids,
@@ -5,7 +7,6 @@ from fast_domain.assets.tasks.assets.common import (
     _serialize_result_fields,
 )
 from fast_domain.invoke import task
-from repom.database import _db_manager
 
 
 def _serialize_site_check_result(result) -> dict:
@@ -104,7 +105,9 @@ def _execute_sync_link_screenshots(
     retry_after_days: int | None = None,
     max_retries: int | None = None,
 ) -> dict:
-    from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
+    from fast_domain.assets.services.link_screenshot_sync_service import (
+        LinkScreenshotSyncService,
+    )
 
     with _db_manager.get_sync_session() as session:
         service = LinkScreenshotSyncService(session=session)
@@ -134,7 +137,9 @@ def _execute_sync_link_screenshots_balanced(
     limit: int,
     force: bool = False,
 ) -> dict:
-    from fast_domain.assets.services.link_screenshot_sync_service import LinkScreenshotSyncService
+    from fast_domain.assets.services.link_screenshot_sync_service import (
+        LinkScreenshotSyncService,
+    )
 
     with _db_manager.get_sync_session() as session:
         service = LinkScreenshotSyncService(session=session)

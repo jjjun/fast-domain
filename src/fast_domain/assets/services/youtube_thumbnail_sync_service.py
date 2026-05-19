@@ -11,10 +11,12 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
-from fast_domain.assets.models.asset_item import AssetType
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel, ThumbnailSyncStatus
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    ThumbnailSyncStatus,
+)
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
-from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
 from fast_domain.assets.services.bounded_parallel import (
     ParallelOutcome,

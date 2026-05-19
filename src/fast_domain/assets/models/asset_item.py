@@ -2,12 +2,12 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
-from sqlalchemy import CheckConstraint, DateTime, Enum as SQLEnum, Integer, JSON, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
 from repom import BaseModelAuto
 from repom.mixins.soft_delete import SoftDeletableMixin
 from repom.utility import get_plural_tablename
+from sqlalchemy import JSON, CheckConstraint, DateTime, Integer, String, Text
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
@@ -15,8 +15,10 @@ if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
     from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
     from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
+    from fast_domain.assets.models.asset_item_verification_log import (
+        AssetItemVerificationLogModel,
+    )
     from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
-    from fast_domain.assets.models.asset_item_verification_log import AssetItemVerificationLogModel
     from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 

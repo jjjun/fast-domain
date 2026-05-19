@@ -2,7 +2,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 from fastapi import FastAPI
-from invoke import Collection, task as invoke_task
+from invoke import Collection
+from invoke import task as invoke_task
 
 from fast_domain.invoke.registry import (
     CachedTaskMetadata,

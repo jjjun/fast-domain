@@ -17,7 +17,6 @@ import httpx
 
 from fast_domain.config import config as fast_domain_config
 
-
 DEFAULT_SERVER_TIMEOUT_SECONDS = 60.0
 DEFAULT_TERMINATE_TIMEOUT_SECONDS = 10.0
 SERVER_LOG_TAIL_LINES = 80

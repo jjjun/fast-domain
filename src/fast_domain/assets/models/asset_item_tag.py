@@ -1,9 +1,9 @@
-﻿from typing import List, TYPE_CHECKING
-from sqlalchemy import CheckConstraint, Index, String, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+﻿from typing import TYPE_CHECKING, List
 
 from repom import BaseModelAuto
 from repom.utility import get_plural_tablename
+from sqlalchemy import CheckConstraint, Index, String, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel

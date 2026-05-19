@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 
-
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
 PRODUCTION_EXEC_ENVS = {"prod", "production"}

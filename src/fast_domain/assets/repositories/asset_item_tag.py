@@ -1,8 +1,9 @@
 from typing import Optional
 
+from repom import AsyncBaseRepository, FilterParams
+
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.tag_names import normalize_asset_tag_name
-from repom import AsyncBaseRepository, FilterParams
 
 
 class AssetItemTagFilterParams(FilterParams):

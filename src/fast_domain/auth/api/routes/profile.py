@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth.backend import current_active_user
 from fast_domain.auth.models import User
-from fast_domain.auth.normalization import normalize_avatar_url, normalize_bio, normalize_display_name
-from fast_domain.auth.schemas import ErrorResponse, MeResponse, ProfileResponse, ProfileUpdateRequest
-from repom.database import get_async_db_session
+from fast_domain.auth.normalization import (
+    normalize_avatar_url,
+    normalize_bio,
+    normalize_display_name,
+)
+from fast_domain.auth.schemas import (
+    ErrorResponse,
+    MeResponse,
+    ProfileResponse,
+    ProfileUpdateRequest,
+)
 
 
 def create_profile_router() -> APIRouter:

@@ -1,22 +1,29 @@
 """Link asset type strategy with URL metadata extraction."""
 
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
-from fast_domain.assets.strategies.base import AssetTypeStrategy
-from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, VALID_LINK_TYPES
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType, AssetVisibility
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetType,
+    AssetVisibility,
+)
+from fast_domain.assets.models.asset_item_link import (
+    VALID_LINK_TYPES,
+    AssetItemLinkModel,
+)
+from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.assets.services.url_fetch_guard import (
     UnsafeExternalUrlError,
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
-from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
+from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
+from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

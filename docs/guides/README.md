@@ -5,47 +5,50 @@
 - [Production Guide](./production.md)
 - [Dependency Audit Guide](./dependency_audit.md)
 
-本番投入前は `EXEC_ENV`、docs/OpenAPI 公開、CORS、auth の安全設定を確認してください。
-
-`docs/guides/` は fast-domain の現行実装を確認するための入口です。
-仕様判断や設定判断を行うときは、まずこの配下の guide を確認してください。
-
-このディレクトリは、実装事実・推奨運用・テスト方針を整理する場所です。
-古いメモや断片的なコードだけで判断せず、関連 guide を先に読む前提で使います。
+`docs/guides/` は fast-domain の実装事実と推奨運用を確認するための入口です。
+設定名、読み順、feature 構成、テスト方針を判断するときは、まず該当 guide を確認してください。
 
 ## 最初に読む guide
 
-### 全体像を掴む
+### 全体像
 
 - [Architecture Vision](./architecture_vision.md)
 - [Config Hook Guide](./config_hook.md)
 - [Feature Guide](./feature/README.md)
 
-### テストを書く
+### テストを書くとき
 
-最初に読む:
+必ず最初に:
 
 - [Testing Guide](./testing/README.md)
 
-必要に応じて読む:
+必要に応じて:
 
 - [Basic Testing](./testing/basic_testing.md)
 - [Async Testing](./testing/async_testing.md)
 - [Assets Testing](./testing/assets_testing.md)
 
-### 設定や `config_hook` を触る
+### 設定処理・`config_hook`・共通基盤を触るとき
 
 - [Config Hook Guide](./config_hook.md)
 - [Feature Declaration Guide](./feature/feature_declaration_guide.md)
-- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
+- [Logging Guide](./logging_guide.md)
 
-### 新機能を追加する
+fast-domain が利用する共通処理は basekit 側を基準にします。
+
+- `basekit.config_hook`
+- `basekit.discovery`
+- `basekit.logging`
+
+`submod/repom` の guide は repom 固有の repository / ORM / testing の補助資料として扱い、config hook、discovery、logging の一次情報にはしません。
+
+### 新機能を追加するとき
 
 - [Feature Guide](./feature/README.md)
 - [Feature Declaration Guide](./feature/feature_declaration_guide.md)
 - [Testing Guide](./testing/README.md)
 
-### CRUD デコレータを使う
+### CRUD デコレータを使うとき
 
 - [Decorators Guide](./decorators/README.md)
 - [list_endpoint](./decorators/list_endpoint.md)
@@ -54,7 +57,7 @@
 - [update_endpoint](./decorators/update_endpoint.md)
 - [delete_endpoint](./decorators/delete_endpoint.md)
 
-### assets を触る
+### assets を触るとき
 
 - [Assets Guide](./assets/README.md)
 - [Assets Usage](./assets/usage.md)
@@ -63,7 +66,7 @@
 - [Upload Field Resolution](./assets/upload_field_resolution.md)
 - [Assets Testing](./testing/assets_testing.md)
 
-### auth を触る
+### auth を触るとき
 
 - [Auth Guide](./auth/README.md)
 - [Client Guide](./auth/client_guide.md)
@@ -71,7 +74,7 @@
 - [Implementation Check](./auth/implementation_check.md)
 - [Testing Guide](./testing/README.md)
 
-### invoke を触る
+### invoke を触るとき
 
 - [Invoke Guide](./invoke/README.md)
 - [Invoke Configuration](./invoke/configuration.md)
@@ -79,19 +82,19 @@
 - [Invoke API](./invoke/api.md)
 - [Tracked Task](./invoke/tracked_task.md)
 
-### Arq / Redis を触る
+### Arq / Redis を触るとき
 
 - [Arq Guide](./arq/README.md)
 - [Arq Integration](./arq/arq_integration.md)
 - [Redis Docker](./arq/redis_docker.md)
 - [PostgreSQL / pgAdmin Docker](./postgres_docker.md)
 
-### runtime info / files を触る
+### runtime info / files を触るとき
 
 - [Runtime Info Guide](./info/README.md)
 - [Files Guide](./files/README.md)
 
-### 横断的な仕組みを確認する
+### 横断的な仕組みを確認するとき
 
 - [Repository Pattern Guide](./repository_pattern_guide.md)
 - [Async Support Guide](./async_support_guide.md)
@@ -99,7 +102,7 @@
 - [Logging Guide](./logging_guide.md)
 - [Exception Handler Guide](./exception_handlers.md)
 
-## 主要 feature
+## 主な feature
 
 - `auth`
 - `tasks` / `invoke`
@@ -110,16 +113,16 @@
 
 ## あわせて読む repom docs
 
-- `submod/repom/docs/guides/repository/README.md`（`submod/repom` が存在する場合）
-- `submod/repom/docs/guides/repository/repository_session_patterns.md`（`submod/repom` が存在する場合）
-- `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合）
-- `submod/repom/docs/guides/features/config_hook_guide.md`（`submod/repom` が存在する場合）
-- `submod/repom/docs/guides/features/logging_guide.md`（logging を触る場合）
+`submod/repom` が存在する環境では、repom 固有の repository / ORM / testing の詳細を確認できます。
+
+- `submod/repom/docs/guides/repository/README.md`
+- `submod/repom/docs/guides/repository/repository_session_patterns.md`
+- `submod/repom/docs/guides/testing/README.md`
 
 ## メモ
 
-- 実装事実を確認するときは、関係する guide を優先してください。
-- 設定値は `config.py` の生値だけでなく、`config_hook` や feature declaration の解決結果まで含めて確認してください。
-- 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の文書として修復してください。
+- 実装事実を確認するときは、関連 guide を優先してください。
+- 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
+- 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
 
-Last updated: 2026-03-28
+Last updated: 2026-05-19

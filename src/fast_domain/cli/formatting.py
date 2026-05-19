@@ -6,7 +6,6 @@ import os
 import sys
 from typing import Any, TextIO
 
-
 RESET = "\033[0m"
 LEVEL_COLORS = {
     "ok": "\033[32m",

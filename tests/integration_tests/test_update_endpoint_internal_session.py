@@ -21,15 +21,16 @@ Important Discovery:
 - We need to commit data to the ACTUAL database for internal session tests
 """
 
+from typing import Optional
+
 import pytest
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional
+from repom.database import _db_manager, get_reusable_sync_transaction
+from repom.repositories.base_repository import BaseRepository
 
 from fast_domain.endpoints.update import update_endpoint
 from tests.fixtures.test_models.user import User
-from repom.repositories.base_repository import BaseRepository
-from repom.database import _db_manager, get_reusable_sync_transaction
 
 
 # Pydantic schema for update

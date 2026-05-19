@@ -1,8 +1,7 @@
 """Alembic マイグレーション管理モジュール"""
-from pathlib import Path
-import shutil
 import configparser
-
+import shutil
+from pathlib import Path
 
 ALEMBIC_INI_TEMPLATE = """[alembic]
 # repom の alembic ディレクトリを参照

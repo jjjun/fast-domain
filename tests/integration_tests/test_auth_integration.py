@@ -2,11 +2,11 @@
 
 from datetime import datetime
 
-from fastapi import FastAPI
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 

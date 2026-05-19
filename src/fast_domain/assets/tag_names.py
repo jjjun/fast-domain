@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-
 ASSET_TAG_NAME_MAX_LENGTH = 255
 ASSET_TAG_NAME_PATTERN = r"^[^\r\n\t\x00-\x1f\x7f]+$"
 ASSET_TAG_NAME_DESCRIPTION = (

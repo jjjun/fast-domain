@@ -6,9 +6,10 @@ Testing Guide: docs/guides/testing/README.md
 
 from __future__ import annotations
 
-import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from fast_domain.info.service import (
     AppInfo,
@@ -120,8 +121,8 @@ def _sample_runtime_info() -> RuntimeInfo:
 
 
 def test_display_info_with_arq_enabled(monkeypatch, capsys):
-    from fast_domain.info import cli
     from fast_domain.config import config
+    from fast_domain.info import cli
 
     snapshot = _snapshot_arq_config()
     try:
@@ -153,8 +154,8 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
 
 
 def test_display_info_with_arq_disabled(monkeypatch, capsys):
-    from fast_domain.info import cli
     from fast_domain.config import config
+    from fast_domain.info import cli
 
     snapshot = _snapshot_arq_config()
     try:

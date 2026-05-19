@@ -5,7 +5,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.assets.services.youtube_download_service import YoutubeDlpDownloadClient
+from fast_domain.assets.services.youtube_download_service import (
+    YoutubeDlpDownloadClient,
+)
 from fast_domain.config import config
 
 

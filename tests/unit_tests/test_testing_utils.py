@@ -1,21 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, FastAPI
-from sqlalchemy.orm import Session
 import pytest
+from fastapi import APIRouter, Depends, FastAPI
+from repom.database import get_db_session
+from sqlalchemy.orm import Session
 
 from fast_domain.testing import (
     api_client,
-    create_test_client,
-    test_client_factory,
-    create_auth_test_client,
-    auth_client_factory,
     auth_api_client,
-    get_auth_headers,
+    auth_client_factory,
     authenticated_request,
+    create_auth_test_client,
+    create_test_client,
+    get_auth_headers,
+    test_client_factory,
 )
-from repom.database import get_db_session
-
 
 router = APIRouter()
 
@@ -206,6 +205,7 @@ class TestCreateAuthTestClient:
         """Test async endpoint using get_async_db_session receives test session."""
         from fastapi import APIRouter, Depends
         from sqlalchemy.ext.asyncio import AsyncSession
+
         from fast_domain import create_app
         from fast_domain.config import config
 
@@ -247,6 +247,7 @@ class TestCreateAuthTestClient:
     ):
         """Test custom transaction dependency is overridden when provided."""
         from fastapi import APIRouter, Depends
+
         from fast_domain import create_app
         from fast_domain.config import config
 
@@ -297,8 +298,8 @@ class TestAuthClientFactory:
     async def test_factory_cleans_up_overrides(self, async_db_test):
         """Test factory cleanup removes overrides."""
         from fast_domain import create_app, load_routers
-        from fast_domain.config import config
         from fast_domain.auth.manager import get_user_db
+        from fast_domain.config import config
 
         app = create_app(routers=load_routers())
 
@@ -418,6 +419,7 @@ class TestAuthApiClient:
     async def test_auth_api_client_is_configured(self, auth_api_client):
         """Test auth_api_client fixture provides configured client."""
         from fastapi.testclient import TestClient
+
         from fast_domain.config import config
 
         # Should be TestClient instance

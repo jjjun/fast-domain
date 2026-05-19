@@ -174,6 +174,7 @@ class TestThumbnailSyncService:
     def _make_fake_jpeg(self) -> bytes:
         """Create minimal valid JPEG bytes for testing."""
         from io import BytesIO
+
         from PIL import Image
 
         buf = BytesIO()
@@ -240,6 +241,7 @@ class TestSyncThumbnailsMultipleItems:
 
     def _make_fake_jpeg(self) -> bytes:
         from io import BytesIO
+
         from PIL import Image
         buf = BytesIO()
         img = Image.new("RGB", (1, 1), color="red")

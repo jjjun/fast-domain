@@ -48,11 +48,9 @@ from __future__ import annotations
 from typing import Any, Callable, Generator, Optional
 
 import pytest
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-
 
 try:  # noqa: SIM105 - import fallback is intentional
     from repom.database import get_db_session as _default_get_db_session
@@ -278,6 +276,7 @@ def create_auth_test_client(
 
     async def override_get_user_db():
         from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
+
         from fast_domain.auth.models import User
         yield SQLAlchemyUserDatabase(async_db_session, User)
 
@@ -490,6 +489,7 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
             assert response.status_code == 200
     """
     from fastapi import FastAPI
+
     from fast_domain.config import config
 
     # Enable auth before creating app
@@ -602,9 +602,10 @@ def create_test_user_with_role(
         user_data = register_response.json()
     else:
         from anyio import run as run_async
+        from repom.database import get_async_db_session
+
         from fast_domain.auth.manager import get_password_helper
         from fast_domain.auth.models import User
-        from repom.database import get_async_db_session
 
         async_override = client.app.dependency_overrides.get(get_async_db_session)
         if async_override is None:
@@ -820,8 +821,8 @@ async def create_db_test_users(
         - authenticated_request: 認証付きリクエストの実行
     """
     try:
-        from fast_domain.auth.models import User
         from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
     except ImportError as exc:
         raise ImportError(
             "fast_domain.auth is required to use create_db_test_users(). "
@@ -930,8 +931,8 @@ def create_db_test_users_sync(
         - create_test_user_with_role: API テスト用のユーザー作成
     """
     try:
-        from fast_domain.auth.models import User
         from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
     except ImportError as exc:
         raise ImportError(
             "fast_domain.auth is required to use create_db_test_users_sync(). "

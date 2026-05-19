@@ -6,7 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel
-from fast_domain.assets.repositories.asset_item import AssetItemRepository, SyncAssetItemRepository
+from fast_domain.assets.repositories.asset_item import (
+    AssetItemRepository,
+    SyncAssetItemRepository,
+)
 from fast_domain.exceptions import ServiceError
 
 

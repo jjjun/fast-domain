@@ -6,7 +6,10 @@ from sqlalchemy import select
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
-from fast_domain.assets.repositories.asset_item import AssetItemFilterParams, AssetItemRepository
+from fast_domain.assets.repositories.asset_item import (
+    AssetItemFilterParams,
+    AssetItemRepository,
+)
 
 
 def _asset(

@@ -7,11 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 from invoke import Collection, Context
+from repom.database import get_reusable_sync_transaction
 
 from fast_domain.invoke.executor import TrackedExecutor
 from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from repom.database import get_reusable_sync_transaction
 
 
 def _reset_task_logs_table() -> None:

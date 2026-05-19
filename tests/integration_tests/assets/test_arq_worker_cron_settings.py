@@ -2,8 +2,8 @@ import importlib
 
 
 def test_arq_worker_cron_jobs_follow_config_toggle():
-    from fast_domain.config import config
     import fast_domain.arq.worker as arq_worker
+    from fast_domain.config import config
 
     original = config.arq.cron_enabled
 

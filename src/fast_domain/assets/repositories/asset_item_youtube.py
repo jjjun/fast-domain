@@ -1,6 +1,7 @@
 """Repository helpers for :class:`AssetItemYoutubeModel` records."""
 
 from repom import AsyncBaseRepository
+
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 

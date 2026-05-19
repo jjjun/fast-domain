@@ -3,12 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from repom.database import _db_manager
 
 from fast_domain.arq.worker_builder import build_registry
 from fast_domain.config import config
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from repom.database import _db_manager
 
 
 @pytest.fixture

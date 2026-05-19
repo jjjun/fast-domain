@@ -3,19 +3,20 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
+from repom import BaseModelAuto
+from repom.utility import get_plural_tablename
 from sqlalchemy import (
     Boolean,
     DateTime,
-    Enum as SQLEnum,
+    ForeignKey,
     Integer,
     String,
-    ForeignKey,
     Text,
 )
+from sqlalchemy import (
+    Enum as SQLEnum,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from repom import BaseModelAuto
-from repom.utility import get_plural_tablename
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel

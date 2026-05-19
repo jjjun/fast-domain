@@ -5,8 +5,9 @@ Testing Guide 参照: docs/guides/testing/README.md
 - 複数 lifecycle hooks の動作確認
 - 起動・終了の順序検証
 """
-import pytest
 from contextlib import asynccontextmanager
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -243,9 +244,8 @@ async def test_lifespan(app: FastAPI):
             assert combined is not None
 
             # 実行確認
-            from test_lifecycle_module import execution_log
-
             from fastapi import FastAPI
+            from test_lifecycle_module import execution_log
             app = FastAPI()
 
             # asyncio を使って実行

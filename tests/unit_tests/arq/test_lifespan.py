@@ -4,9 +4,10 @@ Unit Tests for Arq Lifespan
 Mock を使用して lifespan の動作をテスト
 """
 
-import pytest
-from unittest.mock import AsyncMock, patch
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, patch
+
+import pytest
 from fastapi import FastAPI
 
 

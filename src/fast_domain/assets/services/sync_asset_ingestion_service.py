@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Iterable
 from typing import Any
 from urllib.parse import urlparse
 
@@ -29,8 +29,8 @@ from fast_domain.assets.services.url_fetch_guard import (
 )
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.config import config as fast_domain_config
-from fast_domain.files import file_upload_service
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.files import file_upload_service
 
 
 @dataclass

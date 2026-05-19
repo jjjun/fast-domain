@@ -1,14 +1,17 @@
 """Tests for LinkScreenshotSyncService."""
 
+import socket
 from contextlib import contextmanager
 from pathlib import Path
-import socket
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel, ScreenshotSyncStatus
+from fast_domain.assets.models.asset_item_link import (
+    AssetItemLinkModel,
+    ScreenshotSyncStatus,
+)
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,

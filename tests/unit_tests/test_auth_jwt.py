@@ -11,7 +11,6 @@ from fast_domain.auth.jwt import (
     public_key_to_jwk,
 )
 
-
 TEST_SECRET = "test-secret-key-for-jwt-tests-32-bytes"
 
 

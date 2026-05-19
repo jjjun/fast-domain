@@ -5,6 +5,7 @@ should_track 属性を正しく設定する動作を確認します。
 """
 
 import pytest
+
 from fast_domain.invoke import task
 
 

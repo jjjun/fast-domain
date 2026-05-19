@@ -4,8 +4,9 @@ Unit Tests for Arq Dependencies
 Mock を使用して Redis 接続をシミュレート
 """
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, patch, MagicMock
 
 
 class TestGetRedisPool:

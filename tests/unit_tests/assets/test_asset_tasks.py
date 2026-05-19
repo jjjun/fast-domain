@@ -369,7 +369,9 @@ def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
         service_mock.restore_asset.return_value = MagicMock(status="restored", asset_id=1)
 
         with patch("fast_domain.assets.tasks.assets.lifecycle.AssetRestoreService", return_value=service_mock):
-            from fast_domain.assets.tasks.assets.lifecycle import _execute_restore_assets
+            from fast_domain.assets.tasks.assets.lifecycle import (
+                _execute_restore_assets,
+            )
             _execute_restore_assets([1])
 
     assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
@@ -399,7 +401,9 @@ def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
             "fast_domain.assets.services.youtube_thumbnail_sync_service.YoutubeThumbnailSyncService",
             return_value=service_mock,
         ):
-            from fast_domain.assets.tasks.assets.youtube import _execute_sync_youtube_thumbnails
+            from fast_domain.assets.tasks.assets.youtube import (
+                _execute_sync_youtube_thumbnails,
+            )
             _execute_sync_youtube_thumbnails()
 
     assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"

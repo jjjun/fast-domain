@@ -11,9 +11,10 @@ Test Strategy:
 """
 
 import pytest
-from tests.fixtures.test_models.user import User
+
+from tests.factories import ProductFactory, UserFactory
 from tests.fixtures.test_models.product import Product
-from tests.factories import UserFactory, ProductFactory
+from tests.fixtures.test_models.user import User
 
 
 class TestUserCRUD:

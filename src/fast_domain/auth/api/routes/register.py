@@ -7,7 +7,12 @@ from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.manager import get_user_manager
-from fast_domain.auth.schemas import ErrorResponse, ManagedUserRead, PublicUserCreate, UserCreate
+from fast_domain.auth.schemas import (
+    ErrorResponse,
+    ManagedUserRead,
+    PublicUserCreate,
+    UserCreate,
+)
 
 from ._shared import raise_invalid_password, to_managed_user_read
 

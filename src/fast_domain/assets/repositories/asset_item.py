@@ -1,12 +1,13 @@
 from datetime import datetime
 from typing import Callable, Optional
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
-from fast_domain.assets.tag_names import normalize_asset_tag_names
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.tag_names import normalize_asset_tag_names
 
 
 class AssetItemFilterParams(FilterParams):

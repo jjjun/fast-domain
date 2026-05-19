@@ -1,7 +1,7 @@
 """Task logging repository."""
 import os
 from datetime import datetime
-from typing import Optional, List
+from typing import List, Optional
 
 from fastapi import Query
 from pydantic import Field
