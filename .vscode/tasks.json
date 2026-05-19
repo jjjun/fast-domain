@@ -3,11 +3,6 @@
   // for the documentation about the tasks.json format
   "version": "2.0.0",
   "tasks": [
-    // {
-    //   "label": "api_dev_server",
-    //   "type": "shell",
-    //   "command": "fastapi dev ${workspaceFolder}/mine_task/Server/Run.py --port 8110"
-    // },
     {
       "label": "🚀api_server",
       "type": "shell",
@@ -23,7 +18,7 @@
       "problemMatcher": []
     },
     {
-      "label": "🔄merge repom",
+      "label": "🔄merge/repom",
       "type": "shell",
       "command": "git submodule update --remote submod/repom; git add submod/repom; git commit -m'update repom'",
       "group": {
@@ -32,7 +27,7 @@
       "problemMatcher": []
     },
     {
-      "label": "uv/basekit/update-main",
+      "label": "🔄merge/basekit",
       "type": "shell",
       "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update_basekit_rev.ps1",
       "group": {
