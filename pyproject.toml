@@ -51,7 +51,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-basekit = { git = "https://github.com/jjjun/basekit.git", rev = "ccdf6f3fbcfee5e0b93b27e294ea6507af408dc2" }
+basekit = { git = "https://github.com/jjjun/basekit.git", branch = "main" }
 repom = { path = "./submod/repom", editable = true }
 
 [tool.ruff]
