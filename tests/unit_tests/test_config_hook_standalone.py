@@ -110,6 +110,30 @@ def test_hook_config_applies_server_port_env(monkeypatch) -> None:
     assert config.server_port == 8111
 
 
+def test_hook_config_applies_repom_redis_port_env(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    monkeypatch.setenv("REDIS_PORT", "6399")
+
+    config = hook_config(RepomConfig())
+
+    assert config.redis.port == 6399
+
+
+def test_hook_config_keeps_fast_domain_redis_default_without_env(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    monkeypatch.delenv("REDIS_PORT", raising=False)
+
+    config = hook_config(RepomConfig())
+
+    assert config.redis.port == 6381
+
+
 def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
     from basekit.config_hook import Config, ConfigHookLoadError, get_config_from_hook
 

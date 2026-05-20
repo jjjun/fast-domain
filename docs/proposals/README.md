@@ -104,6 +104,8 @@ proposal の metadata table では次の値を目安にします。
 - [031_mine_py_adopt_fast_domain_basekit_discovery.md](./031_mine_py_adopt_fast_domain_basekit_discovery.md)
 - [032_mine_py_repom_basekit_main_branch_updates.md](./032_mine_py_repom_basekit_main_branch_updates.md)
 - [033_mine_py_apply_fast_domain_compat_cleanup.md](./033_mine_py_apply_fast_domain_compat_cleanup.md)
+- [034_repom_introduce_config_hooks_env_apply_helpers.md](./034_repom_introduce_config_hooks_env_apply_helpers.md)
+- [035_mine_py_apply_repom_redis_env_helper.md](./035_mine_py_apply_repom_redis_env_helper.md)
 
 ---
 

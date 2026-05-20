@@ -251,6 +251,16 @@ e2e スクリプト（`video_asset_verification_e2e.py` / `youtube_asset_downloa
 | `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | invoke task から worker モジュールを切り替える |
 | `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | cron を有効化する（`1` / `true` / `yes` / `on`） |
 
+### repom Redis runtime override
+
+fast-domain の `hook_config()` は repom config 用の Redis 既定値として
+`config.redis.port = 6381` を設定した後、repom が提供する
+`repom.config_hooks.redis.apply_redis_env_overrides(config)` を呼び出します。
+
+| Environment variable | Applied config value | Main use |
+|---|---|---|
+| `REDIS_PORT` | `config.redis.port` | Override the repom Redis port after fast-domain's local default is applied. |
+
 ### 設定例
 
 CI/CD でポートと API キーを注入する場合:

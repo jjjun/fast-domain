@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from repom.config_hooks.redis import apply_redis_env_overrides
+
 from fast_domain.config_hooks.assets import apply_asset_env_overrides
 from fast_domain.config_hooks.auth import apply_auth_rs256_config
 from fast_domain.config_hooks.model import apply_model_settings
@@ -90,6 +92,7 @@ def hook_config(config: dataclass) -> dataclass:
 
     apply_server_env_overrides(config)
     apply_asset_env_overrides(config)
+    apply_redis_env_overrides(config)
     apply_model_settings(config)
 
     return config
