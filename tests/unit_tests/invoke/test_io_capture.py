@@ -29,6 +29,14 @@ class _OriginalStream:
         return self._fileno_value
 
 
+class _EncodingLimitedStream(_OriginalStream):
+    encoding = "cp932"
+
+    def write(self, data: str) -> None:
+        data.encode(self.encoding)
+        self.writes.append(data)
+
+
 def test_tee_writes_to_original_and_buffer():
     original = _OriginalStream(is_tty=True)
     buffer = io.StringIO()
@@ -40,6 +48,18 @@ def test_tee_writes_to_original_and_buffer():
     assert original.writes == ["hello"]
     assert original.flush_count == 1
     assert buffer.getvalue() == "hello"
+
+
+def test_tee_escapes_unencodable_console_output_and_preserves_buffer():
+    original = _EncodingLimitedStream(is_tty=True)
+    buffer = io.StringIO()
+    tee = _Tee(original, buffer)
+
+    result = tee.write("detail: 龖")
+
+    assert result == len("detail: 龖")
+    assert original.writes == [r"detail: \u9f96"]
+    assert buffer.getvalue() == "detail: 龖"
 
 
 @pytest.mark.parametrize(

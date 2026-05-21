@@ -106,6 +106,7 @@ proposal の metadata table では次の値を目安にします。
 - [033_mine_py_apply_fast_domain_compat_cleanup.md](./033_mine_py_apply_fast_domain_compat_cleanup.md)
 - [034_repom_introduce_config_hooks_env_apply_helpers.md](./034_repom_introduce_config_hooks_env_apply_helpers.md)
 - [035_mine_py_apply_repom_redis_env_helper.md](./035_mine_py_apply_repom_redis_env_helper.md)
+- [036_fast_domain_safe_invoke_tee_encoding.md](./036_fast_domain_safe_invoke_tee_encoding.md)
 
 ---
 

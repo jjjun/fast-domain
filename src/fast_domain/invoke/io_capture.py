@@ -27,8 +27,24 @@ class _Tee:
         self.buffer = buffer
 
     def write(self, data):
-        self.original.write(data)
         self.buffer.write(data)
+        try:
+            self.original.write(data)
+        except UnicodeEncodeError as exc:
+            encoding = (
+                getattr(self.original, "encoding", None)
+                or exc.encoding
+                or "ascii"
+            )
+            safe_data = data.encode(
+                encoding,
+                errors="backslashreplace",
+            ).decode(
+                encoding,
+                errors="replace",
+            )
+            self.original.write(safe_data)
+        return len(data)
 
     def flush(self):
         self.original.flush()
