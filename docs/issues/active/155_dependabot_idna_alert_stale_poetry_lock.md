@@ -71,6 +71,23 @@ Select-String -Path submod\repom\uv.lock -Pattern 'name = "idna"' -Context 0,2
 
 どちらも `idna 3.15` を確認した。
 
+2026-05-22 追加確認:
+
+- `poetry.lock` は現行 workspace に存在しない。
+- `uv.lock` の `idna` は `3.15`。
+- `submod/repom/uv.lock` の `idna` は `3.15`。
+- `uv run pip-audit --progress-spinner off` は local path package
+  (`basekit` / `fast-domain` / `repom`) を skip し、既知脆弱性なし。
+- `uv lock --check` は root / `submod/repom` の両方で成功。
+- unauthenticated GitHub REST API は Dependabot alert #26 に `Requires authentication`
+  を返す。
+- Codex in-app browser は GitHub 未ログイン状態のため、alert UI は 404/sign-in
+  となり、alert の dismiss 操作は未実施。
+- GitHub Docs 上、`dependabot.yml` は optional だが、uv は
+  `package-ecosystem: "uv"` で Dependabot version update 対象にできる。
+  root と `submod/repom` の uv manifest を明示するため
+  `.github/dependabot.yml` を追加した。
+
 ## 実装計画
 
 1. GitHub の dependency graph が `poetry.lock` 削除後の `main` を再スキャンしているか確認する。
