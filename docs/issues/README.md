@@ -60,6 +60,7 @@ Fast Domain プロジェクトの問題管理。
 ## 🚧 Active Issues
 
 - [#154: fast-domain の後方互換残存とデッドコード整理 (mine-py 単独 consumer 前提)](active/154_dependencies_backward_compat_and_dead_code.md)
+- [#155: Dependabot idna alert remains open for deleted poetry.lock](active/155_dependabot_idna_alert_stale_poetry_lock.md)
 
 ## ✅ Completed Issues
 
