@@ -215,3 +215,4 @@ Fast Domain プロジェクトの問題管理。
 - [#152: basekit discovery utilities を fast-domain で利用する](completed/152_adopt_basekit_discovery_utilities.md)
 - [#153: ruff import sort baseline を整理する](completed/153_ruff_import_sort_baseline.md)
 - [#155: Dependabot idna alert remains open for deleted poetry.lock](completed/155_dependabot_idna_alert_stale_poetry_lock.md)
+- [#156: repom runtime env override helpers を fast-domain config_hook に適用する](completed/156_apply_repom_runtime_env_overrides.md)

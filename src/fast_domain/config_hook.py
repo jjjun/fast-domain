@@ -2,12 +2,28 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from repom.config_hooks.database import apply_database_env_overrides
+from repom.config_hooks.pgadmin import apply_pgadmin_env_overrides
+from repom.config_hooks.postgres import apply_postgres_env_overrides
 from repom.config_hooks.redis import apply_redis_env_overrides
+from repom.config_hooks.sqlite import apply_sqlite_env_overrides
 
 from fast_domain.config_hooks.assets import apply_asset_env_overrides
 from fast_domain.config_hooks.auth import apply_auth_rs256_config
 from fast_domain.config_hooks.model import apply_model_settings
 from fast_domain.config_hooks.server import apply_server_env_overrides
+
+
+def _apply_repom_env_overrides(config: dataclass) -> None:
+    """Apply repom runtime env overrides after fast-domain defaults."""
+    if getattr(config, "package_name", None) != "repom":
+        return
+
+    apply_database_env_overrides(config)
+    apply_postgres_env_overrides(config)
+    apply_pgadmin_env_overrides(config)
+    apply_redis_env_overrides(config)
+    apply_sqlite_env_overrides(config)
 
 
 def hook_config(config: dataclass) -> dataclass:
@@ -92,7 +108,7 @@ def hook_config(config: dataclass) -> dataclass:
 
     apply_server_env_overrides(config)
     apply_asset_env_overrides(config)
-    apply_redis_env_overrides(config)
+    _apply_repom_env_overrides(config)
     apply_model_settings(config)
 
     return config

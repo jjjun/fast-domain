@@ -235,59 +235,95 @@ See [Production Guide](./production.md) for the recommended production baseline.
 
 ## fast-domain Runtime Environment Overrides
 
-`fast_domain.config_hook:hook_config` は起動時に次の環境変数を読み取り、
-config 値を上書きします。コードを変更せずにポートや動作を切り替えたい場合に使います。
+`fast_domain.config_hook:hook_config` reads runtime environment variables during startup and applies them to fast-domain and repom config values. The intended order is:
 
-env → `hook_config()` → `config.*` → 利用先という流れで反映されます。
-e2e スクリプト（`video_asset_verification_e2e.py` / `youtube_asset_download_e2e.py`）は
-`config.server_port` を読んで接続先ポートを決定するため、
-`FAST_DOMAIN_SERVER_PORT` を変えるだけで e2e の向き先を切り替えられます。
+```text
+project defaults -> env override helpers -> config.init()
+```
 
-| 環境変数 | 対応する config 値 | 主な利用場面 |
-|---|---|---|
-| `FAST_DOMAIN_SERVER_PORT` | `config.server_port` | CI/CD でポート衝突を避ける・e2e スクリプトの接続先変更 |
-| `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | CI/CD で API キーを secret から注入する |
-| `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | 検証環境で purge 保持期間を短縮する（`0` は使い捨て環境のみ） |
-| `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | invoke task から worker モジュールを切り替える |
-| `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | cron を有効化する（`1` / `true` / `yes` / `on`） |
+Use these overrides when a local run, CI job, or deployment needs different ports, DB connection settings, Docker-facing values, or runtime flags without changing code.
 
-### repom Redis runtime override
-
-fast-domain の `hook_config()` は repom config 用の Redis 既定値として
-`config.redis.port = 6381` を設定した後、repom が提供する
-`repom.config_hooks.redis.apply_redis_env_overrides(config)` を呼び出します。
+fast-domain runtime env overrides:
 
 | Environment variable | Applied config value | Main use |
 |---|---|---|
-| `REDIS_PORT` | `config.redis.port` | Override the repom Redis port after fast-domain's local default is applied. |
+| `FAST_DOMAIN_SERVER_PORT` | `config.server_port` | Avoid port conflicts or point runtime E2E scripts at a different server port |
+| `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
+| `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
+| `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | Switch the worker module used by invoke tasks |
+| `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | Enable cron. Truthy values are `1` / `true` / `yes` / `on` |
 
-### 設定例
+### repom runtime env overrides
 
-CI/CD でポートと API キーを注入する場合:
+For repom config objects, fast-domain sets local defaults first and then calls the runtime env override helpers provided by repom. Explicit env values therefore win over fast-domain local defaults.
+
+Called helpers:
+
+- `repom.config_hooks.database.apply_database_env_overrides(config)`
+- `repom.config_hooks.postgres.apply_postgres_env_overrides(config)`
+- `repom.config_hooks.pgadmin.apply_pgadmin_env_overrides(config)`
+- `repom.config_hooks.redis.apply_redis_env_overrides(config)`
+- `repom.config_hooks.sqlite.apply_sqlite_env_overrides(config)`
+
+| Environment variable | Applied config value | Main use |
+|---|---|---|
+| `DB_TYPE` | `config.db_type` | Switch between SQLite and PostgreSQL |
+| `REPOM_DATABASE_URL` | `config.db_url` | Set the repom DB URL explicitly. Takes precedence over `DATABASE_URL` |
+| `DATABASE_URL` | `config.db_url` | Integrate with environments that expose a generic DB URL |
+| `SQLALCHEMY_ECHO` | `config.enable_sqlalchemy_echo` | Temporarily enable SQLAlchemy query logging |
+| `SQLALCHEMY_ECHO_LEVEL` | `config.sqlalchemy_echo_level` | Switch SQLAlchemy query log detail level |
+| `POSTGRES_USER` | `config.postgres.user` | Inject the PostgreSQL user |
+| `POSTGRES_PASSWORD` | `config.postgres.password` | Inject the PostgreSQL password from secrets |
+| `POSTGRES_HOST` | `config.postgres.host` | Switch to an external PostgreSQL host |
+| `POSTGRES_PORT` | `config.postgres.port` | Switch the PostgreSQL port |
+| `PGADMIN_DEFAULT_EMAIL` | `config.pgadmin.email` | Inject the pgAdmin login email |
+| `PGADMIN_DEFAULT_PASSWORD` | `config.pgadmin.password` | Inject the pgAdmin login password from secrets |
+| `REDIS_HOST` | `config.redis.host` | Switch to an external Redis host |
+| `REDIS_PORT` | `config.redis.port` | Override fast-domain Redis local default (`6381`) |
+| `REDIS_PASSWORD` | `config.redis.password` | Inject the Redis password from secrets |
+| `REDIS_DB` | `config.redis.database` | Switch the Redis DB index |
+| `SQLITE_DB_PATH` | `config.sqlite.db_path` | Switch the SQLite database directory |
+| `SQLITE_DB_FILE` | `config.sqlite.db_file` | Switch the SQLite database file name |
+| `SQLITE_USE_IN_MEMORY_FOR_TESTS` | `config.sqlite.use_in_memory_for_tests` | Toggle SQLite in-memory mode for test environments |
+| `SQLITE_USE_FILE_DB` | `config.sqlite.use_in_memory_for_tests = False` | Compatibility override. Prefer `SQLITE_USE_IN_MEMORY_FOR_TESTS=false` in new code |
+
+### Examples
+
+Inject a port and API key in CI/CD:
 
 ```env
 FAST_DOMAIN_SERVER_PORT=9000
 FAST_DOMAIN_YOUTUBE_API_KEY=<secret>
 ```
 
-e2e スクリプトを別ポートのサーバに向ける場合:
+Point an E2E script at a server running on another port:
 
 ```bash
 FAST_DOMAIN_SERVER_PORT=9000 uv run e2e video --cases all
 ```
 
-cron を有効にして worker を起動する場合:
+Enable cron and start a worker:
 
 ```bash
 FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run server
 ```
 
-### 注意点
+Switch repom DB and Redis settings through env:
 
-- これらの env は fast-domain 組み込みの `hook_config()` のみが読みます。
-  downstream project の `hook_config()` では自動適用されません。
-- downstream project で同様の env override が必要な場合は、
-  project 側の `hook_config()` または `config_hooks/` の helper に同じパターンで追加してください。
+```env
+DB_TYPE=postgres
+REPOM_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/fast_domain_dev
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+REDIS_HOST=localhost
+REDIS_PORT=6379
+```
+
+### Notes
+
+- fast-domain-specific env variables are read only by the built-in fast-domain `hook_config()`.
+- repom runtime env overrides are applied only when `config.package_name == "repom"`.
+- Downstream projects that need the same repom env behavior should call the same repom helpers from their own `hook_config()` or `config_hooks/` helpers.
 
 ## PostgreSQL / pgAdmin Docker Auto-start
 
@@ -318,16 +354,18 @@ See [PostgreSQL / pgAdmin Docker](./postgres_docker.md).
 ## fast-domain 組み込み apply helper（config_hooks/）
 
 `src/fast_domain/config_hooks/` には、`hook_config()` が内部で呼び出す apply helper が
-領域別に配置されています。
+領域別に配置されています。`config_hook.py` 自体は hook の入口と、repom helper の
+呼び出し順をまとめる薄い orchestration を担当します。
 
 ```text
 src/fast_domain/
 ├── config_hook.py          # hook_config() の入口。CONFIG_HOOK の指定先
 └── config_hooks/
-    ├── __init__.py          # 空。再エクスポートは置かない
-    ├── auth.py              # apply_auth_rs256_config
-    ├── assets.py            # apply_asset_env_overrides
-    └── model.py             # apply_model_settings
+    ├── __init__.py         # 空。再エクスポートは置かない
+    ├── auth.py             # apply_auth_rs256_config
+    ├── assets.py           # apply_asset_env_overrides
+    ├── model.py            # apply_model_settings
+    └── server.py           # apply_server_env_overrides
 ```
 
 ### 各 helper の役割
@@ -337,8 +375,11 @@ src/fast_domain/
 | `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | RS256 鍵ファイルが存在すれば auth 設定を適用する |
 | `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
+| `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` を環境変数から上書きする |
 
-`config_hook.py` に残っている `_apply_server_env_overrides` は小さいため分割していません。
+`src/fast_domain/config_hook.py` の `_apply_repom_env_overrides(config)` は repom の
+runtime env override helper をまとめて呼ぶ内部関数です。fast-domain 自前 helper ではなく、
+`config.package_name == "repom"` の場合にだけ repom 側の helper を呼びます。
 
 ### downstream project での構成パターン
 

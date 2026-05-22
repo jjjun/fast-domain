@@ -3,6 +3,33 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+REPOM_RUNTIME_ENV_NAMES = (
+    "DB_TYPE",
+    "REPOM_DATABASE_URL",
+    "DATABASE_URL",
+    "SQLALCHEMY_ECHO",
+    "SQLALCHEMY_ECHO_LEVEL",
+    "POSTGRES_USER",
+    "POSTGRES_PASSWORD",
+    "POSTGRES_HOST",
+    "POSTGRES_PORT",
+    "PGADMIN_DEFAULT_EMAIL",
+    "PGADMIN_DEFAULT_PASSWORD",
+    "REDIS_HOST",
+    "REDIS_PORT",
+    "REDIS_PASSWORD",
+    "REDIS_DB",
+    "SQLITE_DB_PATH",
+    "SQLITE_DB_FILE",
+    "SQLITE_USE_IN_MEMORY_FOR_TESTS",
+    "SQLITE_USE_FILE_DB",
+)
+
+
+def _clear_repom_runtime_env(monkeypatch) -> None:
+    for name in REPOM_RUNTIME_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
 
 def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     from repom.config import RepomConfig
@@ -110,16 +137,94 @@ def test_hook_config_applies_server_port_env(monkeypatch) -> None:
     assert config.server_port == 8111
 
 
-def test_hook_config_applies_repom_redis_port_env(monkeypatch) -> None:
+def test_hook_config_applies_repom_database_env_overrides(monkeypatch) -> None:
     from repom.config import RepomConfig
 
     from fast_domain.config_hook import hook_config
 
-    monkeypatch.setenv("REDIS_PORT", "6399")
+    _clear_repom_runtime_env(monkeypatch)
+    monkeypatch.setenv("DB_TYPE", "sqlite")
+    monkeypatch.setenv("REPOM_DATABASE_URL", "sqlite:///custom.sqlite3")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://ignored")
+    monkeypatch.setenv("SQLALCHEMY_ECHO", "true")
+    monkeypatch.setenv("SQLALCHEMY_ECHO_LEVEL", "DEBUG")
 
     config = hook_config(RepomConfig())
 
+    assert config.db_type == "sqlite"
+    assert config.db_url == "sqlite:///custom.sqlite3"
+    assert config.enable_sqlalchemy_echo is True
+    assert config.sqlalchemy_echo_level == "DEBUG"
+
+
+def test_hook_config_applies_repom_postgres_env_overrides(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    _clear_repom_runtime_env(monkeypatch)
+    monkeypatch.setenv("POSTGRES_USER", "env_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "env_password")
+    monkeypatch.setenv("POSTGRES_HOST", "db.example.test")
+    monkeypatch.setenv("POSTGRES_PORT", "15432")
+
+    config = hook_config(RepomConfig())
+
+    assert config.postgres.user == "env_user"
+    assert config.postgres.password == "env_password"
+    assert config.postgres.host == "db.example.test"
+    assert config.postgres.port == 15432
+
+
+def test_hook_config_applies_repom_pgadmin_env_overrides(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    _clear_repom_runtime_env(monkeypatch)
+    monkeypatch.setenv("PGADMIN_DEFAULT_EMAIL", "admin@example.test")
+    monkeypatch.setenv("PGADMIN_DEFAULT_PASSWORD", "pgadmin-password")
+
+    config = hook_config(RepomConfig())
+
+    assert config.pgadmin.email == "admin@example.test"
+    assert config.pgadmin.password == "pgadmin-password"
+
+
+def test_hook_config_applies_repom_redis_env_overrides(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    _clear_repom_runtime_env(monkeypatch)
+    monkeypatch.setenv("REDIS_HOST", "redis.example.test")
+    monkeypatch.setenv("REDIS_PORT", "6399")
+    monkeypatch.setenv("REDIS_PASSWORD", "redis-password")
+    monkeypatch.setenv("REDIS_DB", "2")
+
+    config = hook_config(RepomConfig())
+
+    assert config.redis.host == "redis.example.test"
     assert config.redis.port == 6399
+    assert config.redis.password == "redis-password"
+    assert config.redis.database == 2
+
+
+def test_hook_config_applies_repom_sqlite_env_overrides(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config_hook import hook_config
+
+    _clear_repom_runtime_env(monkeypatch)
+    monkeypatch.setenv("SQLITE_DB_PATH", "custom/data")
+    monkeypatch.setenv("SQLITE_DB_FILE", "custom.sqlite3")
+    monkeypatch.setenv("SQLITE_USE_IN_MEMORY_FOR_TESTS", "false")
+
+    config = hook_config(RepomConfig())
+
+    assert config.sqlite.db_path == "custom/data"
+    assert config.sqlite.db_file == "custom.sqlite3"
+    assert config.sqlite.use_in_memory_for_tests is False
 
 
 def test_hook_config_keeps_fast_domain_redis_default_without_env(monkeypatch) -> None:
@@ -127,7 +232,7 @@ def test_hook_config_keeps_fast_domain_redis_default_without_env(monkeypatch) ->
 
     from fast_domain.config_hook import hook_config
 
-    monkeypatch.delenv("REDIS_PORT", raising=False)
+    _clear_repom_runtime_env(monkeypatch)
 
     config = hook_config(RepomConfig())
 
