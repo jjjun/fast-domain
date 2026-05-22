@@ -3,8 +3,8 @@
 fast-domain は、開発環境で repom の `db_type` が `postgres` の場合に、
 PostgreSQL と pgAdmin の Docker コンテナを API サーバ起動時に自動起動できます。
 
-この機能は fast-domain 側の runtime policy です。compose 生成、初期化 SQL、
-pgAdmin `servers.json` 生成、Docker 起動は repom の PostgreSQL 管理機構を再利用します。
+この機能は fast-domain 側の lifecycle policy です。compose 生成、初期化 SQL、
+pgAdmin `servers.json` 生成、Docker 起動は repom の PostgreSQL 管理機構を利用します。
 
 ## 設定
 
@@ -38,12 +38,36 @@ def hook_config(config):
 `config.db.postgres_docker_auto_start = True` を設定します。
 `hook_config_runtime_check` と test 環境では自動起動を無効化します。
 
+## Runtime Env Overrides
+
+Docker auto-start は fast-domain の policy なので、repom の DB 接続 env とは別に
+fast-domain env で明示的に制御します。
+
+| Environment variable | Applied config value | Main use |
+|---|---|---|
+| `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | PostgreSQL / pgAdmin Docker bootstrap を有効化または無効化する |
+| `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | PostgreSQL readiness timeout 秒数を設定する |
+
+boolean 値は `1` / `true` / `yes` / `on` と `0` / `false` / `no` / `off` を受け付けます。
+timeout は 1 以上の整数です。invalid 値は起動時に `ValueError` として扱います。
+
+外部 PostgreSQL を使う場合:
+
+```env
+REPOM_DATABASE_URL=postgresql+psycopg://user:pass@db.example.internal:5432/app
+FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false
+```
+
+`REPOM_DATABASE_URL`, `DATABASE_URL`, `POSTGRES_HOST` が設定されていても、
+fast-domain は Docker auto-start を自動では無効化しません。外部 DB を使う場合は
+`FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false` を明示してください。
+
 ## 起動タイミング
 
 `config.db.postgres_docker_auto_start = True` の場合、
 `fast_domain.db.bootstrap.postgres_bootstrap_lifespan` が app lifecycle に自動登録されます。
 
-起動順は次の方針です。
+起動順序は次の方針です。
 
 1. repom DB cleanup lifecycle
 2. PostgreSQL / pgAdmin Docker bootstrap
@@ -52,8 +76,7 @@ def hook_config(config):
 5. task registry lifecycle
 6. user-defined lifecycle hooks
 
-`uv run server` だけでなく、`uvicorn fast_domain:app` のように app lifecycle を通る起動でも
-同じ bootstrap 方針が適用されます。
+`uv run server` だけでなく、`uvicorn fast_domain:app` のように app lifecycle を通る起動でも同じ bootstrap 方針が適用されます。
 
 ## pgAdmin の扱い
 
@@ -109,6 +132,6 @@ uv run fast-domain-info
 
 ## 注意
 
-- 本番や外部 PostgreSQL を使う環境では、`config.db.postgres_docker_auto_start = False` にしてください。
-- Docker / docker-compose がない環境ではサーバ起動時に `RuntimeError` として失敗理由を報告します。
+- 本番環境や外部 PostgreSQL を使う環境では `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false` を設定してください。
+- Docker / docker-compose がない環境で auto-start が有効な場合、サーバ起動時に `RuntimeError` として失敗理由を報告します。
 - readiness wait は PostgreSQL の `pg_isready` ベースです。pgAdmin の HTTP UI readiness までは待ちません。

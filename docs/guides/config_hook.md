@@ -252,6 +252,10 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
 | `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | Switch the worker module used by invoke tasks |
 | `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | Enable cron. Truthy values are `1` / `true` / `yes` / `on` |
+| `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | Explicitly enable or disable PostgreSQL Docker bootstrap |
+| `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | Set the PostgreSQL Docker readiness timeout in seconds |
+| `FAST_DOMAIN_REDIS_DOCKER_AUTO_START` | `config.arq.redis_docker_auto_start` | Explicitly enable or disable Redis Docker bootstrap |
+| `FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT` | `config.arq.redis_docker_start_timeout` | Set the Redis Docker readiness timeout in seconds |
 
 ### repom runtime env overrides
 
@@ -308,6 +312,13 @@ Enable cron and start a worker:
 FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run server
 ```
 
+Disable local Docker bootstrap when using externally managed PostgreSQL / Redis:
+
+```env
+FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false
+FAST_DOMAIN_REDIS_DOCKER_AUTO_START=false
+```
+
 Switch repom DB and Redis settings through env:
 
 ```env
@@ -323,6 +334,8 @@ REDIS_PORT=6379
 
 - fast-domain-specific env variables are read only by the built-in fast-domain `hook_config()`.
 - repom runtime env overrides are applied only when `config.package_name == "repom"`.
+- Docker auto-start is not disabled automatically from `DATABASE_URL`, `POSTGRES_HOST`, or `REDIS_HOST`.
+  Use the explicit `FAST_DOMAIN_*_DOCKER_AUTO_START` env variables when external infrastructure should be used.
 - Downstream projects that need the same repom env behavior should call the same repom helpers from their own `hook_config()` or `config_hooks/` helpers.
 
 ## PostgreSQL / pgAdmin Docker Auto-start
@@ -364,6 +377,7 @@ src/fast_domain/
     ├── __init__.py         # 空。再エクスポートは置かない
     ├── auth.py             # apply_auth_rs256_config
     ├── assets.py           # apply_asset_env_overrides
+    ├── docker_autostart.py # apply_docker_autostart_env_overrides
     ├── model.py            # apply_model_settings
     └── server.py           # apply_server_env_overrides
 ```
@@ -374,6 +388,7 @@ src/fast_domain/
 |---|---|---|
 | `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | RS256 鍵ファイルが存在すれば auth 設定を適用する |
 | `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
+| `config_hooks/docker_autostart.py` | `apply_docker_autostart_env_overrides(config)` | Docker auto-start と timeout を環境変数から上書きする |
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
 | `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` を環境変数から上書きする |
 

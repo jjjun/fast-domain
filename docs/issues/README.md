@@ -216,3 +216,4 @@ Fast Domain プロジェクトの問題管理。
 - [#153: ruff import sort baseline を整理する](completed/153_ruff_import_sort_baseline.md)
 - [#155: Dependabot idna alert remains open for deleted poetry.lock](completed/155_dependabot_idna_alert_stale_poetry_lock.md)
 - [#156: repom runtime env override helpers を fast-domain config_hook に適用する](completed/156_apply_repom_runtime_env_overrides.md)
+- [#157: Docker auto-start runtime env override を追加する](completed/157_docker_autostart_runtime_env_overrides.md)
