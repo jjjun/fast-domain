@@ -42,7 +42,7 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - 既存パターンに沿った小さな修正を優先する
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
-- 新しい論点や修正テーマは `docs/issues/active/` に整理し、完了時は必要に応じて `docs/issues/completed/` へ移動する
+- ローカル issue は `issuekit` CLI で管理する (`issuekit info` / `generate-indexes` / `validate` / `complete`、規約は `docs/issues/README.md`、VS Code タスク `issue: info` でも可)
 - 文字化けした文章をそのまま追記・再利用しない。必要なら UTF-8 の日本語文書として再作成する
 
 ## 注意事項

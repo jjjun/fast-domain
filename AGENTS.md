@@ -105,8 +105,13 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ### 4. issue 運用
 
-- 新しい論点や修正テーマを見つけたら `docs/issues/active/` に整理する
-- 完了時は必要に応じて `docs/issues/completed/` へ移動する
+ローカル issue は `issuekit` CLI で管理する (規約の正は `docs/issues/README.md`)。
+
+- 状態確認・次の id: `issuekit info` (VS Code タスク `issue: info` でも可)
+- issue 変更後: `issuekit generate-indexes` と `issuekit validate`
+- 完了時: `issuekit complete <id> --summary "..." --verification "..."`
+- issue ファイルは英語 ASCII のみ。`docs/issues/indexes/` は生成物 (手編集しない)。
+- ファイルは UTF-8 (BOM なし) / LF。pre-commit (`issuekit check-encoding`) が検査する。
 
 ### 5. proposal 運用
 
