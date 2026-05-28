@@ -1,4 +1,4 @@
-﻿# Issue #034: Redis bootstrap と lifespan の責務整理
+# Issue #034: Redis bootstrap と lifespan の責務整理
 
 ## ステータス
 - **作成日**: 2026-03-21

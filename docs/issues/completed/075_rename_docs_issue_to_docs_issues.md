@@ -1,4 +1,4 @@
-﻿# Issue 075: `docs/issues/` ディレクトリを `docs/issues/` に改名する
+# Issue 075: `docs/issues/` ディレクトリを `docs/issues/` に改名する
 
 ## ステータス
 - **作成日**: 2026-04-19

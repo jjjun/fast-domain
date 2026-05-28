@@ -1,4 +1,4 @@
-﻿# Issue #039: Invoke 一覧で Arq worker タスクが二重表示される
+# Issue #039: Invoke 一覧で Arq worker タスクが二重表示される
 
 ## ステータス
 - **作成日**: 2026-03-27

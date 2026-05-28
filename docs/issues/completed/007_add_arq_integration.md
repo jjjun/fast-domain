@@ -1,4 +1,4 @@
-﻿# Issue #007: Arq Redis Pool 統合機能の追加
+# Issue #007: Arq Redis Pool 統合機能の追加
 
 **作成日**: 2025-12-27  
 **完了日**: 2025-12-27  

@@ -1,4 +1,4 @@
-﻿# Issue #014: Asset Verification の運用設計
+# Issue #014: Asset Verification の運用設計
 
 ## ステータス
 - **作成日**: 2026-03-17

@@ -1,4 +1,4 @@
-﻿"""External link asset item model"""
+"""External link asset item model"""
 from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional

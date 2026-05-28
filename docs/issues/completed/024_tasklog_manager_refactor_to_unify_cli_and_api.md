@@ -1,4 +1,4 @@
-﻿# Issue #024: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一
+# Issue #024: TaskLogManager クラスで CLI と API の TaskLog ロジックを統一
 
 ## ステータス
 - **作成日**: 2026-03-10

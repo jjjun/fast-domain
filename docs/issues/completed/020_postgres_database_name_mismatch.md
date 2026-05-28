@@ -1,4 +1,4 @@
-﻿# Issue #020: PostgreSQL Database Name Mismatch
+# Issue #020: PostgreSQL Database Name Mismatch
 
 ## ステータス
 - **作成日**: 2026-03-06

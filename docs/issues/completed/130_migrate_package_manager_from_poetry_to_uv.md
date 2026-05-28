@@ -1,7 +1,8 @@
 ---
+id: 130
 title: Poetry から uv へのパッケージマネージャ移行
 status: completed
-priority: 中
+priority: medium
 complexity: 高
 created: 2026-05-17
 completed: 2026-05-17

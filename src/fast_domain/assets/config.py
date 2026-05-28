@@ -1,4 +1,4 @@
-﻿"""Configuration for the generic assets feature."""
+"""Configuration for the generic assets feature."""
 
 from __future__ import annotations
 

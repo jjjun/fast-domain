@@ -1,4 +1,4 @@
-﻿from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List
 
 from repom import BaseModelAuto
 from repom.utility import get_plural_tablename

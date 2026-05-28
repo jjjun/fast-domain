@@ -1,4 +1,4 @@
-﻿# Issue #033: standalone runtime check と SQLite bootstrap の整理
+# Issue #033: standalone runtime check と SQLite bootstrap の整理
 
 ## ステータス
 - **作成日**: 2026-03-21

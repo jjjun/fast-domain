@@ -1,4 +1,4 @@
-﻿"""Repository helpers for :class:`AssetItemAudioModel` records."""
+"""Repository helpers for :class:`AssetItemAudioModel` records."""
 
 from repom import AsyncBaseRepository
 

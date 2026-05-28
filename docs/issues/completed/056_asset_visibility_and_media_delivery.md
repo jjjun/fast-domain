@@ -1,4 +1,4 @@
-﻿# Issue: #056 assets の visibility 導入と asset-aware media 配信 endpoint 整備
+# Issue: #056 assets の visibility 導入と asset-aware media 配信 endpoint 整備
 
 ## ステータス
 - **作成日**: 2026-03-30

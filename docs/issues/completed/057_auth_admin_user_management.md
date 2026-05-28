@@ -1,4 +1,4 @@
-﻿# Issue: #057 auth の admin 向けユーザ管理と role ベース認可への整理
+# Issue: #057 auth の admin 向けユーザ管理と role ベース認可への整理
 
 ## ステータス
 

@@ -1,4 +1,4 @@
-﻿# Issue #025: fast-domain の Redis 管理を repom に統合
+# Issue #025: fast-domain の Redis 管理を repom に統合
 
 > 履歴注記: この文書は完了当時の記録です。参照先 guide は現行 path に合わせて最小修正しています。
 

@@ -1,4 +1,4 @@
-﻿ # Issue #012: repom 互換性問題（API 変更とバグ）
+ # Issue #012: repom 互換性問題（API 変更とバグ）
  
 > 履歴注記: この文書は完了当時の記録です。現行の testing guide 参照先は `submod/repom/docs/guides/testing/README.md` です。
 

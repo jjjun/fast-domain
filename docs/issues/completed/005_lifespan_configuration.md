@@ -1,4 +1,4 @@
-﻿# Issue #005: Lifecycle Hooks の実装
+# Issue #005: Lifecycle Hooks の実装
 
 ## ステータス
 - **作成日**: 2025-11-21

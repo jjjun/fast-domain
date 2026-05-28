@@ -1,4 +1,4 @@
-﻿# Issue #006: update_endpoint に array_fields パラメータを追加
+# Issue #006: update_endpoint に array_fields パラメータを追加
 
 ## ステータス
 - **作成日**: 2025-12-09

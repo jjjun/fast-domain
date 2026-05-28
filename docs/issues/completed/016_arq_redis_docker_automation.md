@@ -1,4 +1,4 @@
-﻿# Issue #016: Arq Redis Docker 自動化と起動連携
+# Issue #016: Arq Redis Docker 自動化と起動連携
 
 ## ステータス
 - **作成日**: 2026-02-13

@@ -1,4 +1,4 @@
-﻿# Issue #018: invoke info タスクが PostgreSQL 未起動時に停止する
+# Issue #018: invoke info タスクが PostgreSQL 未起動時に停止する
 
 ## ステータス
 - **作成日**: 2026-03-06

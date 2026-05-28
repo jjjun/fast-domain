@@ -1,4 +1,4 @@
-﻿# Issue #019: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする
+# Issue #019: invoke タスク単位で TaskLog 保存 on/off を制御できるようにする
 
 ## ステータス
 - **作成日**: 2026-03-06

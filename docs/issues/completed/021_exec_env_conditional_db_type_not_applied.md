@@ -1,4 +1,4 @@
-﻿# Issue #021: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない
+# Issue #021: CONFIG_HOOK の `config.exec_env` 判定で `db_type` が期待通りに切り替わらない
 
 ## ステータス
 - **作成日**: 2026-03-07

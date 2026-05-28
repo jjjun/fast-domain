@@ -1,4 +1,4 @@
-﻿# Issue #046: ArqConfig の未使用設定と runtime 表示の整理
+# Issue #046: ArqConfig の未使用設定と runtime 表示の整理
 
 ## ステータス
 - **作成日**: 2026-03-29
