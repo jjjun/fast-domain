@@ -1,4 +1,4 @@
-﻿# Issue #036: task 向け sync asset ingestion service の整備
+# Issue #162: task 向け sync asset ingestion service の整備
 
 ## ステータス
 - **作成日**: 2026-03-26
