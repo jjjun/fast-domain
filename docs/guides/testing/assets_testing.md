@@ -209,6 +209,20 @@ writable upload storage, the task API, and the relevant external tools. If a
 runtime E2E check cannot be run in the current environment, record the reason in
 the final work summary and make clear which risk remains unverified.
 
+For local asset runtime E2E, install media tooling before running the checks:
+
+```bash
+sudo apt-get install -y ffmpeg
+uv pip install -U yt-dlp
+uv run fast-domain-info
+```
+
+Use the OS package for `ffmpeg` / `ffprobe`, and prefer the project virtual
+environment for `yt-dlp` so `uv run yt-dlp` can be updated independently of the
+Linux distribution package. A stale `yt-dlp` commonly appears as YouTube-side
+HTTP 400 / 403 failures during `uv run e2e youtube`; update `yt-dlp` before
+treating that as a fast-domain regression.
+
 ## Runtime Check Helper
 
 `asset_runtime_check.py` is a manual runtime-check helper under `src/fast_domain/assets/manual_tests/`, not a pytest replacement.

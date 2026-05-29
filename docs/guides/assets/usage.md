@@ -247,6 +247,20 @@ The `e2e` command applies that override automatically for the E2E process.
 the API key when configured, but the actual media download is performed by
 `yt-dlp` and requires working `yt-dlp`, `ffmpeg`, and `ffprobe` binaries.
 
+Recommended local setup before running this check:
+
+```bash
+sudo apt-get install -y ffmpeg
+uv pip install -U yt-dlp
+uv run fast-domain-info
+```
+
+`ffprobe` is provided by the `ffmpeg` package on common Linux distributions.
+Keep `yt-dlp` in the project virtual environment fresh rather than relying on a
+potentially stale distribution package. YouTube changes can make older `yt-dlp`
+builds fail with upstream HTTP 400 / 403 errors even when the fast-domain
+runtime and API flow are otherwise healthy.
+
 By default the script uses a built-in sample YouTube URL. Use `--sample-index 2`
 to select the second built-in sample, or `--youtube-url` to provide an explicit
 URL.

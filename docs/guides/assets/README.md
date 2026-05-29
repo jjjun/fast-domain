@@ -271,6 +271,22 @@ YouTube video downloads are opt-in. Set `config.assets.youtube_download_enabled=
 and make `yt-dlp`, `ffmpeg`, and `ffprobe` available in the worker environment before
 running download tasks.
 
+For local development and runtime E2E, prefer installing `ffmpeg` / `ffprobe`
+from the OS package manager and keeping `yt-dlp` current in the project virtual
+environment:
+
+```bash
+sudo apt-get install -y ffmpeg
+uv pip install -U yt-dlp
+uv run yt-dlp --version
+uv run fast-domain-info
+```
+
+Distribution packages for `yt-dlp` can lag behind YouTube changes. If YouTube
+download E2E fails with upstream HTTP 400 / 403 errors, first confirm that
+`uv run yt-dlp --version` is current and that `[YouTube Downloads]` in
+`uv run fast-domain-info` resolves `yt-dlp` from the project environment.
+
 Supported download modes:
 
 - `normal`
@@ -299,7 +315,7 @@ and `manual` download states. Operators can use `assets.youtube.delete-downloads
 with explicit `asset_ids` for the same operation from Invoke.
 
 Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
-`uv run invoke fast-domain.info` in the `[YouTube Downloads]` section.
+`uv run fast-domain-info` in the `[YouTube Downloads]` section.
 
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal
