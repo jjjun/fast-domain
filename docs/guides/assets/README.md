@@ -273,7 +273,13 @@ running download tasks.
 
 For local development and runtime E2E, prefer installing `ffmpeg` / `ffprobe`
 from the OS package manager and keeping `yt-dlp` current in the project virtual
-environment:
+environment. The standard setup entrypoint is:
+
+```bash
+./scripts/setup_asset_e2e_tools.sh
+```
+
+Manual equivalent for apt-based Linux environments:
 
 ```bash
 sudo apt-get install -y ffmpeg

@@ -250,6 +250,12 @@ the API key when configured, but the actual media download is performed by
 Recommended local setup before running this check:
 
 ```bash
+./scripts/setup_asset_e2e_tools.sh
+```
+
+Manual equivalent for apt-based Linux environments:
+
+```bash
 sudo apt-get install -y ffmpeg
 uv pip install -U yt-dlp
 uv run fast-domain-info

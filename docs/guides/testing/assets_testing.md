@@ -212,6 +212,12 @@ the final work summary and make clear which risk remains unverified.
 For local asset runtime E2E, install media tooling before running the checks:
 
 ```bash
+./scripts/setup_asset_e2e_tools.sh
+```
+
+Manual equivalent for apt-based Linux environments:
+
+```bash
 sudo apt-get install -y ffmpeg
 uv pip install -U yt-dlp
 uv run fast-domain-info
