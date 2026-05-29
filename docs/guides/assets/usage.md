@@ -226,6 +226,13 @@ For manual runtime verification of the YouTube download flow, use:
 uv run e2e youtube
 ```
 
+For a local Docker-backed runtime, prepare PostgreSQL, Redis, Alembic, and
+runtime readiness first:
+
+```bash
+./scripts/setup_local_runtime.sh
+```
+
 The command starts the API server when needed, ensures the configured admin user
 can log in, runs the YouTube E2E script, and stops a server it started. The check
 covers:

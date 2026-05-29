@@ -201,6 +201,13 @@ To run both runtime checks in sequence:
 uv run e2e all
 ```
 
+For a local Docker-backed runtime, prepare PostgreSQL, Redis, Alembic, and
+runtime readiness first:
+
+```bash
+./scripts/setup_local_runtime.sh
+```
+
 The `e2e` command starts the API server when `--base-url` is not already
 reachable, sets `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process,
 ensures the configured admin user can log in, runs the selected runtime check,

@@ -88,6 +88,16 @@ pgAdmin を起動対象に含めます。
 
 ## 手動操作
 
+ローカル開発や runtime E2E の初回準備では、PostgreSQL / pgAdmin / Redis 起動、
+`alembic.ini` 生成、migration、`fast-domain-info` 確認までをまとめて実行できます。
+
+```bash
+./scripts/setup_local_runtime.sh
+```
+
+この script は既存 DB volume を削除せず、既存 `alembic.ini` も上書きしません。
+個別に PostgreSQL だけ操作したい場合は以下を使います。
+
 compose 生成:
 
 ```bash
