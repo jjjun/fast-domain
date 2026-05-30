@@ -1,54 +1,101 @@
-"""PostgreSQL Docker コンテナ管理タスク"""
+"""PostgreSQL Docker and credential operation tasks."""
+
+from repom.config import config as repom_config
+from repom.postgres.credentials import (
+    CredentialRotationResult,
+    PostgresCredentialRotationPlan,
+    rotate_postgres_credentials,
+)
 from repom.postgres.manage import generate as pg_generate
 from repom.postgres.manage import remove as pg_remove
 from repom.postgres.manage import start as pg_start
 from repom.postgres.manage import stop as pg_stop
 
 from fast_domain.invoke import task
+from fast_domain.tasks.cli_helpers import parse_csv_values
+
+
+def _print_rotation_result(result: CredentialRotationResult) -> None:
+    action = "Dry-run" if result.dry_run else "Executed"
+    print(f"{action} credential rotation plan:")
+    for line in result.masked_output:
+        print(line)
 
 
 def _exec_generate():
-    """PostgreSQL の docker-compose.yml を生成（実装部分）"""
+    """Generate PostgreSQL docker-compose files."""
     pg_generate()
 
 
 @task
 def generate(c):
-    """PostgreSQL の docker-compose.yml を生成"""
+    """Generate PostgreSQL docker-compose files."""
     _exec_generate()
 
 
 def _exec_start():
-    """PostgreSQL コンテナを起動（実装部分）"""
+    """Start the PostgreSQL Docker container."""
     pg_start()
 
 
 @task
 def start(c):
-    """PostgreSQL コンテナを起動"""
+    """Start the PostgreSQL Docker container."""
     _exec_start()
 
 
 def _exec_stop():
-    """PostgreSQL コンテナを停止（実装部分）"""
+    """Stop the PostgreSQL Docker container."""
     pg_stop()
 
 
 @task
 def stop(c):
-    """PostgreSQL コンテナを停止"""
+    """Stop the PostgreSQL Docker container."""
     _exec_stop()
 
 
 def _exec_remove():
-    """PostgreSQL コンテナを削除（実装部分）"""
+    """Remove the PostgreSQL Docker container."""
     pg_remove()
 
 
 @task
 def remove(c):
-    """PostgreSQL コンテナを削除"""
+    """Remove the PostgreSQL Docker container."""
     _exec_remove()
+
+
+@task
+def rotate_credentials(
+    c,
+    new_password=None,
+    current_user=None,
+    current_password=None,
+    new_user=None,
+    databases=None,
+    schemas=None,
+    execute=False,
+):
+    """Rotate PostgreSQL credentials through repom's data-preserving helper."""
+
+    password = new_password or repom_config.postgres.password
+    if not password:
+        raise ValueError("new_password or config.postgres.password is required")
+
+    database_values = parse_csv_values(databases)
+    schema_values = parse_csv_values(schemas)
+    plan = PostgresCredentialRotationPlan.from_config(
+        current_user=current_user,
+        current_password=current_password,
+        new_password=password,
+        new_user=new_user,
+        databases=database_values or None,
+        schemas=tuple(schema_values or ("public",)),
+    )
+    result = rotate_postgres_credentials(plan, dry_run=not execute)
+    _print_rotation_result(result)
+    return result
 
 
 if __name__ == "__main__":

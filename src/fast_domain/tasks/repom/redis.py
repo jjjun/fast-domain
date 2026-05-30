@@ -1,30 +1,47 @@
-"""Redis Docker コンテナ管理タスク"""
+"""Redis Docker and credential operation tasks."""
+
 from fast_domain.invoke import task
 
 
 @task
 def generate(c):
-    """Redis docker-compose.yml を生成（初回実行必須）"""
+    """Generate Redis docker-compose and config files."""
     from repom.redis.manage import generate
+
     generate()
 
 
 @task
 def start(c):
-    """Redis を Docker で起動"""
+    """Start Redis with Docker."""
     from repom.redis.manage import start
+
     start()
 
 
 @task
 def stop(c):
-    """Redis を Docker で停止"""
+    """Stop the Redis Docker container."""
     from repom.redis.manage import stop
+
     stop()
 
 
 @task
 def remove(c):
-    """Redis の Docker コンテナを削除"""
+    """Remove the Redis Docker container."""
     from repom.redis.manage import remove
+
     remove()
+
+
+@task
+def rotate_password(c, new_password=None, old_password=None, execute=False):
+    """Rotate the Redis password through repom's runtime helper."""
+    from repom.redis.manage import rotate_password as repom_rotate_password
+
+    return repom_rotate_password(
+        new_password=new_password,
+        old_password=old_password,
+        dry_run=not execute,
+    )

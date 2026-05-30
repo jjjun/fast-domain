@@ -1,138 +1,169 @@
-# PostgreSQL / pgAdmin Docker
+# PostgreSQL And pgAdmin Docker
 
-fast-domain は、開発環境で repom の `db_type` が `postgres` の場合に、
-PostgreSQL と pgAdmin の Docker コンテナを API サーバ起動時に自動起動できます。
+fast-domain uses repom for local PostgreSQL and pgAdmin Docker operations.
+fast-domain owns the application lifecycle policy, while repom owns compose
+generation, Docker commands, readiness checks, and credential rotation
+mechanics.
 
-この機能は fast-domain 側の lifecycle policy です。compose 生成、初期化 SQL、
-pgAdmin `servers.json` 生成、Docker 起動は repom の PostgreSQL 管理機構を利用します。
+## Defaults
 
-## 設定
+The standard fast-domain local settings are:
 
-fast-domain 側:
+- PostgreSQL container: `fast_domain_postgres`
+- PostgreSQL host port: `5434`
+- pgAdmin container: `fast_domain_pgadmin`
+- pgAdmin host port: `5052`
+- pgAdmin URL: `http://localhost:5052`
+- PostgreSQL databases: `fast_domain`, `fast_domain_dev`,
+  `fast_domain_test`
 
-```python
-def hook_config(config):
-    if config.package_name == "fast_domain":
-        config.db.postgres_docker_auto_start = True
-        config.db.postgres_docker_start_timeout = 30
-    return config
-```
-
-repom 側:
-
-```python
-def hook_config(config):
-    if config.package_name == "repom":
-        config.db_type = "postgres"
-        config.db_name = "fast_domain"
-        config.postgres.container.container_name = "fast_domain_postgres"
-        config.postgres.container.host_port = 5434
-        config.postgres.port = 5434
-        config.pgadmin.container.enabled = True
-        config.pgadmin.container.container_name = "fast_domain_pgadmin"
-        config.pgadmin.container.host_port = 5052
-    return config
-```
-
-標準の `fast_domain.config_hook:hook_config` では、`EXEC_ENV != "test"` の場合に
-`config.db.postgres_docker_auto_start = True` を設定します。
-`hook_config_runtime_check` と test 環境では自動起動を無効化します。
+fast-domain enables PostgreSQL Docker auto-start outside test execution through
+`fast_domain.config_hook:hook_config`.
 
 ## Runtime Env Overrides
 
-Docker auto-start は fast-domain の policy なので、repom の DB 接続 env とは別に
-fast-domain env で明示的に制御します。
+Docker auto-start is controlled by fast-domain env values:
 
 | Environment variable | Applied config value | Main use |
 |---|---|---|
-| `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | PostgreSQL / pgAdmin Docker bootstrap を有効化または無効化する |
-| `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | PostgreSQL readiness timeout 秒数を設定する |
+| `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | Enable or disable PostgreSQL and pgAdmin bootstrap |
+| `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | PostgreSQL readiness timeout in seconds |
 
-boolean 値は `1` / `true` / `yes` / `on` と `0` / `false` / `no` / `off` を受け付けます。
-timeout は 1 以上の整数です。invalid 値は起動時に `ValueError` として扱います。
+Use `1`, `true`, `yes`, or `on` for true values. Use `0`, `false`, `no`, or
+`off` for false values. Timeout values must be integers greater than zero.
 
-外部 PostgreSQL を使う場合:
+When using external PostgreSQL, disable the local Docker bootstrap explicitly:
 
 ```env
 REPOM_DATABASE_URL=postgresql+psycopg://user:pass@db.example.internal:5432/app
 FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false
 ```
 
-`REPOM_DATABASE_URL`, `DATABASE_URL`, `POSTGRES_HOST` が設定されていても、
-fast-domain は Docker auto-start を自動では無効化しません。外部 DB を使う場合は
-`FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false` を明示してください。
+PostgreSQL and pgAdmin credentials are applied to repom config through repom's
+env override helpers:
 
-## 起動タイミング
+- `POSTGRES_USER`
+- `POSTGRES_PASSWORD`
+- `PGADMIN_DEFAULT_EMAIL`
+- `PGADMIN_DEFAULT_PASSWORD`
 
-`config.db.postgres_docker_auto_start = True` の場合、
-`fast_domain.db.bootstrap.postgres_bootstrap_lifespan` が app lifecycle に自動登録されます。
+Updating these env values updates newly generated files and fresh volumes. It
+does not rotate credentials inside already initialized PostgreSQL or pgAdmin
+volumes. Use the rotation tasks below for existing volumes.
 
-起動順序は次の方針です。
+## Lifecycle Tasks
 
-1. repom DB cleanup lifecycle
-2. PostgreSQL / pgAdmin Docker bootstrap
-3. Redis Docker bootstrap
-4. Arq Redis pool lifecycle
-5. task registry lifecycle
-6. user-defined lifecycle hooks
-
-`uv run server` だけでなく、`uvicorn fast_domain:app` のように app lifecycle を通る起動でも同じ bootstrap 方針が適用されます。
-
-## pgAdmin の扱い
-
-`config.pgadmin.container.enabled = True` の場合、PostgreSQL コンテナだけでなく
-pgAdmin コンテナの running 状態も確認します。
-
-PostgreSQL が既に起動済みでも pgAdmin が停止していれば、compose `up -d` を再実行して
-pgAdmin を起動対象に含めます。
-
-## 手動操作
-
-ローカル開発や runtime E2E の初回準備では、PostgreSQL / pgAdmin / Redis 起動、
-`alembic.ini` 生成、migration、`fast-domain-info` 確認までをまとめて実行できます。
-
-```bash
-./scripts/setup_local_runtime.sh
-```
-
-この script は既存 DB volume を削除せず、既存 `alembic.ini` も上書きしません。
-個別に PostgreSQL だけ操作したい場合は以下を使います。
-
-compose 生成:
+Generate compose files:
 
 ```bash
 uv run invoke repom.postgres.generate
 ```
 
-起動:
+Start containers:
 
 ```bash
 uv run invoke repom.postgres.start
 ```
 
-停止:
+Stop containers:
 
 ```bash
 uv run invoke repom.postgres.stop
 ```
 
-削除:
+Remove containers:
 
 ```bash
 uv run invoke repom.postgres.remove
 ```
 
-## 確認
+These lifecycle tasks do not rotate existing credentials.
 
-現在の fast-domain 標準設定:
+## Credential Rotation
 
-- PostgreSQL container: `fast_domain_postgres`
-- PostgreSQL port: `5434`
-- pgAdmin container: `fast_domain_pgadmin`
-- pgAdmin port: `5052`
-- pgAdmin URL: `http://localhost:5052`
+fast-domain exposes thin invoke wrappers over repom's data-preserving
+credential rotation helpers. The wrappers are CLI-only and are not exposed
+through the task API or TaskLog tracking because their arguments can contain
+passwords.
 
-状態確認:
+All rotation tasks dry-run by default. Pass `--execute` only after reviewing the
+masked plan.
+
+### PostgreSQL Password Rotation
+
+Dry-run a password-only rotation for the configured PostgreSQL role:
+
+```bash
+uv run invoke repom.postgres.rotate-credentials --new-password "new-password"
+```
+
+Execute the reviewed plan:
+
+```bash
+uv run invoke repom.postgres.rotate-credentials \
+  --new-password "new-password" \
+  --execute
+```
+
+The task delegates to `repom.postgres.credentials.rotate_postgres_credentials`.
+repom uses `PGPASSWORD` for the current password and masks secrets in output.
+
+### PostgreSQL Replacement Role
+
+Use the replacement-role path when moving from a weak default role to an
+application-specific role:
+
+```bash
+uv run invoke repom.postgres.rotate-credentials \
+  --current-user repom \
+  --current-password "old-password" \
+  --new-user fast_domain_app \
+  --new-password "new-password" \
+  --databases "fast_domain,fast_domain_dev,fast_domain_test" \
+  --execute
+```
+
+The replacement-role path grants access to the configured databases, schemas,
+tables, sequences, and future default privileges. It does not drop the old role
+automatically.
+
+Use `--schemas "public,other_schema"` when grants are needed outside `public`.
+
+### pgAdmin Password Rotation
+
+Dry-run the pgAdmin administrator password update:
+
+```bash
+uv run invoke repom.pgadmin.rotate-password --new-password "new-password"
+```
+
+Execute the update:
+
+```bash
+uv run invoke repom.pgadmin.rotate-password \
+  --new-password "new-password" \
+  --execute
+```
+
+If the pgAdmin image cannot update the existing user, regenerate compose with
+the new pgAdmin env values and recreate only the pgAdmin volume:
+
+```bash
+uv run invoke repom.pgadmin.rotate-password --recreate-volume
+uv run invoke repom.pgadmin.rotate-password \
+  --recreate-volume \
+  --execute \
+  --confirm-recreate-volume
+uv run invoke repom.postgres.generate
+uv run invoke repom.postgres.start
+```
+
+This fallback removes pgAdmin UI state only. It does not remove PostgreSQL data
+or the PostgreSQL Docker volume.
+
+## Verification
+
+After PostgreSQL or pgAdmin rotation:
 
 ```bash
 docker ps --filter "name=fast_domain_postgres"
@@ -140,8 +171,20 @@ docker ps --filter "name=fast_domain_pgadmin"
 uv run fast-domain-info
 ```
 
-## 注意
+Also verify:
 
-- 本番環境や外部 PostgreSQL を使う環境では `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START=false` を設定してください。
-- Docker / docker-compose がない環境で auto-start が有効な場合、サーバ起動時に `RuntimeError` として失敗理由を報告します。
-- readiness wait は PostgreSQL の `pg_isready` ベースです。pgAdmin の HTTP UI readiness までは待ちません。
+- PostgreSQL login succeeds with the final application role and password.
+- pgAdmin login succeeds with the new administrator password.
+- The application starts with the updated env or secret values.
+
+## Local Runtime Setup
+
+For a full local runtime setup, use:
+
+```bash
+./scripts/setup_local_runtime.sh
+```
+
+The setup script prepares PostgreSQL, pgAdmin, Redis, `alembic.ini`,
+migrations, and `fast-domain-info`. It does not delete existing PostgreSQL
+volumes and it does not perform credential rotation.
