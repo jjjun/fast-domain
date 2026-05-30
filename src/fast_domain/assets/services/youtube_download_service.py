@@ -20,6 +20,11 @@ from fast_domain.assets.models.asset_item_youtube import (
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.file_delete import (
+    DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
+    DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
+    unlink_with_retry,
+)
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -593,6 +598,8 @@ def delete_youtube_download_files(
     youtube: AssetItemYoutubeModel,
     *,
     upload_root: Path | None = None,
+    file_delete_retry_attempts: int = DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
+    file_delete_retry_delay_seconds: float = DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
 ) -> bool:
     """Delete downloaded media files owned by a YouTube detail row."""
     root = (
@@ -615,12 +622,23 @@ def delete_youtube_download_files(
         ]
         if path
     }:
-        if _delete_download_file(storage_path, upload_root=root):
+        if _delete_download_file(
+            storage_path,
+            upload_root=root,
+            file_delete_retry_attempts=file_delete_retry_attempts,
+            file_delete_retry_delay_seconds=file_delete_retry_delay_seconds,
+        ):
             file_deleted = True
     return file_deleted
 
 
-def _delete_download_file(storage_path: str, *, upload_root: Path) -> bool:
+def _delete_download_file(
+    storage_path: str,
+    *,
+    upload_root: Path,
+    file_delete_retry_attempts: int = DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
+    file_delete_retry_delay_seconds: float = DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
+) -> bool:
     if not storage_path:
         return False
 
@@ -639,7 +657,11 @@ def _delete_download_file(storage_path: str, *, upload_root: Path) -> bool:
         return False
 
     try:
-        resolved_file.unlink()
+        return unlink_with_retry(
+            resolved_file,
+            attempts=file_delete_retry_attempts,
+            delay_seconds=file_delete_retry_delay_seconds,
+        )
     except FileNotFoundError:
         return False
     except OSError as exc:
@@ -648,4 +670,3 @@ def _delete_download_file(storage_path: str, *, upload_root: Path) -> bool:
             "Downloaded YouTube file could not be deleted because it is in use "
             "or the server process does not have permission to delete it",
         ) from exc
-    return True

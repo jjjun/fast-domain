@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,6 +9,11 @@ from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services.file_delete import (
+    DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
+    DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
+    unlink_with_retry,
+)
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ServiceError
 
@@ -36,8 +40,8 @@ class AssetPurgeService:
         retention_days: Optional[int] = None,
         upload_root: Optional[Path] = None,
         relation_cleanup: Optional[Callable[[int], None]] = None,
-        file_delete_retry_attempts: int = 6,
-        file_delete_retry_delay_seconds: float = 0.25,
+        file_delete_retry_attempts: int = DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
+        file_delete_retry_delay_seconds: float = DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -171,13 +175,8 @@ class AssetPurgeService:
 
     def _unlink_with_retry(self, file_path: Path) -> None:
         """Retry transient Windows file locks before surfacing the delete error."""
-        for attempt in range(self.file_delete_retry_attempts):
-            try:
-                file_path.unlink()
-                return
-            except FileNotFoundError:
-                return
-            except OSError:
-                if attempt + 1 >= self.file_delete_retry_attempts:
-                    raise
-                time.sleep(self.file_delete_retry_delay_seconds)
+        unlink_with_retry(
+            file_path,
+            attempts=self.file_delete_retry_attempts,
+            delay_seconds=self.file_delete_retry_delay_seconds,
+        )

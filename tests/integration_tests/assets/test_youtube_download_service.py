@@ -329,6 +329,10 @@ def test_youtube_download_service_reports_file_delete_error_without_resetting_st
         raise PermissionError("file is locked")
 
     monkeypatch.setattr(Path, "unlink", fake_unlink)
+    monkeypatch.setattr(
+        "fast_domain.assets.services.file_delete.time.sleep",
+        lambda delay: None,
+    )
 
     service = YoutubeDownloadService(session=db_test)
     result = service.delete_download(youtube.asset_item_id)
@@ -341,6 +345,53 @@ def test_youtube_download_service_reports_file_delete_error_without_resetting_st
     assert youtube.download_status == YoutubeDownloadStatus.DOWNLOADED
     assert youtube.download_storage_path == "assets/youtube/locked.mp4"
     assert youtube.download_size_bytes == len(b"locked")
+
+
+def test_youtube_download_service_retries_transient_file_delete_lock(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    download_path = configure_upload_dirs / "assets" / "youtube" / "locked.mp4"
+    download_path.parent.mkdir(parents=True, exist_ok=True)
+    download_path.write_bytes(b"locked")
+
+    youtube = _make_youtube_asset(
+        db_test,
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+    )
+    youtube.download_storage_path = "assets/youtube/locked.mp4"
+    youtube.download_size_bytes = len(b"locked")
+    db_test.commit()
+
+    original_unlink = Path.unlink
+    attempts = {"count": 0}
+
+    def flaky_unlink(self):
+        if self == download_path and attempts["count"] < 2:
+            attempts["count"] += 1
+            raise PermissionError("file is temporarily locked")
+        return original_unlink(self)
+
+    monkeypatch.setattr(Path, "unlink", flaky_unlink)
+    monkeypatch.setattr(
+        "fast_domain.assets.services.file_delete.time.sleep",
+        lambda delay: None,
+    )
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.delete_download(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "deleted"
+    assert result.file_deleted is True
+    assert attempts["count"] == 2
+    assert download_path.exists() is False
+    assert youtube.download_requested is False
+    assert youtube.download_status == YoutubeDownloadStatus.NONE
+    assert youtube.download_storage_path is None
+    assert youtube.download_size_bytes == 0
 
 
 def test_youtube_download_service_refuses_active_lifecycle_states(
