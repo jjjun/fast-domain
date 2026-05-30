@@ -108,6 +108,7 @@ proposal の metadata table では次の値を目安にします。
 - [035_mine_py_apply_repom_redis_env_helper.md](./035_mine_py_apply_repom_redis_env_helper.md)
 - [036_fast_domain_safe_invoke_tee_encoding.md](./036_fast_domain_safe_invoke_tee_encoding.md)
 - [037_mine_py_adopt_docker_autostart_env_overrides.md](./037_mine_py_adopt_docker_autostart_env_overrides.md)
+- [038_mine_py_frontend_youtube_delete_retry_contract.md](./038_mine_py_frontend_youtube_delete_retry_contract.md)
 
 ---
 
