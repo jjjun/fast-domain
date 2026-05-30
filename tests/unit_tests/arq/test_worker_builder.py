@@ -2,6 +2,8 @@ import sys
 import types
 from unittest.mock import Mock
 
+from repom.config import config as repom_config
+
 from fast_domain.arq.config import ArqConfig
 from fast_domain.arq.worker_builder import build_registry, build_worker_settings
 from fast_domain.config import config
@@ -85,6 +87,22 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs():
         ]
     finally:
         config.arq.cron_enabled = original
+
+
+def test_build_worker_settings_preserves_unauthenticated_redis(monkeypatch):
+    monkeypatch.setattr(repom_config.redis, "password", None)
+
+    worker_settings = build_worker_settings([], [])
+
+    assert worker_settings.redis_settings.password is None
+
+
+def test_build_worker_settings_passes_configured_redis_password(monkeypatch):
+    monkeypatch.setattr(repom_config.redis, "password", "redis-secret")
+
+    worker_settings = build_worker_settings([], [])
+
+    assert worker_settings.redis_settings.password == "redis-secret"
 
 
 def test_build_registry_loads_models_before_importing_arq_defs(monkeypatch):

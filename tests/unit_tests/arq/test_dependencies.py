@@ -30,6 +30,7 @@ class TestGetRedisPool:
                 mock_repom_config.redis.host = "localhost"
                 mock_repom_config.redis.port = 6379  # Mock: 標準ポート
                 mock_repom_config.redis.database = 0
+                mock_repom_config.redis.password = None
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings") as mock_redis_settings:
@@ -42,10 +43,44 @@ class TestGetRedisPool:
                             host="localhost",
                             port=6379,
                             database=0,
+                            password=None,
                         )
                         mock_create_pool.assert_called_once()
 
         # Cleanup
+        deps._redis_pool = None
+
+    @pytest.mark.asyncio
+    async def test_get_redis_pool_passes_configured_password(self):
+        """Redis Pool should authenticate when repom Redis config has a password."""
+        import fast_domain.arq.dependencies as deps
+
+        deps._redis_pool = None
+        mock_pool = AsyncMock()
+        mock_create_pool = AsyncMock(return_value=mock_pool)
+
+        with patch("fast_domain.config.config") as mock_fd_config:
+            mock_fd_config.arq.enable = True
+
+            with patch("repom.config.config") as mock_repom_config:
+                mock_repom_config.redis.host = "localhost"
+                mock_repom_config.redis.port = 6379
+                mock_repom_config.redis.database = 0
+                mock_repom_config.redis.password = "redis-secret"
+
+                with patch("arq.create_pool", mock_create_pool):
+                    with patch("arq.connections.RedisSettings") as mock_redis_settings:
+                        pool = await deps.get_redis_pool()
+
+                        assert pool == mock_pool
+                        mock_redis_settings.assert_called_once_with(
+                            host="localhost",
+                            port=6379,
+                            database=0,
+                            password="redis-secret",
+                        )
+                        mock_create_pool.assert_called_once()
+
         deps._redis_pool = None
 
     @pytest.mark.asyncio

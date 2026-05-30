@@ -71,6 +71,7 @@ async def get_redis_pool() -> "ArqRedis":
             host=repom_config.redis.host,
             port=repom_config.redis.port,
             database=repom_config.redis.database,
+            password=repom_config.redis.password or None,
         )
 
         logger.info(

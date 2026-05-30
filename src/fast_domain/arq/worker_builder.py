@@ -102,6 +102,7 @@ def build_worker_settings(
             host=repom_config.redis.host,
             port=repom_config.redis.port,
             database=repom_config.redis.database,
+            password=repom_config.redis.password or None,
         )
 
     return WorkerSettings

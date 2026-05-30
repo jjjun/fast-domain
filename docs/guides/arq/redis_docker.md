@@ -44,6 +44,11 @@ Updating `REDIS_PASSWORD` updates newly generated files and fresh containers.
 It does not rotate a running Redis instance by itself. Use the rotation task
 below for an existing running instance.
 
+The FastAPI Arq Redis pool and Arq worker both read
+`repom.config.config.redis.password`. After enabling or rotating a Redis
+password, restart API and worker processes with the final `REDIS_PASSWORD` so
+new connections authenticate to Redis.
+
 ## Lifecycle Tasks
 
 Generate compose and config files:
@@ -126,7 +131,7 @@ REDISCLI_AUTH="new-password" redis-cli -p 6381 ping
 ```
 
 Also verify the application and Arq worker start with the updated env or secret
-values.
+values. Both processes must see the final `REDIS_PASSWORD`.
 
 ## Local Runtime Setup
 
