@@ -76,10 +76,8 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ### 他 package / project への修正提案を書くとき
 
-必ず最初に:
-
-- `docs/proposals/README.md`
-- `docs/proposals/_template.md`
+issuekit のクロスプロジェクト提案を使う (`issuekit propose` で対象リポジトリの
+`docs/issues/incoming/` に提案を送る)。手順は `issuekit protocol` を参照。
 
 ## Codex 向け作業ルール
 
@@ -115,9 +113,11 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ### 5. proposal 運用
 
-- `fast-domain` だけでは完結しない論点は `docs/proposals/` を検討する
-- downstream project / 関連 package 向けの共有文書は `docs/proposals/README.md` の命名規則に従う
-- proposal が fast-domain 内部タスクに変わったら `docs/issues/active/` に落とし込む
+- `fast-domain` だけでは完結しない論点は issuekit のクロスプロジェクト提案
+  (`issuekit propose`) で対象リポジトリの `docs/issues/incoming/` に送る
+- 手順とフォーマットは `issuekit protocol` を参照する
+- 受け取った提案は `issuekit incoming` で確認し、採用するなら `issuekit adopt` で
+  `docs/issues/active/` の issue にする
 
 ### 6. 文字化け対応
 

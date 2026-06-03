@@ -20,7 +20,7 @@ guide への入口と Claude 向けの進め方だけを示します。
 - files: `docs/guides/files/README.md`
 - config_hook: `docs/guides/config_hook.md`
 - 新機能: `docs/guides/feature/feature_declaration_guide.md`
-- 他 package / project への提案: `docs/proposals/README.md`, `docs/proposals/_template.md`
+- 他 package / project への提案: issuekit のクロスプロジェクト提案 (`issuekit propose` で対象リポジトリの `docs/issues/incoming/` へ。手順は `issuekit protocol`)
 
 ## Runtime E2E
 
