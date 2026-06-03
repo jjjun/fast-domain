@@ -89,3 +89,4 @@ alembic/*
 
 # keep empty directories
 !.gitkeep
+issuekit.local.toml
