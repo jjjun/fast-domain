@@ -1,12 +1,10 @@
 ---
 id: 167
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-04
-completed: 
-assignee: codex
-stage: review
-implementer: codex
+completed: 2026-06-05
+stage: done
 origin: mine-py#0@ee19ec76
 title: Provide reusable interactive create-admin and password-reset CLIs in fast-domain auth
 ---
@@ -380,3 +378,10 @@ New tests follow the Transaction Rollback pattern in
 - Summary: Added shared auth CLI helpers, interactive create-admin/user-passwd console scripts, password reset helper, and integration coverage.
 - Branch: `main`
 - Commit: `8b39802`
+
+**Completed**: 2026-06-05
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed commit 8b39802 on main. Implementation matches the plan: new shared _cli.py (load_models_quietly, ensure_auth_users_table via inspect().has_table, prompt_email, prompt_password confirm, run_cli), reset_user_password helper mirroring create_admin_user session pattern (no enable/weak-password guard, no secret printed), interactive main()/build_parser added to create_admin.py with create_admin_user_sync and __main__ untouched, and two console scripts in pyproject.toml. Verification: `uv run pytest tests/integration_tests/test_user_passwd_command.py tests/integration_tests/test_create_admin_command.py` -> 19 passed; auth regression `pytest -k "auth or admin or passwd"` -> 232 passed, 5 skipped, 0 failed (sync admin-create task path intact); `uv run ruff check` -> All checks passed. Tests cover hash update, unknown email, non-admin reset, both CLI happy paths, confirmation mismatch, empty email, missing auth_users table, and assert no password/hash leaks to stdout. Approved.`
