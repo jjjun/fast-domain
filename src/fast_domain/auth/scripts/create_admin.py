@@ -145,5 +145,40 @@ def create_admin_user_sync() -> None:
         raise
 
 
+def build_parser():
+    """Build the interactive create-admin CLI parser."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Create an admin user interactively")
+    parser.add_argument("--email")
+    parser.add_argument("--display-name")
+    parser.add_argument(
+        "--password",
+        help="Prefer the interactive prompt to avoid shell history.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Interactive create-admin CLI entrypoint."""
+    from fast_domain.auth.scripts import _cli
+
+    args = build_parser().parse_args(argv)
+
+    def action() -> None:
+        _cli.load_models_quietly("create_admin_cli")
+        _cli.ensure_auth_users_table()
+        email = _cli.prompt_email(args.email)
+        password = _cli.prompt_password(args.password, label="admin password")
+        create_admin_user(
+            email=email,
+            password=password,
+            role="admin",
+            display_name=args.display_name,
+        )
+
+    return _cli.run_cli(action)
+
+
 if __name__ == "__main__":
     create_admin_user_sync()

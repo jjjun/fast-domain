@@ -1,0 +1,74 @@
+"""CLI helpers for resetting user passwords."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+
+
+def reset_user_password(email: str, password: str, session=None) -> None:
+    """Reset a user's password."""
+    from repom.database import _db_manager
+
+    from fast_domain.auth.manager import get_password_helper
+
+    hashed_password = get_password_helper().hash(password)
+
+    if session is None:
+        with _db_manager.get_sync_session() as session:
+            _set_password_in_session(
+                session=session,
+                email=email,
+                hashed_password=hashed_password,
+            )
+            session.commit()
+        return
+
+    _set_password_in_session(
+        session=session,
+        email=email,
+        hashed_password=hashed_password,
+    )
+
+
+def _set_password_in_session(session, email: str, hashed_password: str) -> None:
+    """Set a user's hashed password in the given session."""
+    from fast_domain.auth.models import User
+
+    user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    if user is None:
+        raise ValueError(f"User with email '{email}' does not exist.")
+
+    user.hashed_password = hashed_password
+    session.flush()
+
+    print("User password updated successfully!")
+    print(f"  Email: {email}")
+
+
+def build_parser():
+    """Build the user password reset CLI parser."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Reset a user's password interactively")
+    parser.add_argument("--email", required=True)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Interactive user password reset CLI entrypoint."""
+    from fast_domain.auth.scripts import _cli
+
+    args = build_parser().parse_args(argv)
+
+    def action() -> None:
+        _cli.load_models_quietly("user_passwd_cli")
+        _cli.ensure_auth_users_table()
+        email = _cli.prompt_email(args.email)
+        password = _cli.prompt_password(label="password")
+        reset_user_password(email=email, password=password)
+
+    return _cli.run_cli(action)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

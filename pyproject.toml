@@ -34,6 +34,8 @@ arq = ["arq>=0.28.0,<0.29.0"]
 
 [project.scripts]
 server = "fast_domain.run:main"
+create-admin = "fast_domain.auth.scripts.create_admin:main"
+user-passwd = "fast_domain.auth.scripts.user_passwd:main"
 e2e = "fast_domain.scripts.run_e2e:main"
 fast-domain-info = "fast_domain.info.cli:main"
 asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
