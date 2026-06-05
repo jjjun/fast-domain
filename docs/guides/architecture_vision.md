@@ -69,7 +69,7 @@ mkdir -p src/domains/notification/{models,repositories,services,api}
 # src/domains/notification/api/router.py
 
 # 3. 自動的にFast Domainが検出して読み込み
-uv run server
+uv run invoke server
 ```
 
 #### 2. **サービスとしての独立化**
@@ -169,7 +169,7 @@ Fast Domainは標準でOpenAPI 3.0スキーマを生成します：
 
 ```bash
 # サーバー起動
-uv run server
+uv run invoke server
 
 # OpenAPIドキュメント
 http://localhost:8110/docs          # Swagger UI

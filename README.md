@@ -27,7 +27,7 @@ uv sync
 ## 起動
 
 ```bash
-uv run server
+uv run invoke server
 ```
 
 または:
@@ -40,14 +40,14 @@ uv run python -m fast_domain.run
 
 ```bash
 export CONFIG_HOOK="myproject.config_hook:hook_config"
-uv run server
+uv run invoke server
 ```
 
 Windows PowerShell:
 
 ```powershell
 $env:CONFIG_HOOK = "myproject.config_hook:hook_config"
-uv run server
+uv run invoke server
 ```
 
 ## テスト

@@ -309,7 +309,7 @@ FAST_DOMAIN_SERVER_PORT=9000 uv run e2e video --cases all
 Enable cron and start a worker:
 
 ```bash
-FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run server
+FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run invoke server
 ```
 
 Disable local Docker bootstrap when using externally managed PostgreSQL / Redis:

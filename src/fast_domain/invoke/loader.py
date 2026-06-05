@@ -129,6 +129,9 @@ def _load_tasks_from_packages(
             if not hasattr(module, "__file__"):
                 continue
 
+            if getattr(module, "__fast_domain_skip_task_collection__", False):
+                continue
+
             tasks_found = _collect_tasks(module)
             if not tasks_found:
                 continue

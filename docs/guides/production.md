@@ -5,7 +5,7 @@ deploying a package that uses fast-domain.
 
 ## Uvicorn Entrypoint
 
-`uv run server` uses `fast_domain.run:main`.
+`uv run invoke server` uses `fast_domain.run:main`.
 
 - `config.exec_env == "dev"` enables uvicorn reload.
 - Any other `config.exec_env` value, including `prod` and `production`, disables uvicorn reload.

@@ -67,6 +67,24 @@ uv run invoke --list
 uv run invoke backup --destination=/var/backups
 ```
 
+## Operator Tasks
+
+fast-domain exposes common operator workflows as invoke tasks when
+`config.tasks.enable = True`:
+
+```bash
+uv run invoke server
+uv run invoke create-admin --email admin@example.com
+uv run invoke user-passwd --email user@example.com
+```
+
+- `server` launches `fast_domain.run.main` and prepares `PYTHONPATH` for uvicorn
+  reload children so `src.*` project imports remain resolvable.
+- `create-admin` delegates to `fast_domain.auth.scripts.create_admin.main`.
+  Omit `--email` or `--password` to use the interactive prompts.
+- `user-passwd` delegates to `fast_domain.auth.scripts.user_passwd.main` and
+  prompts for the new password.
+
 ## `track` と `api_enabled` の違い
 
 ### `track`
