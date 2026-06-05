@@ -1,12 +1,10 @@
 ---
 id: 169
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-05
-completed: 
-assignee: codex
-stage: review
-implementer: codex
+completed: 2026-06-05
+stage: done
 title: Upgrade pyjwt to 2.13.0 to clear 4 security advisories (Dependabot moderate)
 ---
 
@@ -130,3 +128,10 @@ during implementation. Prefer lockfile-only unless a floor is wanted.
 - Summary: Updated the impact note to acknowledge direct PyJWT call sites and their regression coverage while keeping the PyJWT 2.13.0 lockfile upgrade unchanged.
 - Branch: `main`
 - Commit: `51cf0dc`
+
+**Completed**: 2026-06-05
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed resubmitted issue 169. The previous Impact note now correctly acknowledges direct PyJWT call sites in src/fast_domain/auth/jwt.py and src/fast_domain/auth/ops.py, and states the 2.13.0 bump is API-compatible with regression coverage. Rechecked that only the issue document changed after the prior review, with no additional uv.lock or pyproject.toml changes. Verified uv run issuekit check-encoding and issuekit validate pass.`
