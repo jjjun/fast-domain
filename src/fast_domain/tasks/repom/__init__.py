@@ -2,6 +2,7 @@
 import importlib
 from typing import Optional, Type
 
+from invoke import Exit
 from repom import BaseRepository
 from repom.scripts.alembic_init import main as alembic_init_main
 from repom.scripts.alembic_reset import main as alembic_reset_main
@@ -12,7 +13,10 @@ from repom.scripts.debug_repository_queries import debug_repository_queries
 from repom.scripts.list_models import list_models as _list_models_impl
 from repom.scripts.repom_info import display_config as _display_repom_info
 
+from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
+
+_PRODUCTION_EXEC_ENVS = {"prod", "production"}
 
 
 def _exec_migrate(c):
@@ -81,8 +85,40 @@ def alembic_setup(c, message="init"):
     _exec_alembic_setup(c, message=message)
 
 
-def _exec_reset_migration(c, message="init"):
+def _print_reset_migration_plan(message):
+    print("repom.reset-migration is destructive and development-only.")
+    print("No changes were made. Re-run with --execute to perform these steps:")
+    print()
+    print("1. Reset Alembic state through repom (drops migration state and files).")
+    print(
+        "2. Create a new initial migration: "
+        f'uv run alembic revision --autogenerate -m "{message}"'
+    )
+    print("3. Apply migrations: uv run alembic upgrade head")
+
+
+def _allow_reset_migration_execution(execute, message):
+    exec_env = str(getattr(fast_domain_config, "exec_env", "") or "").strip().lower()
+    if exec_env in _PRODUCTION_EXEC_ENVS:
+        print(
+            "Error: repom.reset-migration is development-only and refuses to run "
+            f"when config.exec_env is {exec_env!r}."
+        )
+        print("No destructive work was performed.")
+        raise Exit(code=1)
+
+    if not execute:
+        _print_reset_migration_plan(message)
+        return False
+
+    return True
+
+
+def _exec_reset_migration(c, message="init", execute=False):
     """マイグレーションをリセット（実装部分）"""
+    if not _allow_reset_migration_execution(execute, message):
+        return
+
     # repom の alembic_reset を使用（テーブル削除 + ファイル削除）
     alembic_reset_main()
 
@@ -97,10 +133,15 @@ def _exec_reset_migration(c, message="init"):
     print("\n✓ Migration reset complete!")
 
 
-@task()
-def reset_migration(c, message="init"):
-    """マイグレーションをリセット（テーブル・ファイル削除 + 初期マイグレーション作成・適用）"""
-    _exec_reset_migration(c, message=message)
+@task(
+    help={
+        "message": "Migration message for the regenerated initial revision.",
+        "execute": "Actually perform the destructive development-only reset.",
+    },
+)
+def reset_migration(c, message="init", execute=False):
+    """Development-only destructive reset; dry run unless --execute is set."""
+    _exec_reset_migration(c, message=message, execute=execute)
 
 
 def _exec_backup():
