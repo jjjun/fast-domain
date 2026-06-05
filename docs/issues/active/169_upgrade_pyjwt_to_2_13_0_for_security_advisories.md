@@ -5,7 +5,7 @@ priority: medium
 created: 2026-06-05
 completed: 
 assignee: codex
-stage: implementing
+stage: review
 implementer: codex
 title: Upgrade pyjwt to 2.13.0 to clear 4 security advisories (Dependabot moderate)
 ---
@@ -124,3 +124,9 @@ during implementation. Prefer lockfile-only unless a floor is wanted.
 ## Review Feedback
 
 - P3: docs/issues/active/169_upgrade_pyjwt_to_2_13_0_for_security_advisories.md says "no pyjwt API used directly by fast-domain", but fast-domain imports and uses PyJWT directly in src/fast_domain/auth/jwt.py and src/fast_domain/auth/ops.py. Please update that Impact note to say no source changes are expected because the PyJWT 2.13.0 bump is API-compatible and direct auth/JWT call sites are covered by regression tests. Verification performed: uv tree --invert --package pyjwt, uv run python -c "import jwt; print(jwt.__version__)", uv run pip-audit, targeted auth/JWT pytest selection, uv run pytest -q, uv run issuekit check-encoding, issuekit validate.
+
+## Handoff
+
+- Summary: Updated the impact note to acknowledge direct PyJWT call sites and their regression coverage while keeping the PyJWT 2.13.0 lockfile upgrade unchanged.
+- Branch: `main`
+- Commit: `51cf0dc`
