@@ -1,12 +1,10 @@
 ---
 id: 170
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-05
-completed: 
-assignee: codex
-stage: review
-implementer: codex
+completed: 2026-06-05
+stage: done
 origin: mine-py#0@28649b69
 title: Harden repom.reset-migration invoke safety contract
 ---
@@ -91,3 +89,10 @@ would duplicate public surface before there is a concrete fast-domain need.
 - Summary: Added a dry-run-by-default execute guard for repom.reset-migration, production exec_env refusal, help text, and unit coverage for dry-run, execute, and prod refusal paths.
 - Branch: `main`
 - Commit: `260d7f2`
+
+**Completed**: 2026-06-05
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed issue 170 implementation against the local issue scope. The existing repom.reset-migration task is hardened without adding a duplicate public task: it defaults to dry-run, requires --execute for destructive work, refuses prod/production exec_env before work, and keeps the reset/revision/upgrade sequence unchanged when allowed. Verified uv run pytest tests/unit_tests/tasks -q, uv run invoke repom.reset-migration --help, uv run issuekit check-encoding, and issuekit validate.`
