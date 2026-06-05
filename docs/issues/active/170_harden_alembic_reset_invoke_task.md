@@ -5,7 +5,7 @@ priority: medium
 created: 2026-06-05
 completed: 
 assignee: codex
-stage: implementing
+stage: review
 implementer: codex
 origin: mine-py#0@28649b69
 title: Harden repom.reset-migration invoke safety contract
@@ -85,3 +85,9 @@ would duplicate public surface before there is a concrete fast-domain need.
 - Origin: `mine-py#0@28649b69`
 - Incoming proposal: `docs/issues/incoming/adopted/mine_py__0__harden_alembic_reset_invoke_task.md`
 - Current task: `src/fast_domain/tasks/repom/__init__.py`
+
+## Handoff
+
+- Summary: Added a dry-run-by-default execute guard for repom.reset-migration, production exec_env refusal, help text, and unit coverage for dry-run, execute, and prod refusal paths.
+- Branch: `main`
+- Commit: `260d7f2`
