@@ -1,12 +1,10 @@
 ---
 id: 168
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-05
-completed: 
-assignee: codex
-stage: review
-implementer: codex
+completed: 2026-06-05
+stage: done
 origin: mine-py#0@f33bed11
 title: Provide server/create-admin/user-passwd as fast-domain invoke tasks (auto-registered via feature declaration) so consumers need no wrapper scripts
 ---
@@ -332,3 +330,10 @@ unit tests (pass a dummy context, e.g. `None`, since the bodies do not use `c`).
 - Summary: Added root-level invoke tasks for server, create-admin, and user-passwd; removed colliding console scripts; updated docs/tooling and unit coverage.
 - Branch: `main`
 - Commit: `084adc5`
+
+**Completed**: 2026-06-05
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed commit 084adc5 on main. Matches the invoke-only plan and improves on it. New src/fast_domain/invoke/tasks/ops.py defines server/create-admin/user-passwd as thin wrappers: server prepends config.root_path to PYTHONPATH (idempotent) for the uvicorn reload child then calls run.main; create-admin/user-passwd build argv and delegate to the existing #167 auth CLI main(), raising invoke.Exit(code) on non-zero. To get TOP-LEVEL task names (uv run invoke server, not ops.server), codex re-exported the three tasks from invoke/tasks/__init__.py and added a generic __fast_domain_skip_task_collection__ guard in loader.py so the ops submodule is not collected twice -- a sound deviation from the plan's plain import. Console scripts server/create-admin/user-passwd removed from pyproject [project.scripts] (invoke-only; underlying modules kept since create_admin_user_sync, the auth tasks, and run.main still use them). Docs/tooling updated (.vscode/tasks.json, README, production.md, config_hook.md, architecture_vision.md, invoke/README.md) from `uv run server` to `uv run invoke server`; docs/issues history untouched. Verification: uv run pytest tests/unit_tests/invoke/test_ops_tasks.py -> 7 passed (root discovery incl. negative ops.* assertions, argv delegation + prompt path, Exit on failure, required-email, PYTHONPATH idempotency); full invoke suite tests/unit_tests/invoke -> 117 passed (loader skip-flag did not break existing collection); uv run invoke --list shows top-level server/create-admin/user-passwd (existing auth.create-admin is a separate namespace, no collision); ruff check on the four changed source/test files -> All checks passed (the 21 repo-wide ruff errors are pre-existing in alembic/versions, submod/repom, tasks.py, and the pre-existing test_registry.py, none in this diff). Approved.`
