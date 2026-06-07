@@ -1,12 +1,10 @@
 ---
 id: 171
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-07
-completed: 
-assignee: codex
-stage: implementing
-implementer: codex
+completed: 2026-06-07
+stage: done
 origin: mine-py#0@e5c84801
 title: Add task log name pattern exclusion
 ---
@@ -83,3 +81,16 @@ Matching rules:
 - Adopted proposal: `docs/issues/incoming/adopted/mine_py__0__add_task_log_name_pattern_exclusion.md`
 - Origin: `mine-py#0@e5c84801`
 - Forwarded origin: `mine-js-monorepo#0@22f057a7`
+
+## Handoff
+
+- Summary: Added exclude_task_name_patterns query support for task logs using escaped whole-name LIKE patterns, with repository and route coverage for combined exclusions, pagination/count behavior, and OpenAPI exposure.
+- Branch: `main`
+- Commit: `c3017d6`
+
+**Completed**: 2026-06-07
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed commit c3017d6. Verified pattern and combined exclusions, pagination/count behavior, OpenAPI exposure, issue validation, and encoding with: uv run pytest tests/unit_tests/invoke/test_invoke_repository.py -v; uv run pytest tests/integration_tests/invoke/test_invoke_routes.py -v; issuekit validate; uv run issuekit check-encoding.`
