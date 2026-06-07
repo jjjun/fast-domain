@@ -80,6 +80,32 @@ def sample_task_logs(db_manager, setup_task_logs_table):
     return log_ids
 
 
+@pytest.fixture
+def task_log_filter_logs(db_manager, setup_task_logs_table):
+    names = [
+        "zoo-media.collect",
+        "prefix-zoo-media.collect",
+        "zoo-media.transcript",
+        "zoo-media",
+        "other.task",
+    ]
+
+    with db_manager.get_sync_transaction() as session:
+        for name in names:
+            session.add(
+                TaskLog(
+                    task_name=name,
+                    status=TaskStatus.success.value,
+                    error_type="",
+                    message=f"{name} completed",
+                    pid=1000,
+                )
+            )
+        session.flush()
+
+    return names
+
+
 def test_list_task_logs(client, sample_task_logs):
     response = client.get("/tasks/logs")
 
@@ -140,6 +166,48 @@ def test_list_task_logs_order_by(client, sample_task_logs):
     data = response.json()
     ids = [item["id"] for item in data["items"]]
     assert ids == sorted(ids)
+
+
+def test_list_task_logs_excludes_task_name_patterns_before_pagination_and_count(
+    client,
+    task_log_filter_logs,
+):
+    response = client.get(
+        "/tasks/logs",
+        params={
+            "exclude_task_name_patterns": "zoo-media.*",
+            "offset": 1,
+            "limit": 1,
+            "order_by": "id:asc",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 3
+    assert [item["task_name"] for item in data["items"]] == ["zoo-media"]
+
+
+def test_list_task_logs_combines_exact_and_pattern_exclusions(
+    client,
+    task_log_filter_logs,
+):
+    response = client.get(
+        "/tasks/logs",
+        params=[
+            ("exclude_task_name_patterns", "zoo-media.*"),
+            ("exclude_task_names", "other.task"),
+            ("order_by", "id:asc"),
+        ],
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["task_name"] for item in data["items"]] == [
+        "prefix-zoo-media.collect",
+        "zoo-media",
+    ]
+    assert data["total"] == 2
 
 
 def test_get_task_log(client, sample_task_logs):
@@ -305,6 +373,23 @@ def test_openapi_exposes_task_logs_order_by_enum(client):
         "finished_at:asc",
         "finished_at:desc",
     ]
+
+
+def test_openapi_exposes_task_log_pattern_exclusion_query(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
+    pattern_param = next(
+        param for param in parameters if param["name"] == "exclude_task_name_patterns"
+    )
+
+    array_schema = pattern_param["schema"]["anyOf"][0]
+    assert pattern_param["in"] == "query"
+    assert array_schema["type"] == "array"
+    assert array_schema["items"]["type"] == "string"
+    assert pattern_param["schema"]["default"] == []
 
 
 def test_post_invoke_tasks_run_success(client):

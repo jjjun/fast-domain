@@ -6,7 +6,7 @@ import pytest
 from repom.database import DatabaseManager
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.repository import TaskLogRepository
+from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 
 
 @pytest.fixture
@@ -64,6 +64,32 @@ def sample_task_logs(db_manager, setup_task_logs_table):
             session.add(log)
         session.flush()
     return logs
+
+
+@pytest.fixture
+def pattern_task_logs(db_manager, setup_task_logs_table):
+    names = [
+        "zoo-media.collect",
+        "prefix-zoo-media.collect",
+        "zoo-media.transcript",
+        "zoo-media",
+        "other.task",
+    ]
+    with db_manager.get_sync_transaction() as session:
+        logs = [
+            TaskLog(
+                task_name=name,
+                status=TaskStatus.success.value,
+                error_type="",
+                message=f"{name} completed",
+                pid=1000,
+            )
+            for name in names
+        ]
+        for log in logs:
+            session.add(log)
+        session.flush()
+    return names
 
 
 def test_find_by_task_name(db_manager, sample_task_logs):
@@ -171,6 +197,49 @@ def test_find_error_logs_with_limit(db_manager, sample_task_logs):
 
         assert len(logs) == 1
         assert logs[0].error_type != ""
+
+
+def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_logs):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            exclude_task_name_patterns=["zoo-media.*"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.id.asc())
+
+        assert [log.task_name for log in logs] == [
+            "prefix-zoo-media.collect",
+            "zoo-media",
+            "other.task",
+        ]
+
+
+def test_task_name_exact_and_pattern_exclusions_combine(db_manager, pattern_task_logs):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            exclude_task_names=["other.task"],
+            exclude_task_name_patterns=["zoo-media.*"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.id.asc())
+
+        assert [log.task_name for log in logs] == [
+            "prefix-zoo-media.collect",
+            "zoo-media",
+        ]
+
+
+def test_task_name_wildcard_to_like_escapes_sql_wildcards():
+    assert (
+        TaskLogRepository._task_name_wildcard_to_like("zoo-media.*")
+        == "zoo-media.%"
+    )
+    assert (
+        TaskLogRepository._task_name_wildcard_to_like("literal_%")
+        == "literal\\_\\%"
+    )
 
 
 def test_repository_pattern_a(db_manager, setup_task_logs_table):

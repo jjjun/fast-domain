@@ -29,6 +29,13 @@ class TaskLogFilterParams(FilterParams):
     exclude_task_names: Optional[List[str]] = Field(
         default=[], description="除外するタスク名のリスト"
     )
+    exclude_task_name_patterns: Optional[List[str]] = Field(
+        default=[],
+        description=(
+            "Exclude task names by whole-name wildcard patterns. "
+            "'*' matches zero or more characters."
+        ),
+    )
 
 
 class TaskLogRepository(BaseRepository[TaskLog]):
@@ -137,4 +144,22 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         if params.exclude_task_names:
             filters.append(~self.model.task_name.in_(params.exclude_task_names))
 
+        if params.exclude_task_name_patterns:
+            for pattern in params.exclude_task_name_patterns:
+                filters.append(
+                    ~self.model.task_name.like(
+                        self._task_name_wildcard_to_like(pattern),
+                        escape="\\",
+                    )
+                )
+
         return filters
+
+    @staticmethod
+    def _task_name_wildcard_to_like(pattern: str) -> str:
+        escaped = (
+            pattern.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        return escaped.replace("*", "%")
