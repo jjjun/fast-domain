@@ -14,6 +14,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = False
         mock_config.tasks.enable = False
         mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
         mock_repom_register.return_value = []
 
         assert load_lifecycle_hooks() is None
@@ -27,6 +28,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = True
         mock_config.tasks.enable = False
         mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
         mock_repom_register.return_value = []
 
         with patch("fast_domain.arq.bootstrap.redis_bootstrap_lifespan"), patch(
@@ -43,6 +45,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = False
         mock_config.tasks.enable = True
         mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
         mock_repom_register.return_value = []
 
         combined = load_lifecycle_hooks()
@@ -58,6 +61,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = False
         mock_config.tasks.enable = False
         mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
 
         mock_module = MagicMock()
         mock_module.test_func = MagicMock()
@@ -74,6 +78,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = False
         mock_config.tasks.enable = False
         mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
 
         with pytest.raises(ValueError):
             load_lifecycle_hooks()
@@ -89,6 +94,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = False
         mock_config.tasks.enable = False
         mock_config.db.postgres_docker_auto_start = True
+        mock_config.ai.enable = False
         mock_repom_register.return_value = []
 
         with patch("fast_domain.db.bootstrap.postgres_bootstrap_lifespan"):
@@ -111,6 +117,7 @@ class TestLoadLifecycleHooks:
         mock_config.arq.enable = True
         mock_config.tasks.enable = True
         mock_config.db.postgres_docker_auto_start = True
+        mock_config.ai.enable = False
         mock_repom_register.return_value = [repom_lifespan]
 
         with patch(

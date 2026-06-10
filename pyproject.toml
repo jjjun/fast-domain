@@ -31,6 +31,9 @@ dependencies = [
 
 [project.optional-dependencies]
 arq = ["arq>=0.28.0,<0.29.0"]
+ai = [
+    "mcp>=1.2.0",
+]
 
 [project.scripts]
 e2e = "fast_domain.scripts.run_e2e:main"

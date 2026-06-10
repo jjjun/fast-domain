@@ -94,6 +94,10 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Runtime Info Guide](./info/README.md)
 - [Files Guide](./files/README.md)
 
+### AI (MCP) を触るとき
+
+- [AI (MCP) Guide](./ai/README.md)
+
 ### 横断的な仕組みを確認するとき
 
 - [Repository Pattern Guide](./repository_pattern_guide.md)
@@ -110,6 +114,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - `assets`
 - `info`
 - `files`
+- `ai`
 
 ## あわせて読む repom docs
 

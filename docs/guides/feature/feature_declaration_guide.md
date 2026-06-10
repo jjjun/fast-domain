@@ -194,6 +194,24 @@ FeatureDeclaration(
 - 混合戦略（一部static、一部dynamic）
 - 有効化: `config.info.enable == True`
 
+### `ai` - インプロセス MCP サーバ（拡張可能）
+
+```python
+FeatureDeclaration(
+    name="ai",
+    enabled_attr="ai.enable",
+    router_path_attr="ai.router_path",
+)
+```
+
+**説明:**
+- ルーター: 動的に `config.ai.router_path` から取得（既定 `fast_domain.ai.api`）
+- 有効化: `config.ai.enable == True`（既定は無効）
+- MCP ツールパッケージの探索は `FeatureDeclaration` ではなく `ai` feature 自身が
+  `config.ai.tool_packages` を読んで行う（共有 dataclass にツール用フィールドは追加しない）
+- mount や lifecycle は `ai_lifespan`（`load_lifecycle_hooks` が `config.ai.enable`
+  のときに登録）で処理される。詳細は [AI (MCP) Guide](../ai/README.md) を参照
+
 ## 🔄 解決メカニズム
 
 Feature Declaration システムは router / task / Arq definition / model の

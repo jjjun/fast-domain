@@ -213,6 +213,13 @@ def load_lifecycle_hooks() -> Callable | None:
         lifecycle_funcs.append(task_registry_lifespan)
         _get_logger().info("Auto-registered task registry lifecycle")
 
+    # 4b. Auto-register ai feature (in-process MCP server) lifecycle (if enabled)
+    if getattr(getattr(config, "ai", None), "enable", False):
+        from fast_domain.ai.api import ai_lifespan
+
+        lifecycle_funcs.append(ai_lifespan)
+        _get_logger().info("Auto-registered ai (MCP) lifecycle")
+
     # 5. Load user-defined lifecycle hooks
     for hook in config.lifecycle_hooks:
         try:

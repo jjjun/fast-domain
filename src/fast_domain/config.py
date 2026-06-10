@@ -7,6 +7,7 @@ from typing import List, Optional, Set
 from basekit.config_hook import Config, get_config_from_hook
 from basekit.discovery import normalize_paths
 
+from fast_domain.ai.config import AiConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
@@ -33,6 +34,7 @@ class FastDomainConfig(Config):
     assets: AssetConfig = field(default_factory=AssetConfig)
     files: FileConfig = field(default_factory=FileConfig)
     info: InfoConfig = field(default_factory=InfoConfig)
+    ai: AiConfig = field(default_factory=AiConfig)
 
     docs_url: str | None = field(default="/docs")
     redoc_url: str | None = field(default="/redoc")
