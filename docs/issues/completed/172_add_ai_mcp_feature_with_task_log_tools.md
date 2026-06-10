@@ -1,12 +1,10 @@
 ---
 id: 172
-status: in_progress
+status: completed
 priority: medium
 created: 2026-06-10
-completed: 
-assignee: claude
-stage: implementing
-implementer: claude
+completed: 2026-06-10
+stage: done
 title: Add ai feature exposing an in-process MCP server with read-only task log tools
 ---
 
@@ -219,3 +217,41 @@ the existing serialized shapes:
 - `docs/guides/repository_pattern_guide.md` (repository instantiation)
 - `src/fast_domain/invoke/service.py`, `src/fast_domain/invoke/repository.py`
 - Downstream consumer: mine-py (sole consumer; tool contract decided for it)
+
+## Handoff
+
+- Summary: Implemented the ai feature: an in-process MCP server mounted as a streamable HTTP ASGI sub-app, off by default via config.ai.enable.
+
+Key pieces:
+- feature_registry: added ai FeatureDeclaration using router_path_attr=ai.router_path (no new shared FeatureDeclaration field).
+- config: added AiConfig (in fast_domain/ai/config.py, following the per-feature config pattern like AssetConfig/InfoConfig) and wired FastDomainConfig.ai.
+- ai/registry.py: @mcp_tool decorator + module-level registry; registration is idempotent (keyed by name).
+- ai/server.py: bridges the library-agnostic registry to a low-level mcp Server, exposes a stateless streamable-HTTP (json_response) ASGI app, and owns the session-manager task group via mcp_session_lifespan. Sync tool handlers are offloaded to a worker thread.
+- ai/api: registers built-in tools, imports config.ai.tool_packages (assets-style dynamic discovery), and mounts the auth-guarded ASGI app at config.ai.mount_path via ai_lifespan. Mounting is done on the app (not via include_router, which drops Starlette Mounts) and wired through load_lifecycle_hooks when config.ai.enable.
+- ai/api/auth_guard.py: ASGI guard applying the same admin role as the REST task endpoints, reusing the JWT strategy + user manager. It resolves the user via the app's get_async_db_session override when present (so tests sharing a rolled-back tx work) and a fresh repom async session otherwise. Enforces only when config.auth.enable.
+- ai/tools/task_logs.py: list_task_logs, get_task_log, summarize_task_log_failures delegating to TaskLogRepository/TaskLogFilterParams and returning TaskLog.to_dict() (REST parity, incl. message and option_json[traceback]).
+
+Dependency: official mcp SDK pinned under an optional [ai] extra (mcp>=1.2.0; resolved 1.27.2).
+
+Docs: new docs/guides/ai/README.md; updated docs/guides/README.md and feature_declaration_guide.md.
+
+Tests: tests/unit_tests/ai (registry idempotency + tool parity/grouping) and tests/integration_tests/ai (mount present/absent, auth 401/403/200, tool_packages discovery). Also updated test_lifecycle_hooks mock-config tests to set ai.enable=False (mirrors how arq/tasks flags are set).
+
+Verification:
+- uv run pytest tests/unit_tests/ai tests/integration_tests/ai -v: 19 passed.
+- uv run pytest --no-cov: 1171 passed, 11 skipped (no regressions).
+- uv run issuekit check-encoding: passed. issuekit validate: passed (0 warnings).
+- ruff check on new files: passed.
+
+Note for reviewer: AiConfig lives in fast_domain/ai/config.py (imported into config.py) rather than literally inside config.py, to match the established per-feature config pattern. Mounting is performed on the app via a lifespan rather than a discovered APIRouter because FastAPI include_router drops Starlette Mount routes (verified); documented in the ai guide. summarize_task_log_failures reuses repo._build_filters to combine the task-name filter with an optional created_at window without re-deriving filters.
+
+Runtime E2E (video/youtube) not run: no assets/ffprobe/yt-dlp code was touched, so it is out of scope for this change.
+- Branch: `main`
+- Commit: `232c519e8074332733c6b55ae6184651f0b2ae48`
+
+**Completed**: 2026-06-10
+
+## Completion Notes
+
+- Approved by codex.
+- Verification: `Reviewed commit 232c519 against the issue. Verified: ai FeatureDeclaration added with router_path_attr=ai.router_path (no new shared-dataclass field); AiConfig in fast_domain/ai/config.py wired into FastDomainConfig, off by default; @mcp_tool registry is idempotent (keyed by name); server.py bridges the registry to a low-level mcp Server as a stateless streamable-HTTP ASGI app with sync handlers offloaded to a worker thread; ai_lifespan registers built-in tools, imports config.ai.tool_packages (assets-style discovery), and mounts the auth-guarded app at config.ai.mount_path; auth_guard enforces the REST-equivalent admin role only when auth is enabled; task_logs tools delegate to TaskLogRepository/TaskLogFilterParams and return TaskLog.to_dict() with REST parity including option_json[traceback]. Confirmed repom BaseRepository exposes find(params/filters, **kwargs), count_by_params, get_by_id. Confirmed router discovery treats fast_domain.ai.api as a no-op (no router attribute) so enabling the feature does not break startup; the real mount is via the lifespan. mcp pinned under optional [ai] extra. Ran: uv run pytest tests/unit_tests/ai tests/integration_tests/ai tests/unit_tests/test_lifecycle_hooks.py -> 27 passed; issuekit validate -> passed (0 warnings); uv run issuekit check-encoding -> passed.`
