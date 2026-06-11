@@ -1,14 +1,17 @@
 # AI (MCP) ガイド
 
-`ai` feature は、FastAPI アプリ内にインプロセスの MCP サーバを mount し、
-AI エージェント（Claude Code や下流の mine-py エージェントなど）が
+`ai` feature は、AI エージェント（Claude Code や下流の mine-py エージェントなど）が
 タスク実行履歴をツール経由で調査できるようにする統合レイヤーです。
+ツールレジストリとサーバコアは transport 非依存で、fast-domain は現在 2 つの
+transport を提供します。
 
-- デフォルトは無効（`config.ai.enable = False`）
-- MCP streamable HTTP transport を ASGI サブアプリとして `config.ai.mount_path`
-  （既定 `/mcp`）に mount
-- 既存の repom セッション管理・config_hook 解決・auth を再利用（別プロセスを立てない）
-- stdio transport は本 feature では実装しない（ローカル専用エージェント向けは別 issue）
+- **streamable HTTP**: FastAPI アプリ内にインプロセスで `config.ai.mount_path`
+  （既定 `/mcp`）に mount。リモート/共有のサービス公開向け。
+- **stdio**: `fast-domain-mcp` console script によるローカル専用エージェント向けの
+  スタンドアロン transport。アプリ起動不要で、ローカルのタスクログ DB に直結する。
+
+組み込みツールは読み取り専用で、既存の repom セッション管理・config_hook 解決を
+再利用します（別プロセスのサービスを立てない）。
 
 ## 設定 (`config.ai`)
 
@@ -24,9 +27,9 @@ class AiConfig:
 
 | フィールド | 意味 |
 |---|---|
-| `enable` | feature の有効/無効。`config.ai.enable == True` で mount される |
+| `enable` | HTTP mount の有効/無効。`config.ai.enable == True` で mount される。**stdio entrypoint は gate しない** |
 | `router_path` | Feature Declaration の動的 router 解決先（`fast_domain.ai.api`） |
-| `mount_path` | MCP ASGI アプリの mount パス（既定 `/mcp`） |
+| `mount_path` | MCP ASGI アプリ（streamable HTTP）の mount パス（既定 `/mcp`） |
 | `tool_packages` | 下流リポジトリが追加するツールパッケージ（import 副作用で登録） |
 | `expose_builtin_task_log_tools` | 組み込みのタスクログツールを登録するか |
 
@@ -45,10 +48,11 @@ class AiConfig:
 fast_domain/ai/
 ├── config.py            # AiConfig
 ├── registry.py          # @mcp_tool デコレータ + モジュールレベルのレジストリ
-├── server.py            # MCP server 構築 + streamable HTTP ASGI + session lifespan
+├── server.py            # transport 非依存の MCP server 構築 + streamable HTTP ASGI/session
+├── stdio.py             # ローカル専用のスタンドアロン stdio runner
 ├── api/
 │   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
-│   └── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード
+│   └── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 └── tools/
     └── task_logs.py     # 組み込みの読み取り専用タスクログツール
 ```
@@ -56,13 +60,16 @@ fast_domain/ai/
 - **registry.py**: `ToolDefinition`（name / description / input_schema / handler）と
   `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新（再 import で重複しない）。
   MCP ライブラリに依存しない。
-- **server.py**: レジストリを low-level MCP `Server` にブリッジし、stateless な
-  streamable HTTP（`json_response=True`）の ASGI アプリとして公開。sync ハンドラは
-  ワーカースレッドへ退避し、ブロッキング DB 処理がイベントループを止めないようにする。
+- **server.py**: レジストリを low-level MCP `Server` にブリッジする。`build_mcp_server()`
+  は transport 非依存で、HTTP は `StreamableHTTPSessionManager` に、stdio は SDK の
+  stdio transport に同じ server を載せる。sync ハンドラはワーカースレッドへ退避し、
+  ブロッキング DB 処理がイベントループを止めないようにする。
 - **api/auth_guard.py**: FastAPI の `Depends` は ASGI `Mount` には効かないため、
-  mount を ASGI ガードで保護。REST のタスク系エンドポイントと同じ `admin` ロールを要求し、
-  同じ JWT strategy / user manager を再利用する。`config.auth.enable` が偽のときは
-  アプリ全体と同様に enforcement しない。
+  **HTTP mount のみ** を ASGI ガードで保護。REST のタスク系エンドポイントと同じ
+  `admin` ロールを要求し、同じ JWT strategy / user manager を再利用する。
+  `config.auth.enable` が偽のときはアプリ全体と同様に enforcement しない。
+- **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
+  実行する。FastAPI/ASGI には依存しない。
 
 ## ツールは presentation adapter
 
@@ -82,10 +89,46 @@ MCP ツールは薄い presentation adapter です。リポジトリへ直接ア
 
 ミューテーション系ツール（再実行など）と mine-py 固有ツールは本 feature の対象外です。
 
+## stdio transport（ローカルエージェント）
+
+タスクログが存在するホスト上で、オペレータがローカルに MCP クライアントを動かす
+ケースでは stdio entrypoint を使います。
+
+```bash
+uv run fast-domain-mcp
+```
+
+codex の MCP サーバ設定例:
+
+```json
+{
+  "command": "uv",
+  "args": ["run", "fast-domain-mcp"],
+  "env": {
+    "CONFIG_HOOK": "mine_py.config_hook:hook_config"
+  }
+}
+```
+
+`env` は fast-domain 自身では省略可能です。下流プロジェクトは `CONFIG_HOOK` を
+設定することで、自分の hook で `config.ai.tool_packages` を構成し、fast-domain を
+fork せずにプロジェクト固有ツールを登録できます。
+
+stdio プロセスは **ローカル信頼境界の内側** です。オペレータがプロジェクトディレクトリ
+内で自分の OS 権限で明示的に起動するため、admin JWT ガードは使わず、
+`config.ai.enable = True` も要求しません（プロセス起動自体が opt-in）。一方で
+`config.ai.expose_builtin_task_log_tools` と `config.ai.tool_packages` は引き続き尊重します。
+
+DB 選択は既存の fast-domain/repom の設定経路を使います。`fast_domain.config` を
+import した時点で `CONFIG_HOOK` と `config.init()` が適用されます。`REPOM_DATABASE_URL`
+/ `DB_TYPE` / `SQLITE_DB_PATH` / `SQLITE_DB_FILE` などの runtime override は
+`docs/guides/config_hook.md` を参照してください。
+
 ## 下流リポジトリ（mine-py）からのツール追加
 
 mine-py は fast-domain を fork せずに、`config_hook` で `config.ai.tool_packages` を
 設定するだけで独自ツールを追加できます。`assets.task_packages` の動的解決と同じ考え方です。
+この discovery 経路は HTTP / stdio の両 transport で共通です。
 
 ```python
 # mine-py の config_hook
@@ -113,6 +156,7 @@ def my_tool(arguments: dict) -> dict:
 
 MCP サーバライブラリは公式の `mcp` Python SDK を採用し、オプションの extra
 `ai` の下にピン留めしています（AI を使わないインストールを軽量に保つため）。
+HTTP mount でも `fast-domain-mcp` でも、この extra のインストールが前提です。
 
 ```bash
 uv sync --extra ai
@@ -122,7 +166,8 @@ uv sync --extra ai
 
 - Unit: レジストリの冪等性、`@mcp_tool` が期待どおりの `ToolDefinition` を返すこと、
   組み込みツールが REST と同じシリアライズ形を返すこと（`TaskLog.to_dict()` とのパリティ）。
-  `tests/unit_tests/ai/`
+  transport 非依存のサーバコアは、サブプロセスを立てずに in-memory MCP ストリームで
+  検証する。`tests/unit_tests/ai/`
 - Integration: `config.ai.enable=True` で `mount_path` に mount されること、
   auth enforcement（未認証は 401、非 admin は 403、admin は 200）、
   `tool_packages` の import によって下流ツールがレジストリに現れること。
@@ -135,5 +180,6 @@ uv run pytest tests/unit_tests/ai tests/integration_tests/ai -v
 ## 関連
 
 - [Feature Declaration Guide](../feature/feature_declaration_guide.md)
+- [Config Hook Guide](../config_hook.md)
 - [Tracked Task](../invoke/tracked_task.md)
 - [Repository Pattern Guide](../repository_pattern_guide.md)

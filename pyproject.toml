@@ -38,6 +38,7 @@ ai = [
 [project.scripts]
 e2e = "fast_domain.scripts.run_e2e:main"
 fast-domain-info = "fast_domain.info.cli:main"
+fast-domain-mcp = "fast_domain.ai.stdio:main"
 asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 
 [dependency-groups]
