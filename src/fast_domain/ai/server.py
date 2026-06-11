@@ -9,7 +9,10 @@ the FastAPI application.
 from __future__ import annotations
 
 import contextlib
+import datetime as _dt
 import inspect
+import json
+from decimal import Decimal
 from typing import Any, AsyncIterator, Dict
 
 import anyio
@@ -20,6 +23,28 @@ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from fast_domain.ai.registry import get_registered_tools, get_tool
 
 MCP_SERVER_NAME = "fast-domain-ai"
+
+
+def _json_default(obj: Any) -> Any:
+    """Coerce non-JSON-native values returned by tools into serializable forms.
+
+    Tool handlers delegate to existing serializers such as ``TaskLog.to_dict()``,
+    which return live ``datetime`` objects. The MCP SDK serializes tool results
+    to JSON, so those must be reduced to JSON-native types here rather than in
+    every tool (this also covers downstream tool packages uniformly).
+    """
+    if isinstance(obj, (_dt.datetime, _dt.date, _dt.time)):
+        return obj.isoformat()
+    if isinstance(obj, _dt.timedelta):
+        return obj.total_seconds()
+    if isinstance(obj, Decimal):
+        return float(obj)
+    return str(obj)
+
+
+def _to_json_safe(result: Any) -> Any:
+    """Round-trip a tool result so it contains only JSON-native types."""
+    return json.loads(json.dumps(result, default=_json_default))
 
 # The active session manager for the currently running app. It is created and
 # torn down by ``mcp_session_lifespan`` because a StreamableHTTPSessionManager
@@ -51,9 +76,11 @@ def build_mcp_server() -> Server:
 
         handler = definition.handler
         if inspect.iscoroutinefunction(handler):
-            return await handler(arguments)
-        # Offload sync handlers (which run blocking DB work) to a worker thread.
-        return await anyio.to_thread.run_sync(handler, arguments)
+            result = await handler(arguments)
+        else:
+            # Offload sync handlers (blocking DB work) to a worker thread.
+            result = await anyio.to_thread.run_sync(handler, arguments)
+        return _to_json_safe(result)
 
     return server
 

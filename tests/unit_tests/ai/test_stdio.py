@@ -104,6 +104,54 @@ async def test_memory_transport_calls_registered_sync_tool(monkeypatch):
     assert json.loads(result.content[0].text) == result.structuredContent
 
 
+async def test_memory_transport_serializes_datetime_tool_result(monkeypatch):
+    async def run_sync_inline(func, *args, **kwargs):
+        return func(*args)
+
+    monkeypatch.setattr(
+        "fast_domain.ai.server.anyio.to_thread.run_sync",
+        run_sync_inline,
+    )
+
+    from datetime import datetime, timezone
+
+    moment = datetime(2026, 6, 11, 9, 30, tzinfo=timezone.utc)
+
+    @mcp_tool(
+        name="datetime_tool",
+        description="Returns a datetime like TaskLog.to_dict() does.",
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    )
+    def datetime_tool(arguments):
+        return {"created_at": moment, "items": [{"updated_at": moment}]}
+
+    server = build_mcp_server()
+
+    async with create_client_server_memory_streams() as (
+        client_streams,
+        server_streams,
+    ):
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(
+                server.run,
+                server_streams[0],
+                server_streams[1],
+                server.create_initialization_options(),
+            )
+            async with ClientSession(client_streams[0], client_streams[1]) as session:
+                await session.initialize()
+                result = await session.call_tool("datetime_tool", {})
+
+            task_group.cancel_scope.cancel()
+
+    assert result.isError is False
+    payload = json.loads(result.content[0].text)
+    assert payload == {
+        "created_at": moment.isoformat(),
+        "items": [{"updated_at": moment.isoformat()}],
+    }
+
+
 def test_main_registers_tools_before_starting_stdio(monkeypatch):
     from fast_domain.ai import stdio
 
