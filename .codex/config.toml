@@ -1,3 +1,7 @@
 [mcp_servers.issuekit]
 command = "issuekit-mcp"
 args = []
+
+[mcp_servers.fast-domain-mcp]
+command = "uv"
+args = ["run", "fast-domain-mcp"]

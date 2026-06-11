@@ -3,6 +3,10 @@
     "issuekit": {
       "command": "issuekit-mcp",
       "args": []
+    },
+    "fast-domain-mcp": {
+      "command": "uv",
+      "args": ["run", "fast-domain-mcp"]
     }
   }
 }
