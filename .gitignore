@@ -85,6 +85,7 @@ alembic.ini
 alembic/*
 !alembic/versions/
 !alembic/versions/*.py
+.claude/settings.local.json
 # ==========
 
 # keep empty directories

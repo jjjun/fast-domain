@@ -1,10 +1,1 @@
-{
-  "permissions": {
-    "allow": [
-      "Read(//c/Users/jj/Desktop/workspace_main/projects/repom/repom/_/**)",
-      "Bash(issuekit info *)",
-      "Bash(issuekit generate-indexes *)",
-      "Bash(issuekit validate *)"
-    ]
-  }
-}
+{}
