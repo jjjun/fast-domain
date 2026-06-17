@@ -130,6 +130,33 @@ mine-py は fast-domain を fork せずに、`config_hook` で `config.ai.tool_p
 設定するだけで独自ツールを追加できます。`assets.task_packages` の動的解決と同じ考え方です。
 この discovery 経路は HTTP / stdio の両 transport で共通です。
 
+### 最小手順
+
+1. 下流リポジトリに MCP ツール用 package を作る。
+2. `config_hook` で `config.ai.tool_packages` にその package を追加する。
+3. package import 時に `@mcp_tool(...)` が実行されるよう、`__init__.py` か配下 module で
+   ツール定義を import する。
+4. ローカルエージェント向けは `uv run fast-domain-mcp`、共有公開向けは
+   `config.ai.enable = True` による HTTP mount を使う。
+5. ツール handler は既存の service / repository / task API に委譲し、MCP 固有の
+   presentation adapter に留める。
+
+推奨構成:
+
+```text
+mine_py/
+├── config_hook.py
+└── ai_tools/
+    ├── __init__.py
+    ├── task_logs.py      # 任意: fast-domain 組み込みツールを補助する mine-py 固有ツール
+    └── domain_tools.py   # 任意: mine-py の domain service に委譲するツール
+```
+
+`config_hook` では、HTTP mount を使う場合だけ `config.ai.enable = True` が必要です。
+stdio は `fast-domain-mcp` プロセスを明示起動すること自体が opt-in なので、
+`config.ai.enable` では gate されません。ただし stdio でも `tool_packages` と
+`expose_builtin_task_log_tools` は同じように読まれます。
+
 ```python
 # mine-py の config_hook
 def hook_config(config):
@@ -138,19 +165,80 @@ def hook_config(config):
     return config
 ```
 
+`tool_packages` は package import の副作用で登録します。複数 module に分ける場合は、
+`__init__.py` から import しておきます。
+
 ```python
-# mine_py/ai_tools/__init__.py（import 副作用で登録）
+# mine_py/ai_tools/__init__.py
+from . import domain_tools  # noqa: F401
+from . import task_logs  # noqa: F401
+```
+
+```python
+# mine_py/ai_tools/domain_tools.py
 from fast_domain.ai.registry import mcp_tool
 
 @mcp_tool(
-    name="my_tool",
-    description="...",
-    input_schema={"type": "object", "properties": {...}},
+    name="mine_py_get_item_summary",
+    description="Return a compact summary for a mine-py item.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "item_id": {"type": "integer", "description": "Target item id."},
+        },
+        "required": ["item_id"],
+        "additionalProperties": False,
+    },
 )
-def my_tool(arguments: dict) -> dict:
-    ...
-    return {...}
+def get_item_summary(arguments: dict) -> dict:
+    item_id = int(arguments["item_id"])
+    # Delegate to mine-py service/repository code here.
+    return {
+        "item_id": item_id,
+        "summary": "...",
+    }
 ```
+
+### ツール設計ルール
+
+- `name` は下流リポジトリ内で一意にし、衝突を避けるため `mine_py_...` のような prefix を使う。
+- `input_schema` は JSON Schema object として書き、`required` と
+  `additionalProperties: False` を明示する。
+- handler の引数は `dict`、戻り値は JSON 化できる `dict` にする。
+  `datetime` や `Decimal` は server bridge が JSON-safe に変換するが、公開 contract としては
+  string / number / boolean / array / object に寄せる。
+- DB や外部状態に触る処理は既存の service / repository に委譲し、MCP handler 内で
+  REST と別の business logic を再実装しない。
+- ローカル専用の stdio は admin JWT を要求しない。破壊的なミューテーション系ツールを
+  追加する場合は、下流リポジトリ側で明示的な安全策と運用ルールを設計する。
+
+### 動作確認
+
+下流リポジトリでは、まず `CONFIG_HOOK` つきで stdio server が起動できることを確認します。
+
+```bash
+CONFIG_HOOK=mine_py.config_hook:hook_config uv run fast-domain-mcp
+```
+
+PowerShell では次のように指定します。
+
+```powershell
+$env:CONFIG_HOOK = "mine_py.config_hook:hook_config"
+uv run fast-domain-mcp
+```
+
+Codex などの MCP client から使う場合は、クライアント設定の `env.CONFIG_HOOK` に
+下流リポジトリの hook を指定し、client 側の `list_tools` で追加 tool が見えることを
+確認します。HTTP mount を使う場合は `config.ai.enable = True` にしたうえでアプリを起動し、
+`config.ai.mount_path`（既定 `/mcp`）に admin 権限で接続します。
+
+### 下流リポジトリ側のテスト観点
+
+- Unit: `mine_py.ai_tools` を import した後、`fast_domain.ai.registry.get_tool()` で
+  期待する tool が登録されること。
+- Unit: handler 関数を直接呼び、入力 dict から既存 service / repository へ正しく委譲すること。
+- Integration: `CONFIG_HOOK` 適用後に `config.ai.get_tool_packages()` が期待する package を返すこと。
+- MCP smoke: in-memory MCP client/server か実 MCP client で `list_tools` と主要 tool call が通ること。
 
 ## 依存関係
 
