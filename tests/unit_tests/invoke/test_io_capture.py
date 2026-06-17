@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
-from fast_domain.invoke.io_capture import _Tee
+from fast_domain.invoke.io_capture import _Tee, capture_io
 
 
 class _OriginalStream:
@@ -85,3 +87,28 @@ def test_tee_fileno_delegates_to_original():
     tee = _Tee(_OriginalStream(is_tty=True, fileno_value=42), io.StringIO())
 
     assert tee.fileno() == 42
+
+
+def test_capture_io_isolates_concurrent_thread_output():
+    barrier = Barrier(2)
+
+    def run_capture(marker: str) -> str:
+        with capture_io() as captured:
+            barrier.wait(timeout=5)
+            for index in range(50):
+                print(f"{marker}:{index}")
+            return captured.get_combined()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(run_capture, "task-a")
+        second = executor.submit(run_capture, "task-b")
+
+    first_output = first.result(timeout=5)
+    second_output = second.result(timeout=5)
+
+    assert "task-a:0" in first_output
+    assert "task-a:49" in first_output
+    assert "task-b:" not in first_output
+    assert "task-b:0" in second_output
+    assert "task-b:49" in second_output
+    assert "task-a:" not in second_output
