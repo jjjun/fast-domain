@@ -4,8 +4,7 @@ status: in_progress
 priority: high
 created: 2026-06-19
 completed: 
-assignee: codex
-stage: implementing
+stage: review
 implementer: codex
 origin: mine-py#0@af036744
 title: Fix asset item update wiping common fields before save
@@ -88,3 +87,9 @@ This was discovered while investigating mine-py incoming proposal mine-js-monore
 ## Related Resources
 
 - Origin: `mine-py#0@af036744`
+
+## Handoff
+
+- Summary: Moved asset identity uniqueness check before common field mutation and added PATCH/PUT persistence regressions.
+- Branch: `main`
+- Commit: `372e0fb`
