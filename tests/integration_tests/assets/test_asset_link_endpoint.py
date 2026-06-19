@@ -1,3 +1,8 @@
+import pytest
+
+from fast_domain.assets.repositories.asset_item import AssetItemRepository
+
+
 def _create_link_asset(assets_api_client, **payload):
     data = {
         "title": "Official Site",
@@ -180,6 +185,89 @@ def test_update_link_asset(assets_api_client):
     assert data["item"]["url"] == "https://example.com/before"
     assert data["item"]["link_type"] == "reference"
     assert data["item"]["note"] == "Update Note"
+
+
+@pytest.mark.asyncio
+async def test_patch_link_asset_persists_common_fields(
+    assets_api_client,
+    async_db_test,
+):
+    create_response = _create_link_asset(
+        assets_api_client,
+        title="Before Patch",
+        url="https://example.com/patch-persist",
+        note="before note",
+        visibility="authenticated",
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "title": "After Patch",
+            "note": "after note",
+            "visibility": "public",
+        },
+    )
+
+    assert update_response.status_code == 200
+    updated_item = update_response.json()["item"]
+    assert updated_item["title"] == "After Patch"
+    assert updated_item["note"] == "after note"
+    assert updated_item["visibility"] == "public"
+
+    get_response = assets_api_client.get(f"/assets/items/{item_id}")
+    assert get_response.status_code == 200
+    fetched_item = get_response.json()["item"]
+    assert fetched_item["title"] == "After Patch"
+    assert fetched_item["note"] == "after note"
+    assert fetched_item["visibility"] == "public"
+
+    repo = AssetItemRepository(session=async_db_test)
+    stored_item = await repo.get_by_id(item_id)
+    assert stored_item is not None
+    assert stored_item.title == "After Patch"
+    assert stored_item.note == "after note"
+    assert stored_item.visibility.value == "public"
+
+
+@pytest.mark.asyncio
+async def test_put_link_asset_persists_common_fields(
+    assets_api_client,
+    async_db_test,
+):
+    create_response = _create_link_asset(
+        assets_api_client,
+        title="Before Put",
+        url="https://example.com/put-persist",
+        note="before note",
+        visibility="authenticated",
+    )
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+
+    update_response = assets_api_client.put(
+        f"/assets/items/{item_id}",
+        json={
+            "title": "After Put",
+            "note": "after put note",
+            "visibility": "public",
+        },
+    )
+
+    assert update_response.status_code == 200
+    updated_item = update_response.json()["item"]
+    assert updated_item["title"] == "After Put"
+    assert updated_item["note"] == "after put note"
+    assert updated_item["visibility"] == "public"
+
+    repo = AssetItemRepository(session=async_db_test)
+    stored_item = await repo.get_by_id(item_id)
+    assert stored_item is not None
+    assert stored_item.title == "After Put"
+    assert stored_item.note == "after put note"
+    assert stored_item.visibility.value == "public"
 
 
 def test_get_link_asset(assets_api_client):

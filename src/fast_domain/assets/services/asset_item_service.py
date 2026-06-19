@@ -64,6 +64,14 @@ class AssetItemService:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
 
         try:
+            identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
+            await AssetIdentityService.ensure_unique_identity(
+                self.asset_repo,
+                identity_type,
+                identity_key,
+                exclude_asset_id=asset.id,
+            )
+
             if getattr(update_model, "title", None) is not None:
                 asset.title = update_model.title.strip()
 
@@ -72,13 +80,6 @@ class AssetItemService:
             if hasattr(update_model, "visibility") and update_model.visibility is not None:
                 asset.visibility = update_model.visibility
 
-            identity_type, identity_key = AssetIdentityService.build_identity_for_asset(asset)
-            await AssetIdentityService.ensure_unique_identity(
-                self.asset_repo,
-                identity_type,
-                identity_key,
-                exclude_asset_id=asset.id,
-            )
             asset.identity_type = identity_type
             asset.identity_key = identity_key
 
