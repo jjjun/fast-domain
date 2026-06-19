@@ -1,9 +1,10 @@
 ---
 id: 176
-status: active
+status: completed
 priority: high
 created: 2026-06-19
-completed:
+completed: 2026-06-19
+stage: done
 origin: mine-py#0@e21cb914
 title: Use configured YouTube strategy in create-or-get helper
 ---
@@ -120,3 +121,14 @@ from `docs/guides/testing/assets_testing.md`.
 - `src/fast_domain/assets/services/asset_create_service.py`
 - `src/fast_domain/assets/strategies/__init__.py`
 - `src/fast_domain/assets/strategies/youtube_strategy.py`
+
+## Handoff
+
+- Summary: Implemented by codex via issuekit implement.
+
+**Completed**: 2026-06-19
+
+## Completion Notes
+
+- Approved configured YouTube strategy fix for create-or-get helper.
+- Verification: `Reviewed diff; UV_CACHE_DIR=/tmp/uv-cache uv run pytest tests/integration_tests/assets/test_asset_create_or_get_service.py --no-cov; UV_CACHE_DIR=/tmp/uv-cache uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov; UV_CACHE_DIR=/tmp/uv-cache uv run issuekit check-encoding; issuekit validate; git diff --check`

@@ -22,6 +22,7 @@ from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
+from fast_domain.config import config
 from fast_domain.exceptions import DuplicateResourceError
 
 pytestmark = pytest.mark.anyio
@@ -155,9 +156,69 @@ async def test_get_or_create_youtube_asset_reuses_active_asset_without_source_ov
     )
 
     assert asset.id == existing.id
+    assert asset.title == "Existing Video"
     assert asset.source == "first-domain"
+    assert asset.note == "existing note"
+    assert asset.visibility == AssetVisibility.AUTHENTICATED
+    assert asset.meta == {"existing": True}
+    assert asset.youtube.channel_name == "Existing Channel"
+    assert asset.youtube.duration_ms == 1000
     assert metadata["video_id"] == "dQw4w9WgXcQ"
     metadata_mock.assert_not_called()
+
+
+async def test_get_or_create_youtube_asset_uses_configured_metadata_fetcher(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def fake_youtube_metadata_fetcher(video_id: str):
+        assert video_id == "dQw4w9WgXcQ"
+        return {
+            "title": "Fetched YouTube Title",
+            "channel_title": "Fetched Channel",
+            "duration_seconds": 212,
+            "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        }
+
+    monkeypatch.setattr(config.assets, "youtube_api_key", "dummy-api-key")
+    monkeypatch.setattr(config.assets, "youtube_metadata_fetcher", fake_youtube_metadata_fetcher)
+
+    asset, metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="video-domain",
+    )
+
+    assert asset.title == "Fetched YouTube Title"
+    assert asset.source == "video-domain"
+    assert asset.youtube.video_id == "dQw4w9WgXcQ"
+    assert asset.youtube.youtube_url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert asset.youtube.channel_name == "Fetched Channel"
+    assert asset.youtube.duration_ms == 212000
+    assert asset.youtube.thumbnail_url == "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+    assert metadata["title"] == "Fetched YouTube Title"
+
+
+async def test_get_or_create_youtube_asset_uses_no_key_fallback_metadata(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(config.assets, "youtube_api_key", None)
+    monkeypatch.setattr(config.assets, "youtube_metadata_fetcher", None)
+
+    asset, metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b",
+        source="video-domain",
+    )
+
+    assert asset.title == "YouTube Video: Tvx-jhw2WJY"
+    assert asset.youtube.video_id == "Tvx-jhw2WJY"
+    assert asset.youtube.youtube_url == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
+    assert asset.youtube.channel_name == ""
+    assert asset.youtube.duration_ms == 0
+    assert asset.youtube.thumbnail_url == "https://img.youtube.com/vi/Tvx-jhw2WJY/maxresdefault.jpg"
+    assert metadata["title"] == ""
 
 
 async def test_get_or_create_youtube_asset_creates_when_only_deleted_duplicate_exists(

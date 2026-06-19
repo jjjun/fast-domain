@@ -94,7 +94,8 @@ class AssetCreateService:
             if existing is not None:
                 return existing, self._youtube_metadata_from_asset(existing)
 
-        metadata = await YoutubeStrategy().fetch_metadata_async(
+        youtube_strategy = StrategyFactory.get_strategy("youtube")
+        metadata = await youtube_strategy.fetch_metadata_async(
             youtube_url=video_url,
             video_id=video_id,
         )
