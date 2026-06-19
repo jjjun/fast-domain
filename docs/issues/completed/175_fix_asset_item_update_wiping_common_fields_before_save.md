@@ -1,11 +1,10 @@
 ---
 id: 175
-status: in_progress
+status: completed
 priority: high
 created: 2026-06-19
-completed: 
-stage: review
-implementer: codex
+completed: 2026-06-19
+stage: done
 origin: mine-py#0@af036744
 title: Fix asset item update wiping common fields before save
 ---
@@ -93,3 +92,10 @@ This was discovered while investigating mine-py incoming proposal mine-js-monore
 - Summary: Moved asset identity uniqueness check before common field mutation and added PATCH/PUT persistence regressions.
 - Branch: `main`
 - Commit: `372e0fb`
+
+**Completed**: 2026-06-19
+
+## Completion Notes
+
+- Verified asset item common field update fix and PATCH/PUT persistence regressions.
+- Verification: `uv run pytest tests/unit_tests/assets/test_asset_item_service.py tests/integration_tests/assets/test_asset_link_endpoint.py --no-cov; uv run issuekit check-encoding; issuekit validate`
