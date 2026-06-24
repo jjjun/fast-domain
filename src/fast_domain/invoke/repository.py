@@ -26,6 +26,15 @@ class TaskLogFilterParams(FilterParams):
         None, description="エラーがあるログのみを取得（True の場合）"
     )
 
+    created_at_from: Optional[datetime] = Field(
+        None,
+        description="Include task logs with created_at greater than or equal to this date-time.",
+    )
+    created_at_to: Optional[datetime] = Field(
+        None,
+        description="Include task logs with created_at less than this date-time.",
+    )
+
     exclude_task_names: Optional[List[str]] = Field(
         default=[], description="除外するタスク名のリスト"
     )
@@ -139,6 +148,12 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         # タスク名の部分一致
         if params.task_name is not None:
             filters.append(self.model.task_name.contains(params.task_name))
+
+        if params.created_at_from is not None:
+            filters.append(self.model.created_at >= params.created_at_from)
+
+        if params.created_at_to is not None:
+            filters.append(self.model.created_at < params.created_at_to)
 
         # 除外するタスク名（NOT IN）
         if params.exclude_task_names:

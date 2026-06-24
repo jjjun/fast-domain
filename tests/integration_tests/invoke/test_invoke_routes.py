@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -106,6 +107,38 @@ def task_log_filter_logs(db_manager, setup_task_logs_table):
     return names
 
 
+@pytest.fixture
+def task_log_range_logs(db_manager, setup_task_logs_table):
+    start = datetime(2026, 6, 24, 0, 0, tzinfo=timezone.utc)
+    end = datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)
+    rows = [
+        (
+            "range.before",
+            datetime(2026, 6, 23, 23, 59, tzinfo=timezone.utc),
+        ),
+        ("range.today_a", datetime(2026, 6, 24, 0, 0, tzinfo=timezone.utc)),
+        ("range.today_b", datetime(2026, 6, 24, 12, 0, tzinfo=timezone.utc)),
+        ("range.today_c", datetime(2026, 6, 24, 23, 59, tzinfo=timezone.utc)),
+        ("range.after", datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)),
+    ]
+
+    with db_manager.get_sync_transaction() as session:
+        for task_name, created_at in rows:
+            session.add(
+                TaskLog(
+                    task_name=task_name,
+                    status=TaskStatus.success.value,
+                    error_type="",
+                    message=f"{task_name} completed",
+                    pid=1000,
+                    created_at=created_at,
+                )
+            )
+        session.flush()
+
+    return {"start": start, "end": end}
+
+
 def test_list_task_logs(client, sample_task_logs):
     response = client.get("/tasks/logs")
 
@@ -208,6 +241,27 @@ def test_list_task_logs_combines_exact_and_pattern_exclusions(
         "zoo-media",
     ]
     assert data["total"] == 2
+
+
+def test_list_task_logs_filters_created_at_range_before_pagination_and_count(
+    client,
+    task_log_range_logs,
+):
+    response = client.get(
+        "/tasks/logs",
+        params={
+            "created_at_from": task_log_range_logs["start"].isoformat(),
+            "created_at_to": task_log_range_logs["end"].isoformat(),
+            "offset": 1,
+            "limit": 1,
+            "order_by": "id:asc",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 3
+    assert [item["task_name"] for item in data["items"]] == ["range.today_b"]
 
 
 def test_get_task_log(client, sample_task_logs):
@@ -390,6 +444,25 @@ def test_openapi_exposes_task_log_pattern_exclusion_query(client):
     assert array_schema["type"] == "array"
     assert array_schema["items"]["type"] == "string"
     assert pattern_param["schema"]["default"] == []
+
+
+def test_openapi_exposes_task_log_created_at_range_queries(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
+
+    for name in ("created_at_from", "created_at_to"):
+        param = next(param for param in parameters if param["name"] == name)
+        param_schema = param["schema"]
+        date_time_schema = next(
+            item for item in param_schema["anyOf"] if item.get("type") == "string"
+        )
+
+        assert param["in"] == "query"
+        assert date_time_schema["format"] == "date-time"
+        assert any(item.get("type") == "null" for item in param_schema["anyOf"])
 
 
 def test_post_invoke_tasks_run_success(client):

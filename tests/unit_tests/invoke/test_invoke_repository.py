@@ -1,6 +1,7 @@
 """TaskLogRepository の単体テスト"""
 
 import os
+from datetime import datetime, timezone
 
 import pytest
 from repom.database import DatabaseManager
@@ -90,6 +91,47 @@ def pattern_task_logs(db_manager, setup_task_logs_table):
             session.add(log)
         session.flush()
     return names
+
+
+@pytest.fixture
+def created_at_task_logs(db_manager, setup_task_logs_table):
+    start = datetime(2026, 6, 24, 0, 0, tzinfo=timezone.utc)
+    end = datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)
+    rows = [
+        (
+            "range.before",
+            TaskStatus.success.value,
+            datetime(2026, 6, 23, 23, 59, tzinfo=timezone.utc),
+        ),
+        ("range.start", TaskStatus.success.value, start),
+        (
+            "range.middle",
+            TaskStatus.error.value,
+            datetime(2026, 6, 24, 12, 0, tzinfo=timezone.utc),
+        ),
+        ("range.end", TaskStatus.success.value, end),
+        (
+            "range.after",
+            TaskStatus.error.value,
+            datetime(2026, 6, 25, 0, 1, tzinfo=timezone.utc),
+        ),
+    ]
+
+    with db_manager.get_sync_transaction() as session:
+        for task_name, status, created_at in rows:
+            session.add(
+                TaskLog(
+                    task_name=task_name,
+                    status=status,
+                    error_type="ValueError" if status == TaskStatus.error.value else "",
+                    message=f"{task_name} seeded",
+                    pid=1000,
+                    created_at=created_at,
+                )
+            )
+        session.flush()
+
+    return {"start": start, "end": end}
 
 
 def test_find_by_task_name(db_manager, sample_task_logs):
@@ -229,6 +271,72 @@ def test_task_name_exact_and_pattern_exclusions_combine(db_manager, pattern_task
             "prefix-zoo-media.collect",
             "zoo-media",
         ]
+
+
+def test_created_at_from_includes_lower_bound(db_manager, created_at_task_logs):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            created_at_from=created_at_task_logs["start"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+
+        assert [log.task_name for log in logs] == [
+            "range.start",
+            "range.middle",
+            "range.end",
+            "range.after",
+        ]
+
+
+def test_created_at_to_excludes_upper_bound(db_manager, created_at_task_logs):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            created_at_to=created_at_task_logs["end"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+
+        assert [log.task_name for log in logs] == [
+            "range.before",
+            "range.start",
+            "range.middle",
+        ]
+
+
+def test_created_at_range_is_half_open(db_manager, created_at_task_logs):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            created_at_from=created_at_task_logs["start"],
+            created_at_to=created_at_task_logs["end"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+
+        assert [log.task_name for log in logs] == [
+            "range.start",
+            "range.middle",
+        ]
+
+
+def test_created_at_range_combines_with_status_filter(
+    db_manager,
+    created_at_task_logs,
+):
+    with db_manager.get_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            status=TaskStatus.error.value,
+            created_at_from=created_at_task_logs["start"],
+            created_at_to=created_at_task_logs["end"],
+        )
+
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+
+        assert [log.task_name for log in logs] == ["range.middle"]
 
 
 def test_task_name_wildcard_to_like_escapes_sql_wildcards():
