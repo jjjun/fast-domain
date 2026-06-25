@@ -348,6 +348,56 @@ def test_get_invoke_tasks_has_metadata_fields(client):
     assert "api_enabled" in first_task
 
 
+def test_get_invoke_tasks_returns_arq_cron_schedule(client):
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
+        mock_list.return_value = [
+            TaskMetadata(
+                name="backup",
+                api_enabled=True,
+                arq_cron={"hour": 3, "minute": 0},
+            )
+        ]
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data[0]["arq_cron"] == {"hour": 3, "minute": 0}
+    assert data[0]["arq_random"] is None
+
+
+def test_get_invoke_tasks_returns_arq_random_schedule(client):
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
+        mock_list.return_value = [
+            TaskMetadata(
+                name="crawl-feed",
+                api_enabled=True,
+                arq_random={"runs": 5, "window": "1d"},
+            )
+        ]
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data[0]["arq_cron"] is None
+    assert data[0]["arq_random"] == {"runs": 5, "window": "1d"}
+
+
+def test_get_invoke_tasks_returns_null_schedule_fields_when_unscheduled(client):
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
+        mock_list.return_value = [
+            TaskMetadata(
+                name="backup",
+                api_enabled=True,
+            )
+        ]
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data[0]["arq_cron"] is None
+    assert data[0]["arq_random"] is None
+
+
 def test_get_invoke_tasks_handles_registry_metadata(client):
     with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
         mock_list.return_value = [
@@ -463,6 +513,19 @@ def test_openapi_exposes_task_log_created_at_range_queries(client):
         assert param["in"] == "query"
         assert date_time_schema["format"] == "date-time"
         assert any(item.get("type") == "null" for item in param_schema["anyOf"])
+
+
+def test_openapi_exposes_task_metadata_schedule_fields(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
+
+    for field_name in ("arq_cron", "arq_random"):
+        field_schema = properties[field_name]
+        assert any(item.get("type") == "object" for item in field_schema["anyOf"])
+        assert any(item.get("type") == "null" for item in field_schema["anyOf"])
 
 
 def test_post_invoke_tasks_run_success(client):

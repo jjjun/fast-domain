@@ -21,6 +21,15 @@ class TaskMetadataResponse(BaseModel):
     api_enabled: bool = Field(False, description="API 経由実行が許可されているか")
     is_running: bool = Field(False, description="現在実行中かどうか")
 
+    arq_cron: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Read-only arq cron schedule metadata declared on the task.",
+    )
+    arq_random: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Read-only arq random-window schedule metadata declared on the task.",
+    )
+
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
@@ -29,6 +38,8 @@ class TaskMetadataResponse(BaseModel):
                 "track": True,
                 "api_enabled": True,
                 "is_running": False,
+                "arq_cron": {"hour": 3, "minute": 0},
+                "arq_random": None,
             }
         }
     )
