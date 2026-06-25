@@ -11,6 +11,7 @@ from repom.config import config as repom_config
 from fast_domain.arq.invoke_bridge import (
     register_invoke_task_crons,
     register_invoke_task_jobs,
+    register_invoke_task_random,
     resolve_invoke_tasks,
 )
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
@@ -79,6 +80,10 @@ def build_registry(
     )
     resolved_tasks = resolve_invoke_tasks(package_names=resolved_task_package_names)
     register_invoke_task_crons(
+        registry,
+        tasks=resolved_tasks,
+    )
+    register_invoke_task_random(
         registry,
         tasks=resolved_tasks,
     )

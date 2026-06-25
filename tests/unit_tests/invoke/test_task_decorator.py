@@ -179,6 +179,50 @@ class TestTaskDecorator:
             def invalid_task(c):
                 pass
 
+    def test_task_with_arq_random_metadata(self):
+        @task(arq_random={"runs": 5, "window": "1d"})
+        def random_task(c):
+            pass
+
+        assert random_task.arq_random == {"runs": 5, "window": "1d"}
+
+    def test_task_without_arq_random_sets_none(self):
+        @task
+        def regular_task(c):
+            pass
+
+        assert regular_task.arq_random is None
+
+    def test_task_with_arq_cron_and_arq_random_raises(self):
+        with pytest.raises(TypeError, match="mutually exclusive"):
+            @task(arq_cron={"minute": 0}, arq_random={"runs": 1, "window": "1d"})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_random_type_raises(self):
+        with pytest.raises(TypeError, match="arq_random must be a dict"):
+            @task(arq_random="invalid")
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_random_key_raises(self):
+        with pytest.raises(TypeError, match="unsupported keys: min_gap"):
+            @task(arq_random={"runs": 5, "window": "1d", "min_gap": "30m"})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_non_positive_arq_random_runs_raises(self):
+        with pytest.raises(TypeError, match="runs must be a positive int"):
+            @task(arq_random={"runs": 0, "window": "1d"})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_random_window_raises(self):
+        with pytest.raises(TypeError, match="window is invalid"):
+            @task(arq_random={"runs": 5, "window": "daily"})
+            def invalid_task(c):
+                pass
+
     def test_task_with_arq_job_metadata(self):
         @task(api_enabled=True, arq_job={"timeout": 900, "max_tries": 1})
         def api_task(c):

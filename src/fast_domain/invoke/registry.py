@@ -28,6 +28,7 @@ class TaskMetadata:
     api_enabled: bool = False
     is_running: bool = False
     arq_cron: Optional[Dict[str, Any]] = None
+    arq_random: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> dict:
         d = {
@@ -39,6 +40,8 @@ class TaskMetadata:
         }
         if self.arq_cron is not None:
             d["arq_cron"] = dict(self.arq_cron)
+        if self.arq_random is not None:
+            d["arq_random"] = dict(self.arq_random)
         return d
 
 
@@ -96,6 +99,8 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             api_enabled = bool(getattr(task_obj, "api_enabled", False))
             arq_cron_raw = getattr(task_obj, "arq_cron", None)
             arq_cron = dict(arq_cron_raw) if arq_cron_raw else None
+            arq_random_raw = getattr(task_obj, "arq_random", None)
+            arq_random = dict(arq_random_raw) if arq_random_raw else None
 
             if api_enabled:
                 api_metadata.append(
@@ -105,6 +110,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
                         track=bool(getattr(task_obj, "should_track", False)),
                         api_enabled=True,
                         arq_cron=arq_cron,
+                        arq_random=arq_random,
                     )
                 )
 

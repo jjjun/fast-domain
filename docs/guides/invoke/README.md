@@ -111,6 +111,69 @@ uv run invoke user-passwd --email user@example.com
 | False | True | TaskLog 記録なし | TaskLog 記録あり |
 | True | True | TaskLog 記録あり | TaskLog 記録あり |
 
+## Arq スケジュール実行
+
+invoke task は `arq_cron` または `arq_random` metadata を宣言すると、arq
+worker 起動時に自動登録されます。どちらも `config.tasks.task_packages` または
+feature declaration で解決された task package から収集されます。
+
+### 固定 cron 実行
+
+`arq_cron` は arq の `cron()` 登録へそのまま渡す固定時刻の schedule です。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_cron={"hour": 12, "minute": 6})
+def cleanup(c):
+    """毎日 12:06 UTC に実行する"""
+    ...
+```
+
+### ランダム window 実行
+
+`arq_random` は「window ごとに N 回、ランダムな時刻で実行する」ための
+metadata です。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_random={"runs": 5, "window": "1d"})
+def crawl_feed(c):
+    """1 日に 5 回、ランダムな時刻で実行する"""
+    ...
+```
+
+- `runs`: window 内で実行する回数。正の整数のみ指定できます。
+- `window`: planner の周期とランダム抽選範囲。`"1d"`、または `"12h"` /
+  `"6h"` / `"1h"` のように 24 時間を割り切れる hour window を指定できます。
+- window の開始時刻と job id の window key は UTC 固定で計算します。
+- `arq_cron` と `arq_random` は同じ task に同時指定できません。同時指定した場合は
+  decorator 評価時に `TypeError` になります。
+
+内部的には、`arq_random` は window 開始時刻に動く planner cron を 1 つ登録します。
+planner は window 内の random offset を `runs` 個計算し、対象 task を実行する
+deferred job を `ArqRedis.enqueue_job(..., _defer_by=<seconds>)` で enqueue します。
+待機中の job は Redis の arq queue に保持され、worker slot を占有しません。
+TaskLog は planner 実行時ではなく、deferred job が発火して task body を実行するときに
+作成されます。
+
+運用上の注意:
+
+- deferred job は Redis に保存されるため、Redis restart をまたいで保持するには Redis
+  persistence が必要です。
+- planner cron が window 開始時に動かなかった場合、その window の random job は作成されません。
+- random offset は近い時刻に偏る可能性があります。同時実行に敏感な task では worker
+  concurrency や task 側の排他制御を考慮してください。
+
+今後の拡張候補:
+
+- `active_hours`: 例 `active_hours=[9, 21]` のように抽選範囲を時間帯へ制限する。
+- `min_gap`: 例 `min_gap="30m"` のように実行間隔の下限を設ける。
+- ranged `runs`: 例 `runs=[3, 7]` のように実行回数自体をランダム化する。
+
 ## API の task registry
 
 API は毎回 task package を再探索せず、startup 時に build した task registry を参照します。
@@ -142,3 +205,4 @@ uv run invoke tasks.refresh-registry
 - [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issues/completed/022_invoke_api_task_exposure_control.md)
 - [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
 - [Issue #071: API 経由の非同期タスク実行](../../issues/completed/071_async_task_execution_via_api.md)
+- [Issue #178: Add random N-times-per-window scheduling for invoke tasks](../../issues/active/178_invoke_arq_random_window_scheduling.md)

@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+from random import Random
 from typing import Iterable
 
 from invoke import Task
 
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.schedule import (
+    floor_utc_window_start,
+    format_window_key,
+    generate_random_offsets,
+    get_window_start_cron,
+    parse_window_seconds,
+)
 from fast_domain.invoke.service import (
     execute_task_object,
     get_task_tracking_settings,
@@ -125,6 +134,129 @@ def register_invoke_task_crons(
             minute=arq_cron.get("minute"),
             timeout=arq_cron.get("timeout"),
             max_tries=arq_cron.get("max_tries"),
+        )
+
+
+# ── Random-window schedules (planner cron -> deferred task jobs) ─────────────
+
+RANDOM_JOB_NAME_PREFIX = "invoke_random_task:"
+RANDOM_PLANNER_NAME_PREFIX = "invoke_random_planner:"
+
+
+def get_invoke_random_job_name(task_name: str) -> str:
+    """Return the arq deferred execution job name for a random invoke task."""
+    return f"{RANDOM_JOB_NAME_PREFIX}{task_name}"
+
+
+def get_invoke_random_planner_name(task_name: str) -> str:
+    """Return the arq planner cron name for a random invoke task."""
+    return f"{RANDOM_PLANNER_NAME_PREFIX}{task_name}"
+
+
+def get_random_deferred_job_id(
+    task_name: str,
+    window_key: str,
+    index: int,
+) -> str:
+    """Return the stable deferred job id used for idempotent planning."""
+    return f"{task_name}:{window_key}:{index}"
+
+
+def create_invoke_random_task(task_name: str, task_obj: Task):
+    """Create an arq job function that executes a random-scheduled task."""
+
+    async def invoke_random_runner(ctx):
+        result = await asyncio.to_thread(
+            execute_task_object,
+            task_obj,
+            task_name=task_name,
+            kwargs={},
+            require_api_enabled=False,
+            tracking_mode="task",
+        )
+        return result.to_dict()
+
+    invoke_random_runner.__name__ = (
+        f"invoke_random_{task_name.replace('.', '_').replace('-', '_')}"
+    )
+    return invoke_random_runner
+
+
+def create_invoke_random_planner_task(
+    task_name: str,
+    arq_random: dict,
+    *,
+    rng: Random | None = None,
+    now_factory=None,
+):
+    """Create an arq cron function that enqueues random deferred executions."""
+    runs = arq_random["runs"]
+    window_seconds = parse_window_seconds(arq_random["window"])
+    deferred_job_name = get_invoke_random_job_name(task_name)
+
+    async def invoke_random_planner(ctx):
+        redis = ctx["redis"]
+        now = (
+            now_factory()
+            if now_factory is not None
+            else datetime.now(timezone.utc)
+        )
+        window_start = floor_utc_window_start(now, window_seconds)
+        window_key = format_window_key(window_start)
+        offsets = generate_random_offsets(runs, window_seconds, rng=rng)
+        scheduled = []
+
+        for index, offset in enumerate(offsets):
+            job_id = get_random_deferred_job_id(task_name, window_key, index)
+            job = await redis.enqueue_job(
+                deferred_job_name,
+                _defer_by=offset,
+                _job_id=job_id,
+            )
+            scheduled.append(
+                {
+                    "job_id": job_id,
+                    "defer_by": offset,
+                    "enqueued": job is not None,
+                }
+            )
+
+        return {
+            "task_name": task_name,
+            "window_key": window_key,
+            "scheduled": scheduled,
+        }
+
+    invoke_random_planner.__name__ = (
+        f"invoke_random_planner_{task_name.replace('.', '_').replace('-', '_')}"
+    )
+    return invoke_random_planner
+
+
+def register_invoke_task_random(
+    registry,
+    *,
+    package_names: Iterable[str] | None = None,
+    tasks: list[tuple[str, Task]] | None = None,
+) -> None:
+    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
+
+    for task_name, task_obj in tasks:
+        arq_random = getattr(task_obj, "arq_random", None)
+        if not arq_random:
+            continue
+
+        registry.job(
+            create_invoke_random_task(task_name, task_obj),
+            name=get_invoke_random_job_name(task_name),
+        )
+
+        hour, minute = get_window_start_cron(arq_random["window"])
+        registry.cron(
+            create_invoke_random_planner_task(task_name, arq_random),
+            name=get_invoke_random_planner_name(task_name),
+            hour=hour,
+            minute=minute,
         )
 
 

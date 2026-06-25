@@ -70,6 +70,8 @@ def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]
             track=metadata.track,
             api_enabled=metadata.api_enabled,
             is_running=metadata.name in running_names,
+            arq_cron=metadata.arq_cron,
+            arq_random=metadata.arq_random,
         )
         for metadata in snapshot.api_metadata
     ]

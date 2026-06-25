@@ -1,12 +1,20 @@
 import asyncio
+from datetime import datetime, timezone
+from random import Random
+from types import SimpleNamespace
 
 import pytest
 
 from fast_domain.arq.invoke_bridge import (
     create_invoke_cron_task,
     create_invoke_job_task,
+    create_invoke_random_planner_task,
+    create_invoke_random_task,
+    get_invoke_random_job_name,
+    get_invoke_random_planner_name,
     register_invoke_task_crons,
     register_invoke_task_jobs,
+    register_invoke_task_random,
     resolve_invoke_tasks,
 )
 from fast_domain.arq.worker_registry import WorkerRegistry
@@ -72,6 +80,35 @@ def test_register_invoke_task_jobs_passes_arq_job_metadata():
     assert registry.jobs[1].max_tries is None
 
 
+def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
+    @task(arq_random={"runs": 5, "window": "12h"})
+    def random_task(c):
+        pass
+
+    @task
+    def regular(c):
+        pass
+
+    registry = WorkerRegistry()
+
+    register_invoke_task_random(
+        registry,
+        tasks=[
+            ("ops.random-task", random_task),
+            ("ops.regular", regular),
+        ],
+    )
+
+    assert [job.name for job in registry.jobs] == [
+        "invoke_random_task:ops.random-task",
+    ]
+    assert [cron_job.name for cron_job in registry.cron_jobs] == [
+        "invoke_random_planner:ops.random-task",
+    ]
+    assert registry.cron_jobs[0].hour == {0, 12}
+    assert registry.cron_jobs[0].minute == 0
+
+
 def test_resolve_invoke_tasks_uses_explicit_tasks_without_discovery(monkeypatch):
     explicit_tasks = [("ops.explicit", object())]
 
@@ -113,6 +150,107 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
     assert result["status"] == "success"
     assert result["stdout"] == "ok"
     assert result["task_log_id"] == 1
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
+    @task(track=True, arq_random={"runs": 2, "window": "1d"})
+    def scattered(c):
+        pass
+
+    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+        assert task_obj is scattered
+        assert task_name == "ops.scattered"
+        assert kwargs == {}
+        assert require_api_enabled is False
+        assert tracking_mode == "task"
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+
+    runner = create_invoke_random_task("ops.scattered", scattered)
+    result = await runner({})
+
+    assert result["status"] == "success"
+    assert result["stdout"] == "ok"
+    assert result["task_log_id"] == 2
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_planner_enqueues_deferred_jobs():
+    class FakeRedis:
+        def __init__(self):
+            self.calls = []
+
+        async def enqueue_job(self, job_name, **kwargs):
+            self.calls.append({"job_name": job_name, **kwargs})
+            return SimpleNamespace(job_id=kwargs["_job_id"])
+
+    redis = FakeRedis()
+    planner = create_invoke_random_planner_task(
+        "ops.random-task",
+        {"runs": 3, "window": "1d"},
+        rng=Random(1),
+        now_factory=lambda: datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc),
+    )
+
+    result = await planner({"redis": redis})
+
+    assert result["task_name"] == "ops.random-task"
+    assert result["window_key"] == "20260625T000000Z"
+    assert len(redis.calls) == 3
+    assert [call["job_name"] for call in redis.calls] == [
+        get_invoke_random_job_name("ops.random-task"),
+        get_invoke_random_job_name("ops.random-task"),
+        get_invoke_random_job_name("ops.random-task"),
+    ]
+    assert [call["_job_id"] for call in redis.calls] == [
+        "ops.random-task:20260625T000000Z:0",
+        "ops.random-task:20260625T000000Z:1",
+        "ops.random-task:20260625T000000Z:2",
+    ]
+    assert all(0 <= call["_defer_by"] < 86400 for call in redis.calls)
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_planner_uses_stable_ids_for_reruns():
+    class DedupRedis:
+        def __init__(self):
+            self.job_ids = set()
+            self.enqueued_count = 0
+
+        async def enqueue_job(self, job_name, **kwargs):
+            if kwargs["_job_id"] in self.job_ids:
+                return None
+            self.job_ids.add(kwargs["_job_id"])
+            self.enqueued_count += 1
+            return SimpleNamespace(job_id=kwargs["_job_id"])
+
+    redis = DedupRedis()
+    planner = create_invoke_random_planner_task(
+        "ops.random-task",
+        {"runs": 2, "window": "1d"},
+        rng=Random(1),
+        now_factory=lambda: datetime(2026, 6, 25, 1, 30, tzinfo=timezone.utc),
+    )
+
+    await planner({"redis": redis})
+    await planner({"redis": redis})
+
+    assert redis.enqueued_count == 2
+    assert redis.job_ids == {
+        "ops.random-task:20260625T000000Z:0",
+        "ops.random-task:20260625T000000Z:1",
+    }
+
+
+def test_random_job_and_planner_names_are_separate():
+    assert get_invoke_random_job_name("ops.random-task") == (
+        "invoke_random_task:ops.random-task"
+    )
+    assert get_invoke_random_planner_name("ops.random-task") == (
+        "invoke_random_planner:ops.random-task"
+    )
 
 
 @pytest.mark.asyncio

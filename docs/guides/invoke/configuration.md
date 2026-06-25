@@ -184,6 +184,40 @@ config.tasks.block_without_psutil = False
 
 - `False`: 警告を出しつつ実行を続行
 
+## decorator の schedule metadata
+
+スケジュール実行は `TaskConfig` の値ではなく、`@task(...)` decorator の metadata
+として宣言します。worker は `config.tasks.task_packages` または feature declaration
+で解決した task package から metadata を収集します。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_cron={"hour": 12, "minute": 6})
+def fixed_cleanup(c):
+    ...
+
+
+@task(track=True, arq_random={"runs": 5, "window": "1d"})
+def random_crawl(c):
+    ...
+```
+
+- `arq_cron`: 固定時刻の arq `cron()` 登録です。`hour` / `minute` などを指定します。
+- `arq_random`: window ごとにランダム時刻で N 回実行する登録です。MVP の key は
+  `runs` と `window` のみです。
+- `arq_random.window` は `"1d"`、または `"12h"` / `"6h"` / `"1h"` のように 24 時間を
+  割り切れる hour window を指定します。時刻計算は UTC 固定です。
+- `arq_cron` と `arq_random` は同じ task に同時指定できません。同時指定すると
+  decorator 評価時に `TypeError` になります。
+
+`arq_random` は window 開始時に planner cron を実行し、`_defer_by` 付きの deferred
+job を Redis に enqueue します。待機中の job は worker slot を占有しませんが、Redis
+restart をまたいで保持するには Redis persistence が必要です。planner が window 開始時に
+動かなかった場合、その window の random job は作成されません。また random 抽選のため、
+実行時刻が近接する可能性があります。
+
 ## TaskLog retention cleanup
 
 `TaskConfig` の `task_log_retention_days` を設定すると、retention cleanup task

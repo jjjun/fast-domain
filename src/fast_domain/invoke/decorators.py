@@ -27,6 +27,8 @@ from typing import Any, Callable, Optional, Union
 
 from invoke import task as _invoke_task
 
+from fast_domain.invoke.schedule import parse_window_seconds
+
 
 def task(
     func: Optional[Callable] = None,
@@ -35,6 +37,7 @@ def task(
     api_enabled: bool = False,
     item_scoped: bool = False,
     arq_cron: Optional[dict[str, Any]] = None,
+    arq_random: Optional[dict[str, Any]] = None,
     arq_job: Optional[dict[str, Any]] = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
@@ -70,6 +73,10 @@ def task(
         arq_cron (dict, optional): Arq cron 登録用 metadata
             - 例: {"hour": 3, "minute": 0}
             - 使用時は invoke Task -> Arq cron bridge で解釈される
+
+        arq_random (dict, optional): Arq random-window schedule metadata
+            - Example: {"runs": 5, "window": "1d"}
+            - Mutually exclusive with arq_cron.
 
         arq_job (dict, optional): API async 実行用 Arq job metadata
             - 例: {"timeout": 900, "max_tries": 1}
@@ -118,6 +125,13 @@ def task(
     """
 
     def decorator(function: Callable) -> Any:
+        if arq_cron is not None and arq_random is not None:
+            raise TypeError("arq_cron and arq_random are mutually exclusive")
+
+        normalized_arq_cron = _normalize_arq_cron(arq_cron)
+        normalized_arq_random = _normalize_arq_random(arq_random)
+        normalized_arq_job = _normalize_arq_job(arq_job)
+
         # help パラメータは別途処理（invoke が特別な型を期待するため）
         # ここでは明示的な help パラメータのみ処理し、他は invoke に委譲
         invoke_params = {
@@ -156,8 +170,9 @@ def task(
         # api_enabled=True の場合のみ、API 一覧・実行の対象となる
         task_obj.api_enabled = api_enabled
         task_obj.item_scoped = item_scoped
-        task_obj.arq_cron = _normalize_arq_cron(arq_cron)
-        task_obj.arq_job = _normalize_arq_job(arq_job)
+        task_obj.arq_cron = normalized_arq_cron
+        task_obj.arq_random = normalized_arq_random
+        task_obj.arq_job = normalized_arq_job
 
         return task_obj
 
@@ -184,6 +199,39 @@ def _normalize_arq_cron(arq_cron: Optional[dict[str, Any]]) -> Optional[dict[str
         raise TypeError(f"arq_cron contains unsupported keys: {unknown}")
 
     return dict(arq_cron)
+
+
+def _normalize_arq_random(
+    arq_random: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    if arq_random is None:
+        return None
+
+    if not isinstance(arq_random, dict):
+        raise TypeError("arq_random must be a dict when provided")
+
+    allowed_keys = {"runs", "window"}
+    unknown_keys = set(arq_random.keys()) - allowed_keys
+    if unknown_keys:
+        unknown = ", ".join(sorted(unknown_keys))
+        raise TypeError(f"arq_random contains unsupported keys: {unknown}")
+
+    missing_keys = allowed_keys - set(arq_random.keys())
+    if missing_keys:
+        missing = ", ".join(sorted(missing_keys))
+        raise TypeError(f"arq_random missing required keys: {missing}")
+
+    runs = arq_random["runs"]
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs <= 0:
+        raise TypeError("arq_random runs must be a positive int")
+
+    window = arq_random["window"]
+    try:
+        parse_window_seconds(window)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"arq_random window is invalid: {exc}") from exc
+
+    return {"runs": runs, "window": window}
 
 
 def _normalize_arq_job(arq_job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
