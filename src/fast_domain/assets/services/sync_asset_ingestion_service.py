@@ -22,7 +22,10 @@ from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
-from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.image_validation import (
+    canonical_image_file_metadata,
+    validate_image_bytes,
+)
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
@@ -348,11 +351,14 @@ class SyncAssetIngestionService:
         if len(getattr(response, "history", [])) > self.max_redirects:
             raise ValidationError("too many redirects while downloading image")
 
-        content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        filename = self._resolve_filename_from_response(url=url, content_type=content_type)
-        self._validate_image_file_metadata(filename=filename, content_type=content_type)
+        response_content_type = (
+            response.headers.get("Content-Type") or ""
+        ).split(";")[0].strip().lower()
+        self._validate_image_response_content_type(response_content_type)
 
         content = getattr(response, "content", b"")
+        if content and len(content) > self.max_download_size_bytes:
+            raise ValidationError("downloaded image exceeds max size")
         if not content:
             chunks: list[bytes] = []
             total_size = 0
@@ -365,6 +371,11 @@ class SyncAssetIngestionService:
             content = b"".join(chunks)
         if not content:
             raise ValidationError("downloaded image is empty")
+
+        image_format, _ = validate_image_bytes(content)
+        canonical_ext, content_type = canonical_image_file_metadata(image_format)
+        filename = self._resolve_filename_from_response(url=url, canonical_ext=canonical_ext)
+        self._validate_image_file_metadata(filename=filename, content_type=content_type)
         return content, filename, content_type
 
     @staticmethod
@@ -373,14 +384,20 @@ class SyncAssetIngestionService:
             return response.iter_bytes(chunk_size=64 * 1024)
         return response.iter_content(chunk_size=64 * 1024)
 
-    def _resolve_filename_from_response(self, *, url: str, content_type: str) -> str:
+    def _resolve_filename_from_response(self, *, url: str, canonical_ext: str) -> str:
         parsed = urlparse(url)
         candidate = Path(parsed.path).name.strip()
-        if candidate and Path(candidate).suffix.lower() in file_upload_service.settings.allowed_extensions:
-            return candidate
+        if candidate:
+            candidate_path = Path(candidate)
+            if candidate_path.stem.strip():
+                return f"{candidate_path.stem}{canonical_ext}"
 
-        guessed_ext = mimetypes.guess_extension(content_type or "") or ".bin"
-        return f"downloaded_image{guessed_ext}"
+        return f"downloaded_image{canonical_ext}"
+
+    @staticmethod
+    def _validate_image_response_content_type(content_type: str | None) -> None:
+        if content_type and not content_type.startswith("image/"):
+            raise ValidationError(f"content-type must be image/*, got {content_type}")
 
     def _validate_image_file_metadata(self, *, filename: str, content_type: str | None) -> None:
         extension = Path(filename).suffix.lower()

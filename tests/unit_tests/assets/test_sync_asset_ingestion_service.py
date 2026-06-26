@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from PIL import Image
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
@@ -194,6 +196,53 @@ def test_download_image_bytes_rejects_payload_over_limit():
         service._read_image_bytes_from_response(response, url="https://example.com/test.png")
 
 
+def test_download_image_bytes_normalizes_filename_to_detected_jpeg_format():
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
+
+    service = SyncAssetIngestionService(session=Mock())
+    content = _image_bytes("JPEG")
+    response = SimpleNamespace(
+        headers={"Content-Type": "image/jpeg"},
+        history=[],
+        content=content,
+        raise_for_status=lambda: None,
+    )
+
+    downloaded_content, filename, content_type = service._read_image_bytes_from_response(
+        response,
+        url="https://example.com/images/keyvisual.png",
+    )
+
+    assert downloaded_content == content
+    assert filename == "keyvisual.jpg"
+    assert content_type == "image/jpeg"
+
+
+def test_download_image_bytes_uses_detected_format_when_image_content_type_disagrees():
+    from fast_domain.assets.services.sync_asset_ingestion_service import (
+        SyncAssetIngestionService,
+    )
+
+    service = SyncAssetIngestionService(session=Mock())
+    content = _image_bytes("JPEG")
+    response = SimpleNamespace(
+        headers={"Content-Type": "image/png"},
+        history=[],
+        content=content,
+        raise_for_status=lambda: None,
+    )
+
+    _, filename, content_type = service._read_image_bytes_from_response(
+        response,
+        url="https://example.com/images/banner.webp",
+    )
+
+    assert filename == "banner.jpg"
+    assert content_type == "image/jpeg"
+
+
 def test_download_image_bytes_rejects_redirect_to_private_network():
     from fast_domain.assets.services.sync_asset_ingestion_service import (
         SyncAssetIngestionService,
@@ -297,6 +346,12 @@ _MINIMAL_PNG = (
     b"\xc0\xc0\xc0\xc0\xc0\xc4\xc0\xc0\xc0\x00\x00\r\x1d\x01\x03j\xc2\x9b\xe9"
     b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
+
+
+def _image_bytes(image_format: str) -> bytes:
+    buf = BytesIO()
+    Image.new("RGB", (2, 3), color="red").save(buf, format=image_format)
+    return buf.getvalue()
 
 
 def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.MonkeyPatch):

@@ -3,7 +3,10 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.image_validation import (
+    canonical_image_file_metadata,
+    validate_image_bytes,
+)
 from fast_domain.exceptions import ValidationError
 
 
@@ -32,3 +35,24 @@ def test_validate_image_bytes_rejects_pixel_count_over_limit(monkeypatch):
 
     with pytest.raises(ValidationError, match="max pixel"):
         validate_image_bytes(_png_bytes(2, 1))
+
+
+@pytest.mark.parametrize(
+    ("image_format", "expected"),
+    [
+        ("JPEG", (".jpg", "image/jpeg")),
+        ("PNG", (".png", "image/png")),
+        ("GIF", (".gif", "image/gif")),
+        ("WEBP", (".webp", "image/webp")),
+    ],
+)
+def test_canonical_image_file_metadata_returns_extension_and_mime_type(
+    image_format,
+    expected,
+):
+    assert canonical_image_file_metadata(image_format) == expected
+
+
+def test_canonical_image_file_metadata_rejects_unsupported_format():
+    with pytest.raises(ValidationError, match="unsupported image format"):
+        canonical_image_file_metadata("BMP")

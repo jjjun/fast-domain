@@ -9,6 +9,22 @@ from PIL import Image
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ValidationError
 
+_CANONICAL_IMAGE_FILE_METADATA_BY_FORMAT = {
+    "JPEG": (".jpg", "image/jpeg"),
+    "PNG": (".png", "image/png"),
+    "GIF": (".gif", "image/gif"),
+    "WEBP": (".webp", "image/webp"),
+}
+
+
+def canonical_image_file_metadata(image_format: str) -> tuple[str, str]:
+    """Return canonical (extension, MIME type) metadata for a detected image format."""
+    normalized_format = (image_format or "").upper()
+    metadata = _CANONICAL_IMAGE_FILE_METADATA_BY_FORMAT.get(normalized_format)
+    if metadata is None:
+        raise ValidationError(f"unsupported image format: {normalized_format or 'unknown'}")
+    return metadata
+
 
 def validate_image_bytes(
     content: bytes,
