@@ -251,7 +251,6 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
 | `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | Switch the worker module used by invoke tasks |
-| `FAST_DOMAIN_ARQ_CRON_ENABLED` | `config.arq.cron_enabled` | Enable cron. Truthy values are `1` / `true` / `yes` / `on` |
 | `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | Explicitly enable or disable PostgreSQL Docker bootstrap |
 | `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | Set the PostgreSQL Docker readiness timeout in seconds |
 | `FAST_DOMAIN_REDIS_DOCKER_AUTO_START` | `config.arq.redis_docker_auto_start` | Explicitly enable or disable Redis Docker bootstrap |
@@ -306,10 +305,10 @@ Point an E2E script at a server running on another port:
 FAST_DOMAIN_SERVER_PORT=9000 uv run e2e video --cases all
 ```
 
-Enable cron and start a worker:
+Override the worker module used by invoke tasks:
 
 ```bash
-FAST_DOMAIN_ARQ_CRON_ENABLED=true FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run invoke server
+FAST_DOMAIN_ARQ_WORKER_MODULE=myapp.worker uv run invoke tasks.worker-start
 ```
 
 Disable local Docker bootstrap when using externally managed PostgreSQL / Redis:
@@ -333,6 +332,9 @@ REDIS_PORT=6379
 ### Notes
 
 - fast-domain-specific env variables are read only by the built-in fast-domain `hook_config()`.
+- `FAST_DOMAIN_ARQ_CRON_ENABLED` is a worker launch flag read by the Arq worker
+  builder, not a config hook runtime override. Use `tasks.worker-start` or
+  `tasks.worker-start-no-cron` for normal operation.
 - repom runtime env overrides are applied only when `config.package_name == "repom"`.
 - Docker auto-start is not disabled automatically from `DATABASE_URL`, `POSTGRES_HOST`, or `REDIS_HOST`.
   Use the explicit `FAST_DOMAIN_*_DOCKER_AUTO_START` env variables when external infrastructure should be used.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 
 from arq import cron
 from arq.connections import RedisSettings
@@ -17,8 +18,11 @@ from fast_domain.arq.invoke_bridge import (
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
+from fast_domain.runtime_env import parse_bool_env
 
 logger = logging.getLogger(__name__)
+
+ARQ_CRON_ENABLED_ENV = "FAST_DOMAIN_ARQ_CRON_ENABLED"
 
 
 def _ensure_models_loaded_for_arq_worker() -> None:
@@ -142,8 +146,16 @@ def _build_arq_function(job: JobDefinition | CronDefinition):
     )
 
 
+def _worker_launch_cron_enabled() -> bool:
+    raw_value = os.getenv(ARQ_CRON_ENABLED_ENV)
+    if raw_value is None:
+        return True
+
+    return parse_bool_env(ARQ_CRON_ENABLED_ENV, raw_value)
+
+
 def _build_cron_jobs(cron_jobs: list[CronDefinition]) -> list:
-    if not fast_domain_config.arq.cron_enabled:
+    if not _worker_launch_cron_enabled():
         return []
 
     return [

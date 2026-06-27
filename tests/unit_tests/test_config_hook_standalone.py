@@ -66,7 +66,6 @@ def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> N
     assert config.arq.enable is False
     assert config.db.postgres_docker_auto_start is False
     assert config.arq.redis_docker_auto_start is False
-    assert config.arq.cron_enabled is False
     assert "fast_domain.assets" in config.model_locations
 
 

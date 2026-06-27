@@ -54,6 +54,15 @@ def test_worker_start_no_cron_helper():
     assert ctx_false.calls[0]["env"]["FAST_DOMAIN_ARQ_CRON_ENABLED"] == "0"
 
 
+def test_worker_start_rejects_invalid_cron_enabled_value():
+    ctx = DummyContext()
+
+    with pytest.raises(ValueError, match="cron_enabled must be a boolean value"):
+        worker_start.body(ctx, cron_enabled="sometimes")
+
+    assert ctx.calls == []
+
+
 def test_worker_start_does_not_run_arq_when_bootstrap_fails():
     ctx = DummyContext()
 

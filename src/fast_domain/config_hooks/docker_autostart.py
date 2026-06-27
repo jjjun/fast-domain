@@ -1,17 +1,7 @@
 import os
 from dataclasses import dataclass
 
-TRUE_VALUES = {"1", "true", "yes", "on"}
-FALSE_VALUES = {"0", "false", "no", "off"}
-
-
-def _parse_bool_env(name: str, raw_value: str) -> bool:
-    value = raw_value.strip().lower()
-    if value in TRUE_VALUES:
-        return True
-    if value in FALSE_VALUES:
-        return False
-    raise ValueError(f"{name} must be a boolean value")
+from fast_domain.runtime_env import parse_bool_env
 
 
 def _parse_positive_int_env(name: str, raw_value: str) -> int:
@@ -37,7 +27,7 @@ def apply_docker_autostart_env_overrides(config: dataclass) -> None:
 
     raw_postgres_auto_start = os.getenv("FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START")
     if raw_postgres_auto_start is not None:
-        config.db.postgres_docker_auto_start = _parse_bool_env(
+        config.db.postgres_docker_auto_start = parse_bool_env(
             "FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START",
             raw_postgres_auto_start,
         )
@@ -51,7 +41,7 @@ def apply_docker_autostart_env_overrides(config: dataclass) -> None:
 
     raw_redis_auto_start = os.getenv("FAST_DOMAIN_REDIS_DOCKER_AUTO_START")
     if raw_redis_auto_start is not None:
-        config.arq.redis_docker_auto_start = _parse_bool_env(
+        config.arq.redis_docker_auto_start = parse_bool_env(
             "FAST_DOMAIN_REDIS_DOCKER_AUTO_START",
             raw_redis_auto_start,
         )

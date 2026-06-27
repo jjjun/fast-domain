@@ -75,15 +75,6 @@ def hook_config(config: dataclass) -> dataclass:
         env_worker_module = os.getenv("FAST_DOMAIN_ARQ_WORKER_MODULE")
         if env_worker_module:
             config.arq.worker_module = env_worker_module
-
-        env_cron_enabled = os.getenv("FAST_DOMAIN_ARQ_CRON_ENABLED")
-        if env_cron_enabled is not None:
-            config.arq.cron_enabled = env_cron_enabled.strip().lower() in {
-                "1",
-                "true",
-                "yes",
-                "on",
-            }
     elif config.package_name == 'repom':
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
@@ -128,7 +119,6 @@ def hook_config_runtime_check(config: dataclass) -> dataclass:
         config.arq.enable = False
         config.db.postgres_docker_auto_start = False
         config.arq.redis_docker_auto_start = False
-        config.arq.cron_enabled = False
         config.model_locations = []
         apply_model_settings(config)
     elif config.package_name == 'repom':

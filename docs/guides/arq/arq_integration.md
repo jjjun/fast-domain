@@ -30,7 +30,6 @@ Arq の主要設定は `ArqConfig` にあります。
 | `redis_docker_auto_start` | `bool` | worker 起動時に Redis Docker bootstrap を試みる |
 | `redis_docker_start_timeout` | `int` | Redis bootstrap の待機秒数 |
 | `worker_module` | `str` | Arq CLI が import する `WorkerSettings` path |
-| `cron_enabled` | `bool` | worker の `cron_jobs` を有効にする |
 
 正準の `worker_module` は
 `fast_domain.arq.worker.WorkerSettings` です。
@@ -63,6 +62,11 @@ uv run invoke tasks.worker-start-no-cron
 uv run arq fast_domain.arq.worker.WorkerSettings
 ```
 
+When using the Arq CLI directly, `FAST_DOMAIN_ARQ_CRON_ENABLED` controls the
+worker launch mode. Unset or truthy values (`1`, `true`, `yes`, `on`) enable
+cron. False values (`0`, `false`, `no`, `off`) disable cron. Invalid values fail
+startup with `ValueError`.
+
 ## worker の組み立て
 
 `fast_domain.arq.worker.WorkerSettings` は固定の巨大 class ではなく、
@@ -89,7 +93,8 @@ builder entrypoint です。
 - task packages resolved by `config.get_arq_task_packages()`
   - `arq_cron` 付き invoke task を自動で cron 登録
 
-`cron_enabled=True` の場合のみ `cron_jobs` が有効になります。
+`cron_jobs` are enabled by the worker launch mode. `tasks.worker-start` launches
+with cron enabled, and `tasks.worker-start-no-cron` launches with cron disabled.
 
 ## assets の使い分け
 
@@ -222,7 +227,8 @@ async def enqueue_job():
 
 - Redis は常設
 - worker は process manager から起動
-- cron を使う worker のみ `cron_enabled` を有効にする
+- cron を使う worker は `FAST_DOMAIN_ARQ_CRON_ENABLED=1` で起動し、無効化する
+  worker は `FAST_DOMAIN_ARQ_CRON_ENABLED=0` で起動する
 
 ## テスト
 

@@ -5,10 +5,7 @@ from __future__ import annotations
 from fast_domain.arq.bootstrap import ensure_redis_running
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
-
-
-def _to_bool(value: str) -> bool:
-    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+from fast_domain.runtime_env import parse_bool_env
 
 
 @task
@@ -24,7 +21,9 @@ def worker_start(c, worker_module: str = None, cron_enabled: str = None):
     env = {}
 
     env["FAST_DOMAIN_ARQ_CRON_ENABLED"] = (
-        "1" if cron_enabled is None or _to_bool(cron_enabled) else "0"
+        "1"
+        if cron_enabled is None or parse_bool_env("cron_enabled", str(cron_enabled))
+        else "0"
     )
 
     if worker_module:

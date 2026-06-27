@@ -2,11 +2,15 @@ import sys
 import types
 from unittest.mock import Mock
 
+import pytest
 from repom.config import config as repom_config
 
-from fast_domain.arq.config import ArqConfig
-from fast_domain.arq.worker_builder import build_registry, build_worker_settings
-from fast_domain.config import config
+from fast_domain.arq.worker_builder import (
+    _build_cron_jobs,
+    build_registry,
+    build_worker_settings,
+)
+from fast_domain.arq.worker_definitions import CronDefinition
 
 
 def test_build_registry_loads_assets_arq_defs():
@@ -39,54 +43,82 @@ def test_build_registry_loads_assets_arq_defs():
     ]
 
 
-def test_arq_config_defaults_cron_enabled():
-    assert ArqConfig().cron_enabled is True
+async def sample_cron_job(ctx):
+    return None
 
 
-def test_build_worker_settings_cron_disabled_returns_no_cron_jobs():
-    original = config.arq.cron_enabled
-    config.arq.cron_enabled = False
-    try:
-        worker_settings = build_worker_settings(
-            ["fast_domain.assets.arq.arq_defs"],
-            ["fast_domain.assets.tasks"],
+def _sample_cron_definitions() -> list[CronDefinition]:
+    return [
+        CronDefinition(
+            func=sample_cron_job,
+            name="sample.cron",
+            hour=3,
+            minute=15,
         )
-        assert worker_settings.cron_jobs == []
-    finally:
-        config.arq.cron_enabled = original
+    ]
 
 
-def test_build_worker_settings_cron_enabled_returns_expected_jobs():
-    original = config.arq.cron_enabled
-    config.arq.cron_enabled = True
-    try:
-        worker_settings = build_worker_settings(
-            ["fast_domain.assets.arq.arq_defs"],
-            ["fast_domain.assets.tasks"],
-        )
-        assert len(worker_settings.cron_jobs) == 9
-        assert [function.name for function in worker_settings.functions] == [
-            "verify_asset_job",
-            "invoke_task:assets.purge",
-            "invoke_task:assets.restore",
-            "invoke_task:assets.verify",
-            "invoke_task:assets.link.check-sites",
-            "invoke_task:assets.link.sync-screenshots",
-            "invoke_task:assets.youtube.delete-downloads",
-            "invoke_task:assets.youtube.download",
-            "invoke_task:assets.youtube.sync-thumbnails",
-            "assets.purge",
-            "assets.verify",
-            "assets.verify-failed",
-            "assets.link.check-sites",
-            "assets.link.check-sites-failed",
-            "assets.link.sync-screenshots",
-            "assets.link.sync-screenshots-failed",
-            "assets.youtube.sync-thumbnails",
-            "assets.youtube.sync-thumbnails-failed",
-        ]
-    finally:
-        config.arq.cron_enabled = original
+def test_build_cron_jobs_defaults_to_enabled_when_env_unset(monkeypatch):
+    monkeypatch.delenv("FAST_DOMAIN_ARQ_CRON_ENABLED", raising=False)
+
+    cron_jobs = _build_cron_jobs(_sample_cron_definitions())
+
+    assert [job.name for job in cron_jobs] == ["sample.cron"]
+
+
+def test_build_cron_jobs_enabled_when_env_true(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "1")
+
+    cron_jobs = _build_cron_jobs(_sample_cron_definitions())
+
+    assert [job.name for job in cron_jobs] == ["sample.cron"]
+
+
+def test_build_cron_jobs_disabled_when_env_false(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "0")
+
+    assert _build_cron_jobs(_sample_cron_definitions()) == []
+
+
+def test_build_cron_jobs_rejects_invalid_env(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "sometimes")
+
+    with pytest.raises(
+        ValueError,
+        match="FAST_DOMAIN_ARQ_CRON_ENABLED must be a boolean value",
+    ):
+        _build_cron_jobs(_sample_cron_definitions())
+
+
+def test_build_worker_settings_cron_enabled_returns_expected_jobs(monkeypatch):
+    monkeypatch.delenv("FAST_DOMAIN_ARQ_CRON_ENABLED", raising=False)
+
+    worker_settings = build_worker_settings(
+        ["fast_domain.assets.arq.arq_defs"],
+        ["fast_domain.assets.tasks"],
+    )
+
+    assert len(worker_settings.cron_jobs) == 9
+    assert [function.name for function in worker_settings.functions] == [
+        "verify_asset_job",
+        "invoke_task:assets.purge",
+        "invoke_task:assets.restore",
+        "invoke_task:assets.verify",
+        "invoke_task:assets.link.check-sites",
+        "invoke_task:assets.link.sync-screenshots",
+        "invoke_task:assets.youtube.delete-downloads",
+        "invoke_task:assets.youtube.download",
+        "invoke_task:assets.youtube.sync-thumbnails",
+        "assets.purge",
+        "assets.verify",
+        "assets.verify-failed",
+        "assets.link.check-sites",
+        "assets.link.check-sites-failed",
+        "assets.link.sync-screenshots",
+        "assets.link.sync-screenshots-failed",
+        "assets.youtube.sync-thumbnails",
+        "assets.youtube.sync-thumbnails-failed",
+    ]
 
 
 def test_build_worker_settings_preserves_unauthenticated_redis(monkeypatch):

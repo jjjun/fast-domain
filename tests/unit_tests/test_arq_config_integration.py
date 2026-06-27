@@ -63,15 +63,15 @@ class TestArqConfigIntegration:
         assert config.enable is False
         assert config.redis_docker_start_timeout == 30
         assert config.worker_module == "fast_domain.arq.worker.WorkerSettings"
-        assert config.cron_enabled is True
 
     def test_arq_config_does_not_redefine_redis_connection_fields(self):
         """ArqConfig は Redis 接続フィールドを持たない (issue #134)。"""
         config = ArqConfig()
-        for attr in ("redis_host", "redis_port", "redis_database"):
+        for attr in ("redis_host", "redis_port", "redis_database", "cron_enabled"):
             assert not hasattr(config, attr), (
-                f"ArqConfig should not redefine {attr}; "
-                "Redis connection values live on repom.config.config.redis"
+                f"ArqConfig should not define {attr}; "
+                "Redis connection values live on repom.config.config.redis, "
+                "and cron mode is a worker launch flag"
             )
 
     def test_fast_domain_config_root_path_set(self):
