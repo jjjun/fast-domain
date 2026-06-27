@@ -14,12 +14,13 @@ async def another_job(ctx):
 def test_worker_registry_registers_jobs_and_cron():
     registry = WorkerRegistry()
 
-    registry.job(sample_job, timeout=30, max_tries=2)
+    registry.job(sample_job, timeout=30, max_tries=2, scheduled_origin=True)
     registry.cron(another_job, hour=3, minute=30, timeout=60, max_tries=1)
 
     assert [job.name for job in registry.jobs] == ["sample_job"]
     assert [job.timeout for job in registry.jobs] == [30]
     assert [job.max_tries for job in registry.jobs] == [2]
+    assert [job.scheduled_origin for job in registry.jobs] == [True]
 
     assert [job.name for job in registry.cron_jobs] == ["another_job"]
     assert [job.hour for job in registry.cron_jobs] == [3]

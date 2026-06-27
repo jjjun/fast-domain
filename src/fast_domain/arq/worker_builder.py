@@ -103,10 +103,15 @@ def build_worker_settings(
     task_package_names: list[str] | None = None,
 ) -> type:
     registry = build_registry(module_names, task_package_names)
+    cron_enabled = _worker_launch_cron_enabled()
 
     class WorkerSettings:
-        functions = _build_functions(registry.jobs, registry.cron_jobs)
-        cron_jobs = _build_cron_jobs(registry.cron_jobs)
+        functions = _build_functions(
+            registry.jobs,
+            registry.cron_jobs,
+            cron_enabled=cron_enabled,
+        )
+        cron_jobs = _build_cron_jobs(registry.cron_jobs, cron_enabled=cron_enabled)
         redis_settings = RedisSettings(
             host=repom_config.redis.host,
             port=repom_config.redis.port,
@@ -120,13 +125,23 @@ def build_worker_settings(
 def _build_functions(
     jobs: list[JobDefinition],
     cron_jobs: list[CronDefinition],
+    *,
+    cron_enabled: bool | None = None,
 ) -> list:
+    if cron_enabled is None:
+        cron_enabled = _worker_launch_cron_enabled()
+
     functions: list = []
     names: set[str] = set()
 
     for job in jobs:
+        if job.scheduled_origin and not cron_enabled:
+            continue
         functions.append(_build_arq_function(job))
         names.add(job.name)
+
+    if not cron_enabled:
+        return functions
 
     for cron_job in cron_jobs:
         if cron_job.name in names:
@@ -154,8 +169,15 @@ def _worker_launch_cron_enabled() -> bool:
     return parse_bool_env(ARQ_CRON_ENABLED_ENV, raw_value)
 
 
-def _build_cron_jobs(cron_jobs: list[CronDefinition]) -> list:
-    if not _worker_launch_cron_enabled():
+def _build_cron_jobs(
+    cron_jobs: list[CronDefinition],
+    *,
+    cron_enabled: bool | None = None,
+) -> list:
+    if cron_enabled is None:
+        cron_enabled = _worker_launch_cron_enabled()
+
+    if not cron_enabled:
         return []
 
     return [

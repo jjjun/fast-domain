@@ -206,3 +206,13 @@ uv run invoke tasks.refresh-registry
 - [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
 - [Issue #071: API 経由の非同期タスク実行](../../issues/completed/071_async_task_execution_via_api.md)
 - [Issue #178: Add random N-times-per-window scheduling for invoke tasks](../../issues/active/178_invoke_arq_random_window_scheduling.md)
+
+## Scheduled Worker Launch Mode
+
+Worker launch mode controls both scheduling and scheduled execution.
+`tasks.worker-start` enables scheduled invoke work. `tasks.worker-start-no-cron`
+sets `FAST_DOMAIN_ARQ_CRON_ENABLED=0`, which omits scheduled-origin execution
+functions from `WorkerSettings.functions`. A no-cron worker therefore does not
+run `arq_cron` task bodies or deferred `arq_random` task bodies that were queued
+before the worker started. Tasks with `api_enabled=True` remain available through
+their on-demand `invoke_task:*` job names.

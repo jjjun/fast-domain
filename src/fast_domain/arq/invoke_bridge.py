@@ -249,6 +249,7 @@ def register_invoke_task_random(
         registry.job(
             create_invoke_random_task(task_name, task_obj),
             name=get_invoke_random_job_name(task_name),
+            scheduled_origin=True,
         )
 
         hour, minute = get_window_start_cron(arq_random["window"])

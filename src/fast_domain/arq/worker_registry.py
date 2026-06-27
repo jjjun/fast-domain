@@ -29,6 +29,7 @@ class WorkerRegistry:
         name: str | None = None,
         timeout: SecondsTimedelta | None = None,
         max_tries: int | None = None,
+        scheduled_origin: bool = False,
     ) -> None:
         resolved_name = name or func.__name__
         self._ensure_name_available(resolved_name, func)
@@ -38,6 +39,7 @@ class WorkerRegistry:
                 name=resolved_name,
                 timeout=timeout,
                 max_tries=max_tries,
+                scheduled_origin=scheduled_origin,
             )
         )
 

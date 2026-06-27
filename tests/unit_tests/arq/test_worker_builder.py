@@ -11,6 +11,7 @@ from fast_domain.arq.worker_builder import (
     build_worker_settings,
 )
 from fast_domain.arq.worker_definitions import CronDefinition
+from fast_domain.invoke import task
 
 
 def test_build_registry_loads_assets_arq_defs():
@@ -118,6 +119,82 @@ def test_build_worker_settings_cron_enabled_returns_expected_jobs(monkeypatch):
         "assets.link.sync-screenshots-failed",
         "assets.youtube.sync-thumbnails",
         "assets.youtube.sync-thumbnails-failed",
+    ]
+
+
+def test_build_worker_settings_no_cron_excludes_scheduled_functions(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "0")
+
+    @task(arq_cron={"minute": 0})
+    def cron_only(c):
+        pass
+
+    @task(arq_random={"runs": 2, "window": "1d"})
+    def random_only(c):
+        pass
+
+    @task(api_enabled=True)
+    def api_only(c):
+        pass
+
+    @task(api_enabled=True, arq_random={"runs": 1, "window": "1d"})
+    def api_random(c):
+        pass
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        lambda package_names: [
+            ("ops.cron-only", cron_only),
+            ("ops.random-only", random_only),
+            ("ops.api-only", api_only),
+            ("ops.api-random", api_random),
+        ],
+    )
+
+    worker_settings = build_worker_settings([], ["project.tasks"])
+
+    assert worker_settings.cron_jobs == []
+    assert [function.name for function in worker_settings.functions] == [
+        "invoke_task:ops.api-only",
+        "invoke_task:ops.api-random",
+    ]
+
+
+def test_build_worker_settings_cron_enabled_keeps_scheduled_functions(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "1")
+
+    @task(arq_cron={"minute": 0})
+    def cron_only(c):
+        pass
+
+    @task(arq_random={"runs": 2, "window": "1d"})
+    def random_only(c):
+        pass
+
+    @task(api_enabled=True)
+    def api_only(c):
+        pass
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        lambda package_names: [
+            ("ops.cron-only", cron_only),
+            ("ops.random-only", random_only),
+            ("ops.api-only", api_only),
+        ],
+    )
+
+    worker_settings = build_worker_settings([], ["project.tasks"])
+
+    assert [cron_job.name for cron_job in worker_settings.cron_jobs] == [
+        "ops.cron-only",
+        "invoke_random_planner:ops.random-only",
+    ]
+    assert [function.name for function in worker_settings.functions] == [
+        "invoke_random_task:ops.random-only",
+        "invoke_task:ops.api-only",
+        "ops.cron-only",
+        "invoke_random_planner:ops.random-only",
     ]
 
 

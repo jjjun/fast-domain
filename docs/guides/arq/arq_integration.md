@@ -67,6 +67,12 @@ worker launch mode. Unset or truthy values (`1`, `true`, `yes`, `on`) enable
 cron. False values (`0`, `false`, `no`, `off`) disable cron. Invalid values fail
 startup with `ValueError`.
 
+In no-cron mode (`FAST_DOMAIN_ARQ_CRON_ENABLED=0`), the worker does not schedule
+or execute scheduled-origin work. This includes fixed `arq_cron` invoke tasks
+and deferred `arq_random` execution jobs that were already queued by a planner
+cron. API/on-demand jobs for tasks declared with `api_enabled=True` remain
+registered.
+
 ## worker の組み立て
 
 `fast_domain.arq.worker.WorkerSettings` は固定の巨大 class ではなく、
@@ -95,6 +101,9 @@ builder entrypoint です。
 
 `cron_jobs` are enabled by the worker launch mode. `tasks.worker-start` launches
 with cron enabled, and `tasks.worker-start-no-cron` launches with cron disabled.
+When cron is disabled, scheduled-origin execution functions are also omitted
+from `WorkerSettings.functions`, so already queued scheduled jobs are rejected by
+Arq instead of running on the no-cron worker.
 
 ## assets の使い分け
 

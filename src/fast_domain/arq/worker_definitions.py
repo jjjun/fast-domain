@@ -14,6 +14,7 @@ class JobDefinition:
     name: str
     timeout: SecondsTimedelta | None = None
     max_tries: int | None = None
+    scheduled_origin: bool = False
 
 
 @dataclass(frozen=True)

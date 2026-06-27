@@ -74,6 +74,7 @@ def test_register_invoke_task_jobs_passes_arq_job_metadata():
         "invoke_task:ops.long-running",
         "invoke_task:ops.regular",
     ]
+    assert [job.scheduled_origin for job in registry.jobs] == [False, False]
     assert registry.jobs[0].timeout == 900
     assert registry.jobs[0].max_tries == 1
     assert registry.jobs[1].timeout is None
@@ -102,6 +103,7 @@ def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
     assert [job.name for job in registry.jobs] == [
         "invoke_random_task:ops.random-task",
     ]
+    assert registry.jobs[0].scheduled_origin is True
     assert [cron_job.name for cron_job in registry.cron_jobs] == [
         "invoke_random_planner:ops.random-task",
     ]
