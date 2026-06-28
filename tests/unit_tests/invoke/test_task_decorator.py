@@ -160,6 +160,20 @@ class TestTaskDecorator:
 
         assert cron_task.arq_cron == {"hour": 3, "minute": 0}
 
+    def test_task_with_arq_cron_parameters_metadata(self):
+        raw_parameters = {"retention_days": 30}
+
+        @task(arq_cron={"hour": 3, "minute": 0, "parameters": raw_parameters})
+        def cron_task(c, retention_days=7):
+            pass
+
+        assert cron_task.arq_cron == {
+            "hour": 3,
+            "minute": 0,
+            "parameters": {"retention_days": 30},
+        }
+        assert cron_task.arq_cron["parameters"] is not raw_parameters
+
     def test_task_without_arq_cron_sets_none(self):
         @task
         def regular_task(c):
@@ -179,12 +193,38 @@ class TestTaskDecorator:
             def invalid_task(c):
                 pass
 
+    def test_task_with_invalid_arq_cron_parameters_type_raises(self):
+        with pytest.raises(TypeError, match="arq_cron parameters must be a dict"):
+            @task(arq_cron={"minute": 0, "parameters": ["retention_days"]})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_null_arq_cron_parameters_raises(self):
+        with pytest.raises(TypeError, match="arq_cron parameters must be a dict"):
+            @task(arq_cron={"minute": 0, "parameters": None})
+            def invalid_task(c):
+                pass
+
     def test_task_with_arq_random_metadata(self):
         @task(arq_random={"runs": 5, "window": "1d"})
         def random_task(c):
             pass
 
         assert random_task.arq_random == {"runs": 5, "window": "1d"}
+
+    def test_task_with_arq_random_parameters_metadata(self):
+        raw_parameters = {"mode": "full"}
+
+        @task(arq_random={"runs": 5, "window": "1d", "parameters": raw_parameters})
+        def random_task(c, mode="incremental"):
+            pass
+
+        assert random_task.arq_random == {
+            "runs": 5,
+            "window": "1d",
+            "parameters": {"mode": "full"},
+        }
+        assert random_task.arq_random["parameters"] is not raw_parameters
 
     def test_task_without_arq_random_sets_none(self):
         @task
@@ -208,6 +248,18 @@ class TestTaskDecorator:
     def test_task_with_invalid_arq_random_key_raises(self):
         with pytest.raises(TypeError, match="unsupported keys: min_gap"):
             @task(arq_random={"runs": 5, "window": "1d", "min_gap": "30m"})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_invalid_arq_random_parameters_type_raises(self):
+        with pytest.raises(TypeError, match="arq_random parameters must be a dict"):
+            @task(arq_random={"runs": 5, "window": "1d", "parameters": ["mode"]})
+            def invalid_task(c):
+                pass
+
+    def test_task_with_null_arq_random_parameters_raises(self):
+        with pytest.raises(TypeError, match="arq_random parameters must be a dict"):
+            @task(arq_random={"runs": 5, "window": "1d", "parameters": None})
             def invalid_task(c):
                 pass
 

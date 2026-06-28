@@ -106,9 +106,23 @@ Use `api_name` for API execution. For example, an invoke CLI flag named
 `display-name` is sent as `{"parameters": {"display_name": "Admin"}}` when the
 Python function parameter is `display_name`.
 
-This metadata is not a validation schema. Unknown-parameter rejection, required
-parameter enforcement, richer conversion, choices, formats, and UI-specific
-hints are outside this contract.
+For `POST /tasks/{task_name}/run`, `parameters` must be a JSON object keyed by
+these `api_name` values. Unknown parameter names are rejected with HTTP 422.
+Values are passed to the invoke task without type coercion.
+
+This metadata is not a full validation schema. Required parameter enforcement,
+richer conversion, choices, formats, and UI-specific hints are outside this
+contract.
+
+#### Scheduled parameter metadata
+
+If an API-enabled task declares `arq_cron.parameters` or
+`arq_random.parameters`, `GET /tasks` exposes that object unchanged inside the
+corresponding schedule metadata. Scheduled parameter values are public task
+metadata and should not contain secrets.
+
+The scheduled parameter keys use the same `api_name` values as
+`TaskExecutionRequest.parameters`. Unknown keys fail worker registration.
 
 ### `POST /tasks/{task_name}/run`
 
@@ -144,6 +158,9 @@ curl -X POST "http://localhost:8000/tasks/backup/run?mode=sync" \
   }
 }
 ```
+
+`parameters` is optional. When present, it must be a JSON object whose keys are
+the `api_name` values returned by `GET /tasks`. Unknown keys return HTTP 422.
 
 #### 非同期モードのレスポンス例
 

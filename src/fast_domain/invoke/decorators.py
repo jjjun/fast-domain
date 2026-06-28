@@ -192,13 +192,20 @@ def _normalize_arq_cron(arq_cron: Optional[dict[str, Any]]) -> Optional[dict[str
     if not isinstance(arq_cron, dict):
         raise TypeError("arq_cron must be a dict when provided")
 
-    allowed_keys = {"name", "hour", "minute", "timeout", "max_tries"}
+    allowed_keys = {"name", "hour", "minute", "timeout", "max_tries", "parameters"}
     unknown_keys = set(arq_cron.keys()) - allowed_keys
     if unknown_keys:
         unknown = ", ".join(sorted(unknown_keys))
         raise TypeError(f"arq_cron contains unsupported keys: {unknown}")
 
-    return dict(arq_cron)
+    normalized = dict(arq_cron)
+    if "parameters" in normalized:
+        parameters = normalized["parameters"]
+        if not isinstance(parameters, dict):
+            raise TypeError("arq_cron parameters must be a dict when provided")
+        normalized["parameters"] = dict(parameters)
+
+    return normalized
 
 
 def _normalize_arq_random(
@@ -210,13 +217,14 @@ def _normalize_arq_random(
     if not isinstance(arq_random, dict):
         raise TypeError("arq_random must be a dict when provided")
 
-    allowed_keys = {"runs", "window"}
+    required_keys = {"runs", "window"}
+    allowed_keys = required_keys | {"parameters"}
     unknown_keys = set(arq_random.keys()) - allowed_keys
     if unknown_keys:
         unknown = ", ".join(sorted(unknown_keys))
         raise TypeError(f"arq_random contains unsupported keys: {unknown}")
 
-    missing_keys = allowed_keys - set(arq_random.keys())
+    missing_keys = required_keys - set(arq_random.keys())
     if missing_keys:
         missing = ", ".join(sorted(missing_keys))
         raise TypeError(f"arq_random missing required keys: {missing}")
@@ -231,7 +239,14 @@ def _normalize_arq_random(
     except (TypeError, ValueError) as exc:
         raise TypeError(f"arq_random window is invalid: {exc}") from exc
 
-    return {"runs": runs, "window": window}
+    normalized = {"runs": runs, "window": window}
+    if "parameters" in arq_random:
+        parameters = arq_random["parameters"]
+        if not isinstance(parameters, dict):
+            raise TypeError("arq_random parameters must be a dict when provided")
+        normalized["parameters"] = dict(parameters)
+
+    return normalized
 
 
 def _normalize_arq_job(arq_job: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:

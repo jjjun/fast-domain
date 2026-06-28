@@ -218,3 +218,48 @@ functions from `WorkerSettings.functions`. A no-cron worker therefore does not
 run `arq_cron` task bodies or deferred `arq_random` task bodies that were queued
 before the worker started. Tasks with `api_enabled=True` remain available through
 their on-demand `invoke_task:*` job names.
+
+## Cron Parameters
+
+`arq_cron` can include fixed task parameters:
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_cron={"hour": 3, "minute": 15, "parameters": {"limit": 100}})
+def cleanup(c, limit=10):
+    ...
+```
+
+`parameters` must be a JSON object keyed by the task parameter `api_name` values
+exposed by `GET /tasks`. Unknown keys fail worker registration.
+
+For API-enabled tasks, `GET /tasks` exposes `arq_cron` metadata unchanged.
+Scheduled parameter values are therefore visible in task metadata; do not store
+secrets in `arq_cron.parameters`.
+
+## Random Parameters
+
+`arq_random` can also include fixed task parameters:
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, arq_random={"runs": 5, "window": "1d", "parameters": {"mode": "full"}})
+def sync_feed(c, mode="incremental"):
+    ...
+```
+
+`parameters` must be a JSON object keyed by the task parameter `api_name` values
+exposed by `GET /tasks`. Unknown keys fail worker registration.
+
+The random planner stores these values in deferred arq jobs so the eventual task
+execution receives the same parameters. The stable deferred job id does not
+include parameter values, so rerunning the planner for the same task/window/run
+keeps the same idempotency behavior.
+
+For API-enabled tasks, `GET /tasks` exposes `arq_random` metadata unchanged.
+Scheduled parameter values are therefore visible in task metadata; do not store
+secrets in `arq_random.parameters`.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
@@ -56,9 +57,9 @@ class TaskMetadata:
             "parameters": [parameter.to_dict() for parameter in self.parameters],
         }
         if self.arq_cron is not None:
-            d["arq_cron"] = dict(self.arq_cron)
+            d["arq_cron"] = deepcopy(self.arq_cron)
         if self.arq_random is not None:
-            d["arq_random"] = dict(self.arq_random)
+            d["arq_random"] = deepcopy(self.arq_random)
         return d
 
 
@@ -125,4 +126,4 @@ def _resolve_schedule_metadata(
     value: Any,
 ) -> dict | None:
     schedule = getattr(task_obj, attr_name, None) if value is _UNSET else value
-    return dict(schedule) if schedule else None
+    return deepcopy(schedule) if schedule else None

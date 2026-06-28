@@ -2,7 +2,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from invoke import task as invoke_task
 
+from fast_domain.invoke.execution_parameters import (
+    InvalidTaskExecutionParametersError,
+    normalize_task_execution_parameters,
+)
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
@@ -93,7 +98,7 @@ class TestGetApiEnabledTaskPayloads:
             TaskMetadata(
                 name="backup",
                 api_enabled=True,
-                arq_cron={"hour": 3},
+                arq_cron={"hour": 3, "parameters": {"destination": "/backups"}},
                 parameters=[
                     TaskParameterMetadata(
                         api_name="destination",
@@ -113,12 +118,16 @@ class TestGetApiEnabledTaskPayloads:
         payloads[0]["name"] = "mutated"
         payloads[0]["parameters"][0]["api_name"] = "mutated"
         payloads[0]["arq_cron"]["hour"] = 4
+        payloads[0]["arq_cron"]["parameters"]["destination"] = "/mutated"
 
         assert snapshot.api_metadata_payload[0]["name"] == "backup"
         assert snapshot.api_metadata_payload[0]["parameters"][0]["api_name"] == (
             "destination"
         )
-        assert snapshot.api_metadata_payload[0]["arq_cron"] == {"hour": 3}
+        assert snapshot.api_metadata_payload[0]["arq_cron"] == {
+            "hour": 3,
+            "parameters": {"destination": "/backups"},
+        }
 
 
 class TestGetCronConfiguredTasks:
@@ -207,6 +216,55 @@ class TestTaskExecutionResult:
             "error_message": "",
             "task_log_id": 42,
         }
+
+
+class TestNormalizeTaskExecutionParameters:
+    def test_known_parameters_are_copied_without_value_coercion(self):
+        @invoke_task
+        def sample(c, destination="/tmp", retries=0, tags=None):
+            pass
+
+        tags = ["nightly"]
+        raw_parameters = {
+            "destination": "/backups",
+            "retries": "2",
+            "tags": tags,
+        }
+
+        normalized = normalize_task_execution_parameters(sample, raw_parameters)
+
+        assert normalized == raw_parameters
+        assert normalized is not raw_parameters
+        assert normalized["tags"] is tags
+        assert normalized["retries"] == "2"
+
+    def test_unknown_parameters_raise_typed_error(self):
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError) as exc_info:
+            normalize_task_execution_parameters(
+                sample,
+                {"destination": "/backups", "extra": True},
+            )
+
+        assert exc_info.value.unknown_parameters == ["extra"]
+        assert exc_info.value.allowed_parameters == ["destination"]
+        assert "Unknown task execution parameter(s): extra" in str(exc_info.value)
+
+    def test_empty_parameters_do_not_require_metadata_lookup(self):
+        task = Mock()
+
+        assert normalize_task_execution_parameters(task, {}) == {}
+        task.get_arguments.assert_not_called()
+
+    def test_omitted_parameters_normalize_to_empty_dict(self):
+        assert normalize_task_execution_parameters(Mock(), None) == {}
+
+    def test_non_mapping_parameters_raise_typed_error(self):
+        with pytest.raises(InvalidTaskExecutionParametersError, match="JSON object"):
+            normalize_task_execution_parameters(Mock(), ["destination"])
 
 
 class TestExecuteInvokeTask:
@@ -302,6 +360,59 @@ class TestExecuteInvokeTask:
         assert result.status == "success"
         assert result.task_log_id is None
 
+    def test_execute_api_task_forwards_known_parameters_without_coercion(
+        self,
+        monkeypatch,
+    ):
+        captured = {}
+
+        @invoke_task
+        def sample(c, destination=None, tags=None):
+            captured["destination"] = destination
+            captured["tags"] = tags
+
+        sample.api_enabled = True
+        sample.should_track = False
+        tags = ["nightly"]
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: sample,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": False,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+
+        result = execute_invoke_task(
+            "sample.task",
+            destination="/backups",
+            tags=tags,
+        )
+
+        assert result.status == "success"
+        assert captured == {"destination": "/backups", "tags": tags}
+        assert captured["tags"] is tags
+
+    def test_execute_api_task_rejects_unknown_parameters(self, monkeypatch):
+        @invoke_task
+        def sample(c, destination=None):
+            pass
+
+        sample.api_enabled = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: sample,
+        )
+
+        with pytest.raises(InvalidTaskExecutionParametersError):
+            execute_invoke_task("sample.task", unknown=True)
+
 
 class TestEnqueueInvokeTask:
     @pytest.mark.asyncio
@@ -341,7 +452,14 @@ class TestEnqueueInvokeTask:
         async def fake_get_redis_pool():
             return FakeRedis()
 
-        task = Mock(api_enabled=True, item_scoped=True)
+        @invoke_task
+        def download(c, asset_ids, force=False):
+            pass
+
+        download.api_enabled = True
+        download.item_scoped = True
+
+        task = download
         monkeypatch.setattr("fast_domain.invoke.service.get_task_by_name", lambda _name: task)
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
@@ -409,9 +527,15 @@ class TestEnqueueInvokeTask:
         async def fake_get_redis_pool():
             return FakeRedis()
 
+        @invoke_task
+        def sample(c, allow_duplicate=False):
+            pass
+
+        sample.api_enabled = True
+
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: Mock(api_enabled=True),
+            lambda _name: sample,
         )
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",

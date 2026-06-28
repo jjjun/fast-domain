@@ -19,6 +19,7 @@ from fast_domain.arq.invoke_bridge import (
 )
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
+from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
 from fast_domain.invoke.service import TaskExecutionResult
 
 
@@ -44,6 +45,23 @@ def test_register_invoke_task_crons_registers_only_tasks_with_metadata():
     assert [cron_job.name for cron_job in registry.cron_jobs] == ["ops.cleanup"]
     assert registry.cron_jobs[0].hour == 3
     assert registry.cron_jobs[0].minute == 0
+
+
+def test_register_invoke_task_crons_rejects_unknown_parameters():
+    @task(arq_cron={"minute": 0, "parameters": {"unknown": True}})
+    def cleanup(c, retention_days=7):
+        pass
+
+    registry = WorkerRegistry()
+
+    with pytest.raises(
+        InvalidTaskExecutionParametersError,
+        match="Unknown task execution parameter",
+    ):
+        register_invoke_task_crons(
+            registry,
+            tasks=[("ops.cleanup", cleanup)],
+        )
 
 
 def test_register_invoke_task_jobs_passes_arq_job_metadata():
@@ -111,6 +129,52 @@ def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
     assert registry.cron_jobs[0].minute == 0
 
 
+def test_register_invoke_task_random_rejects_unknown_parameters():
+    @task(arq_random={"runs": 5, "window": "12h", "parameters": {"unknown": True}})
+    def random_task(c, mode="incremental"):
+        pass
+
+    registry = WorkerRegistry()
+
+    with pytest.raises(
+        InvalidTaskExecutionParametersError,
+        match="Unknown task execution parameter",
+    ):
+        register_invoke_task_random(
+            registry,
+            tasks=[("ops.random-task", random_task)],
+        )
+
+
+@pytest.mark.asyncio
+async def test_register_invoke_task_random_passes_parameters_to_planner():
+    @task(arq_random={"runs": 2, "window": "1d", "parameters": {"mode": "full"}})
+    def random_task(c, mode="incremental"):
+        pass
+
+    class FakeRedis:
+        def __init__(self):
+            self.calls = []
+
+        async def enqueue_job(self, job_name, **kwargs):
+            self.calls.append({"job_name": job_name, **kwargs})
+            return SimpleNamespace(job_id=kwargs["_job_id"])
+
+    registry = WorkerRegistry()
+    register_invoke_task_random(
+        registry,
+        tasks=[("ops.random-task", random_task)],
+    )
+
+    redis = FakeRedis()
+    await registry.cron_jobs[0].func({"redis": redis})
+
+    assert [call["kwargs"] for call in redis.calls] == [
+        {"mode": "full"},
+        {"mode": "full"},
+    ]
+
+
 def test_resolve_invoke_tasks_uses_explicit_tasks_without_discovery(monkeypatch):
     explicit_tasks = [("ops.explicit", object())]
 
@@ -155,6 +219,33 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatch):
+    @task(track=True, arq_cron={"minute": 0, "parameters": {"retention_days": 30}})
+    def cleanup(c, retention_days=7):
+        pass
+
+    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+        assert task_obj is cleanup
+        assert task_name == "ops.cleanup"
+        assert kwargs == {"retention_days": 30}
+        assert require_api_enabled is False
+        assert tracking_mode == "task"
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+
+    registry = WorkerRegistry()
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.cleanup", cleanup)],
+    )
+
+    result = await registry.cron_jobs[0].func({})
+
+    assert result["status"] == "success"
+
+
+@pytest.mark.asyncio
 async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
     @task(track=True, arq_random={"runs": 2, "window": "1d"})
     def scattered(c):
@@ -176,6 +267,50 @@ async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
     assert result["status"] == "success"
     assert result["stdout"] == "ok"
     assert result["task_log_id"] == 2
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
+    @task(track=True, arq_random={"runs": 2, "window": "1d"})
+    def scattered(c, mode="incremental"):
+        pass
+
+    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+        assert task_obj is scattered
+        assert task_name == "ops.scattered"
+        assert kwargs == {"mode": "full"}
+        assert require_api_enabled is False
+        assert tracking_mode == "task"
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+
+    runner = create_invoke_random_task("ops.scattered", scattered)
+    result = await runner({}, kwargs={"mode": "full"})
+
+    assert result["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_task_accepts_parameters_payload(monkeypatch):
+    @task(track=True, arq_random={"runs": 2, "window": "1d"})
+    def scattered(c, mode="incremental"):
+        pass
+
+    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+        assert task_obj is scattered
+        assert task_name == "ops.scattered"
+        assert kwargs == {"mode": "full"}
+        assert require_api_enabled is False
+        assert tracking_mode == "task"
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+
+    runner = create_invoke_random_task("ops.scattered", scattered)
+    result = await runner({}, parameters={"mode": "full"})
+
+    assert result["status"] == "success"
 
 
 @pytest.mark.asyncio
@@ -212,6 +347,37 @@ async def test_create_invoke_random_planner_enqueues_deferred_jobs():
         "ops.random-task:20260625T000000Z:2",
     ]
     assert all(0 <= call["_defer_by"] < 86400 for call in redis.calls)
+
+
+@pytest.mark.asyncio
+async def test_create_invoke_random_planner_enqueues_configured_parameters():
+    class FakeRedis:
+        def __init__(self):
+            self.calls = []
+
+        async def enqueue_job(self, job_name, **kwargs):
+            self.calls.append({"job_name": job_name, **kwargs})
+            return SimpleNamespace(job_id=kwargs["_job_id"])
+
+    redis = FakeRedis()
+    planner = create_invoke_random_planner_task(
+        "ops.random-task",
+        {"runs": 2, "window": "1d"},
+        parameters={"mode": "full"},
+        rng=Random(1),
+        now_factory=lambda: datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc),
+    )
+
+    await planner({"redis": redis})
+
+    assert [call["kwargs"] for call in redis.calls] == [
+        {"mode": "full"},
+        {"mode": "full"},
+    ]
+    assert [call["_job_id"] for call in redis.calls] == [
+        "ops.random-task:20260625T000000Z:0",
+        "ops.random-task:20260625T000000Z:1",
+    ]
 
 
 @pytest.mark.asyncio

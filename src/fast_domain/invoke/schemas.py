@@ -73,11 +73,17 @@ class TaskMetadataResponse(BaseModel):
 
     arq_cron: Optional[Dict[str, Any]] = Field(
         None,
-        description="Read-only arq cron schedule metadata declared on the task.",
+        description=(
+            "Read-only arq cron schedule metadata declared on the task. "
+            "May include visible scheduled parameters; do not store secrets."
+        ),
     )
     arq_random: Optional[Dict[str, Any]] = Field(
         None,
-        description="Read-only arq random-window schedule metadata declared on the task.",
+        description=(
+            "Read-only arq random-window schedule metadata declared on the task. "
+            "May include visible scheduled parameters; do not store secrets."
+        ),
     )
 
     model_config = ConfigDict(
@@ -102,7 +108,11 @@ class TaskMetadataResponse(BaseModel):
                         "incrementable": False,
                     }
                 ],
-                "arq_cron": {"hour": 3, "minute": 0},
+                "arq_cron": {
+                    "hour": 3,
+                    "minute": 0,
+                    "parameters": {"retention_days": 30},
+                },
                 "arq_random": None,
             }
         }
@@ -117,7 +127,10 @@ class TaskExecutionRequest(BaseModel):
 
     parameters: Optional[Dict[str, Any]] = Field(
         default_factory=dict,
-        description="タスクに渡すパラメータ（キーと値のペア）",
+        description=(
+            "JSON object of task parameters keyed by GET /tasks parameter "
+            "api_name values. Values are passed through without type coercion."
+        ),
     )
 
     model_config = ConfigDict(

@@ -7,6 +7,7 @@ from typing import Iterable
 
 from invoke import Task
 
+from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.schedule import (
@@ -86,13 +87,20 @@ def register_invoke_task_jobs(
 # ── Cron job (scheduled execution) ───────────────────────────────
 
 
-def create_invoke_cron_task(task_name: str, task_obj: Task):
+def create_invoke_cron_task(
+    task_name: str,
+    task_obj: Task,
+    *,
+    parameters: dict | None = None,
+):
+    kwargs = dict(parameters or {})
+
     async def invoke_task_runner(ctx):
         result = await asyncio.to_thread(
             execute_task_object,
             task_obj,
             task_name=task_name,
-            kwargs={},
+            kwargs=dict(kwargs),
             require_api_enabled=False,
             tracking_mode="task",
         )
@@ -127,8 +135,16 @@ def register_invoke_task_crons(
         if not arq_cron:
             continue
 
+        parameters = normalize_task_execution_parameters(
+            task_obj,
+            arq_cron.get("parameters"),
+        )
         registry.cron(
-            create_invoke_cron_task(task_name, task_obj),
+            create_invoke_cron_task(
+                task_name,
+                task_obj,
+                parameters=parameters,
+            ),
             name=arq_cron.get("name") or task_name,
             hour=arq_cron.get("hour"),
             minute=arq_cron.get("minute"),
@@ -165,12 +181,18 @@ def get_random_deferred_job_id(
 def create_invoke_random_task(task_name: str, task_obj: Task):
     """Create an arq job function that executes a random-scheduled task."""
 
-    async def invoke_random_runner(ctx):
+    async def invoke_random_runner(
+        ctx,
+        *,
+        kwargs: dict | None = None,
+        parameters: dict | None = None,
+    ):
+        task_kwargs = dict(kwargs if kwargs is not None else parameters or {})
         result = await asyncio.to_thread(
             execute_task_object,
             task_obj,
             task_name=task_name,
-            kwargs={},
+            kwargs=task_kwargs,
             require_api_enabled=False,
             tracking_mode="task",
         )
@@ -186,6 +208,7 @@ def create_invoke_random_planner_task(
     task_name: str,
     arq_random: dict,
     *,
+    parameters: dict | None = None,
     rng: Random | None = None,
     now_factory=None,
 ):
@@ -193,6 +216,7 @@ def create_invoke_random_planner_task(
     runs = arq_random["runs"]
     window_seconds = parse_window_seconds(arq_random["window"])
     deferred_job_name = get_invoke_random_job_name(task_name)
+    task_kwargs = dict(parameters or {})
 
     async def invoke_random_planner(ctx):
         redis = ctx["redis"]
@@ -208,8 +232,10 @@ def create_invoke_random_planner_task(
 
         for index, offset in enumerate(offsets):
             job_id = get_random_deferred_job_id(task_name, window_key, index)
+            enqueue_kwargs = {"kwargs": dict(task_kwargs)} if task_kwargs else {}
             job = await redis.enqueue_job(
                 deferred_job_name,
+                **enqueue_kwargs,
                 _defer_by=offset,
                 _job_id=job_id,
             )
@@ -246,6 +272,10 @@ def register_invoke_task_random(
         if not arq_random:
             continue
 
+        parameters = normalize_task_execution_parameters(
+            task_obj,
+            arq_random.get("parameters"),
+        )
         registry.job(
             create_invoke_random_task(task_name, task_obj),
             name=get_invoke_random_job_name(task_name),
@@ -254,7 +284,11 @@ def register_invoke_task_random(
 
         hour, minute = get_window_start_cron(arq_random["window"])
         registry.cron(
-            create_invoke_random_planner_task(task_name, arq_random),
+            create_invoke_random_planner_task(
+                task_name,
+                arq_random,
+                parameters=parameters,
+            ),
             name=get_invoke_random_planner_name(task_name),
             hour=hour,
             minute=minute,

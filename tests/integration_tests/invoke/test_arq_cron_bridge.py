@@ -60,6 +60,40 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
 
 
 @pytest.mark.asyncio
+async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks(
+    setup_task_logs_table,
+    monkeypatch,
+):
+    @task(track=True, arq_cron={"hour": 3, "minute": 15, "parameters": {"limit": 12}})
+    def nightly_cleanup(c, limit=5):
+        print(f"nightly cleanup limit={limit}")
+
+    async def run_inline(func, /, *args, **kwargs):
+        return func(*args, **kwargs)
+
+    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+
+    registry = WorkerRegistry()
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.nightly-cleanup", nightly_cleanup)],
+    )
+
+    result = await registry.cron_jobs[0].func({})
+
+    assert result["status"] == "success"
+    assert "limit=12" in result["stdout"]
+    assert result["task_log_id"] is not None
+
+    with TaskLogManager._get_db_session() as session:
+        task_log = session.get(TaskLog, result["task_log_id"])
+        assert task_log is not None
+        assert task_log.task_name == "ops.nightly-cleanup"
+        assert task_log.status == TaskStatus.success.value
+        assert "limit=12" in task_log.message
+
+
+@pytest.mark.asyncio
 async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalizes(
     setup_task_logs_table,
     monkeypatch,

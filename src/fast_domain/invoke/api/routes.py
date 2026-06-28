@@ -10,6 +10,9 @@ from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config
 from fast_domain.dependencies import pagination_params
 from fast_domain.endpoints import list_endpoint, read_endpoint
+from fast_domain.invoke.execution_parameters import (
+    InvalidTaskExecutionParametersError,
+)
 from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
@@ -109,6 +112,11 @@ def create_task_router() -> APIRouter:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Task '{task_name}' is not API-enabled",
+            )
+        except InvalidTaskExecutionParametersError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=str(exc),
             )
         except TaskAlreadyRunningError as exc:
             raise HTTPException(

@@ -10,6 +10,7 @@ from repom.database import _db_manager
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.invoke.api.routes import create_task_router
+from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
@@ -407,14 +408,22 @@ def test_get_invoke_tasks_returns_arq_cron_schedule(client):
             TaskMetadata(
                 name="backup",
                 api_enabled=True,
-                arq_cron={"hour": 3, "minute": 0},
+                arq_cron={
+                    "hour": 3,
+                    "minute": 0,
+                    "parameters": {"retention_days": 30},
+                },
             ).to_dict()
         ]
         response = client.get("/tasks")
 
     assert response.status_code == 200
     data = response.json()
-    assert data[0]["arq_cron"] == {"hour": 3, "minute": 0}
+    assert data[0]["arq_cron"] == {
+        "hour": 3,
+        "minute": 0,
+        "parameters": {"retention_days": 30},
+    }
     assert data[0]["arq_random"] is None
 
 
@@ -680,6 +689,59 @@ def test_post_invoke_tasks_run_with_parameters(client):
 
     assert response.status_code == 200
     call_args = mock_execute.call_args
+    assert call_args[0][0] == "backup"
+    assert call_args[1]["backup_type"] == "full"
+    assert call_args[1]["destination"] == "/backups"
+
+
+def test_post_invoke_tasks_run_unknown_parameter_returns_422(client):
+    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+        mock_execute.side_effect = InvalidTaskExecutionParametersError(
+            "Unknown task execution parameter(s): extra. Allowed parameter(s): destination.",
+            unknown_parameters=["extra"],
+            allowed_parameters=["destination"],
+        )
+
+        response = client.post(
+            "/tasks/backup/run",
+            json={"parameters": {"extra": True}},
+        )
+
+    assert response.status_code == 422
+    assert "Unknown task execution parameter(s): extra" in response.json()["detail"]
+
+
+def test_post_invoke_tasks_run_rejects_non_object_parameters(client):
+    response = client.post(
+        "/tasks/backup/run",
+        json={"parameters": ["destination"]},
+    )
+
+    assert response.status_code == 422
+
+
+def test_post_invoke_tasks_run_async_forwards_parameters(client):
+    with patch("fast_domain.invoke.api.routes._is_arq_available", return_value=True), patch(
+        "fast_domain.invoke.api.routes.enqueue_invoke_task"
+    ) as mock_enqueue:
+        mock_enqueue.return_value = {
+            "status": "queued",
+            "task_log_id": 456,
+            "arq_job_id": "job-456",
+        }
+
+        response = client.post(
+            "/tasks/backup/run?mode=async",
+            json={"parameters": {"backup_type": "full", "destination": "/backups"}},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "queued",
+        "task_log_id": 456,
+        "arq_job_id": "job-456",
+    }
+    call_args = mock_enqueue.call_args
     assert call_args[0][0] == "backup"
     assert call_args[1]["backup_type"] == "full"
     assert call_args[1]["destination"] == "/backups"

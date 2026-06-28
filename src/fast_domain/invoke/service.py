@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -9,6 +10,7 @@ from basekit.logging import get_logger
 from invoke import Config, Context, Task
 
 from fast_domain.config import config
+from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.metadata import TaskMetadata
@@ -72,7 +74,7 @@ def _copy_task_metadata_payload(payload: TaskMetadataPayload) -> TaskMetadataPay
     for schedule_field in ("arq_cron", "arq_random"):
         schedule = copied.get(schedule_field)
         if isinstance(schedule, dict):
-            copied[schedule_field] = dict(schedule)
+            copied[schedule_field] = deepcopy(schedule)
 
     return copied
 
@@ -130,15 +132,18 @@ def get_task_tracking_settings() -> Dict[str, bool]:
         "block_without_psutil": config.tasks.block_without_psutil,
     }
 
+
 def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     task = get_task_by_name(task_name)
     if task is None:
         raise TaskNotFoundError(f"Task '{task_name}' not found")
 
+    normalized_kwargs = normalize_task_execution_parameters(task, kwargs)
+
     return execute_task_object(
         task,
         task_name=task_name,
-        kwargs=kwargs,
+        kwargs=normalized_kwargs,
         require_api_enabled=True,
         tracking_mode="api",
     )
@@ -197,6 +202,8 @@ async def _enqueue_invoke_task(
         raise ValueError(
             f"Task '{task_name}' is not item-scoped and cannot bypass duplicate TaskLog checks"
         )
+
+    task_kwargs = normalize_task_execution_parameters(task, task_kwargs)
 
     tracking_settings = get_task_tracking_settings()
     if allow_duplicate_task_log:
