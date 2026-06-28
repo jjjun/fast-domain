@@ -1,19 +1,19 @@
 from unittest.mock import patch
 
-from fast_domain.invoke.service import CronTaskMetadata
+from fast_domain.invoke.metadata import TaskMetadata
 from fast_domain.invoke.tasks.tasks import list_cron
 
 
 def test_list_cron_returns_structured_result_and_prints_summary(capsys):
     cron_tasks = [
-        CronTaskMetadata(
+        TaskMetadata(
             name="tasks.cleanup-task-logs",
             doc="Cleanup task logs.",
             track=True,
             api_enabled=False,
             arq_cron={"hour": 12, "minute": 6},
         ),
-        CronTaskMetadata(
+        TaskMetadata(
             name="assets.purge",
             doc="Purge assets.",
             track=True,
@@ -48,7 +48,7 @@ def test_list_cron_returns_structured_result_and_prints_summary(capsys):
 
 def test_list_cron_formats_minute_only_schedule(capsys):
     cron_tasks = [
-        CronTaskMetadata(
+        TaskMetadata(
             name="assets.verify-failed",
             doc="Verify failed assets.",
             track=True,
@@ -72,7 +72,7 @@ def test_list_cron_formats_minute_only_schedule(capsys):
 
 def test_list_cron_formats_multiple_hours_schedule(capsys):
     cron_tasks = [
-        CronTaskMetadata(
+        TaskMetadata(
             name="assets.verify-failed",
             doc="Verify failed assets.",
             track=True,
@@ -96,21 +96,21 @@ def test_list_cron_formats_multiple_hours_schedule(capsys):
 
 def test_list_cron_places_every_hour_entries_after_fixed_times(capsys):
     cron_tasks = [
-        CronTaskMetadata(
+        TaskMetadata(
             name="assets.verify-failed",
             doc="Verify failed assets.",
             track=True,
             api_enabled=False,
             arq_cron={"hour": {0, 6, 12, 18}, "minute": 0},
         ),
-        CronTaskMetadata(
+        TaskMetadata(
             name="repom.backup",
             doc="Backup DB.",
             track=True,
             api_enabled=False,
             arq_cron={"hour": 12, "minute": 0},
         ),
-        CronTaskMetadata(
+        TaskMetadata(
             name="assets.verify-stale",
             doc="Verify stale assets.",
             track=True,

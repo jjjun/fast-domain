@@ -18,11 +18,11 @@ def refresh_registry(c):
     print(
         "Task registry refreshed: "
         f"tasks={len(snapshot.tasks_by_name)} "
-        f"api_enabled={len(snapshot.api_metadata)}"
+        f"api_enabled={len(snapshot.api_metadata_payload)}"
     )
     return {
         "tasks": len(snapshot.tasks_by_name),
-        "api_enabled": len(snapshot.api_metadata),
+        "api_enabled": len(snapshot.api_metadata_payload),
     }
 
 

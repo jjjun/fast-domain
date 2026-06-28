@@ -9,17 +9,9 @@ from basekit.logging import get_logger
 from invoke import Collection, Task
 
 from fast_domain.config import config
-from fast_domain.invoke.metadata import (
-    TaskMetadata,
-    TaskParameterMetadata,
-    build_task_metadata,
-)
+from fast_domain.invoke import metadata as _metadata
 
-# Compatibility re-exports: prefer importing metadata types from
-# fast_domain.invoke.metadata in new code.
 __all__ = [
-    "TaskMetadata",
-    "TaskParameterMetadata",
     "TaskRegistryNotReadyError",
     "TaskRegistrySnapshot",
     "build_task_registry",
@@ -42,17 +34,8 @@ logger = get_logger(
 class TaskRegistrySnapshot:
     collection: Collection
     tasks_by_name: dict[str, Task]
-    api_metadata: list[TaskMetadata]
-    api_metadata_payload: list[dict[str, Any]] = field(default_factory=list)
-    cron_metadata: list[TaskMetadata] = field(default_factory=list)
-
-    def __post_init__(self) -> None:
-        if not self.api_metadata_payload and self.api_metadata:
-            object.__setattr__(
-                self,
-                "api_metadata_payload",
-                [metadata.to_dict() for metadata in self.api_metadata],
-            )
+    api_metadata_payload: list[dict[str, Any]]
+    cron_metadata: list[_metadata.TaskMetadata] = field(default_factory=list)
 
 
 class TaskRegistryNotReadyError(RuntimeError):
@@ -67,8 +50,8 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
     tasks_by_name: dict[str, Task] = {}
     task_names_by_identity: dict[int, list[str]] = {}
     task_by_identity: dict[int, Task] = {}
-    api_metadata: list[TaskMetadata] = []
-    cron_metadata: list[TaskMetadata] = []
+    api_metadata_payload: list[dict[str, Any]] = []
+    cron_metadata: list[_metadata.TaskMetadata] = []
 
     def _walk(current: Collection, prefix: str) -> None:
         for task_name, task_obj in current.tasks.items():
@@ -83,8 +66,8 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             arq_random_raw = getattr(task_obj, "arq_random", None)
 
             if api_enabled:
-                api_metadata.append(
-                    build_task_metadata(
+                metadata = (
+                    _metadata.build_task_metadata(
                         name=full_name,
                         task_obj=task_obj,
                         api_enabled=True,
@@ -93,10 +76,11 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
                         include_parameters=True,
                     )
                 )
+                api_metadata_payload.append(metadata.to_dict())
 
             if arq_cron_raw:
                 cron_metadata.append(
-                    build_task_metadata(
+                    _metadata.build_task_metadata(
                         name=full_name,
                         task_obj=task_obj,
                         api_enabled=api_enabled,
@@ -114,8 +98,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
     return TaskRegistrySnapshot(
         collection=collection,
         tasks_by_name=tasks_by_name,
-        api_metadata=api_metadata,
-        api_metadata_payload=[metadata.to_dict() for metadata in api_metadata],
+        api_metadata_payload=api_metadata_payload,
         cron_metadata=cron_metadata,
     )
 
@@ -171,7 +154,7 @@ def build_task_registry() -> TaskRegistrySnapshot:
     logger.info(
         "Task registry built: %s task(s), %s API-enabled task(s)",
         len(snapshot.tasks_by_name),
-        len(snapshot.api_metadata),
+        len(snapshot.api_metadata_payload),
     )
     return snapshot
 

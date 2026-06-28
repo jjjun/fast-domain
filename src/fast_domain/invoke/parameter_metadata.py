@@ -2,27 +2,23 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from invoke import Task
 
 from fast_domain.invoke.metadata import TaskParameterMetadata
 
+_MISSING: Any = object()
+
 
 def extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadata]:
     signature = task_obj.argspec(task_obj.body)
     signature_parameters = signature.parameters
-    original_help = getattr(task_obj, "help", None)
 
-    if isinstance(original_help, dict):
-        task_obj.help = dict(original_help)
-    else:
-        task_obj.help = {}
-
-    try:
+    with _normalized_task_help_for_argument_extraction(task_obj):
         arguments = task_obj.get_arguments()
-    finally:
-        task_obj.help = original_help
 
     iterable_names = set(getattr(task_obj, "iterable", ()) or ())
     metadata: list[TaskParameterMetadata] = []
@@ -54,6 +50,23 @@ def extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadat
         )
 
     return metadata
+
+
+@contextmanager
+def _normalized_task_help_for_argument_extraction(task_obj: Task) -> Iterator[None]:
+    original_help = getattr(task_obj, "help", _MISSING)
+    help_value = None if original_help is _MISSING else original_help
+
+    task_obj.help = dict(help_value) if isinstance(help_value, dict) else {}
+
+    try:
+        yield
+    finally:
+        if original_help is _MISSING:
+            if hasattr(task_obj, "help"):
+                delattr(task_obj, "help")
+        else:
+            task_obj.help = original_help
 
 
 def json_safe_default(value: Any) -> Any:

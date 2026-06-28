@@ -6,7 +6,6 @@ import pytest
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
-    CronTaskMetadata,
     TaskExecutionResult,
     TaskNotApiEnabledError,
     TaskNotFoundError,
@@ -14,7 +13,6 @@ from fast_domain.invoke.service import (
     enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
     get_api_enabled_task_payloads,
-    get_api_enabled_tasks,
     get_cron_configured_tasks,
 )
 
@@ -36,107 +34,6 @@ class TestTaskMetadata:
             "is_running": False,
             "parameters": [],
         }
-
-
-class TestCronTaskMetadata:
-    def test_cron_task_metadata_to_dict(self):
-        metadata = CronTaskMetadata(
-            name="assets.purge",
-            doc="Purge assets",
-            track=True,
-            api_enabled=True,
-            arq_cron={"hour": 12, "minute": 4},
-        )
-
-        assert metadata.to_dict() == {
-            "name": "assets.purge",
-            "doc": "Purge assets",
-            "track": True,
-            "api_enabled": True,
-            "is_running": False,
-            "parameters": [],
-            "arq_cron": {"hour": 12, "minute": 4},
-        }
-
-
-class TestGetApiEnabledTasks:
-    def test_get_api_enabled_tasks_uses_registry_snapshot(self):
-        snapshot = Mock()
-        snapshot.api_metadata = [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-                parameters=[
-                    TaskParameterMetadata(
-                        api_name="destination",
-                        cli_names=["destination", "d"],
-                        kind="str",
-                        required=False,
-                        default="/tmp/backup",
-                    )
-                ],
-            )
-        ]
-
-        with patch(
-            "fast_domain.invoke.service.get_task_registry",
-            return_value=snapshot,
-        ), patch(
-            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
-            return_value={"backup"},
-        ):
-            tasks = get_api_enabled_tasks()
-
-        assert tasks == [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-                is_running=True,
-                parameters=[
-                    TaskParameterMetadata(
-                        api_name="destination",
-                        cli_names=["destination", "d"],
-                        kind="str",
-                        required=False,
-                        default="/tmp/backup",
-                    )
-                ],
-            )
-        ]
-
-    def test_get_api_enabled_tasks_can_skip_running_lookup(self):
-        snapshot = Mock()
-        snapshot.api_metadata = [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-            )
-        ]
-
-        with patch(
-            "fast_domain.invoke.service.get_task_registry",
-            return_value=snapshot,
-        ), patch(
-            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
-        ) as mock_running:
-            tasks = get_api_enabled_tasks(include_running=False)
-
-        mock_running.assert_not_called()
-        assert tasks == [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-                is_running=False,
-            )
-        ]
 
 
 class TestGetApiEnabledTaskPayloads:
@@ -228,7 +125,7 @@ class TestGetCronConfiguredTasks:
     def test_get_cron_configured_tasks_filters_tasks_with_arq_cron(self):
         snapshot = Mock()
         snapshot.cron_metadata = [
-            CronTaskMetadata(
+            TaskMetadata(
                 name="ops.nightly-cleanup",
                 doc="Nightly cleanup.",
                 track=True,
@@ -244,7 +141,7 @@ class TestGetCronConfiguredTasks:
             tasks = get_cron_configured_tasks()
 
         assert tasks == [
-            CronTaskMetadata(
+            TaskMetadata(
                 name="ops.nightly-cleanup",
                 doc="Nightly cleanup.",
                 track=True,
@@ -268,7 +165,7 @@ class TestGetCronConfiguredTasks:
     def test_get_cron_configured_tasks_builds_registry_when_not_ready(self):
         snapshot = Mock()
         snapshot.cron_metadata = [
-            CronTaskMetadata(
+            TaskMetadata(
                 name="tasks.cleanup-task-logs",
                 doc="Cleanup task logs.",
                 track=True,
@@ -288,7 +185,7 @@ class TestGetCronConfiguredTasks:
 
         mock_build.assert_called_once_with()
         assert tasks == [
-            CronTaskMetadata(
+            TaskMetadata(
                 name="tasks.cleanup-task-logs",
                 doc="Cleanup task logs.",
                 track=True,

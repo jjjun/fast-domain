@@ -5,7 +5,6 @@ from fastapi import FastAPI
 from invoke import Collection
 from invoke import task as invoke_task
 
-from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.registry import (
     TaskRegistryNotReadyError,
     clear_task_registry,
@@ -44,14 +43,6 @@ class TestTaskRegistry:
             snapshot = refresh_task_registry()
 
         assert "backup" in snapshot.tasks_by_name
-        assert snapshot.api_metadata == [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-            )
-        ]
         assert snapshot.api_metadata_payload == [
             {
                 "name": "backup",
@@ -81,14 +72,19 @@ class TestTaskRegistry:
         ):
             snapshot = refresh_task_registry()
 
-        assert snapshot.api_metadata[0].parameters == [
-            TaskParameterMetadata(
-                api_name="destination",
-                cli_names=["destination", "d"],
-                kind="str",
-                required=True,
-                positional=True,
-            )
+        assert snapshot.api_metadata_payload[0]["parameters"] == [
+            {
+                "api_name": "destination",
+                "cli_names": ["destination", "d"],
+                "kind": "str",
+                "required": True,
+                "default": None,
+                "help": None,
+                "positional": True,
+                "value_optional": False,
+                "iterable": False,
+                "incrementable": False,
+            }
         ]
 
     def test_registry_extracts_defaulted_underscore_parameter_metadata(self):
@@ -108,15 +104,19 @@ class TestTaskRegistry:
         ):
             snapshot = refresh_task_registry()
 
-        assert snapshot.api_metadata[0].parameters == [
-            TaskParameterMetadata(
-                api_name="display_name",
-                cli_names=["display-name", "d"],
-                kind="str",
-                required=False,
-                default=None,
-                help="Optional display name",
-            )
+        assert snapshot.api_metadata_payload[0]["parameters"] == [
+            {
+                "api_name": "display_name",
+                "cli_names": ["display-name", "d"],
+                "kind": "str",
+                "required": False,
+                "default": None,
+                "help": "Optional display name",
+                "positional": False,
+                "value_optional": False,
+                "iterable": False,
+                "incrementable": False,
+            }
         ]
 
     def test_registry_extracts_display_kinds_and_invoke_flags(self):
@@ -150,21 +150,24 @@ class TestTaskRegistry:
         ):
             snapshot = refresh_task_registry()
 
-        parameters = {param.api_name: param for param in snapshot.api_metadata[0].parameters}
-        assert parameters["source"].kind == "str"
-        assert parameters["source"].required is True
-        assert parameters["source"].positional is True
-        assert parameters["enabled"].kind == "bool"
-        assert parameters["enabled"].default is False
-        assert parameters["count"].kind == "int"
-        assert parameters["count"].default == 1
-        assert parameters["label"].kind == "str"
-        assert parameters["label"].default == "default"
-        assert parameters["tags"].kind == "list"
-        assert parameters["tags"].default == []
-        assert parameters["tags"].iterable is True
-        assert parameters["verbose"].incrementable is True
-        assert parameters["maybe"].value_optional is True
+        parameters = {
+            param["api_name"]: param
+            for param in snapshot.api_metadata_payload[0]["parameters"]
+        }
+        assert parameters["source"]["kind"] == "str"
+        assert parameters["source"]["required"] is True
+        assert parameters["source"]["positional"] is True
+        assert parameters["enabled"]["kind"] == "bool"
+        assert parameters["enabled"]["default"] is False
+        assert parameters["count"]["kind"] == "int"
+        assert parameters["count"]["default"] == 1
+        assert parameters["label"]["kind"] == "str"
+        assert parameters["label"]["default"] == "default"
+        assert parameters["tags"]["kind"] == "list"
+        assert parameters["tags"]["default"] == []
+        assert parameters["tags"]["iterable"] is True
+        assert parameters["verbose"]["incrementable"] is True
+        assert parameters["maybe"]["value_optional"] is True
 
     def test_registry_uses_null_for_non_json_safe_defaults(self):
         default_value = object()
@@ -185,9 +188,9 @@ class TestTaskRegistry:
         ):
             snapshot = refresh_task_registry()
 
-        parameter = snapshot.api_metadata[0].parameters[0]
-        assert parameter.required is False
-        assert parameter.default is None
+        parameter = snapshot.api_metadata_payload[0]["parameters"][0]
+        assert parameter["required"] is False
+        assert parameter["default"] is None
 
     def test_registry_warns_for_duplicate_task_exports(self, caplog):
         @invoke_task
@@ -211,7 +214,7 @@ class TestTaskRegistry:
 
         assert snapshot.tasks_by_name["cleanup"] is cleanup
         assert snapshot.tasks_by_name["ops.cleanup-alias"] is cleanup
-        assert [metadata.name for metadata in snapshot.api_metadata] == [
+        assert [metadata["name"] for metadata in snapshot.api_metadata_payload] == [
             "cleanup",
             "ops.cleanup-alias",
         ]
@@ -299,14 +302,19 @@ class TestTaskRegistry:
             snapshot = refresh_task_registry()
 
         assert sample.help == "Task level help"
-        assert snapshot.api_metadata[0].parameters == [
-            TaskParameterMetadata(
-                api_name="value",
-                cli_names=["value", "v"],
-                kind="int",
-                required=False,
-                default=1,
-            )
+        assert snapshot.api_metadata_payload[0]["parameters"] == [
+            {
+                "api_name": "value",
+                "cli_names": ["value", "v"],
+                "kind": "int",
+                "required": False,
+                "default": 1,
+                "help": None,
+                "positional": False,
+                "value_optional": False,
+                "iterable": False,
+                "incrementable": False,
+            }
         ]
 
     @pytest.mark.asyncio

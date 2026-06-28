@@ -36,7 +36,6 @@ class TaskNotApiEnabledError(Exception):
     """Raised when an API request targets a non API-enabled task."""
 
 
-CronTaskMetadata = TaskMetadata
 TaskMetadataPayload = Dict[str, Any]
 
 
@@ -58,32 +57,6 @@ class TaskExecutionResult:
             "error_message": self.error_message,
             "task_log_id": self.task_log_id,
         }
-
-
-def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]:
-    snapshot = get_task_registry()
-    running_names = TaskLogManager.get_running_task_names() if include_running else set()
-
-    tasks_metadata = [
-        TaskMetadata(
-            name=metadata.name,
-            doc=metadata.doc,
-            track=metadata.track,
-            api_enabled=metadata.api_enabled,
-            is_running=metadata.name in running_names,
-            arq_cron=metadata.arq_cron,
-            arq_random=metadata.arq_random,
-            parameters=metadata.parameters,
-        )
-        for metadata in snapshot.api_metadata
-    ]
-
-    logger.info(
-        "Found %s API-enabled task(s) include_running=%s",
-        len(tasks_metadata),
-        include_running,
-    )
-    return tasks_metadata
 
 
 def _copy_task_metadata_payload(payload: TaskMetadataPayload) -> TaskMetadataPayload:
@@ -128,7 +101,7 @@ def get_api_enabled_task_payloads(
     return tasks_payload
 
 
-def get_cron_configured_tasks() -> List[CronTaskMetadata]:
+def get_cron_configured_tasks() -> List[TaskMetadata]:
     try:
         snapshot = get_task_registry()
     except TaskRegistryNotReadyError:

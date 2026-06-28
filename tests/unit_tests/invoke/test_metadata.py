@@ -5,6 +5,7 @@ from fast_domain.invoke.metadata import (
     TaskParameterMetadata,
     build_task_metadata,
 )
+from fast_domain.invoke.parameter_metadata import extract_task_parameter_metadata
 
 
 def test_build_task_metadata_includes_parameters_by_default():
@@ -55,3 +56,70 @@ def test_build_task_metadata_can_omit_parameters_for_cron_metadata():
         arq_cron={"hour": 12, "minute": 6},
     )
     assert metadata.parameters == []
+
+
+def test_extract_task_parameter_metadata_restores_dict_help():
+    help_value = {"display_name": "Optional display name"}
+
+    @invoke_task(help=help_value)
+    def create_admin(c, display_name=None):
+        pass
+
+    original_help = create_admin.help
+
+    metadata = extract_task_parameter_metadata(create_admin)
+
+    assert create_admin.help is original_help
+    assert create_admin.help == {"display_name": "Optional display name"}
+    assert metadata == [
+        TaskParameterMetadata(
+            api_name="display_name",
+            cli_names=["display-name", "d"],
+            kind="str",
+            required=False,
+            default=None,
+            help="Optional display name",
+        )
+    ]
+
+
+def test_extract_task_parameter_metadata_restores_string_help():
+    @invoke_task
+    def sample(c, value=1):
+        pass
+
+    sample.help = "Task level help"
+
+    metadata = extract_task_parameter_metadata(sample)
+
+    assert sample.help == "Task level help"
+    assert metadata == [
+        TaskParameterMetadata(
+            api_name="value",
+            cli_names=["value", "v"],
+            kind="int",
+            required=False,
+            default=1,
+        )
+    ]
+
+
+def test_extract_task_parameter_metadata_restores_missing_help_attribute():
+    @invoke_task
+    def sample(c, value=1):
+        pass
+
+    delattr(sample, "help")
+
+    metadata = extract_task_parameter_metadata(sample)
+
+    assert not hasattr(sample, "help")
+    assert metadata == [
+        TaskParameterMetadata(
+            api_name="value",
+            cli_names=["value", "v"],
+            kind="int",
+            required=False,
+            default=1,
+        )
+    ]
