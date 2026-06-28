@@ -1,10 +1,15 @@
 """Unit tests for the invoke task loader."""
 
+import types
+from collections import OrderedDict
+
 from invoke import Collection
 
-from fast_domain.invoke import task
+from fast_domain.invoke import loader, task
 from fast_domain.invoke.loader import (
+    _group_modules_by_task_package,
     list_tasks_from_config,
+    list_tasks_from_packages,
     load_task_collection_from_config,
     load_tasks_from_config,
 )
@@ -169,3 +174,219 @@ class TestLoadTasksFromConfig:
     def test_load_task_collection_from_config_returns_collection(self):
         collection = load_task_collection_from_config()
         assert isinstance(collection, Collection)
+
+
+class TestModuleGrouping:
+    """Coverage for package grouping before task collection."""
+
+    def test_group_modules_by_task_package_uses_single_modules_pass(self):
+        class CountingModules(OrderedDict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.items_calls = 0
+
+            def items(self):
+                self.items_calls += 1
+                return super().items()
+
+        modules = CountingModules(
+            [
+                ("project.tasks", types.ModuleType("project.tasks")),
+                ("project.tasks.ops", types.ModuleType("project.tasks.ops")),
+                ("shared.tasks", types.ModuleType("shared.tasks")),
+                ("shared.tasks.cleanup", types.ModuleType("shared.tasks.cleanup")),
+                ("project.tasks_extra", types.ModuleType("project.tasks_extra")),
+            ]
+        )
+
+        grouped = _group_modules_by_task_package(
+            ["project.tasks", "shared.tasks"],
+            modules=modules,
+        )
+
+        assert modules.items_calls == 1
+        assert list(grouped) == ["project.tasks", "shared.tasks"]
+        assert [name for name, _module in grouped["project.tasks"]] == [
+            "project.tasks",
+            "project.tasks.ops",
+        ]
+        assert [name for name, _module in grouped["shared.tasks"]] == [
+            "shared.tasks",
+            "shared.tasks.cleanup",
+        ]
+
+    def test_group_modules_by_root_tasks_package_requires_package_boundary(self):
+        modules = OrderedDict(
+            [
+                ("tasks", types.ModuleType("tasks")),
+                ("tasks.ops", types.ModuleType("tasks.ops")),
+                ("tasks_extra", types.ModuleType("tasks_extra")),
+                ("tasks_extra.ops", types.ModuleType("tasks_extra.ops")),
+            ]
+        )
+
+        grouped = _group_modules_by_task_package(["tasks"], modules=modules)
+
+        assert [name for name, _module in grouped["tasks"]] == [
+            "tasks",
+            "tasks.ops",
+        ]
+
+
+class TestLoadTasksFromPackages:
+    """Coverage for collection naming behavior from grouped modules."""
+
+    def test_load_tasks_from_packages_preserves_root_tasks_package_names(
+        self,
+        monkeypatch,
+    ):
+        @task
+        def root_task(c):
+            pass
+
+        @task
+        def nested_task(c):
+            pass
+
+        @task
+        def unrelated_task(c):
+            pass
+
+        root_module = types.ModuleType("tasks")
+        root_module.__file__ = "tasks/__init__.py"
+        root_module.root_task = root_task
+
+        nested_module = types.ModuleType("tasks.ops")
+        nested_module.__file__ = "tasks/ops.py"
+        nested_module.nested_task = nested_task
+
+        unrelated_module = types.ModuleType("tasks_extra")
+        unrelated_module.__file__ = "tasks_extra.py"
+        unrelated_module.unrelated_task = unrelated_task
+
+        monkeypatch.setitem(loader.sys.modules, "tasks", root_module)
+        monkeypatch.setitem(loader.sys.modules, "tasks.ops", nested_module)
+        monkeypatch.setitem(loader.sys.modules, "tasks_extra", unrelated_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        task_names = [name for name, _task in list_tasks_from_packages(["tasks"])]
+
+        assert "root-task" in task_names
+        assert "ops.nested-task" in task_names
+        assert "unrelated-task" not in task_names
+
+    def test_load_tasks_from_packages_preserves_nested_package_namespaces(
+        self,
+        monkeypatch,
+    ):
+        @task
+        def ship_release(c):
+            pass
+
+        @task
+        def rollback_release(c):
+            pass
+
+        deploy_module = types.ModuleType("project.tasks.ops.deploy")
+        deploy_module.__file__ = "project/tasks/ops/deploy.py"
+        deploy_module.ship_release = ship_release
+
+        rollback_module = types.ModuleType("project.tasks.ops.rollback")
+        rollback_module.__file__ = "project/tasks/ops/rollback.py"
+        rollback_module.rollback_release = rollback_release
+
+        monkeypatch.setitem(
+            loader.sys.modules,
+            "project.tasks.ops.deploy",
+            deploy_module,
+        )
+        monkeypatch.setitem(
+            loader.sys.modules,
+            "project.tasks.ops.rollback",
+            rollback_module,
+        )
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        task_names = [
+            name
+            for name, _task in list_tasks_from_packages(["project.tasks"])
+        ]
+
+        assert "ops.deploy.ship-release" in task_names
+        assert "ops.rollback.rollback-release" in task_names
+
+    def test_load_tasks_from_packages_preserves_package_order(
+        self,
+        monkeypatch,
+    ):
+        @task
+        def alpha_task(c):
+            pass
+
+        @task
+        def beta_task(c):
+            pass
+
+        alpha_module = types.ModuleType("alpha.tasks")
+        alpha_module.__file__ = "alpha/tasks/__init__.py"
+        alpha_module.alpha_task = alpha_task
+
+        beta_module = types.ModuleType("beta.tasks")
+        beta_module.__file__ = "beta/tasks/__init__.py"
+        beta_module.beta_task = beta_task
+
+        monkeypatch.setitem(loader.sys.modules, "alpha.tasks", alpha_module)
+        monkeypatch.setitem(loader.sys.modules, "beta.tasks", beta_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        task_names = [
+            name
+            for name, _task in list_tasks_from_packages(["beta.tasks", "alpha.tasks"])
+        ]
+
+        assert task_names.index("beta-task") < task_names.index("alpha-task")
+
+    def test_load_tasks_from_packages_honors_skip_task_collection_flag(
+        self,
+        monkeypatch,
+    ):
+        @task
+        def public_task(c):
+            pass
+
+        @task
+        def skipped_task(c):
+            pass
+
+        public_module = types.ModuleType("project.tasks")
+        public_module.__file__ = "project/tasks/__init__.py"
+        public_module.public_task = public_task
+
+        skipped_module = types.ModuleType("project.tasks.ops")
+        skipped_module.__file__ = "project/tasks/ops.py"
+        skipped_module.__fast_domain_skip_task_collection__ = True
+        skipped_module.skipped_task = skipped_task
+
+        monkeypatch.setitem(loader.sys.modules, "project.tasks", public_module)
+        monkeypatch.setitem(loader.sys.modules, "project.tasks.ops", skipped_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        task_names = [
+            name
+            for name, _task in list_tasks_from_packages(["project.tasks"])
+        ]
+
+        assert "public-task" in task_names
+        assert "ops.skipped-task" not in task_names

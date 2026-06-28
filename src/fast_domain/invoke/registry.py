@@ -1,16 +1,33 @@
 from __future__ import annotations
 
-import inspect
-import json
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any
 
 from basekit.logging import get_logger
 from invoke import Collection, Task
 
 from fast_domain.config import config
+from fast_domain.invoke.metadata import (
+    TaskMetadata,
+    TaskParameterMetadata,
+    build_task_metadata,
+)
+
+# Compatibility re-exports: prefer importing metadata types from
+# fast_domain.invoke.metadata in new code.
+__all__ = [
+    "TaskMetadata",
+    "TaskParameterMetadata",
+    "TaskRegistryNotReadyError",
+    "TaskRegistrySnapshot",
+    "build_task_registry",
+    "clear_task_registry",
+    "get_task_registry",
+    "refresh_task_registry",
+    "task_registry_lifespan",
+]
 
 logger = get_logger(
     __name__.removeprefix("fast_domain."),
@@ -22,66 +39,20 @@ logger = get_logger(
 
 
 @dataclass(frozen=True)
-class TaskParameterMetadata:
-    api_name: str
-    cli_names: list[str] = field(default_factory=list)
-    kind: str = "str"
-    required: bool = False
-    default: Any = None
-    help: Optional[str] = None
-    positional: bool = False
-    value_optional: bool = False
-    iterable: bool = False
-    incrementable: bool = False
-
-    def to_dict(self) -> dict:
-        return {
-            "api_name": self.api_name,
-            "cli_names": list(self.cli_names),
-            "kind": self.kind,
-            "required": self.required,
-            "default": self.default,
-            "help": self.help,
-            "positional": self.positional,
-            "value_optional": self.value_optional,
-            "iterable": self.iterable,
-            "incrementable": self.incrementable,
-        }
-
-
-@dataclass(frozen=True)
-class TaskMetadata:
-    name: str
-    doc: Optional[str] = None
-    track: bool = False
-    api_enabled: bool = False
-    is_running: bool = False
-    arq_cron: Optional[Dict[str, Any]] = None
-    arq_random: Optional[Dict[str, Any]] = None
-    parameters: list[TaskParameterMetadata] = field(default_factory=list)
-
-    def to_dict(self) -> dict:
-        d = {
-            "name": self.name,
-            "doc": self.doc,
-            "track": self.track,
-            "api_enabled": self.api_enabled,
-            "is_running": self.is_running,
-            "parameters": [parameter.to_dict() for parameter in self.parameters],
-        }
-        if self.arq_cron is not None:
-            d["arq_cron"] = dict(self.arq_cron)
-        if self.arq_random is not None:
-            d["arq_random"] = dict(self.arq_random)
-        return d
-
-
-@dataclass(frozen=True)
 class TaskRegistrySnapshot:
     collection: Collection
     tasks_by_name: dict[str, Task]
     api_metadata: list[TaskMetadata]
+    api_metadata_payload: list[dict[str, Any]] = field(default_factory=list)
     cron_metadata: list[TaskMetadata] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.api_metadata_payload and self.api_metadata:
+            object.__setattr__(
+                self,
+                "api_metadata_payload",
+                [metadata.to_dict() for metadata in self.api_metadata],
+            )
 
 
 class TaskRegistryNotReadyError(RuntimeError):
@@ -92,106 +63,10 @@ _registry_lock = threading.RLock()
 _registry_snapshot: TaskRegistrySnapshot | None = None
 
 
-def _normalize_task_doc(task_obj: Task) -> Optional[str]:
-    help_value = getattr(task_obj, "help", None)
-
-    if isinstance(help_value, str):
-        return help_value or None
-
-    body = getattr(task_obj, "body", None)
-    docstring = inspect.getdoc(body) if body is not None else None
-    if docstring:
-        return docstring
-
-    if isinstance(help_value, dict):
-        help_lines = [
-            f"{key}: {value}"
-            for key, value in help_value.items()
-            if isinstance(key, str) and isinstance(value, str)
-        ]
-        return "\n".join(help_lines) or None
-
-    if help_value is None:
-        return None
-
-    return str(help_value)
-
-
-def _json_safe_default(value: Any) -> Any:
-    if value is inspect.Signature.empty:
-        return None
-
-    try:
-        return json.loads(json.dumps(value, allow_nan=False))
-    except (TypeError, ValueError):
-        return None
-
-
-def _display_kind(kind: Any, *, iterable: bool) -> str:
-    if iterable:
-        return "list"
-    if kind is bool:
-        return "bool"
-    if kind is int:
-        return "int"
-    if kind is float:
-        return "float"
-    if kind is str:
-        return "str"
-    if kind in (list, tuple, set):
-        return "list"
-    return getattr(kind, "__name__", str(kind))
-
-
-def _extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadata]:
-    signature = task_obj.argspec(task_obj.body)
-    signature_parameters = signature.parameters
-    original_help = getattr(task_obj, "help", None)
-
-    if isinstance(original_help, dict):
-        task_obj.help = dict(original_help)
-    else:
-        task_obj.help = {}
-
-    try:
-        arguments = task_obj.get_arguments()
-    finally:
-        task_obj.help = original_help
-
-    iterable_names = set(getattr(task_obj, "iterable", ()) or ())
-    metadata: list[TaskParameterMetadata] = []
-
-    for argument in arguments:
-        api_name = argument.name
-        parameter = signature_parameters.get(api_name)
-        default = (
-            parameter.default
-            if parameter is not None
-            else getattr(argument, "default", inspect.Signature.empty)
-        )
-        required = default is inspect.Signature.empty
-        iterable = api_name in iterable_names
-
-        metadata.append(
-            TaskParameterMetadata(
-                api_name=api_name,
-                cli_names=list(argument.names),
-                kind=_display_kind(argument.kind, iterable=iterable),
-                required=required,
-                default=_json_safe_default(default),
-                help=argument.help,
-                positional=bool(argument.positional),
-                value_optional=bool(argument.optional),
-                iterable=iterable,
-                incrementable=bool(argument.incrementable),
-            )
-        )
-
-    return metadata
-
-
 def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
     tasks_by_name: dict[str, Task] = {}
+    task_names_by_identity: dict[int, list[str]] = {}
+    task_by_identity: dict[int, Task] = {}
     api_metadata: list[TaskMetadata] = []
     cron_metadata: list[TaskMetadata] = []
 
@@ -199,34 +74,34 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
         for task_name, task_obj in current.tasks.items():
             full_name = f"{prefix}.{task_name}" if prefix else task_name
             tasks_by_name[full_name] = task_obj
+            task_identity = id(task_obj)
+            task_names_by_identity.setdefault(task_identity, []).append(full_name)
+            task_by_identity.setdefault(task_identity, task_obj)
 
             api_enabled = bool(getattr(task_obj, "api_enabled", False))
             arq_cron_raw = getattr(task_obj, "arq_cron", None)
-            arq_cron = dict(arq_cron_raw) if arq_cron_raw else None
             arq_random_raw = getattr(task_obj, "arq_random", None)
-            arq_random = dict(arq_random_raw) if arq_random_raw else None
 
             if api_enabled:
                 api_metadata.append(
-                    TaskMetadata(
+                    build_task_metadata(
                         name=full_name,
-                        doc=_normalize_task_doc(task_obj),
-                        track=bool(getattr(task_obj, "should_track", False)),
+                        task_obj=task_obj,
                         api_enabled=True,
-                        arq_cron=arq_cron,
-                        arq_random=arq_random,
-                        parameters=_extract_task_parameter_metadata(task_obj),
+                        arq_cron=arq_cron_raw,
+                        arq_random=arq_random_raw,
+                        include_parameters=True,
                     )
                 )
 
             if arq_cron_raw:
                 cron_metadata.append(
-                    TaskMetadata(
+                    build_task_metadata(
                         name=full_name,
-                        doc=_normalize_task_doc(task_obj),
-                        track=bool(getattr(task_obj, "should_track", False)),
+                        task_obj=task_obj,
                         api_enabled=api_enabled,
-                        arq_cron=arq_cron,
+                        arq_cron=arq_cron_raw,
+                        include_parameters=False,
                     )
                 )
 
@@ -235,12 +110,57 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             _walk(sub_collection, new_prefix)
 
     _walk(collection, "")
+    _warn_duplicate_task_exports(task_names_by_identity, task_by_identity)
     return TaskRegistrySnapshot(
         collection=collection,
         tasks_by_name=tasks_by_name,
         api_metadata=api_metadata,
+        api_metadata_payload=[metadata.to_dict() for metadata in api_metadata],
         cron_metadata=cron_metadata,
     )
+
+
+def _warn_duplicate_task_exports(
+    task_names_by_identity: dict[int, list[str]],
+    task_by_identity: dict[int, Task],
+) -> None:
+    for task_identity, task_names in task_names_by_identity.items():
+        if len(task_names) < 2:
+            continue
+
+        task_obj = task_by_identity[task_identity]
+        task_context = _describe_task_context(task_obj)
+        logger.warning(
+            "Duplicate invoke task export detected for %s: %s. "
+            "The same Task object is registered under multiple names; discovery "
+            "output is unchanged. If this is accidental, avoid re-exporting the "
+            "Task object or set __fast_domain_skip_task_collection__ = True on "
+            "re-export-only modules.",
+            task_context,
+            ", ".join(task_names),
+            extra={
+                "duplicate_task_names": list(task_names),
+                "task_context": task_context,
+            },
+        )
+
+
+def _describe_task_context(task_obj: Task) -> str:
+    body = getattr(task_obj, "body", None)
+    module_name = getattr(body, "__module__", None)
+    qualified_name = getattr(body, "__qualname__", None) or getattr(
+        body,
+        "__name__",
+        None,
+    )
+
+    if module_name and qualified_name:
+        return f"{module_name}.{qualified_name}"
+    if qualified_name:
+        return qualified_name
+
+    task_name = getattr(task_obj, "name", None)
+    return str(task_name or "<unknown task>")
 
 
 def build_task_registry() -> TaskRegistrySnapshot:

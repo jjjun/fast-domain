@@ -25,7 +25,7 @@ from fast_domain.invoke.service import (
     TaskNotFoundError,
     enqueue_invoke_task,
     execute_invoke_task,
-    get_api_enabled_tasks,
+    get_api_enabled_task_payloads,
 )
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
 
@@ -63,8 +63,7 @@ def create_task_router() -> APIRouter:
         ),
     ):
         try:
-            tasks = get_api_enabled_tasks(include_running=include_running)
-            return [task.to_dict() for task in tasks]
+            return get_api_enabled_task_payloads(include_running=include_running)
         except TaskRegistryNotReadyError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

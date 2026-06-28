@@ -66,7 +66,10 @@ def test_task_list_allows_admin_user(invoke_auth_client: TestClient):
         role="admin",
     )
 
-    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks", return_value=[]):
+    with patch(
+        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads",
+        return_value=[],
+    ):
         response = authenticated_request(
             invoke_auth_client,
             "GET",

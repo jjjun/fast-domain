@@ -3,16 +3,17 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.invoke.registry import TaskParameterMetadata, TaskRegistryNotReadyError
+from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     CronTaskMetadata,
     TaskExecutionResult,
-    TaskMetadata,
     TaskNotApiEnabledError,
     TaskNotFoundError,
     enqueue_invoke_task,
     enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
+    get_api_enabled_task_payloads,
     get_api_enabled_tasks,
     get_cron_configured_tasks,
 )
@@ -136,6 +137,91 @@ class TestGetApiEnabledTasks:
                 is_running=False,
             )
         ]
+
+
+class TestGetApiEnabledTaskPayloads:
+    def test_get_api_enabled_task_payloads_can_skip_running_lookup(self):
+        snapshot = Mock()
+        snapshot.api_metadata_payload = [
+            TaskMetadata(
+                name="backup",
+                doc="Backup database.",
+                track=True,
+                api_enabled=True,
+            ).to_dict()
+        ]
+
+        with patch(
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
+        ), patch(
+            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
+        ) as mock_running:
+            payloads = get_api_enabled_task_payloads(include_running=False)
+
+        mock_running.assert_not_called()
+        assert payloads == [
+            {
+                "name": "backup",
+                "doc": "Backup database.",
+                "track": True,
+                "api_enabled": True,
+                "is_running": False,
+                "parameters": [],
+            }
+        ]
+
+    def test_get_api_enabled_task_payloads_overlays_running_state(self):
+        snapshot = Mock()
+        snapshot.api_metadata_payload = [
+            TaskMetadata(name="backup", api_enabled=True).to_dict(),
+            TaskMetadata(name="cleanup", api_enabled=True).to_dict(),
+        ]
+
+        with patch(
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
+        ), patch(
+            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
+            return_value={"cleanup"},
+        ) as mock_running:
+            payloads = get_api_enabled_task_payloads()
+
+        mock_running.assert_called_once_with()
+        assert [payload["is_running"] for payload in payloads] == [False, True]
+
+    def test_get_api_enabled_task_payloads_returns_mutable_copies(self):
+        snapshot = Mock()
+        snapshot.api_metadata_payload = [
+            TaskMetadata(
+                name="backup",
+                api_enabled=True,
+                arq_cron={"hour": 3},
+                parameters=[
+                    TaskParameterMetadata(
+                        api_name="destination",
+                        cli_names=["destination", "d"],
+                        default="/backups",
+                    )
+                ],
+            ).to_dict()
+        ]
+
+        with patch(
+            "fast_domain.invoke.service.get_task_registry",
+            return_value=snapshot,
+        ):
+            payloads = get_api_enabled_task_payloads(include_running=False)
+
+        payloads[0]["name"] = "mutated"
+        payloads[0]["parameters"][0]["api_name"] = "mutated"
+        payloads[0]["arq_cron"]["hour"] = 4
+
+        assert snapshot.api_metadata_payload[0]["name"] == "backup"
+        assert snapshot.api_metadata_payload[0]["parameters"][0]["api_name"] == (
+            "destination"
+        )
+        assert snapshot.api_metadata_payload[0]["arq_cron"] == {"hour": 3}
 
 
 class TestGetCronConfiguredTasks:

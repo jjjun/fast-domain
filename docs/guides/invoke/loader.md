@@ -238,3 +238,21 @@ def migrate(c):
 - [Invoke API ガイド](./api.md)
 - [設定ガイド](./configuration.md)
 - [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
+
+## Duplicate task exports
+
+The loader collects every public `invoke.Task` object it finds under configured
+task packages. If one module imports and re-exports a `Task` object from another
+module, the same object can be registered under multiple full task names.
+
+fast-domain keeps all discovered names for backward compatibility, but the API
+registry logs a warning when the same `Task` object identity appears under more
+than one full task name. Treat the warning as diagnostic: no task is removed and
+startup does not fail.
+
+To avoid accidental duplicates:
+
+- Do not re-export task objects from package `__init__.py` or convenience
+  modules unless the alias is intentional.
+- If a module exists only to support imports and should not be scanned for
+  tasks, set `__fast_domain_skip_task_collection__ = True` in that module.

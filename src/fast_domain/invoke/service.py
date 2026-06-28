@@ -11,9 +11,9 @@ from invoke import Config, Context, Task
 from fast_domain.config import config
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.metadata import TaskMetadata
 from fast_domain.invoke.models import TaskStatus
 from fast_domain.invoke.registry import (
-    TaskMetadata,
     TaskRegistryNotReadyError,
     build_task_registry,
     get_task_registry,
@@ -37,6 +37,7 @@ class TaskNotApiEnabledError(Exception):
 
 
 CronTaskMetadata = TaskMetadata
+TaskMetadataPayload = Dict[str, Any]
 
 
 @dataclass
@@ -83,6 +84,48 @@ def get_api_enabled_tasks(*, include_running: bool = True) -> List[TaskMetadata]
         include_running,
     )
     return tasks_metadata
+
+
+def _copy_task_metadata_payload(payload: TaskMetadataPayload) -> TaskMetadataPayload:
+    copied = dict(payload)
+
+    parameters = copied.get("parameters")
+    if isinstance(parameters, list):
+        copied["parameters"] = [
+            dict(parameter) if isinstance(parameter, dict) else parameter
+            for parameter in parameters
+        ]
+
+    for schedule_field in ("arq_cron", "arq_random"):
+        schedule = copied.get(schedule_field)
+        if isinstance(schedule, dict):
+            copied[schedule_field] = dict(schedule)
+
+    return copied
+
+
+def get_api_enabled_task_payloads(
+    *,
+    include_running: bool = True,
+) -> List[TaskMetadataPayload]:
+    snapshot = get_task_registry()
+    running_names = TaskLogManager.get_running_task_names() if include_running else set()
+
+    tasks_payload = [
+        _copy_task_metadata_payload(payload)
+        for payload in snapshot.api_metadata_payload
+    ]
+
+    if include_running:
+        for payload in tasks_payload:
+            payload["is_running"] = payload["name"] in running_names
+
+    logger.info(
+        "Found %s API-enabled task payload(s) include_running=%s",
+        len(tasks_payload),
+        include_running,
+    )
+    return tasks_payload
 
 
 def get_cron_configured_tasks() -> List[CronTaskMetadata]:

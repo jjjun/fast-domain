@@ -6,11 +6,15 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Mapping
 from typing import Optional
 
 from invoke import Collection, Program, Task
 
 logger = logging.getLogger(__name__)
+
+
+_GroupedTaskModules = dict[str, list[tuple[str, object]]]
 
 
 def _ensure_models_loaded_for_tasks() -> None:
@@ -96,8 +100,9 @@ def _load_tasks_from_packages(
 ) -> Collection:
     from basekit.discovery import import_from_packages
 
+    normalized_package_names = _normalize_task_package_names(package_names)
     failures = import_from_packages(
-        package_names=package_names,
+        package_names=normalized_package_names,
         allowed_prefixes={
             "fast_domain.",
             "src.",
@@ -118,14 +123,11 @@ def _load_tasks_from_packages(
             )
 
     root_collection = Collection(namespace_name) if namespace_name else Collection()
+    grouped_modules = _group_modules_by_task_package(normalized_package_names)
 
     task_count = 0
-    for package_name in package_names:
-        for module_name in list(sys.modules.keys()):
-            if not module_name.startswith(package_name):
-                continue
-
-            module = sys.modules[module_name]
+    for package_name, modules in grouped_modules.items():
+        for module_name, module in modules:
             if not hasattr(module, "__file__"):
                 continue
 
@@ -164,6 +166,62 @@ def _load_tasks_from_packages(
 
     logger.info("Package-based loading completed: %s task(s) found", task_count)
     return root_collection
+
+
+def _group_modules_by_task_package(
+    package_names: list[str],
+    *,
+    modules: Mapping[str, object] | None = None,
+) -> _GroupedTaskModules:
+    normalized_package_names = _normalize_task_package_names(package_names)
+    grouped_modules: _GroupedTaskModules = {
+        package_name: [] for package_name in normalized_package_names
+    }
+    if not grouped_modules:
+        return grouped_modules
+
+    package_name_set = set(normalized_package_names)
+    module_items = sys.modules.items() if modules is None else modules.items()
+
+    for module_name, module in module_items:
+        for package_name in _matching_task_packages(module_name, package_name_set):
+            grouped_modules[package_name].append((module_name, module))
+
+    return grouped_modules
+
+
+def _normalize_task_package_names(package_names: list[str]) -> list[str]:
+    normalized_package_names: list[str] = []
+    seen: set[str] = set()
+
+    for package_name in package_names:
+        normalized_package_name = package_name.strip().rstrip(".")
+        if not normalized_package_name or normalized_package_name in seen:
+            continue
+        normalized_package_names.append(normalized_package_name)
+        seen.add(normalized_package_name)
+
+    return normalized_package_names
+
+
+def _matching_task_packages(
+    module_name: str,
+    package_name_set: set[str],
+) -> list[str]:
+    matches: list[str] = []
+    current_name = module_name
+
+    while True:
+        if current_name in package_name_set:
+            matches.append(current_name)
+
+        if "." not in current_name:
+            break
+
+        current_name = current_name.rsplit(".", 1)[0]
+
+    matches.reverse()
+    return matches
 
 
 def _collect_tasks(module: object) -> list[tuple[str, Task]]:
