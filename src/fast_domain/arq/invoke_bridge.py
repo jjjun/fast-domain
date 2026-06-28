@@ -7,7 +7,7 @@ from typing import Iterable
 
 from invoke import Task
 
-from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
+from fast_domain.invoke.execution_parameters import normalize_scheduled_task_parameters
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.schedule import (
@@ -135,9 +135,10 @@ def register_invoke_task_crons(
         if not arq_cron:
             continue
 
-        parameters = normalize_task_execution_parameters(
+        parameters = normalize_scheduled_task_parameters(
             task_obj,
-            arq_cron.get("parameters"),
+            arq_cron,
+            "arq_cron",
         )
         registry.cron(
             create_invoke_cron_task(
@@ -187,6 +188,8 @@ def create_invoke_random_task(task_name: str, task_obj: Task):
         kwargs: dict | None = None,
         parameters: dict | None = None,
     ):
+        # Older deferred Redis jobs may carry scheduled values as "parameters";
+        # new planners enqueue them as invoke kwargs.
         task_kwargs = dict(kwargs if kwargs is not None else parameters or {})
         result = await asyncio.to_thread(
             execute_task_object,
@@ -272,9 +275,10 @@ def register_invoke_task_random(
         if not arq_random:
             continue
 
-        parameters = normalize_task_execution_parameters(
+        parameters = normalize_scheduled_task_parameters(
             task_obj,
-            arq_random.get("parameters"),
+            arq_random,
+            "arq_random",
         )
         registry.job(
             create_invoke_random_task(task_name, task_obj),

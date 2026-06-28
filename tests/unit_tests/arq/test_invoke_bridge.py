@@ -292,7 +292,7 @@ async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_create_invoke_random_task_accepts_parameters_payload(monkeypatch):
+async def test_create_invoke_random_task_accepts_legacy_parameters_payload(monkeypatch):
     @task(track=True, arq_random={"runs": 2, "window": "1d"})
     def scattered(c, mode="incremental"):
         pass

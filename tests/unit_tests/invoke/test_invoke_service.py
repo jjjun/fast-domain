@@ -6,6 +6,7 @@ from invoke import task as invoke_task
 
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
+    normalize_scheduled_task_parameters,
     normalize_task_execution_parameters,
 )
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
@@ -265,6 +266,58 @@ class TestNormalizeTaskExecutionParameters:
     def test_non_mapping_parameters_raise_typed_error(self):
         with pytest.raises(InvalidTaskExecutionParametersError, match="JSON object"):
             normalize_task_execution_parameters(Mock(), ["destination"])
+
+    def test_precomputed_allowed_names_skip_metadata_lookup(self):
+        task = Mock()
+
+        normalized = normalize_task_execution_parameters(
+            task,
+            {"destination": "/backups"},
+            allowed_parameter_names={"destination"},
+        )
+
+        assert normalized == {"destination": "/backups"}
+        task.get_arguments.assert_not_called()
+
+
+class TestNormalizeScheduledTaskParameters:
+    def test_schedule_parameters_are_read_from_metadata(self):
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        normalized = normalize_scheduled_task_parameters(
+            sample,
+            {"minute": 0, "parameters": {"destination": "/backups"}},
+            "arq_cron",
+        )
+
+        assert normalized == {"destination": "/backups"}
+
+    def test_schedule_without_parameters_normalizes_to_empty_dict(self):
+        assert (
+            normalize_scheduled_task_parameters(Mock(), {"minute": 0}, "arq_cron")
+            == {}
+        )
+
+    def test_unknown_schedule_parameters_raise_typed_error(self):
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError) as exc_info:
+            normalize_scheduled_task_parameters(
+                sample,
+                {"parameters": {"extra": True}},
+                "arq_random",
+            )
+
+        assert exc_info.value.unknown_parameters == ["extra"]
+        assert exc_info.value.allowed_parameters == ["destination"]
+
+    def test_non_mapping_schedule_metadata_raises_typed_error(self):
+        with pytest.raises(InvalidTaskExecutionParametersError, match="arq_cron"):
+            normalize_scheduled_task_parameters(Mock(), ["parameters"], "arq_cron")
 
 
 class TestExecuteInvokeTask:
