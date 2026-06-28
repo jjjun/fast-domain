@@ -40,6 +40,8 @@ def backup(c, destination="/tmp/backup"):
 
 - `GET /tasks`
   - `@task(api_enabled=True)` の task 一覧を返す
+  - task UIs may display `parameters`, but should not treat `kind` as a
+    complete validation schema
 - `POST /tasks/{task_name}/run?mode=async|sync`
   - 指定 task を API 経由で実行する（デフォルト: async）
   - `mode=async`: arq worker に enqueue し、`TaskEnqueueResponse` を返す

@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.registry import TaskParameterMetadata, TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     CronTaskMetadata,
     TaskExecutionResult,
@@ -33,6 +33,7 @@ class TestTaskMetadata:
             "track": True,
             "api_enabled": True,
             "is_running": False,
+            "parameters": [],
         }
 
 
@@ -52,6 +53,7 @@ class TestCronTaskMetadata:
             "track": True,
             "api_enabled": True,
             "is_running": False,
+            "parameters": [],
             "arq_cron": {"hour": 12, "minute": 4},
         }
 
@@ -65,6 +67,15 @@ class TestGetApiEnabledTasks:
                 doc="Backup database.",
                 track=True,
                 api_enabled=True,
+                parameters=[
+                    TaskParameterMetadata(
+                        api_name="destination",
+                        cli_names=["destination", "d"],
+                        kind="str",
+                        required=False,
+                        default="/tmp/backup",
+                    )
+                ],
             )
         ]
 
@@ -84,6 +95,15 @@ class TestGetApiEnabledTasks:
                 track=True,
                 api_enabled=True,
                 is_running=True,
+                parameters=[
+                    TaskParameterMetadata(
+                        api_name="destination",
+                        cli_names=["destination", "d"],
+                        kind="str",
+                        required=False,
+                        default="/tmp/backup",
+                    )
+                ],
             )
         ]
 

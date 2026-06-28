@@ -9,6 +9,51 @@ from fast_domain.invoke.models import TaskLog, TaskStatus
 TaskLogResponse = TaskLog.get_response_schema()
 
 
+class TaskParameterMetadataResponse(BaseModel):
+    """Read-only invoke task parameter metadata exposed by GET /tasks."""
+
+    api_name: str = Field(
+        ...,
+        description="JSON key accepted inside TaskExecutionRequest.parameters.",
+    )
+    cli_names: list[str] = Field(
+        default_factory=list,
+        description="Invoke CLI flag names for display only.",
+    )
+    kind: str = Field(
+        "str",
+        description="Coarse display type derived from invoke argument metadata.",
+    )
+    required: bool = Field(
+        False,
+        description="True when the task function parameter has no default.",
+    )
+    default: Any = Field(
+        None,
+        description="JSON-safe default value when representable.",
+    )
+    help: Optional[str] = Field(
+        None,
+        description="Per-parameter help text when declared on the invoke task.",
+    )
+    positional: bool = Field(
+        False,
+        description="Whether invoke treats the parameter as positional for CLI.",
+    )
+    value_optional: bool = Field(
+        False,
+        description="Whether invoke treats the flag value as optional.",
+    )
+    iterable: bool = Field(
+        False,
+        description="Whether invoke treats the value as list-like.",
+    )
+    incrementable: bool = Field(
+        False,
+        description="Whether invoke treats the flag as incrementable.",
+    )
+
+
 class TaskMetadataResponse(BaseModel):
     """invoke タスクのメタデータ（API レスポンス）
 
@@ -20,6 +65,11 @@ class TaskMetadataResponse(BaseModel):
     track: bool = Field(False, description="DB 追跡が有効か")
     api_enabled: bool = Field(False, description="API 経由実行が許可されているか")
     is_running: bool = Field(False, description="現在実行中かどうか")
+
+    parameters: list[TaskParameterMetadataResponse] = Field(
+        default_factory=list,
+        description="Read-only invoke task parameter metadata for API execution.",
+    )
 
     arq_cron: Optional[Dict[str, Any]] = Field(
         None,
@@ -38,6 +88,20 @@ class TaskMetadataResponse(BaseModel):
                 "track": True,
                 "api_enabled": True,
                 "is_running": False,
+                "parameters": [
+                    {
+                        "api_name": "display_name",
+                        "cli_names": ["display-name", "d"],
+                        "kind": "str",
+                        "required": False,
+                        "default": None,
+                        "help": "Optional display name",
+                        "positional": False,
+                        "value_optional": False,
+                        "iterable": False,
+                        "incrementable": False,
+                    }
+                ],
                 "arq_cron": {"hour": 3, "minute": 0},
                 "arq_random": None,
             }

@@ -11,7 +11,7 @@ from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.invoke.api.routes import create_task_router
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.registry import TaskParameterMetadata, TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskMetadata,
@@ -295,6 +295,16 @@ def test_get_invoke_tasks_returns_list(client):
                 doc="Backup database.",
                 track=True,
                 api_enabled=True,
+                parameters=[
+                    TaskParameterMetadata(
+                        api_name="destination",
+                        cli_names=["destination", "d"],
+                        kind="str",
+                        required=False,
+                        default="/backups",
+                        help="Backup destination",
+                    )
+                ],
             )
         ]
         response = client.get("/tasks")
@@ -304,6 +314,20 @@ def test_get_invoke_tasks_returns_list(client):
     assert isinstance(data, list)
     assert data[0]["name"] == "backup"
     assert data[0]["api_enabled"] is True
+    assert data[0]["parameters"] == [
+        {
+            "api_name": "destination",
+            "cli_names": ["destination", "d"],
+            "kind": "str",
+            "required": False,
+            "default": "/backups",
+            "help": "Backup destination",
+            "positional": False,
+            "value_optional": False,
+            "iterable": False,
+            "incrementable": False,
+        }
+    ]
     mock_list.assert_called_once_with(include_running=True)
 
 
@@ -346,6 +370,23 @@ def test_get_invoke_tasks_has_metadata_fields(client):
     assert "name" in first_task
     assert "track" in first_task
     assert "api_enabled" in first_task
+    assert "parameters" in first_task
+
+
+def test_get_invoke_tasks_returns_empty_parameters_for_parameterless_task(client):
+    with patch("fast_domain.invoke.api.routes.get_api_enabled_tasks") as mock_list:
+        mock_list.return_value = [
+            TaskMetadata(
+                name="backup",
+                doc="Backup database.",
+                track=True,
+                api_enabled=True,
+            )
+        ]
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    assert response.json()[0]["parameters"] == []
 
 
 def test_get_invoke_tasks_returns_arq_cron_schedule(client):
@@ -526,6 +567,35 @@ def test_openapi_exposes_task_metadata_schedule_fields(client):
         field_schema = properties[field_name]
         assert any(item.get("type") == "object" for item in field_schema["anyOf"])
         assert any(item.get("type") == "null" for item in field_schema["anyOf"])
+
+
+def test_openapi_exposes_task_parameter_metadata_fields(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    metadata_properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
+    parameters_schema = metadata_properties["parameters"]
+    assert parameters_schema["type"] == "array"
+    assert parameters_schema["items"]["$ref"] == (
+        "#/components/schemas/TaskParameterMetadataResponse"
+    )
+
+    parameter_properties = schema["components"]["schemas"][
+        "TaskParameterMetadataResponse"
+    ]["properties"]
+    assert set(parameter_properties) >= {
+        "api_name",
+        "cli_names",
+        "kind",
+        "required",
+        "default",
+        "help",
+        "positional",
+        "value_optional",
+        "iterable",
+        "incrementable",
+    }
 
 
 def test_post_invoke_tasks_run_success(client):

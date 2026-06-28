@@ -60,6 +60,56 @@ API 公開対象 task の一覧を返します。
 ]
 ```
 
+#### Task parameter metadata
+
+`GET /tasks` includes a read-only `parameters` list for each API-enabled task.
+Tasks without public task parameters return `parameters: []`.
+
+Example:
+
+```json
+{
+  "name": "create-admin",
+  "parameters": [
+    {
+      "api_name": "display_name",
+      "cli_names": ["display-name", "d"],
+      "kind": "str",
+      "required": false,
+      "default": null,
+      "help": "Optional display name",
+      "positional": false,
+      "value_optional": false,
+      "iterable": false,
+      "incrementable": false
+    }
+  ]
+}
+```
+
+Each item describes the current invoke task signature for display and request
+construction:
+
+- `api_name`: JSON key to send inside `TaskExecutionRequest.parameters`.
+- `cli_names`: invoke CLI names such as `display-name` and generated short
+  flags. These are display-only for HTTP clients.
+- `kind`: coarse display type such as `str`, `bool`, `int`, `float`, or `list`.
+- `required`: true only when the task function parameter has no default.
+- `default`: JSON-safe default value when representable; otherwise `null`.
+- `help`: per-parameter help text when declared on the invoke task.
+- `positional`: whether invoke treats the parameter as positional for CLI.
+- `value_optional`: whether invoke treats the flag value as optional.
+- `iterable`: whether invoke treats the value as list-like.
+- `incrementable`: whether invoke treats the flag as incrementable.
+
+Use `api_name` for API execution. For example, an invoke CLI flag named
+`display-name` is sent as `{"parameters": {"display_name": "Admin"}}` when the
+Python function parameter is `display_name`.
+
+This metadata is not a validation schema. Unknown-parameter rejection, required
+parameter enforcement, richer conversion, choices, formats, and UI-specific
+hints are outside this contract.
+
 ### `POST /tasks/{task_name}/run`
 
 指定した task を API 経由で実行します。

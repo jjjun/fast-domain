@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -21,6 +22,34 @@ logger = get_logger(
 
 
 @dataclass(frozen=True)
+class TaskParameterMetadata:
+    api_name: str
+    cli_names: list[str] = field(default_factory=list)
+    kind: str = "str"
+    required: bool = False
+    default: Any = None
+    help: Optional[str] = None
+    positional: bool = False
+    value_optional: bool = False
+    iterable: bool = False
+    incrementable: bool = False
+
+    def to_dict(self) -> dict:
+        return {
+            "api_name": self.api_name,
+            "cli_names": list(self.cli_names),
+            "kind": self.kind,
+            "required": self.required,
+            "default": self.default,
+            "help": self.help,
+            "positional": self.positional,
+            "value_optional": self.value_optional,
+            "iterable": self.iterable,
+            "incrementable": self.incrementable,
+        }
+
+
+@dataclass(frozen=True)
 class TaskMetadata:
     name: str
     doc: Optional[str] = None
@@ -29,6 +58,7 @@ class TaskMetadata:
     is_running: bool = False
     arq_cron: Optional[Dict[str, Any]] = None
     arq_random: Optional[Dict[str, Any]] = None
+    parameters: list[TaskParameterMetadata] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         d = {
@@ -37,6 +67,7 @@ class TaskMetadata:
             "track": self.track,
             "api_enabled": self.api_enabled,
             "is_running": self.is_running,
+            "parameters": [parameter.to_dict() for parameter in self.parameters],
         }
         if self.arq_cron is not None:
             d["arq_cron"] = dict(self.arq_cron)
@@ -86,6 +117,79 @@ def _normalize_task_doc(task_obj: Task) -> Optional[str]:
     return str(help_value)
 
 
+def _json_safe_default(value: Any) -> Any:
+    if value is inspect.Signature.empty:
+        return None
+
+    try:
+        return json.loads(json.dumps(value, allow_nan=False))
+    except (TypeError, ValueError):
+        return None
+
+
+def _display_kind(kind: Any, *, iterable: bool) -> str:
+    if iterable:
+        return "list"
+    if kind is bool:
+        return "bool"
+    if kind is int:
+        return "int"
+    if kind is float:
+        return "float"
+    if kind is str:
+        return "str"
+    if kind in (list, tuple, set):
+        return "list"
+    return getattr(kind, "__name__", str(kind))
+
+
+def _extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadata]:
+    signature = task_obj.argspec(task_obj.body)
+    signature_parameters = signature.parameters
+    original_help = getattr(task_obj, "help", None)
+
+    if isinstance(original_help, dict):
+        task_obj.help = dict(original_help)
+    else:
+        task_obj.help = {}
+
+    try:
+        arguments = task_obj.get_arguments()
+    finally:
+        task_obj.help = original_help
+
+    iterable_names = set(getattr(task_obj, "iterable", ()) or ())
+    metadata: list[TaskParameterMetadata] = []
+
+    for argument in arguments:
+        api_name = argument.name
+        parameter = signature_parameters.get(api_name)
+        default = (
+            parameter.default
+            if parameter is not None
+            else getattr(argument, "default", inspect.Signature.empty)
+        )
+        required = default is inspect.Signature.empty
+        iterable = api_name in iterable_names
+
+        metadata.append(
+            TaskParameterMetadata(
+                api_name=api_name,
+                cli_names=list(argument.names),
+                kind=_display_kind(argument.kind, iterable=iterable),
+                required=required,
+                default=_json_safe_default(default),
+                help=argument.help,
+                positional=bool(argument.positional),
+                value_optional=bool(argument.optional),
+                iterable=iterable,
+                incrementable=bool(argument.incrementable),
+            )
+        )
+
+    return metadata
+
+
 def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
     tasks_by_name: dict[str, Task] = {}
     api_metadata: list[TaskMetadata] = []
@@ -111,6 +215,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
                         api_enabled=True,
                         arq_cron=arq_cron,
                         arq_random=arq_random,
+                        parameters=_extract_task_parameter_metadata(task_obj),
                     )
                 )
 
