@@ -96,6 +96,7 @@ addopts = [
 markers = ["run_benchmark: Run the benchmark"]
 
 [tool.issuekit]
+project = "fast-domain"
 recent_count = 30
 ascii_id_threshold = 163
 issues_dir = "docs/issues"
