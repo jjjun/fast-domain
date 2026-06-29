@@ -103,13 +103,15 @@ issuekit のクロスプロジェクト提案を使う (`issuekit propose` で�
 
 ### 4. issue 運用
 
-ローカル issue は `issuekit` CLI で管理する (規約の正は `docs/issues/README.md`)。
+issue は issuekit API (`project = "fast-domain"`) で一元管理する。ローカルの
+`docs/issues/{active,completed,indexes}` は廃止済み。手順・コマンドの正本は
+`issuekit protocol --role <role>` (または MCP `get_protocol`) と
+`docs/issues/README.md`。
 
-- 状態確認・次の id: `issuekit info` (VS Code タスク `issue: info` でも可)
-- issue 変更後: `issuekit generate-indexes` と `issuekit validate`
-- 完了時: `issuekit complete <id> --summary "..." --verification "..."`
-- issue ファイルは英語 ASCII のみ。`docs/issues/indexes/` は生成物 (手編集しない)。
-- ファイルは UTF-8 (BOM なし) / LF。pre-commit (`issuekit check-encoding`) が検査する。
+- 状態確認: `issuekit info` / `issuekit queue`
+- 起票 (送る): `issuekit author --title "..." --body-file FILE --priority <high|medium|low> --agent <name>` (id はサーバ採番 `fast-domain#<id>`)
+- ライフサイクル: author -> claim (`claim_next_task` / `issuekit implement`) -> `submit_for_review` -> `approve` / `request_changes`
+- issue 本文は英語 ASCII。ファイルは UTF-8 (BOM なし) / LF (pre-commit `issuekit check-encoding`)。
 
 ### 5. proposal 運用
 
@@ -117,7 +119,7 @@ issuekit のクロスプロジェクト提案を使う (`issuekit propose` で�
   (`issuekit propose`) で対象リポジトリの `docs/issues/incoming/` に送る
 - 手順とフォーマットは `issuekit protocol` を参照する
 - 受け取った提案は `issuekit incoming` で確認し、採用するなら `issuekit adopt` で
-  `docs/issues/active/` の issue にする
+  API の issue にする
 
 ### 6. 文字化け対応
 
@@ -141,5 +143,5 @@ This repo uses the issuekit two-agent handoff. For the current steps, run
 for claude, or read the issuekit MCP server instructions / `get_protocol` tool.
 
 Do not copy the steps here; issuekit is the source of truth. Launch codex or
-Claude Code from the repo root so the MCP server resolves the correct
-`docs/issues/` directory.
+Claude Code from the repo root so the MCP server resolves the repo configuration
+(the `project` key and API settings).

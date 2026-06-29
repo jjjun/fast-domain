@@ -42,7 +42,7 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - 既存パターンに沿った小さな修正を優先する
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
-- ローカル issue は `issuekit` CLI で管理する (`issuekit info` / `generate-indexes` / `validate` / `complete`、規約は `docs/issues/README.md`、VS Code タスク `issue: info` でも可)
+- issue は issuekit API (`project = "fast-domain"`) で管理。起票は `issuekit author` (id はサーバ採番)、手順の正本は `issuekit protocol` / `docs/issues/README.md`
 - 文字化けした文章をそのまま追記・再利用しない。必要なら UTF-8 の日本語文書として再作成する
 
 ## 注意事項
@@ -61,5 +61,5 @@ This repo uses the issuekit two-agent handoff. For the current steps, run
 for claude, or read the issuekit MCP server instructions / `get_protocol` tool.
 
 Do not copy the steps here; issuekit is the source of truth. Launch codex or
-Claude Code from the repo root so the MCP server resolves the correct
-`docs/issues/` directory.
+Claude Code from the repo root so the MCP server resolves the repo configuration
+(the `project` key and API settings).
