@@ -20,7 +20,7 @@ guide への入口と Claude 向けの進め方だけを示します。
 - files: `docs/guides/files/README.md`
 - config_hook: `docs/guides/config_hook.md`
 - 新機能: `docs/guides/feature/feature_declaration_guide.md`
-- 他 package / project への提案: issuekit のクロスプロジェクト提案 (`issuekit propose` で対象リポジトリの `docs/issues/incoming/` へ。手順は `issuekit protocol`)
+- 他 package / project への提案: issuekit のクロスプロジェクト提案 (`issuekit propose` で対象プロジェクトの API 提案受信箱へ。手順は `issuekit protocol`)
 
 ## Runtime E2E
 
@@ -42,7 +42,7 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - 既存パターンに沿った小さな修正を優先する
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
-- issue は issuekit API (`project = "fast-domain"`) で管理。起票は `issuekit author` (id はサーバ採番)、手順の正本は `issuekit protocol` / `docs/issues/README.md`
+- issue は issuekit API (`project = "fast-domain"`) で管理。起票は `issuekit author` (id はサーバ採番)、手順の正本は `issuekit protocol`
 - 文字化けした文章をそのまま追記・再利用しない。必要なら UTF-8 の日本語文書として再作成する
 
 ## 注意事項

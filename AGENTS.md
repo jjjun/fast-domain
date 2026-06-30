@@ -76,8 +76,8 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ### 他 package / project への修正提案を書くとき
 
-issuekit のクロスプロジェクト提案を使う (`issuekit propose` で対象リポジトリの
-`docs/issues/incoming/` に提案を送る)。手順は `issuekit protocol` を参照。
+issuekit のクロスプロジェクト提案を使う (`issuekit propose` で対象プロジェクトの
+API 提案受信箱に送る)。手順は `issuekit protocol` を参照。
 
 ## Codex 向け作業ルール
 
@@ -105,8 +105,7 @@ issuekit のクロスプロジェクト提案を使う (`issuekit propose` で�
 
 issue は issuekit API (`project = "fast-domain"`) で一元管理する。ローカルの
 `docs/issues/{active,completed,indexes}` は廃止済み。手順・コマンドの正本は
-`issuekit protocol --role <role>` (または MCP `get_protocol`) と
-`docs/issues/README.md`。
+`issuekit protocol --role <role>` (または MCP `get_protocol`)。
 
 - 状態確認: `issuekit info` / `issuekit queue`
 - 起票 (送る): `issuekit author --title "..." --body-file FILE --priority <high|medium|low> --agent <name>` (id はサーバ採番 `fast-domain#<id>`)
@@ -116,9 +115,9 @@ issue は issuekit API (`project = "fast-domain"`) で一元管理する。ロ�
 ### 5. proposal 運用
 
 - `fast-domain` だけでは完結しない論点は issuekit のクロスプロジェクト提案
-  (`issuekit propose`) で対象リポジトリの `docs/issues/incoming/` に送る
+  (`issuekit propose`) で対象プロジェクトの API 提案受信箱に送る
 - 手順とフォーマットは `issuekit protocol` を参照する
-- 受け取った提案は `issuekit incoming` で確認し、採用するなら `issuekit adopt` で
+- 受け取った提案は `issuekit incoming` で確認し、採用するなら `issuekit adopt <id>` で
   API の issue にする
 
 ### 6. 文字化け対応
