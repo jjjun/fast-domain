@@ -137,10 +137,10 @@ issue は issuekit API (`project = "fast-domain"`) で一元管理する。ロ�
 
 ## Handoff protocol
 
-This repo uses the issuekit two-agent handoff. For the current steps, run
-`issuekit protocol --agent codex` for codex or `issuekit protocol --agent claude`
-for claude, or read the issuekit MCP server instructions / `get_protocol` tool.
+This repo uses the issuekit multi-agent handoff. For the current steps, run
+`issuekit protocol --agent <agent>` (e.g. `codex`, `claude`, or `kimi`) or
+`issuekit protocol --role <role>` (e.g. `implementer` or `reviewer`), or read the
+issuekit MCP server instructions / `get_protocol` tool.
 
-Do not copy the steps here; issuekit is the source of truth. Launch codex or
-Claude Code from the repo root so the MCP server resolves the repo configuration
+Do not copy the steps here; issuekit is the source of truth. Launch your agent from the repo root so the MCP server resolves the repo configuration
 (the `project` key and API settings).
