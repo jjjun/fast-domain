@@ -33,6 +33,7 @@ def main() -> None:
         port=default_config.server_port,
         reload=is_dev,
         reload_dirs=_get_reload_dirs() if is_dev else None,
+        timeout_graceful_shutdown=5,
     )
 
 

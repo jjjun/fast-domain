@@ -19,6 +19,7 @@ def test_main_enables_reload_only_in_development(monkeypatch):
     assert calls["app_path"] == "fast_domain:app"
     assert calls["reload"] is True
     assert calls["reload_dirs"] == ["src"]
+    assert calls["timeout_graceful_shutdown"] == 5
 
 
 def test_main_disables_reload_outside_development(monkeypatch):
@@ -39,3 +40,4 @@ def test_main_disables_reload_outside_development(monkeypatch):
     assert calls["app_path"] == "fast_domain:app"
     assert calls["reload"] is False
     assert calls["reload_dirs"] is None
+    assert calls["timeout_graceful_shutdown"] == 5
