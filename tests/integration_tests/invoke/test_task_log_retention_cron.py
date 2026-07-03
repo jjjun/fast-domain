@@ -9,6 +9,7 @@ from fast_domain.arq.worker_builder import build_registry
 from fast_domain.config import config
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.service import execute_task_object
 
 
 @pytest.fixture
@@ -62,10 +63,28 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
             status=TaskStatus.success.value,
         )
 
-        async def run_inline(func, /, *args, **kwargs):
-            return func(*args, **kwargs)
+        async def run_inline(
+            task_obj,
+            *,
+            task_name,
+            kwargs,
+            require_api_enabled,
+            tracking_mode,
+            task_log_id=None,
+        ):
+            return execute_task_object(
+                task_obj,
+                task_name=task_name,
+                kwargs=kwargs,
+                require_api_enabled=require_api_enabled,
+                tracking_mode=tracking_mode,
+                task_log_id=task_log_id,
+            )
 
-        monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+        monkeypatch.setattr(
+            "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+            run_inline,
+        )
 
         registry = build_registry(
             module_names=[],

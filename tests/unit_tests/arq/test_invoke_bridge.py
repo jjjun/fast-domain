@@ -1,11 +1,16 @@
 import asyncio
+import json
+import signal
 from datetime import datetime, timezone
+from pathlib import Path
 from random import Random
 from types import SimpleNamespace
 
 import pytest
 
 from fast_domain.arq.invoke_bridge import (
+    _execute_task_in_subprocess,
+    _get_task_ref,
     create_invoke_cron_task,
     create_invoke_job_task,
     create_invoke_random_planner_task,
@@ -17,10 +22,16 @@ from fast_domain.arq.invoke_bridge import (
     register_invoke_task_random,
     resolve_invoke_tasks,
 )
+from fast_domain.arq.invoke_runner import _resolve_task
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
 from fast_domain.invoke.service import TaskExecutionResult
+
+
+@task
+def module_fallback_task(c):
+    pass
 
 
 def test_register_invoke_task_crons_registers_only_tasks_with_metadata():
@@ -194,13 +205,36 @@ def test_resolve_invoke_tasks_requires_package_names_or_tasks():
         resolve_invoke_tasks()
 
 
+def test_invoke_runner_resolves_task_from_body_reference(monkeypatch):
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_runner.list_tasks_from_config",
+        lambda: [],
+    )
+
+    resolved = _resolve_task(
+        {
+            "task_name": "ops.module-fallback-task",
+            "task_ref": _get_task_ref(module_fallback_task),
+        }
+    )
+
+    assert resolved is module_fallback_task
+
+
 @pytest.mark.asyncio
 async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
     @task(track=True, arq_cron={"minute": 0})
     def cleanup(c):
         pass
 
-    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+    ):
         assert task_obj is cleanup
         assert task_name == "ops.cleanup"
         assert kwargs == {}
@@ -208,7 +242,10 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
         assert tracking_mode == "task"
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
 
     runner = create_invoke_cron_task("ops.cleanup", cleanup)
     result = await runner({})
@@ -224,7 +261,14 @@ async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatc
     def cleanup(c, retention_days=7):
         pass
 
-    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+    ):
         assert task_obj is cleanup
         assert task_name == "ops.cleanup"
         assert kwargs == {"retention_days": 30}
@@ -232,7 +276,10 @@ async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatc
         assert tracking_mode == "task"
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
 
     registry = WorkerRegistry()
     register_invoke_task_crons(
@@ -251,7 +298,14 @@ async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
     def scattered(c):
         pass
 
-    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+    ):
         assert task_obj is scattered
         assert task_name == "ops.scattered"
         assert kwargs == {}
@@ -259,7 +313,10 @@ async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
         assert tracking_mode == "task"
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
 
     runner = create_invoke_random_task("ops.scattered", scattered)
     result = await runner({})
@@ -275,7 +332,14 @@ async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
     def scattered(c, mode="incremental"):
         pass
 
-    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+    ):
         assert task_obj is scattered
         assert task_name == "ops.scattered"
         assert kwargs == {"mode": "full"}
@@ -283,7 +347,10 @@ async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
         assert tracking_mode == "task"
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
 
     runner = create_invoke_random_task("ops.scattered", scattered)
     result = await runner({}, kwargs={"mode": "full"})
@@ -297,7 +364,14 @@ async def test_create_invoke_random_task_accepts_legacy_parameters_payload(monke
     def scattered(c, mode="incremental"):
         pass
 
-    def fake_execute(task_obj, *, task_name, kwargs, require_api_enabled, tracking_mode):
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+    ):
         assert task_obj is scattered
         assert task_name == "ops.scattered"
         assert kwargs == {"mode": "full"}
@@ -305,7 +379,10 @@ async def test_create_invoke_random_task_accepts_legacy_parameters_payload(monke
         assert tracking_mode == "task"
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
 
     runner = create_invoke_random_task("ops.scattered", scattered)
     result = await runner({}, parameters={"mode": "full"})
@@ -427,7 +504,7 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     def api_task(c):
         pass
 
-    def fake_execute(*args, **kwargs):
+    async def fake_execute(*args, **kwargs):
         raise asyncio.CancelledError()
 
     class FakeTaskLogManager:
@@ -442,7 +519,10 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
 
     calls = []
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.execute_task_object", fake_execute)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        fake_execute,
+    )
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.TaskLogManager",
         FakeTaskLogManager,
@@ -465,4 +545,82 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     assert calls == [
         (123, "CancelledError", "Arq invoke job was cancelled"),
         ("finalize", 123),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
+    monkeypatch,
+):
+    @task(track=True)
+    def scheduled_task(c):
+        pass
+
+    class FakeProcess:
+        pid = 4321
+        returncode = None
+
+        async def communicate(self):
+            raise asyncio.CancelledError()
+
+        async def wait(self):
+            self.returncode = -signal.SIGTERM
+
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            calls.append((task_log_id, type(exception).__name__, message))
+
+        def finalize(self, task_log_id):
+            calls.append(("finalize", task_log_id))
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        input_path = Path(args[args.index("--input") + 1])
+        payload = json.loads(input_path.read_text(encoding="utf-8"))
+        Path(payload["task_log_id_file"]).write_text("456", encoding="utf-8")
+        process_kwargs.append(kwargs)
+        return FakeProcess()
+
+    calls = []
+    killed = []
+    process_kwargs = []
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.TaskLogManager",
+        FakeTaskLogManager,
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.get_task_tracking_settings",
+        lambda: {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        },
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.os.killpg",
+        lambda pid, sig: killed.append((pid, sig)),
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await _execute_task_in_subprocess(
+            scheduled_task,
+            task_name="ops.scheduled-task",
+            kwargs={},
+            require_api_enabled=False,
+            tracking_mode="task",
+        )
+
+    assert process_kwargs[0]["start_new_session"] is True
+    assert killed == [(4321, signal.SIGTERM)]
+    assert calls == [
+        (456, "CancelledError", "Arq invoke job was cancelled"),
+        ("finalize", 456),
     ]

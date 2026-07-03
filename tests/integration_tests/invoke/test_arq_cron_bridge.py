@@ -6,6 +6,7 @@ from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.service import execute_task_object
 
 
 @pytest.fixture
@@ -27,10 +28,28 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
     def nightly_cleanup(c):
         print("nightly cleanup")
 
-    async def run_inline(func, /, *args, **kwargs):
-        return func(*args, **kwargs)
+    async def run_inline(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        task_log_id=None,
+    ):
+        return execute_task_object(
+            task_obj,
+            task_name=task_name,
+            kwargs=kwargs,
+            require_api_enabled=require_api_enabled,
+            tracking_mode=tracking_mode,
+            task_log_id=task_log_id,
+        )
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        run_inline,
+    )
 
     registry = WorkerRegistry()
     register_invoke_task_crons(
@@ -68,10 +87,28 @@ async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks
     def nightly_cleanup(c, limit=5):
         print(f"nightly cleanup limit={limit}")
 
-    async def run_inline(func, /, *args, **kwargs):
-        return func(*args, **kwargs)
+    async def run_inline(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        task_log_id=None,
+    ):
+        return execute_task_object(
+            task_obj,
+            task_name=task_name,
+            kwargs=kwargs,
+            require_api_enabled=require_api_enabled,
+            tracking_mode=tracking_mode,
+            task_log_id=task_log_id,
+        )
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        run_inline,
+    )
 
     registry = WorkerRegistry()
     register_invoke_task_crons(
@@ -102,10 +139,28 @@ async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalize
     def nightly_cleanup(c):
         raise SystemExit(7)
 
-    async def run_inline(func, /, *args, **kwargs):
-        return func(*args, **kwargs)
+    async def run_inline(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        task_log_id=None,
+    ):
+        return execute_task_object(
+            task_obj,
+            task_name=task_name,
+            kwargs=kwargs,
+            require_api_enabled=require_api_enabled,
+            tracking_mode=tracking_mode,
+            task_log_id=task_log_id,
+        )
 
-    monkeypatch.setattr("fast_domain.arq.invoke_bridge.asyncio.to_thread", run_inline)
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        run_inline,
+    )
 
     registry = WorkerRegistry()
     register_invoke_task_crons(

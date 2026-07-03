@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import signal
+import sys
+import tempfile
+from contextlib import suppress
 from datetime import datetime, timezone
+from pathlib import Path
 from random import Random
 from typing import Iterable
 
@@ -18,7 +25,7 @@ from fast_domain.invoke.schedule import (
     parse_window_seconds,
 )
 from fast_domain.invoke.service import (
-    execute_task_object,
+    TaskExecutionResult,
     get_task_tracking_settings,
 )
 
@@ -34,8 +41,7 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
 
     async def invoke_job_runner(ctx, *, task_log_id: int, kwargs: dict | None = None):
         try:
-            result = await asyncio.to_thread(
-                execute_task_object,
+            result = await _execute_task_in_subprocess(
                 task_obj,
                 task_name=task_name,
                 kwargs=kwargs or {},
@@ -96,8 +102,7 @@ def create_invoke_cron_task(
     kwargs = dict(parameters or {})
 
     async def invoke_task_runner(ctx):
-        result = await asyncio.to_thread(
-            execute_task_object,
+        result = await _execute_task_in_subprocess(
             task_obj,
             task_name=task_name,
             kwargs=dict(kwargs),
@@ -191,8 +196,7 @@ def create_invoke_random_task(task_name: str, task_obj: Task):
         # Older deferred Redis jobs may carry scheduled values as "parameters";
         # new planners enqueue them as invoke kwargs.
         task_kwargs = dict(kwargs if kwargs is not None else parameters or {})
-        result = await asyncio.to_thread(
-            execute_task_object,
+        result = await _execute_task_in_subprocess(
             task_obj,
             task_name=task_name,
             kwargs=task_kwargs,
@@ -205,6 +209,118 @@ def create_invoke_random_task(task_name: str, task_obj: Task):
         f"invoke_random_{task_name.replace('.', '_').replace('-', '_')}"
     )
     return invoke_random_runner
+
+
+async def _execute_task_in_subprocess(
+    task_obj: Task,
+    *,
+    task_name: str,
+    kwargs: dict,
+    require_api_enabled: bool,
+    tracking_mode: str,
+    task_log_id: int | None = None,
+) -> TaskExecutionResult:
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as input_file:
+        input_path = Path(input_file.name)
+        task_log_id_path = Path(input_file.name + ".task-log-id")
+        output_path = Path(input_file.name + ".result")
+        json.dump(
+            {
+                "task_name": task_name,
+                "kwargs": kwargs,
+                "require_api_enabled": require_api_enabled,
+                "tracking_mode": tracking_mode,
+                "task_log_id": task_log_id,
+                "task_log_id_file": str(task_log_id_path),
+                "task_ref": _get_task_ref(task_obj),
+            },
+            input_file,
+        )
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "fast_domain.arq.invoke_runner",
+        "--input",
+        str(input_path),
+        "--output",
+        str(output_path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+
+    try:
+        stdout, stderr = await process.communicate()
+    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+        _terminate_process_group(process)
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(process.wait(), timeout=5)
+        if process.returncode is None:
+            _kill_process_group(process)
+            await process.wait()
+        cancelled_task_log_id = task_log_id or _read_task_log_id(task_log_id_path)
+        if cancelled_task_log_id is not None:
+            _mark_task_log_cancelled(cancelled_task_log_id, exc)
+        _unlink_temp_file(output_path)
+        raise
+    finally:
+        _unlink_temp_file(input_path)
+        _unlink_temp_file(task_log_id_path)
+
+    try:
+        if process.returncode != 0:
+            raise RuntimeError(
+                "Invoke subprocess failed "
+                f"(exit={process.returncode}, stdout={stdout.decode(errors='replace')!r}, "
+                f"stderr={stderr.decode(errors='replace')!r})"
+            )
+
+        payload = json.loads(output_path.read_text(encoding="utf-8"))
+        return TaskExecutionResult(**payload)
+    finally:
+        _unlink_temp_file(output_path)
+
+
+def _terminate_process_group(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+
+
+def _kill_process_group(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+
+
+def _read_task_log_id(path: Path) -> int | None:
+    try:
+        raw_value = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    if not raw_value:
+        return None
+    return int(raw_value)
+
+
+def _unlink_temp_file(path: Path) -> None:
+    with suppress(FileNotFoundError):
+        path.unlink()
+
+
+def _get_task_ref(task_obj: Task) -> dict[str, str] | None:
+    body = getattr(task_obj, "body", None)
+    module_name = getattr(body, "__module__", None)
+    qualified_name = getattr(body, "__qualname__", None)
+    if not module_name or not qualified_name:
+        return None
+    return {
+        "module": module_name,
+        "body_qualname": qualified_name,
+    }
 
 
 def create_invoke_random_planner_task(

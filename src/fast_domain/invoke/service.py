@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from basekit.logging import get_logger
 from invoke import Config, Context, Task
@@ -251,6 +251,7 @@ def execute_task_object(
     require_api_enabled: bool,
     tracking_mode: str,
     task_log_id: Optional[int] = None,
+    task_log_id_callback: Callable[[int], None] | None = None,
 ) -> TaskExecutionResult:
     """Execute an invoke task synchronously.
 
@@ -262,6 +263,7 @@ def execute_task_object(
         tracking_mode: "api" or "task"
         task_log_id: Pre-created TaskLog ID (used by arq worker).
                      If provided, skips TaskLog creation and uses this ID.
+        task_log_id_callback: Optional callback called after a TaskLog ID is known.
     """
     should_track = False
     tracking_settings = get_task_tracking_settings()
@@ -285,8 +287,10 @@ def execute_task_object(
     if task_log_id is not None:
         should_track = True
         task_log_manager.mark_running(task_log_id)
+        _notify_task_log_created(task_log_id_callback, task_log_id)
     elif should_track:
         task_log_id = task_log_manager.create(task_name)
+        _notify_task_log_created(task_log_id_callback, task_log_id)
 
     config = Config()
     context = Context(config=config)
@@ -342,3 +346,20 @@ def execute_task_object(
                     logger.warning(
                         f"Failed to finalize TaskLog(id={task_log_id}): {finalize_error}"
                     )
+
+
+def _notify_task_log_created(
+    callback: Callable[[int], None] | None,
+    task_log_id: int,
+) -> None:
+    if callback is None:
+        return
+
+    try:
+        callback(task_log_id)
+    except Exception as exc:
+        logger.warning(
+            "Failed to notify TaskLog(id=%s) creation: %s",
+            task_log_id,
+            exc,
+        )
