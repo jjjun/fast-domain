@@ -118,7 +118,9 @@ def test_task_run_requires_admin_user(invoke_auth_client: TestClient):
         role="user",
     )
 
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         forbidden = authenticated_request(
             invoke_auth_client,
             "POST",
@@ -135,7 +137,9 @@ def test_task_run_requires_admin_user(invoke_auth_client: TestClient):
         role="admin",
     )
 
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.return_value = TaskExecutionResult(
             status="success",
             stdout="ok",

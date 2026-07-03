@@ -342,5 +342,7 @@ returns the sync `TaskExecutionResponse` shape (`stdout`, `stderr`,
 `error_type`, `error_message`, `task_log_id`) instead of the async
 `TaskEnqueueResponse` shape (`task_log_id`, `arq_job_id`, `status`).
 
-Sync execution and this fallback run the task body in a worker thread so the API
-event loop can continue serving other requests while the task is running.
+Sync execution and this fallback run the task body in a subprocess so API sync
+mode has the same process isolation as arq-backed execution. The API awaits the
+subprocess asynchronously, so the event loop can continue serving other requests
+while the task is running.

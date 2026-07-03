@@ -5,7 +5,6 @@ from typing import List, Union
 from basekit.logging import get_logger
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
-from starlette.concurrency import run_in_threadpool
 
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config
@@ -28,7 +27,7 @@ from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
     enqueue_invoke_task,
-    execute_invoke_task,
+    execute_invoke_task_in_subprocess,
     get_api_enabled_task_payloads,
 )
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
@@ -90,8 +89,7 @@ def create_task_router() -> APIRouter:
     ):
         try:
             if mode == "sync" or not _is_arq_available():
-                result = await run_in_threadpool(
-                    execute_invoke_task,
+                result = await execute_invoke_task_in_subprocess(
                     task_name,
                     **(request.parameters or {}),
                 )

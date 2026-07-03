@@ -159,6 +159,32 @@ def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
     )
 
 
+async def execute_invoke_task_in_subprocess(
+    task_name: str,
+    **kwargs,
+) -> TaskExecutionResult:
+    from fast_domain.invoke.subprocess_runner import execute_task_in_subprocess
+
+    task = get_task_by_name(task_name)
+    if task is None:
+        raise TaskNotFoundError(f"Task '{task_name}' not found")
+
+    if not getattr(task, "api_enabled", False):
+        raise TaskNotApiEnabledError(
+            f"Task '{task_name}' is not API-enabled (api_enabled=False)"
+        )
+
+    normalized_kwargs = normalize_task_execution_parameters(task, kwargs)
+
+    return await execute_task_in_subprocess(
+        task,
+        task_name=task_name,
+        kwargs=normalized_kwargs,
+        require_api_enabled=True,
+        tracking_mode="api",
+    )
+
+
 async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:
     """Enqueue an invoke task as an arq job."""
     return await _enqueue_invoke_task(

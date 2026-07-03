@@ -9,8 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from fast_domain.arq.invoke_bridge import (
-    _execute_task_in_subprocess,
-    _get_task_ref,
     create_invoke_cron_task,
     create_invoke_job_task,
     create_invoke_random_planner_task,
@@ -22,11 +20,15 @@ from fast_domain.arq.invoke_bridge import (
     register_invoke_task_random,
     resolve_invoke_tasks,
 )
-from fast_domain.arq.invoke_runner import _resolve_task
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
+from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
+from fast_domain.invoke.subprocess_runner import (
+    _execute_task_in_subprocess,
+    _get_task_ref,
+)
 
 
 @task
@@ -207,7 +209,7 @@ def test_resolve_invoke_tasks_requires_package_names_or_tasks():
 
 def test_invoke_runner_resolves_task_from_body_reference(monkeypatch):
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_runner.list_tasks_from_config",
+        "fast_domain.invoke.invoke_runner.list_tasks_from_config",
         lambda: [],
     )
 
@@ -524,11 +526,11 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
         fake_execute,
     )
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.TaskLogManager",
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
         FakeTaskLogManager,
     )
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.get_task_tracking_settings",
+        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
         lambda: {
             "enable_tracking": True,
             "enable_message_logging": True,
@@ -584,19 +586,19 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
         return FakeProcess()
 
     calls = []
-    killed = []
+    signalled = []
     process_kwargs = []
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.asyncio.create_subprocess_exec",
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
         fake_create_subprocess_exec,
     )
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.TaskLogManager",
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
         FakeTaskLogManager,
     )
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.get_task_tracking_settings",
+        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
         lambda: {
             "enable_tracking": True,
             "enable_message_logging": True,
@@ -605,8 +607,8 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
         },
     )
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.os.killpg",
-        lambda pid, sig: killed.append((pid, sig)),
+        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        lambda process, sig: signalled.append((process.pid, sig)),
     )
 
     with pytest.raises(asyncio.CancelledError):
@@ -619,7 +621,7 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
         )
 
     assert process_kwargs[0]["start_new_session"] is True
-    assert killed == [(4321, signal.SIGTERM)]
+    assert signalled == [(4321, signal.SIGTERM)]
     assert calls == [
         (456, "CancelledError", "Arq invoke job was cancelled"),
         ("finalize", 456),

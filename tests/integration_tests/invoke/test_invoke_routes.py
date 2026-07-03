@@ -12,6 +12,7 @@ from repom.database import _db_manager
 
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
+from fast_domain.invoke import task
 from fast_domain.invoke.api.routes import create_task_router
 from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
@@ -22,6 +23,21 @@ from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
 )
+
+
+@task(api_enabled=True)
+def report_pid(c):
+    print(f"pid={os.getpid()}")
+
+
+@task(api_enabled=False)
+def internal_report(c):
+    print("internal")
+
+
+@task(api_enabled=True)
+def duplicate_report(c):
+    print("should not run")
 
 
 @pytest.fixture
@@ -631,7 +647,9 @@ def test_openapi_exposes_task_parameter_metadata_fields(client):
 
 
 def test_post_invoke_tasks_run_success(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.return_value = TaskExecutionResult(
             status="success",
             stdout="Task executed successfully",
@@ -656,7 +674,9 @@ def test_post_invoke_tasks_run_async_falls_back_to_sync_when_arq_disabled(client
             "fast_domain.invoke.api.routes._is_arq_available",
             return_value=False,
         ),
-        patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute,
+        patch(
+            "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+        ) as mock_execute,
     ):
         mock_execute.return_value = TaskExecutionResult(
             status="success",
@@ -688,9 +708,9 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
     async def ping():
         return {"ok": True}
 
-    def slow_execute(task_name: str):
+    async def slow_execute(task_name: str):
         assert task_name == "backup"
-        time.sleep(0.6)
+        await asyncio.sleep(0.6)
         return TaskExecutionResult(
             status="success",
             stdout="slow task complete",
@@ -711,7 +731,7 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
                 return_value=False,
             ),
             patch(
-                "fast_domain.invoke.api.routes.execute_invoke_task",
+                "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess",
                 side_effect=slow_execute,
             ),
         ):
@@ -734,8 +754,99 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
     assert slow_response.json()["status"] == "success"
 
 
+def test_post_invoke_tasks_run_sync_executes_task_body_in_child_process(client):
+    with patch(
+        "fast_domain.invoke.service.get_task_by_name",
+        return_value=report_pid,
+    ):
+        response = client.post(
+            "/tasks/ops.report-pid/run?mode=sync",
+            json={"parameters": {}},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    child_pid = int(data["stdout"].strip().removeprefix("pid="))
+    assert data["status"] == "success"
+    assert child_pid != os.getpid()
+
+
+def test_post_invoke_tasks_run_sync_api_disabled_uses_real_executor(client):
+    with patch(
+        "fast_domain.invoke.service.get_task_by_name",
+        return_value=internal_report,
+    ):
+        response = client.post(
+            "/tasks/ops.internal-report/run?mode=sync",
+            json={"parameters": {}},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Task 'ops.internal-report' is not API-enabled"
+
+
+def test_post_invoke_tasks_run_sync_duplicate_uses_real_subprocess(
+    client,
+    db_manager,
+    monkeypatch,
+    tmp_path,
+):
+    from repom.config import config as repom_config
+
+    db_file = "invoke_duplicate.sqlite3"
+    original_sqlite = {
+        "db_path": repom_config.sqlite.db_path,
+        "db_file": repom_config.sqlite.db_file,
+        "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
+    }
+    monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
+    monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
+    monkeypatch.setenv("SQLITE_DB_FILE", db_file)
+
+    db_manager.dispose_sync()
+    repom_config.sqlite.db_path = str(tmp_path)
+    repom_config.sqlite.db_file = db_file
+    repom_config.sqlite.use_in_memory_for_tests = False
+
+    try:
+        with db_manager.get_sync_transaction() as session:
+            TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+            session.add(
+                TaskLog(
+                    task_name="ops.duplicate-report",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="already running",
+                    pid=os.getpid(),
+                )
+            )
+            session.flush()
+
+        with patch(
+            "fast_domain.invoke.service.get_task_by_name",
+            return_value=duplicate_report,
+        ):
+            response = client.post(
+                "/tasks/ops.duplicate-report/run?mode=sync",
+                json={"parameters": {}},
+            )
+    finally:
+        db_manager.dispose_sync()
+        repom_config.sqlite.db_path = original_sqlite["db_path"]
+        repom_config.sqlite.db_file = original_sqlite["db_file"]
+        repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
+            "use_in_memory_for_tests"
+        ]
+
+    assert response.status_code == 409
+    assert "Task 'ops.duplicate-report' is already running" in response.json()["detail"]
+
+
 def test_post_invoke_tasks_run_not_found(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.side_effect = TaskNotFoundError("Task 'nonexistent' not found")
         response = client.post("/tasks/nonexistent/run", json={"parameters": {}})
 
@@ -743,7 +854,9 @@ def test_post_invoke_tasks_run_not_found(client):
 
 
 def test_post_invoke_tasks_run_api_disabled(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.side_effect = TaskNotApiEnabledError(
             "Task 'disabled-task' is not API-enabled"
         )
@@ -753,7 +866,9 @@ def test_post_invoke_tasks_run_api_disabled(client):
 
 
 def test_post_invoke_tasks_run_returns_503_when_registry_not_ready(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.side_effect = TaskRegistryNotReadyError("Task registry has not been built yet")
         response = client.post("/tasks/backup/run", json={"parameters": {}})
 
@@ -761,7 +876,9 @@ def test_post_invoke_tasks_run_returns_503_when_registry_not_ready(client):
 
 
 def test_post_invoke_tasks_run_with_parameters(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.return_value = TaskExecutionResult(
             status="success",
             stdout="Backup type: full, destination: /backups",
@@ -782,7 +899,9 @@ def test_post_invoke_tasks_run_with_parameters(client):
 
 
 def test_post_invoke_tasks_run_unknown_parameter_returns_422(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.side_effect = InvalidTaskExecutionParametersError(
             "Unknown task execution parameter(s): extra. Allowed parameter(s): destination.",
             unknown_parameters=["extra"],
@@ -835,7 +954,9 @@ def test_post_invoke_tasks_run_async_forwards_parameters(client):
 
 
 def test_post_invoke_tasks_run_error(client):
-    with patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute:
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
         mock_execute.side_effect = RuntimeError("Database connection failed")
         response = client.post("/tasks/backup/run", json={"parameters": {}})
 
