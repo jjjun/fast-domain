@@ -917,6 +917,23 @@ def test_post_invoke_tasks_run_unknown_parameter_returns_422(client):
     assert "Unknown task execution parameter(s): extra" in response.json()["detail"]
 
 
+def test_post_invoke_tasks_run_type_mismatch_returns_422(client):
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
+    ) as mock_execute:
+        mock_execute.side_effect = InvalidTaskExecutionParametersError(
+            "Invalid task execution parameter value(s): retries must be int, got str."
+        )
+
+        response = client.post(
+            "/tasks/backup/run",
+            json={"parameters": {"retries": "2"}},
+        )
+
+    assert response.status_code == 422
+    assert "retries must be int, got str" in response.json()["detail"]
+
+
 def test_post_invoke_tasks_run_rejects_non_object_parameters(client):
     response = client.post(
         "/tasks/backup/run",

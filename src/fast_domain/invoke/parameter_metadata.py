@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import inspect
 import json
+import types
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Union, get_args, get_origin, get_type_hints
 
 from invoke import Task
 
@@ -16,6 +17,7 @@ _MISSING: Any = object()
 def extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadata]:
     signature = task_obj.argspec(task_obj.body)
     signature_parameters = signature.parameters
+    type_hints = _safe_get_type_hints(task_obj.body)
 
     with _normalized_task_help_for_argument_extraction(task_obj):
         arguments = task_obj.get_arguments()
@@ -38,7 +40,14 @@ def extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadat
             TaskParameterMetadata(
                 api_name=api_name,
                 cli_names=list(argument.names),
-                kind=display_kind(argument.kind, iterable=iterable),
+                kind=display_kind(
+                    _resolve_argument_kind(
+                        argument.kind,
+                        parameter=parameter,
+                        type_hints=type_hints,
+                    ),
+                    iterable=iterable,
+                ),
                 required=required,
                 default=json_safe_default(default),
                 help=argument.help,
@@ -50,6 +59,57 @@ def extract_task_parameter_metadata(task_obj: Task) -> list[TaskParameterMetadat
         )
 
     return metadata
+
+
+def _safe_get_type_hints(body: Any) -> dict[str, Any]:
+    try:
+        return get_type_hints(body)
+    except Exception:
+        return {}
+
+
+def _resolve_argument_kind(
+    argument_kind: Any,
+    *,
+    parameter: inspect.Parameter | None,
+    type_hints: dict[str, Any],
+) -> Any:
+    if parameter is None:
+        return argument_kind
+
+    annotation = type_hints.get(parameter.name, parameter.annotation)
+    if annotation is inspect.Signature.empty:
+        return argument_kind
+
+    normalized_annotation = _normalize_annotation_kind(annotation)
+    if normalized_annotation is None:
+        return argument_kind
+
+    if parameter.default in (inspect.Signature.empty, None):
+        return normalized_annotation
+
+    return argument_kind
+
+
+def _normalize_annotation_kind(annotation: Any) -> Any | None:
+    origin = get_origin(annotation)
+    if origin in (Union, types.UnionType):
+        candidates = [
+            candidate
+            for candidate in get_args(annotation)
+            if candidate is not types.NoneType
+        ]
+        if len(candidates) != 1:
+            return None
+        return _normalize_annotation_kind(candidates[0])
+
+    if origin in (list, tuple, set):
+        return list
+
+    if annotation in (bool, int, float, str, list, tuple, set):
+        return annotation
+
+    return None
 
 
 @contextmanager

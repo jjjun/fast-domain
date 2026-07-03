@@ -104,6 +104,50 @@ def test_extract_task_parameter_metadata_restores_string_help():
     ]
 
 
+def test_extract_task_parameter_metadata_uses_standard_annotations_for_none_defaults():
+    @invoke_task
+    def sample(c, retention_days: int = None, enabled: bool = None):
+        pass
+
+    metadata = extract_task_parameter_metadata(sample)
+
+    assert metadata == [
+        TaskParameterMetadata(
+            api_name="retention_days",
+            cli_names=["retention-days", "r"],
+            kind="int",
+            required=False,
+            default=None,
+        ),
+        TaskParameterMetadata(
+            api_name="enabled",
+            cli_names=["enabled", "e"],
+            kind="bool",
+            required=False,
+            default=None,
+        ),
+    ]
+
+
+def test_extract_task_parameter_metadata_uses_standard_annotations_for_required_args():
+    @invoke_task
+    def sample(c, retention_days: int):
+        pass
+
+    metadata = extract_task_parameter_metadata(sample)
+
+    assert metadata == [
+        TaskParameterMetadata(
+            api_name="retention_days",
+            cli_names=["retention-days", "r"],
+            kind="int",
+            required=True,
+            default=None,
+            positional=True,
+        )
+    ]
+
+
 def test_extract_task_parameter_metadata_restores_missing_help_attribute():
     @invoke_task
     def sample(c, value=1):

@@ -19,6 +19,8 @@ fast-domain は [invoke](https://www.pyinvoke.org/) を使ってタスクを定�
 ## タスク定義例
 
 ```python
+import shlex
+
 from fast_domain.invoke import task
 
 
@@ -31,8 +33,13 @@ def info(c):
 @task(track=True, api_enabled=True)
 def backup(c, destination="/tmp/backup"):
     """バックアップを実行する"""
-    c.run(f"echo backup to {destination}")
+    c.run(f"echo backup to {shlex.quote(destination)}")
 ```
+
+API-enabled task bodies must treat parameter values as untrusted input.
+Do not interpolate parameter values directly into shell command strings. Prefer
+APIs that pass argument lists; when a shell string is unavoidable, quote each
+parameter value with `shlex.quote` before interpolation.
 
 ## API エンドポイント一覧
 

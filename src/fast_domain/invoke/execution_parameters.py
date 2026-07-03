@@ -5,6 +5,7 @@ from typing import Any
 
 from invoke import Task
 
+from fast_domain.invoke.metadata import TaskParameterMetadata
 from fast_domain.invoke.parameter_metadata import extract_task_parameter_metadata
 
 
@@ -41,8 +42,9 @@ def normalize_task_execution_parameters(
     if not parameters:
         return {}
 
+    parameter_metadata = _resolve_parameter_metadata(task_obj)
     allowed_names = _resolve_allowed_parameter_names(
-        task_obj,
+        parameter_metadata,
         allowed_parameter_names=allowed_parameter_names,
     )
     unknown_names = [
@@ -60,6 +62,14 @@ def normalize_task_execution_parameters(
             ),
             unknown_parameters=sorted(unknown_names),
             allowed_parameters=sorted(allowed_names),
+        )
+
+    invalid_value_messages = _validate_parameter_values(parameters, parameter_metadata)
+    if invalid_value_messages:
+        raise InvalidTaskExecutionParametersError(
+            "Invalid task execution parameter value(s): "
+            + "; ".join(invalid_value_messages)
+            + "."
         )
 
     return parameters
@@ -86,13 +96,99 @@ def normalize_scheduled_task_parameters(
     )
 
 
+def _resolve_parameter_metadata(task_obj: Task) -> dict[str, TaskParameterMetadata]:
+    return {
+        parameter.api_name: parameter
+        for parameter in extract_task_parameter_metadata(task_obj)
+    }
+
+
 def _resolve_allowed_parameter_names(
-    task_obj: Task,
+    parameter_metadata: Mapping[str, TaskParameterMetadata],
     *,
     allowed_parameter_names: Iterable[str] | None,
 ) -> set[str]:
     if allowed_parameter_names is not None:
         return set(allowed_parameter_names)
-    return {
-        parameter.api_name for parameter in extract_task_parameter_metadata(task_obj)
-    }
+    return set(parameter_metadata)
+
+
+def _validate_parameter_values(
+    parameters: Mapping[str, Any],
+    parameter_metadata: Mapping[str, TaskParameterMetadata],
+) -> list[str]:
+    messages: list[str] = []
+    for parameter_name, value in parameters.items():
+        metadata = parameter_metadata.get(parameter_name)
+        if metadata is None:
+            continue
+
+        message = _validate_parameter_value(
+            parameter_name,
+            value,
+            expected_kind=metadata.kind,
+        )
+        if message is not None:
+            messages.append(message)
+
+    return messages
+
+
+def _validate_parameter_value(
+    parameter_name: str,
+    value: Any,
+    *,
+    expected_kind: str,
+) -> str | None:
+    if value is None:
+        return None
+
+    if _contains_mapping(value):
+        return f"{parameter_name} must not contain JSON object values"
+
+    if expected_kind == "str":
+        valid = isinstance(value, str)
+    elif expected_kind == "int":
+        valid = isinstance(value, int) and not isinstance(value, bool)
+    elif expected_kind == "float":
+        valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+    elif expected_kind == "bool":
+        valid = isinstance(value, bool)
+    elif expected_kind == "list":
+        valid = isinstance(value, list)
+    else:
+        return None
+
+    if valid:
+        return None
+
+    return (
+        f"{parameter_name} must be {expected_kind}, "
+        f"got {_json_type_name(value)}"
+    )
+
+
+def _contains_mapping(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return True
+    if isinstance(value, list):
+        return any(_contains_mapping(item) for item in value)
+    return False
+
+
+def _json_type_name(value: Any) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, Mapping):
+        return "object"
+    if value is None:
+        return "null"
+    return type(value).__name__

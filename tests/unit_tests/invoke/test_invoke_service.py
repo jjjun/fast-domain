@@ -234,14 +234,16 @@ class TestTaskExecutionResult:
 
 class TestNormalizeTaskExecutionParameters:
     def test_known_parameters_are_copied_without_value_coercion(self):
-        @invoke_task
-        def sample(c, destination="/tmp", retries=0, tags=None):
+        @invoke_task(iterable=["tags"])
+        def sample(c, destination="/tmp", retries=0, ratio=1.5, force=False, tags=None):
             pass
 
         tags = ["nightly"]
         raw_parameters = {
             "destination": "/backups",
-            "retries": "2",
+            "retries": 2,
+            "ratio": 2,
+            "force": True,
             "tags": tags,
         }
 
@@ -250,7 +252,7 @@ class TestNormalizeTaskExecutionParameters:
         assert normalized == raw_parameters
         assert normalized is not raw_parameters
         assert normalized["tags"] is tags
-        assert normalized["retries"] == "2"
+        assert normalized["ratio"] == 2
 
     def test_unknown_parameters_raise_typed_error(self):
         @invoke_task
@@ -280,17 +282,70 @@ class TestNormalizeTaskExecutionParameters:
         with pytest.raises(InvalidTaskExecutionParametersError, match="JSON object"):
             normalize_task_execution_parameters(Mock(), ["destination"])
 
-    def test_precomputed_allowed_names_skip_metadata_lookup(self):
-        task = Mock()
+    def test_type_mismatches_raise_typed_error(self):
+        @invoke_task
+        def sample(c, destination="/tmp", retries=0, ratio=1.5, force=False):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError) as exc_info:
+            normalize_task_execution_parameters(
+                sample,
+                {
+                    "destination": ["not", "a", "string"],
+                    "retries": "2",
+                    "ratio": True,
+                    "force": "true",
+                },
+            )
+
+        message = str(exc_info.value)
+        assert "destination must be str, got list" in message
+        assert "retries must be int, got str" in message
+        assert "ratio must be float, got bool" in message
+        assert "force must be bool, got str" in message
+
+    def test_annotated_none_default_uses_annotation_for_value_validation(self):
+        @invoke_task
+        def sample(c, retention_days: int = None):
+            pass
 
         normalized = normalize_task_execution_parameters(
-            task,
+            sample,
+            {"retention_days": 30},
+        )
+
+        assert normalized == {"retention_days": 30}
+
+    def test_nested_object_values_raise_typed_error(self):
+        @invoke_task(iterable=["tags"])
+        def sample(c, destination="/tmp", tags=None):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError) as exc_info:
+            normalize_task_execution_parameters(
+                sample,
+                {
+                    "destination": {"path": "/backups"},
+                    "tags": ["nightly", {"unsafe": True}],
+                },
+            )
+
+        message = str(exc_info.value)
+        assert "destination must not contain JSON object values" in message
+        assert "tags must not contain JSON object values" in message
+
+    def test_precomputed_allowed_names_still_validate_value_types(self):
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        normalized = normalize_task_execution_parameters(
+            sample,
             {"destination": "/backups"},
             allowed_parameter_names={"destination"},
         )
 
         assert normalized == {"destination": "/backups"}
-        task.get_arguments.assert_not_called()
 
 
 class TestNormalizeScheduledTaskParameters:
@@ -436,7 +491,7 @@ class TestExecuteInvokeTask:
     ):
         captured = {}
 
-        @invoke_task
+        @invoke_task(iterable=["tags"])
         def sample(c, destination=None, tags=None):
             captured["destination"] = destination
             captured["tags"] = tags

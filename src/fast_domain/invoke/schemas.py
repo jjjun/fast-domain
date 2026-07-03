@@ -129,7 +129,8 @@ class TaskExecutionRequest(BaseModel):
         default_factory=dict,
         description=(
             "JSON object of task parameters keyed by GET /tasks parameter "
-            "api_name values. Values are passed through without type coercion."
+            "api_name values. Values must match the exposed parameter kind "
+            "and are passed through without type coercion."
         ),
     )
 
