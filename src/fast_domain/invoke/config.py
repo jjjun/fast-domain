@@ -14,6 +14,8 @@ class TaskConfig:
         namespace_name: 最上位の名前空間名（オプション）
         enable_tracking: タスクの実行状態を DB に記録するか（デフォルト: True）
         enable_message_logging: 標準出力/エラーを記録するか（デフォルト: True）
+        max_stored_message_chars: TaskLog.message and sync API stdout/stderr cap
+                                  (default: 65536)
         check_duplicate: 重複実行をチェックするか（デフォルト: True）
         block_without_psutil: psutil なし時にブロックするか（デフォルト: True）
     """
@@ -23,6 +25,7 @@ class TaskConfig:
     namespace_name: str | None = field(default=None)
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
+    max_stored_message_chars: int = field(default=65536)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)

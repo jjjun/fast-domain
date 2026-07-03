@@ -8,7 +8,9 @@ import pytest
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.invoke.manager import (
+    DEFAULT_MAX_STORED_MESSAGE_CHARS,
     MAX_STORED_TRACEBACK_CHARS,
+    MESSAGE_TRUNCATED_MARKER,
     TaskAlreadyRunningError,
     TaskLogManager,
 )
@@ -458,6 +460,91 @@ class TestTaskLogManagerUpdateSuccess:
         log = _get_latest_task_log()
         assert log["message"] == ""
 
+    def test_update_success_stores_small_message_unchanged(self):
+        """Small output should not be modified before storage."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "max_stored_message_chars": 64,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "short output")
+
+        log = _get_latest_task_log()
+        assert log["message"] == "short output"
+
+    def test_update_success_truncates_oversized_message_with_marker(self):
+        """Oversized output should be capped before storage."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "max_stored_message_chars": 64,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        message = "head-" + ("x" * 100) + "-tail"
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, message)
+
+        stored_message = _get_latest_task_log()["message"]
+        assert len(stored_message) == 64
+        assert MESSAGE_TRUNCATED_MARKER in stored_message
+        assert stored_message.startswith("head-")
+        assert stored_message.endswith("-tail")
+        assert stored_message != message
+
+    def test_update_success_uses_default_message_cap(self):
+        """The default cap should be applied when settings omit an override."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        message = "x" * (DEFAULT_MAX_STORED_MESSAGE_CHARS + 1)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, message)
+
+        stored_message = _get_latest_task_log()["message"]
+        assert len(stored_message) == DEFAULT_MAX_STORED_MESSAGE_CHARS
+        assert MESSAGE_TRUNCATED_MARKER in stored_message
+
+    def test_update_success_uses_default_message_cap_for_invalid_setting(self):
+        """Invalid cap settings should fall back to the default."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "max_stored_message_chars": object(),
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        message = "x" * (DEFAULT_MAX_STORED_MESSAGE_CHARS + 1)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, message)
+
+        stored_message = _get_latest_task_log()["message"]
+        assert manager.max_stored_message_chars == DEFAULT_MAX_STORED_MESSAGE_CHARS
+        assert len(stored_message) == DEFAULT_MAX_STORED_MESSAGE_CHARS
+        assert MESSAGE_TRUNCATED_MARKER in stored_message
+
 
 class TestTaskLogManagerUpdateError:
     """Test TaskLogManager.update_error() method"""
@@ -511,6 +598,32 @@ class TestTaskLogManagerUpdateError:
         assert log["message"] == ""  # Message should be empty
         assert log["option_json"] is not None
         assert "traceback" in log["option_json"]
+
+    def test_update_error_truncates_oversized_message_with_marker(self):
+        """Error output should be capped before storage."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "max_stored_message_chars": 64,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        message = "head-" + ("x" * 100) + "-tail"
+        task_log_id = manager.create("test_task")
+
+        try:
+            raise ValueError("Test error message")
+        except ValueError as e:
+            manager.update_error(task_log_id, e, message)
+
+        stored_message = _get_latest_task_log()["message"]
+        assert len(stored_message) == 64
+        assert MESSAGE_TRUNCATED_MARKER in stored_message
+        assert stored_message.startswith("head-")
+        assert stored_message.endswith("-tail")
 
     def test_update_error_preserves_existing_option_json(self):
         """Update error should preserve existing option_json"""

@@ -13,7 +13,12 @@ from starlette.concurrency import run_in_threadpool
 from fast_domain.config import config
 from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
 from fast_domain.invoke.io_capture import capture_io
-from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.manager import (
+    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    TaskLogManager,
+    normalize_max_stored_message_chars,
+    truncate_task_message,
+)
 from fast_domain.invoke.metadata import TaskMetadata
 from fast_domain.invoke.models import TaskStatus
 from fast_domain.invoke.registry import (
@@ -123,12 +128,13 @@ def get_task_by_name(task_name: str) -> Optional[Task]:
     return snapshot.tasks_by_name.get(task_name)
 
 
-def get_task_tracking_settings() -> Dict[str, bool]:
+def get_task_tracking_settings() -> Dict[str, Any]:
     from fast_domain.config import config
 
     return {
         "enable_tracking": config.tasks.enable_tracking,
         "enable_message_logging": config.tasks.enable_message_logging,
+        "max_stored_message_chars": config.tasks.max_stored_message_chars,
         "check_duplicate": config.tasks.check_duplicate,
         "block_without_psutil": config.tasks.block_without_psutil,
     }
@@ -312,10 +318,22 @@ def execute_task_object(
                     captured.get_combined(),
                 )
 
+            max_message_chars = normalize_max_stored_message_chars(
+                tracking_settings.get(
+                    "max_stored_message_chars",
+                    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+                )
+            )
             return TaskExecutionResult(
                 status="success",
-                stdout=captured.stdout.getvalue(),
-                stderr=captured.stderr.getvalue(),
+                stdout=truncate_task_message(
+                    captured.stdout.getvalue(),
+                    max_message_chars,
+                ),
+                stderr=truncate_task_message(
+                    captured.stderr.getvalue(),
+                    max_message_chars,
+                ),
                 error_type="",
                 error_message="",
                 task_log_id=task_log_id,
@@ -336,10 +354,22 @@ def execute_task_object(
                         f"Failed to update TaskLog(id={task_log_id}) on error: {update_error}"
                     )
 
+            max_message_chars = normalize_max_stored_message_chars(
+                tracking_settings.get(
+                    "max_stored_message_chars",
+                    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+                )
+            )
             return TaskExecutionResult(
                 status="error",
-                stdout=captured.stdout.getvalue(),
-                stderr=captured.stderr.getvalue(),
+                stdout=truncate_task_message(
+                    captured.stdout.getvalue(),
+                    max_message_chars,
+                ),
+                stderr=truncate_task_message(
+                    captured.stderr.getvalue(),
+                    max_message_chars,
+                ),
                 error_type=type(e).__name__,
                 error_message=str(e),
                 task_log_id=task_log_id,

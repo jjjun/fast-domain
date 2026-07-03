@@ -3,7 +3,7 @@ import logging
 import re
 import traceback
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Any, Mapping, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
@@ -19,6 +19,8 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 MAX_STORED_TRACEBACK_CHARS = 8192
+DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
+MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
 _SENSITIVE_TRACEBACK_PATTERNS = (
     re.compile(
         r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\s,;]+)",
@@ -64,6 +66,38 @@ def _truncate_traceback(traceback_text: str) -> str:
 
 def _sanitize_traceback(traceback_text: str) -> str:
     return _truncate_traceback(_redact_traceback(traceback_text))
+
+
+def truncate_task_message(
+    message: str,
+    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
+) -> str:
+    """Limit task output while preserving both the beginning and the end."""
+    if max_chars <= 0:
+        return ""
+    if len(message) <= max_chars:
+        return message
+
+    marker = MESSAGE_TRUNCATED_MARKER
+    if max_chars <= len(marker):
+        return marker[:max_chars]
+
+    available_chars = max_chars - len(marker)
+    head_chars = (available_chars + 1) // 2
+    tail_chars = available_chars // 2
+    tail = message[-tail_chars:] if tail_chars else ""
+    return message[:head_chars] + marker + tail
+
+
+def normalize_max_stored_message_chars(value: Any) -> int:
+    """Return a usable stored-message cap, falling back on invalid config."""
+    if isinstance(value, bool):
+        return DEFAULT_MAX_STORED_MESSAGE_CHARS
+
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_STORED_MESSAGE_CHARS
 
 
 def _get_arq_job_status(arq_job_id: str) -> str | None:
@@ -143,18 +177,25 @@ class TaskLogManager:
             manager.finalize(task_log_id)
     """
 
-    def __init__(self, settings: Dict[str, bool]):
+    def __init__(self, settings: Mapping[str, Any]):
         """Initialize TaskLogManager with settings.
 
         Args:
             settings: Dictionary with keys:
                 - enable_tracking: Enable task tracking (default: True)
                 - enable_message_logging: Log message output (default: True)
+                - max_stored_message_chars: Max TaskLog.message chars (default: 65536)
                 - check_duplicate: Check for duplicate running tasks (default: True)
                 - block_without_psutil: Block execution if psutil not available (default: True)
         """
         self.enable_tracking = settings.get("enable_tracking", True)
         self.enable_message_logging = settings.get("enable_message_logging", True)
+        self.max_stored_message_chars = normalize_max_stored_message_chars(
+            settings.get(
+                "max_stored_message_chars",
+                DEFAULT_MAX_STORED_MESSAGE_CHARS,
+            )
+        )
         self.check_duplicate = settings.get("check_duplicate", True)
         self.block_without_psutil = settings.get("block_without_psutil", True)
 
@@ -265,7 +306,10 @@ class TaskLogManager:
             if log:
                 if log.status in TERMINAL_STATUSES:
                     return
-                log.message = message
+                log.message = truncate_task_message(
+                    message,
+                    self.max_stored_message_chars,
+                )
 
     def mark_running(self, task_log_id: int) -> None:
         """Transition TaskLog from queued to running.
@@ -306,7 +350,11 @@ class TaskLogManager:
         """
         error_type = type(exception).__name__
         tb_message = _sanitize_traceback(traceback.format_exc())
-        message_content = message if self.enable_message_logging else ""
+        message_content = (
+            truncate_task_message(message, self.max_stored_message_chars)
+            if self.enable_message_logging
+            else ""
+        )
 
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)

@@ -15,6 +15,7 @@ class TaskConfig:
     namespace_name: str | None = field(default=None)
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
+    max_stored_message_chars: int = field(default=65536)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)
@@ -150,6 +151,21 @@ config.tasks.enable_message_logging = True
 
 # メッセージ記録を無効化（実行状態のみ記録）
 config.tasks.enable_message_logging = False
+```
+
+## max_stored_message_chars
+
+`TaskLog.message` に保存する stdout/stderr の最大文字数です。同期 API の
+`stdout` / `stderr` レスポンスにも同じ上限が適用されます。
+
+**デフォルト:** `65536`
+
+上限を超える出力は先頭と末尾を残し、中央に
+`...[message truncated]...` marker を入れて切り詰めます。
+
+```python
+config.tasks.max_stored_message_chars = 65536
+config.tasks.max_stored_message_chars = 131072
 ```
 
 ## check_duplicate

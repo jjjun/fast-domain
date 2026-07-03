@@ -10,7 +10,10 @@ from invoke import Collection, Context
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.invoke.executor import TrackedExecutor
-from fast_domain.invoke.manager import TaskAlreadyRunningError
+from fast_domain.invoke.manager import (
+    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    TaskAlreadyRunningError,
+)
 from fast_domain.invoke.models import TaskLog, TaskStatus
 
 
@@ -50,6 +53,7 @@ def test_executor_creates_task_log():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
@@ -82,6 +86,7 @@ def test_executor_captures_output():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
@@ -114,6 +119,7 @@ def test_executor_records_error():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
@@ -158,6 +164,7 @@ def test_executor_blocks_duplicate_with_psutil():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = True
 
@@ -200,6 +207,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = True
 
@@ -242,6 +250,7 @@ def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.Monk
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = True
     config.tasks.block_without_psutil = False
 
@@ -303,6 +312,7 @@ def test_executor_marks_is_running_false_on_error():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 
@@ -333,6 +343,7 @@ def test_executor_without_task_name():
     config = Mock()
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
     config.tasks.block_without_psutil = True
 

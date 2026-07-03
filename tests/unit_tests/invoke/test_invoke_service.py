@@ -1,3 +1,4 @@
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -9,6 +10,7 @@ from fast_domain.invoke.execution_parameters import (
     normalize_scheduled_task_parameters,
     normalize_task_execution_parameters,
 )
+from fast_domain.invoke.manager import MESSAGE_TRUNCATED_MARKER
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
@@ -465,6 +467,40 @@ class TestExecuteInvokeTask:
 
         with pytest.raises(InvalidTaskExecutionParametersError):
             execute_invoke_task("sample.task", unknown=True)
+
+    def test_execute_api_task_truncates_sync_response_output(self, monkeypatch):
+        @invoke_task
+        def noisy(c):
+            print("out-" + ("o" * 100) + "-end")
+            print("err-" + ("e" * 100) + "-end", file=sys.stderr)
+
+        noisy.api_enabled = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: noisy,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": False,
+                "enable_message_logging": True,
+                "max_stored_message_chars": 64,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+
+        result = execute_invoke_task("noisy.task")
+
+        assert result.status == "success"
+        assert len(result.stdout) == 64
+        assert len(result.stderr) == 64
+        assert MESSAGE_TRUNCATED_MARKER in result.stdout
+        assert MESSAGE_TRUNCATED_MARKER in result.stderr
+        assert result.stdout.startswith("out-")
+        assert result.stderr.startswith("err-")
+        assert result.stdout.endswith("-end\n")
+        assert result.stderr.endswith("-end\n")
 
 
 class TestEnqueueInvokeTask:

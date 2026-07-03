@@ -44,6 +44,7 @@ class TrackedExecutor(Executor):
         settings = {
             "enable_tracking": True,
             "enable_message_logging": task_config.enable_message_logging,
+            "max_stored_message_chars": task_config.max_stored_message_chars,
             "check_duplicate": task_config.check_duplicate,
             "block_without_psutil": task_config.block_without_psutil,
         }
