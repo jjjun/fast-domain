@@ -5,10 +5,12 @@ import json
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from invoke import Task
 
@@ -62,7 +64,7 @@ async def execute_task_in_subprocess(
             str(output_path),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+            **get_subprocess_process_group_kwargs(),
         )
 
         try:
@@ -126,6 +128,9 @@ def mark_task_log_cancelled(task_log_id: int, exception: BaseException) -> None:
 def terminate_process_group(process: asyncio.subprocess.Process) -> None:
     if process.returncode is not None:
         return
+    if is_windows():
+        terminate_windows_process_tree(process)
+        return
     with suppress(ProcessLookupError):
         send_process_group_signal(process, signal.SIGTERM)
 
@@ -133,22 +138,72 @@ def terminate_process_group(process: asyncio.subprocess.Process) -> None:
 def kill_process_group(process: asyncio.subprocess.Process) -> None:
     if process.returncode is not None:
         return
+    if is_windows():
+        kill_windows_process_tree(process)
+        return
     with suppress(ProcessLookupError):
         send_process_group_signal(process, signal.SIGKILL)
+
+
+def get_subprocess_process_group_kwargs() -> dict[str, Any]:
+    if is_windows():
+        return {
+            "creationflags": getattr(
+                subprocess,
+                "CREATE_NEW_PROCESS_GROUP",
+                0,
+            ),
+        }
+    return {"start_new_session": True}
+
+
+def is_windows() -> bool:
+    return os.name == "nt"
 
 
 def send_process_group_signal(
     process: asyncio.subprocess.Process,
     sig: signal.Signals,
 ) -> None:
-    if hasattr(os, "killpg"):
-        os.killpg(process.pid, sig)
-        return
+    os.killpg(process.pid, sig)
 
-    if sig == signal.SIGTERM:
+
+def terminate_windows_process_tree(process: asyncio.subprocess.Process) -> None:
+    for child in get_windows_process_children(process.pid):
+        with suppress(Exception):
+            child.terminate()
+    with suppress(ProcessLookupError):
         process.terminate()
-    else:
-        process.kill()
+
+
+def kill_windows_process_tree(process: asyncio.subprocess.Process) -> None:
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    with suppress(FileNotFoundError, ProcessLookupError):
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            creationflags=creationflags,
+        )
+    for child in get_windows_process_children(process.pid):
+        with suppress(Exception):
+            child.kill()
+    if process.returncode is None:
+        with suppress(ProcessLookupError):
+            process.kill()
+
+
+def get_windows_process_children(pid: int):
+    try:
+        import psutil
+    except ImportError:
+        return []
+
+    try:
+        return psutil.Process(pid).children(recursive=True)
+    except (psutil.Error, ProcessLookupError):
+        return []
 
 
 def read_task_log_id(path: Path) -> int | None:
@@ -183,6 +238,7 @@ _get_task_ref = get_task_ref
 _terminate_process_group = terminate_process_group
 _kill_process_group = kill_process_group
 _send_process_group_signal = send_process_group_signal
+_get_subprocess_process_group_kwargs = get_subprocess_process_group_kwargs
 _read_task_log_id = read_task_log_id
 _unlink_temp_file = unlink_temp_file
 _raise_subprocess_error = raise_subprocess_error

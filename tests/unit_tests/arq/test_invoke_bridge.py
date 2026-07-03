@@ -1,6 +1,9 @@
 import asyncio
 import json
+import os
 import signal
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from random import Random
@@ -27,7 +30,9 @@ from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
     _execute_task_in_subprocess,
+    _get_subprocess_process_group_kwargs,
     _get_task_ref,
+    _terminate_process_group,
 )
 
 
@@ -639,7 +644,11 @@ async def test_execute_task_in_subprocess_uses_private_ipc_directory(
                 "input": input_path,
                 "task_log_id": task_log_id_path,
                 "output": output_path,
-                "start_new_session": kwargs["start_new_session"],
+                "process_group_kwargs": {
+                    key: kwargs[key]
+                    for key in ("creationflags", "start_new_session")
+                    if key in kwargs
+                },
             }
         )
         return FakeProcess()
@@ -662,11 +671,16 @@ async def test_execute_task_in_subprocess_uses_private_ipc_directory(
     )
 
     assert result.status == "success"
+    expected_process_group_kwargs = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
     assert seen_paths == {
         "input": private_dir / "input.json",
         "task_log_id": private_dir / "task-log-id",
         "output": private_dir / "result.json",
-        "start_new_session": True,
+        "process_group_kwargs": expected_process_group_kwargs,
     }
     assert not private_dir.exists()
 
@@ -727,6 +741,7 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
             "block_without_psutil": True,
         },
     )
+    monkeypatch.setattr("fast_domain.invoke.subprocess_runner.is_windows", lambda: False)
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.send_process_group_signal",
         lambda process, sig: signalled.append((process.pid, sig)),
@@ -747,3 +762,23 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
         (456, "CancelledError", "Arq invoke job was cancelled"),
         ("finalize", 456),
     ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows-specific process handling")
+@pytest.mark.asyncio
+async def test_windows_process_group_termination_kills_sleeping_child():
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import time; time.sleep(60)",
+        **_get_subprocess_process_group_kwargs(),
+    )
+
+    try:
+        _terminate_process_group(process)
+        await asyncio.wait_for(process.wait(), timeout=5)
+        assert process.returncode is not None
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
