@@ -208,9 +208,12 @@ def test_resolve_invoke_tasks_requires_package_names_or_tasks():
 
 
 def test_invoke_runner_resolves_task_from_body_reference(monkeypatch):
+    def fail_if_called():
+        raise AssertionError("task discovery should not run")
+
     monkeypatch.setattr(
         "fast_domain.invoke.invoke_runner.list_tasks_from_config",
-        lambda: [],
+        fail_if_called,
     )
 
     resolved = _resolve_task(
@@ -221,6 +224,55 @@ def test_invoke_runner_resolves_task_from_body_reference(monkeypatch):
     )
 
     assert resolved is module_fallback_task
+
+
+def test_invoke_runner_resolves_task_without_ref_from_discovery(monkeypatch):
+    @task
+    def discovered_task(c):
+        pass
+
+    calls = []
+
+    def list_tasks():
+        calls.append("discovery")
+        return [("ops.discovered-task", discovered_task)]
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.invoke_runner.list_tasks_from_config",
+        list_tasks,
+    )
+
+    resolved = _resolve_task({"task_name": "ops.discovered-task"})
+
+    assert resolved is discovered_task
+    assert calls == ["discovery"]
+
+
+def test_invoke_runner_falls_back_to_discovery_for_stale_task_ref(monkeypatch):
+    @task
+    def discovered_task(c):
+        pass
+
+    calls = []
+
+    def list_tasks():
+        calls.append("discovery")
+        return [("ops.discovered-task", discovered_task)]
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.invoke_runner.list_tasks_from_config",
+        list_tasks,
+    )
+
+    resolved = _resolve_task(
+        {
+            "task_name": "ops.discovered-task",
+            "task_ref": _get_task_ref(module_fallback_task),
+        }
+    )
+
+    assert resolved is discovered_task
+    assert calls == ["discovery"]
 
 
 @pytest.mark.asyncio

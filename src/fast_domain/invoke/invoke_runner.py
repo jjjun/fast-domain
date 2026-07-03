@@ -72,10 +72,15 @@ def _execute_from_payload(payload: dict[str, Any]):
 
 def _resolve_task(payload: dict[str, Any]) -> Task | None:
     task_name = payload["task_name"]
-    task_obj = dict(list_tasks_from_config()).get(task_name)
+    task_obj = _resolve_task_from_ref(payload)
     if task_obj is not None:
         return task_obj
 
+    return dict(list_tasks_from_config()).get(task_name)
+
+
+def _resolve_task_from_ref(payload: dict[str, Any]) -> Task | None:
+    task_name = payload["task_name"]
     task_ref = payload.get("task_ref")
     if not isinstance(task_ref, dict):
         return None
@@ -85,16 +90,38 @@ def _resolve_task(payload: dict[str, Any]) -> Task | None:
     if not module_name or not body_qualname:
         return None
 
-    module = importlib.import_module(module_name)
+    try:
+        module = importlib.import_module(module_name)
+    except Exception:
+        return None
+
     for attr_name in dir(module):
         attr = getattr(module, attr_name)
         if not isinstance(attr, Task):
             continue
         body = getattr(attr, "body", None)
-        if getattr(body, "__qualname__", None) == body_qualname:
+        if (
+            getattr(body, "__qualname__", None) == body_qualname
+            and _task_ref_name_matches(attr, attr_name, task_name)
+        ):
             return attr
 
     return None
+
+
+def _task_ref_name_matches(task_obj: Task, attr_name: str, task_name: str) -> bool:
+    requested_name = task_name.rsplit(".", 1)[-1]
+    candidates = {
+        attr_name,
+        attr_name.replace("_", "-"),
+    }
+
+    declared_name = getattr(task_obj, "name", None)
+    if declared_name:
+        candidates.add(str(declared_name))
+        candidates.add(str(declared_name).replace("_", "-"))
+
+    return requested_name in candidates
 
 
 def _known_exception_to_payload(exc: BaseException) -> dict[str, Any]:
