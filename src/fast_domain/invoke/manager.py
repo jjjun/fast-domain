@@ -1,4 +1,5 @@
 """TaskLogManager: Unified TaskLog management for CLI and API execution paths"""
+
 import logging
 import re
 import traceback
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 MAX_STORED_TRACEBACK_CHARS = 8192
 DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
 MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
-_SENSITIVE_TRACEBACK_PATTERNS = (
+_SENSITIVE_TEXT_PATTERNS = (
     re.compile(
         r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\s,;]+)",
     ),
@@ -46,10 +47,10 @@ class TaskAlreadyRunningError(Exception):
     pass
 
 
-def _redact_traceback(traceback_text: str) -> str:
-    """Redact common credential patterns from stored traceback text."""
-    redacted = traceback_text
-    for pattern in _SENSITIVE_TRACEBACK_PATTERNS:
+def redact_sensitive_text(text: str) -> str:
+    """Redact common credential patterns from task output text."""
+    redacted = text
+    for pattern in _SENSITIVE_TEXT_PATTERNS:
         if pattern.groups >= 4:
             redacted = pattern.sub(r"\1\2[REDACTED]\4", redacted)
         else:
@@ -65,7 +66,7 @@ def _truncate_traceback(traceback_text: str) -> str:
 
 
 def _sanitize_traceback(traceback_text: str) -> str:
-    return _truncate_traceback(_redact_traceback(traceback_text))
+    return _truncate_traceback(redact_sensitive_text(traceback_text))
 
 
 def truncate_task_message(
@@ -87,6 +88,14 @@ def truncate_task_message(
     tail_chars = available_chars // 2
     tail = message[-tail_chars:] if tail_chars else ""
     return message[:head_chars] + marker + tail
+
+
+def sanitize_task_message(
+    message: str,
+    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
+) -> str:
+    """Redact credentials and cap task output text."""
+    return truncate_task_message(redact_sensitive_text(message), max_chars)
 
 
 def normalize_max_stored_message_chars(value: Any) -> int:
@@ -263,7 +272,8 @@ class TaskLogManager:
                             if self.block_without_psutil:
                                 raise TaskAlreadyRunningError(message)
                             logger.warning(
-                                message + " Proceeding because block_without_psutil=False."
+                                message
+                                + " Proceeding because block_without_psutil=False."
                             )
                         else:
                             raise TaskAlreadyRunningError(
@@ -306,7 +316,7 @@ class TaskLogManager:
             if log:
                 if log.status in TERMINAL_STATUSES:
                     return
-                log.message = truncate_task_message(
+                log.message = sanitize_task_message(
                     message,
                     self.max_stored_message_chars,
                 )
@@ -351,7 +361,7 @@ class TaskLogManager:
         error_type = type(exception).__name__
         tb_message = _sanitize_traceback(traceback.format_exc())
         message_content = (
-            truncate_task_message(message, self.max_stored_message_chars)
+            sanitize_task_message(message, self.max_stored_message_chars)
             if self.enable_message_logging
             else ""
         )

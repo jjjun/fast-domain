@@ -66,12 +66,16 @@ class TestTaskLogDatetimeTimezone:
     def test_started_at_column_has_timezone_true(self):
         """`started_at` カラムが DateTime(timezone=True) で定義されていること"""
         col = TaskLog.__table__.c.started_at
-        assert col.type.timezone is True, "started_at は DateTime(timezone=True) であること"
+        assert col.type.timezone is True, (
+            "started_at は DateTime(timezone=True) であること"
+        )
 
     def test_finished_at_column_has_timezone_true(self):
         """`finished_at` カラムが DateTime(timezone=True) で定義されていること"""
         col = TaskLog.__table__.c.finished_at
-        assert col.type.timezone is True, "finished_at は DateTime(timezone=True) であること"
+        assert col.type.timezone is True, (
+            "finished_at は DateTime(timezone=True) であること"
+        )
 
     def test_manager_create_sets_started_at_to_utc_aware_datetime(self):
         """manager.create() が started_at に UTC aware datetime を書き込むこと"""
@@ -96,7 +100,9 @@ class TestTaskLogDatetimeTimezone:
         # naive datetime を UTC として補完した上で範囲チェック
         if started_at.tzinfo is None:
             started_at = started_at.replace(tzinfo=timezone.utc)
-        assert before <= started_at <= after, "started_at が実行前後の UTC 範囲に収まること"
+        assert before <= started_at <= after, (
+            "started_at が実行前後の UTC 範囲に収まること"
+        )
 
     def test_manager_finalize_sets_finished_at_to_utc_aware_datetime(self):
         """manager.finalize() が finished_at に UTC aware datetime を書き込むこと"""
@@ -122,7 +128,9 @@ class TestTaskLogDatetimeTimezone:
 
         if finished_at.tzinfo is None:
             finished_at = finished_at.replace(tzinfo=timezone.utc)
-        assert before <= finished_at <= after, "finished_at が実行前後の UTC 範囲に収まること"
+        assert before <= finished_at <= after, (
+            "finished_at が実行前後の UTC 範囲に収まること"
+        )
 
 
 class TestTaskLogManagerCreate:
@@ -286,7 +294,9 @@ class TestTaskLogManagerCreate:
         assert _get_task_logs_count() == 2
 
     @patch("fast_domain.invoke.manager.psutil")
-    def test_create_duplicate_check_blocks_active_log_without_pid_or_arq_job_id(self, mock_psutil):
+    def test_create_duplicate_check_blocks_active_log_without_pid_or_arq_job_id(
+        self, mock_psutil
+    ):
         """Create should block active logs whose owner cannot be verified."""
         _reset_task_logs_table()
 
@@ -479,6 +489,29 @@ class TestTaskLogManagerUpdateSuccess:
         log = _get_latest_task_log()
         assert log["message"] == "short output"
 
+    def test_update_success_redacts_sensitive_message_values(self):
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(
+            task_log_id,
+            "password=super-secret Authorization: Bearer secret-token",
+        )
+
+        stored_message = _get_latest_task_log()["message"]
+        assert "super-secret" not in stored_message
+        assert "secret-token" not in stored_message
+        assert "password=[REDACTED]" in stored_message
+        assert "Authorization: Bearer [REDACTED]" in stored_message
+
     def test_update_success_truncates_oversized_message_with_marker(self):
         """Oversized output should be capped before storage."""
         _reset_task_logs_table()
@@ -625,6 +658,33 @@ class TestTaskLogManagerUpdateError:
         assert stored_message.startswith("head-")
         assert stored_message.endswith("-tail")
 
+    def test_update_error_redacts_sensitive_message_values(self):
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        task_log_id = manager.create("test_task")
+
+        try:
+            raise ValueError("Test error message")
+        except ValueError as e:
+            manager.update_error(
+                task_log_id,
+                e,
+                "password=super-secret Authorization: Bearer secret-token",
+            )
+
+        stored_message = _get_latest_task_log()["message"]
+        assert "super-secret" not in stored_message
+        assert "secret-token" not in stored_message
+        assert "password=[REDACTED]" in stored_message
+        assert "Authorization: Bearer [REDACTED]" in stored_message
+
     def test_update_error_preserves_existing_option_json(self):
         """Update error should preserve existing option_json"""
         _reset_task_logs_table()
@@ -741,7 +801,10 @@ class TestTaskLogManagerFinalize:
         assert _get_latest_task_log()["status"] == TaskStatus.running.value
 
         manager.finalize(task_log_id)
-        assert _get_latest_task_log()["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+        assert _get_latest_task_log()["status"] not in {
+            TaskStatus.queued.value,
+            TaskStatus.running.value,
+        }
 
     def test_finalize_nonexistent_log(self):
         """Finalize should handle nonexistent log gracefully"""
@@ -872,6 +935,7 @@ class TestTaskLogManagerGetRunningTaskNames:
         # DB record should be moved to a terminal status
         with get_reusable_sync_transaction() as session:
             from fast_domain.invoke.models import TaskLog as TL
+
             log = session.query(TL).filter_by(task_name="stale_task").first()
             assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}
 
@@ -1085,4 +1149,7 @@ class TestTaskLogManagerIntegration:
         with get_reusable_sync_transaction() as session:
             all_logs = session.query(TaskLog).all()
             for log in all_logs:
-                assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}
+                assert log.status not in {
+                    TaskStatus.queued.value,
+                    TaskStatus.running.value,
+                }

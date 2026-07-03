@@ -17,7 +17,8 @@ from fast_domain.invoke.manager import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
     TaskLogManager,
     normalize_max_stored_message_chars,
-    truncate_task_message,
+    redact_sensitive_text,
+    sanitize_task_message,
 )
 from fast_domain.invoke.metadata import TaskMetadata
 from fast_domain.invoke.models import TaskStatus
@@ -90,7 +91,9 @@ def get_api_enabled_task_payloads(
     include_running: bool = True,
 ) -> List[TaskMetadataPayload]:
     snapshot = get_task_registry()
-    running_names = TaskLogManager.get_running_task_names() if include_running else set()
+    running_names = (
+        TaskLogManager.get_running_task_names() if include_running else set()
+    )
 
     tasks_payload = [
         _copy_task_metadata_payload(payload)
@@ -326,11 +329,11 @@ def execute_task_object(
             )
             return TaskExecutionResult(
                 status="success",
-                stdout=truncate_task_message(
+                stdout=sanitize_task_message(
                     captured.stdout.getvalue(),
                     max_message_chars,
                 ),
-                stderr=truncate_task_message(
+                stderr=sanitize_task_message(
                     captured.stderr.getvalue(),
                     max_message_chars,
                 ),
@@ -362,16 +365,16 @@ def execute_task_object(
             )
             return TaskExecutionResult(
                 status="error",
-                stdout=truncate_task_message(
+                stdout=sanitize_task_message(
                     captured.stdout.getvalue(),
                     max_message_chars,
                 ),
-                stderr=truncate_task_message(
+                stderr=sanitize_task_message(
                     captured.stderr.getvalue(),
                     max_message_chars,
                 ),
                 error_type=type(e).__name__,
-                error_message=str(e),
+                error_message=redact_sensitive_text(str(e)),
                 task_log_id=task_log_id,
             )
 

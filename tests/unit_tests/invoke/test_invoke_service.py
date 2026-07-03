@@ -56,12 +56,15 @@ class TestGetApiEnabledTaskPayloads:
             ).to_dict()
         ]
 
-        with patch(
-            "fast_domain.invoke.service.get_task_registry",
-            return_value=snapshot,
-        ), patch(
-            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
-        ) as mock_running:
+        with (
+            patch(
+                "fast_domain.invoke.service.get_task_registry",
+                return_value=snapshot,
+            ),
+            patch(
+                "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
+            ) as mock_running,
+        ):
             payloads = get_api_enabled_task_payloads(include_running=False)
 
         mock_running.assert_not_called()
@@ -83,13 +86,16 @@ class TestGetApiEnabledTaskPayloads:
             TaskMetadata(name="cleanup", api_enabled=True).to_dict(),
         ]
 
-        with patch(
-            "fast_domain.invoke.service.get_task_registry",
-            return_value=snapshot,
-        ), patch(
-            "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
-            return_value={"cleanup"},
-        ) as mock_running:
+        with (
+            patch(
+                "fast_domain.invoke.service.get_task_registry",
+                return_value=snapshot,
+            ),
+            patch(
+                "fast_domain.invoke.service.TaskLogManager.get_running_task_names",
+                return_value={"cleanup"},
+            ) as mock_running,
+        ):
             payloads = get_api_enabled_task_payloads()
 
         mock_running.assert_called_once_with()
@@ -186,13 +192,18 @@ class TestGetCronConfiguredTasks:
             )
         ]
 
-        with patch(
-            "fast_domain.invoke.service.get_task_registry",
-            side_effect=TaskRegistryNotReadyError("Task registry has not been built yet"),
-        ), patch(
-            "fast_domain.invoke.service.build_task_registry",
-            return_value=snapshot,
-        ) as mock_build:
+        with (
+            patch(
+                "fast_domain.invoke.service.get_task_registry",
+                side_effect=TaskRegistryNotReadyError(
+                    "Task registry has not been built yet"
+                ),
+            ),
+            patch(
+                "fast_domain.invoke.service.build_task_registry",
+                return_value=snapshot,
+            ) as mock_build,
+        ):
             tasks = get_cron_configured_tasks()
 
         mock_build.assert_called_once_with()
@@ -298,8 +309,7 @@ class TestNormalizeScheduledTaskParameters:
 
     def test_schedule_without_parameters_normalizes_to_empty_dict(self):
         assert (
-            normalize_scheduled_task_parameters(Mock(), {"minute": 0}, "arq_cron")
-            == {}
+            normalize_scheduled_task_parameters(Mock(), {"minute": 0}, "arq_cron") == {}
         )
 
     def test_unknown_schedule_parameters_raise_typed_error(self):
@@ -340,9 +350,10 @@ class TestExecuteInvokeTask:
                 execute_invoke_task("disabled-task")
 
     def test_execute_api_task_success_basic(self):
-        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
-            "fast_domain.invoke.service.Context"
-        ) as mock_context:
+        with (
+            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
+            patch("fast_domain.invoke.service.Context") as mock_context,
+        ):
             mock_task = Mock()
             mock_task.api_enabled = True
             mock_task.should_track = False
@@ -358,9 +369,10 @@ class TestExecuteInvokeTask:
         mock_task.body.assert_called_once()
 
     def test_execute_api_task_execution_error(self):
-        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
-            "fast_domain.invoke.service.Context"
-        ) as mock_context:
+        with (
+            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
+            patch("fast_domain.invoke.service.Context") as mock_context,
+        ):
             mock_task = Mock()
             mock_task.api_enabled = True
             mock_task.should_track = False
@@ -375,9 +387,10 @@ class TestExecuteInvokeTask:
         assert "Database error" in result.error_message
 
     def test_execute_api_task_system_exit_is_normalized_to_error(self):
-        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
-            "fast_domain.invoke.service.Context"
-        ) as mock_context:
+        with (
+            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
+            patch("fast_domain.invoke.service.Context") as mock_context,
+        ):
             mock_task = Mock()
             mock_task.api_enabled = True
             mock_task.should_track = False
@@ -392,16 +405,18 @@ class TestExecuteInvokeTask:
         assert result.error_message == "7"
 
     def test_execute_api_task_tracking_disabled_globally(self):
-        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get, patch(
-            "fast_domain.invoke.service.Context"
-        ) as mock_context, patch(
-            "fast_domain.invoke.service.get_task_tracking_settings",
-            return_value={
-                "enable_tracking": False,
-                "enable_message_logging": True,
-                "check_duplicate": True,
-                "block_without_psutil": True,
-            },
+        with (
+            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
+            patch("fast_domain.invoke.service.Context") as mock_context,
+            patch(
+                "fast_domain.invoke.service.get_task_tracking_settings",
+                return_value={
+                    "enable_tracking": False,
+                    "enable_message_logging": True,
+                    "check_duplicate": True,
+                    "block_without_psutil": True,
+                },
+            ),
         ):
             mock_task = Mock()
             mock_task.api_enabled = True
@@ -502,6 +517,39 @@ class TestExecuteInvokeTask:
         assert result.stdout.endswith("-end\n")
         assert result.stderr.endswith("-end\n")
 
+    def test_execute_api_task_redacts_sync_response_fields(self, monkeypatch):
+        @invoke_task
+        def noisy_failure(c):
+            print("password=stdout-secret")
+            print("Authorization: Bearer stderr-secret", file=sys.stderr)
+            raise RuntimeError("token=error-secret")
+
+        noisy_failure.api_enabled = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: noisy_failure,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_tracking_settings",
+            lambda: {
+                "enable_tracking": False,
+                "enable_message_logging": True,
+                "max_stored_message_chars": 1024,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            },
+        )
+
+        result = execute_invoke_task("noisy.failure")
+
+        assert result.status == "error"
+        assert "stdout-secret" not in result.stdout
+        assert "stderr-secret" not in result.stderr
+        assert "error-secret" not in result.error_message
+        assert "password=[REDACTED]" in result.stdout
+        assert "Authorization: Bearer [REDACTED]" in result.stderr
+        assert "token=[REDACTED]" in result.error_message
+
 
 class TestEnqueueInvokeTask:
     @pytest.mark.asyncio
@@ -549,7 +597,9 @@ class TestEnqueueInvokeTask:
         download.item_scoped = True
 
         task = download
-        monkeypatch.setattr("fast_domain.invoke.service.get_task_by_name", lambda _name: task)
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name", lambda _name: task
+        )
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
             lambda: {
@@ -559,8 +609,12 @@ class TestEnqueueInvokeTask:
                 "block_without_psutil": True,
             },
         )
-        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
-        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager
+        )
+        monkeypatch.setattr(
+            "fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool
+        )
         monkeypatch.setattr(
             "fast_domain.arq.invoke_bridge.get_invoke_job_name",
             lambda task_name: f"invoke:{task_name}",
@@ -635,8 +689,12 @@ class TestEnqueueInvokeTask:
                 "block_without_psutil": True,
             },
         )
-        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
-        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager
+        )
+        monkeypatch.setattr(
+            "fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool
+        )
         monkeypatch.setattr(
             "fast_domain.arq.invoke_bridge.get_invoke_job_name",
             lambda task_name: f"invoke:{task_name}",
@@ -702,8 +760,12 @@ class TestEnqueueInvokeTask:
                 "block_without_psutil": True,
             },
         )
-        monkeypatch.setattr("fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager)
-        monkeypatch.setattr("fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool)
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.TaskLogManager", FakeTaskLogManager
+        )
+        monkeypatch.setattr(
+            "fast_domain.arq.dependencies.get_redis_pool", fake_get_redis_pool
+        )
         monkeypatch.setattr(
             "fast_domain.arq.invoke_bridge.get_invoke_job_name",
             lambda task_name: f"invoke:{task_name}",
