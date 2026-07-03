@@ -34,6 +34,8 @@ TERMINAL_STATUSES = frozenset(
         TaskStatus.error.value,
     }
 )
+ACTIVE_ARQ_JOB_STATUSES = frozenset({"deferred", "queued", "in_progress"})
+STALE_ARQ_JOB_STATUSES = frozenset({"complete", "not_found"})
 
 
 class TaskAlreadyRunningError(Exception):
@@ -62,6 +64,59 @@ def _truncate_traceback(traceback_text: str) -> str:
 
 def _sanitize_traceback(traceback_text: str) -> str:
     return _truncate_traceback(_redact_traceback(traceback_text))
+
+
+def _get_arq_job_status(arq_job_id: str) -> str | None:
+    """Return the current arq job status, or None when it cannot be checked."""
+    try:
+        from arq.jobs import (
+            default_queue_name,
+            in_progress_key_prefix,
+            result_key_prefix,
+            timestamp_ms,
+        )
+        from redis import Redis
+        from repom.config import config as repom_config
+
+        redis = Redis(
+            host=repom_config.redis.host,
+            port=repom_config.redis.port,
+            db=repom_config.redis.database,
+            password=repom_config.redis.password or None,
+        )
+        try:
+            with redis.pipeline(transaction=True) as pipeline:
+                pipeline.exists(result_key_prefix + arq_job_id)
+                pipeline.exists(in_progress_key_prefix + arq_job_id)
+                pipeline.zscore(default_queue_name, arq_job_id)
+                is_complete, is_in_progress, score = pipeline.execute()
+        finally:
+            redis.close()
+
+        if is_complete:
+            return "complete"
+        if is_in_progress:
+            return "in_progress"
+        if score:
+            return "deferred" if score > timestamp_ms() else "queued"
+        return "not_found"
+    except Exception as exc:
+        logger.warning(
+            "Failed to reconcile arq job %s; trusting TaskLog state: %s",
+            arq_job_id,
+            exc,
+        )
+        return None
+
+
+def _mark_stale_arq_log(log: TaskLog, *, now: datetime, arq_status: str) -> None:
+    log.status = TaskStatus.error.value
+    log.finished_at = now
+    log.error_type = "StaleArqJob"
+    log.message = (
+        f"Arq job '{log.arq_job_id}' is no longer active "
+        f"(status: {arq_status}); finalized stale TaskLog."
+    )
 
 
 class TaskLogManager:
@@ -142,11 +197,23 @@ class TaskLogManager:
                                 prev_log.status = TaskStatus.error.value
                                 prev_log.finished_at = now
                         elif prev_log.arq_job_id:
-                            # arq job: trust status (no psutil check)
-                            raise TaskAlreadyRunningError(
-                                f"Task '{task_name}' is already queued/running "
-                                f"(arq_job_id: {prev_log.arq_job_id})"
-                            )
+                            arq_status = _get_arq_job_status(prev_log.arq_job_id)
+                            if arq_status in ACTIVE_ARQ_JOB_STATUSES:
+                                raise TaskAlreadyRunningError(
+                                    f"Task '{task_name}' is already queued/running "
+                                    f"(arq_job_id: {prev_log.arq_job_id})"
+                                )
+                            if arq_status in STALE_ARQ_JOB_STATUSES:
+                                _mark_stale_arq_log(
+                                    prev_log,
+                                    now=now,
+                                    arq_status=arq_status,
+                                )
+                            else:
+                                raise TaskAlreadyRunningError(
+                                    f"Task '{task_name}' is already queued/running "
+                                    f"(arq_job_id: {prev_log.arq_job_id})"
+                                )
                         elif psutil is None:
                             message = (
                                 f"psutil not installed. Cannot check if task '{task_name}' "
@@ -311,9 +378,20 @@ class TaskLogManager:
                 running_names = set()
                 now = datetime.now(timezone.utc)
                 for log in logs:
-                    # arq jobs: trust the status (worker manages lifecycle)
                     if log.arq_job_id:
-                        running_names.add(log.task_name)
+                        arq_status = _get_arq_job_status(log.arq_job_id)
+                        if arq_status in ACTIVE_ARQ_JOB_STATUSES:
+                            running_names.add(log.task_name)
+                        elif arq_status in STALE_ARQ_JOB_STATUSES:
+                            _mark_stale_arq_log(
+                                log,
+                                now=now,
+                                arq_status=arq_status,
+                            )
+                        else:
+                            # Unknown status or reconciliation failure: keep the
+                            # conservative existing behavior and trust the DB.
+                            running_names.add(log.task_name)
                         continue
 
                     if psutil is not None and log.pid:

@@ -314,6 +314,91 @@ class TestTaskLogManagerCreate:
         assert mock_psutil.Process.call_count == 0
         assert _get_task_logs_count() == 1
 
+    def test_create_duplicate_check_finalizes_stale_arq_log_and_creates_new(
+        self,
+        monkeypatch,
+    ):
+        """A missing arq job should not permanently block a new enqueue."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="arq_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    arq_job_id="missing-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager._get_arq_job_status",
+            lambda arq_job_id: "not_found",
+        )
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        new_task_log_id = manager.create(
+            "arq_task",
+            status=TaskStatus.queued.value,
+        )
+
+        assert _get_task_logs_count() == 2
+        with get_reusable_sync_transaction() as session:
+            old_log = session.query(TaskLog).filter_by(arq_job_id="missing-job").one()
+            new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
+
+            assert old_log.status == TaskStatus.error.value
+            assert old_log.finished_at is not None
+            assert old_log.error_type == "StaleArqJob"
+            assert new_log.status == TaskStatus.queued.value
+
+    def test_create_duplicate_check_blocks_live_arq_log(self, monkeypatch):
+        """A queued arq job should still block duplicate enqueue."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="arq_task",
+                    status=TaskStatus.queued.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    arq_job_id="queued-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager._get_arq_job_status",
+            lambda arq_job_id: "queued",
+        )
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        with pytest.raises(TaskAlreadyRunningError, match="queued-job"):
+            manager.create("arq_task", status=TaskStatus.queued.value)
+
+        assert _get_task_logs_count() == 1
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(arq_job_id="queued-job").one()
+            assert log.status == TaskStatus.queued.value
+            assert log.finished_at is None
+
 
 class TestTaskLogManagerUpdateSuccess:
     """Test TaskLogManager.update_success() method"""
@@ -728,6 +813,64 @@ class TestTaskLogManagerGetRunningTaskNames:
 
         assert "same_task" in running_names
         assert mock_psutil.Process.call_count == 1
+
+    def test_get_running_task_names_finalizes_stale_arq_log(self, monkeypatch):
+        """Missing arq jobs should be omitted and finalized."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="stale_arq_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    arq_job_id="missing-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager._get_arq_job_status",
+            lambda arq_job_id: "not_found",
+        )
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "stale_arq_task" not in running_names
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(arq_job_id="missing-job").one()
+            assert log.status == TaskStatus.error.value
+            assert log.finished_at is not None
+
+    def test_get_running_task_names_keeps_live_arq_log(self, monkeypatch):
+        """Queued arq jobs should still be reported as running."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="queued_arq_task",
+                    status=TaskStatus.queued.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    arq_job_id="queued-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager._get_arq_job_status",
+            lambda arq_job_id: "queued",
+        )
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "queued_arq_task" in running_names
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(arq_job_id="queued-job").one()
+            assert log.status == TaskStatus.queued.value
+            assert log.finished_at is None
 
 
 class TestTaskLogManagerIntegration:
