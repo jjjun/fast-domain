@@ -12,7 +12,10 @@ from fast_domain.invoke.execution_parameters import (
 )
 from fast_domain.invoke.manager import MESSAGE_TRUNCATED_MARKER
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.registry import (
+    clear_task_registry,
+    get_task_registry,
+)
 from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskNotApiEnabledError,
@@ -180,7 +183,7 @@ class TestGetCronConfiguredTasks:
 
         assert tasks == []
 
-    def test_get_cron_configured_tasks_builds_registry_when_not_ready(self):
+    def test_get_cron_configured_tasks_refreshes_registry_when_not_ready(self):
         snapshot = Mock()
         snapshot.cron_metadata = [
             TaskMetadata(
@@ -192,19 +195,52 @@ class TestGetCronConfiguredTasks:
             )
         ]
 
-        with (
-            patch(
-                "fast_domain.invoke.service.get_task_registry",
-                side_effect=TaskRegistryNotReadyError(
-                    "Task registry has not been built yet"
-                ),
-            ),
-            patch(
-                "fast_domain.invoke.service.build_task_registry",
+        clear_task_registry()
+        try:
+            with patch(
+                "fast_domain.invoke.registry.build_task_registry",
                 return_value=snapshot,
-            ) as mock_build,
-        ):
-            tasks = get_cron_configured_tasks()
+            ) as mock_build:
+                tasks = get_cron_configured_tasks()
+
+            cached_snapshot = get_task_registry()
+        finally:
+            clear_task_registry()
+
+        mock_build.assert_called_once_with()
+        assert cached_snapshot is snapshot
+        assert tasks == [
+            TaskMetadata(
+                name="tasks.cleanup-task-logs",
+                doc="Cleanup task logs.",
+                track=True,
+                api_enabled=True,
+                arq_cron={"hour": 12, "minute": 6},
+            )
+        ]
+
+    def test_get_cron_configured_tasks_uses_cached_registry_after_refresh(self):
+        snapshot = Mock()
+        snapshot.cron_metadata = [
+            TaskMetadata(
+                name="tasks.cleanup-task-logs",
+                doc="Cleanup task logs.",
+                track=True,
+                api_enabled=True,
+                arq_cron={"hour": 12, "minute": 6},
+            )
+        ]
+
+        clear_task_registry()
+        try:
+            with patch(
+                "fast_domain.invoke.registry.build_task_registry",
+                return_value=snapshot,
+            ) as mock_build:
+                get_cron_configured_tasks()
+                tasks = get_cron_configured_tasks()
+        finally:
+            clear_task_registry()
 
         mock_build.assert_called_once_with()
         assert tasks == [

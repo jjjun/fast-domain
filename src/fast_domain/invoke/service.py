@@ -23,8 +23,8 @@ from fast_domain.invoke.metadata import TaskMetadata
 from fast_domain.invoke.models import TaskStatus
 from fast_domain.invoke.registry import (
     TaskRegistryNotReadyError,
-    build_task_registry,
     get_task_registry,
+    refresh_task_registry,
 )
 from fast_domain.invoke.tracking import execute_with_task_log
 
@@ -117,7 +117,7 @@ def get_cron_configured_tasks() -> List[TaskMetadata]:
         snapshot = get_task_registry()
     except TaskRegistryNotReadyError:
         logger.info("Task registry not ready; building snapshot for cron task listing")
-        snapshot = build_task_registry()
+        snapshot = refresh_task_registry()
     cron_tasks = list(snapshot.cron_metadata)
     logger.info(
         "Found %s cron-configured task(s) from registry",
@@ -132,8 +132,6 @@ def get_task_by_name(task_name: str) -> Optional[Task]:
 
 
 def get_task_tracking_settings() -> Dict[str, Any]:
-    from fast_domain.config import config
-
     return {
         "enable_tracking": config.tasks.enable_tracking,
         "enable_message_logging": config.tasks.enable_message_logging,

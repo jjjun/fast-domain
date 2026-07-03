@@ -44,8 +44,6 @@ logger = get_logger(
 def _is_arq_available() -> bool:
     """Check if arq feature is enabled at runtime."""
     try:
-        from fast_domain.config import config
-
         return bool(getattr(config.arq, "enable", False))
     except Exception:
         return False
