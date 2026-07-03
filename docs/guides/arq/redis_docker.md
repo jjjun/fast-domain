@@ -9,7 +9,7 @@ commands, readiness checks, generated config, and password rotation mechanics.
 The standard fast-domain local settings are:
 
 - Redis container: `fast_domain_redis`
-- Redis host port: `6381`
+- Redis host port: `26381`
 - Redis database: read from `repom.config.config.redis.database`
 
 Arq Redis pool settings and worker settings read from repom's Redis config.
@@ -127,7 +127,7 @@ uv run fast-domain-info
 Verify authenticated Redis access:
 
 ```bash
-REDISCLI_AUTH="new-password" redis-cli -p 6381 ping
+REDISCLI_AUTH="new-password" redis-cli -p 26381 ping
 ```
 
 Also verify the application and Arq worker start with the updated env or secret
@@ -147,7 +147,7 @@ rotation.
 
 ## Troubleshooting
 
-### Port 6381 Already Allocated
+### Port 26381 Already Allocated
 
 Stop the existing local Redis container or change repom's Redis port and
 container host port:

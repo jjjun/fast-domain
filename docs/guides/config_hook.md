@@ -282,7 +282,7 @@ Called helpers:
 | `PGADMIN_DEFAULT_EMAIL` | `config.pgadmin.email` | Inject the pgAdmin login email |
 | `PGADMIN_DEFAULT_PASSWORD` | `config.pgadmin.password` | Inject the pgAdmin login password from secrets |
 | `REDIS_HOST` | `config.redis.host` | Switch to an external Redis host |
-| `REDIS_PORT` | `config.redis.port` | Override fast-domain Redis local default (`6381`) |
+| `REDIS_PORT` | `config.redis.port` | Override fast-domain Redis local default (`26381`) |
 | `REDIS_PASSWORD` | `config.redis.password` | Inject the Redis password from secrets |
 | `REDIS_DB` | `config.redis.database` | Switch the Redis DB index |
 | `SQLITE_DB_PATH` | `config.sqlite.db_path` | Switch the SQLite database directory |

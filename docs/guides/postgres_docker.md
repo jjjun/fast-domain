@@ -10,10 +10,10 @@ mechanics.
 The standard fast-domain local settings are:
 
 - PostgreSQL container: `fast_domain_postgres`
-- PostgreSQL host port: `5434`
+- PostgreSQL host port: `25434`
 - pgAdmin container: `fast_domain_pgadmin`
-- pgAdmin host port: `5052`
-- pgAdmin URL: `http://localhost:5052`
+- pgAdmin host port: `25052`
+- pgAdmin URL: `http://localhost:25052`
 - PostgreSQL databases: `fast_domain`, `fast_domain_dev`,
   `fast_domain_test`
 

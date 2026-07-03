@@ -372,7 +372,7 @@ def test_hook_config_keeps_fast_domain_redis_default_without_env(monkeypatch) ->
 
     config = hook_config(RepomConfig())
 
-    assert config.redis.port == 6381
+    assert config.redis.port == 26381
 
 
 def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
