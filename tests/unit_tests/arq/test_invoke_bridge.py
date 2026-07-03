@@ -603,6 +603,75 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_execute_task_in_subprocess_uses_private_ipc_directory(
+    monkeypatch,
+    tmp_path,
+):
+    @task
+    def private_ipc_task(c):
+        pass
+
+    private_dir = tmp_path / "invoke-ipc"
+    seen_paths = {}
+
+    def fake_mkdtemp(*, prefix):
+        assert prefix == "fast-domain-invoke-"
+        private_dir.mkdir()
+        return str(private_dir)
+
+    class FakeProcess:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b""
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        input_path = Path(args[args.index("--input") + 1])
+        output_path = Path(args[args.index("--output") + 1])
+        payload = json.loads(input_path.read_text(encoding="utf-8"))
+        task_log_id_path = Path(payload["task_log_id_file"])
+        output_path.write_text(
+            json.dumps(TaskExecutionResult(status="success").to_dict()),
+            encoding="utf-8",
+        )
+        seen_paths.update(
+            {
+                "input": input_path,
+                "task_log_id": task_log_id_path,
+                "output": output_path,
+                "start_new_session": kwargs["start_new_session"],
+            }
+        )
+        return FakeProcess()
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.tempfile.mkdtemp",
+        fake_mkdtemp,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+
+    result = await _execute_task_in_subprocess(
+        private_ipc_task,
+        task_name="ops.private-ipc-task",
+        kwargs={"secret": "value"},
+        require_api_enabled=False,
+        tracking_mode="task",
+    )
+
+    assert result.status == "success"
+    assert seen_paths == {
+        "input": private_dir / "input.json",
+        "task_log_id": private_dir / "task-log-id",
+        "output": private_dir / "result.json",
+        "start_new_session": True,
+    }
+    assert not private_dir.exists()
+
+
+@pytest.mark.asyncio
 async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
     monkeypatch,
 ):

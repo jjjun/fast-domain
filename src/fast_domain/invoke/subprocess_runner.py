@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -31,55 +32,53 @@ async def execute_task_in_subprocess(
     tracking_mode: str,
     task_log_id: int | None = None,
 ) -> TaskExecutionResult:
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as input_file:
-        input_path = Path(input_file.name)
-        task_log_id_path = Path(input_file.name + ".task-log-id")
-        output_path = Path(input_file.name + ".result")
-        json.dump(
-            {
-                "task_name": task_name,
-                "kwargs": kwargs,
-                "require_api_enabled": require_api_enabled,
-                "tracking_mode": tracking_mode,
-                "task_log_id": task_log_id,
-                "task_log_id_file": str(task_log_id_path),
-                "task_ref": get_task_ref(task_obj),
-            },
-            input_file,
+    temp_dir = Path(tempfile.mkdtemp(prefix="fast-domain-invoke-"))
+    input_path = temp_dir / "input.json"
+    task_log_id_path = temp_dir / "task-log-id"
+    output_path = temp_dir / "result.json"
+
+    try:
+        with input_path.open("w", encoding="utf-8") as input_file:
+            json.dump(
+                {
+                    "task_name": task_name,
+                    "kwargs": kwargs,
+                    "require_api_enabled": require_api_enabled,
+                    "tracking_mode": tracking_mode,
+                    "task_log_id": task_log_id,
+                    "task_log_id_file": str(task_log_id_path),
+                    "task_ref": get_task_ref(task_obj),
+                },
+                input_file,
+            )
+
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "fast_domain.invoke.invoke_runner",
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
 
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "fast_domain.invoke.invoke_runner",
-        "--input",
-        str(input_path),
-        "--output",
-        str(output_path),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
+        try:
+            stdout, stderr = await process.communicate()
+        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+            terminate_process_group(process)
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout=5)
+            if process.returncode is None:
+                kill_process_group(process)
+                await process.wait()
+            cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+            if cancelled_task_log_id is not None:
+                mark_task_log_cancelled(cancelled_task_log_id, exc)
+            raise
 
-    try:
-        stdout, stderr = await process.communicate()
-    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-        terminate_process_group(process)
-        with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(process.wait(), timeout=5)
-        if process.returncode is None:
-            kill_process_group(process)
-            await process.wait()
-        cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
-        if cancelled_task_log_id is not None:
-            mark_task_log_cancelled(cancelled_task_log_id, exc)
-        unlink_temp_file(output_path)
-        raise
-    finally:
-        unlink_temp_file(input_path)
-        unlink_temp_file(task_log_id_path)
-
-    try:
         if process.returncode != 0:
             raise RuntimeError(
                 "Invoke subprocess failed "
@@ -93,7 +92,7 @@ async def execute_task_in_subprocess(
             raise_subprocess_error(payload)
         return TaskExecutionResult(**payload)
     finally:
-        unlink_temp_file(output_path)
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def raise_subprocess_error(payload: dict) -> None:
