@@ -1,0 +1,123 @@
+"""Shared invoke task execution tracking helpers."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Any, Callable
+
+from fast_domain.invoke.io_capture import capture_io
+from fast_domain.invoke.manager import TaskLogManager
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TrackedExecutionOutcome:
+    """Result of running a callable inside TaskLog and IO capture handling."""
+
+    result: Any = None
+    stdout: str = ""
+    stderr: str = ""
+    task_log_id: int | None = None
+    error: BaseException | None = None
+    error_traceback: TracebackType | None = None
+
+
+def execute_with_task_log(
+    *,
+    task_name: str,
+    task_callable: Callable[[], Any],
+    task_log_manager: TaskLogManager,
+    should_track: bool,
+    tee: bool,
+    task_log_id: int | None = None,
+    task_log_id_callback: Callable[[int], None] | None = None,
+) -> TrackedExecutionOutcome:
+    """Run a callable with optional TaskLog lifecycle and IO capture.
+
+    This helper intentionally owns only the repeated orchestration:
+    create/mark-running, capture, update success/error, and finalize. Callers
+    remain responsible for invoke-specific context setup and for deciding
+    whether an execution error should be returned or re-raised.
+    """
+    active_task_log_id = task_log_id
+
+    if active_task_log_id is not None:
+        should_track = True
+        task_log_manager.mark_running(active_task_log_id)
+        _notify_task_log_created(task_log_id_callback, active_task_log_id)
+    elif should_track:
+        active_task_log_id = task_log_manager.create(task_name)
+        _notify_task_log_created(task_log_id_callback, active_task_log_id)
+
+    with capture_io(tee=tee) as captured:
+        try:
+            result = task_callable()
+
+            if should_track and active_task_log_id is not None:
+                task_log_manager.update_success(
+                    active_task_log_id,
+                    captured.get_combined(),
+                )
+
+            return TrackedExecutionOutcome(
+                result=result,
+                stdout=captured.stdout.getvalue(),
+                stderr=captured.stderr.getvalue(),
+                task_log_id=active_task_log_id,
+            )
+
+        except BaseException as exc:
+            logger.error("Task execution failed: %s", exc, exc_info=True)
+
+            if should_track and active_task_log_id is not None:
+                try:
+                    task_log_manager.update_error(
+                        active_task_log_id,
+                        exc,
+                        captured.get_combined(),
+                    )
+                except Exception as update_error:
+                    logger.warning(
+                        "Failed to update TaskLog(id=%s) on error: %s",
+                        active_task_log_id,
+                        update_error,
+                    )
+
+            return TrackedExecutionOutcome(
+                stdout=captured.stdout.getvalue(),
+                stderr=captured.stderr.getvalue(),
+                task_log_id=active_task_log_id,
+                error=exc,
+                error_traceback=exc.__traceback__,
+            )
+
+        finally:
+            if should_track and active_task_log_id is not None:
+                try:
+                    task_log_manager.finalize(active_task_log_id)
+                except Exception as finalize_error:
+                    logger.warning(
+                        "Failed to finalize TaskLog(id=%s): %s",
+                        active_task_log_id,
+                        finalize_error,
+                    )
+
+
+def _notify_task_log_created(
+    callback: Callable[[int], None] | None,
+    task_log_id: int,
+) -> None:
+    if callback is None:
+        return
+
+    try:
+        callback(task_log_id)
+    except Exception as exc:
+        logger.warning(
+            "Failed to notify TaskLog(id=%s) creation: %s",
+            task_log_id,
+            exc,
+        )

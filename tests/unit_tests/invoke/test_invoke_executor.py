@@ -39,6 +39,22 @@ def _get_latest_task_log() -> Dict[str, object]:
         }
 
 
+def _get_task_logs() -> list[Dict[str, object]]:
+    with get_reusable_sync_transaction() as session:
+        logs = session.query(TaskLog).order_by(TaskLog.id.asc()).all()
+        return [
+            {
+                "task_name": log.task_name,
+                "error_type": log.error_type,
+                "message": log.message,
+                "status": log.status,
+                "pid": log.pid,
+                "option_json": log.option_json,
+            }
+            for log in logs
+        ]
+
+
 def _get_task_logs_count() -> int:
     with get_reusable_sync_transaction() as session:
         return session.query(TaskLog).count()
@@ -144,6 +160,56 @@ def test_executor_records_error():
     assert "before failure" in log["message"]
     assert "ValueError: boom" in log["option_json"]["traceback"]
     assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+
+
+def test_executor_tracks_multi_task_failure_per_task():
+    """A later task failure must not mark earlier task logs as error."""
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = True
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    @task(track=True)
+    def first_task(ctx):
+        print("first output")
+        return "first-done"
+
+    @task(track=True)
+    def second_task(ctx):
+        print("second output")
+        raise RuntimeError("second failed")
+
+    collection = Collection()
+    collection.add_task(first_task, name="first-task")
+    collection.add_task(second_task, name="second-task")
+    collection._fast_domain_config = config
+
+    executor = TrackedExecutor(collection)
+
+    with pytest.raises(RuntimeError, match="second failed"):
+        executor.execute(("first-task", {}), ("second-task", {}))
+
+    logs = _get_task_logs()
+    assert len(logs) == 2
+
+    first_log, second_log = logs
+    assert first_log["task_name"] == "first-task"
+    assert first_log["status"] == TaskStatus.success.value
+    assert first_log["error_type"] == ""
+    assert "first output" in first_log["message"]
+    assert "second output" not in first_log["message"]
+
+    assert second_log["task_name"] == "second-task"
+    assert second_log["status"] == TaskStatus.error.value
+    assert second_log["error_type"] == "RuntimeError"
+    assert "second output" in second_log["message"]
+    assert "first output" not in second_log["message"]
 
 
 def test_executor_blocks_duplicate_with_psutil():

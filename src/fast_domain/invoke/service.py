@@ -12,7 +12,6 @@ from starlette.concurrency import run_in_threadpool
 
 from fast_domain.config import config
 from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
-from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
     TaskLogManager,
@@ -27,6 +26,7 @@ from fast_domain.invoke.registry import (
     build_task_registry,
     get_task_registry,
 )
+from fast_domain.invoke.tracking import execute_with_task_log
 
 logger = get_logger(
     __name__.removeprefix("fast_domain."),
@@ -324,108 +324,53 @@ def execute_task_object(
             getattr(task, "should_track", False)
         )
 
-    # Use pre-created task_log_id if passed (arq worker path),
-    # otherwise create a new one
-    if task_log_id is not None:
-        should_track = True
-        task_log_manager.mark_running(task_log_id)
-        _notify_task_log_created(task_log_id_callback, task_log_id)
-    elif should_track:
-        task_log_id = task_log_manager.create(task_name)
-        _notify_task_log_created(task_log_id_callback, task_log_id)
-
     config = Config()
     context = Context(config=config)
 
-    with capture_io(tee=False) as captured:
-        try:
-            task.body(context, **kwargs)
+    outcome = execute_with_task_log(
+        task_name=task_name,
+        task_callable=lambda: task.body(context, **kwargs),
+        task_log_manager=task_log_manager,
+        should_track=should_track,
+        tee=False,
+        task_log_id=task_log_id,
+        task_log_id_callback=task_log_id_callback,
+    )
 
-            if should_track and task_log_id is not None:
-                task_log_manager.update_success(
-                    task_log_id,
-                    captured.get_combined(),
-                )
-
-            max_message_chars = normalize_max_stored_message_chars(
-                tracking_settings.get(
-                    "max_stored_message_chars",
-                    DEFAULT_MAX_STORED_MESSAGE_CHARS,
-                )
-            )
-            return TaskExecutionResult(
-                status="success",
-                stdout=sanitize_task_message(
-                    captured.stdout.getvalue(),
-                    max_message_chars,
-                ),
-                stderr=sanitize_task_message(
-                    captured.stderr.getvalue(),
-                    max_message_chars,
-                ),
-                error_type="",
-                error_message="",
-                task_log_id=task_log_id,
-            )
-
-        except BaseException as e:
-            logger.error(f"Task execution failed: {e}", exc_info=True)
-
-            if should_track and task_log_id is not None:
-                try:
-                    task_log_manager.update_error(
-                        task_log_id,
-                        e,
-                        captured.get_combined(),
-                    )
-                except Exception as update_error:
-                    logger.warning(
-                        f"Failed to update TaskLog(id={task_log_id}) on error: {update_error}"
-                    )
-
-            max_message_chars = normalize_max_stored_message_chars(
-                tracking_settings.get(
-                    "max_stored_message_chars",
-                    DEFAULT_MAX_STORED_MESSAGE_CHARS,
-                )
-            )
-            return TaskExecutionResult(
-                status="error",
-                stdout=sanitize_task_message(
-                    captured.stdout.getvalue(),
-                    max_message_chars,
-                ),
-                stderr=sanitize_task_message(
-                    captured.stderr.getvalue(),
-                    max_message_chars,
-                ),
-                error_type=type(e).__name__,
-                error_message=redact_sensitive_text(str(e)),
-                task_log_id=task_log_id,
-            )
-
-        finally:
-            if should_track and task_log_id is not None:
-                try:
-                    task_log_manager.finalize(task_log_id)
-                except Exception as finalize_error:
-                    logger.warning(
-                        f"Failed to finalize TaskLog(id={task_log_id}): {finalize_error}"
-                    )
-
-
-def _notify_task_log_created(
-    callback: Callable[[int], None] | None,
-    task_log_id: int,
-) -> None:
-    if callback is None:
-        return
-
-    try:
-        callback(task_log_id)
-    except Exception as exc:
-        logger.warning(
-            "Failed to notify TaskLog(id=%s) creation: %s",
-            task_log_id,
-            exc,
+    max_message_chars = normalize_max_stored_message_chars(
+        tracking_settings.get(
+            "max_stored_message_chars",
+            DEFAULT_MAX_STORED_MESSAGE_CHARS,
         )
+    )
+
+    if outcome.error is None:
+        return TaskExecutionResult(
+            status="success",
+            stdout=sanitize_task_message(
+                outcome.stdout,
+                max_message_chars,
+            ),
+            stderr=sanitize_task_message(
+                outcome.stderr,
+                max_message_chars,
+            ),
+            error_type="",
+            error_message="",
+            task_log_id=outcome.task_log_id,
+        )
+
+    return TaskExecutionResult(
+        status="error",
+        stdout=sanitize_task_message(
+            outcome.stdout,
+            max_message_chars,
+        ),
+        stderr=sanitize_task_message(
+            outcome.stderr,
+            max_message_chars,
+        ),
+        error_type=type(outcome.error).__name__,
+        error_message=redact_sensitive_text(str(outcome.error)),
+        task_log_id=outcome.task_log_id,
+    )
