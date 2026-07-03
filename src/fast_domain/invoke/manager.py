@@ -2,11 +2,12 @@
 
 import logging
 import re
+import threading
 import traceback
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
@@ -39,6 +40,8 @@ TERMINAL_STATUSES = frozenset(
 )
 ACTIVE_ARQ_JOB_STATUSES = frozenset({"deferred", "queued", "in_progress"})
 STALE_ARQ_JOB_STATUSES = frozenset({"complete", "not_found"})
+_DUPLICATE_GUARD_LOCK = threading.Lock()
+_DUPLICATE_GUARD_LOCKS: dict[str, threading.Lock] = {}
 
 
 class TaskAlreadyRunningError(Exception):
@@ -162,6 +165,37 @@ def _mark_stale_arq_log(log: TaskLog, *, now: datetime, arq_status: str) -> None
     )
 
 
+def _get_duplicate_guard_lock(task_name: str) -> threading.Lock:
+    with _DUPLICATE_GUARD_LOCK:
+        lock = _DUPLICATE_GUARD_LOCKS.get(task_name)
+        if lock is None:
+            lock = threading.Lock()
+            _DUPLICATE_GUARD_LOCKS[task_name] = lock
+        return lock
+
+
+def _advisory_lock_key(task_name: str) -> int:
+    import hashlib
+
+    digest = hashlib.blake2b(
+        task_name.encode("utf-8"),
+        digest_size=8,
+        person=b"fastdom",
+    ).digest()
+    return int.from_bytes(digest, byteorder="big", signed=True)
+
+
+def _acquire_database_duplicate_guard(session: Any, task_name: str) -> None:
+    bind = session.get_bind()
+    if bind.dialect.name != "postgresql":
+        return
+
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": _advisory_lock_key(task_name)},
+    )
+
+
 class TaskLogManager:
     """Unified TaskLog management for CLI and API execution.
 
@@ -223,69 +257,7 @@ class TaskLogManager:
         """
         now = datetime.now(timezone.utc)
         try:
-            with self._get_db_session() as session:
-                repo = TaskLogRepository(session=session)
-
-                # Check for duplicate running task
-                if self.check_duplicate:
-                    prev_log = repo.get_latest_by_task_name(task_name)
-
-                    if prev_log and prev_log.status in (
-                        TaskStatus.queued.value,
-                        TaskStatus.running.value,
-                    ):
-                        # Use psutil to verify process is really running
-                        if prev_log.pid and psutil is not None:
-                            try:
-                                process = psutil.Process(prev_log.pid)
-                                if process.is_running():
-                                    raise TaskAlreadyRunningError(
-                                        f"Task '{task_name}' is already running (PID: {prev_log.pid})"
-                                    )
-                            except (psutil.NoSuchProcess, ProcessLookupError):
-                                # Process doesn't exist, mark as error
-                                prev_log.status = TaskStatus.error.value
-                                prev_log.finished_at = now
-                        elif prev_log.arq_job_id:
-                            arq_status = _get_arq_job_status(prev_log.arq_job_id)
-                            if arq_status in ACTIVE_ARQ_JOB_STATUSES:
-                                raise TaskAlreadyRunningError(
-                                    f"Task '{task_name}' is already queued/running "
-                                    f"(arq_job_id: {prev_log.arq_job_id})"
-                                )
-                            if arq_status in STALE_ARQ_JOB_STATUSES:
-                                _mark_stale_arq_log(
-                                    prev_log,
-                                    now=now,
-                                    arq_status=arq_status,
-                                )
-                            else:
-                                raise TaskAlreadyRunningError(
-                                    f"Task '{task_name}' is already queued/running "
-                                    f"(arq_job_id: {prev_log.arq_job_id})"
-                                )
-                        elif psutil is None:
-                            message = (
-                                f"psutil not installed. Cannot check if task '{task_name}' "
-                                "is really running because previous log is marked as running."
-                            )
-                            if self.block_without_psutil:
-                                raise TaskAlreadyRunningError(message)
-                            logger.warning(
-                                message
-                                + " Proceeding because block_without_psutil=False."
-                            )
-                        else:
-                            raise TaskAlreadyRunningError(
-                                f"Task '{task_name}' is already queued/running, "
-                                "but the previous log has no pid or arq_job_id to verify."
-                            )
-
-                # Create new TaskLog
-                started_at = now if status == TaskStatus.running.value else None
-                task_log = repo.create_task_log(task_name, status=status)
-                task_log.started_at = started_at
-                return task_log.id
+            return self._create_once(task_name, status=status, now=now)
 
         except OperationalError:
             # Table doesn't exist, create it
@@ -293,12 +265,104 @@ class TaskLogManager:
                 TaskLog.__table__.create(bind=session.bind, checkfirst=True)
 
             # Retry
-            with self._get_db_session() as session:
-                repo = TaskLogRepository(session=session)
-                started_at = now if status == TaskStatus.running.value else None
-                task_log = repo.create_task_log(task_name, status=status)
-                task_log.started_at = started_at
-                return task_log.id
+            return self._create_once(task_name, status=status, now=now)
+
+    def _create_once(self, task_name: str, *, status: str, now: datetime) -> int:
+        if self.check_duplicate:
+            lock = _get_duplicate_guard_lock(task_name)
+            with lock:
+                with self._get_db_session() as session:
+                    _acquire_database_duplicate_guard(session, task_name)
+                    repo = TaskLogRepository(session=session)
+                    self._raise_if_duplicate_is_active(repo, task_name, now=now)
+                    return self._insert_task_log(
+                        repo,
+                        task_name,
+                        status=status,
+                        now=now,
+                    )
+
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            return self._insert_task_log(repo, task_name, status=status, now=now)
+
+    def _raise_if_duplicate_is_active(
+        self,
+        repo: TaskLogRepository,
+        task_name: str,
+        *,
+        now: datetime,
+    ) -> None:
+        prev_log = repo.get_latest_by_task_name(task_name)
+
+        if not prev_log or prev_log.status not in (
+            TaskStatus.queued.value,
+            TaskStatus.running.value,
+        ):
+            return
+
+        # Use psutil to verify process is really running.
+        if prev_log.pid and psutil is not None:
+            try:
+                process = psutil.Process(prev_log.pid)
+                if process.is_running():
+                    raise TaskAlreadyRunningError(
+                        f"Task '{task_name}' is already running (PID: {prev_log.pid})"
+                    )
+            except (psutil.NoSuchProcess, ProcessLookupError):
+                # Process doesn't exist, mark as error.
+                prev_log.status = TaskStatus.error.value
+                prev_log.finished_at = now
+            return
+
+        if prev_log.arq_job_id:
+            arq_status = _get_arq_job_status(prev_log.arq_job_id)
+            if arq_status in ACTIVE_ARQ_JOB_STATUSES:
+                raise TaskAlreadyRunningError(
+                    f"Task '{task_name}' is already queued/running "
+                    f"(arq_job_id: {prev_log.arq_job_id})"
+                )
+            if arq_status in STALE_ARQ_JOB_STATUSES:
+                _mark_stale_arq_log(
+                    prev_log,
+                    now=now,
+                    arq_status=arq_status,
+                )
+                return
+            raise TaskAlreadyRunningError(
+                f"Task '{task_name}' is already queued/running "
+                f"(arq_job_id: {prev_log.arq_job_id})"
+            )
+
+        if psutil is None:
+            message = (
+                f"psutil not installed. Cannot check if task '{task_name}' "
+                "is really running because previous log is marked as running."
+            )
+            if self.block_without_psutil:
+                raise TaskAlreadyRunningError(message)
+            logger.warning(
+                message + " Proceeding because block_without_psutil=False."
+            )
+            return
+
+        raise TaskAlreadyRunningError(
+            f"Task '{task_name}' is already queued/running, "
+            "but the previous log has no pid or arq_job_id to verify."
+        )
+
+    @staticmethod
+    def _insert_task_log(
+        repo: TaskLogRepository,
+        task_name: str,
+        *,
+        status: str,
+        now: datetime,
+    ) -> int:
+        started_at = now if status == TaskStatus.running.value else None
+        task_log = repo.create_task_log(task_name, status=status)
+        task_log.started_at = started_at
+        return task_log.id
 
     def update_success(self, task_log_id: int, message: str) -> None:
         """Update TaskLog on successful execution.

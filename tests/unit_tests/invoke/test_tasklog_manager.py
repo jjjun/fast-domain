@@ -1,11 +1,16 @@
 """Unit tests for TaskLogManager"""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from threading import Event
 from typing import Dict, Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
 from repom.database import get_reusable_sync_transaction
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 from fast_domain.invoke.manager import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -410,6 +415,68 @@ class TestTaskLogManagerCreate:
             log = session.query(TaskLog).filter_by(arq_job_id="queued-job").one()
             assert log.status == TaskStatus.queued.value
             assert log.finished_at is None
+
+    def test_concurrent_create_allows_only_one_active_duplicate(
+        self,
+        monkeypatch,
+        tmp_path,
+    ):
+        """Concurrent create calls for one task should serialize check and insert."""
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'tasklog.db'}",
+            connect_args={"check_same_thread": False},
+        )
+        TaskLog.__table__.create(bind=engine)
+        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+        @contextmanager
+        def session_scope():
+            session = session_factory()
+            try:
+                yield session
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+
+        monkeypatch.setattr(
+            TaskLogManager,
+            "_get_db_session",
+            staticmethod(session_scope),
+        )
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        start = Event()
+
+        def create_racing_task():
+            start.wait(timeout=5)
+            try:
+                return ("success", manager.create("racing_task"))
+            except TaskAlreadyRunningError as exc:
+                return ("error", str(exc))
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(create_racing_task) for _ in range(2)]
+            start.set()
+            results = [future.result(timeout=5) for future in futures]
+
+        statuses = sorted(result[0] for result in results)
+        assert statuses == ["error", "success"]
+
+        with session_scope() as session:
+            logs = session.query(TaskLog).filter_by(task_name="racing_task").all()
+            log_statuses = [log.status for log in logs]
+
+        assert len(logs) == 1
+        assert log_statuses == [TaskStatus.running.value]
 
 
 class TestTaskLogManagerUpdateSuccess:
