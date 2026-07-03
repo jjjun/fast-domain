@@ -1,7 +1,10 @@
+import asyncio
 import os
+import time
 from datetime import datetime, timezone
 from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -645,6 +648,90 @@ def test_post_invoke_tasks_run_success(client):
     assert data["status"] == "success"
     assert data["stdout"] == "Task executed successfully"
     assert data["task_log_id"] == 42
+
+
+def test_post_invoke_tasks_run_async_falls_back_to_sync_when_arq_disabled(client):
+    with (
+        patch(
+            "fast_domain.invoke.api.routes._is_arq_available",
+            return_value=False,
+        ),
+        patch("fast_domain.invoke.api.routes.execute_invoke_task") as mock_execute,
+    ):
+        mock_execute.return_value = TaskExecutionResult(
+            status="success",
+            stdout="Task executed without arq",
+            stderr="",
+            error_type="",
+            error_message="",
+            task_log_id=42,
+        )
+
+        response = client.post("/tasks/backup/run?mode=async", json={"parameters": {}})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "success",
+        "stdout": "Task executed without arq",
+        "stderr": "",
+        "error_type": "",
+        "error_message": "",
+        "task_log_id": 42,
+    }
+    assert "arq_job_id" not in response.json()
+    mock_execute.assert_called_once_with("backup")
+
+
+@pytest.mark.asyncio
+async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app):
+    @app.get("/ping")
+    async def ping():
+        return {"ok": True}
+
+    def slow_execute(task_name: str):
+        assert task_name == "backup"
+        time.sleep(0.6)
+        return TaskExecutionResult(
+            status="success",
+            stdout="slow task complete",
+            stderr="",
+            error_type="",
+            error_message="",
+            task_log_id=None,
+        )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://testserver",
+    ) as async_client:
+        with (
+            patch(
+                "fast_domain.invoke.api.routes._is_arq_available",
+                return_value=False,
+            ),
+            patch(
+                "fast_domain.invoke.api.routes.execute_invoke_task",
+                side_effect=slow_execute,
+            ),
+        ):
+            started_at = time.perf_counter()
+            slow_request = asyncio.create_task(
+                async_client.post(
+                    "/tasks/backup/run?mode=sync", json={"parameters": {}}
+                )
+            )
+            await asyncio.sleep(0.05)
+
+            ping_response = await async_client.get("/ping")
+            ping_elapsed = time.perf_counter() - started_at
+            slow_response = await slow_request
+
+    assert ping_response.status_code == 200
+    assert ping_response.json() == {"ok": True}
+    assert ping_elapsed < 0.45
+    assert slow_response.status_code == 200
+    assert slow_response.json()["status"] == "success"
 
 
 def test_post_invoke_tasks_run_not_found(client):

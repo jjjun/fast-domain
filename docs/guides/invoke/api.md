@@ -333,3 +333,14 @@ uv run invoke tasks.refresh-registry
 - [Invoke タスク機能ガイド](./README.md)
 - [TaskLog / Tracking ガイド](./tracked_task.md)
 - [設定ガイド](./configuration.md)
+
+## Async Mode Without Arq
+
+When `mode=async` is requested while arq is disabled, the API intentionally
+falls back to synchronous execution. In that case `POST /tasks/{task_name}/run`
+returns the sync `TaskExecutionResponse` shape (`stdout`, `stderr`,
+`error_type`, `error_message`, `task_log_id`) instead of the async
+`TaskEnqueueResponse` shape (`task_log_id`, `arq_job_id`, `status`).
+
+Sync execution and this fallback run the task body in a worker thread so the API
+event loop can continue serving other requests while the task is running.

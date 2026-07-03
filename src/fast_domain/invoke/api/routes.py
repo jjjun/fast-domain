@@ -5,6 +5,7 @@ from typing import List, Union
 from basekit.logging import get_logger
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from repom import build_order_by_query_depends
+from starlette.concurrency import run_in_threadpool
 
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config
@@ -89,8 +90,10 @@ def create_task_router() -> APIRouter:
     ):
         try:
             if mode == "sync" or not _is_arq_available():
-                result = execute_invoke_task(
-                    task_name, **(request.parameters or {})
+                result = await run_in_threadpool(
+                    execute_invoke_task,
+                    task_name,
+                    **(request.parameters or {}),
                 )
                 return result.to_dict()
             else:

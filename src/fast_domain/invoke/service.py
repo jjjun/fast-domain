@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from basekit.logging import get_logger
 from invoke import Config, Context, Task
+from starlette.concurrency import run_in_threadpool
 
 from fast_domain.config import config
 from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
@@ -210,8 +211,10 @@ async def _enqueue_invoke_task(
         tracking_settings = {**tracking_settings, "check_duplicate": False}
     task_log_manager = TaskLogManager(tracking_settings)
 
-    task_log_id = task_log_manager.create(
-        task_name, status=TaskStatus.queued.value
+    task_log_id = await run_in_threadpool(
+        task_log_manager.create,
+        task_name,
+        status=TaskStatus.queued.value,
     )
 
     try:
@@ -223,8 +226,8 @@ async def _enqueue_invoke_task(
         )
     except Exception as exc:
         try:
-            task_log_manager.update_error(task_log_id, exc, "")
-            task_log_manager.finalize(task_log_id)
+            await run_in_threadpool(task_log_manager.update_error, task_log_id, exc, "")
+            await run_in_threadpool(task_log_manager.finalize, task_log_id)
         except Exception as log_error:
             logger.warning(
                 "Failed to mark TaskLog(id=%s) after enqueue failure: %s",
@@ -234,7 +237,11 @@ async def _enqueue_invoke_task(
         raise
 
     if job:
-        task_log_manager.set_arq_job_id(task_log_id, job.job_id)
+        await run_in_threadpool(
+            task_log_manager.set_arq_job_id,
+            task_log_id,
+            job.job_id,
+        )
 
     return {
         "task_log_id": task_log_id,
