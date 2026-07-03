@@ -686,6 +686,59 @@ async def test_execute_task_in_subprocess_uses_private_ipc_directory(
 
 
 @pytest.mark.asyncio
+async def test_execute_task_in_subprocess_falls_back_when_loop_lacks_subprocess(
+    monkeypatch,
+    tmp_path,
+):
+    """Loops without subprocess support (Windows Selector) use the thread path."""
+
+    @task
+    def fallback_task(c):
+        pass
+
+    private_dir = tmp_path / "invoke-ipc"
+
+    def fake_mkdtemp(*, prefix):
+        private_dir.mkdir()
+        return str(private_dir)
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        raise NotImplementedError
+
+    def fake_blocking_subprocess(command):
+        output_path = Path(command[command.index("--output") + 1])
+        output_path.write_text(
+            json.dumps(TaskExecutionResult(status="success").to_dict()),
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.tempfile.mkdtemp",
+        fake_mkdtemp,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner._run_blocking_subprocess",
+        fake_blocking_subprocess,
+    )
+
+    result = await _execute_task_in_subprocess(
+        fallback_task,
+        task_name="ops.fallback-task",
+        kwargs={},
+        require_api_enabled=False,
+        tracking_mode="task",
+    )
+
+    assert result.status == "success"
+    assert not private_dir.exists()
+
+
+@pytest.mark.asyncio
 async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
     monkeypatch,
 ):

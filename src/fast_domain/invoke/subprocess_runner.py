@@ -38,6 +38,7 @@ async def execute_task_in_subprocess(
     input_path = temp_dir / "input.json"
     task_log_id_path = temp_dir / "task-log-id"
     output_path = temp_dir / "result.json"
+    command = _build_runner_command(input_path, output_path)
 
     try:
         with input_path.open("w", encoding="utf-8") as input_file:
@@ -54,47 +55,111 @@ async def execute_task_in_subprocess(
                 input_file,
             )
 
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "fast_domain.invoke.invoke_runner",
-            "--input",
-            str(input_path),
-            "--output",
-            str(output_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **get_subprocess_process_group_kwargs(),
-        )
-
         try:
-            stdout, stderr = await process.communicate()
-        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-            terminate_process_group(process)
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(process.wait(), timeout=5)
-            if process.returncode is None:
-                kill_process_group(process)
-                await process.wait()
-            cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
-            if cancelled_task_log_id is not None:
-                mark_task_log_cancelled(cancelled_task_log_id, exc)
-            raise
-
-        if process.returncode != 0:
-            raise RuntimeError(
-                "Invoke subprocess failed "
-                f"(exit={process.returncode}, stdout={stdout.decode(errors='replace')!r}, "
-                f"stderr={stderr.decode(errors='replace')!r})"
+            return await _run_via_async_subprocess(
+                command,
+                output_path=output_path,
+                task_log_id=task_log_id,
+                task_log_id_path=task_log_id_path,
             )
-
-        payload = json.loads(output_path.read_text(encoding="utf-8"))
-        subprocess_error = payload.get("exception")
-        if subprocess_error:
-            raise_subprocess_error(payload)
-        return TaskExecutionResult(**payload)
+        except NotImplementedError:
+            # Some event loops (notably the Windows SelectorEventLoop used by
+            # uvicorn) cannot spawn subprocesses. Fall back to a blocking
+            # subprocess run in a worker thread so process isolation still holds
+            # without requiring subprocess support on the running loop.
+            return await _run_via_thread_subprocess(command, output_path=output_path)
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _build_runner_command(input_path: Path, output_path: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "fast_domain.invoke.invoke_runner",
+        "--input",
+        str(input_path),
+        "--output",
+        str(output_path),
+    ]
+
+
+async def _run_via_async_subprocess(
+    command: list[str],
+    *,
+    output_path: Path,
+    task_log_id: int | None,
+    task_log_id_path: Path,
+) -> TaskExecutionResult:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        **get_subprocess_process_group_kwargs(),
+    )
+
+    try:
+        stdout, stderr = await process.communicate()
+    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+        terminate_process_group(process)
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(process.wait(), timeout=5)
+        if process.returncode is None:
+            kill_process_group(process)
+            await process.wait()
+        cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+        if cancelled_task_log_id is not None:
+            mark_task_log_cancelled(cancelled_task_log_id, exc)
+        raise
+
+    _raise_for_returncode(process.returncode, stdout, stderr)
+    return _load_result_payload(output_path)
+
+
+async def _run_via_thread_subprocess(
+    command: list[str],
+    *,
+    output_path: Path,
+) -> TaskExecutionResult:
+    loop = asyncio.get_running_loop()
+    completed = await loop.run_in_executor(
+        None,
+        _run_blocking_subprocess,
+        command,
+    )
+    _raise_for_returncode(completed.returncode, completed.stdout, completed.stderr)
+    return _load_result_payload(output_path)
+
+
+def _run_blocking_subprocess(command: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+        **get_subprocess_process_group_kwargs(),
+    )
+
+
+def _raise_for_returncode(
+    returncode: int | None,
+    stdout: bytes | None,
+    stderr: bytes | None,
+) -> None:
+    if returncode == 0:
+        return
+    raise RuntimeError(
+        "Invoke subprocess failed "
+        f"(exit={returncode}, stdout={(stdout or b'').decode(errors='replace')!r}, "
+        f"stderr={(stderr or b'').decode(errors='replace')!r})"
+    )
+
+
+def _load_result_payload(output_path: Path) -> TaskExecutionResult:
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    if payload.get("exception"):
+        raise_subprocess_error(payload)
+    return TaskExecutionResult(**payload)
 
 
 def raise_subprocess_error(payload: dict) -> None:
