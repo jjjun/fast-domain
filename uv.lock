@@ -684,6 +684,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "repom" },
     { name = "requests" },
+    { name = "sse-starlette" },
     { name = "starlette" },
     { name = "uvicorn" },
 ]
@@ -731,6 +732,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.29,<0.1.0" },
     { name = "repom", editable = "submod/repom" },
     { name = "requests", specifier = ">=2.33.0,<3.0.0" },
+    { name = "sse-starlette", specifier = ">=3.4.4,<4.0.0" },
     { name = "starlette", specifier = ">=1.0.1,<1.1" },
     { name = "uvicorn", specifier = ">=0.46.0,<0.47.0" },
 ]

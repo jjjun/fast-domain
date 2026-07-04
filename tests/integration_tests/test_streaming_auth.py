@@ -14,6 +14,7 @@ from sqlalchemy import delete, text
 
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.streaming import resolve_stream_auth_user
+from fast_domain.sse import SSEEvent, sse_response
 from fast_domain.testing import create_test_user_with_role, get_auth_headers
 from tests.factories import UserFactory
 
@@ -36,6 +37,18 @@ def stream_auth_app():
             yield f"data: {user.email}\n\n"
 
         return StreamingResponse(body(), media_type="text/event-stream")
+
+    @app.get("/stream/admin-sse")
+    async def stream_admin_sse(request: Request):
+        user = await resolve_stream_auth_user(
+            request,
+            required_role=UserRole.ADMIN,
+        )
+
+        async def events():
+            yield SSEEvent(data=user.email)
+
+        return sse_response(events())
 
     return app
 
@@ -98,6 +111,26 @@ def test_stream_auth_allows_admin_cookie(stream_auth_client: TestClient):
     assert response.text == "data: stream-cookie-admin@example.com\n\n"
 
 
+def test_stream_auth_sse_response_allows_admin_bearer(stream_auth_client: TestClient):
+    admin_auth = create_test_user_with_role(
+        stream_auth_client,
+        email="stream-sse-admin@example.com",
+        role="admin",
+    )
+
+    response = stream_auth_client.get(
+        "/stream/admin-sse",
+        headers=get_auth_headers(admin_auth["access_token"]),
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["connection"] == "keep-alive"
+    assert response.headers["x-accel-buffering"] == "no"
+    assert response.text == "data: stream-sse-admin@example.com\nretry: 3000\n\n"
+
+
 def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
     engine = _db_manager.get_sync_engine()
     if engine.dialect.name != "postgresql":
@@ -122,12 +155,12 @@ def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
     async def stream_held(request: Request):
         user = await resolve_stream_auth_user(request, required_role="admin")
 
-        async def body():
-            yield f"data: {user.email}\n\n"
+        async def events():
+            yield SSEEvent(data=user.email)
             while not stop_stream.is_set():
                 await anyio.sleep(0.05)
 
-        return StreamingResponse(body(), media_type="text/event-stream")
+        return sse_response(events())
 
     client = TestClient(app)
 
@@ -146,7 +179,7 @@ def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
         ) as response:
             assert response.status_code == 200
             first_chunk = next(response.iter_text())
-            assert first_chunk == f"data: {email}\n\n"
+            assert first_chunk == f"data: {email}\nretry: 3000\n\n"
 
             with _db_manager.get_sync_session() as session:
                 idle_count = session.execute(
