@@ -40,6 +40,9 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - `config.py` だけで最終設定を判断しない
 - guide とコードが食い違う場合は、現行コードを確認してから提案する
 - 既存パターンに沿った小さな修正を優先する
+- **`submod/` 配下 (現状 `submod/repom`) は直接編集しない**。submodule は別リポジトリ・
+  別 issuekit プロジェクトであり、in-place 編集は禁止。変更が必要なら手を止め、対象
+  プロジェクトへ `issuekit propose --to <project>` で提案する (例: repom は `--to repom`)
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
 - `fast-domain` だけでは完結しない論点は `docs/proposals/` での文書化を検討する
@@ -52,4 +55,4 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ---
 
-**最終更新:** 2026-04-30
+**最終更新:** 2026-07-04

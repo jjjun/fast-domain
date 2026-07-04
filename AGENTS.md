@@ -120,7 +120,21 @@ issue は issuekit API (`project = "fast-domain"`) で一元管理する。ロ�
 - 受け取った提案は `issuekit incoming` で確認し、採用するなら `issuekit adopt <id>` で
   API の issue にする
 
-### 6. 文字化け対応
+### 6. submodule (`submod/`) は直接編集しない
+
+**禁止:** `submod/` 配下 (現状 `submod/repom`) のファイルを直接編集・追加・削除しない。
+submodule は別リポジトリ・別 issuekit プロジェクトであり、in-place 編集は
+detached HEAD 上の未管理変更となりトラブルの元になる。
+
+- submodule 側の変更が必要と判明したら、そこで手を止める。fast-domain 内では実装しない
+- 対象プロジェクトへ `issuekit propose --to <project>` でクロスプロジェクト提案を送る
+  (例: repom の DB / config 変更は `--to repom`)
+- fast-domain 側の作業は、提案が対象プロジェクトで land した後に submodule ポインタを
+  更新して取り込むところまで
+- `submod/repom` の guide/コードは参照専用。fast-domain の判断は fast-domain guide と
+  basekit 実装を基準にする (セクション「設定処理・config_hook」も参照)
+
+### 7. 文字化け対応
 
 - 文字化けしたファイルを見つけた場合、壊れた文字列を温存して追記しない
 - 必要なら UTF-8 で日本語の文書として再作成してよい
@@ -133,7 +147,7 @@ issue は issuekit API (`project = "fast-domain"`) で一元管理する。ロ�
 
 ---
 
-**最終更新:** 2026-05-19
+**最終更新:** 2026-07-04
 
 ## Handoff protocol
 
