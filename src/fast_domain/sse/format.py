@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 
 
@@ -9,6 +10,28 @@ class SSEEvent:
     event: str | None = None
     id: str | None = None
     retry: int | None = None
+
+    @classmethod
+    def json(
+        cls,
+        data: object,
+        *,
+        event: str | None = None,
+        id: str | None = None,
+        retry: int | None = None,
+    ) -> "SSEEvent":
+        """Build an event whose ``data`` is a compact JSON serialization.
+
+        Serializes ``data`` with ``ensure_ascii=False`` and compact separators
+        so structured (dict/list) payloads stay readable on the wire. The
+        resulting ``data`` is a plain ``str``; wire formatting is unchanged.
+        """
+        return cls(
+            data=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+            event=event,
+            id=id,
+            retry=retry,
+        )
 
 
 def format_sse_event(event: SSEEvent) -> str:

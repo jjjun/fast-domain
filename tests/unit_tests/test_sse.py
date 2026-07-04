@@ -36,6 +36,28 @@ def test_format_sse_event_formats_multiline_data():
     )
 
 
+def test_sse_event_json_emits_compact_json_data():
+    event = SSEEvent.json({"status": "ok", "count": 2}, event="updated", id="7")
+
+    assert format_sse_event(event) == (
+        "event: updated\n"
+        'data: {"status":"ok","count":2}\n'
+        "id: 7\n\n"
+    )
+
+
+def test_sse_event_json_preserves_non_ascii():
+    event = SSEEvent.json({"name": "テスト"})
+
+    assert format_sse_event(event) == 'data: {"name":"テスト"}\n\n'
+
+
+def test_sse_event_json_leaves_string_data_untouched():
+    event = SSEEvent(data="plain", event="message")
+
+    assert format_sse_event(event) == "event: message\ndata: plain\n\n"
+
+
 def test_format_sse_event_rejects_multiline_id():
     event = SSEEvent(data="payload", id="one\ntwo")
 
