@@ -47,7 +47,7 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         )
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         run_inline,
     )
 
@@ -106,7 +106,7 @@ async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks
         )
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         run_inline,
     )
 
@@ -158,7 +158,7 @@ async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalize
         )
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         run_inline,
     )
 

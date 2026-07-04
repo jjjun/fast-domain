@@ -17,12 +17,7 @@ from fast_domain.invoke.schedule import (
     parse_window_seconds,
 )
 from fast_domain.invoke.subprocess_runner import (
-    _execute_task_in_subprocess as _execute_task_in_subprocess,
-)
-from fast_domain.invoke.subprocess_runner import (
-    _get_task_ref as _get_task_ref,
-)
-from fast_domain.invoke.subprocess_runner import (
+    execute_task_in_subprocess,
     mark_task_log_cancelled,
 )
 
@@ -38,7 +33,7 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
 
     async def invoke_job_runner(ctx, *, task_log_id: int, kwargs: dict | None = None):
         try:
-            result = await _execute_task_in_subprocess(
+            result = await execute_task_in_subprocess(
                 task_obj,
                 task_name=task_name,
                 kwargs=kwargs or {},
@@ -48,7 +43,7 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
             )
             return result.to_dict()
         except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-            _mark_task_log_cancelled(task_log_id, exc)
+            mark_task_log_cancelled(task_log_id, exc)
             raise
 
     invoke_job_runner.__name__ = (
@@ -99,7 +94,7 @@ def create_invoke_cron_task(
     kwargs = dict(parameters or {})
 
     async def invoke_task_runner(ctx):
-        result = await _execute_task_in_subprocess(
+        result = await execute_task_in_subprocess(
             task_obj,
             task_name=task_name,
             kwargs=dict(kwargs),
@@ -112,10 +107,6 @@ def create_invoke_cron_task(
         f"invoke_cron_{task_name.replace('.', '_').replace('-', '_')}"
     )
     return invoke_task_runner
-
-
-def _mark_task_log_cancelled(task_log_id: int, exception: BaseException) -> None:
-    mark_task_log_cancelled(task_log_id, exception)
 
 
 def register_invoke_task_crons(
@@ -182,15 +173,11 @@ def create_invoke_random_task(task_name: str, task_obj: Task):
         ctx,
         *,
         kwargs: dict | None = None,
-        parameters: dict | None = None,
     ):
-        # Older deferred Redis jobs may carry scheduled values as "parameters";
-        # new planners enqueue them as invoke kwargs.
-        task_kwargs = dict(kwargs if kwargs is not None else parameters or {})
-        result = await _execute_task_in_subprocess(
+        result = await execute_task_in_subprocess(
             task_obj,
             task_name=task_name,
-            kwargs=task_kwargs,
+            kwargs=dict(kwargs or {}),
             require_api_enabled=False,
             tracking_mode="task",
         )

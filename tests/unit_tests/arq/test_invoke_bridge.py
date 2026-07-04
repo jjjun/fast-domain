@@ -29,10 +29,10 @@ from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParamete
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
-    _execute_task_in_subprocess,
-    _get_subprocess_process_group_kwargs,
-    _get_task_ref,
-    _terminate_process_group,
+    execute_task_in_subprocess,
+    get_subprocess_process_group_kwargs,
+    get_task_ref,
+    terminate_process_group,
 )
 
 
@@ -224,7 +224,7 @@ def test_invoke_runner_resolves_task_from_body_reference(monkeypatch):
     resolved = _resolve_task(
         {
             "task_name": "ops.module-fallback-task",
-            "task_ref": _get_task_ref(module_fallback_task),
+            "task_ref": get_task_ref(module_fallback_task),
         }
     )
 
@@ -272,7 +272,7 @@ def test_invoke_runner_falls_back_to_discovery_for_stale_task_ref(monkeypatch):
     resolved = _resolve_task(
         {
             "task_name": "ops.discovered-task",
-            "task_ref": _get_task_ref(module_fallback_task),
+            "task_ref": get_task_ref(module_fallback_task),
         }
     )
 
@@ -302,7 +302,7 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
 
@@ -336,7 +336,7 @@ async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatc
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
 
@@ -373,7 +373,7 @@ async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
 
@@ -407,44 +407,12 @@ async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
 
     runner = create_invoke_random_task("ops.scattered", scattered)
     result = await runner({}, kwargs={"mode": "full"})
-
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
-async def test_create_invoke_random_task_accepts_legacy_parameters_payload(monkeypatch):
-    @task(track=True, arq_random={"runs": 2, "window": "1d"})
-    def scattered(c, mode="incremental"):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-    ):
-        assert task_obj is scattered
-        assert task_name == "ops.scattered"
-        assert kwargs == {"mode": "full"}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    runner = create_invoke_random_task("ops.scattered", scattered)
-    result = await runner({}, parameters={"mode": "full"})
 
     assert result["status"] == "success"
 
@@ -579,7 +547,7 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     calls = []
 
     monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
     monkeypatch.setattr(
@@ -608,7 +576,7 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_execute_task_in_subprocess_uses_private_ipc_directory(
+async def test_subprocess_runner_uses_private_ipc_directory(
     monkeypatch,
     tmp_path,
 ):
@@ -662,7 +630,7 @@ async def test_execute_task_in_subprocess_uses_private_ipc_directory(
         fake_create_subprocess_exec,
     )
 
-    result = await _execute_task_in_subprocess(
+    result = await execute_task_in_subprocess(
         private_ipc_task,
         task_name="ops.private-ipc-task",
         kwargs={"secret": "value"},
@@ -686,7 +654,7 @@ async def test_execute_task_in_subprocess_uses_private_ipc_directory(
 
 
 @pytest.mark.asyncio
-async def test_execute_task_in_subprocess_falls_back_when_loop_lacks_subprocess(
+async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
     monkeypatch,
     tmp_path,
 ):
@@ -726,7 +694,7 @@ async def test_execute_task_in_subprocess_falls_back_when_loop_lacks_subprocess(
         fake_blocking_subprocess,
     )
 
-    result = await _execute_task_in_subprocess(
+    result = await execute_task_in_subprocess(
         fallback_task,
         task_name="ops.fallback-task",
         kwargs={},
@@ -739,7 +707,7 @@ async def test_execute_task_in_subprocess_falls_back_when_loop_lacks_subprocess(
 
 
 @pytest.mark.asyncio
-async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
+async def test_subprocess_runner_terminates_group_and_marks_child_log(
     monkeypatch,
 ):
     @task(track=True)
@@ -801,7 +769,7 @@ async def test_execute_task_in_subprocess_terminates_group_and_marks_child_log(
     )
 
     with pytest.raises(asyncio.CancelledError):
-        await _execute_task_in_subprocess(
+        await execute_task_in_subprocess(
             scheduled_task,
             task_name="ops.scheduled-task",
             kwargs={},
@@ -824,11 +792,11 @@ async def test_windows_process_group_termination_kills_sleeping_child():
         sys.executable,
         "-c",
         "import time; time.sleep(60)",
-        **_get_subprocess_process_group_kwargs(),
+        **get_subprocess_process_group_kwargs(),
     )
 
     try:
-        _terminate_process_group(process)
+        terminate_process_group(process)
         await asyncio.wait_for(process.wait(), timeout=5)
         assert process.returncode is not None
     finally:

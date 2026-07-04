@@ -82,7 +82,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
             )
 
         monkeypatch.setattr(
-            "fast_domain.arq.invoke_bridge._execute_task_in_subprocess",
+            "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
             run_inline,
         )
 

@@ -296,14 +296,3 @@ def get_task_ref(task_obj: Task) -> dict[str, str] | None:
         "module": module_name,
         "body_qualname": qualified_name,
     }
-
-
-_execute_task_in_subprocess = execute_task_in_subprocess
-_get_task_ref = get_task_ref
-_terminate_process_group = terminate_process_group
-_kill_process_group = kill_process_group
-_send_process_group_signal = send_process_group_signal
-_get_subprocess_process_group_kwargs = get_subprocess_process_group_kwargs
-_read_task_log_id = read_task_log_id
-_unlink_temp_file = unlink_temp_file
-_raise_subprocess_error = raise_subprocess_error
