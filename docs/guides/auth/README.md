@@ -424,6 +424,35 @@ Recommended browser flow:
 3. render `content_url` from the asset response
 4. browser requests `/media/assets/{id}` with the cookie
 
+## Stream-Safe Auth For SSE And Long Polling
+
+Streaming endpoints must not use route-level auth dependencies that keep a DB
+session alive for the full response lifetime. Resolve auth before constructing
+the stream:
+
+```python
+from fastapi import Request
+from fastapi.responses import StreamingResponse
+
+from fast_domain.auth.streaming import resolve_stream_auth_user
+
+
+@router.get("/events")
+async def events(request: Request):
+    user = await resolve_stream_auth_user(request, required_role="admin")
+
+    async def body():
+        yield f"data: hello {user.email}\n\n"
+
+    return StreamingResponse(body(), media_type="text/event-stream")
+```
+
+`resolve_stream_auth_user()` honors the configured Bearer and Cookie transports,
+requires an active user, optionally enforces a role, respects
+`dependency_overrides[get_async_db_session]` in tests, and returns detached user
+data. If stream work needs database reads, open short-lived sessions inside the
+stream loop instead of keeping the auth session.
+
 ## Dependencies
 
 Main dependencies:
