@@ -8,7 +8,10 @@ import sys
 from repom.config import config as repom_config
 
 from fast_domain.config import config as fast_domain_config
-from fast_domain.info.service import collect_runtime_info_sync
+from fast_domain.info.service import (
+    collect_file_descriptor_info,
+    collect_runtime_info_sync,
+)
 
 
 async def _test_redis_connection() -> str:
@@ -108,6 +111,23 @@ def display_info() -> None:
     print(f"  Redis Database    : {repom_config.redis.database}")
     print(f"  Docker Start Wait : {fast_domain_config.arq.redis_docker_start_timeout}")
     print(f"  Redis Status      : {test_redis_connection()}")
+    print()
+
+    fd_info = collect_file_descriptor_info()
+    print("[File Descriptors]")
+    print(f"  Status            : {fd_info.status}")
+    print(f"  PID               : {fd_info.pid}")
+    print(f"  Open FDs          : {fd_info.open_fd_count}")
+    print(f"  Open Handles      : {fd_info.open_handle_count}")
+    print(f"  FD Soft Limit     : {fd_info.fd_limit_soft}")
+    print(f"  FD Hard Limit     : {fd_info.fd_limit_hard}")
+    print(f"  FD Usage Ratio    : {fd_info.fd_usage_ratio}")
+    print(f"  Connections       : {fd_info.connection_count}")
+    print(f"  By Status         : {fd_info.connections_by_status}")
+    print(f"  By Protocol       : {fd_info.connections_by_protocol}")
+    print(f"  By Local Port     : {fd_info.connections_by_local_port}")
+    if fd_info.error:
+        print(f"  Error             : {fd_info.error}")
     print()
 
     print("[Environment]")

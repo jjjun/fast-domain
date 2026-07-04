@@ -11,6 +11,9 @@ def test_main_enables_reload_only_in_development(monkeypatch):
         calls.update(kwargs)
 
     monkeypatch.setattr(run_module.default_config, "exec_env", "dev")
+    monkeypatch.setattr(run_module.default_config, "uvicorn_timeout_keep_alive", 3)
+    monkeypatch.setattr(run_module.default_config, "uvicorn_limit_concurrency", 64)
+    monkeypatch.setattr(run_module.default_config, "uvicorn_backlog", 128)
     monkeypatch.setattr(run_module, "_get_reload_dirs", lambda: ["src"])
     monkeypatch.setattr(run_module.uvicorn, "run", fake_run)
 
@@ -20,6 +23,9 @@ def test_main_enables_reload_only_in_development(monkeypatch):
     assert calls["reload"] is True
     assert calls["reload_dirs"] == ["src"]
     assert calls["timeout_graceful_shutdown"] == 5
+    assert calls["timeout_keep_alive"] == 3
+    assert calls["limit_concurrency"] == 64
+    assert calls["backlog"] == 128
 
 
 def test_main_disables_reload_outside_development(monkeypatch):
@@ -41,3 +47,12 @@ def test_main_disables_reload_outside_development(monkeypatch):
     assert calls["reload"] is False
     assert calls["reload_dirs"] is None
     assert calls["timeout_graceful_shutdown"] == 5
+    assert (
+        calls["timeout_keep_alive"]
+        == run_module.default_config.uvicorn_timeout_keep_alive
+    )
+    assert (
+        calls["limit_concurrency"]
+        == run_module.default_config.uvicorn_limit_concurrency
+    )
+    assert calls["backlog"] == run_module.default_config.uvicorn_backlog

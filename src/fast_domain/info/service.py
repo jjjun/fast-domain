@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import socket
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
@@ -9,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import psutil
 from basekit.logging import get_logger
 from repom.diagnostics.database_info import (
     DatabaseInfo,
@@ -100,6 +102,25 @@ class RuntimeInfo:
         return asdict(self)
 
 
+@dataclass
+class FileDescriptorInfo:
+    pid: int
+    open_fd_count: int | None
+    open_handle_count: int | None
+    fd_limit_soft: int | None
+    fd_limit_hard: int | None
+    fd_usage_ratio: float | None
+    connection_count: int
+    connections_by_status: dict[str, int]
+    connections_by_protocol: dict[str, int]
+    connections_by_local_port: dict[str, int]
+    status: str
+    error: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 def _make_runtime_info_cache_key(
     *,
     include_assets_fs: bool,
@@ -184,7 +205,9 @@ async def _collect_database_info_async(
     )
 
 
-def _empty_asset_info(*, enabled: bool, upload_root: str, status: str, error: str = "") -> AssetInfo:
+def _empty_asset_info(
+    *, enabled: bool, upload_root: str, status: str, error: str = ""
+) -> AssetInfo:
     return AssetInfo(
         enabled=enabled,
         upload_root=upload_root,
@@ -259,7 +282,9 @@ def _collect_runtime_tool_info(
             error=str(exc),
         )
 
-    output = _first_output_line(completed.stdout) or _first_output_line(completed.stderr)
+    output = _first_output_line(completed.stdout) or _first_output_line(
+        completed.stderr
+    )
     if completed.returncode != 0:
         return RuntimeToolInfo(
             name=name,
@@ -268,7 +293,8 @@ def _collect_runtime_tool_info(
             available=False,
             status="unavailable",
             version=output,
-            error=output or f"Version check failed with exit code {completed.returncode}",
+            error=output
+            or f"Version check failed with exit code {completed.returncode}",
         )
 
     return RuntimeToolInfo(
@@ -278,6 +304,120 @@ def _collect_runtime_tool_info(
         available=True,
         status="ok",
         version=output,
+    )
+
+
+def _process_open_fd_count(process: psutil.Process) -> int | None:
+    if hasattr(process, "num_fds"):
+        return int(process.num_fds())
+    return None
+
+
+def _process_open_handle_count(process: psutil.Process) -> int | None:
+    if hasattr(process, "num_handles"):
+        return int(process.num_handles())
+    return None
+
+
+def _process_fd_limits(process: psutil.Process) -> tuple[int | None, int | None]:
+    if not hasattr(process, "rlimit") or not hasattr(psutil, "RLIMIT_NOFILE"):
+        return None, None
+
+    soft, hard = process.rlimit(psutil.RLIMIT_NOFILE)
+    return int(soft), int(hard)
+
+
+def _connection_protocol(conn: Any) -> str:
+    if conn.family == socket.AF_INET:
+        family = "tcp4" if conn.type == socket.SOCK_STREAM else "udp4"
+    elif conn.family == socket.AF_INET6:
+        family = "tcp6" if conn.type == socket.SOCK_STREAM else "udp6"
+    else:
+        family = str(conn.family)
+
+    if conn.type == socket.SOCK_STREAM:
+        return family
+    if conn.type == socket.SOCK_DGRAM:
+        return family
+    return f"{family}/{conn.type}"
+
+
+def _connection_local_port(conn: Any) -> str | None:
+    laddr = getattr(conn, "laddr", None)
+    if not laddr:
+        return None
+
+    if isinstance(laddr, tuple) and len(laddr) >= 2:
+        return str(laddr[1])
+
+    port = getattr(laddr, "port", None)
+    if port is not None:
+        return str(port)
+    return None
+
+
+def _increment(counter: dict[str, int], key: str) -> None:
+    counter[key] = counter.get(key, 0) + 1
+
+
+def collect_file_descriptor_info() -> FileDescriptorInfo:
+    process = psutil.Process()
+    open_fd_count: int | None = None
+    open_handle_count: int | None = None
+    fd_limit_soft: int | None = None
+    fd_limit_hard: int | None = None
+    errors: list[str] = []
+
+    try:
+        open_fd_count = _process_open_fd_count(process)
+    except psutil.Error as exc:
+        errors.append(f"num_fds unavailable: {exc}")
+
+    try:
+        open_handle_count = _process_open_handle_count(process)
+    except psutil.Error as exc:
+        errors.append(f"num_handles unavailable: {exc}")
+
+    try:
+        fd_limit_soft, fd_limit_hard = _process_fd_limits(process)
+    except psutil.Error as exc:
+        errors.append(f"fd limit unavailable: {exc}")
+
+    try:
+        connections = process.net_connections(kind="inet")
+    except psutil.Error as exc:
+        connections = []
+        errors.append(f"net_connections unavailable: {exc}")
+
+    connections_by_status: dict[str, int] = {}
+    connections_by_protocol: dict[str, int] = {}
+    connections_by_local_port: dict[str, int] = {}
+
+    for conn in connections:
+        _increment(connections_by_status, conn.status or "NONE")
+        _increment(connections_by_protocol, _connection_protocol(conn))
+        local_port = _connection_local_port(conn)
+        if local_port is not None:
+            _increment(connections_by_local_port, local_port)
+
+    fd_usage_ratio = None
+    if open_fd_count is not None and fd_limit_soft:
+        fd_usage_ratio = round(open_fd_count / fd_limit_soft, 4)
+
+    status = "partial" if errors else "ok"
+    return FileDescriptorInfo(
+        pid=process.pid,
+        open_fd_count=open_fd_count,
+        open_handle_count=open_handle_count,
+        fd_limit_soft=fd_limit_soft,
+        fd_limit_hard=fd_limit_hard,
+        fd_usage_ratio=fd_usage_ratio,
+        connection_count=len(connections),
+        connections_by_status=dict(sorted(connections_by_status.items())),
+        connections_by_protocol=dict(sorted(connections_by_protocol.items())),
+        connections_by_local_port=dict(sorted(connections_by_local_port.items())),
+        status=status,
+        error="; ".join(errors),
     )
 
 
@@ -396,12 +536,22 @@ async def _collect_directory_stats_async(
     now = time.monotonic()
     cached = _fs_stats_cache.get(path_str)
     if cached and (now - cached[0]) < _FS_STATS_CACHE_TTL_SECONDS:
-        return cached[1], cached[2], cached[3], (time.perf_counter() - phase_start) * 1000
+        return (
+            cached[1],
+            cached[2],
+            cached[3],
+            (time.perf_counter() - phase_start) * 1000,
+        )
 
     total_size, file_count = await asyncio.to_thread(_collect_directory_stats, path_str)
     refresh_at = time.time() + _FS_STATS_CACHE_TTL_SECONDS
     _fs_stats_cache[path_str] = (now, total_size, file_count, refresh_at)
-    return total_size, file_count, refresh_at, (time.perf_counter() - phase_start) * 1000
+    return (
+        total_size,
+        file_count,
+        refresh_at,
+        (time.perf_counter() - phase_start) * 1000,
+    )
 
 
 async def _collect_asset_info_with_phase_async(
@@ -409,12 +559,20 @@ async def _collect_asset_info_with_phase_async(
     *,
     include_assets_fs: bool,
 ) -> tuple[AssetInfo, float, float]:
-    upload_root = fast_domain_config.files.resolve_upload_kind_path(
-        fast_domain_config.data_path,
-        "asset",
-    ) or ""
+    upload_root = (
+        fast_domain_config.files.resolve_upload_kind_path(
+            fast_domain_config.data_path,
+            "asset",
+        )
+        or ""
+    )
 
-    filesystem_size, file_count, filesystem_refresh_at, filesystem_elapsed_ms = await _collect_directory_stats_async(
+    (
+        filesystem_size,
+        file_count,
+        filesystem_refresh_at,
+        filesystem_elapsed_ms,
+    ) = await _collect_directory_stats_async(
         upload_root,
         include_assets_fs=include_assets_fs,
     )
@@ -431,9 +589,15 @@ async def _collect_asset_info_with_phase_async(
         asset_info.filesystem_size_bytes = filesystem_size
         asset_info.filesystem_size_text = format_size(filesystem_size)
         asset_info.filesystem_file_count = file_count
-        asset_info.filesystem_cache_refresh_at = _format_refresh_at(filesystem_refresh_at)
+        asset_info.filesystem_cache_refresh_at = _format_refresh_at(
+            filesystem_refresh_at
+        )
         asset_info.youtube_download = _collect_youtube_download_info()
-        return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+        return (
+            asset_info,
+            filesystem_elapsed_ms,
+            (time.perf_counter() - assets_start) * 1000,
+        )
 
     asset_info = AssetInfo(
         enabled=True,
@@ -445,7 +609,11 @@ async def _collect_asset_info_with_phase_async(
         youtube_download=_collect_youtube_download_info(),
         status="ok",
     )
-    return asset_info, filesystem_elapsed_ms, (time.perf_counter() - assets_start) * 1000
+    return (
+        asset_info,
+        filesystem_elapsed_ms,
+        (time.perf_counter() - assets_start) * 1000,
+    )
 
 
 async def collect_runtime_info(
@@ -493,13 +661,19 @@ async def collect_runtime_info(
     )
     database_elapsed_ms = (time.perf_counter() - database_start) * 1000
 
-    asset_info, assets_filesystem_elapsed_ms, assets_elapsed_ms = await _collect_asset_info_with_phase_async(
+    (
+        asset_info,
+        assets_filesystem_elapsed_ms,
+        assets_elapsed_ms,
+    ) = await _collect_asset_info_with_phase_async(
         session,
         include_assets_fs=include_assets_fs,
     )
 
     total_elapsed_ms = (time.perf_counter() - total_start) * 1000
-    logger.info("endpoint=/info phase=task_log_count elapsed_ms=%.2f", task_log_count_elapsed_ms)
+    logger.info(
+        "endpoint=/info phase=task_log_count elapsed_ms=%.2f", task_log_count_elapsed_ms
+    )
     logger.info("endpoint=/info phase=database elapsed_ms=%.2f", database_elapsed_ms)
     logger.info(
         "endpoint=/info phase=assets_filesystem elapsed_ms=%.2f",
@@ -538,7 +712,8 @@ def collect_runtime_info_sync() -> RuntimeInfo:
         upload_root=fast_domain_config.files.resolve_upload_kind_path(
             fast_domain_config.data_path,
             "asset",
-        ) or "",
+        )
+        or "",
         status="disabled" if not fast_domain_config.assets.enable else "ok",
         error="",
     )

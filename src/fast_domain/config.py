@@ -62,6 +62,9 @@ class FastDomainConfig(Config):
     model_import_strict: bool = field(default=False, init=False, repr=False)
 
     _server_port: int = field(default=8110)
+    uvicorn_timeout_keep_alive: int = field(default=5)
+    uvicorn_limit_concurrency: int | None = field(default=None)
+    uvicorn_backlog: int = field(default=2048)
 
     def init(self) -> None:
         super().init()
@@ -108,13 +111,55 @@ class FastDomainConfig(Config):
 
         self._server_port = value
 
+    def set_uvicorn_timeout_keep_alive(self, value: int) -> None:
+        self.uvicorn_timeout_keep_alive = self._validate_non_negative_int(
+            value,
+            "Uvicorn timeout_keep_alive",
+        )
+
+    def set_uvicorn_limit_concurrency(self, value: int | None) -> None:
+        if value is None:
+            self.uvicorn_limit_concurrency = None
+            return
+        self.uvicorn_limit_concurrency = self._validate_positive_int(
+            value,
+            "Uvicorn limit_concurrency",
+        )
+
+    def set_uvicorn_backlog(self, value: int) -> None:
+        self.uvicorn_backlog = self._validate_positive_int(value, "Uvicorn backlog")
+
+    @staticmethod
+    def _validate_positive_int(value: int, label: str) -> int:
+        try:
+            candidate = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} must be an integer") from exc
+
+        if candidate <= 0:
+            raise ValueError(f"{label} must be greater than 0")
+        return candidate
+
+    @staticmethod
+    def _validate_non_negative_int(value: int, label: str) -> int:
+        try:
+            candidate = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{label} must be an integer") from exc
+
+        if candidate < 0:
+            raise ValueError(f"{label} must be greater than or equal to 0")
+        return candidate
+
     def get_router_paths(self) -> list[str]:
         paths: list[str] = []
 
         if self.router_paths:
             if isinstance(self.router_paths, str):
                 if "," in self.router_paths:
-                    paths = [s.strip() for s in self.router_paths.split(",") if s.strip()]
+                    paths = [
+                        s.strip() for s in self.router_paths.split(",") if s.strip()
+                    ]
                 else:
                     paths = [self.router_paths]
             else:

@@ -9,6 +9,11 @@ REPOM_RUNTIME_ENV_NAMES = (
     "DATABASE_URL",
     "SQLALCHEMY_ECHO",
     "SQLALCHEMY_ECHO_LEVEL",
+    "SQLALCHEMY_POOL_SIZE",
+    "SQLALCHEMY_MAX_OVERFLOW",
+    "SQLALCHEMY_POOL_TIMEOUT",
+    "SQLALCHEMY_POOL_RECYCLE",
+    "SQLALCHEMY_POOL_PRE_PING",
     "POSTGRES_USER",
     "POSTGRES_PASSWORD",
     "POSTGRES_HOST",
@@ -32,6 +37,13 @@ DOCKER_AUTOSTART_ENV_NAMES = (
     "FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT",
 )
 
+SERVER_ENV_NAMES = (
+    "FAST_DOMAIN_SERVER_PORT",
+    "FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE",
+    "FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY",
+    "FAST_DOMAIN_UVICORN_BACKLOG",
+)
+
 
 def _clear_repom_runtime_env(monkeypatch) -> None:
     for name in REPOM_RUNTIME_ENV_NAMES:
@@ -40,6 +52,11 @@ def _clear_repom_runtime_env(monkeypatch) -> None:
 
 def _clear_docker_autostart_env(monkeypatch) -> None:
     for name in DOCKER_AUTOSTART_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def _clear_server_env(monkeypatch) -> None:
+    for name in SERVER_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
 
 
@@ -266,11 +283,45 @@ def test_hook_config_applies_server_port_env(monkeypatch) -> None:
     from fast_domain.config import FastDomainConfig
     from fast_domain.config_hook import hook_config
 
+    _clear_server_env(monkeypatch)
     monkeypatch.setenv("FAST_DOMAIN_SERVER_PORT", "8111")
 
     config = hook_config(FastDomainConfig())
 
     assert config.server_port == 8111
+
+
+def test_hook_config_applies_uvicorn_tuning_env(monkeypatch) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setenv("FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE", "2")
+    monkeypatch.setenv("FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY", "128")
+    monkeypatch.setenv("FAST_DOMAIN_UVICORN_BACKLOG", "256")
+
+    config = hook_config(FastDomainConfig())
+
+    assert config.uvicorn_timeout_keep_alive == 2
+    assert config.uvicorn_limit_concurrency == 128
+    assert config.uvicorn_backlog == 256
+
+
+def test_hook_config_rejects_invalid_uvicorn_tuning_env(monkeypatch) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setenv("FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY", "0")
+
+    try:
+        hook_config(FastDomainConfig())
+    except ValueError as exc:
+        assert "FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY must be greater than 0" in str(
+            exc
+        )
+    else:
+        raise AssertionError("Expected ValueError")
 
 
 def test_hook_config_applies_repom_database_env_overrides(monkeypatch) -> None:
@@ -284,6 +335,11 @@ def test_hook_config_applies_repom_database_env_overrides(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://ignored")
     monkeypatch.setenv("SQLALCHEMY_ECHO", "true")
     monkeypatch.setenv("SQLALCHEMY_ECHO_LEVEL", "DEBUG")
+    monkeypatch.setenv("SQLALCHEMY_POOL_SIZE", "14")
+    monkeypatch.setenv("SQLALCHEMY_MAX_OVERFLOW", "4")
+    monkeypatch.setenv("SQLALCHEMY_POOL_TIMEOUT", "6")
+    monkeypatch.setenv("SQLALCHEMY_POOL_RECYCLE", "180")
+    monkeypatch.setenv("SQLALCHEMY_POOL_PRE_PING", "false")
 
     config = hook_config(RepomConfig())
 
@@ -291,6 +347,11 @@ def test_hook_config_applies_repom_database_env_overrides(monkeypatch) -> None:
     assert config.db_url == "sqlite:///custom.sqlite3"
     assert config.enable_sqlalchemy_echo is True
     assert config.sqlalchemy_echo_level == "DEBUG"
+    assert config.db_pool_size == 14
+    assert config.db_max_overflow == 4
+    assert config.db_pool_timeout == 6
+    assert config.db_pool_recycle == 180
+    assert config.db_pool_pre_ping is False
 
 
 def test_hook_config_applies_repom_postgres_env_overrides(monkeypatch) -> None:

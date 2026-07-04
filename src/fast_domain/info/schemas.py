@@ -60,3 +60,18 @@ class RuntimeInfoResponse(BaseModel):
     app: AppInfoResponse
     database: DatabaseInfoResponse
     assets: AssetInfoResponse
+
+
+class FileDescriptorInfoResponse(BaseModel):
+    pid: int
+    open_fd_count: int | None
+    open_handle_count: int | None
+    fd_limit_soft: int | None
+    fd_limit_hard: int | None
+    fd_usage_ratio: float | None
+    connection_count: int
+    connections_by_status: dict[str, int] = Field(default_factory=dict)
+    connections_by_protocol: dict[str, int] = Field(default_factory=dict)
+    connections_by_local_port: dict[str, int] = Field(default_factory=dict)
+    status: str
+    error: str = ""

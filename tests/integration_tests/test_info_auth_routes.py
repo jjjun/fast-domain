@@ -29,6 +29,9 @@ def test_info_requires_admin_authentication(info_auth_client: TestClient):
     response = info_auth_client.get("/info")
     assert response.status_code == 401
 
+    fd_response = info_auth_client.get("/info/fds")
+    assert fd_response.status_code == 401
+
 
 def test_info_forbids_non_admin_user(info_auth_client: TestClient):
     user_auth = create_test_user_with_role(
@@ -45,6 +48,14 @@ def test_info_forbids_non_admin_user(info_auth_client: TestClient):
     )
     assert response.status_code == 403
 
+    fd_response = authenticated_request(
+        info_auth_client,
+        "GET",
+        "/info/fds",
+        user_auth["access_token"],
+    )
+    assert fd_response.status_code == 403
+
 
 def test_info_allows_admin_user(info_auth_client: TestClient):
     admin_auth = create_test_user_with_role(
@@ -60,3 +71,11 @@ def test_info_allows_admin_user(info_auth_client: TestClient):
         admin_auth["access_token"],
     )
     assert response.status_code == 200
+
+    fd_response = authenticated_request(
+        info_auth_client,
+        "GET",
+        "/info/fds",
+        admin_auth["access_token"],
+    )
+    assert fd_response.status_code == 200

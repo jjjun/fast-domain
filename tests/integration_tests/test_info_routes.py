@@ -184,9 +184,13 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     await async_db_test.commit()
 
     def _raise_if_called(_: str):
-        raise AssertionError("filesystem scan must be skipped when include_assets_fs=false")
+        raise AssertionError(
+            "filesystem scan must be skipped when include_assets_fs=false"
+        )
 
-    monkeypatch.setattr("fast_domain.info.service._collect_directory_stats", _raise_if_called)
+    monkeypatch.setattr(
+        "fast_domain.info.service._collect_directory_stats", _raise_if_called
+    )
 
     response = info_api_client.get("/info?include_assets_fs=false")
     assert response.status_code == 200
@@ -206,6 +210,42 @@ async def test_get_info_accepts_include_database_size_query(info_api_client):
     assert response.status_code == 200
     data = response.json()
     assert "database" in data
+
+
+def test_get_info_fds_returns_file_descriptor_breakdown(
+    info_api_client,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from fast_domain.info.api import routes
+    from fast_domain.info.service import FileDescriptorInfo
+
+    monkeypatch.setattr(
+        routes,
+        "collect_file_descriptor_info",
+        lambda: FileDescriptorInfo(
+            pid=123,
+            open_fd_count=42,
+            open_handle_count=None,
+            fd_limit_soft=1024,
+            fd_limit_hard=4096,
+            fd_usage_ratio=0.041,
+            connection_count=3,
+            connections_by_status={"ESTABLISHED": 2, "LISTEN": 1},
+            connections_by_protocol={"tcp4": 3},
+            connections_by_local_port={"8110": 3},
+            status="ok",
+        ),
+    )
+
+    response = info_api_client.get("/info/fds")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["pid"] == 123
+    assert data["open_fd_count"] == 42
+    assert data["fd_limit_soft"] == 1024
+    assert data["connections_by_status"] == {"ESTABLISHED": 2, "LISTEN": 1}
+    assert data["connections_by_local_port"] == {"8110": 3}
 
 
 @pytest.mark.asyncio
@@ -234,10 +274,22 @@ async def test_get_info_uses_response_cache_for_identical_queries(
             include_assets_fs=include_assets_fs,
         )
 
-    monkeypatch.setattr(service, "_collect_database_info_async_original", service._collect_database_info_async, raising=False)
-    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async_original", service._collect_asset_info_with_phase_async, raising=False)
+    monkeypatch.setattr(
+        service,
+        "_collect_database_info_async_original",
+        service._collect_database_info_async,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        service,
+        "_collect_asset_info_with_phase_async_original",
+        service._collect_asset_info_with_phase_async,
+        raising=False,
+    )
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
-    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+    monkeypatch.setattr(
+        service, "_collect_asset_info_with_phase_async", fake_asset_info
+    )
 
     first = info_api_client.get("/info")
     second = info_api_client.get("/info")
@@ -246,7 +298,10 @@ async def test_get_info_uses_response_cache_for_identical_queries(
     assert second.status_code == 200
     assert database_calls == 1
     assert assets_calls == 1
-    assert first.json()["response_cache_refresh_at"] == second.json()["response_cache_refresh_at"]
+    assert (
+        first.json()["response_cache_refresh_at"]
+        == second.json()["response_cache_refresh_at"]
+    )
 
 
 @pytest.mark.asyncio
@@ -265,7 +320,12 @@ async def test_get_info_separates_response_cache_by_query_parameters(
             include_database_size=include_database_size,
         )
 
-    monkeypatch.setattr(service, "_collect_database_info_async_original", service._collect_database_info_async, raising=False)
+    monkeypatch.setattr(
+        service,
+        "_collect_database_info_async_original",
+        service._collect_database_info_async,
+        raising=False,
+    )
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
 
     first = info_api_client.get("/info?include_database_size=false")
@@ -274,4 +334,7 @@ async def test_get_info_separates_response_cache_by_query_parameters(
     assert first.status_code == 200
     assert second.status_code == 200
     assert database_flags == [False, True]
-    assert first.json()["response_cache_refresh_at"] != second.json()["response_cache_refresh_at"]
+    assert (
+        first.json()["response_cache_refresh_at"]
+        != second.json()["response_cache_refresh_at"]
+    )

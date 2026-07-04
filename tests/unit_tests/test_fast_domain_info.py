@@ -6,6 +6,7 @@ Testing Guide: docs/guides/testing/README.md
 
 from __future__ import annotations
 
+import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -15,6 +16,7 @@ from fast_domain.info.service import (
     AppInfo,
     AssetInfo,
     DatabaseInfo,
+    FileDescriptorInfo,
     RuntimeInfo,
     RuntimeToolInfo,
     YoutubeDownloadInfo,
@@ -70,9 +72,15 @@ def _restore_youtube_download_config(snapshot):
     from fast_domain.config import config
 
     config.assets.youtube_download_enabled = snapshot["youtube_download_enabled"]
-    config.assets.youtube_download_ytdlp_binary = snapshot["youtube_download_ytdlp_binary"]
-    config.assets.youtube_download_ffmpeg_binary = snapshot["youtube_download_ffmpeg_binary"]
-    config.assets.youtube_download_ffprobe_binary = snapshot["youtube_download_ffprobe_binary"]
+    config.assets.youtube_download_ytdlp_binary = snapshot[
+        "youtube_download_ytdlp_binary"
+    ]
+    config.assets.youtube_download_ffmpeg_binary = snapshot[
+        "youtube_download_ffmpeg_binary"
+    ]
+    config.assets.youtube_download_ffprobe_binary = snapshot[
+        "youtube_download_ffprobe_binary"
+    ]
 
 
 def _sample_runtime_info() -> RuntimeInfo:
@@ -120,6 +128,22 @@ def _sample_runtime_info() -> RuntimeInfo:
     )
 
 
+def _sample_fd_info() -> FileDescriptorInfo:
+    return FileDescriptorInfo(
+        pid=123,
+        open_fd_count=42,
+        open_handle_count=None,
+        fd_limit_soft=1024,
+        fd_limit_hard=4096,
+        fd_usage_ratio=0.041,
+        connection_count=3,
+        connections_by_status={"ESTABLISHED": 2, "LISTEN": 1},
+        connections_by_protocol={"tcp4": 3},
+        connections_by_local_port={"8110": 3},
+        status="ok",
+    )
+
+
 def test_display_info_with_arq_enabled(monkeypatch, capsys):
     from fast_domain.config import config
     from fast_domain.info import cli
@@ -130,6 +154,7 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         config.arq.redis_docker_start_timeout = 10
 
         monkeypatch.setattr(cli, "collect_runtime_info_sync", _sample_runtime_info)
+        monkeypatch.setattr(cli, "collect_file_descriptor_info", _sample_fd_info)
         monkeypatch.setattr(cli, "test_redis_connection", lambda: "Connected")
 
         cli.display_info()
@@ -149,6 +174,9 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "[Arq Configuration]" in out
         assert "Docker Start Wait : 10" in out
         assert "Redis Status      : Connected" in out
+        assert "[File Descriptors]" in out
+        assert "Open FDs          : 42" in out
+        assert "By Status         : {'ESTABLISHED': 2, 'LISTEN': 1}" in out
     finally:
         _restore_arq_config(snapshot)
 
@@ -164,6 +192,7 @@ def test_display_info_with_arq_disabled(monkeypatch, capsys):
         runtime_info.app.arq_enabled = False
 
         monkeypatch.setattr(cli, "collect_runtime_info_sync", lambda: runtime_info)
+        monkeypatch.setattr(cli, "collect_file_descriptor_info", _sample_fd_info)
         monkeypatch.setattr(cli, "test_redis_connection", lambda: "Not enabled")
 
         cli.display_info()
@@ -243,6 +272,56 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
         _restore_youtube_download_config(snapshot)
 
 
+def test_collect_file_descriptor_info_counts_connections(monkeypatch):
+    from fast_domain.info import service
+
+    class FakeProcess:
+        pid = 4321
+
+        def num_fds(self):
+            return 100
+
+        def rlimit(self, _resource):
+            return 1024, 4096
+
+        def net_connections(self, *, kind: str):
+            assert kind == "inet"
+            return [
+                SimpleNamespace(
+                    family=socket.AF_INET,
+                    type=socket.SOCK_STREAM,
+                    status="ESTABLISHED",
+                    laddr=("127.0.0.1", 8110),
+                ),
+                SimpleNamespace(
+                    family=socket.AF_INET,
+                    type=socket.SOCK_STREAM,
+                    status="ESTABLISHED",
+                    laddr=("127.0.0.1", 8110),
+                ),
+                SimpleNamespace(
+                    family=socket.AF_INET6,
+                    type=socket.SOCK_STREAM,
+                    status="LISTEN",
+                    laddr=("::", 8110),
+                ),
+            ]
+
+    monkeypatch.setattr(service.psutil, "Process", lambda: FakeProcess())
+    monkeypatch.setattr(service.psutil, "RLIMIT_NOFILE", object(), raising=False)
+
+    info = service.collect_file_descriptor_info()
+
+    assert info.pid == 4321
+    assert info.open_fd_count == 100
+    assert info.fd_limit_soft == 1024
+    assert info.fd_usage_ratio == 0.0977
+    assert info.connection_count == 3
+    assert info.connections_by_status == {"ESTABLISHED": 2, "LISTEN": 1}
+    assert info.connections_by_protocol == {"tcp4": 2, "tcp6": 1}
+    assert info.connections_by_local_port == {"8110": 3}
+
+
 @pytest.mark.asyncio
 async def test_collect_database_info_async_unsupported_backend_uses_db_url(monkeypatch):
     from fast_domain.info.service import _collect_database_info_async
@@ -262,7 +341,9 @@ async def test_collect_database_info_async_unsupported_backend_uses_db_url(monke
 
 
 @pytest.mark.asyncio
-async def test_collect_database_info_async_postgres_skips_size_query_by_default(monkeypatch):
+async def test_collect_database_info_async_postgres_skips_size_query_by_default(
+    monkeypatch,
+):
     from fast_domain.info.service import _collect_database_info_async
 
     fake_config = SimpleNamespace(
@@ -316,7 +397,9 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
     session = AsyncMock()
     session.execute.return_value = second_result
 
-    expired_now = service.time.monotonic() - service._TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
+    expired_now = (
+        service.time.monotonic() - service._TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
+    )
     service._task_log_count_cache = (expired_now, 7)
 
     refreshed = await service._collect_task_log_count_async(session)
@@ -326,7 +409,9 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
 
 
 @pytest.mark.asyncio
-async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cached_value(monkeypatch):
+async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cached_value(
+    monkeypatch,
+):
     from fast_domain.info import service
 
     monotonic_now = 1000.0
@@ -347,20 +432,32 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
     monkeypatch.setattr(service.time, "time", fake_time)
     monkeypatch.setattr(service, "_collect_directory_stats", fake_collect)
 
-    first_size, first_count, first_refresh_at, _ = await service._collect_directory_stats_async(
+    (
+        first_size,
+        first_count,
+        first_refresh_at,
+        _,
+    ) = await service._collect_directory_stats_async(
         "/tmp/assets",
         include_assets_fs=True,
     )
     monotonic_now += 60.0
     wall_clock_now += 60.0
-    second_size, second_count, second_refresh_at, _ = await service._collect_directory_stats_async(
+    (
+        second_size,
+        second_count,
+        second_refresh_at,
+        _,
+    ) = await service._collect_directory_stats_async(
         "/tmp/assets",
         include_assets_fs=True,
     )
 
     assert first_size == 300
     assert first_count == 2
-    assert first_refresh_at == wall_clock_now - 60.0 + service._FS_STATS_CACHE_TTL_SECONDS
+    assert (
+        first_refresh_at == wall_clock_now - 60.0 + service._FS_STATS_CACHE_TTL_SECONDS
+    )
     assert second_size == 300
     assert second_count == 2
     assert second_refresh_at == first_refresh_at
@@ -429,7 +526,9 @@ async def test_collect_runtime_info_uses_response_cache_for_same_query(monkeypat
 
     monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
-    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+    monkeypatch.setattr(
+        service, "_collect_asset_info_with_phase_async", fake_asset_info
+    )
 
     first = await service.collect_runtime_info(
         session=None,
@@ -487,7 +586,9 @@ async def test_collect_runtime_info_separates_response_cache_by_query(monkeypatc
 
     monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
-    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+    monkeypatch.setattr(
+        service, "_collect_asset_info_with_phase_async", fake_asset_info
+    )
 
     await service.collect_runtime_info(
         session=None,
@@ -556,7 +657,9 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
     monkeypatch.setattr(service.time, "time", fake_time)
     monkeypatch.setattr(service, "_collect_task_log_count_async", fake_task_log_count)
     monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
-    monkeypatch.setattr(service, "_collect_asset_info_with_phase_async", fake_asset_info)
+    monkeypatch.setattr(
+        service, "_collect_asset_info_with_phase_async", fake_asset_info
+    )
 
     first = await service.collect_runtime_info(
         session=None,

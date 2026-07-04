@@ -10,9 +10,61 @@ deploying a package that uses fast-domain.
 - `config.exec_env == "dev"` enables uvicorn reload.
 - Any other `config.exec_env` value, including `prod` and `production`, disables uvicorn reload.
 - The server binds to `0.0.0.0` and uses `config.server_port`.
+- Uvicorn resource knobs are passed from `config.uvicorn_timeout_keep_alive`,
+  `config.uvicorn_limit_concurrency`, and `config.uvicorn_backlog`.
 
 For production, set `EXEC_ENV=prod` or set `config.exec_env = "production"` in
 the consumer project's `CONFIG_HOOK`.
+
+Review these settings for API deployments with many short-lived clients:
+
+```python
+def hook_config(config):
+    config.exec_env = "production"
+    config.set_uvicorn_timeout_keep_alive(2)
+    config.set_uvicorn_limit_concurrency(500)
+    config.set_uvicorn_backlog(512)
+    return config
+```
+
+The same values can be set through environment variables:
+
+```env
+FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE=2
+FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY=500
+FAST_DOMAIN_UVICORN_BACKLOG=512
+```
+
+## Runtime FD Diagnostics
+
+`GET /info/fds` is an admin-only diagnostic endpoint. It reports the current
+process fd or handle count, the soft/hard fd limit when available, and
+connection counts grouped by status, protocol, and local port. Use it during
+incidents to distinguish idle keep-alive pressure from long-lived streaming
+connections and other open descriptors.
+
+The same breakdown is printed by `uv run fast-domain-info`.
+
+## File Descriptor Budget
+
+Set the service manager fd limit above the worst-case per-worker demand:
+
+```text
+fd_limit >= uvicorn_limit_concurrency + database_pool + redis_pool + workers +
+            open_files + safety_margin
+```
+
+For a single API worker, reserve at least one fd per concurrent client
+connection, plus database and Redis sockets, log files, subprocess pipes, and a
+safety margin of 20-30 percent. When `uvicorn_limit_concurrency` is unset, the
+worker can accept connections until OS or process limits intervene, so the
+systemd `LimitNOFILE` value becomes the practical ceiling.
+
+For production, prefer setting both:
+
+- `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` below the service fd soft limit.
+- The service manager fd limit, for example systemd `LimitNOFILE`, above that
+  calculated budget.
 
 ## Docs And OpenAPI Exposure
 

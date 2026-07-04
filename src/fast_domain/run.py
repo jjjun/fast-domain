@@ -1,4 +1,5 @@
 """Entry point for running the FastAPI application with uvicorn."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,6 +35,9 @@ def main() -> None:
         reload=is_dev,
         reload_dirs=_get_reload_dirs() if is_dev else None,
         timeout_graceful_shutdown=5,
+        timeout_keep_alive=default_config.uvicorn_timeout_keep_alive,
+        limit_concurrency=default_config.uvicorn_limit_concurrency,
+        backlog=default_config.uvicorn_backlog,
     )
 
 

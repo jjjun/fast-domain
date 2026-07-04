@@ -248,6 +248,9 @@ fast-domain runtime env overrides:
 | Environment variable | Applied config value | Main use |
 |---|---|---|
 | `FAST_DOMAIN_SERVER_PORT` | `config.server_port` | Avoid port conflicts or point runtime E2E scripts at a different server port |
+| `FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE` | `config.uvicorn_timeout_keep_alive` | Reduce idle HTTP keep-alive socket retention under high client churn |
+| `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` | `config.uvicorn_limit_concurrency` | Bound concurrent accepted connections/tasks before fd pressure wedges the worker |
+| `FAST_DOMAIN_UVICORN_BACKLOG` | `config.uvicorn_backlog` | Tune the socket listen backlog for the deployment's traffic and kernel limits |
 | `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
 | `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | Switch the worker module used by invoke tasks |
@@ -275,6 +278,11 @@ Called helpers:
 | `DATABASE_URL` | `config.db_url` | Integrate with environments that expose a generic DB URL |
 | `SQLALCHEMY_ECHO` | `config.enable_sqlalchemy_echo` | Temporarily enable SQLAlchemy query logging |
 | `SQLALCHEMY_ECHO_LEVEL` | `config.sqlalchemy_echo_level` | Switch SQLAlchemy query log detail level |
+| `SQLALCHEMY_POOL_SIZE` | `config.db_pool_size` | Set SQLAlchemy QueuePool base connection count |
+| `SQLALCHEMY_MAX_OVERFLOW` | `config.db_max_overflow` | Set additional overflow connections above pool size |
+| `SQLALCHEMY_POOL_TIMEOUT` | `config.db_pool_timeout` | Set seconds to wait for a pooled connection before timeout |
+| `SQLALCHEMY_POOL_RECYCLE` | `config.db_pool_recycle` | Recycle pooled connections after this many seconds. `-1` disables recycle |
+| `SQLALCHEMY_POOL_PRE_PING` | `config.db_pool_pre_ping` | Enable or disable connection liveness checks before checkout |
 | `POSTGRES_USER` | `config.postgres.user` | Inject the PostgreSQL user |
 | `POSTGRES_PASSWORD` | `config.postgres.password` | Inject the PostgreSQL password from secrets |
 | `POSTGRES_HOST` | `config.postgres.host` | Switch to an external PostgreSQL host |
@@ -305,6 +313,14 @@ Point an E2E script at a server running on another port:
 FAST_DOMAIN_SERVER_PORT=9000 uv run e2e video --cases all
 ```
 
+Bound a production API worker's socket pressure:
+
+```env
+FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE=2
+FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY=500
+FAST_DOMAIN_UVICORN_BACKLOG=512
+```
+
 Override the worker module used by invoke tasks:
 
 ```bash
@@ -327,6 +343,16 @@ POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 REDIS_HOST=localhost
 REDIS_PORT=6379
+```
+
+Tune SQLAlchemy pool behavior for a DB-backed API worker:
+
+```env
+SQLALCHEMY_POOL_SIZE=20
+SQLALCHEMY_MAX_OVERFLOW=20
+SQLALCHEMY_POOL_TIMEOUT=10
+SQLALCHEMY_POOL_RECYCLE=1800
+SQLALCHEMY_POOL_PRE_PING=true
 ```
 
 ### Notes
@@ -392,7 +418,7 @@ src/fast_domain/
 | `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
 | `config_hooks/docker_autostart.py` | `apply_docker_autostart_env_overrides(config)` | Docker auto-start と timeout を環境変数から上書きする |
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
-| `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` を環境変数から上書きする |
+| `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` and `FAST_DOMAIN_UVICORN_*` runtime overrides |
 
 `src/fast_domain/config_hook.py` の `_apply_repom_env_overrides(config)` は repom の
 runtime env override helper をまとめて呼ぶ内部関数です。fast-domain 自前 helper ではなく、

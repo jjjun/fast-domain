@@ -5,8 +5,8 @@ from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth.dependencies import get_current_user_with_role
-from fast_domain.info.schemas import RuntimeInfoResponse
-from fast_domain.info.service import collect_runtime_info
+from fast_domain.info.schemas import FileDescriptorInfoResponse, RuntimeInfoResponse
+from fast_domain.info.service import collect_file_descriptor_info, collect_runtime_info
 
 router = APIRouter(
     tags=["Info"],
@@ -31,4 +31,10 @@ async def get_runtime_info(
         include_assets_fs=include_assets_fs,
         include_database_size=include_database_size,
     )
+    return info.to_dict()
+
+
+@router.get("/info/fds", response_model=FileDescriptorInfoResponse)
+async def get_file_descriptor_info():
+    info = collect_file_descriptor_info()
     return info.to_dict()

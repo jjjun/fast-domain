@@ -1,4 +1,5 @@
 """Unit tests for FastDomainConfig."""
+
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,9 @@ def test_config_initialization():
     assert config.router_paths is None
     assert config.db.postgres_docker_auto_start is False
     assert config.db.postgres_docker_start_timeout == 30
+    assert config.uvicorn_timeout_keep_alive == 5
+    assert config.uvicorn_limit_concurrency is None
+    assert config.uvicorn_backlog == 2048
 
 
 def test_router_paths_single():
@@ -58,11 +62,19 @@ def test_add_router_path():
     assert config.get_router_paths() == ["src.routes", "fast_domain.info.api"]
 
     config.add_router_path("myapp.api")
-    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info.api"]
+    assert config.get_router_paths() == [
+        "src.routes",
+        "myapp.api",
+        "fast_domain.info.api",
+    ]
 
     # Should not add duplicate
     config.add_router_path("src.routes")
-    assert config.get_router_paths() == ["src.routes", "myapp.api", "fast_domain.info.api"]
+    assert config.get_router_paths() == [
+        "src.routes",
+        "myapp.api",
+        "fast_domain.info.api",
+    ]
 
 
 def test_info_router_is_auto_registered_by_default():
@@ -168,6 +180,35 @@ def test_server_port_validation():
     # Invalid type
     with pytest.raises(ValueError, match="Server port must be an integer"):
         config.server_port = "invalid"
+
+
+def test_uvicorn_tuning_validation():
+    config = FastDomainConfig()
+
+    config.set_uvicorn_timeout_keep_alive(0)
+    config.set_uvicorn_limit_concurrency(100)
+    config.set_uvicorn_backlog(512)
+
+    assert config.uvicorn_timeout_keep_alive == 0
+    assert config.uvicorn_limit_concurrency == 100
+    assert config.uvicorn_backlog == 512
+
+    config.set_uvicorn_limit_concurrency(None)
+    assert config.uvicorn_limit_concurrency is None
+
+    with pytest.raises(
+        ValueError,
+        match="Uvicorn timeout_keep_alive must be greater than or equal to 0",
+    ):
+        config.set_uvicorn_timeout_keep_alive(-1)
+
+    with pytest.raises(
+        ValueError, match="Uvicorn limit_concurrency must be greater than 0"
+    ):
+        config.set_uvicorn_limit_concurrency(0)
+
+    with pytest.raises(ValueError, match="Uvicorn backlog must be greater than 0"):
+        config.set_uvicorn_backlog(0)
 
 
 def test_application_exposure_defaults():

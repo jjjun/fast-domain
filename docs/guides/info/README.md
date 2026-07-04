@@ -1,5 +1,8 @@
 # Runtime Info Guide
 
+`GET /info/fds` provides process fd and socket diagnostics for production
+incidents.
+
 `fast_domain.info` は runtime 情報を確認するための feature です。主な入口は `GET /info` API と `fast-domain-info` CLI です。
 
 ## 実装の入口
@@ -88,6 +91,36 @@ admin 専用 endpoint です。
   は維持されています
 - そのため現状は「全体レスポンス cache の上に、重い項目の個別 cache がある」構成です
 
+### `GET /info/fds`
+
+Admin-only endpoint for process descriptor diagnostics.
+
+Expected auth:
+
+- unauthenticated: `401`
+- authenticated user: `403`
+- authenticated admin: `200`
+
+Main response fields:
+
+- `pid`
+- `open_fd_count`
+- `open_handle_count`
+- `fd_limit_soft`
+- `fd_limit_hard`
+- `fd_usage_ratio`
+- `connection_count`
+- `connections_by_status`
+- `connections_by_protocol`
+- `connections_by_local_port`
+- `status`
+- `error`
+
+Use this endpoint during socket/fd pressure incidents to distinguish
+`ESTABLISHED`, `TIME_WAIT`, `LISTEN`, and other connection states for the
+current worker process. The endpoint groups by local port but does not return
+remote client addresses.
+
 ## CLI
 
 ```bash
@@ -106,6 +139,9 @@ YouTube download 機能に必要な `yt-dlp` / `ffmpeg` / `ffprobe` は CLI の
 解決された実行パス、version check の実行結果、`ok` / `missing` /
 `unavailable` の状態を持ちます。`config.assets.youtube_download_enabled=True`
 で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。
+
+The CLI also prints a `[File Descriptors]` section with the same process fd and
+connection breakdown as `GET /info/fds`.
 
 ## 運用メモ
 
