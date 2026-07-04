@@ -6,10 +6,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from repom.database import _db_manager
+from sqlalchemy import delete, text
 
+from fast_domain.auth.models import User
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.testing import authenticated_request, create_test_user_with_role
+from tests.factories import UserFactory
 
 
 @pytest.fixture
@@ -109,6 +112,68 @@ def test_task_logs_require_admin_user(
         admin_auth["access_token"],
     )
     assert allowed.status_code == 200
+
+
+def test_task_logs_and_auth_me_leave_no_idle_postgres_transactions(
+    setup_task_logs_table,
+):
+    engine = _db_manager.get_sync_engine()
+    if engine.dialect.name != "postgresql":
+        pytest.skip("pg_stat_activity regression check requires PostgreSQL")
+
+    email = "idle-session-admin@example.com"
+    password = "adminpass123"
+    admin = UserFactory.with_password(password, email=email, role="admin")
+
+    with _db_manager.get_sync_transaction() as session:
+        session.execute(delete(User).where(User.email == email))
+        session.add(admin)
+        session.add(TaskLog(task_name="idle.check", status="success"))
+
+    app = FastAPI()
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.invoke.api.routes import create_task_router
+
+    app.include_router(create_auth_router())
+    app.include_router(create_task_router())
+    client = TestClient(app)
+
+    login_response = client.post(
+        "/auth/login",
+        data={"username": email, "password": password},
+    )
+    assert login_response.status_code == 200
+    token = login_response.json()["access_token"]
+
+    task_logs_response = authenticated_request(
+        client,
+        "GET",
+        "/tasks/logs",
+        token,
+    )
+    assert task_logs_response.status_code == 200
+
+    me_response = authenticated_request(client, "GET", "/auth/me", token)
+    assert me_response.status_code == 200
+
+    with _db_manager.get_sync_session() as session:
+        idle_count = session.execute(
+            text(
+                """
+                SELECT count(*)
+                FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND pid <> pg_backend_pid()
+                  AND state = 'idle in transaction'
+                  AND (
+                    query ILIKE '%task_logs%'
+                    OR query ILIKE '%auth_users%'
+                  )
+                """
+            )
+        ).scalar_one()
+
+    assert idle_count == 0
 
 
 def test_task_run_requires_admin_user(invoke_auth_client: TestClient):

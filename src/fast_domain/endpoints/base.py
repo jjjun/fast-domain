@@ -56,11 +56,7 @@ def _hide_parameter_from_signature(
 ) -> inspect.Signature:
     """Hide a parameter from function signature for FastAPI inspection."""
     sig = inspect.signature(func)
-    new_params = [
-        param
-        for name, param in sig.parameters.items()
-        if name != param_name
-    ]
+    new_params = [param for name, param in sig.parameters.items() if name != param_name]
     new_sig = sig.replace(parameters=new_params)
 
     func.__signature__ = new_sig
@@ -203,12 +199,14 @@ async def _fetch_model_by_lookup_async(
 
     if session is not None:
         repo = create_repository_instance(repository_class, session)
-    else:
-        async with _db_manager.get_async_session() as session:
-            repo = create_repository_instance(repository_class, session)
-    model = await repo.get_by(lookup_field, lookup_value, single=True)
+        model = await repo.get_by(lookup_field, lookup_value, single=True)
+        _raise_if_model_missing(repo, model)
+        return repo, model
 
-    _raise_if_model_missing(repo, model)
+    async with _db_manager.get_async_session() as session:
+        repo = create_repository_instance(repository_class, session)
+        model = await repo.get_by(lookup_field, lookup_value, single=True)
+        _raise_if_model_missing(repo, model)
 
     return repo, model
 
@@ -228,11 +226,13 @@ def _fetch_model_by_lookup(
 
     if session is not None:
         repo = create_repository_instance(repository_class, session)
-    else:
-        with _db_manager.get_sync_session() as session:
-            repo = create_repository_instance(repository_class, session)
-    model = repo.get_by(lookup_field, lookup_value, single=True)
+        model = repo.get_by(lookup_field, lookup_value, single=True)
+        _raise_if_model_missing(repo, model)
+        return repo, model
 
-    _raise_if_model_missing(repo, model)
+    with _db_manager.get_sync_session() as session:
+        repo = create_repository_instance(repository_class, session)
+        model = repo.get_by(lookup_field, lookup_value, single=True)
+        _raise_if_model_missing(repo, model)
 
     return repo, model

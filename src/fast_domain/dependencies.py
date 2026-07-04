@@ -99,10 +99,42 @@ def find_and_serialize(
 
     if session is not None:
         repo = create_repository_instance(repository_class, session)
-    else:
-        with _db_manager.get_sync_session() as session:
-            repo = create_repository_instance(repository_class, session)
+        return _find_and_serialize_with_repo(
+            repo,
+            filter_params,
+            pagination,
+            order_params,
+            record_modifier=record_modifier,
+            query_modifier=query_modifier,
+            total=total,
+            include_count=include_count,
+        )
 
+    with _db_manager.get_sync_session() as session:
+        repo = create_repository_instance(repository_class, session)
+        return _find_and_serialize_with_repo(
+            repo,
+            filter_params,
+            pagination,
+            order_params,
+            record_modifier=record_modifier,
+            query_modifier=query_modifier,
+            total=total,
+            include_count=include_count,
+        )
+
+
+def _find_and_serialize_with_repo(
+    repo: Any,
+    filter_params: Any,
+    pagination: Dict[str, int],
+    order_params: Dict[str, str | None],
+    *,
+    record_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    total: int | None = None,
+    include_count: bool = False,
+) -> Dict[str, Any]:
     query_params = {**pagination, **order_params}
 
     if query_modifier is not None:
@@ -130,10 +162,42 @@ async def async_find_and_serialize(
 
     if session is not None:
         repo = create_repository_instance(repository_class, session)
-    else:
-        async with _db_manager.get_async_session() as session:
-            repo = create_repository_instance(repository_class, session)
+        return await _async_find_and_serialize_with_repo(
+            repo,
+            filter_params,
+            pagination,
+            order_params,
+            record_modifier=record_modifier,
+            query_modifier=query_modifier,
+            total=total,
+            include_count=include_count,
+        )
 
+    async with _db_manager.get_async_session() as session:
+        repo = create_repository_instance(repository_class, session)
+        return await _async_find_and_serialize_with_repo(
+            repo,
+            filter_params,
+            pagination,
+            order_params,
+            record_modifier=record_modifier,
+            query_modifier=query_modifier,
+            total=total,
+            include_count=include_count,
+        )
+
+
+async def _async_find_and_serialize_with_repo(
+    repo: Any,
+    filter_params: Any,
+    pagination: Dict[str, int],
+    order_params: Dict[str, str | None],
+    *,
+    record_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    query_modifier: Callable[[Dict[str, Any], Any], None] | None = None,
+    total: int | None = None,
+    include_count: bool = False,
+) -> Dict[str, Any]:
     query_params = {**pagination, **order_params}
 
     if query_modifier is not None:
