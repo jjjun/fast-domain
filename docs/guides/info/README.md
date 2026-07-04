@@ -97,7 +97,7 @@ uv run fast-domain-info
 Invoke task:
 
 ```bash
-uv run invoke info.fast-domain-info
+uv run invoke fast-domain.info
 ```
 
 CLI は同期版の runtime 情報収集を使います。CLI 表示は API と同じデータ源を使いますが、表示整形は CLI 側で行います。

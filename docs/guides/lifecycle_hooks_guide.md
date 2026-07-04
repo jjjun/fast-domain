@@ -98,7 +98,6 @@ config.lifecycle_hooks = [
 ## 関連
 
 - [FastAPI Lifespan Events](https://fastapi.tiangolo.com/advanced/events/)
-- [Issue #005](../issues/completed/005_lifespan_configuration.md)
 
 補足:
 - `config.db.postgres_docker_auto_start = True` の場合、`fast_domain.db.bootstrap:postgres_bootstrap_lifespan` が自動登録されます。

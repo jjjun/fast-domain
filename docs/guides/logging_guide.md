@@ -108,5 +108,3 @@ fast-domain 側では次を確認します。
 - `src/fast_domain/config.py`
 - `src/fast_domain/__init__.py`
 - `basekit.logging`
-- `docs/issues/completed/114_repom_logging_migration.md`
-- `docs/issues/completed/115_remove_fast_domain_logging_wrapper.md`

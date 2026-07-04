@@ -208,14 +208,6 @@ uv run invoke tasks.refresh-registry
 - [TaskLog / Tracking ガイド](./tracked_task.md)
 - [設定ガイド](./configuration.md)
 
-## 関連 Issue
-
-- [Issue #019: task 単位で TaskLog 記録 on/off を切り替えられるようにする](../../issues/completed/019_task_level_invoke_tracking_control.md)
-- [Issue #022: invoke task の API 公開対象を task 宣言で制御する](../../issues/completed/022_invoke_api_task_exposure_control.md)
-- [Issue #058: task 一覧 API の task registry 再構築を起動時キャッシュへ置き換える](../../issues/completed/058_task_api_registry_cache_for_list_endpoint.md)
-- [Issue #071: API 経由の非同期タスク実行](../../issues/completed/071_async_task_execution_via_api.md)
-- [Issue #178: Add random N-times-per-window scheduling for invoke tasks](../../issues/active/178_invoke_arq_random_window_scheduling.md)
-
 ## Scheduled Worker Launch Mode
 
 Worker launch mode controls both scheduling and scheduled execution.
