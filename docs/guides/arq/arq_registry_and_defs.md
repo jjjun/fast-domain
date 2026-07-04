@@ -227,6 +227,7 @@ def nightly_cleanup(c):
 - `minute`
 - `timeout`
 - `max_tries`
+- `parameters`: 任意。task 引数として渡す dict
 
 長時間 cron task では `timeout` を明示してください。
 未指定時は Arq の既定 timeout / retry に依存します。

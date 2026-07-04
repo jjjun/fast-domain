@@ -24,17 +24,16 @@ Arq の主要設定は `ArqConfig` にあります。
 | key | type | description |
 |---|---|---|
 | `enable` | `bool` | Arq integration を有効にする |
-| `redis_host` | `str` | Redis host |
-| `redis_port` | `int` | Redis port |
-| `redis_database` | `int` | Redis database |
 | `redis_docker_auto_start` | `bool` | worker 起動時に Redis Docker bootstrap を試みる |
 | `redis_docker_start_timeout` | `int` | Redis bootstrap の待機秒数 |
 | `worker_module` | `str` | Arq CLI が import する `WorkerSettings` path |
+| `definition_packages` | `str / list[str] / None` | Arq definition packages を選択する |
 
 正準の `worker_module` は
 `fast_domain.arq.worker.WorkerSettings` です。
 これは [`src/fast_domain/arq/config.py`](../../../src/fast_domain/arq/config.py)
 の default として定義されています。
+Redis 接続値は `repom.config.config.redis` から取得します。
 
 ## worker 起動
 
@@ -158,6 +157,7 @@ def nightly_cleanup(c):
 ```
 
 未指定時は Arq の既定 timeout / retry に依存します。
+`arq_cron` は、各 scheduled run に task 引数として渡す任意の `parameters` dict も受け付けます。
 
 ### on-demand job（API 非同期実行）
 

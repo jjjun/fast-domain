@@ -221,8 +221,9 @@ def random_crawl(c):
 ```
 
 - `arq_cron`: 固定時刻の arq `cron()` 登録です。`hour` / `minute` などを指定します。
-- `arq_random`: window ごとにランダム時刻で N 回実行する登録です。MVP の key は
-  `runs` と `window` のみです。
+- `arq_random`: window ごとにランダム時刻で N 回実行する登録です。`runs` と
+  `window` は必須です。`parameters` は任意の dict で、各 scheduled run に
+  task 引数として渡されます。
 - `arq_random.window` は `"1d"`、または `"12h"` / `"6h"` / `"1h"` のように 24 時間を
   割り切れる hour window を指定します。時刻計算は UTC 固定です。
 - `arq_cron` と `arq_random` は同じ task に同時指定できません。同時指定すると
