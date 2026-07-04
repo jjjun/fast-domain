@@ -63,6 +63,38 @@ def test_worker_start_rejects_invalid_cron_enabled_value():
     assert ctx.calls == []
 
 
+def test_worker_start_rejects_malformed_worker_module_before_bootstrap():
+    ctx = DummyContext()
+
+    with patch("fast_domain.arq.tasks.tasks.ensure_redis_running") as mock_bootstrap:
+        with pytest.raises(
+            ValueError, match="worker_module must be a dotted Python path"
+        ):
+            worker_start.body(ctx, worker_module="pkg.worker; echo unsafe")
+
+    mock_bootstrap.assert_not_called()
+    assert ctx.calls == []
+
+
+def test_worker_start_rejects_malformed_configured_worker_module():
+    ctx = DummyContext()
+    original_module = config.arq.worker_module
+    config.arq.worker_module = "pkg.worker && echo unsafe"
+    try:
+        with patch(
+            "fast_domain.arq.tasks.tasks.ensure_redis_running"
+        ) as mock_bootstrap:
+            with pytest.raises(
+                ValueError, match="worker_module must be a dotted Python path"
+            ):
+                worker_start.body(ctx)
+    finally:
+        config.arq.worker_module = original_module
+
+    mock_bootstrap.assert_not_called()
+    assert ctx.calls == []
+
+
 def test_worker_start_does_not_run_arq_when_bootstrap_fails():
     ctx = DummyContext()
 

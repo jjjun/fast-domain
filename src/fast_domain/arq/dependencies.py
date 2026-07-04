@@ -4,6 +4,7 @@ Arq Redis Pool Dependencies
 FastAPI で Arq Redis Pool を管理するためのユーティリティ
 """
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # グローバルな Redis プールインスタンス（FastAPI の lifespan で初期化）
 _redis_pool: Optional["ArqRedis"] = None
+_redis_pool_lock = asyncio.Lock()
 
 
 async def get_redis_pool() -> "ArqRedis":
@@ -44,7 +46,13 @@ async def get_redis_pool() -> "ArqRedis":
     """
     global _redis_pool
 
-    if _redis_pool is None:
+    if _redis_pool is not None:
+        return _redis_pool
+
+    async with _redis_pool_lock:
+        if _redis_pool is not None:
+            return _redis_pool
+
         try:
             from arq import create_pool
         except ImportError as e:
@@ -91,8 +99,9 @@ async def close_redis_pool():
     """
     global _redis_pool
 
-    if _redis_pool is not None:
-        logger.info("Closing Redis Pool...")
-        await _redis_pool.close()
-        _redis_pool = None
-        logger.debug("Redis Pool closed")
+    async with _redis_pool_lock:
+        if _redis_pool is not None:
+            logger.info("Closing Redis Pool...")
+            await _redis_pool.close()
+            _redis_pool = None
+            logger.debug("Redis Pool closed")

@@ -4,6 +4,7 @@ Unit Tests for Arq Dependencies
 Mock を使用して Redis 接続をシミュレート
 """
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -98,6 +99,43 @@ class TestGetRedisPool:
         assert pool == mock_existing_pool
 
         # Cleanup
+        deps._redis_pool = None
+
+    @pytest.mark.asyncio
+    async def test_get_redis_pool_concurrent_first_call_creates_one_pool(self):
+        """Concurrent first calls should share one Redis pool."""
+        import fast_domain.arq.dependencies as deps
+
+        deps._redis_pool = None
+        created_pools = []
+
+        async def create_pool(_redis_settings):
+            await asyncio.sleep(0)
+            pool = MagicMock()
+            created_pools.append(pool)
+            return pool
+
+        mock_create_pool = AsyncMock(side_effect=create_pool)
+
+        with patch("fast_domain.config.config") as mock_fd_config:
+            mock_fd_config.arq.enable = True
+
+            with patch("repom.config.config") as mock_repom_config:
+                mock_repom_config.redis.host = "localhost"
+                mock_repom_config.redis.port = 6379
+                mock_repom_config.redis.database = 0
+                mock_repom_config.redis.password = None
+
+                with patch("arq.create_pool", mock_create_pool):
+                    with patch("arq.connections.RedisSettings"):
+                        pools = await asyncio.gather(
+                            *(deps.get_redis_pool() for _ in range(10))
+                        )
+
+        assert len(created_pools) == 1
+        assert mock_create_pool.call_count == 1
+        assert pools == [created_pools[0]] * 10
+
         deps._redis_pool = None
 
     @pytest.mark.asyncio
