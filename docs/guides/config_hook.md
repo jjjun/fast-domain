@@ -249,7 +249,7 @@ fast-domain runtime env overrides:
 |---|---|---|
 | `FAST_DOMAIN_SERVER_PORT` | `config.server_port` | Avoid port conflicts or point runtime E2E scripts at a different server port |
 | `FAST_DOMAIN_UVICORN_TIMEOUT_KEEP_ALIVE` | `config.uvicorn_timeout_keep_alive` | Reduce idle HTTP keep-alive socket retention under high client churn |
-| `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` | `config.uvicorn_limit_concurrency` | Bound concurrent accepted connections/tasks before fd pressure wedges the worker |
+| `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` | `config.uvicorn_limit_concurrency` | Bound concurrent accepted connections/tasks before fd pressure wedges the worker. When unset, `apply_server_env_overrides()` derives `floor(RLIMIT_NOFILE soft limit * 0.5)`, clamped to `[128, 8192]`, on platforms that expose `RLIMIT_NOFILE` |
 | `FAST_DOMAIN_UVICORN_BACKLOG` | `config.uvicorn_backlog` | Tune the socket listen backlog for the deployment's traffic and kernel limits |
 | `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |

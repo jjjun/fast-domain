@@ -45,6 +45,18 @@ SERVER_ENV_NAMES = (
 )
 
 
+class FakeResource:
+    RLIMIT_NOFILE = 7
+    RLIM_INFINITY = -1
+
+    def __init__(self, soft_limit: int):
+        self.soft_limit = soft_limit
+
+    def getrlimit(self, limit: int) -> tuple[int, int]:
+        assert limit == self.RLIMIT_NOFILE
+        return self.soft_limit, self.soft_limit
+
+
 def _clear_repom_runtime_env(monkeypatch) -> None:
     for name in REPOM_RUNTIME_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
@@ -305,6 +317,92 @@ def test_hook_config_applies_uvicorn_tuning_env(monkeypatch) -> None:
     assert config.uvicorn_timeout_keep_alive == 2
     assert config.uvicorn_limit_concurrency == 128
     assert config.uvicorn_backlog == 256
+
+
+def test_apply_server_env_overrides_derives_uvicorn_limit_concurrency_from_nofile(
+    monkeypatch,
+) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hooks import server as server_config_hook
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setattr(server_config_hook, "resource", FakeResource(1024))
+
+    config = FastDomainConfig()
+
+    server_config_hook.apply_server_env_overrides(config)
+
+    assert config.uvicorn_limit_concurrency == 512
+
+
+def test_apply_server_env_overrides_clamps_derived_uvicorn_limit_concurrency(
+    monkeypatch,
+) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hooks import server as server_config_hook
+
+    _clear_server_env(monkeypatch)
+
+    low_config = FastDomainConfig()
+    monkeypatch.setattr(server_config_hook, "resource", FakeResource(100))
+    server_config_hook.apply_server_env_overrides(low_config)
+
+    high_config = FastDomainConfig()
+    monkeypatch.setattr(server_config_hook, "resource", FakeResource(100_000))
+    server_config_hook.apply_server_env_overrides(high_config)
+
+    assert low_config.uvicorn_limit_concurrency == 128
+    assert high_config.uvicorn_limit_concurrency == 8192
+
+
+def test_apply_server_env_overrides_keeps_explicit_uvicorn_limit_concurrency(
+    monkeypatch,
+) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hooks import server as server_config_hook
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setattr(server_config_hook, "resource", FakeResource(1024))
+
+    config = FastDomainConfig()
+    config.set_uvicorn_limit_concurrency(250)
+
+    server_config_hook.apply_server_env_overrides(config)
+
+    assert config.uvicorn_limit_concurrency == 250
+
+
+def test_apply_server_env_overrides_keeps_env_uvicorn_limit_concurrency(
+    monkeypatch,
+) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hooks import server as server_config_hook
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setenv("FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY", "333")
+    monkeypatch.setattr(server_config_hook, "resource", FakeResource(1024))
+
+    config = FastDomainConfig()
+
+    server_config_hook.apply_server_env_overrides(config)
+
+    assert config.uvicorn_limit_concurrency == 333
+
+
+def test_apply_server_env_overrides_keeps_unset_uvicorn_limit_without_nofile(
+    monkeypatch,
+) -> None:
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hooks import server as server_config_hook
+
+    _clear_server_env(monkeypatch)
+    monkeypatch.setattr(server_config_hook, "resource", object())
+
+    config = FastDomainConfig()
+
+    server_config_hook.apply_server_env_overrides(config)
+
+    assert config.uvicorn_limit_concurrency is None
 
 
 def test_hook_config_rejects_invalid_uvicorn_tuning_env(monkeypatch) -> None:

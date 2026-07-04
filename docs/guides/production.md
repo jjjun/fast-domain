@@ -56,13 +56,16 @@ fd_limit >= uvicorn_limit_concurrency + database_pool + redis_pool + workers +
 
 For a single API worker, reserve at least one fd per concurrent client
 connection, plus database and Redis sockets, log files, subprocess pipes, and a
-safety margin of 20-30 percent. When `uvicorn_limit_concurrency` is unset, the
-worker can accept connections until OS or process limits intervene, so the
-systemd `LimitNOFILE` value becomes the practical ceiling.
+safety margin of 20-30 percent. When `uvicorn_limit_concurrency` is unset after
+explicit config and environment overrides, `apply_server_env_overrides()`
+derives `floor(RLIMIT_NOFILE soft limit * 0.5)` and clamps it to `[128, 8192]`
+on platforms that expose `RLIMIT_NOFILE`. Platforms without `RLIMIT_NOFILE`
+leave the value unset.
 
 For production, prefer setting both:
 
-- `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` below the service fd soft limit.
+- `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` below the service fd soft limit when
+  the deployment needs a fixed ceiling instead of the derived default.
 - The service manager fd limit, for example systemd `LimitNOFILE`, above that
   calculated budget.
 
