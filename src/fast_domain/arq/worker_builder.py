@@ -5,9 +5,7 @@ import logging
 import os
 
 from arq import cron
-from arq.connections import RedisSettings
 from arq.worker import func as arq_func
-from repom.config import config as repom_config
 
 from fast_domain.arq.invoke_bridge import (
     register_invoke_task_crons,
@@ -15,6 +13,7 @@ from fast_domain.arq.invoke_bridge import (
     register_invoke_task_random,
     resolve_invoke_tasks,
 )
+from fast_domain.arq.redis_settings import build_redis_settings
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
@@ -112,12 +111,7 @@ def build_worker_settings(
             cron_enabled=cron_enabled,
         )
         cron_jobs = _build_cron_jobs(registry.cron_jobs, cron_enabled=cron_enabled)
-        redis_settings = RedisSettings(
-            host=repom_config.redis.host,
-            port=repom_config.redis.port,
-            database=repom_config.redis.database,
-            password=repom_config.redis.password or None,
-        )
+        redis_settings = build_redis_settings()
 
     return WorkerSettings
 
@@ -126,11 +120,8 @@ def _build_functions(
     jobs: list[JobDefinition],
     cron_jobs: list[CronDefinition],
     *,
-    cron_enabled: bool | None = None,
+    cron_enabled: bool,
 ) -> list:
-    if cron_enabled is None:
-        cron_enabled = _worker_launch_cron_enabled()
-
     functions: list = []
     names: set[str] = set()
 
@@ -172,11 +163,8 @@ def _worker_launch_cron_enabled() -> bool:
 def _build_cron_jobs(
     cron_jobs: list[CronDefinition],
     *,
-    cron_enabled: bool | None = None,
+    cron_enabled: bool,
 ) -> list:
-    if cron_enabled is None:
-        cron_enabled = _worker_launch_cron_enabled()
-
     if not cron_enabled:
         return []
 

@@ -117,6 +117,28 @@ def test_register_invoke_task_jobs_passes_arq_job_metadata():
     assert registry.jobs[1].max_tries is None
 
 
+def test_invoke_runner_names_are_sanitized_without_changing_prefixes():
+    @task(api_enabled=True)
+    def scheduled_task(c):
+        pass
+
+    task_name = "ops.scheduled-task"
+
+    assert create_invoke_job_task(task_name, scheduled_task).__name__ == (
+        "invoke_job_ops_scheduled_task"
+    )
+    assert create_invoke_cron_task(task_name, scheduled_task).__name__ == (
+        "invoke_cron_ops_scheduled_task"
+    )
+    assert create_invoke_random_task(task_name, scheduled_task).__name__ == (
+        "invoke_random_ops_scheduled_task"
+    )
+    assert create_invoke_random_planner_task(
+        task_name,
+        {"runs": 1, "window": "1d"},
+    ).__name__ == "invoke_random_planner_ops_scheduled_task"
+
+
 def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
     @task(arq_random={"runs": 5, "window": "12h"})
     def random_task(c):

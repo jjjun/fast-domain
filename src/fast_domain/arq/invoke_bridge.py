@@ -21,6 +21,64 @@ from fast_domain.invoke.subprocess_runner import (
     mark_task_log_cancelled,
 )
 
+
+def _sanitize_task_name(task_name: str) -> str:
+    return task_name.replace(".", "_").replace("-", "_")
+
+
+def _create_invoke_subprocess_runner(
+    task_name: str,
+    task_obj: Task,
+    *,
+    name_prefix: str,
+    require_api_enabled: bool,
+    tracking_mode: str,
+    fixed_kwargs: dict | None = None,
+    accepts_kwargs: bool = False,
+    requires_task_log_id: bool = False,
+    mark_cancelled: bool = False,
+):
+    async def run_subprocess(
+        *,
+        kwargs: dict | None = None,
+        task_log_id: int | None = None,
+    ):
+        subprocess_kwargs = {
+            "task_name": task_name,
+            "kwargs": dict(kwargs or {}),
+            "require_api_enabled": require_api_enabled,
+            "tracking_mode": tracking_mode,
+        }
+        if task_log_id is not None:
+            subprocess_kwargs["task_log_id"] = task_log_id
+
+        try:
+            result = await execute_task_in_subprocess(task_obj, **subprocess_kwargs)
+            return result.to_dict()
+        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+            if mark_cancelled and task_log_id is not None:
+                mark_task_log_cancelled(task_log_id, exc)
+            raise
+
+    if requires_task_log_id:
+
+        async def invoke_runner(ctx, *, task_log_id: int, kwargs: dict | None = None):
+            return await run_subprocess(kwargs=kwargs, task_log_id=task_log_id)
+
+    elif accepts_kwargs:
+
+        async def invoke_runner(ctx, *, kwargs: dict | None = None):
+            return await run_subprocess(kwargs=kwargs)
+
+    else:
+        captured_kwargs = dict(fixed_kwargs or {})
+
+        async def invoke_runner(ctx):
+            return await run_subprocess(kwargs=captured_kwargs)
+
+    invoke_runner.__name__ = f"{name_prefix}_{_sanitize_task_name(task_name)}"
+    return invoke_runner
+
 # ── On-demand job (API → arq worker) ──────────────────────────────
 
 
@@ -30,26 +88,16 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
     Used for on-demand API execution via arq worker.
     The worker receives task_log_id to update status transitions.
     """
-
-    async def invoke_job_runner(ctx, *, task_log_id: int, kwargs: dict | None = None):
-        try:
-            result = await execute_task_in_subprocess(
-                task_obj,
-                task_name=task_name,
-                kwargs=kwargs or {},
-                require_api_enabled=True,
-                tracking_mode="api",
-                task_log_id=task_log_id,
-            )
-            return result.to_dict()
-        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-            mark_task_log_cancelled(task_log_id, exc)
-            raise
-
-    invoke_job_runner.__name__ = (
-        f"invoke_job_{task_name.replace('.', '_').replace('-', '_')}"
+    return _create_invoke_subprocess_runner(
+        task_name,
+        task_obj,
+        name_prefix="invoke_job",
+        require_api_enabled=True,
+        tracking_mode="api",
+        accepts_kwargs=True,
+        requires_task_log_id=True,
+        mark_cancelled=True,
     )
-    return invoke_job_runner
 
 
 JOB_NAME_PREFIX = "invoke_task:"
@@ -60,6 +108,14 @@ def get_invoke_job_name(task_name: str) -> str:
     return f"{JOB_NAME_PREFIX}{task_name}"
 
 
+def _iter_resolved_invoke_tasks(
+    *,
+    package_names: Iterable[str] | None = None,
+    tasks: list[tuple[str, Task]] | None = None,
+):
+    yield from resolve_invoke_tasks(package_names=package_names, tasks=tasks)
+
+
 def register_invoke_task_jobs(
     registry,
     *,
@@ -67,9 +123,10 @@ def register_invoke_task_jobs(
     tasks: list[tuple[str, Task]] | None = None,
 ) -> None:
     """Register api_enabled invoke tasks as arq on-demand jobs."""
-    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
-
-    for task_name, task_obj in tasks:
+    for task_name, task_obj in _iter_resolved_invoke_tasks(
+        package_names=package_names,
+        tasks=tasks,
+    ):
         if not getattr(task_obj, "api_enabled", False):
             continue
 
@@ -91,22 +148,14 @@ def create_invoke_cron_task(
     *,
     parameters: dict | None = None,
 ):
-    kwargs = dict(parameters or {})
-
-    async def invoke_task_runner(ctx):
-        result = await execute_task_in_subprocess(
-            task_obj,
-            task_name=task_name,
-            kwargs=dict(kwargs),
-            require_api_enabled=False,
-            tracking_mode="task",
-        )
-        return result.to_dict()
-
-    invoke_task_runner.__name__ = (
-        f"invoke_cron_{task_name.replace('.', '_').replace('-', '_')}"
+    return _create_invoke_subprocess_runner(
+        task_name,
+        task_obj,
+        name_prefix="invoke_cron",
+        require_api_enabled=False,
+        tracking_mode="task",
+        fixed_kwargs=parameters,
     )
-    return invoke_task_runner
 
 
 def register_invoke_task_crons(
@@ -115,9 +164,10 @@ def register_invoke_task_crons(
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
 ) -> None:
-    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
-
-    for task_name, task_obj in tasks:
+    for task_name, task_obj in _iter_resolved_invoke_tasks(
+        package_names=package_names,
+        tasks=tasks,
+    ):
         arq_cron = getattr(task_obj, "arq_cron", None)
         if not arq_cron:
             continue
@@ -168,25 +218,14 @@ def get_random_deferred_job_id(
 
 def create_invoke_random_task(task_name: str, task_obj: Task):
     """Create an arq job function that executes a random-scheduled task."""
-
-    async def invoke_random_runner(
-        ctx,
-        *,
-        kwargs: dict | None = None,
-    ):
-        result = await execute_task_in_subprocess(
-            task_obj,
-            task_name=task_name,
-            kwargs=dict(kwargs or {}),
-            require_api_enabled=False,
-            tracking_mode="task",
-        )
-        return result.to_dict()
-
-    invoke_random_runner.__name__ = (
-        f"invoke_random_{task_name.replace('.', '_').replace('-', '_')}"
+    return _create_invoke_subprocess_runner(
+        task_name,
+        task_obj,
+        name_prefix="invoke_random",
+        require_api_enabled=False,
+        tracking_mode="task",
+        accepts_kwargs=True,
     )
-    return invoke_random_runner
 
 
 def create_invoke_random_planner_task(
@@ -239,7 +278,7 @@ def create_invoke_random_planner_task(
         }
 
     invoke_random_planner.__name__ = (
-        f"invoke_random_planner_{task_name.replace('.', '_').replace('-', '_')}"
+        f"invoke_random_planner_{_sanitize_task_name(task_name)}"
     )
     return invoke_random_planner
 
@@ -250,9 +289,10 @@ def register_invoke_task_random(
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
 ) -> None:
-    tasks = resolve_invoke_tasks(package_names=package_names, tasks=tasks)
-
-    for task_name, task_obj in tasks:
+    for task_name, task_obj in _iter_resolved_invoke_tasks(
+        package_names=package_names,
+        tasks=tasks,
+    ):
         arq_random = getattr(task_obj, "arq_random", None)
         if not arq_random:
             continue

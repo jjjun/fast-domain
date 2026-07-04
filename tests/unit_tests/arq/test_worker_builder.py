@@ -7,6 +7,7 @@ from repom.config import config as repom_config
 
 from fast_domain.arq.worker_builder import (
     _build_cron_jobs,
+    _worker_launch_cron_enabled,
     build_registry,
     build_worker_settings,
 )
@@ -59,36 +60,42 @@ def _sample_cron_definitions() -> list[CronDefinition]:
     ]
 
 
-def test_build_cron_jobs_defaults_to_enabled_when_env_unset(monkeypatch):
+def test_worker_launch_cron_enabled_defaults_to_enabled_when_env_unset(monkeypatch):
     monkeypatch.delenv("FAST_DOMAIN_ARQ_CRON_ENABLED", raising=False)
 
-    cron_jobs = _build_cron_jobs(_sample_cron_definitions())
-
-    assert [job.name for job in cron_jobs] == ["sample.cron"]
+    assert _worker_launch_cron_enabled() is True
 
 
-def test_build_cron_jobs_enabled_when_env_true(monkeypatch):
+def test_worker_launch_cron_enabled_when_env_true(monkeypatch):
     monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "1")
 
-    cron_jobs = _build_cron_jobs(_sample_cron_definitions())
-
-    assert [job.name for job in cron_jobs] == ["sample.cron"]
+    assert _worker_launch_cron_enabled() is True
 
 
-def test_build_cron_jobs_disabled_when_env_false(monkeypatch):
+def test_worker_launch_cron_disabled_when_env_false(monkeypatch):
     monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "0")
 
-    assert _build_cron_jobs(_sample_cron_definitions()) == []
+    assert _worker_launch_cron_enabled() is False
 
 
-def test_build_cron_jobs_rejects_invalid_env(monkeypatch):
+def test_worker_launch_cron_enabled_rejects_invalid_env(monkeypatch):
     monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "sometimes")
 
     with pytest.raises(
         ValueError,
         match="FAST_DOMAIN_ARQ_CRON_ENABLED must be a boolean value",
     ):
-        _build_cron_jobs(_sample_cron_definitions())
+        _worker_launch_cron_enabled()
+
+
+def test_build_cron_jobs_uses_explicit_enabled_flag():
+    cron_jobs = _build_cron_jobs(_sample_cron_definitions(), cron_enabled=True)
+
+    assert [job.name for job in cron_jobs] == ["sample.cron"]
+
+
+def test_build_cron_jobs_uses_explicit_disabled_flag():
+    assert _build_cron_jobs(_sample_cron_definitions(), cron_enabled=False) == []
 
 
 def test_build_worker_settings_cron_enabled_returns_expected_jobs(monkeypatch):

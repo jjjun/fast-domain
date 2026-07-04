@@ -47,7 +47,6 @@ async def get_redis_pool() -> "ArqRedis":
     if _redis_pool is None:
         try:
             from arq import create_pool
-            from arq.connections import RedisSettings
         except ImportError as e:
             logger.error(
                 "arq package is not installed. "
@@ -60,6 +59,7 @@ async def get_redis_pool() -> "ArqRedis":
 
         from repom.config import config as repom_config
 
+        from fast_domain.arq.redis_settings import build_redis_settings
         from fast_domain.config import config
 
         if not config.arq.enable:
@@ -67,12 +67,7 @@ async def get_redis_pool() -> "ArqRedis":
                 "Arq is not enabled. Set config.arq.enable = True in config_hook.py"
             )
 
-        redis_settings = RedisSettings(
-            host=repom_config.redis.host,
-            port=repom_config.redis.port,
-            database=repom_config.redis.database,
-            password=repom_config.redis.password or None,
-        )
+        redis_settings = build_redis_settings()
 
         logger.info(
             f"Creating Redis Pool: {repom_config.redis.host}:{repom_config.redis.port}/{repom_config.redis.database}"
