@@ -1,4 +1,4 @@
 [submodule "submod/repom"]
 	path = submod/repom
-	url = git@github.com:jjjun/repom.git
+	url = ../repom.git
 	branch = main
