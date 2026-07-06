@@ -1,4 +1,5 @@
 """Task logging schemas for API."""
+from datetime import datetime
 from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -85,6 +86,13 @@ class TaskMetadataResponse(BaseModel):
             "May include visible scheduled parameters; do not store secrets."
         ),
     )
+    expected_outcome: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "Optional task metadata describing healthy result or timing "
+            "expectations for health rollups."
+        ),
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -114,8 +122,72 @@ class TaskMetadataResponse(BaseModel):
                     "parameters": {"retention_days": 30},
                 },
                 "arq_random": None,
+                "expected_outcome": {"max_duration_sec": 900},
             }
         }
+    )
+
+
+class TaskHealthResponse(BaseModel):
+    """Compact per-task health rollup."""
+
+    name: str = Field(..., description="Task name.")
+    doc: Optional[str] = Field(None, description="Full task description.")
+    short_description: Optional[str] = Field(
+        None,
+        description="First-line task description for compact triage views.",
+    )
+    arq_cron: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Cron schedule metadata.",
+    )
+    arq_random: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Random-window schedule metadata.",
+    )
+    expected_outcome: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Optional healthy-outcome metadata used for anomaly checks.",
+    )
+    last_status: Optional[str] = Field(None, description="Most recent TaskLog status.")
+    last_run_at: Optional[datetime] = Field(
+        None,
+        description="Most recent run timestamp.",
+    )
+    last_duration_sec: Optional[float] = Field(
+        None,
+        description="Most recent completed duration in seconds.",
+    )
+    last_log_id: Optional[int] = Field(None, description="Most recent TaskLog id.")
+    runs: int = Field(0, description="Number of recent logs scanned for this task.")
+    successes: int = Field(0, description="Recent successful run count.")
+    errors: int = Field(0, description="Recent error run count.")
+    error_rate: float = Field(0.0, description="Recent errors divided by runs.")
+    last_error_type: Optional[str] = Field(None, description="Most recent error type.")
+    avg_duration_sec: Optional[float] = Field(
+        None,
+        description="Average completed duration over the scanned window.",
+    )
+    max_duration_sec: Optional[float] = Field(
+        None,
+        description="Maximum completed duration over the scanned window.",
+    )
+    timeout_budget_sec: Optional[float] = Field(
+        None,
+        description="Detected timeout or duration budget in seconds.",
+    )
+    near_timeout: bool = Field(
+        False,
+        description="True when a recent run reached the task timeout boundary.",
+    )
+    has_anomaly: bool = Field(
+        False,
+        description="True when triage heuristics flagged the task.",
+    )
+    reason: str = Field("", description="Short semicolon-separated anomaly reason.")
+    worst_log_id: Optional[int] = Field(
+        None,
+        description="TaskLog id to inspect first when an anomaly is present.",
     )
 
 

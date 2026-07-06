@@ -13,6 +13,12 @@ from fast_domain.endpoints import list_endpoint, read_endpoint
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
+from fast_domain.invoke.health import (
+    DEFAULT_HEALTH_WINDOW_COUNT,
+    DEFAULT_HEALTH_WINDOW_HOURS,
+    MAX_HEALTH_WINDOW_COUNT,
+    get_task_health_payload,
+)
 from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
@@ -20,6 +26,7 @@ from fast_domain.invoke.schemas import (
     TaskEnqueueResponse,
     TaskExecutionRequest,
     TaskExecutionResponse,
+    TaskHealthResponse,
     TaskLogResponse,
     TaskMetadataResponse,
 )
@@ -65,6 +72,44 @@ def create_task_router() -> APIRouter:
     ):
         try:
             return get_api_enabled_task_payloads(include_running=include_running)
+        except TaskRegistryNotReadyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            )
+
+    @router.get("/tasks/health", response_model=GenericListResponse[TaskHealthResponse])
+    def list_task_health(
+        task_name: str | None = Query(
+            None,
+            description="Substring match on task name.",
+        ),
+        only_anomalies: bool = Query(
+            False,
+            description="When true, return only tasks with anomaly flags.",
+        ),
+        window_hours: float | None = Query(
+            DEFAULT_HEALTH_WINDOW_HOURS,
+            ge=0,
+            description=(
+                "Only scan logs created within the last N hours; zero disables "
+                "the time cutoff."
+            ),
+        ),
+        window_count: int = Query(
+            DEFAULT_HEALTH_WINDOW_COUNT,
+            ge=1,
+            le=MAX_HEALTH_WINDOW_COUNT,
+            description="Maximum recent logs to scan per task.",
+        ),
+    ):
+        try:
+            return get_task_health_payload(
+                task_name=task_name,
+                only_anomalies=only_anomalies,
+                window_hours=window_hours,
+                window_count=window_count,
+            )
         except TaskRegistryNotReadyError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

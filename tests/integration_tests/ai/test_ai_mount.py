@@ -82,6 +82,7 @@ def test_tool_discovery_imports_configured_packages(ai_enabled, isolated_registr
     names = [t.name for t in registry.get_registered_tools()]
     # Built-in tools register too.
     assert "list_task_logs" in names
+    assert "list_task_health" in names
     # Downstream package tool appears via import side effect.
     assert "fake_downstream_tool" in names
 

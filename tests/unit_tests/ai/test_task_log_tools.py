@@ -11,6 +11,7 @@ from repom.database import _db_manager, get_reusable_sync_transaction
 
 from fast_domain.ai.tools.task_logs import (
     get_task_log,
+    list_task_health,
     list_task_logs,
     summarize_task_log_failures,
 )
@@ -132,3 +133,35 @@ def test_summarize_respects_task_name_filter(task_logs_table):
     assert summary["scanned"] == 2
     assert summary["by_status"] == {"success": 1, "error": 1}
     assert summary["by_error_type"] == {"ValueError": 1}
+
+
+def test_list_task_health_delegates_to_health_service(monkeypatch):
+    calls = []
+
+    def fake_get_task_health_payload(**kwargs):
+        calls.append(kwargs)
+        return {"total": 0, "items": []}
+
+    monkeypatch.setattr(
+        "fast_domain.ai.tools.task_logs.get_task_health_payload",
+        fake_get_task_health_payload,
+    )
+
+    result = list_task_health(
+        {
+            "task_name": "alpha",
+            "only_anomalies": True,
+            "window_hours": 12,
+            "window_count": 20,
+        }
+    )
+
+    assert result == {"total": 0, "items": []}
+    assert calls == [
+        {
+            "task_name": "alpha",
+            "only_anomalies": True,
+            "window_hours": 12,
+            "window_count": 20,
+        }
+    ]

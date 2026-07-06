@@ -56,6 +56,7 @@ async def test_memory_transport_lists_builtin_task_log_tools():
         "list_task_logs",
         "get_task_log",
         "summarize_task_log_failures",
+        "list_task_health",
     }.issubset(names)
 
 

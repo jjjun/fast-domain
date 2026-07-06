@@ -77,3 +77,4 @@ def test_importing_tool_package_twice_does_not_duplicate():
     assert names.count("list_task_logs") == 1
     assert names.count("get_task_log") == 1
     assert names.count("summarize_task_log_failures") == 1
+    assert names.count("list_task_health") == 1

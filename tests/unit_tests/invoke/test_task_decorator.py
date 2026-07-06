@@ -300,3 +300,26 @@ class TestTaskDecorator:
             @task(api_enabled=True, arq_job={"queue": "slow"})
             def invalid_task(c):
                 pass
+
+    def test_task_with_expected_outcome_metadata(self):
+        raw_expected_outcome = {"max_duration_sec": 30}
+
+        @task(expected_outcome=raw_expected_outcome)
+        def health_checked(c):
+            pass
+
+        assert health_checked.expected_outcome == {"max_duration_sec": 30}
+        assert health_checked.expected_outcome is not raw_expected_outcome
+
+    def test_task_without_expected_outcome_sets_none(self):
+        @task
+        def regular_task(c):
+            pass
+
+        assert regular_task.expected_outcome is None
+
+    def test_task_with_invalid_expected_outcome_type_raises(self):
+        with pytest.raises(TypeError, match="expected_outcome must be a dict"):
+            @task(expected_outcome="invalid")
+            def invalid_task(c):
+                pass

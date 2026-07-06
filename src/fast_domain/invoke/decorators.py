@@ -39,6 +39,7 @@ def task(
     arq_cron: Optional[dict[str, Any]] = None,
     arq_random: Optional[dict[str, Any]] = None,
     arq_job: Optional[dict[str, Any]] = None,
+    expected_outcome: Optional[dict[str, Any]] = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -131,6 +132,7 @@ def task(
         normalized_arq_cron = _normalize_arq_cron(arq_cron)
         normalized_arq_random = _normalize_arq_random(arq_random)
         normalized_arq_job = _normalize_arq_job(arq_job)
+        normalized_expected_outcome = _normalize_expected_outcome(expected_outcome)
 
         # help パラメータは別途処理（invoke が特別な型を期待するため）
         # ここでは明示的な help パラメータのみ処理し、他は invoke に委譲
@@ -173,6 +175,7 @@ def task(
         task_obj.arq_cron = normalized_arq_cron
         task_obj.arq_random = normalized_arq_random
         task_obj.arq_job = normalized_arq_job
+        task_obj.expected_outcome = normalized_expected_outcome
 
         return task_obj
 
@@ -263,3 +266,15 @@ def _normalize_arq_job(arq_job: Optional[dict[str, Any]]) -> Optional[dict[str, 
         raise TypeError(f"arq_job contains unsupported keys: {unknown}")
 
     return dict(arq_job)
+
+
+def _normalize_expected_outcome(
+    expected_outcome: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    if expected_outcome is None:
+        return None
+
+    if not isinstance(expected_outcome, dict):
+        raise TypeError("expected_outcome must be a dict when provided")
+
+    return dict(expected_outcome)

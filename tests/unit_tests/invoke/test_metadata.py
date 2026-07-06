@@ -58,6 +58,23 @@ def test_build_task_metadata_can_omit_parameters_for_cron_metadata():
     assert metadata.parameters == []
 
 
+def test_build_task_metadata_includes_expected_outcome_copy():
+    expected_outcome = {"max_duration_sec": 30}
+
+    @invoke_task
+    def sync(c):
+        pass
+
+    sync.expected_outcome = expected_outcome
+
+    metadata = build_task_metadata("sync", sync)
+
+    assert metadata.expected_outcome == {"max_duration_sec": 30}
+    payload = metadata.to_dict()
+    assert payload["expected_outcome"] == {"max_duration_sec": 30}
+    assert payload["expected_outcome"] is not expected_outcome
+
+
 def test_extract_task_parameter_metadata_restores_dict_help():
     help_value = {"display_name": "Optional display name"}
 

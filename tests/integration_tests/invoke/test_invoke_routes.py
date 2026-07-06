@@ -483,6 +483,23 @@ def test_get_invoke_tasks_returns_null_schedule_fields_when_unscheduled(client):
     assert data[0]["arq_random"] is None
 
 
+def test_get_invoke_tasks_returns_expected_outcome_metadata(client):
+    with patch(
+        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
+    ) as mock_list:
+        mock_list.return_value = [
+            TaskMetadata(
+                name="backup",
+                api_enabled=True,
+                expected_outcome={"max_duration_sec": 900},
+            ).to_dict()
+        ]
+        response = client.get("/tasks")
+
+    assert response.status_code == 200
+    assert response.json()[0]["expected_outcome"] == {"max_duration_sec": 900}
+
+
 def test_get_invoke_tasks_handles_registry_metadata(client):
     with patch(
         "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
@@ -513,6 +530,67 @@ def test_get_invoke_tasks_returns_503_when_registry_not_ready(client):
     assert response.status_code == 503
 
 
+def test_list_task_health_returns_rollups(client):
+    with patch(
+        "fast_domain.invoke.api.routes.get_task_health_payload"
+    ) as mock_health:
+        mock_health.return_value = {
+            "total": 1,
+            "items": [
+                {
+                    "name": "backup",
+                    "doc": "Backup database.",
+                    "short_description": "Backup database.",
+                    "arq_cron": {"hour": 3},
+                    "arq_random": None,
+                    "expected_outcome": {"max_duration_sec": 900},
+                    "last_status": "success",
+                    "last_run_at": "2026-07-01T09:00:00Z",
+                    "last_duration_sec": 12.0,
+                    "last_log_id": 123,
+                    "runs": 3,
+                    "successes": 3,
+                    "errors": 0,
+                    "error_rate": 0.0,
+                    "last_error_type": None,
+                    "avg_duration_sec": 10.0,
+                    "max_duration_sec": 12.0,
+                    "timeout_budget_sec": 900.0,
+                    "near_timeout": False,
+                    "has_anomaly": False,
+                    "reason": "",
+                    "worst_log_id": None,
+                }
+            ],
+        }
+        response = client.get(
+            "/tasks/health?task_name=back&only_anomalies=true&window_hours=6&window_count=20"
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert data["items"][0]["name"] == "backup"
+    mock_health.assert_called_once_with(
+        task_name="back",
+        only_anomalies=True,
+        window_hours=6.0,
+        window_count=20,
+    )
+
+
+def test_list_task_health_returns_503_when_registry_not_ready(client):
+    with patch(
+        "fast_domain.invoke.api.routes.get_task_health_payload"
+    ) as mock_health:
+        mock_health.side_effect = TaskRegistryNotReadyError(
+            "Task registry has not been built yet"
+        )
+        response = client.get("/tasks/health")
+
+    assert response.status_code == 503
+
+
 def test_list_task_logs_has_error_field(client, sample_task_logs):
     response = client.get("/tasks/logs")
 
@@ -525,6 +603,7 @@ def test_list_task_logs_has_error_field(client, sample_task_logs):
 
 def test_router_prefix(app):
     routes = [route.path for route in app.routes]
+    assert "/tasks/health" in routes
     assert "/tasks/logs" in routes
     assert "/tasks/logs/{log_id}" in routes
 
@@ -537,6 +616,7 @@ def test_openapi_groups_task_endpoints_under_tasks_tag(client):
     paths = schema["paths"]
     task_operations = [
         paths["/tasks"]["get"],
+        paths["/tasks/health"]["get"],
         paths["/tasks/{task_name}/run"]["post"],
         paths["/tasks/logs"]["get"],
         paths["/tasks/logs/{log_id}"]["get"],
@@ -615,6 +695,29 @@ def test_openapi_exposes_task_metadata_schedule_fields(client):
         field_schema = properties[field_name]
         assert any(item.get("type") == "object" for item in field_schema["anyOf"])
         assert any(item.get("type") == "null" for item in field_schema["anyOf"])
+
+
+def test_openapi_exposes_task_metadata_expected_outcome_field(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
+    field_schema = properties["expected_outcome"]
+    assert any(item.get("type") == "object" for item in field_schema["anyOf"])
+    assert any(item.get("type") == "null" for item in field_schema["anyOf"])
+
+
+def test_openapi_exposes_task_health_endpoint(client):
+    response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    schema = response.json()
+    assert "/tasks/health" in schema["paths"]
+    response_schema = schema["paths"]["/tasks/health"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    assert response_schema["$ref"] == "#/components/schemas/GenericListResponse_TaskHealthResponse_"
 
 
 def test_openapi_exposes_task_parameter_metadata_fields(client):

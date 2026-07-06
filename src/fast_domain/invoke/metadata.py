@@ -45,6 +45,7 @@ class TaskMetadata:
     is_running: bool = False
     arq_cron: Optional[Dict[str, Any]] = None
     arq_random: Optional[Dict[str, Any]] = None
+    expected_outcome: Optional[Dict[str, Any]] = None
     parameters: list[TaskParameterMetadata] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -60,6 +61,8 @@ class TaskMetadata:
             d["arq_cron"] = deepcopy(self.arq_cron)
         if self.arq_random is not None:
             d["arq_random"] = deepcopy(self.arq_random)
+        if self.expected_outcome is not None:
+            d["expected_outcome"] = deepcopy(self.expected_outcome)
         return d
 
 
@@ -91,6 +94,7 @@ def build_task_metadata(
         ),
         arq_cron=_resolve_schedule_metadata(task_obj, "arq_cron", arq_cron),
         arq_random=_resolve_schedule_metadata(task_obj, "arq_random", arq_random),
+        expected_outcome=_resolve_mapping_metadata(task_obj, "expected_outcome"),
         parameters=parameters,
     )
 
@@ -127,3 +131,8 @@ def _resolve_schedule_metadata(
 ) -> dict | None:
     schedule = getattr(task_obj, attr_name, None) if value is _UNSET else value
     return deepcopy(schedule) if schedule else None
+
+
+def _resolve_mapping_metadata(task_obj: Task, attr_name: str) -> dict | None:
+    value = getattr(task_obj, attr_name, None)
+    return deepcopy(value) if isinstance(value, dict) and value else None
