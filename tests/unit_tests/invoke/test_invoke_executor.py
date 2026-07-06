@@ -93,6 +93,37 @@ def test_executor_creates_task_log():
     assert log["pid"] == os.getpid()
 
 
+def test_executor_persists_structured_result():
+    """Executor stores a tracked task's mapping return value."""
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    @task(track=True)
+    def summary_task(ctx):
+        return {"processed": 3, "errors": 0}
+
+    collection = Collection()
+    collection.add_task(summary_task, name="summary-task")
+    collection._fast_domain_config = config
+
+    executor = TrackedExecutor(collection)
+
+    executor.execute(("summary-task", {}))
+
+    log = _get_latest_task_log()
+    assert log["task_name"] == "summary-task"
+    assert log["message"] == ""
+    assert log["option_json"]["result"] == {"processed": 3, "errors": 0}
+
+
 def test_executor_captures_output():
     """Executor captures stdout and stderr."""
     from fast_domain.invoke import task
@@ -296,7 +327,9 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     assert _get_task_logs_count() == 1
 
 
-def test_executor_allows_without_psutil_when_configured(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
+def test_executor_allows_without_psutil_when_configured(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
     """block_without_psutil=False allows execution with a warning."""
     _reset_task_logs_table()
 

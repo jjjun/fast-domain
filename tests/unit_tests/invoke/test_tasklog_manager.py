@@ -1,5 +1,6 @@
 """Unit tests for TaskLogManager"""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -644,6 +645,122 @@ class TestTaskLogManagerUpdateSuccess:
         assert manager.max_stored_message_chars == DEFAULT_MAX_STORED_MESSAGE_CHARS
         assert len(stored_message) == DEFAULT_MAX_STORED_MESSAGE_CHARS
         assert MESSAGE_TRUNCATED_MARKER in stored_message
+
+    def test_update_success_persists_dict_result(self):
+        """A successful mapping return value should be stored in option_json."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": False,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(
+            task_log_id,
+            "",
+            result={
+                "processed": 2,
+                "errors": 0,
+                "note": "password=super-secret",
+            },
+        )
+
+        log = _get_latest_task_log()
+        assert log["message"] == ""
+        assert log["option_json"]["result"] == {
+            "processed": 2,
+            "errors": 0,
+            "note": "password=[REDACTED]",
+        }
+
+    def test_update_success_persists_to_dict_result(self):
+        """A successful object with to_dict() should be stored as a mapping."""
+        _reset_task_logs_table()
+
+        class ResultSummary:
+            def to_dict(self):
+                return {"processed": 1, "errors": 0}
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "", result=ResultSummary())
+
+        log = _get_latest_task_log()
+        assert log["option_json"]["result"] == {"processed": 1, "errors": 0}
+
+    def test_update_success_ignores_non_mapping_result(self):
+        """Non-mapping return values should not populate option_json."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "", result=["not", "a", "mapping"])
+
+        log = _get_latest_task_log()
+        assert log["option_json"] is None
+
+    def test_update_success_ignores_non_json_serializable_result(self):
+        """Mappings that cannot be serialized as JSON should be ignored."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "", result={"bad": object()})
+
+        log = _get_latest_task_log()
+        assert log["option_json"] is None
+
+    def test_update_success_truncates_oversized_result(self):
+        """Oversized structured results should be capped before storage."""
+        _reset_task_logs_table()
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "max_stored_message_chars": 128,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+        result = {"payload": "head-" + ("x" * 200) + "-tail"}
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "", result=result)
+
+        stored_result = _get_latest_task_log()["option_json"]["result"]
+        stored_json = json.dumps(
+            stored_result,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        assert stored_result["_truncated"] is True
+        assert len(stored_json) <= 128
+        assert MESSAGE_TRUNCATED_MARKER in stored_result["json"]
 
 
 class TestTaskLogManagerUpdateError:

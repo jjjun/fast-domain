@@ -60,6 +60,7 @@ def execute_with_task_log(
                 task_log_manager.update_success(
                     active_task_log_id,
                     captured.get_combined(),
+                    result=result,
                 )
 
             return TrackedExecutionOutcome(

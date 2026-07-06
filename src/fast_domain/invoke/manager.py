@@ -1,9 +1,11 @@
 """TaskLogManager: Unified TaskLog management for CLI and API execution paths"""
 
+import json
 import logging
 import re
 import threading
 import traceback
+from collections.abc import Mapping as MappingABC
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 
@@ -23,6 +25,7 @@ logger = logging.getLogger(__name__)
 MAX_STORED_TRACEBACK_CHARS = 8192
 DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
 MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
+_JSON_SEPARATORS = (",", ":")
 _SENSITIVE_TEXT_PATTERNS = (
     re.compile(
         r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\s,;]+)",
@@ -99,6 +102,74 @@ def sanitize_task_message(
 ) -> str:
     """Redact credentials and cap task output text."""
     return truncate_task_message(redact_sensitive_text(message), max_chars)
+
+
+def _sanitize_json_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_sensitive_text(value)
+    if isinstance(value, list):
+        return [_sanitize_json_strings(item) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_json_strings(item) for item in value]
+    if isinstance(value, MappingABC):
+        return {key: _sanitize_json_strings(item) for key, item in value.items()}
+    return value
+
+
+def _compact_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=_JSON_SEPARATORS)
+
+
+def _coerce_task_result_mapping(result: Any) -> dict[str, Any] | None:
+    if isinstance(result, MappingABC):
+        return dict(result)
+
+    to_dict = getattr(result, "to_dict", None)
+    if to_dict is None or not callable(to_dict):
+        return None
+
+    try:
+        mapped = to_dict()
+    except Exception as exc:
+        logger.warning("Failed to serialize task result via to_dict(): %s", exc)
+        return None
+
+    if not isinstance(mapped, MappingABC):
+        return None
+    return dict(mapped)
+
+
+def _truncate_result_json(result_json: str, max_chars: int) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "_truncated": True,
+        "json": truncate_task_message(result_json, max_chars),
+    }
+    while len(_compact_json(payload)) > max_chars and payload["json"]:
+        overflow = len(_compact_json(payload)) - max_chars
+        payload["json"] = payload["json"][: max(0, len(payload["json"]) - overflow - 1)]
+    return payload
+
+
+def sanitize_task_result(
+    result: Any,
+    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
+) -> dict[str, Any] | None:
+    """Return a JSON-safe task result mapping for TaskLog.option_json."""
+    mapped = _coerce_task_result_mapping(result)
+    if mapped is None:
+        return None
+
+    sanitized = _sanitize_json_strings(mapped)
+    try:
+        result_json = _compact_json(sanitized)
+    except (TypeError, ValueError):
+        return None
+
+    if max_chars <= 0:
+        return {"_truncated": True, "json": ""}
+    if len(result_json) <= max_chars:
+        return sanitized
+    return _truncate_result_json(result_json, max_chars)
 
 
 def normalize_max_stored_message_chars(value: Any) -> int:
@@ -341,9 +412,7 @@ class TaskLogManager:
             )
             if self.block_without_psutil:
                 raise TaskAlreadyRunningError(message)
-            logger.warning(
-                message + " Proceeding because block_without_psutil=False."
-            )
+            logger.warning(message + " Proceeding because block_without_psutil=False.")
             return
 
         raise TaskAlreadyRunningError(
@@ -364,14 +433,30 @@ class TaskLogManager:
         task_log.started_at = started_at
         return task_log.id
 
-    def update_success(self, task_log_id: int, message: str) -> None:
+    def update_success(
+        self,
+        task_log_id: int,
+        message: str,
+        result: Any = None,
+    ) -> None:
         """Update TaskLog on successful execution.
 
         Args:
             task_log_id: ID of the TaskLog
             message: Output message from task execution
+            result: Optional structured task return value to persist
         """
-        if not self.enable_message_logging or not message:
+        message_content = (
+            sanitize_task_message(message, self.max_stored_message_chars)
+            if self.enable_message_logging and message
+            else None
+        )
+        result_content = sanitize_task_result(
+            result,
+            self.max_stored_message_chars,
+        )
+
+        if message_content is None and result_content is None:
             return
 
         with self._get_db_session() as session:
@@ -380,10 +465,12 @@ class TaskLogManager:
             if log:
                 if log.status in TERMINAL_STATUSES:
                     return
-                log.message = sanitize_task_message(
-                    message,
-                    self.max_stored_message_chars,
-                )
+                if message_content is not None:
+                    log.message = message_content
+                if result_content is not None:
+                    option_json = dict(log.option_json or {})
+                    option_json["result"] = result_content
+                    log.option_json = option_json
 
     def mark_running(self, task_log_id: int) -> None:
         """Transition TaskLog from queued to running.
