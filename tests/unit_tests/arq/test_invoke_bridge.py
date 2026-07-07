@@ -65,6 +65,44 @@ def test_register_invoke_task_crons_registers_only_tasks_with_metadata():
     assert registry.cron_jobs[0].minute == 0
 
 
+def test_register_invoke_task_crons_falls_back_to_arq_job_metadata():
+    @task(
+        arq_job={"timeout": 900, "max_tries": 1},
+        arq_cron={"hour": 3, "minute": 0},
+    )
+    def long_running(c):
+        pass
+
+    registry = WorkerRegistry()
+
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.long-running", long_running)],
+    )
+
+    assert registry.cron_jobs[0].timeout == 900
+    assert registry.cron_jobs[0].max_tries == 1
+
+
+def test_register_invoke_task_crons_prefers_arq_cron_metadata():
+    @task(
+        arq_job={"timeout": 900, "max_tries": 1},
+        arq_cron={"hour": 3, "minute": 0, "timeout": 1200, "max_tries": 2},
+    )
+    def long_running(c):
+        pass
+
+    registry = WorkerRegistry()
+
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.long-running", long_running)],
+    )
+
+    assert registry.cron_jobs[0].timeout == 1200
+    assert registry.cron_jobs[0].max_tries == 2
+
+
 def test_register_invoke_task_crons_rejects_unknown_parameters():
     @task(arq_cron={"minute": 0, "parameters": {"unknown": True}})
     def cleanup(c, retention_days=7):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 from random import Random
-from typing import Iterable
+from typing import Any, Iterable
 
 from invoke import Task
 
@@ -171,6 +171,7 @@ def register_invoke_task_crons(
         arq_cron = getattr(task_obj, "arq_cron", None)
         if not arq_cron:
             continue
+        arq_job = getattr(task_obj, "arq_job", None) or {}
 
         parameters = normalize_scheduled_task_parameters(
             task_obj,
@@ -186,9 +187,19 @@ def register_invoke_task_crons(
             name=arq_cron.get("name") or task_name,
             hour=arq_cron.get("hour"),
             minute=arq_cron.get("minute"),
-            timeout=arq_cron.get("timeout"),
-            max_tries=arq_cron.get("max_tries"),
+            timeout=_resolve_scheduled_arq_option(arq_cron, arq_job, "timeout"),
+            max_tries=_resolve_scheduled_arq_option(arq_cron, arq_job, "max_tries"),
         )
+
+
+def _resolve_scheduled_arq_option(
+    arq_cron: dict[str, Any],
+    arq_job: dict[str, Any],
+    key: str,
+) -> Any:
+    if key in arq_cron:
+        return arq_cron[key]
+    return arq_job.get(key)
 
 
 # ── Random-window schedules (planner cron -> deferred task jobs) ─────────────

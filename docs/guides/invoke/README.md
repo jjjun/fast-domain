@@ -238,6 +238,18 @@ For API-enabled tasks, `GET /tasks` exposes `arq_cron` metadata unchanged.
 Scheduled parameter values are therefore visible in task metadata; do not store
 secrets in `arq_cron.parameters`.
 
+## Cron Timeout And Retry Resolution
+
+Scheduled `arq_cron` jobs resolve `timeout` and `max_tries` in this order:
+
+1. `arq_cron["timeout"]` / `arq_cron["max_tries"]`
+2. `arq_job["timeout"]` / `arq_job["max_tries"]`
+3. Arq defaults
+
+Use `arq_job` for the normal execution budget shared by API async and cron
+runs. Set `arq_cron` values only when the scheduled run should use a different
+budget.
+
 ## Random Parameters
 
 `arq_random` can also include fixed task parameters:
