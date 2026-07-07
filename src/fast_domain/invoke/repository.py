@@ -6,7 +6,7 @@ from typing import List, Optional
 from fastapi import Query
 from pydantic import Field
 from repom import BaseRepository, FilterParams
-from sqlalchemy import and_, delete
+from sqlalchemy import and_, delete, or_
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 
@@ -135,9 +135,12 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         # エラーのみフィルタ（error_type が NULL でも空文字でもない）
         if params.error_only is not None and params.error_only:
             filters.append(
-                and_(
-                    self.model.error_type.isnot(None),
-                    self.model.error_type != "",
+                or_(
+                    and_(
+                        self.model.error_type.isnot(None),
+                        self.model.error_type != "",
+                    ),
+                    self.model.status == TaskStatus.error.value,
                 )
             )
 

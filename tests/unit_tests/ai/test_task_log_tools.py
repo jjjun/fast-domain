@@ -6,6 +6,8 @@ with the REST serialization (`TaskLog.to_dict()`).
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from repom.database import _db_manager, get_reusable_sync_transaction
 
@@ -94,6 +96,76 @@ def test_list_task_logs_pattern_exclusion(task_logs_table):
 
     names = {item["task_name"] for item in result["items"]}
     assert names == {"beta.sync"}
+
+
+def test_list_task_logs_truncates_long_messages_by_default(task_logs_table):
+    long_message = "x" * 1200
+    with get_reusable_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        log = repo.create_task_log("large.output", status="success")
+        log.message = long_message
+        repo.save(log)
+        log_id = log.id
+
+    result = list_task_logs({"task_name": "large.output"})
+
+    item = result["items"][0]
+    assert item["id"] == log_id
+    assert item["message"] == "x" * 1000
+    assert item["message_truncated"] is True
+    assert item["message_original_chars"] == len(long_message)
+    assert result["message_max_chars"] == 1000
+
+    full = get_task_log({"log_id": log_id})
+    assert full["item"]["message"] == long_message
+
+
+def test_list_task_logs_accepts_custom_message_max_chars(task_logs_table):
+    with get_reusable_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        log = repo.create_task_log("large.output", status="success")
+        log.message = "abcdef"
+        repo.save(log)
+
+    result = list_task_logs({"task_name": "large.output", "message_max_chars": 3})
+
+    assert result["items"][0]["message"] == "abc"
+    assert result["items"][0]["message_truncated"] is True
+    assert result["message_max_chars"] == 3
+
+
+def test_list_task_logs_window_hours_filters_created_at(task_logs_table):
+    now = datetime.now(timezone.utc)
+    with get_reusable_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        old = repo.create_task_log("window.old", status="success")
+        old.created_at = now - timedelta(hours=3)
+        repo.save(old)
+
+        recent = repo.create_task_log("window.recent", status="success")
+        recent.created_at = now - timedelta(minutes=5)
+        repo.save(recent)
+
+    result = list_task_logs({"task_name": "window.", "window_hours": 1})
+
+    assert [item["task_name"] for item in result["items"]] == ["window.recent"]
+
+
+def test_list_task_logs_error_only_includes_status_error_without_type(task_logs_table):
+    with get_reusable_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        status_only = repo.create_task_log("status.only", status="error")
+        status_only.error_type = ""
+        repo.save(status_only)
+        status_only_id = status_only.id
+
+        success = repo.create_task_log("status.only", status="success")
+        repo.save(success)
+
+    result = list_task_logs({"task_name": "status.only", "error_only": True})
+
+    assert [item["id"] for item in result["items"]] == [status_only_id]
+    assert result["items"][0]["has_error"] is True
 
 
 def test_get_task_log_includes_error_investigation_fields(task_logs_table):

@@ -27,6 +27,8 @@ from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 _DEFAULT_LIST_LIMIT = 50
 _MAX_LIST_LIMIT = 500
 _DEFAULT_SUMMARY_WINDOW_COUNT = 500
+_DEFAULT_MESSAGE_MAX_CHARS = 1000
+_MAX_MESSAGE_MAX_CHARS = 10000
 
 
 def _clamp_limit(value: Any, *, default: int, maximum: int) -> int:
@@ -39,15 +41,43 @@ def _clamp_limit(value: Any, *, default: int, maximum: int) -> int:
     return min(limit, maximum)
 
 
+def _clamp_message_max_chars(value: Any) -> int:
+    if value is None or isinstance(value, bool):
+        return _DEFAULT_MESSAGE_MAX_CHARS
+    try:
+        max_chars = int(value)
+    except (TypeError, ValueError):
+        return _DEFAULT_MESSAGE_MAX_CHARS
+    if max_chars < 0:
+        return _DEFAULT_MESSAGE_MAX_CHARS
+    return min(max_chars, _MAX_MESSAGE_MAX_CHARS)
+
+
+def _window_cutoff(window_hours: Any) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(hours=float(window_hours))
+
+
 def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
     """Build TaskLogFilterParams from tool arguments (same semantics as REST)."""
     return TaskLogFilterParams(
         task_name=arguments.get("task_name"),
         status=arguments.get("status"),
         error_only=arguments.get("error_only"),
+        created_at_from=arguments.get("created_at_from"),
+        created_at_to=arguments.get("created_at_to"),
         exclude_task_names=arguments.get("exclude_task_names") or [],
         exclude_task_name_patterns=arguments.get("exclude_task_name_patterns") or [],
     )
+
+
+def _serialize_list_log(log: TaskLog, *, message_max_chars: int) -> dict[str, Any]:
+    item = log.to_dict()
+    message = item.get("message")
+    if isinstance(message, str) and len(message) > message_max_chars:
+        item["message"] = message[:message_max_chars]
+        item["message_truncated"] = True
+        item["message_original_chars"] = len(message)
+    return item
 
 
 @mcp_tool(
@@ -93,6 +123,21 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
                 "maximum": _MAX_LIST_LIMIT,
                 "description": f"Max rows to return (default {_DEFAULT_LIST_LIMIT}).",
             },
+            "window_hours": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Only include logs created within the last N hours.",
+            },
+            "message_max_chars": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": _MAX_MESSAGE_MAX_CHARS,
+                "description": (
+                    "Maximum message preview characters per row "
+                    f"(default {_DEFAULT_MESSAGE_MAX_CHARS}). Use get_task_log "
+                    "for the full message."
+                ),
+            },
             "offset": {
                 "type": "integer",
                 "minimum": 0,
@@ -107,10 +152,14 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
     },
 )
 def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
-    params = _build_filter_params(arguments)
+    filter_arguments = dict(arguments)
+    if arguments.get("window_hours") is not None:
+        filter_arguments["created_at_from"] = _window_cutoff(arguments["window_hours"])
+    params = _build_filter_params(filter_arguments)
     limit = _clamp_limit(
         arguments.get("limit"), default=_DEFAULT_LIST_LIMIT, maximum=_MAX_LIST_LIMIT
     )
+    message_max_chars = _clamp_message_max_chars(arguments.get("message_max_chars"))
     try:
         offset = max(int(arguments.get("offset", 0)), 0)
     except (TypeError, ValueError):
@@ -121,9 +170,13 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
         repo = TaskLogRepository(session=session)
         logs = repo.find(params=params, limit=limit, offset=offset)
         result: Dict[str, Any] = {
-            "items": [log.to_dict() for log in logs],
+            "items": [
+                _serialize_list_log(log, message_max_chars=message_max_chars)
+                for log in logs
+            ],
             "limit": limit,
             "offset": offset,
+            "message_max_chars": message_max_chars,
         }
         if include_count:
             result["total"] = repo.count_by_params(params)

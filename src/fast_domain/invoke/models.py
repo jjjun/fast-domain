@@ -90,7 +90,9 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         data = super().to_dict()
         data.update(
             {
-                "has_error": bool(self.error_type),
+                "has_error": (
+                    self.status == TaskStatus.error.value or bool(self.error_type)
+                ),
             }
         )
         return data

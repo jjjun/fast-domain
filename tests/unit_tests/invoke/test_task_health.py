@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from invoke import task as invoke_task
 from repom.database import DatabaseManager
 
-from fast_domain.invoke.health import build_task_health_rollups
+from fast_domain.invoke.health import build_task_health_rollups, get_task_health_payload
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.registry import TaskRegistryNotReadyError
 
 
 @pytest.fixture
@@ -229,3 +231,29 @@ def test_task_health_name_filter_and_no_logs(db_manager, task_logs_table):
     assert rows[0]["name"] == "beta.run"
     assert rows[0]["runs"] == 0
     assert rows[0]["has_anomaly"] is False
+
+
+def test_task_health_payload_lazily_refreshes_registry(monkeypatch, task_logs_table):
+    calls = []
+
+    def fake_get_task_registry():
+        calls.append("get")
+        raise TaskRegistryNotReadyError("Task registry has not been built yet")
+
+    def fake_refresh_task_registry():
+        calls.append("refresh")
+        return SimpleNamespace(api_metadata_payload=[], tasks_by_name={})
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.health.get_task_registry",
+        fake_get_task_registry,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.health.refresh_task_registry",
+        fake_refresh_task_registry,
+    )
+
+    result = get_task_health_payload()
+
+    assert result == {"total": 0, "items": []}
+    assert calls == ["get", "refresh"]

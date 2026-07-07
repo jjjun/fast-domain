@@ -598,7 +598,44 @@ def test_list_task_logs_has_error_field(client, sample_task_logs):
     data = response.json()
     for item in data["items"]:
         assert "has_error" in item
-        assert item["has_error"] is bool(item["error_type"])
+        assert item["has_error"] is (
+            item["status"] == TaskStatus.error.value or bool(item["error_type"])
+        )
+
+
+def test_list_task_logs_error_only_includes_status_error_without_type(
+    client,
+    db_manager,
+    setup_task_logs_table,
+):
+    with db_manager.get_sync_transaction() as session:
+        status_only = TaskLog(
+            task_name="status_only_error",
+            status=TaskStatus.error.value,
+            error_type="",
+            message="",
+            pid=1000,
+        )
+        success = TaskLog(
+            task_name="status_only_error",
+            status=TaskStatus.success.value,
+            error_type="",
+            message="",
+            pid=1000,
+        )
+        session.add_all([status_only, success])
+        session.flush()
+        status_only_id = status_only.id
+
+    response = client.get(
+        "/tasks/logs",
+        params={"task_name": "status_only_error", "error_only": "true"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert [item["id"] for item in data["items"]] == [status_only_id]
+    assert data["items"][0]["has_error"] is True
 
 
 def test_router_prefix(app):

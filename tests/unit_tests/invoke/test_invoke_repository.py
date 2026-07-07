@@ -241,6 +241,41 @@ def test_find_error_logs_with_limit(db_manager, sample_task_logs):
         assert logs[0].error_type != ""
 
 
+def test_error_only_filter_includes_status_error_without_error_type(
+    db_manager,
+    setup_task_logs_table,
+):
+    with db_manager.get_sync_transaction() as session:
+        status_only = TaskLog(
+            task_name="status_only_error",
+            status=TaskStatus.error.value,
+            error_type="",
+            message="",
+            pid=1000,
+        )
+        success = TaskLog(
+            task_name="status_only_error",
+            status=TaskStatus.success.value,
+            error_type="",
+            message="",
+            pid=1000,
+        )
+        session.add_all([status_only, success])
+        session.flush()
+        status_only_id = status_only.id
+
+        repo = TaskLogRepository(session=session)
+        params = TaskLogFilterParams(
+            task_name="status_only_error",
+            error_only=True,
+        )
+
+        logs = repo.find(params=params)
+
+        assert [log.id for log in logs] == [status_only_id]
+        assert logs[0].to_dict()["has_error"] is True
+
+
 def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_logs):
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)

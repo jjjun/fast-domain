@@ -12,7 +12,11 @@ from repom.database import get_reusable_sync_transaction
 from sqlalchemy.orm import Session
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.registry import get_task_registry
+from fast_domain.invoke.registry import (
+    TaskRegistryNotReadyError,
+    get_task_registry,
+    refresh_task_registry,
+)
 from fast_domain.invoke.repository import TaskLogRepository
 
 DEFAULT_HEALTH_WINDOW_HOURS = 24.0
@@ -31,7 +35,10 @@ def get_task_health_payload(
 ) -> dict[str, Any]:
     """Return compact health rollups for API-enabled tasks."""
 
-    snapshot = get_task_registry()
+    try:
+        snapshot = get_task_registry()
+    except TaskRegistryNotReadyError:
+        snapshot = refresh_task_registry()
     with get_reusable_sync_transaction() as session:
         items = build_task_health_rollups(
             session,
