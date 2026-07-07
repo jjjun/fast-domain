@@ -33,6 +33,7 @@ async def execute_task_in_subprocess(
     require_api_enabled: bool,
     tracking_mode: str,
     task_log_id: int | None = None,
+    timeout_seconds: Any = None,
 ) -> TaskExecutionResult:
     temp_dir = Path(tempfile.mkdtemp(prefix="fast-domain-invoke-"))
     input_path = temp_dir / "input.json"
@@ -61,6 +62,7 @@ async def execute_task_in_subprocess(
                 output_path=output_path,
                 task_log_id=task_log_id,
                 task_log_id_path=task_log_id_path,
+                timeout_seconds=timeout_seconds,
             )
         except NotImplementedError:
             # Some event loops (notably the Windows SelectorEventLoop used by
@@ -90,6 +92,7 @@ async def _run_via_async_subprocess(
     output_path: Path,
     task_log_id: int | None,
     task_log_id_path: Path,
+    timeout_seconds: Any,
 ) -> TaskExecutionResult:
     process = await asyncio.create_subprocess_exec(
         *command,
@@ -109,7 +112,11 @@ async def _run_via_async_subprocess(
             await process.wait()
         cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
         if cancelled_task_log_id is not None:
-            mark_task_log_cancelled(cancelled_task_log_id, exc)
+            mark_task_log_cancelled(
+                cancelled_task_log_id,
+                exc,
+                timeout_seconds=timeout_seconds,
+            )
         raise
 
     _raise_for_returncode(process.returncode, stdout, stderr)
@@ -180,13 +187,24 @@ def raise_subprocess_error(payload: dict) -> None:
     raise RuntimeError(f"Invoke subprocess failed with {exception_name}: {message}")
 
 
-def mark_task_log_cancelled(task_log_id: int, exception: BaseException) -> None:
+def mark_task_log_cancelled(
+    task_log_id: int,
+    exception: BaseException,
+    *,
+    timeout_seconds: Any = None,
+) -> None:
     manager = TaskLogManager(get_task_tracking_settings())
     manager.update_error(
         task_log_id,
         exception,
         "Arq invoke job was cancelled",
     )
+    if timeout_seconds is not None:
+        manager.record_cancel_delivery_lag(
+            task_log_id,
+            exception,
+            timeout_seconds,
+        )
     manager.finalize(task_log_id)
 
 

@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 MAX_STORED_TRACEBACK_CHARS = 8192
 DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
 MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
+CANCEL_DELIVERY_LAG_OPTION_KEY = "cancel_delivery_lag"
+_CANCEL_LAG_RATIO_THRESHOLD = 1.2
+_CANCEL_LAG_SECONDS_THRESHOLD = 30.0
 _JSON_SEPARATORS = (",", ":")
 _SENSITIVE_TEXT_PATTERNS = (
     re.compile(
@@ -181,6 +184,58 @@ def normalize_max_stored_message_chars(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return DEFAULT_MAX_STORED_MESSAGE_CHARS
+
+
+def _coerce_positive_seconds(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+
+    if seconds <= 0:
+        return None
+    return seconds
+
+
+def _ensure_aware_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _round_seconds(value: float) -> float:
+    return round(value, 3)
+
+
+def _build_cancel_delivery_lag_payload(
+    *,
+    timeout_seconds: float,
+    started_at: datetime,
+    observed_at: datetime,
+    exception: BaseException,
+) -> dict[str, Any]:
+    elapsed_seconds = max(
+        0.0,
+        (_ensure_aware_utc(observed_at) - _ensure_aware_utc(started_at)).total_seconds(),
+    )
+    late_seconds = elapsed_seconds - timeout_seconds
+    threshold_seconds = max(
+        timeout_seconds * (_CANCEL_LAG_RATIO_THRESHOLD - 1.0),
+        _CANCEL_LAG_SECONDS_THRESHOLD,
+    )
+    warned = late_seconds > threshold_seconds
+
+    return {
+        "exception_type": type(exception).__name__,
+        "timeout_seconds": _round_seconds(timeout_seconds),
+        "elapsed_seconds": _round_seconds(elapsed_seconds),
+        "late_seconds": _round_seconds(late_seconds),
+        "threshold_seconds": _round_seconds(threshold_seconds),
+        "warned": warned,
+    }
 
 
 def _get_arq_job_status(arq_job_id: str) -> str | None:
@@ -530,6 +585,52 @@ class TaskLogManager:
                 log.option_json = option_json
 
         logger.error(f"Task failed: {error_type}")
+
+    def record_cancel_delivery_lag(
+        self,
+        task_log_id: int,
+        exception: BaseException,
+        timeout_seconds: Any,
+        *,
+        observed_at: datetime | None = None,
+    ) -> None:
+        """Persist and warn about cancellation delivery that arrived far late."""
+        timeout = _coerce_positive_seconds(timeout_seconds)
+        if timeout is None:
+            return
+
+        now = observed_at or datetime.now(timezone.utc)
+        warning_payload: dict[str, Any] | None = None
+        task_name = ""
+
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if not log or log.status in TERMINAL_STATUSES or log.started_at is None:
+                return
+
+            task_name = log.task_name
+            payload = _build_cancel_delivery_lag_payload(
+                timeout_seconds=timeout,
+                started_at=log.started_at,
+                observed_at=now,
+                exception=exception,
+            )
+            option_json = dict(log.option_json or {})
+            option_json[CANCEL_DELIVERY_LAG_OPTION_KEY] = payload
+            log.option_json = option_json
+            if payload["warned"]:
+                warning_payload = payload
+
+        if warning_payload is not None:
+            logger.warning(
+                "job %s cancelled %.0fs late (timeout=%.0fs, elapsed=%.0fs); "
+                "worker event loop may be starved (host overload / blocking code)",
+                task_name,
+                warning_payload["late_seconds"],
+                warning_payload["timeout_seconds"],
+                warning_payload["elapsed_seconds"],
+            )
 
     def finalize(self, task_log_id: int, *, status: str | None = None) -> None:
         """Mark task as completed with final status.

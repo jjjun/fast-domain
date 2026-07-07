@@ -3,7 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Event
 from typing import Dict, Optional
 from unittest.mock import MagicMock, patch
@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from fast_domain.invoke.manager import (
+    CANCEL_DELIVERY_LAG_OPTION_KEY,
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
     MAX_STORED_TRACEBACK_CHARS,
     MESSAGE_TRUNCATED_MARKER,
@@ -944,6 +945,94 @@ class TestTaskLogManagerUpdateError:
         traceback_content = _get_latest_task_log()["option_json"]["traceback"]
         assert len(traceback_content) == MAX_STORED_TRACEBACK_CHARS
         assert traceback_content.endswith("...[traceback truncated]")
+
+    def test_record_cancel_delivery_lag_warns_for_materially_late_cancel(
+        self,
+        caplog,
+    ):
+        _reset_task_logs_table()
+        base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            log = TaskLog(
+                task_name="ani-video.sync-episode",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="",
+                started_at=base,
+            )
+            session.add(log)
+            session.flush()
+            task_log_id = log.id
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        with caplog.at_level("WARNING", logger="fast_domain.invoke.manager"):
+            manager.record_cancel_delivery_lag(
+                task_log_id,
+                TimeoutError(),
+                300,
+                observed_at=base + timedelta(seconds=831),
+            )
+
+        log = _get_latest_task_log()
+        payload = log["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
+        assert payload == {
+            "exception_type": "TimeoutError",
+            "timeout_seconds": 300.0,
+            "elapsed_seconds": 831.0,
+            "late_seconds": 531.0,
+            "threshold_seconds": 60.0,
+            "warned": True,
+        }
+        assert "cancelled 531s late" in caplog.text
+        assert "worker event loop may be starved" in caplog.text
+
+    def test_record_cancel_delivery_lag_suppresses_ordinary_jitter(self, caplog):
+        _reset_task_logs_table()
+        base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            log = TaskLog(
+                task_name="ani-video.sync-episode",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="",
+                started_at=base,
+            )
+            session.add(log)
+            session.flush()
+            task_log_id = log.id
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        with caplog.at_level("WARNING", logger="fast_domain.invoke.manager"):
+            manager.record_cancel_delivery_lag(
+                task_log_id,
+                TimeoutError(),
+                300,
+                observed_at=base + timedelta(seconds=343),
+            )
+
+        log = _get_latest_task_log()
+        payload = log["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
+        assert payload["elapsed_seconds"] == 343.0
+        assert payload["late_seconds"] == 43.0
+        assert payload["threshold_seconds"] == 60.0
+        assert payload["warned"] is False
+        assert "cancelled" not in caplog.text
 
 
 class TestTaskLogManagerSetArqJobId:

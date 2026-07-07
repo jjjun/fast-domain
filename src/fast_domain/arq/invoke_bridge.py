@@ -37,6 +37,7 @@ def _create_invoke_subprocess_runner(
     accepts_kwargs: bool = False,
     requires_task_log_id: bool = False,
     mark_cancelled: bool = False,
+    timeout_seconds: Any = None,
 ):
     async def run_subprocess(
         *,
@@ -51,13 +52,19 @@ def _create_invoke_subprocess_runner(
         }
         if task_log_id is not None:
             subprocess_kwargs["task_log_id"] = task_log_id
+        if timeout_seconds is not None:
+            subprocess_kwargs["timeout_seconds"] = timeout_seconds
 
         try:
             result = await execute_task_in_subprocess(task_obj, **subprocess_kwargs)
             return result.to_dict()
         except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
             if mark_cancelled and task_log_id is not None:
-                mark_task_log_cancelled(task_log_id, exc)
+                mark_task_log_cancelled(
+                    task_log_id,
+                    exc,
+                    timeout_seconds=timeout_seconds,
+                )
             raise
 
     if requires_task_log_id:
@@ -88,6 +95,7 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
     Used for on-demand API execution via arq worker.
     The worker receives task_log_id to update status transitions.
     """
+    arq_job = getattr(task_obj, "arq_job", None) or {}
     return _create_invoke_subprocess_runner(
         task_name,
         task_obj,
@@ -97,6 +105,7 @@ def create_invoke_job_task(task_name: str, task_obj: Task):
         accepts_kwargs=True,
         requires_task_log_id=True,
         mark_cancelled=True,
+        timeout_seconds=arq_job.get("timeout"),
     )
 
 
@@ -147,6 +156,7 @@ def create_invoke_cron_task(
     task_obj: Task,
     *,
     parameters: dict | None = None,
+    timeout_seconds: Any = None,
 ):
     return _create_invoke_subprocess_runner(
         task_name,
@@ -155,6 +165,7 @@ def create_invoke_cron_task(
         require_api_enabled=False,
         tracking_mode="task",
         fixed_kwargs=parameters,
+        timeout_seconds=timeout_seconds,
     )
 
 
@@ -178,16 +189,18 @@ def register_invoke_task_crons(
             arq_cron,
             "arq_cron",
         )
+        timeout = _resolve_scheduled_arq_option(arq_cron, arq_job, "timeout")
         registry.cron(
             create_invoke_cron_task(
                 task_name,
                 task_obj,
                 parameters=parameters,
+                timeout_seconds=timeout,
             ),
             name=arq_cron.get("name") or task_name,
             hour=arq_cron.get("hour"),
             minute=arq_cron.get("minute"),
-            timeout=_resolve_scheduled_arq_option(arq_cron, arq_job, "timeout"),
+            timeout=timeout,
             max_tries=_resolve_scheduled_arq_option(arq_cron, arq_job, "max_tries"),
         )
 

@@ -375,6 +375,42 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_create_invoke_job_task_passes_arq_timeout_to_subprocess(monkeypatch):
+    @task(api_enabled=True, arq_job={"timeout": 900})
+    def long_running(c):
+        pass
+
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        task_log_id,
+        timeout_seconds,
+    ):
+        assert task_obj is long_running
+        assert task_name == "ops.long-running"
+        assert kwargs == {}
+        assert require_api_enabled is True
+        assert tracking_mode == "api"
+        assert task_log_id == 123
+        assert timeout_seconds == 900
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=123)
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+
+    runner = create_invoke_job_task("ops.long-running", long_running)
+    result = await runner({}, task_log_id=123)
+
+    assert result["status"] == "success"
+
+
+@pytest.mark.asyncio
 async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatch):
     @task(track=True, arq_cron={"minute": 0, "parameters": {"retention_days": 30}})
     def cleanup(c, retention_days=7):
@@ -393,6 +429,51 @@ async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatc
         assert kwargs == {"retention_days": 30}
         assert require_api_enabled is False
         assert tracking_mode == "task"
+        return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+
+    registry = WorkerRegistry()
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.cleanup", cleanup)],
+    )
+
+    result = await registry.cron_jobs[0].func({})
+
+    assert result["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_register_invoke_task_crons_passes_resolved_timeout_to_runner(
+    monkeypatch,
+):
+    @task(
+        track=True,
+        arq_job={"timeout": 900},
+        arq_cron={"minute": 0, "timeout": 1200},
+    )
+    def cleanup(c):
+        pass
+
+    async def fake_execute(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        timeout_seconds,
+    ):
+        assert task_obj is cleanup
+        assert task_name == "ops.cleanup"
+        assert kwargs == {}
+        assert require_api_enabled is False
+        assert tracking_mode == "task"
+        assert timeout_seconds == 1200
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(
