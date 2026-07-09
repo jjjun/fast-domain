@@ -69,7 +69,13 @@ async def execute_task_in_subprocess(
             # uvicorn) cannot spawn subprocesses. Fall back to a blocking
             # subprocess run in a worker thread so process isolation still holds
             # without requiring subprocess support on the running loop.
-            return await _run_via_thread_subprocess(command, output_path=output_path)
+            return await _run_via_thread_subprocess(
+                command,
+                output_path=output_path,
+                task_log_id=task_log_id,
+                task_log_id_path=task_log_id_path,
+                timeout_seconds=timeout_seconds,
+            )
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
@@ -119,7 +125,13 @@ async def _run_via_async_subprocess(
             )
         raise
 
-    _raise_for_returncode(process.returncode, stdout, stderr)
+    try:
+        _raise_for_returncode(process.returncode, stdout, stderr)
+    except InvokeSubprocessError as exc:
+        failed_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+        if failed_task_log_id is not None:
+            mark_task_log_failed(failed_task_log_id, exc)
+        raise
     return _load_result_payload(output_path)
 
 
@@ -127,25 +139,79 @@ async def _run_via_thread_subprocess(
     command: list[str],
     *,
     output_path: Path,
+    task_log_id: int | None,
+    task_log_id_path: Path,
+    timeout_seconds: Any,
 ) -> TaskExecutionResult:
     loop = asyncio.get_running_loop()
-    completed = await loop.run_in_executor(
-        None,
-        _run_blocking_subprocess,
-        command,
-    )
-    _raise_for_returncode(completed.returncode, completed.stdout, completed.stderr)
+    runner = BlockingSubprocessRunner(command)
+    completed_future = loop.run_in_executor(None, runner.run)
+    try:
+        completed = await asyncio.shield(completed_future)
+    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+        runner.terminate()
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(completed_future), timeout=5)
+        if runner.returncode is None:
+            runner.kill()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(asyncio.shield(completed_future), timeout=5)
+        cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+        if cancelled_task_log_id is not None:
+            mark_task_log_cancelled(
+                cancelled_task_log_id,
+                exc,
+                timeout_seconds=timeout_seconds,
+            )
+        raise
+
+    try:
+        _raise_for_returncode(completed.returncode, completed.stdout, completed.stderr)
+    except InvokeSubprocessError as exc:
+        failed_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+        if failed_task_log_id is not None:
+            mark_task_log_failed(failed_task_log_id, exc)
+        raise
     return _load_result_payload(output_path)
 
 
-def _run_blocking_subprocess(command: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        check=False,
-        **get_subprocess_process_group_kwargs(),
-    )
+class BlockingSubprocessRunner:
+    def __init__(self, command: list[str]):
+        self.command = command
+        self.process: subprocess.Popen[bytes] | None = None
+
+    @property
+    def returncode(self) -> int | None:
+        if self.process is None:
+            return None
+        return self.process.poll()
+
+    def run(self) -> subprocess.CompletedProcess:
+        self.process = subprocess.Popen(
+            self.command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **get_subprocess_process_group_kwargs(),
+        )
+        stdout, stderr = self.process.communicate()
+        return subprocess.CompletedProcess(
+            self.command,
+            self.process.returncode,
+            stdout,
+            stderr,
+        )
+
+    def terminate(self) -> None:
+        if self.process is not None:
+            terminate_process_group(self.process)
+
+    def kill(self) -> None:
+        if self.process is not None:
+            kill_process_group(self.process)
+
+
+class InvokeSubprocessError(RuntimeError):
+    pass
 
 
 def _raise_for_returncode(
@@ -155,7 +221,7 @@ def _raise_for_returncode(
 ) -> None:
     if returncode == 0:
         return
-    raise RuntimeError(
+    raise InvokeSubprocessError(
         "Invoke subprocess failed "
         f"(exit={returncode}, stdout={(stdout or b'').decode(errors='replace')!r}, "
         f"stderr={(stderr or b'').decode(errors='replace')!r})"
@@ -208,7 +274,13 @@ def mark_task_log_cancelled(
     manager.finalize(task_log_id)
 
 
-def terminate_process_group(process: asyncio.subprocess.Process) -> None:
+def mark_task_log_failed(task_log_id: int, exception: BaseException) -> None:
+    manager = TaskLogManager(get_task_tracking_settings())
+    manager.update_error(task_log_id, exception, str(exception))
+    manager.finalize(task_log_id)
+
+
+def terminate_process_group(process: Any) -> None:
     if process.returncode is not None:
         return
     if is_windows():
@@ -218,7 +290,7 @@ def terminate_process_group(process: asyncio.subprocess.Process) -> None:
         send_process_group_signal(process, signal.SIGTERM)
 
 
-def kill_process_group(process: asyncio.subprocess.Process) -> None:
+def kill_process_group(process: Any) -> None:
     if process.returncode is not None:
         return
     if is_windows():
@@ -245,13 +317,13 @@ def is_windows() -> bool:
 
 
 def send_process_group_signal(
-    process: asyncio.subprocess.Process,
+    process: Any,
     sig: signal.Signals,
 ) -> None:
     os.killpg(process.pid, sig)
 
 
-def terminate_windows_process_tree(process: asyncio.subprocess.Process) -> None:
+def terminate_windows_process_tree(process: Any) -> None:
     for child in get_windows_process_children(process.pid):
         with suppress(Exception):
             child.terminate()
@@ -259,7 +331,7 @@ def terminate_windows_process_tree(process: asyncio.subprocess.Process) -> None:
         process.terminate()
 
 
-def kill_windows_process_tree(process: asyncio.subprocess.Process) -> None:
+def kill_windows_process_tree(process: Any) -> None:
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with suppress(FileNotFoundError, ProcessLookupError):
         subprocess.run(

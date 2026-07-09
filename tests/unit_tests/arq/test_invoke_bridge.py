@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from random import Random
@@ -29,6 +30,7 @@ from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParamete
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
+    _run_via_thread_subprocess,
     execute_task_in_subprocess,
     get_subprocess_process_group_kwargs,
     get_task_ref,
@@ -171,10 +173,13 @@ def test_invoke_runner_names_are_sanitized_without_changing_prefixes():
     assert create_invoke_random_task(task_name, scheduled_task).__name__ == (
         "invoke_random_ops_scheduled_task"
     )
-    assert create_invoke_random_planner_task(
-        task_name,
-        {"runs": 1, "window": "1d"},
-    ).__name__ == "invoke_random_planner_ops_scheduled_task"
+    assert (
+        create_invoke_random_planner_task(
+            task_name,
+            {"runs": 1, "window": "1d"},
+        ).__name__
+        == "invoke_random_planner_ops_scheduled_task"
+    )
 
 
 def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
@@ -814,13 +819,17 @@ async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
     async def fake_create_subprocess_exec(*args, **kwargs):
         raise NotImplementedError
 
-    def fake_blocking_subprocess(command):
-        output_path = Path(command[command.index("--output") + 1])
-        output_path.write_text(
-            json.dumps(TaskExecutionResult(status="success").to_dict()),
-            encoding="utf-8",
-        )
-        return subprocess.CompletedProcess(command, 0, b"", b"")
+    class FakeBlockingSubprocessRunner:
+        def __init__(self, command):
+            self.command = command
+
+        def run(self):
+            output_path = Path(self.command[self.command.index("--output") + 1])
+            output_path.write_text(
+                json.dumps(TaskExecutionResult(status="success").to_dict()),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(self.command, 0, b"", b"")
 
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.tempfile.mkdtemp",
@@ -831,8 +840,8 @@ async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
         fake_create_subprocess_exec,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner._run_blocking_subprocess",
-        fake_blocking_subprocess,
+        "fast_domain.invoke.subprocess_runner.BlockingSubprocessRunner",
+        FakeBlockingSubprocessRunner,
     )
 
     result = await execute_task_in_subprocess(
@@ -845,6 +854,166 @@ async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
 
     assert result.status == "success"
     assert not private_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_subprocess_runner_marks_child_log_on_nonzero_exit(monkeypatch):
+    @task(track=True)
+    def scheduled_task(c):
+        pass
+
+    class FakeProcess:
+        returncode = 137
+
+        async def communicate(self):
+            return b"", b"oom killed"
+
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            calls.append((task_log_id, type(exception).__name__, message))
+
+        def finalize(self, task_log_id):
+            calls.append(("finalize", task_log_id))
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        input_path = Path(args[args.index("--input") + 1])
+        payload = json.loads(input_path.read_text(encoding="utf-8"))
+        Path(payload["task_log_id_file"]).write_text("456", encoding="utf-8")
+        return FakeProcess()
+
+    calls = []
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
+        FakeTaskLogManager,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
+        lambda: {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        },
+    )
+
+    with pytest.raises(RuntimeError, match="exit=137"):
+        await execute_task_in_subprocess(
+            scheduled_task,
+            task_name="ops.scheduled-task",
+            kwargs={},
+            require_api_enabled=False,
+            tracking_mode="task",
+        )
+
+    assert calls == [
+        (
+            456,
+            "InvokeSubprocessError",
+            "Invoke subprocess failed (exit=137, stdout='', stderr='oom killed')",
+        ),
+        ("finalize", 456),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_path):
+    class FakeBlockingSubprocessRunner:
+        instances = []
+
+        def __init__(self, command):
+            self.command = command
+            self.returncode = None
+            self.started = threading.Event()
+            self.release = threading.Event()
+            FakeBlockingSubprocessRunner.instances.append(self)
+
+        def run(self):
+            self.started.set()
+            self.release.wait(timeout=5)
+            self.returncode = -signal.SIGTERM
+            return subprocess.CompletedProcess(self.command, self.returncode, b"", b"")
+
+        def terminate(self):
+            calls.append(("terminate", self.command))
+            self.release.set()
+
+        def kill(self):
+            calls.append(("kill", self.command))
+            self.release.set()
+
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            calls.append((task_log_id, type(exception).__name__, message))
+
+        def record_cancel_delivery_lag(self, task_log_id, exception, timeout_seconds):
+            calls.append(
+                (
+                    "lag",
+                    task_log_id,
+                    type(exception).__name__,
+                    timeout_seconds,
+                )
+            )
+
+        def finalize(self, task_log_id):
+            calls.append(("finalize", task_log_id))
+
+    calls = []
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.BlockingSubprocessRunner",
+        FakeBlockingSubprocessRunner,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
+        FakeTaskLogManager,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
+        lambda: {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        },
+    )
+
+    run_task = asyncio.create_task(
+        _run_via_thread_subprocess(
+            [sys.executable, "-c", "pass"],
+            output_path=tmp_path / "result.json",
+            task_log_id=123,
+            task_log_id_path=tmp_path / "task-log-id",
+            timeout_seconds=30,
+        )
+    )
+
+    while not FakeBlockingSubprocessRunner.instances:
+        await asyncio.sleep(0)
+    await asyncio.to_thread(FakeBlockingSubprocessRunner.instances[0].started.wait, 1)
+
+    run_task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_task
+
+    assert calls == [
+        ("terminate", [sys.executable, "-c", "pass"]),
+        (123, "CancelledError", "Arq invoke job was cancelled"),
+        ("lag", 123, "CancelledError", 30),
+        ("finalize", 123),
+    ]
 
 
 @pytest.mark.asyncio
@@ -903,7 +1072,9 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
             "block_without_psutil": True,
         },
     )
-    monkeypatch.setattr("fast_domain.invoke.subprocess_runner.is_windows", lambda: False)
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.is_windows", lambda: False
+    )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.send_process_group_signal",
         lambda process, sig: signalled.append((process.pid, sig)),
