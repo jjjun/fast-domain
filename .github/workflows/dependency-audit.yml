@@ -1,0 +1,54 @@
+name: Dependency audit
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/dependency-audit.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/dependency-audit.yml"
+      - "pyproject.toml"
+      - "uv.lock"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: pip-audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Sync locked environment
+        run: uv sync --all-extras --dev --locked
+
+      - name: Audit installed environment
+        run: uv run pip-audit
+
+      - name: Export full resolved lock
+        run: >
+          uv export --all-extras --dev --format requirements-txt
+          --no-hashes --output-file requirements-audit.txt
+
+      - name: Audit full resolved lock
+        run: uv run pip-audit -r requirements-audit.txt

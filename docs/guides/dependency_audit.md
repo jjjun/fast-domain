@@ -1,7 +1,8 @@
 # Dependency Audit Guide
 
 Run dependency audits before production releases and before building deployment
-images.
+images. The project lock is `uv.lock`; keep audits tied to the uv-managed
+environment and the exported uv resolution.
 
 ## Standard Audit
 
@@ -11,33 +12,29 @@ Use the uv environment that will be used for release validation:
 uv run pip-audit
 ```
 
-This audits installed distributions in the current uv-managed environment. Local path
-packages such as `fast-domain` and `repom` may be skipped because they are not
-published PyPI distributions. Treat those skips as expected audit boundaries,
-not as proof that the local code was reviewed.
+This audits installed distributions in the current uv-managed environment. Local
+path packages such as `fast-domain`, `basekit`, and `repom` may be skipped
+because they are not published PyPI distributions. Treat those skips as expected
+audit boundaries, not as proof that the local code was reviewed.
 
-## Current Temporary Allowlist
+## Full Lock Audit
 
-As of 2026-04-25, the current virtualenv reports:
-
-```text
-pip 26.0.1 CVE-2026-3219
-```
-
-`pip-audit --desc` reports no fixed version for this CVE. The issue concerns
-ambiguous archives that identify as both tar and ZIP files. Until a fixed `pip`
-version is available, the release gate may use this temporary allowlist:
+Also audit the full uv resolution so optional dependencies and development
+dependencies are covered by the same gate:
 
 ```powershell
-uv run pip-audit --ignore-vuln CVE-2026-3219
+uv export --all-extras --dev --format requirements-txt --no-hashes `
+  --output-file requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt
 ```
 
-This allowlist is only acceptable when:
+Do not commit `requirements-audit.txt`; it is a temporary audit artifact.
 
-- the deployment image does not install untrusted archives at runtime
-- build inputs are pinned or fetched from trusted package indexes
-- the non-allowlisted `uv run pip-audit` result is reviewed before release
-- the allowlist is removed as soon as `pip-audit` reports a fixed `pip` version
+## Current Allowlist
+
+There is no standing vulnerability allowlist. If an allowlist is needed, record
+the vulnerability ID, reason, review date, and removal condition in this guide,
+then remove the entry as soon as a fixed version is available in `uv.lock`.
 
 ## Deployment Image Check
 
@@ -53,14 +50,22 @@ python -m pip install pip-audit
 python -m pip_audit
 ```
 
-If the image still reports `CVE-2026-3219` and no fixed version is available,
-apply the same temporary allowlist decision with the image-specific evidence.
+If the image reports a vulnerability that is not present in the development
+environment audit, resolve the image-specific dependency drift or record a
+temporary allowlist entry with the image-specific evidence.
 
 ## CI Policy
 
-Recommended policy:
+`.github/workflows/dependency-audit.yml` runs the standard audit and full lock
+audit on relevant dependency file changes, weekly, and on manual dispatch.
+
+Required policy:
 
 - fail CI for all non-allowlisted vulnerabilities
 - require a short reason and review date for every allowlisted vulnerability
 - keep local path packages under normal code review and test coverage
 - run the audit again in the consumer project lock/image, not only in fast-domain
+
+Dependabot is configured in `.github/dependabot.yml` for the `uv` package
+ecosystem so alerts and version update pull requests are based on the active uv
+manifest and lock.
