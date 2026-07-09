@@ -22,6 +22,10 @@ Usage:
 """
 
 # カスタム task デコレータをエクスポート
+# Invoke subprocesses can query TaskLog before app startup model loading runs.
+# Ensure relationship("User") targets are registered before TaskLog is imported.
+from fast_domain.auth import models as _auth_models  # noqa: F401
+
 from .decorators import task
 from .models import TaskStatus
 
