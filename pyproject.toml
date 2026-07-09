@@ -97,6 +97,7 @@ addopts = [
 markers = ["run_benchmark: Run the benchmark"]
 
 [tool.issuekit]
+disabled_agents = ["kimi"]
 worker_accept_directed = true
 project = "fast-domain"
 recent_count = 30
