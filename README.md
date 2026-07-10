@@ -53,8 +53,11 @@ uv run invoke server
 ## テスト
 
 ```bash
+# 通常の実行（カバレッジなし・高速）
 uv run pytest -v
-uv run pytest --cov
+
+# カバレッジ計測（opt in・htmlcov を生成）
+uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
 ```
 
 テスト実装の前に、必ず `docs/guides/testing/README.md` を確認してください。

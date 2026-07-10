@@ -84,12 +84,24 @@ Do not write new tests against the removed endpoint:
 
 ## Common Commands
 
+Fast local runs (no coverage, no `htmlcov`):
+
 ```bash
 uv run pytest -v
 uv run pytest tests/unit_tests/ -v
 uv run pytest tests/integration_tests/ -v
-uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets
 ```
+
+Coverage is opt in. Run it explicitly when you need a coverage report:
+
+```bash
+uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
+```
+
+Coverage is no longer part of the default `addopts`, so `--no-cov` is no
+longer needed for focused runs. It only stays useful when you add `--cov`
+yourself but want to skip coverage for one command.
 
 For broad assets changes, also follow the runtime E2E checklist in
 [Assets Testing](./assets_testing.md#large-assets-change-verification).

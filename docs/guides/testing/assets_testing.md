@@ -159,7 +159,7 @@ Tests should assert that old failed records are selected, recent/maxed/disabled 
 5. Run:
 
 ```bash
-uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets
 ```
 
 ## Large Assets Change Verification
@@ -180,7 +180,7 @@ Treat a change as broad impact when it touches any of these areas:
 Baseline command:
 
 ```bash
-uv run pytest tests/unit_tests/assets tests/integration_tests/assets --no-cov
+uv run pytest tests/unit_tests/assets tests/integration_tests/assets
 ```
 
 Runtime API E2E checks:

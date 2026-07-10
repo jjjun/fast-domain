@@ -87,12 +87,12 @@ python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
+# Keep the default run fast: no coverage collection or htmlcov output.
+# Coverage is opt in via the documented command in docs/guides/testing/README.md:
+#   uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
 addopts = [
   "-v",
   "--tb=short",
-  "--cov=src/fast_domain",
-  "--cov-report=term-missing",
-  "--cov-report=html",
 ]
 markers = ["run_benchmark: Run the benchmark"]
 
