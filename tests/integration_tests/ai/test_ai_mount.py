@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import pytest
+
+# The ai feature requires the optional `ai` extra (mcp). Skip the whole module
+# when it is not installed so full-suite collection stays green in a dev
+# checkout without the extra. Install with: uv sync --extra ai
+pytest.importorskip("mcp")
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.routing import Mount

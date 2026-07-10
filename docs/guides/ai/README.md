@@ -261,7 +261,16 @@ uv sync --extra ai
   `tool_packages` の import によって下流ツールがレジストリに現れること。
   `tests/integration_tests/ai/`
 
+ai/MCP テストは optional な `ai` extra（`mcp`）が必要です。dev グループには
+`mcp` を含めていないため、まず extra を導入してから実行します。extra 未導入の
+通常 checkout では、`mcp` を import する ai テストモジュールは自動 skip され、
+フルスイートの collection は green のままになります。
+
 ```bash
+# ai extra を導入（初回のみ）
+uv sync --extra ai
+
+# ai/MCP テストを実行
 uv run pytest tests/unit_tests/ai tests/integration_tests/ai -v
 ```
 

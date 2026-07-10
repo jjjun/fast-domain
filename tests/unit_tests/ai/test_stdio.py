@@ -7,6 +7,12 @@ from importlib import import_module, reload
 
 import anyio
 import pytest
+
+# The ai feature requires the optional `ai` extra (mcp). Skip the whole module
+# when it is not installed so full-suite collection stays green in a dev
+# checkout without the extra. Install with: uv sync --extra ai
+pytest.importorskip("mcp")
+
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
