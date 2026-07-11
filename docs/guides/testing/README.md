@@ -87,11 +87,16 @@ Do not write new tests against the removed endpoint:
 Fast local runs (no coverage, no `htmlcov`):
 
 ```bash
-uv run pytest -v
-uv run pytest tests/unit_tests/ -v
-uv run pytest tests/integration_tests/ -v
+uv run pytest
+uv run pytest tests/unit_tests/
+uv run pytest tests/integration_tests/
 uv run pytest tests/unit_tests/assets tests/integration_tests/assets
 ```
+
+The default `-q --tb=short` configuration keeps successful runs compact while
+retaining a final summary and short tracebacks for failures. Add `-v` or `-vv`
+when troubleshooting requires individual test names. Use `-s` to show captured
+stdout and stderr, or `--log-cli-level=INFO` to show live logs.
 
 Coverage is opt in. Run it explicitly when you need a coverage report:
 

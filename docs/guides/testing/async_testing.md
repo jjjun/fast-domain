@@ -279,7 +279,7 @@ def test_users(db_test):
 
 3. **テスト実行**
    ```bash
-   uv run pytest tests/ -v
+   uv run pytest tests/
    ```
 
 4. **段階的修正**
@@ -579,10 +579,10 @@ class TestAuthClientFactoryAsyncTransactionIsolation:
 
 ```bash
 # 非同期テストのみ実行
-uv run pytest tests/integration_tests/test_auth_client_factory_async.py -v
+uv run pytest tests/integration_tests/test_auth_client_factory_async.py
 
 # 全テスト実行（同期 + 非同期）
-uv run pytest -v
+uv run pytest
 ```
 
 ---

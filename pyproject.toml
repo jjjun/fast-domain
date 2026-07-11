@@ -91,7 +91,7 @@ asyncio_mode = "auto"
 # Coverage is opt in via the documented command in docs/guides/testing/README.md:
 #   uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
 addopts = [
-  "-v",
+  "-q",
   "--tb=short",
 ]
 markers = ["run_benchmark: Run the benchmark"]

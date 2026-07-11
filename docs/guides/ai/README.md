@@ -271,7 +271,7 @@ ai/MCP テストは optional な `ai` extra（`mcp`）が必要です。dev グ�
 uv sync --extra ai
 
 # ai/MCP テストを実行
-uv run pytest tests/unit_tests/ai tests/integration_tests/ai -v
+uv run pytest tests/unit_tests/ai tests/integration_tests/ai
 ```
 
 ## 関連
