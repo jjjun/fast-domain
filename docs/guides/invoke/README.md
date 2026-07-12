@@ -232,7 +232,11 @@ def cleanup(c, limit=10):
 ```
 
 `parameters` must be a JSON object keyed by the task parameter `api_name` values
-exposed by `GET /tasks`. Unknown keys fail worker registration.
+exposed by `GET /tasks`. Each value must match that parameter's `kind` from
+`GET /tasks`; fast-domain does not coerce JSON scalar values. For example, a
+parameter with kind `str` must use a JSON string, not a JSON number or boolean.
+Unknown keys or values with the wrong kind cause that scheduled task to be
+skipped during worker registration; other scheduled tasks continue to register.
 
 For API-enabled tasks, `GET /tasks` exposes `arq_cron` metadata unchanged.
 Scheduled parameter values are therefore visible in task metadata; do not store
@@ -264,7 +268,11 @@ def sync_feed(c, mode="incremental"):
 ```
 
 `parameters` must be a JSON object keyed by the task parameter `api_name` values
-exposed by `GET /tasks`. Unknown keys fail worker registration.
+exposed by `GET /tasks`. Each value must match that parameter's `kind` from
+`GET /tasks`; fast-domain does not coerce JSON scalar values. For example, a
+parameter with kind `str` must use a JSON string, not a JSON number or boolean.
+Unknown keys or values with the wrong kind cause that scheduled task to be
+skipped during worker registration; other scheduled tasks continue to register.
 
 The random planner stores these values in deferred arq jobs so the eventual task
 execution receives the same parameters. The stable deferred job id does not

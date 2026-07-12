@@ -205,6 +205,48 @@ def test_build_worker_settings_cron_enabled_keeps_scheduled_functions(monkeypatc
     ]
 
 
+def test_build_worker_settings_skips_invalid_scheduled_parameters(monkeypatch, caplog):
+    @task(arq_cron={"minute": 0, "parameters": {"mode": 1}})
+    def invalid_cron(c, mode="incremental"):
+        pass
+
+    @task(arq_cron={"minute": 15})
+    def valid_cron(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d", "parameters": {"mode": 1}})
+    def invalid_random(c, mode="incremental"):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def valid_random(c):
+        pass
+
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        lambda package_names: [
+            ("ops.invalid-cron", invalid_cron),
+            ("ops.valid-cron", valid_cron),
+            ("ops.invalid-random", invalid_random),
+            ("ops.valid-random", valid_random),
+        ],
+    )
+
+    worker_settings = build_worker_settings([], ["project.tasks"])
+
+    assert [cron_job.name for cron_job in worker_settings.cron_jobs] == [
+        "ops.valid-cron",
+        "invoke_random_planner:ops.valid-random",
+    ]
+    assert [function.name for function in worker_settings.functions] == [
+        "invoke_random_task:ops.valid-random",
+        "ops.valid-cron",
+        "invoke_random_planner:ops.valid-random",
+    ]
+    assert "Skipping arq_cron registration for task ops.invalid-cron" in caplog.text
+    assert "Skipping arq_random registration for task ops.invalid-random" in caplog.text
+
+
 def test_build_worker_settings_preserves_unauthenticated_redis(monkeypatch):
     monkeypatch.setattr(repom_config.redis, "password", None)
 

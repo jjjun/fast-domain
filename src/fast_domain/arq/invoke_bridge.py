@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from random import Random
 from typing import Any, Iterable
 
 from invoke import Task
 
-from fast_domain.invoke.execution_parameters import normalize_scheduled_task_parameters
+from fast_domain.invoke.execution_parameters import (
+    InvalidTaskExecutionParametersError,
+    normalize_scheduled_task_parameters,
+)
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.schedule import (
     floor_utc_window_start,
@@ -20,6 +24,8 @@ from fast_domain.invoke.subprocess_runner import (
     execute_task_in_subprocess,
     mark_task_log_cancelled,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _sanitize_task_name(task_name: str) -> str:
@@ -184,11 +190,19 @@ def register_invoke_task_crons(
             continue
         arq_job = getattr(task_obj, "arq_job", None) or {}
 
-        parameters = normalize_scheduled_task_parameters(
-            task_obj,
-            arq_cron,
-            "arq_cron",
-        )
+        try:
+            parameters = normalize_scheduled_task_parameters(
+                task_obj,
+                arq_cron,
+                "arq_cron",
+            )
+        except InvalidTaskExecutionParametersError as exc:
+            logger.error(
+                "Skipping arq_cron registration for task %s: %s",
+                task_name,
+                exc,
+            )
+            continue
         timeout = _resolve_scheduled_arq_option(arq_cron, arq_job, "timeout")
         registry.cron(
             create_invoke_cron_task(
@@ -321,11 +335,19 @@ def register_invoke_task_random(
         if not arq_random:
             continue
 
-        parameters = normalize_scheduled_task_parameters(
-            task_obj,
-            arq_random,
-            "arq_random",
-        )
+        try:
+            parameters = normalize_scheduled_task_parameters(
+                task_obj,
+                arq_random,
+                "arq_random",
+            )
+        except InvalidTaskExecutionParametersError as exc:
+            logger.error(
+                "Skipping arq_random registration for task %s: %s",
+                task_name,
+                exc,
+            )
+            continue
         registry.job(
             create_invoke_random_task(task_name, task_obj),
             name=get_invoke_random_job_name(task_name),

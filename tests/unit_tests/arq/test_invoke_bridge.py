@@ -26,7 +26,6 @@ from fast_domain.arq.invoke_bridge import (
 )
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
-from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
@@ -105,21 +104,25 @@ def test_register_invoke_task_crons_prefers_arq_cron_metadata():
     assert registry.cron_jobs[0].max_tries == 2
 
 
-def test_register_invoke_task_crons_rejects_unknown_parameters():
-    @task(arq_cron={"minute": 0, "parameters": {"unknown": True}})
-    def cleanup(c, retention_days=7):
+def test_register_invoke_task_crons_skips_invalid_parameters_and_logs_error(caplog):
+    @task(arq_cron={"minute": 0, "parameters": {"mode": 1}})
+    def cleanup(c, mode="incremental"):
+        pass
+
+    @task(arq_cron={"minute": 15})
+    def healthy(c):
         pass
 
     registry = WorkerRegistry()
 
-    with pytest.raises(
-        InvalidTaskExecutionParametersError,
-        match="Unknown task execution parameter",
-    ):
-        register_invoke_task_crons(
-            registry,
-            tasks=[("ops.cleanup", cleanup)],
-        )
+    register_invoke_task_crons(
+        registry,
+        tasks=[("ops.cleanup", cleanup), ("ops.healthy", healthy)],
+    )
+
+    assert [cron_job.name for cron_job in registry.cron_jobs] == ["ops.healthy"]
+    assert "Skipping arq_cron registration for task ops.cleanup" in caplog.text
+    assert "mode must be str, got int" in caplog.text
 
 
 def test_register_invoke_task_jobs_passes_arq_job_metadata():
@@ -212,21 +215,28 @@ def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
     assert registry.cron_jobs[0].minute == 0
 
 
-def test_register_invoke_task_random_rejects_unknown_parameters():
-    @task(arq_random={"runs": 5, "window": "12h", "parameters": {"unknown": True}})
+def test_register_invoke_task_random_skips_invalid_parameters_and_logs_error(caplog):
+    @task(arq_random={"runs": 5, "window": "12h", "parameters": {"mode": 1}})
     def random_task(c, mode="incremental"):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def healthy(c):
         pass
 
     registry = WorkerRegistry()
 
-    with pytest.raises(
-        InvalidTaskExecutionParametersError,
-        match="Unknown task execution parameter",
-    ):
-        register_invoke_task_random(
-            registry,
-            tasks=[("ops.random-task", random_task)],
-        )
+    register_invoke_task_random(
+        registry,
+        tasks=[("ops.random-task", random_task), ("ops.healthy", healthy)],
+    )
+
+    assert [job.name for job in registry.jobs] == ["invoke_random_task:ops.healthy"]
+    assert [cron_job.name for cron_job in registry.cron_jobs] == [
+        "invoke_random_planner:ops.healthy"
+    ]
+    assert "Skipping arq_random registration for task ops.random-task" in caplog.text
+    assert "mode must be str, got int" in caplog.text
 
 
 @pytest.mark.asyncio
