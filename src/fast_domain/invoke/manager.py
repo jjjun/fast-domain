@@ -291,6 +291,16 @@ def _mark_stale_arq_log(log: TaskLog, *, now: datetime, arq_status: str) -> None
     )
 
 
+def _mark_stale_process_log(log: TaskLog, *, now: datetime) -> None:
+    log.status = TaskStatus.error.value
+    log.finished_at = now
+    log.error_type = "StaleTaskProcess"
+    log.message = (
+        f"Task '{log.task_name}' process with PID {log.pid} is no longer running; "
+        "finalized stale TaskLog."
+    )
+
+
 def _get_duplicate_guard_lock(task_name: str) -> threading.Lock:
     with _DUPLICATE_GUARD_LOCK:
         lock = _DUPLICATE_GUARD_LOCKS.get(task_name)
@@ -437,8 +447,7 @@ class TaskLogManager:
                     )
             except (psutil.NoSuchProcess, ProcessLookupError):
                 # Process doesn't exist, mark as error.
-                prev_log.status = TaskStatus.error.value
-                prev_log.finished_at = now
+                _mark_stale_process_log(prev_log, now=now)
             return
 
         if prev_log.arq_job_id:
@@ -710,11 +719,9 @@ class TaskLogManager:
                             if process.is_running():
                                 running_names.add(log.task_name)
                             else:
-                                log.status = TaskStatus.error.value
-                                log.finished_at = now
+                                _mark_stale_process_log(log, now=now)
                         except (psutil.NoSuchProcess, ProcessLookupError):
-                            log.status = TaskStatus.error.value
-                            log.finished_at = now
+                            _mark_stale_process_log(log, now=now)
                     else:
                         # Without psutil, trust the DB state as-is
                         running_names.add(log.task_name)

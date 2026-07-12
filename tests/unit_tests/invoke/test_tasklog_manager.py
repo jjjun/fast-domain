@@ -380,6 +380,51 @@ class TestTaskLogManagerCreate:
             assert old_log.error_type == "StaleArqJob"
             assert new_log.status == TaskStatus.queued.value
 
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_create_duplicate_check_finalizes_stale_process_log_and_creates_new(
+        self,
+        mock_psutil,
+    ):
+        """A missing process should not permanently block a new task."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="stale_process_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=12345,
+                    arq_job_id=None,
+                )
+            )
+
+        mock_psutil.Process.side_effect = ProcessLookupError
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        settings = {
+            "enable_tracking": True,
+            "enable_message_logging": True,
+            "check_duplicate": True,
+            "block_without_psutil": True,
+        }
+        manager = TaskLogManager(settings)
+
+        new_task_log_id = manager.create("stale_process_task")
+
+        assert _get_task_logs_count() == 2
+        with get_reusable_sync_transaction() as session:
+            old_log = session.query(TaskLog).filter_by(pid=12345).one()
+            new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
+
+            assert old_log.status == TaskStatus.error.value
+            assert old_log.finished_at is not None
+            assert old_log.error_type == "StaleTaskProcess"
+            assert "stale_process_task" in old_log.message
+            assert "12345" in old_log.message
+            assert new_log.status == TaskStatus.running.value
+
     def test_create_duplicate_check_blocks_live_arq_log(self, monkeypatch):
         """A queued arq job should still block duplicate enqueue."""
         _reset_task_logs_table()
@@ -1211,6 +1256,9 @@ class TestTaskLogManagerGetRunningTaskNames:
 
             log = session.query(TL).filter_by(task_name="stale_task").first()
             assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}
+            assert log.error_type == "StaleTaskProcess"
+            assert "stale_task" in log.message
+            assert str(log.pid) in log.message
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_keeps_alive_processes(self, mock_psutil):

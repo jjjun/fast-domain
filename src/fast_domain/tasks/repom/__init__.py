@@ -149,7 +149,11 @@ def _exec_backup():
     db_backup_main()
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 12, "minute": 0})
+@task(
+    track=True,
+    api_enabled=True,
+    arq_cron={"hour": 12, "minute": 0, "timeout": 900},
+)
 def backup(c):
     """データベースのバックアップを実行する"""
     _exec_backup()
