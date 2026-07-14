@@ -1,0 +1,107 @@
+from repom.config import config as repom_config
+from repom.postgres.config import PgAdminConfig, PostgresConfig
+from repom.redis.config import RedisConfig
+
+from fast_domain.security_check.context import (
+    SecurityCheckContext,
+    SecurityCheckResult,
+    fail_result,
+    pass_result,
+    warn_result,
+)
+
+
+def check_postgres_credentials(
+    ctx: SecurityCheckContext,
+) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+    postgres = repom_config.postgres
+    default_postgres = PostgresConfig()
+    weak_passwords = {"", default_postgres.password, "postgres", "password", "admin"}
+    results: list[SecurityCheckResult] = []
+    if postgres.user == default_postgres.user:
+        results.append(
+            fail_result(
+                "PostgreSQL user is not the repom default",
+                (
+                    f"user={postgres.user!r}; rotate with "
+                    "repom.postgres.rotate-credentials before production."
+                ),
+            )
+        )
+    else:
+        results.append(pass_result("PostgreSQL user is not the repom default"))
+
+    password = postgres.password or ""
+    if password in weak_passwords:
+        results.append(
+            fail_result(
+                "PostgreSQL password is not weak/default",
+                (
+                    "Use a production secret and rotate existing volumes with "
+                    "repom.postgres.rotate-credentials."
+                ),
+            )
+        )
+    elif len(password) < 16:
+        results.append(
+            warn_result("PostgreSQL password length", "Password is shorter than 16 characters.")
+        )
+    else:
+        results.append(pass_result("PostgreSQL password is not weak/default"))
+    return results
+
+
+def check_sql_echo(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+    if repom_config.enable_sqlalchemy_echo:
+        return [warn_result("SQLAlchemy echo logging is disabled", "SQL echo is enabled.")]
+    return [pass_result("SQLAlchemy echo logging is disabled")]
+
+
+def check_pgadmin(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+    pgadmin = repom_config.pgadmin
+    results: list[SecurityCheckResult] = []
+    if not pgadmin.container.enabled:
+        results.append(pass_result("pgAdmin container is disabled"))
+    else:
+        results.append(
+            fail_result(
+                "pgAdmin container is disabled",
+                (
+                    "Do not enable pgAdmin in production; rotate with "
+                    "repom.pgadmin.rotate-password if this volume was initialized "
+                    "with a weak password."
+                ),
+            )
+        )
+    if pgadmin.password == PgAdminConfig().password:
+        results.append(
+            fail_result(
+                "pgAdmin password is not default",
+                "Default pgAdmin password is admin; use repom.pgadmin.rotate-password.",
+            )
+        )
+    else:
+        results.append(pass_result("pgAdmin password is not default"))
+    return results
+
+
+def check_redis(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+    if RedisConfig().password is None and repom_config.redis.password is None:
+        return [
+            warn_result(
+                "Redis password is set",
+                (
+                    "Unauthenticated Redis must be private-interface bound and "
+                    "firewalled, or rotate with repom.redis.rotate-password."
+                ),
+            )
+        ]
+    return [pass_result("Redis password is set")]

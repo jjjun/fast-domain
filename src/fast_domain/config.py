@@ -19,6 +19,7 @@ from fast_domain.feature_registry import (
 from fast_domain.files.config import FileConfig
 from fast_domain.info.config import InfoConfig
 from fast_domain.invoke.config import TaskConfig
+from fast_domain.security_check.config import SecurityCheckConfig
 
 
 @dataclass
@@ -35,6 +36,7 @@ class FastDomainConfig(Config):
     files: FileConfig = field(default_factory=FileConfig)
     info: InfoConfig = field(default_factory=InfoConfig)
     ai: AiConfig = field(default_factory=AiConfig)
+    security_check: SecurityCheckConfig = field(default_factory=SecurityCheckConfig)
 
     docs_url: str | None = field(default="/docs")
     redoc_url: str | None = field(default="/redoc")

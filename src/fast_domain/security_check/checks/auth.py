@@ -1,0 +1,68 @@
+from dataclasses import replace
+
+from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
+from fast_domain.config import config as fast_domain_config
+from fast_domain.security_check.context import (
+    SecurityCheckContext,
+    SecurityCheckResult,
+    fail_result,
+    pass_result,
+)
+
+AUTH_ENABLED_LABEL = "auth is enabled in production"
+
+
+def _production_safety_error(
+    exec_env: str | None, auth: AuthConfig | None = None
+) -> str | None:
+    try:
+        (auth or fast_domain_config.auth).validate_production_safety(exec_env=exec_env)
+    except AuthProductionConfigError as exc:
+        return str(exc)
+    return None
+
+
+def check_auth_production_safety(
+    ctx: SecurityCheckContext,
+) -> list[SecurityCheckResult]:
+    error = _production_safety_error(ctx.exec_env)
+    if error:
+        return [fail_result("auth production safety", error)]
+    return [pass_result("auth production safety")]
+
+
+def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+
+    auth = fast_domain_config.auth
+    safety_auth = auth if auth.enable else replace(auth, enable=True)
+    error = _production_safety_error(ctx.exec_env, safety_auth) or ""
+    results: list[SecurityCheckResult] = []
+    if auth.enable:
+        results.append(pass_result(AUTH_ENABLED_LABEL))
+    else:
+        results.append(
+            fail_result(
+                AUTH_ENABLED_LABEL,
+                "config.auth.enable must be True so protected endpoints enforce admin access.",
+            )
+        )
+
+    cookie_error = "config.auth.cookie_secure must be True in production"
+    if cookie_error not in error:
+        results.append(pass_result("auth.cookie_secure is True"))
+    else:
+        results.append(fail_result("auth.cookie_secure is True"))
+
+    registration_error = "config.auth.allow_user_registration=True requires"
+    if registration_error not in error:
+        results.append(pass_result("allow_user_registration is False"))
+    else:
+        results.append(
+            fail_result(
+                "allow_user_registration is False",
+                "Public registration must be disabled in production.",
+            )
+        )
+    return results
