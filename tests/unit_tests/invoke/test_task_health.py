@@ -7,7 +7,11 @@ import pytest
 from invoke import task as invoke_task
 from repom.database import DatabaseManager
 
-from fast_domain.invoke.health import build_task_health_rollups, get_task_health_payload
+from fast_domain.invoke.health import (
+    build_task_health_rollups,
+    build_task_log_triage,
+    get_task_health_payload,
+)
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 
@@ -33,7 +37,7 @@ def _add_log(
     *,
     status: str,
     started_at: datetime,
-    duration_sec: float,
+    duration_sec: float | None,
     error_type: str = "",
     result: dict | None = None,
     message: str = "",
@@ -45,7 +49,12 @@ def _add_log(
         message=message,
         pid=1000,
         started_at=started_at,
-        finished_at=started_at + timedelta(seconds=duration_sec),
+        finished_at=(
+            started_at + timedelta(seconds=duration_sec)
+            if duration_sec is not None
+            else None
+        ),
+        created_at=started_at,
         option_json={"result": result} if result is not None else None,
     )
     session.add(log)
@@ -188,6 +197,116 @@ def test_task_health_uses_expected_outcome_result_summary(db_manager, task_logs_
     assert rows[0]["has_anomaly"] is True
     assert rows[0]["reason"] == "processed=0 for 2 run(s)"
     assert rows[0]["worst_log_id"] == newest_id
+
+
+def test_task_health_flags_opt_in_result_anomaly(db_manager, task_logs_table):
+    with db_manager.get_sync_transaction() as session:
+        anomalous = _add_log(
+            session,
+            "sync.items",
+            status=TaskStatus.success.value,
+            started_at=datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc),
+            duration_sec=2,
+            result={"has_anomaly": True},
+        )
+        anomalous_id = anomalous.id
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[
+                {
+                    "name": "sync.items",
+                    "expected_outcome": {"flag_result_anomaly": True},
+                }
+            ],
+            window_hours=0,
+        )
+
+    assert rows[0]["has_anomaly"] is True
+    assert rows[0]["reason"] == "result_has_anomaly"
+    assert rows[0]["worst_log_id"] == anomalous_id
+
+
+def test_task_log_triage_reports_stuck_and_empty_error_diagnostics(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        stuck = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.running.value,
+            started_at=now - timedelta(hours=2),
+            duration_sec=None,
+        )
+        stuck_id = stuck.id
+        empty_error = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=5),
+            duration_sec=1,
+        )
+        empty_error_id = empty_error.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    assert warnings["stuck_task_log"] == {
+        "type": "stuck_task_log",
+        "count": 1,
+        "log_ids": [stuck_id],
+    }
+    assert warnings["empty_error_diagnostics"] == {
+        "type": "empty_error_diagnostics",
+        "count": 1,
+        "log_ids": [empty_error_id],
+    }
+    assert items[0]["error_log_ids"] == [empty_error_id]
+
+
+def test_task_log_triage_reports_missing_cron_runs_and_success_mismatch(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        failed = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=datetime(2026, 7, 1, 10, 0, tzinfo=timezone.utc),
+            duration_sec=1,
+            error_type="RuntimeError",
+        )
+        failed_id = failed.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[
+                {"name": "alpha.run", "arq_cron": {"hour": {9, 10, 11}, "minute": 0}}
+            ],
+            window_hours=3,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    assert warnings["missing_cron_runs"] == {
+        "type": "missing_cron_runs",
+        "count": 2,
+        "log_ids": [failed_id],
+    }
+    assert warnings["cron_success_count_mismatch"] == {
+        "type": "cron_success_count_mismatch",
+        "count": 3,
+        "log_ids": [failed_id],
+    }
 
 
 def test_task_health_only_anomalies_filter(db_manager, task_logs_table):

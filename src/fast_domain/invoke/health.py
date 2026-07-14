@@ -24,6 +24,9 @@ DEFAULT_HEALTH_WINDOW_COUNT = 50
 MAX_HEALTH_WINDOW_COUNT = 500
 _NEAR_TIMEOUT_RATIO = 0.9
 _TIMEOUT_ERROR_TYPES = {"CancelledError", "TimeoutError", "TimeoutException"}
+DEFAULT_STUCK_THRESHOLD_MINUTES = 60.0
+MESSAGE_HEAD_CHARS = 240
+_TRIAGE_LOG_ID_LIMIT = 5
 
 
 def get_task_health_payload(
@@ -95,6 +98,219 @@ def build_task_health_rollups(
     return rows
 
 
+def get_task_log_triage_payload(
+    *,
+    window_hours: float = DEFAULT_HEALTH_WINDOW_HOURS,
+    stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
+) -> dict[str, Any]:
+    """Return full-window task log triage for API-enabled tasks."""
+
+    try:
+        snapshot = get_task_registry()
+    except TaskRegistryNotReadyError:
+        snapshot = refresh_task_registry()
+    with get_reusable_sync_transaction() as session:
+        items = build_task_log_triage(
+            session,
+            task_payloads=snapshot.api_metadata_payload,
+            window_hours=window_hours,
+            stuck_threshold_minutes=stuck_threshold_minutes,
+        )
+    return {"total": len(items), "window_hours": window_hours, "items": items}
+
+
+def build_task_log_triage(
+    session: Session,
+    *,
+    task_payloads: Iterable[dict[str, Any]],
+    window_hours: float = DEFAULT_HEALTH_WINDOW_HOURS,
+    stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Build full-window task log triage rows without per-task count limits."""
+
+    window_end = _normalize_datetime(now or datetime.now(timezone.utc))
+    normalized_hours = _positive_float(window_hours) or DEFAULT_HEALTH_WINDOW_HOURS
+    window_start = window_end - timedelta(hours=normalized_hours)
+    threshold_minutes = _positive_float(stuck_threshold_minutes) or DEFAULT_STUCK_THRESHOLD_MINUTES
+    repo = TaskLogRepository(session=session)
+    rows: list[dict[str, Any]] = []
+    payloads = list(task_payloads)
+    names = [str(payload.get("name", "")) for payload in payloads]
+    logs_by_name: dict[str, list[TaskLog]] = {name: [] for name in names}
+    if names:
+        all_logs = repo.find(
+            filters=[TaskLog.task_name.in_(names), TaskLog.created_at >= window_start],
+            order_by=TaskLog.id.desc(),
+        )
+        for log in all_logs:
+            logs_by_name.setdefault(log.task_name, []).append(log)
+
+    for payload in payloads:
+        name = str(payload.get("name", ""))
+        logs = logs_by_name[name]
+        health_row = _build_task_health_row(payload, logs, task_obj=None)
+        warnings = _find_triage_warnings(
+            logs,
+            arq_cron=_copy_mapping(payload.get("arq_cron")),
+            window_start=window_start,
+            window_end=window_end,
+            stuck_threshold=timedelta(minutes=threshold_minutes),
+        )
+        error_logs = [
+            log
+            for log in logs
+            if log.status == TaskStatus.error.value or bool(log.error_type)
+        ]
+        rows.append(
+            {
+                "name": name,
+                "runs": len(logs),
+                "successes": health_row["successes"],
+                "errors": health_row["errors"],
+                "status_counts": _status_counts(logs),
+                "error_log_ids": _representative_log_ids(error_logs),
+                "warnings": warnings,
+                "ok": not warnings,
+            }
+        )
+
+    return rows
+
+
+def expected_cron_firings(
+    arq_cron: dict[str, Any] | None,
+    *,
+    window_start: datetime,
+    window_end: datetime,
+) -> int | None:
+    """Return the number of configured UTC cron firings in a time window."""
+
+    if not arq_cron:
+        return None
+    hours = _cron_values(arq_cron.get("hour"), minimum=0, maximum=23)
+    minutes = _cron_values(arq_cron.get("minute"), minimum=0, maximum=59)
+    if hours is None or minutes is None:
+        return None
+
+    current = _normalize_datetime(window_start).replace(second=0, microsecond=0)
+    if current < window_start:
+        current += timedelta(minutes=1)
+    end = _normalize_datetime(window_end)
+    count = 0
+    while current < end:
+        if current.hour in hours and current.minute in minutes:
+            count += 1
+        current += timedelta(minutes=1)
+    return count
+
+
+def _cron_values(value: Any, *, minimum: int, maximum: int) -> set[int] | None:
+    if value is None:
+        return set(range(minimum, maximum + 1))
+    values = value if isinstance(value, (list, set, tuple)) else [value]
+    normalized: set[int] = set()
+    for item in values:
+        if isinstance(item, bool):
+            return None
+        try:
+            number = int(item)
+        except (TypeError, ValueError):
+            return None
+        if number < minimum or number > maximum:
+            return None
+        normalized.add(number)
+    return normalized
+
+
+def _find_triage_warnings(
+    logs: list[TaskLog],
+    *,
+    arq_cron: dict[str, Any] | None,
+    window_start: datetime,
+    window_end: datetime,
+    stuck_threshold: timedelta,
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
+    stuck_logs = [
+        log
+        for log in logs
+        if log.status in {TaskStatus.queued.value, TaskStatus.running.value}
+        and _log_age_exceeds(log, window_end, stuck_threshold)
+    ]
+    if stuck_logs:
+        warnings.append(_triage_warning("stuck_task_log", stuck_logs))
+
+    empty_diagnostic_logs = [
+        log
+        for log in logs
+        if log.status == TaskStatus.error.value and _has_empty_error_diagnostics(log)
+    ]
+    if empty_diagnostic_logs:
+        warnings.append(_triage_warning("empty_error_diagnostics", empty_diagnostic_logs))
+
+    expected = expected_cron_firings(
+        arq_cron,
+        window_start=window_start,
+        window_end=window_end,
+    )
+    if expected is not None:
+        if len(logs) < expected:
+            warnings.append(
+                _triage_warning(
+                    "missing_cron_runs",
+                    logs,
+                    count=expected - len(logs),
+                )
+            )
+        successes = [log for log in logs if log.status == TaskStatus.success.value]
+        if len(successes) != expected:
+            warnings.append(
+                _triage_warning(
+                    "cron_success_count_mismatch",
+                    logs,
+                    count=abs(expected - len(successes)),
+                )
+            )
+
+    return warnings
+
+
+def _log_age_exceeds(log: TaskLog, now: datetime, threshold: timedelta) -> bool:
+    reference = log.started_at or log.created_at
+    return reference is not None and now - _normalize_datetime(reference) >= threshold
+
+
+def _has_empty_error_diagnostics(log: TaskLog) -> bool:
+    message_head = (log.message or "")[:MESSAGE_HEAD_CHARS]
+    option_json = log.option_json if isinstance(log.option_json, dict) else {}
+    return not log.error_type and not message_head.strip() and not option_json.get("traceback")
+
+
+def _status_counts(logs: list[TaskLog]) -> dict[str, int]:
+    return {
+        status.value: sum(1 for log in logs if log.status == status.value)
+        for status in TaskStatus
+    }
+
+
+def _triage_warning(
+    warning_type: str,
+    logs: list[TaskLog],
+    *,
+    count: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "type": warning_type,
+        "count": len(logs) if count is None else count,
+        "log_ids": _representative_log_ids(logs),
+    }
+
+
+def _representative_log_ids(logs: list[TaskLog]) -> list[int]:
+    return [log.id for log in logs[:_TRIAGE_LOG_ID_LIMIT]]
+
+
 def clamp_health_window_count(value: Any) -> int:
     try:
         count = int(value)
@@ -143,7 +359,11 @@ def _build_task_health_row(
         task_obj=task_obj,
         expected_outcome=expected_outcome,
     )
-    timeout_log = _find_near_timeout_log(logs, timeout_budget_sec)
+    timeout_log = _find_near_timeout_log(
+        logs,
+        timeout_budget_sec,
+        ratio=_near_timeout_ratio(expected_outcome),
+    )
 
     reasons, worst_log_id = _find_anomalies(
         logs=logs,
@@ -253,14 +473,25 @@ def _nonnegative_float(value: Any) -> float | None:
     return number if number >= 0 else None
 
 
+def _near_timeout_ratio(expected_outcome: dict[str, Any] | None) -> float:
+    if not expected_outcome:
+        return _NEAR_TIMEOUT_RATIO
+    ratio = _positive_float(expected_outcome.get("near_timeout_ratio"))
+    if ratio is None or ratio > 1:
+        return _NEAR_TIMEOUT_RATIO
+    return ratio
+
+
 def _find_near_timeout_log(
     logs: list[TaskLog],
     timeout_budget_sec: float | None,
+    *,
+    ratio: float,
 ) -> TaskLog | None:
     for log in logs:
         duration = _duration_seconds(log)
         if timeout_budget_sec is not None and duration is not None:
-            if duration >= timeout_budget_sec * _NEAR_TIMEOUT_RATIO:
+            if duration >= timeout_budget_sec * ratio:
                 return log
         if log.error_type in _TIMEOUT_ERROR_TYPES:
             return log
@@ -341,6 +572,12 @@ def _find_outcome_anomaly(
     logs: list[TaskLog],
     expected_outcome: dict[str, Any],
 ) -> tuple[str | None, int | None]:
+    if expected_outcome.get("flag_result_anomaly"):
+        for log in logs:
+            result = _task_result(log)
+            if result and result.get("has_anomaly"):
+                return "result_has_anomaly", log.id
+
     if expected_outcome.get("no_mismatches"):
         for log in logs:
             result = _task_result(log)
