@@ -54,7 +54,7 @@ uv run invoke server
 
 ```bash
 # 通常の実行（カバレッジなし・高速）
-uv run pytest -v
+uv run pytest
 
 # カバレッジ計測（opt in・htmlcov を生成）
 uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html

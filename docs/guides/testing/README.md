@@ -98,10 +98,26 @@ retaining a final summary and short tracebacks for failures. Add `-v` or `-vv`
 when troubleshooting requires individual test names. Use `-s` to show captured
 stdout and stderr, or `--log-cli-level=INFO` to show live logs.
 
+For agent-driven failure triage, keep the first pass small and rerun only the
+failing test with more detail:
+
+```bash
+uv run pytest --tb=line --maxfail=1
+uv run pytest path/to/test.py::test_name -vv --tb=short
+```
+
 Coverage is opt in. Run it explicitly when you need a coverage report:
 
 ```bash
 uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
+```
+
+When an agent only needs the total coverage percentage, suppress the detailed
+per-file report and print the recorded total separately:
+
+```bash
+uv run pytest --cov=src/fast_domain --cov-report=
+uv run coverage report --format=total
 ```
 
 Coverage is no longer part of the default `addopts`, so `--no-cov` is no
