@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import os
+import signal
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -37,6 +39,37 @@ logger = get_logger(
     sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
     sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
 )
+
+
+async def _run_async_task_body(task_body: Callable[..., Any], *args, **kwargs) -> Any:
+    """Run an async task body and deliver subprocess termination as cancellation."""
+    loop = asyncio.get_running_loop()
+    current_task = asyncio.current_task()
+    signal_handler_installed = False
+    previous_signal_handler = None
+    cancellation_signal = signal.SIGBREAK if os.name == "nt" else signal.SIGTERM
+
+    if current_task is not None:
+        try:
+            if os.name == "nt":
+                previous_signal_handler = signal.signal(
+                    cancellation_signal,
+                    lambda *_: loop.call_soon_threadsafe(current_task.cancel),
+                )
+            else:
+                loop.add_signal_handler(cancellation_signal, current_task.cancel)
+            signal_handler_installed = True
+        except (NotImplementedError, OSError, RuntimeError, ValueError):
+            pass
+
+    try:
+        return await task_body(*args, **kwargs)
+    finally:
+        if signal_handler_installed:
+            if os.name == "nt":
+                signal.signal(cancellation_signal, previous_signal_handler)
+            else:
+                loop.remove_signal_handler(cancellation_signal)
 
 
 class TaskNotFoundError(Exception):
@@ -329,7 +362,7 @@ def execute_task_object(
 
     def run_task_body():
         if inspect.iscoroutinefunction(task.body):
-            return asyncio.run(task.body(context, **kwargs))
+            return asyncio.run(_run_async_task_body(task.body, context, **kwargs))
         return task.body(context, **kwargs)
 
     outcome = execute_with_task_log(

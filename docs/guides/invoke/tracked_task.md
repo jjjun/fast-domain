@@ -120,6 +120,18 @@ def long_running_task(c):
     ...
 ```
 
+## Async task cancellation
+
+When an ARQ timeout or abort cancels an invoke job, fast-domain first requests
+task subprocess cancellation. On platforms that support cancellation signals,
+`async def` task body receives `asyncio.CancelledError`; use `try`/`finally` to
+close browsers, release locks, and flush state before it exits. The TaskLog
+terminal state remains the normal cancellation error state.
+
+Synchronous task bodies cannot receive cooperative asyncio cancellation. Their
+subprocess is terminated on a best-effort basis, so they must not rely on
+`finally` cleanup running after an ARQ timeout or abort.
+
 `arq_job` 未指定時は Arq の既定 timeout / retry に依存します。
 長時間 task では `timeout` を明示してください。
 

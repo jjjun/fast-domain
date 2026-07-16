@@ -1,3 +1,6 @@
+import asyncio
+import os
+import signal
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -23,6 +26,7 @@ from fast_domain.invoke.service import (
     enqueue_invoke_task,
     enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
+    execute_task_object,
     get_api_enabled_task_payloads,
     get_cron_configured_tasks,
 )
@@ -496,6 +500,30 @@ class TestExecuteInvokeTask:
         assert result.status == "error"
         assert result.error_type == "RuntimeError"
         assert "Database error" in result.error_message
+
+    @pytest.mark.skipif(os.name == "nt", reason="SIGTERM handlers are unavailable on Windows")
+    def test_execute_async_task_receives_cancelled_error_on_sigterm(self):
+        cleanup_complete = False
+
+        @invoke_task
+        async def cancellable_task(c):
+            nonlocal cleanup_complete
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                await asyncio.sleep(1)
+            finally:
+                cleanup_complete = True
+
+        result = execute_task_object(
+            cancellable_task,
+            task_name="cancellable-task",
+            require_api_enabled=False,
+            tracking_mode="task",
+        )
+
+        assert cleanup_complete is True
+        assert result.status == "error"
+        assert result.error_type == "CancelledError"
 
     def test_execute_api_task_system_exit_is_normalized_to_error(self):
         with (

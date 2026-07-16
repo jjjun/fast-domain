@@ -951,8 +951,8 @@ async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_pat
             self.returncode = -signal.SIGTERM
             return subprocess.CompletedProcess(self.command, self.returncode, b"", b"")
 
-        def terminate(self):
-            calls.append(("terminate", self.command))
+        def request_cancellation(self):
+            calls.append(("request_cancellation", self.command))
             self.release.set()
 
         def kill(self):
@@ -1019,7 +1019,7 @@ async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_pat
         await run_task
 
     assert calls == [
-        ("terminate", [sys.executable, "-c", "pass"]),
+        ("request_cancellation", [sys.executable, "-c", "pass"]),
         (123, "CancelledError", "Arq invoke job was cancelled"),
         ("lag", 123, "CancelledError", 30),
         ("finalize", 123),

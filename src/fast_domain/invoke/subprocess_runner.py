@@ -110,7 +110,7 @@ async def _run_via_async_subprocess(
     try:
         stdout, stderr = await process.communicate()
     except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-        terminate_process_group(process)
+        request_task_cancellation(process)
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(process.wait(), timeout=5)
         if process.returncode is None:
@@ -149,7 +149,7 @@ async def _run_via_thread_subprocess(
     try:
         completed = await asyncio.shield(completed_future)
     except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-        runner.terminate()
+        runner.request_cancellation()
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(asyncio.shield(completed_future), timeout=5)
         if runner.returncode is None:
@@ -204,6 +204,10 @@ class BlockingSubprocessRunner:
     def terminate(self) -> None:
         if self.process is not None:
             terminate_process_group(self.process)
+
+    def request_cancellation(self) -> None:
+        if self.process is not None:
+            request_task_cancellation(self.process)
 
     def kill(self) -> None:
         if self.process is not None:
@@ -285,6 +289,17 @@ def terminate_process_group(process: Any) -> None:
         return
     if is_windows():
         terminate_windows_process_tree(process)
+        return
+    with suppress(ProcessLookupError):
+        send_process_group_signal(process, signal.SIGTERM)
+
+
+def request_task_cancellation(process: Any) -> None:
+    if process.returncode is not None:
+        return
+    if is_windows():
+        with suppress(OSError, ProcessLookupError):
+            process.send_signal(signal.CTRL_BREAK_EVENT)
         return
     with suppress(ProcessLookupError):
         send_process_group_signal(process, signal.SIGTERM)
