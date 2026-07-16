@@ -999,6 +999,7 @@ def test_post_invoke_tasks_run_sync_duplicate_uses_real_subprocess(
         "db_file": repom_config.sqlite.db_file,
         "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
     }
+    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
     monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
     monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
     monkeypatch.setenv("SQLITE_DB_FILE", db_file)
