@@ -1879,7 +1879,7 @@ provides-extras = ["postgres", "postgres-async", "redis", "async", "async-all"]
 dev = [
     { name = "aiosqlite", specifier = ">=0.22.1,<0.23.0" },
     { name = "fastapi", specifier = ">=0.137.0,<1.0.0" },
-    { name = "httpx", specifier = ">=0.28.1,<0.29.0" },
+    { name = "httpx2", specifier = ">=2.7.0,<3.0.0" },
     { name = "pip-audit", specifier = ">=2.9,<3" },
     { name = "pytest", specifier = ">=8.4.2,<10.0.0" },
     { name = "pytest-asyncio", specifier = ">=0.24.0,<2.0.0" },
