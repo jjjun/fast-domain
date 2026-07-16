@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from repom.database import _db_manager
 
+from fast_domain.arq.invoke_bridge import create_invoke_job_task
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.invoke import task
@@ -22,6 +23,7 @@ from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskNotApiEnabledError,
     TaskNotFoundError,
+    execute_task_object,
 )
 
 
@@ -38,6 +40,11 @@ def internal_report(c):
 @task(api_enabled=True)
 def duplicate_report(c):
     print("should not run")
+
+
+@task(api_enabled=True)
+async def async_report_pid(c):
+    print(f"pid={os.getpid()}")
 
 
 @pytest.fixture
@@ -909,6 +916,59 @@ def test_post_invoke_tasks_run_sync_executes_task_body_in_child_process(client):
     child_pid = int(data["stdout"].strip().removeprefix("pid="))
     assert data["status"] == "success"
     assert child_pid != os.getpid()
+
+
+def test_post_invoke_tasks_run_sync_executes_async_task_body_in_child_process(client):
+    with patch(
+        "fast_domain.invoke.service.get_task_by_name",
+        return_value=async_report_pid,
+    ):
+        response = client.post(
+            "/tasks/ops.async-report-pid/run?mode=sync",
+            json={"parameters": {}},
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    child_pid = int(data["stdout"].strip().removeprefix("pid="))
+    assert data["status"] == "success"
+    assert child_pid != os.getpid()
+
+
+@pytest.mark.asyncio
+async def test_arq_invoke_job_executes_async_task_body(
+    setup_task_logs_table,
+    monkeypatch,
+):
+    async def run_inline(
+        task_obj,
+        *,
+        task_name,
+        kwargs,
+        require_api_enabled,
+        tracking_mode,
+        task_log_id,
+    ):
+        return await asyncio.to_thread(
+            execute_task_object,
+            task_obj,
+            task_name=task_name,
+            kwargs=kwargs,
+            require_api_enabled=require_api_enabled,
+            tracking_mode=tracking_mode,
+        )
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        run_inline,
+    )
+
+    runner = create_invoke_job_task("ops.async-report-pid", async_report_pid)
+
+    result = await runner({}, task_log_id=123)
+
+    assert result["status"] == "success"
+    assert int(result["stdout"].strip().removeprefix("pid=")) == os.getpid()
 
 
 def test_post_invoke_tasks_run_sync_api_disabled_uses_real_executor(client):

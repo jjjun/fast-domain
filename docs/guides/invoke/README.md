@@ -36,6 +36,17 @@ def backup(c, destination="/tmp/backup"):
     c.run(f"echo backup to {shlex.quote(destination)}")
 ```
 
+Task bodies can also be declared with `async def`. fast-domain runs coroutine
+task bodies to completion for CLI execution, synchronous API execution, and
+ARQ worker execution; exceptions continue through the normal TaskLog error
+handling.
+
+```python
+@task(track=True, api_enabled=True)
+async def refresh(c):
+    await refresh_remote_data()
+```
+
 API-enabled task bodies must treat parameter values as untrusted input.
 Do not interpolate parameter values directly into shell command strings. Prefer
 APIs that pass argument lists; when a shell string is unavoidable, quote each

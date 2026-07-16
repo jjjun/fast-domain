@@ -477,6 +477,26 @@ class TestExecuteInvokeTask:
         assert result.error_type == "RuntimeError"
         assert "Database error" in result.error_message
 
+    def test_execute_api_async_task_error_is_recorded(self):
+        with (
+            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
+            patch("fast_domain.invoke.service.Context") as mock_context,
+        ):
+            @invoke_task
+            async def failing_task(c):
+                raise RuntimeError("Database error")
+
+            failing_task.api_enabled = True
+            failing_task.should_track = False
+            mock_get.return_value = failing_task
+            mock_context.return_value = Mock()
+
+            result = execute_invoke_task("test-task")
+
+        assert result.status == "error"
+        assert result.error_type == "RuntimeError"
+        assert "Database error" in result.error_message
+
     def test_execute_api_task_system_exit_is_normalized_to_error(self):
         with (
             patch("fast_domain.invoke.service.get_task_by_name") as mock_get,

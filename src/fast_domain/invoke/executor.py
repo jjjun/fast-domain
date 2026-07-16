@@ -1,5 +1,7 @@
 """Invoke Executor with task tracking to database."""
 
+import asyncio
+import inspect
 from typing import Any, Dict, Tuple, Union
 
 from invoke import Executor, Task
@@ -69,7 +71,10 @@ class TrackedExecutor(Executor):
             should_track = bool(getattr(call.task, "should_track", False))
 
             def run_call():
-                result = call.task(*args, **call.kwargs)
+                if inspect.iscoroutinefunction(call.task.body):
+                    result = asyncio.run(call.task.body(*args, **call.kwargs))
+                else:
+                    result = call.task(*args, **call.kwargs)
                 if autoprint:
                     print(result)
                 return result

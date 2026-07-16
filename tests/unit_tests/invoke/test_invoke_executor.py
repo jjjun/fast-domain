@@ -124,6 +124,37 @@ def test_executor_persists_structured_result():
     assert log["option_json"]["result"] == {"processed": 3, "errors": 0}
 
 
+def test_executor_runs_async_task_body():
+    """Executor runs an async task body and records its result."""
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    @task(track=True)
+    async def summary_task(ctx):
+        return {"processed": 3, "errors": 0}
+
+    collection = Collection()
+    collection.add_task(summary_task, name="summary-task")
+    collection._fast_domain_config = config
+
+    executor = TrackedExecutor(collection)
+
+    executor.execute(("summary-task", {}))
+
+    log = _get_latest_task_log()
+    assert log["task_name"] == "summary-task"
+    assert log["status"] == TaskStatus.success.value
+    assert log["option_json"]["result"] == {"processed": 3, "errors": 0}
+
+
 def test_executor_captures_output():
     """Executor captures stdout and stderr."""
     from fast_domain.invoke import task

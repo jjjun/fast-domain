@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -325,9 +327,14 @@ def execute_task_object(
     config = Config()
     context = Context(config=config)
 
+    def run_task_body():
+        if inspect.iscoroutinefunction(task.body):
+            return asyncio.run(task.body(context, **kwargs))
+        return task.body(context, **kwargs)
+
     outcome = execute_with_task_log(
         task_name=task_name,
-        task_callable=lambda: task.body(context, **kwargs),
+        task_callable=run_task_body,
         task_log_manager=task_log_manager,
         should_track=should_track,
         tee=False,
