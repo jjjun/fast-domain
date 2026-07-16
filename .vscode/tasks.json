@@ -11,11 +11,30 @@
     {
       "label": "🧪Pytest/all",
       "type": "shell",
-      "command": "uv run pytest",
+      "command": "uv run pytest -v -ra -W default",
       "group": {
         "kind": "test",
       },
-      "problemMatcher": []
+      "problemMatcher": [
+        "$python",
+        {
+          "owner": "pytest-warnings",
+          "severity": "warning",
+          "pattern": [
+            {
+              "regexp": "^\\s+((?:[A-Za-z]:\\\\|/).+?):(\\d+):\\s+(.*Warning:.*)$",
+              "file": 1,
+              "line": 2,
+              "message": 3
+            }
+          ]
+        }
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      }
     },
     {
       "label": "🔄merge/repom",
