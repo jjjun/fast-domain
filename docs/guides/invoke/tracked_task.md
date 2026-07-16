@@ -120,6 +120,31 @@ def long_running_task(c):
     ...
 ```
 
+## Resource locks
+
+Declare exclusive external resources with `resource`. A resource-declared task
+is tracked even when `track=False` or global API tracking is disabled, so the
+same lock applies to CLI, synchronous API, and ARQ execution.
+
+```python
+from fast_domain.invoke import task
+
+
+@task(resource="browser-profile")
+def login(c):
+    ...
+
+
+@task(resource=["browser-profile", "remote-runtime"])
+def crawl(c):
+    ...
+```
+
+The second active task requesting any matching key is rejected with
+`TaskResourceBusyError` (and API callers receive HTTP 409). Resource locks use
+the TaskLog lifecycle; completed, failed, and stale process or ARQ logs no
+longer hold a resource.
+
 ## Async task cancellation
 
 When an ARQ timeout or abort cancels an invoke job, fast-domain first requests

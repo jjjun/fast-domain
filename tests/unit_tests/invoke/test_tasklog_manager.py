@@ -204,6 +204,52 @@ class TestTaskLogManagerCreate:
 
         assert _get_task_logs_count() == 2
 
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_create_blocks_another_task_using_the_same_resource(self, mock_psutil):
+        _reset_task_logs_table()
+        mock_process = MagicMock()
+        mock_process.is_running.return_value = True
+        mock_psutil.Process.return_value = mock_process
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": False,
+                "block_without_psutil": True,
+            }
+        )
+
+        manager.create("login", resource_keys=("browser-profile",))
+
+        with pytest.raises(TaskAlreadyRunningError, match="Resource 'browser-profile'"):
+            manager.create("crawl", resource_keys=("browser-profile",))
+
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_create_releases_stale_resource_holder(self, mock_psutil):
+        _reset_task_logs_table()
+        mock_psutil.Process.side_effect = ProcessLookupError
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": False,
+                "block_without_psutil": True,
+            }
+        )
+
+        old_id = manager.create("login", resource_keys=("browser-profile",))
+        new_id = manager.create("crawl", resource_keys=("browser-profile",))
+
+        with get_reusable_sync_transaction() as session:
+            old_log = session.query(TaskLog).filter_by(id=old_id).one()
+            new_log = session.query(TaskLog).filter_by(id=new_id).one()
+            assert old_log.status == TaskStatus.error.value
+            assert new_log.resource_keys == ["browser-profile"]
+
     def test_create_duplicate_check_enabled_same_task_completes(self):
         """Create allows same task after the previous log is finalized"""
         _reset_task_logs_table()

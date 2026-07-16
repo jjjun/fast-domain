@@ -311,6 +311,20 @@ class TestTaskDecorator:
         assert health_checked.expected_outcome == {"max_duration_sec": 30}
         assert health_checked.expected_outcome is not raw_expected_outcome
 
+    def test_task_with_resource_metadata(self):
+        @task(resource=["browser-profile", "remote-runtime", "browser-profile"])
+        def browser_task(c):
+            pass
+
+        assert browser_task.resource_keys == ("browser-profile", "remote-runtime")
+
+    @pytest.mark.parametrize("resource", ["", [], ["valid", ""]])
+    def test_task_with_invalid_resource_raises(self, resource):
+        with pytest.raises(TypeError, match="resource"):
+            @task(resource=resource)
+            def invalid_task(c):
+                pass
+
     def test_task_without_expected_outcome_sets_none(self):
         @task
         def regular_task(c):

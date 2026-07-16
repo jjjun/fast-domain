@@ -56,6 +56,10 @@ class TaskAlreadyRunningError(Exception):
     pass
 
 
+class TaskResourceBusyError(TaskAlreadyRunningError):
+    """A declared task resource is already held by another active task."""
+
+
 def redact_sensitive_text(text: str) -> str:
     """Redact common credential patterns from task output text."""
     redacted = text
@@ -378,7 +382,13 @@ class TaskLogManager:
         self.check_duplicate = settings.get("check_duplicate", True)
         self.block_without_psutil = settings.get("block_without_psutil", True)
 
-    def create(self, task_name: str, *, status: str = TaskStatus.running.value) -> int:
+    def create(
+        self,
+        task_name: str,
+        *,
+        status: str = TaskStatus.running.value,
+        resource_keys: tuple[str, ...] = (),
+    ) -> int:
         """Create TaskLog and return its ID.
 
         Args:
@@ -393,7 +403,12 @@ class TaskLogManager:
         """
         now = datetime.now(timezone.utc)
         try:
-            return self._create_once(task_name, status=status, now=now)
+            return self._create_once(
+                task_name,
+                status=status,
+                now=now,
+                resource_keys=resource_keys,
+            )
 
         except OperationalError:
             # Table doesn't exist, create it
@@ -401,26 +416,74 @@ class TaskLogManager:
                 TaskLog.__table__.create(bind=session.bind, checkfirst=True)
 
             # Retry
-            return self._create_once(task_name, status=status, now=now)
+            return self._create_once(
+                task_name,
+                status=status,
+                now=now,
+                resource_keys=resource_keys,
+            )
 
-    def _create_once(self, task_name: str, *, status: str, now: datetime) -> int:
-        if self.check_duplicate:
-            lock = _get_duplicate_guard_lock(task_name)
-            with lock:
+    def _create_once(
+        self,
+        task_name: str,
+        *,
+        status: str,
+        now: datetime,
+        resource_keys: tuple[str, ...],
+    ) -> int:
+        guard_keys = ([f"task:{task_name}"] if self.check_duplicate else []) + [
+            f"resource:{resource_key}" for resource_key in resource_keys
+        ]
+        if guard_keys:
+            guard_keys = sorted(set(guard_keys))
+            locks = [_get_duplicate_guard_lock(key) for key in guard_keys]
+            for lock in locks:
+                lock.acquire()
+            try:
                 with self._get_db_session() as session:
-                    _acquire_database_duplicate_guard(session, task_name)
+                    for key in guard_keys:
+                        _acquire_database_duplicate_guard(session, key)
                     repo = TaskLogRepository(session=session)
-                    self._raise_if_duplicate_is_active(repo, task_name, now=now)
+                    if self.check_duplicate:
+                        self._raise_if_duplicate_is_active(repo, task_name, now=now)
+                    for resource_key in resource_keys:
+                        self._raise_if_resource_is_active(repo, resource_key, now=now)
                     return self._insert_task_log(
                         repo,
                         task_name,
                         status=status,
                         now=now,
+                        resource_keys=resource_keys,
                     )
+            finally:
+                for lock in reversed(locks):
+                    lock.release()
 
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
-            return self._insert_task_log(repo, task_name, status=status, now=now)
+            return self._insert_task_log(
+                repo,
+                task_name,
+                status=status,
+                now=now,
+                resource_keys=resource_keys,
+            )
+
+    def _raise_if_resource_is_active(
+        self,
+        repo: TaskLogRepository,
+        resource_key: str,
+        *,
+        now: datetime,
+    ) -> None:
+        for prev_log in repo.get_active_by_resource_key(resource_key):
+            try:
+                self._raise_if_log_is_active(prev_log, now=now)
+            except TaskAlreadyRunningError as exc:
+                raise TaskResourceBusyError(
+                    f"Resource '{resource_key}' is already held by task "
+                    f"'{prev_log.task_name}': {exc}"
+                ) from exc
 
     def _raise_if_duplicate_is_active(
         self,
@@ -431,7 +494,18 @@ class TaskLogManager:
     ) -> None:
         prev_log = repo.get_latest_by_task_name(task_name)
 
-        if not prev_log or prev_log.status not in (
+        if not prev_log:
+            return
+        self._raise_if_log_is_active(prev_log, now=now)
+
+    def _raise_if_log_is_active(
+        self,
+        prev_log: TaskLog,
+        *,
+        now: datetime,
+    ) -> None:
+        task_name = prev_log.task_name
+        if prev_log.status not in (
             TaskStatus.queued.value,
             TaskStatus.running.value,
         ):
@@ -491,9 +565,14 @@ class TaskLogManager:
         *,
         status: str,
         now: datetime,
+        resource_keys: tuple[str, ...],
     ) -> int:
         started_at = now if status == TaskStatus.running.value else None
-        task_log = repo.create_task_log(task_name, status=status)
+        task_log = repo.create_task_log(
+            task_name,
+            status=status,
+            resource_keys=list(resource_keys),
+        )
         task_log.started_at = started_at
         return task_log.id
 

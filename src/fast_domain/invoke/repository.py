@@ -59,7 +59,13 @@ class TaskLogRepository(BaseRepository[TaskLog]):
     def __init__(self, session):
         super().__init__(TaskLog, session)
 
-    def create_task_log(self, task_name: str, *, status: str = TaskStatus.running.value) -> TaskLog:
+    def create_task_log(
+        self,
+        task_name: str,
+        *,
+        status: str = TaskStatus.running.value,
+        resource_keys: list[str] | None = None,
+    ) -> TaskLog:
         """新しい TaskLog を作成して flush まで実行
 
         Args:
@@ -77,6 +83,7 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             status=status,
             error_type="",
             message="",
+            resource_keys=resource_keys or [],
             pid=os.getpid(),
         )
         return self.save(task_log)
@@ -95,6 +102,12 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             filters=filters,
             order_by=TaskLog.id.desc()
         )
+
+    def get_active_by_resource_key(self, resource_key: str) -> list[TaskLog]:
+        logs = self.session.query(TaskLog).filter(
+            TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value])
+        ).order_by(TaskLog.id.desc()).all()
+        return [log for log in logs if resource_key in (log.resource_keys or [])]
 
     def purge_older_than(
         self,

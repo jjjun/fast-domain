@@ -17,7 +17,11 @@ from invoke import Task
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
-from fast_domain.invoke.manager import TaskAlreadyRunningError, TaskLogManager
+from fast_domain.invoke.manager import (
+    TaskAlreadyRunningError,
+    TaskLogManager,
+    TaskResourceBusyError,
+)
 from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskNotApiEnabledError,
@@ -245,6 +249,8 @@ def raise_subprocess_error(payload: dict) -> None:
 
     if exception_name == "TaskAlreadyRunningError":
         raise TaskAlreadyRunningError(message)
+    if exception_name == "TaskResourceBusyError":
+        raise TaskResourceBusyError(message)
     if exception_name == "TaskNotApiEnabledError":
         raise TaskNotApiEnabledError(message)
     if exception_name == "InvalidTaskExecutionParametersError":

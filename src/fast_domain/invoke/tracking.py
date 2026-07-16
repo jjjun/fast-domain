@@ -34,6 +34,7 @@ def execute_with_task_log(
     tee: bool,
     task_log_id: int | None = None,
     task_log_id_callback: Callable[[int], None] | None = None,
+    resource_keys: tuple[str, ...] = (),
 ) -> TrackedExecutionOutcome:
     """Run a callable with optional TaskLog lifecycle and IO capture.
 
@@ -49,7 +50,10 @@ def execute_with_task_log(
         task_log_manager.mark_running(active_task_log_id)
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
     elif should_track:
-        active_task_log_id = task_log_manager.create(task_name)
+        active_task_log_id = task_log_manager.create(
+            task_name,
+            resource_keys=resource_keys,
+        )
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
 
     with capture_io(tee=tee) as captured:

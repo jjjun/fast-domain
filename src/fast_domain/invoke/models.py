@@ -65,6 +65,9 @@ class TaskLog(BaseModelAuto, use_created_at=True):
     option_json: Mapped[Optional[dict]] = mapped_column(
         JSON, info={"description": "オプション情報（JSON）"}
     )
+    resource_keys: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, info={"description": "Task resource lock keys"}
+    )
     pid: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, info={"description": "プロセスID"}
     )
@@ -84,7 +87,7 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         info={"description": "実行完了日時"},
     )
 
-    @BaseModelAuto.response_field(has_error=bool)
+    @BaseModelAuto.response_field(has_error=bool, resource_keys=list[str])
     def to_dict(self):
         """Convert to dict and add the computed has_error field."""
         data = super().to_dict()

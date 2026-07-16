@@ -23,6 +23,7 @@ fast-domain が独自に invoke の @task デコレータを拡張し、
         pass
 """
 
+from collections.abc import Iterable
 from typing import Any, Callable, Optional, Union
 
 from invoke import task as _invoke_task
@@ -40,6 +41,7 @@ def task(
     arq_random: Optional[dict[str, Any]] = None,
     arq_job: Optional[dict[str, Any]] = None,
     expected_outcome: Optional[dict[str, Any]] = None,
+    resource: str | Iterable[str] | None = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -133,6 +135,7 @@ def task(
         normalized_arq_random = _normalize_arq_random(arq_random)
         normalized_arq_job = _normalize_arq_job(arq_job)
         normalized_expected_outcome = _normalize_expected_outcome(expected_outcome)
+        resource_keys = _normalize_resource_keys(resource)
 
         # help パラメータは別途処理（invoke が特別な型を期待するため）
         # ここでは明示的な help パラメータのみ処理し、他は invoke に委譲
@@ -176,6 +179,7 @@ def task(
         task_obj.arq_random = normalized_arq_random
         task_obj.arq_job = normalized_arq_job
         task_obj.expected_outcome = normalized_expected_outcome
+        task_obj.resource_keys = resource_keys
 
         return task_obj
 
@@ -278,3 +282,19 @@ def _normalize_expected_outcome(
         raise TypeError("expected_outcome must be a dict when provided")
 
     return dict(expected_outcome)
+
+
+def _normalize_resource_keys(resource: str | Iterable[str] | None) -> tuple[str, ...]:
+    if resource is None:
+        return ()
+
+    if not isinstance(resource, str) and not isinstance(resource, Iterable):
+        raise TypeError("resource must be a string or iterable of strings")
+
+    values = [resource] if isinstance(resource, str) else list(resource)
+    if not values:
+        raise TypeError("resource must not be empty when provided")
+    if any(not isinstance(value, str) or not value.strip() for value in values):
+        raise TypeError("resource keys must be non-empty strings")
+
+    return tuple(dict.fromkeys(value.strip() for value in values))

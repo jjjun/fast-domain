@@ -68,7 +68,8 @@ class TrackedExecutor(Executor):
             context = call.make_context(config, core_parse_result=self.core)
             args = (context, *call.args)
             task_name = call.called_as or call.task.name
-            should_track = bool(getattr(call.task, "should_track", False))
+            resource_keys = tuple(getattr(call.task, "resource_keys", ()))
+            should_track = bool(getattr(call.task, "should_track", False)) or bool(resource_keys)
 
             def run_call():
                 if inspect.iscoroutinefunction(call.task.body):
@@ -85,6 +86,7 @@ class TrackedExecutor(Executor):
                 task_log_manager=self.task_log_manager,
                 should_track=should_track,
                 tee=self.enable_message_logging,
+                resource_keys=resource_keys,
             )
             if outcome.error is not None:
                 raise outcome.error.with_traceback(outcome.error_traceback)

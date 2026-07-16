@@ -436,7 +436,7 @@ class TestExecuteInvokeTask:
 
     def test_execute_api_task_api_not_enabled(self):
         with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
-            mock_task = Mock()
+            mock_task = Mock(resource_keys=())
             mock_task.api_enabled = False
             mock_task.should_track = False
             mock_get.return_value = mock_task
@@ -449,7 +449,7 @@ class TestExecuteInvokeTask:
             patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
             patch("fast_domain.invoke.service.Context") as mock_context,
         ):
-            mock_task = Mock()
+            mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(return_value=None)
@@ -468,7 +468,7 @@ class TestExecuteInvokeTask:
             patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
             patch("fast_domain.invoke.service.Context") as mock_context,
         ):
-            mock_task = Mock()
+            mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(side_effect=RuntimeError("Database error"))
@@ -530,7 +530,7 @@ class TestExecuteInvokeTask:
             patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
             patch("fast_domain.invoke.service.Context") as mock_context,
         ):
-            mock_task = Mock()
+            mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(side_effect=SystemExit(7))
@@ -557,7 +557,7 @@ class TestExecuteInvokeTask:
                 },
             ),
         ):
-            mock_task = Mock()
+            mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = True
             mock_task.body = Mock(return_value=None)
@@ -704,9 +704,10 @@ class TestEnqueueInvokeTask:
             def __init__(self, settings):
                 created_settings.update(settings)
 
-            def create(self, task_name, *, status):
+            def create(self, task_name, *, status, resource_keys):
                 assert task_name == "assets.youtube.download"
                 assert status == "queued"
+                assert resource_keys == ()
                 return 123
 
             def set_arq_job_id(self, task_log_id, arq_job_id):
@@ -793,7 +794,7 @@ class TestEnqueueInvokeTask:
             def __init__(self, settings):
                 self.settings = settings
 
-            def create(self, task_name, *, status):
+            def create(self, task_name, *, status, resource_keys):
                 return 456
 
             def set_arq_job_id(self, task_log_id, arq_job_id):
@@ -864,7 +865,7 @@ class TestEnqueueInvokeTask:
             def __init__(self, settings):
                 self.settings = settings
 
-            def create(self, task_name, *, status):
+            def create(self, task_name, *, status, resource_keys):
                 calls.append(("create", task_name, status))
                 return 789
 
@@ -888,7 +889,7 @@ class TestEnqueueInvokeTask:
 
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: Mock(api_enabled=True),
+            lambda _name: Mock(api_enabled=True, resource_keys=()),
         )
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
