@@ -9,6 +9,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      CONFIG_HOOK: fast_domain.config_hook:hook_config
 
     steps:
       - name: Check out repository
