@@ -11,7 +11,10 @@ from invoke import Task
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
-from fast_domain.invoke.loader import list_tasks_from_config
+from fast_domain.invoke.loader import (
+    _ensure_models_loaded_for_tasks,
+    list_tasks_from_config,
+)
 from fast_domain.invoke.manager import TaskAlreadyRunningError
 from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
@@ -49,6 +52,7 @@ def main() -> int:
 
 def _execute_from_payload(payload: dict[str, Any]):
     task_name = payload["task_name"]
+    _ensure_models_loaded_for_tasks()
     task_obj = _resolve_task(payload)
     if task_obj is None:
         raise TaskNotFoundError(f"Task '{task_name}' not found")

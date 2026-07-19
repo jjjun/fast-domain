@@ -56,3 +56,121 @@ def test_invoke_runner_import_preloads_auth_models_before_tasklog_models():
     payload = json.loads(completed.stdout.strip().splitlines()[-1])
 
     assert payload["auth_models"] < payload["invoke_models"]
+
+
+def test_invoke_runner_task_ref_loads_configured_models_before_tasklog_query(tmp_path):
+    package_dir = tmp_path / "consumer"
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text("", encoding="utf-8")
+    (package_dir / "models_a.py").write_text(
+        textwrap.dedent(
+            """
+            from sqlalchemy import ForeignKey, Integer
+            from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+            from repom.database import Base
+
+
+            class ConsumerA(Base):
+                __tablename__ = "invoke_runner_consumer_a"
+
+                id: Mapped[int] = mapped_column(Integer, primary_key=True)
+                consumer_b_id: Mapped[int] = mapped_column(
+                    ForeignKey("invoke_runner_consumer_b.id")
+                )
+                consumer_b: Mapped["ConsumerB"] = relationship("ConsumerB")
+            """
+        ),
+        encoding="utf-8",
+    )
+    (package_dir / "models_b.py").write_text(
+        textwrap.dedent(
+            """
+            from sqlalchemy import Integer
+            from sqlalchemy.orm import Mapped, mapped_column
+
+            from repom.database import Base
+
+
+            class ConsumerB(Base):
+                __tablename__ = "invoke_runner_consumer_b"
+
+                id: Mapped[int] = mapped_column(Integer, primary_key=True)
+            """
+        ),
+        encoding="utf-8",
+    )
+    (package_dir / "tasks.py").write_text(
+        textwrap.dedent(
+            """
+            from consumer.models_a import ConsumerA  # noqa: F401
+            from fast_domain.invoke import task
+
+
+            @task(track=True)
+            def process(c):
+                print("task body executed")
+            """
+        ),
+        encoding="utf-8",
+    )
+
+    repo_root = Path(__file__).resolve().parents[3]
+    src_path = repo_root / "src"
+    env = os.environ.copy()
+    env["EXEC_ENV"] = "test"
+    env.pop("CONFIG_HOOK", None)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [str(tmp_path), str(src_path), str(repo_root), env.get("PYTHONPATH", "")]
+    )
+    script = textwrap.dedent(
+        """
+        import json
+
+        from repom.config import config as repom_config
+
+        repom_config.model_locations = [
+            "consumer.models_a",
+            "consumer.models_b",
+        ]
+        repom_config.allowed_package_prefixes.add("consumer.")
+
+        from fast_domain.invoke import invoke_runner
+        from fast_domain.invoke.models import TaskLog
+        from repom.database import get_reusable_sync_transaction
+
+        def fallback_task_discovery():
+            raise AssertionError("task_ref path must not use task discovery")
+
+        invoke_runner.list_tasks_from_config = fallback_task_discovery
+        result = invoke_runner._execute_from_payload(
+            {
+                "task_name": "process",
+                "task_ref": {
+                    "module": "consumer.tasks",
+                    "body_qualname": "process",
+                },
+                "kwargs": {},
+                "require_api_enabled": False,
+                "tracking_mode": "task",
+            }
+        )
+
+        with get_reusable_sync_transaction() as session:
+            task_log_count = session.query(TaskLog).filter_by(task_name="process").count()
+
+        print(json.dumps({"status": result.status, "task_log_count": task_log_count}))
+        """
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=repo_root,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    payload = json.loads(completed.stdout.strip().splitlines()[-1])
+
+    assert payload == {"status": "success", "task_log_count": 1}
