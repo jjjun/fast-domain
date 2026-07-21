@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Optional
 
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -83,26 +83,8 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
         return _build_asset_item_filters(self, params)
 
-    async def find(
-        self,
-        params: Optional[FilterParams] = None,
-        filters: Optional[list[Callable]] = None,
-        include_deleted: bool = False,
-        **kwargs,
-    ) -> list[AssetItemModel]:
-        query = select(self.model).execution_options(populate_existing=True)
-        base_filters = filters if filters is not None else self._build_filters(params)
-        all_filters = list(base_filters) if base_filters else []
-        if self._has_soft_delete() and not include_deleted:
-            all_filters.append(self.model.deleted_at.is_(None))
-
-        if all_filters:
-            query = query.where(and_(*all_filters))
-
-        query = self.set_find_option(query, **kwargs)
-        async with self._session_scope() as session:
-            result = await session.execute(query)
-            return list(result.scalars().all())
+    def _base_select(self):
+        return super()._base_select().execution_options(populate_existing=True)
 
     async def get_by_title(self, title: str) -> Optional[AssetItemModel]:
         if title is None:
@@ -171,26 +153,8 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
         return _build_asset_item_filters(self, params)
 
-    def find(
-        self,
-        params: Optional[FilterParams] = None,
-        filters: Optional[list[Callable]] = None,
-        include_deleted: bool = False,
-        **kwargs,
-    ) -> list[AssetItemModel]:
-        query = select(self.model).execution_options(populate_existing=True)
-        base_filters = filters if filters is not None else self._build_filters(params)
-        all_filters = list(base_filters) if base_filters else []
-        if self._has_soft_delete() and not include_deleted:
-            all_filters.append(self.model.deleted_at.is_(None))
-
-        if all_filters:
-            query = query.where(and_(*all_filters))
-
-        query = self.set_find_option(query, **kwargs)
-        with self._session_scope() as session:
-            result = session.execute(query)
-            return list(result.scalars().all())
+    def _base_select(self):
+        return super()._base_select().execution_options(populate_existing=True)
 
     def get_by_identity(
         self,
