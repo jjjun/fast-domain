@@ -158,6 +158,23 @@ This avoids the old problem where Bearer-authenticated API access succeeded but 
 6. Media access policy is controlled by `visibility`.
 7. Client-side media rendering should use `content_url`, not storage paths.
 
+### Repository Read Ordering
+
+Do not re-read a row through an asset repository while an unflushed change to
+that row is pending. Order the work as read, then mutate, then commit.
+
+The asset repositories apply `populate_existing=True` so that eager-load
+`options` re-apply to instances already in the identity map. repom configures its
+sessions with `autoflush=False`, so nothing flushes the pending change before the
+next query runs, and the read overwrites the in-memory object from the database.
+The change is lost and the following `commit()` persists the old value. Nothing
+raises.
+
+Every current call site already reads before it mutates. This is a constraint to
+respect, not desired behaviour; see `repom#431`. The current semantics are pinned
+by `test_asset_repository_read_discards_unflushed_mutation` in
+[the repository tests](../../../tests/integration_tests/assets/test_asset_item_repository.py).
+
 ## Asset Source Field
 
 `AssetItemModel.source` records where an asset was registered from.

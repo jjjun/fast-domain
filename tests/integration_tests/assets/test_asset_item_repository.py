@@ -64,6 +64,30 @@ def test_sync_asset_item_repository_get_by_id_refreshes_existing_instance(db_tes
     assert refreshed.title == "Updated title"
 
 
+def test_asset_repository_read_discards_unflushed_mutation(db_test):
+    asset = make_test_asset_item(
+        title="Original title",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add(asset)
+    db_test.commit()
+
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+    asset.title = "Pending edit"
+
+    # Known constraint, not desired behavior; see repom#431.
+    refreshed = repo.get_by_id(asset.id)
+
+    assert refreshed is asset
+    assert refreshed.title == "Original title"
+
+    db_test.commit()
+    db_test.expire_all()
+
+    assert db_test.get(AssetItemModel, asset.id).title == "Original title"
+
+
 def test_sync_asset_item_repository_get_by_identity_refreshes_existing_instance(db_test):
     asset = make_test_asset_item(
         title="Original title",
