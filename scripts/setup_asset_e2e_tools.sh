@@ -51,12 +51,8 @@ ensure_ffmpeg() {
 
 ensure_ytdlp() {
   require_command uv
-
-  local python_bin
-  python_bin="$(uv run python -c 'import sys; print(sys.executable)')"
-
-  log "Installing/updating yt-dlp in the project Python environment..."
-  uv pip install --python "$python_bin" -U yt-dlp
+  log "Syncing the project environment with the YouTube extra..."
+  uv sync --extra youtube
 }
 
 show_versions() {

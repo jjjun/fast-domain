@@ -297,12 +297,47 @@ tags, or missing associations are reported in `failed_pairs`.
 ## YouTube Downloads
 
 YouTube video downloads are opt-in. Set `config.assets.youtube_download_enabled=True`
-and make `yt-dlp`, `ffmpeg`, and `ffprobe` available in the worker environment before
-running download tasks.
+and make `ffmpeg` and `ffprobe` available in the worker environment before running
+download tasks.
+
+### Runtime Dependencies
+
+`yt-dlp` is provided by the `youtube` dependency extra. Install it for a runtime
+that enables downloads with:
+
+```bash
+uv sync --extra youtube
+```
+
+The fast-domain development dependency group also includes this extra's minimum
+version, so a normal `uv sync` from a fresh checkout can run `uv run e2e youtube`.
+Update `yt-dlp` by raising the dependency floor and refreshing the lockfile; do
+not use `yt-dlp -U`, because pip-installed `yt-dlp` disables self-updates.
+
+`ffmpeg` and `ffprobe` remain external tools on `PATH`. They do not have a
+usable PyPI distribution, and installing them with the OS package manager is
+the normal deployment model for media-processing applications.
+
+Current `yt-dlp` releases also warn that YouTube extraction without a JavaScript
+runtime is deprecated and that some formats may be unavailable:
+
+```text
+[youtube] No supported JavaScript runtime could be found. Only deno is enabled
+by default
+```
+
+We have observed download modes that select specific formats failing with
+upstream HTTP 403 while this warning is present, on a current `yt-dlp`. Whether
+installing a runtime resolves those failures has not been verified here, so
+treat this as a known consideration rather than a fix. See yt-dlp's EJS wiki page
+for the options.
+
+Check the resolved runtime tools with `asset-runtime-check`, the `/info`
+endpoint, or the YouTube readiness gate run by `uv run e2e youtube`. These
+checks report the resolved executable paths and versions.
 
 For local development and runtime E2E, prefer installing `ffmpeg` / `ffprobe`
-from the OS package manager and keeping `yt-dlp` current in the project virtual
-environment. The standard setup entrypoint is:
+from the OS package manager. The standard setup entrypoint is:
 
 ```bash
 ./scripts/setup_asset_e2e_tools.sh
@@ -312,15 +347,15 @@ Manual equivalent for apt-based Linux environments:
 
 ```bash
 sudo apt-get install -y ffmpeg
-uv pip install -U yt-dlp
+uv sync --extra youtube
 uv run yt-dlp --version
 uv run fast-domain-info
 ```
 
-Distribution packages for `yt-dlp` can lag behind YouTube changes. If YouTube
-download E2E fails with upstream HTTP 400 / 403 errors, first confirm that
-`uv run yt-dlp --version` is current and that `[YouTube Downloads]` in
-`uv run fast-domain-info` resolves `yt-dlp` from the project environment.
+If YouTube download E2E fails with upstream HTTP 400 / 403 errors, first
+confirm that `uv run yt-dlp --version` matches the lockfile and that `[YouTube
+Downloads]` in `uv run fast-domain-info` resolves `yt-dlp` from the project
+environment.
 
 Supported download modes:
 

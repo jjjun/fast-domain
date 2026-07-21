@@ -35,6 +35,8 @@ arq = ["arq>=0.28.0,<0.29.0"]
 ai = [
     "mcp>=1.2.0",
 ]
+# yt-dlp has no upper bound because YouTube changes require current releases.
+youtube = ["yt-dlp>=2026.7.4"]
 
 [project.scripts]
 e2e = "fast_domain.scripts.run_e2e:main"
@@ -53,6 +55,7 @@ dev = [
   "arq>=0.28.0,<0.29.0",
   "pip-audit>=2.10.0,<3.0.0",
   "ruff>=0.15.14,<0.16.0",
+  "yt-dlp>=2026.7.4",
 ]
 
 [tool.uv.sources]

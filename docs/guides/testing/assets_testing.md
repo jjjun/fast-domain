@@ -226,15 +226,14 @@ Manual equivalent for apt-based Linux environments:
 
 ```bash
 sudo apt-get install -y ffmpeg
-uv pip install -U yt-dlp
+uv sync --extra youtube
 uv run fast-domain-info
 ```
 
-Use the OS package for `ffmpeg` / `ffprobe`, and prefer the project virtual
-environment for `yt-dlp` so `uv run yt-dlp` can be updated independently of the
-Linux distribution package. A stale `yt-dlp` commonly appears as YouTube-side
-HTTP 400 / 403 failures during `uv run e2e youtube`; update `yt-dlp` before
-treating that as a fast-domain regression.
+Use the OS package for `ffmpeg` / `ffprobe`. The `youtube` extra supplies
+`yt-dlp`; update it with a dependency bump and lockfile refresh. A stale
+`yt-dlp` commonly appears as YouTube-side HTTP 400 / 403 failures during
+`uv run e2e youtube`.
 
 ## Runtime Check Helper
 

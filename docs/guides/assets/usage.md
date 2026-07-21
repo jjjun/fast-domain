@@ -264,15 +264,13 @@ Manual equivalent for apt-based Linux environments:
 
 ```bash
 sudo apt-get install -y ffmpeg
-uv pip install -U yt-dlp
+uv sync --extra youtube
 uv run fast-domain-info
 ```
 
 `ffprobe` is provided by the `ffmpeg` package on common Linux distributions.
-Keep `yt-dlp` in the project virtual environment fresh rather than relying on a
-potentially stale distribution package. YouTube changes can make older `yt-dlp`
-builds fail with upstream HTTP 400 / 403 errors even when the fast-domain
-runtime and API flow are otherwise healthy.
+The `youtube` extra provides the locked `yt-dlp` console script; update it with
+a dependency bump rather than `yt-dlp -U`.
 
 By default the script uses a built-in sample YouTube URL. Use `--sample-index 2`
 to select the second built-in sample, or `--youtube-url` to provide an explicit
