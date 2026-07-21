@@ -746,7 +746,11 @@ async def collect_runtime_info(
     )
     total_start = time.perf_counter()
     task_log_count_start = time.perf_counter()
-    task_log_count = await _collect_task_log_count_async(session)
+    task_log_count = (
+        await _collect_task_log_count_async(session)
+        if fast_domain_config.tasks.enable
+        else None
+    )
     task_log_count_elapsed_ms = (time.perf_counter() - task_log_count_start) * 1000
 
     app_info = AppInfo(
@@ -809,7 +813,11 @@ def collect_runtime_info_sync() -> RuntimeInfo:
         assets_enabled=bool(fast_domain_config.assets.enable),
         auth_enabled=bool(fast_domain_config.auth.enable),
         arq_enabled=bool(fast_domain_config.arq.enable),
-        task_log_count=_collect_task_log_count_sync(),
+        task_log_count=(
+            _collect_task_log_count_sync()
+            if fast_domain_config.tasks.enable
+            else None
+        ),
     )
     database_info = _collect_database_info_sync()
     asset_info = _empty_asset_info(

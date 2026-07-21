@@ -7,9 +7,10 @@ Testing Guide: docs/guides/testing/README.md
 from __future__ import annotations
 
 import json
+import logging
 import socket
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
@@ -517,6 +518,132 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tasks_enabled", "query_raises", "expected_count"),
+    [
+        (False, False, None),
+        (True, False, 7),
+        (True, True, None),
+    ],
+)
+async def test_collect_runtime_info_async_task_log_count_respects_tasks_setting(
+    monkeypatch,
+    caplog,
+    tasks_enabled,
+    query_raises,
+    expected_count,
+):
+    from fast_domain.info import service
+
+    result = Mock()
+    result.scalar_one.return_value = 7
+    session = AsyncMock()
+    if query_raises:
+        session.execute.side_effect = RuntimeError("database unavailable")
+    else:
+        session.execute.return_value = result
+
+    async def fake_database_info(_: object, *, include_database_size: bool = False):
+        return DatabaseInfo(
+            backend="sqlite",
+            target="db.sqlite3",
+            size_bytes=None,
+            size_text="N/A",
+            status="ok",
+        )
+
+    async def fake_asset_info(_: object, *, include_assets_fs: bool):
+        return (
+            AssetInfo(
+                enabled=False,
+                upload_root="/tmp/assets",
+                filesystem_size_bytes=0,
+                filesystem_size_text="0 B",
+                filesystem_file_count=0,
+                status="disabled",
+            ),
+            0.0,
+            0.0,
+        )
+
+    monkeypatch.setattr(service.fast_domain_config.tasks, "enable", tasks_enabled)
+    monkeypatch.setattr(service, "_collect_database_info_async", fake_database_info)
+    monkeypatch.setattr(
+        service, "_collect_asset_info_with_phase_async", fake_asset_info
+    )
+
+    with caplog.at_level(logging.WARNING):
+        info = await service.collect_runtime_info(session=session)
+
+    warnings = [record.getMessage() for record in caplog.records]
+    assert info.app.task_log_count == expected_count
+    assert session.execute.await_count == int(tasks_enabled)
+    if query_raises:
+        assert warnings == ["Failed to collect task log count: database unavailable"]
+    else:
+        assert warnings == []
+
+
+@pytest.mark.parametrize(
+    ("tasks_enabled", "query_raises", "expected_count"),
+    [
+        (False, False, None),
+        (True, False, 7),
+        (True, True, None),
+    ],
+)
+def test_collect_runtime_info_sync_task_log_count_respects_tasks_setting(
+    monkeypatch,
+    caplog,
+    tasks_enabled,
+    query_raises,
+    expected_count,
+):
+    from fast_domain.info import service
+
+    session = Mock()
+    if query_raises:
+        session.query.side_effect = RuntimeError("database unavailable")
+    else:
+        session.query.return_value.count.return_value = 7
+    transaction = MagicMock()
+    transaction.__enter__.return_value = session
+
+    monkeypatch.setattr(service.fast_domain_config.tasks, "enable", tasks_enabled)
+    monkeypatch.setattr(
+        "repom.database.get_reusable_sync_transaction", Mock(return_value=transaction)
+    )
+    monkeypatch.setattr(
+        service,
+        "_collect_database_info_sync",
+        lambda: DatabaseInfo(
+            backend="sqlite",
+            target="db.sqlite3",
+            size_bytes=None,
+            size_text="N/A",
+            status="ok",
+        ),
+    )
+    monkeypatch.setattr(service, "_collect_directory_stats", lambda _: (0, 0))
+    monkeypatch.setattr(
+        service,
+        "collect_youtube_download_info",
+        lambda: YoutubeDownloadInfo(enabled=False, status="disabled"),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        info = service.collect_runtime_info_sync()
+
+    warnings = [record.getMessage() for record in caplog.records]
+    assert info.app.task_log_count == expected_count
+    assert session.query.call_count == int(tasks_enabled)
+    if query_raises:
+        assert warnings == ["Failed to collect task log count: database unavailable"]
+    else:
+        assert warnings == []
+
+
+@pytest.mark.asyncio
 async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cached_value(
     monkeypatch,
 ):
@@ -595,6 +722,7 @@ async def test_collect_directory_stats_async_skips_scan_when_disabled(monkeypatc
 async def test_collect_runtime_info_uses_response_cache_for_same_query(monkeypatch):
     from fast_domain.info import service
 
+    monkeypatch.setattr(service.fast_domain_config.tasks, "enable", True)
     task_calls = 0
     database_calls = 0
     assets_calls = 0
@@ -722,6 +850,7 @@ async def test_collect_runtime_info_separates_response_cache_by_query(monkeypatc
 async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypatch):
     from fast_domain.info import service
 
+    monkeypatch.setattr(service.fast_domain_config.tasks, "enable", True)
     monotonic_now = 1000.0
     wall_clock_now = 1_700_000_000.0
     task_calls = 0
