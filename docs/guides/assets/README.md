@@ -388,7 +388,8 @@ page for the options.
 
 Check the resolved runtime tools with `asset-runtime-check`, the `/info`
 endpoint, or the YouTube readiness gate run by `uv run e2e youtube`. These
-checks report the resolved executable paths and versions. See the
+checks report the resolved executable paths, raw version output, and normalized
+versions when parsing succeeds. See the
 [Runtime Info Guide](../info/README.md) for the machine-readable runtime tool
 output contract. Use `asset-runtime-check info --json` for the YouTube download
 tool readiness output without starting the application.

@@ -122,6 +122,7 @@ def _sample_runtime_info() -> RuntimeInfo:
                         available=True,
                         status="ok",
                         version="2026.04.29",
+                        normalized_version="2026.04.29",
                         version_age_days=100,
                     ),
                 ],
@@ -218,6 +219,7 @@ def test_display_info_as_json(monkeypatch, capsys):
 
     output = json.loads(capsys.readouterr().out)
     assert output["assets"]["youtube_download"]["tools"][0]["in_project_env"] is False
+    assert output["assets"]["youtube_download"]["tools"][0]["normalized_version"] == "2026.04.29"
 
 
 def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkeypatch):
@@ -284,6 +286,7 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
         assert info.tools[0].resolved_path == "/usr/bin/yt-dlp"
         assert info.tools[0].in_project_env is False
         assert info.tools[0].version == "2020.01.01"
+        assert info.tools[0].normalized_version == "2020.01.01"
         assert info.tools[0].version_age_days is not None
         assert info.tools[0].version_age_days > service.YT_DLP_STALE_VERSION_DAYS
         assert commands == [
@@ -338,6 +341,8 @@ def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeyp
     assert info.available is True
     assert info.status == "below_minimum_version"
     assert info.minimum_version == "6.1.1"
+    assert info.version == "ffmpeg version 5.1.6"
+    assert info.normalized_version == "5.1.6"
 
 
 @pytest.mark.parametrize(
@@ -378,7 +383,88 @@ def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
     assert info.available is True
     assert info.status == "unknown_version"
     assert info.minimum_version == "6.1.1"
+    assert info.version == "ffmpeg version N-113306-g1f2e3d4"
+    assert info.normalized_version is None
     assert "cannot verify" in info.error
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (
+            "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+            "6.1.1",
+        ),
+        ("ffmpeg version n4.4.2-0ubuntu0.22.04.1", "4.4.2"),
+        ("ffprobe version n6.1.1-3ubuntu5", "6.1.1"),
+    ],
+)
+def test_collect_runtime_tool_info_normalizes_supported_versions(
+    monkeypatch, output, expected
+):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/tool")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=output,
+            stderr="",
+        ),
+    )
+
+    name = output.split()[0]
+    info = service._collect_runtime_tool_info(name=name, configured_binary=name)
+
+    assert info.version == output
+    assert info.normalized_version == expected
+
+
+def test_collect_runtime_tool_info_preserves_zero_padded_ytdlp_version(monkeypatch):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="2026.07.04",
+            stderr="",
+        ),
+    )
+
+    info = service._collect_runtime_tool_info(
+        name="yt-dlp", configured_binary="yt-dlp"
+    )
+
+    assert info.version == "2026.07.04"
+    assert info.normalized_version == "2026.07.04"
+
+
+def test_collect_runtime_tool_info_normalizes_anchored_ytdlp_version(monkeypatch):
+    from fast_domain.info import service
+
+    output = "yt-dlp version 2026.07.04"
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=output,
+            stderr="",
+        ),
+    )
+
+    info = service._collect_runtime_tool_info(
+        name="yt-dlp", configured_binary="yt-dlp"
+    )
+
+    assert info.version == output
+    assert info.normalized_version == "2026.07.04"
 
 
 def test_collect_file_descriptor_info_counts_connections(monkeypatch):

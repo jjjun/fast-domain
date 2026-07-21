@@ -30,6 +30,7 @@ class RuntimeToolInfoResponse(BaseModel):
     status: str
     in_project_env: bool = False
     version: str = ""
+    normalized_version: str | None = None
     version_age_days: int | None = None
     error: str = ""
 

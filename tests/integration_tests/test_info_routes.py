@@ -152,6 +152,10 @@ async def test_get_info_returns_runtime_information(
         assert data["assets"]["filesystem_file_count"] == 1
         assert data["assets"]["filesystem_size_bytes"] == 300
         assert data["assets"]["filesystem_cache_refresh_at"] is not None
+        assert all(
+            "normalized_version" in tool
+            for tool in data["assets"]["youtube_download"]["tools"]
+        )
         assert "logical_total_size_bytes" not in data["assets"]
         assert "active_total_size_bytes" not in data["assets"]
         assert "deleted_total_size_bytes" not in data["assets"]

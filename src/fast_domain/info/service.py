@@ -57,6 +57,7 @@ class RuntimeToolInfo:
     status: str
     in_project_env: bool = False
     version: str = ""
+    normalized_version: str | None = None
     version_age_days: int | None = None
     minimum_version: str | None = None
     error: str = ""
@@ -253,15 +254,31 @@ def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int 
     return ((today or date.today()) - version_date).days
 
 
-def _version_from_output(output: str, *, name: str) -> tuple[int, ...] | None:
-    match = re.search(
+def _version_match_from_output(output: str, *, name: str) -> re.Match[str] | None:
+    if name == "yt-dlp":
+        match = re.fullmatch(r"(\d+(?:\.\d+)+)", output)
+        if match is not None:
+            return match
+
+    return re.search(
         rf"\b{re.escape(name)}\s+version\s+(?:n)?(\d+(?:\.\d+)+)",
         output,
         re.IGNORECASE,
     )
+
+
+def _version_from_output(output: str, *, name: str) -> tuple[int, ...] | None:
+    match = _version_match_from_output(output, name=name)
     if match is None:
         return None
     return tuple(int(part) for part in match.group(1).split("."))
+
+
+def _normalized_version_text(output: str, *, name: str) -> str | None:
+    match = _version_match_from_output(output, name=name)
+    if match is None:
+        return None
+    return match.group(1)
 
 
 def _version_is_at_least(version: tuple[int, ...], minimum: tuple[int, ...]) -> bool:
@@ -334,6 +351,8 @@ def _collect_runtime_tool_info(
     output = _first_output_line(completed.stdout) or _first_output_line(
         completed.stderr
     )
+    detected_version = _version_from_output(output, name=name)
+    normalized_version = _normalized_version_text(output, name=name)
     if completed.returncode != 0:
         return RuntimeToolInfo(
             name=name,
@@ -343,6 +362,7 @@ def _collect_runtime_tool_info(
             status="unavailable",
             in_project_env=in_project_env,
             version=output,
+            normalized_version=normalized_version,
             version_age_days=(
                 _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
             ),
@@ -351,7 +371,6 @@ def _collect_runtime_tool_info(
         )
 
     if minimum_version is not None:
-        detected_version = _version_from_output(output, name=name)
         minimum_version_text = ".".join(map(str, minimum_version))
         if detected_version is None:
             return RuntimeToolInfo(
@@ -362,6 +381,7 @@ def _collect_runtime_tool_info(
                 status="unknown_version",
                 in_project_env=in_project_env,
                 version=output,
+                normalized_version=normalized_version,
                 minimum_version=minimum_version_text,
                 error=(
                     "Could not determine version from output; cannot verify the "
@@ -377,6 +397,7 @@ def _collect_runtime_tool_info(
                 status="below_minimum_version",
                 in_project_env=in_project_env,
                 version=output,
+                normalized_version=normalized_version,
                 minimum_version=minimum_version_text,
                 error=(
                     f"Version {output or 'unknown'} is below the supported minimum "
@@ -392,6 +413,7 @@ def _collect_runtime_tool_info(
         status="ok",
         in_project_env=in_project_env,
         version=output,
+        normalized_version=normalized_version,
         version_age_days=(
             _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
         ),
