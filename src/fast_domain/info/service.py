@@ -4,9 +4,10 @@ import asyncio
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,7 @@ _TASK_LOG_COUNT_CACHE_TTL_SECONDS = 12 * 60 * 60.0
 _task_log_count_cache: tuple[float, int] | None = None
 _RUNTIME_INFO_CACHE_TTL_SECONDS = 60 * 60.0
 _runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo", float]] = {}
+YT_DLP_STALE_VERSION_DAYS = 90
 
 
 @dataclass
@@ -51,7 +53,9 @@ class RuntimeToolInfo:
     resolved_path: str | None
     available: bool
     status: str
+    in_project_env: bool = False
     version: str = ""
+    version_age_days: int | None = None
     error: str = ""
 
 
@@ -227,6 +231,25 @@ def _first_output_line(text: str) -> str:
     return ""
 
 
+def _is_in_project_env(resolved_path: str) -> bool:
+    if sys.prefix == sys.base_prefix:
+        return False
+
+    try:
+        Path(resolved_path).resolve().relative_to(Path(sys.prefix).resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
+    try:
+        version_date = datetime.strptime(version, "%Y.%m.%d").date()
+    except ValueError:
+        return None
+    return ((today or date.today()) - version_date).days
+
+
 def _collect_runtime_tool_info(
     *,
     name: str,
@@ -245,6 +268,7 @@ def _collect_runtime_tool_info(
             error=f"Binary not found: {configured_binary}",
         )
 
+    in_project_env = _is_in_project_env(resolved_path)
     version_args = version_args or ["--version"]
     try:
         completed = subprocess.run(
@@ -261,6 +285,7 @@ def _collect_runtime_tool_info(
             resolved_path=resolved_path,
             available=False,
             status="unavailable",
+            in_project_env=in_project_env,
             error=f"Version check timed out after {timeout_seconds:g}s",
         )
     except OSError as exc:
@@ -270,6 +295,7 @@ def _collect_runtime_tool_info(
             resolved_path=resolved_path,
             available=False,
             status="unavailable",
+            in_project_env=in_project_env,
             error=str(exc),
         )
     except Exception as exc:
@@ -279,6 +305,7 @@ def _collect_runtime_tool_info(
             resolved_path=resolved_path,
             available=False,
             status="unavailable",
+            in_project_env=in_project_env,
             error=str(exc),
         )
 
@@ -292,7 +319,11 @@ def _collect_runtime_tool_info(
             resolved_path=resolved_path,
             available=False,
             status="unavailable",
+            in_project_env=in_project_env,
             version=output,
+            version_age_days=(
+                _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
+            ),
             error=output
             or f"Version check failed with exit code {completed.returncode}",
         )
@@ -303,7 +334,11 @@ def _collect_runtime_tool_info(
         resolved_path=resolved_path,
         available=True,
         status="ok",
+        in_project_env=in_project_env,
         version=output,
+        version_age_days=(
+            _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
+        ),
     )
 
 
@@ -421,7 +456,15 @@ def collect_file_descriptor_info() -> FileDescriptorInfo:
     )
 
 
-def _collect_youtube_download_info() -> YoutubeDownloadInfo:
+def collect_verification_ffprobe_info() -> RuntimeToolInfo:
+    return _collect_runtime_tool_info(
+        name="ffprobe",
+        configured_binary=fast_domain_config.assets.verification_ffprobe_binary,
+        version_args=["-version"],
+    )
+
+
+def collect_youtube_download_info() -> YoutubeDownloadInfo:
     assets_config = fast_domain_config.assets
     enabled = bool(getattr(assets_config, "youtube_download_enabled", False))
     tools = [
@@ -592,7 +635,7 @@ async def _collect_asset_info_with_phase_async(
         asset_info.filesystem_cache_refresh_at = _format_refresh_at(
             filesystem_refresh_at
         )
-        asset_info.youtube_download = _collect_youtube_download_info()
+        asset_info.youtube_download = collect_youtube_download_info()
         return (
             asset_info,
             filesystem_elapsed_ms,
@@ -606,7 +649,7 @@ async def _collect_asset_info_with_phase_async(
         filesystem_size_text=format_size(filesystem_size),
         filesystem_file_count=file_count,
         filesystem_cache_refresh_at=_format_refresh_at(filesystem_refresh_at),
-        youtube_download=_collect_youtube_download_info(),
+        youtube_download=collect_youtube_download_info(),
         status="ok",
     )
     return (
@@ -721,7 +764,7 @@ def collect_runtime_info_sync() -> RuntimeInfo:
     asset_info.filesystem_size_bytes = filesystem_size
     asset_info.filesystem_size_text = format_size(filesystem_size)
     asset_info.filesystem_file_count = file_count
-    asset_info.youtube_download = _collect_youtube_download_info()
+    asset_info.youtube_download = collect_youtube_download_info()
 
     return RuntimeInfo(
         response_cache_refresh_at=None,

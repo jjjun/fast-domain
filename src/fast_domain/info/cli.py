@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import argparse
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -9,6 +11,7 @@ from repom.config import config as repom_config
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.info.service import (
+    YT_DLP_STALE_VERSION_DAYS,
     collect_file_descriptor_info,
     collect_runtime_info_sync,
 )
@@ -51,8 +54,12 @@ def test_redis_connection() -> str:
         logging.disable(previous_disable_level)
 
 
-def display_info() -> None:
+def display_info(*, json_output: bool = False) -> None:
     info = collect_runtime_info_sync()
+
+    if json_output:
+        print(json.dumps(info.to_dict()))
+        return
 
     print("=" * 60)
     print("fast-domain Runtime Information")
@@ -102,6 +109,15 @@ def display_info() -> None:
         )
         if detail:
             print(f"  {tool.name:<17}   {detail}")
+        if (
+            tool.name == "yt-dlp"
+            and tool.version_age_days is not None
+            and tool.version_age_days > YT_DLP_STALE_VERSION_DAYS
+        ):
+            print(
+                "  WARNING           : yt-dlp is "
+                f"{tool.version_age_days} days old; update it before YouTube downloads"
+            )
     print()
 
     print("[Arq Configuration]")
@@ -139,8 +155,12 @@ def display_info() -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Show fast-domain runtime information.")
+    parser.add_argument("--json", action="store_true", help="Emit runtime information as JSON")
+    args = parser.parse_args()
+
     try:
-        display_info()
+        display_info(json_output=args.json)
         return 0
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)

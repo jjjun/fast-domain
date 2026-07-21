@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
-import shutil
-import subprocess
 import sys
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from typing import Any, Callable
 
 DEFAULT_RUNTIME_CONFIG_HOOK = "fast_domain.config_hook:hook_config_runtime_check"
@@ -47,6 +46,8 @@ class RuntimeContext:
     asset_item_model: Any
     asset_purge_service: Any
     execute_verify_assets: Callable[..., dict[str, Any]]
+    collect_verification_ffprobe_info: Callable[[], Any]
+    collect_youtube_download_info: Callable[[], Any]
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ def _get_runtime_context() -> RuntimeContext:
     purge_module = _import_module("fast_domain.assets.services.asset_purge_service")
     task_module = _import_module("fast_domain.assets.tasks.assets.verification")
     config_module = _import_module("fast_domain.config")
+    runtime_info_module = _import_module("fast_domain.info.service")
 
     _RUNTIME_CONTEXT = RuntimeContext(
         config=config_module.config,
@@ -93,6 +95,8 @@ def _get_runtime_context() -> RuntimeContext:
         asset_item_model=asset_item_module.AssetItemModel,
         asset_purge_service=purge_module.AssetPurgeService,
         execute_verify_assets=task_module._execute_verify_assets,
+        collect_verification_ffprobe_info=runtime_info_module.collect_verification_ffprobe_info,
+        collect_youtube_download_info=runtime_info_module.collect_youtube_download_info,
     )
     return _RUNTIME_CONTEXT
 
@@ -189,40 +193,19 @@ def _collect_assets(*, include_deleted: bool, only_file_backed: bool) -> list[As
     return rows
 
 
-def _yt_dlp_version(binary_path: str) -> str:
-    try:
-        completed = subprocess.run(
-            [binary_path, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=3.0,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"ERROR: {exc}"
-    output = completed.stdout.strip() or completed.stderr.strip()
-    if completed.returncode != 0:
-        return f"ERROR: {output or f'exit code {completed.returncode}'}"
-    return output.splitlines()[0] if output else "UNKNOWN"
-
-
-def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
-    try:
-        version_date = datetime.strptime(version, "%Y.%m.%d").date()
-    except ValueError:
-        return None
-    return ((today or date.today()) - version_date).days
-
-
-def print_runtime_info() -> None:
+def print_runtime_info(*, json_output: bool = False) -> None:
     runtime = _get_runtime_context()
     assets_config = runtime.config.assets
-    ffprobe_binary = assets_config.verification_ffprobe_binary
-    ffprobe_resolved = shutil.which(ffprobe_binary)
-    youtube_download_enabled = getattr(assets_config, "youtube_download_enabled", False)
-    yt_dlp_binary = getattr(assets_config, "youtube_download_ytdlp_binary", "yt-dlp")
-    yt_dlp_resolved = shutil.which(yt_dlp_binary)
-    ffmpeg_binary = getattr(assets_config, "youtube_download_ffmpeg_binary", "ffmpeg")
+    youtube_download_info = runtime.collect_youtube_download_info()
+    if json_output:
+        print(json.dumps(asdict(youtube_download_info)))
+        return
+
+    verification_ffprobe_info = runtime.collect_verification_ffprobe_info()
+    tools_by_name = {tool.name: tool for tool in youtube_download_info.tools}
+    yt_dlp = tools_by_name["yt-dlp"]
+    ffmpeg = tools_by_name["ffmpeg"]
+    youtube_ffprobe = tools_by_name["ffprobe"]
     print("[Asset Runtime]")
     print(f"  config_hook         : {_ensure_runtime_hook_env()}")
     print(f"  data_path           : {runtime.config.data_path}")
@@ -230,34 +213,42 @@ def print_runtime_info() -> None:
         "  upload_root         : "
         f"{runtime.config.files.resolve_upload_path(runtime.config.data_path)}"
     )
-    print(f"  ffprobe_binary      : {ffprobe_binary}")
-    print(f"  ffprobe_resolved    : {ffprobe_resolved or 'NOT FOUND'}")
-    print(f"  youtube_download    : {youtube_download_enabled}")
+    print(f"  ffprobe_binary      : {verification_ffprobe_info.configured_binary}")
+    print(f"  ffprobe_resolved    : {verification_ffprobe_info.resolved_path or 'NOT FOUND'}")
+    print(f"  ffprobe_version     : {verification_ffprobe_info.version or 'UNKNOWN'}")
+    print(f"  youtube_download    : {youtube_download_info.enabled}")
     print(
         "  yt_dlp_binary       : "
-        f"{yt_dlp_binary}"
+        f"{yt_dlp.configured_binary}"
     )
     print(
         "  yt_dlp_resolved     : "
-        f"{yt_dlp_resolved or 'NOT FOUND'}"
+        f"{yt_dlp.resolved_path or 'NOT FOUND'}"
     )
-    if yt_dlp_resolved:
-        yt_dlp_version = _yt_dlp_version(yt_dlp_resolved)
-        print(f"  yt_dlp_version      : {yt_dlp_version}")
-        version_age_days = _yt_dlp_version_age_days(yt_dlp_version)
-        if version_age_days is not None and version_age_days > YT_DLP_STALE_VERSION_DAYS:
-            print(
-                "  WARNING             : yt-dlp is "
-                f"{version_age_days} days old; update it before YouTube downloads"
-            )
+    print(f"  yt_dlp_version      : {yt_dlp.version or 'UNKNOWN'}")
+    if (
+        yt_dlp.version_age_days is not None
+        and yt_dlp.version_age_days > YT_DLP_STALE_VERSION_DAYS
+    ):
+        print(
+            "  WARNING             : yt-dlp is "
+            f"{yt_dlp.version_age_days} days old; update it before YouTube downloads"
+        )
     print(
         "  ffmpeg_binary       : "
-        f"{ffmpeg_binary}"
+        f"{ffmpeg.configured_binary}"
     )
     print(
         "  ffmpeg_resolved     : "
-        f"{shutil.which(ffmpeg_binary) or 'NOT FOUND'}"
+        f"{ffmpeg.resolved_path or 'NOT FOUND'}"
     )
+    print(f"  ffmpeg_version      : {ffmpeg.version or 'UNKNOWN'}")
+    print(f"  yt_ffprobe_binary   : {youtube_ffprobe.configured_binary}")
+    print(
+        "  yt_ffprobe_resolved : "
+        f"{youtube_ffprobe.resolved_path or 'NOT FOUND'}"
+    )
+    print(f"  yt_ffprobe_version  : {youtube_ffprobe.version or 'UNKNOWN'}")
     print(f"  purge_retention_days: {assets_config.purge_retention_days}")
     print(
         "  verify_supported    : "
@@ -347,7 +338,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    subparsers.add_parser("info", help="Show ffprobe and upload-path runtime information")
+    info_parser = subparsers.add_parser(
+        "info", help="Show ffprobe and upload-path runtime information"
+    )
+    info_parser.add_argument("--json", action="store_true", help="Emit tool readiness as JSON")
     subparsers.add_parser("bootstrap", help="Create the minimum standalone SQLite schema")
 
     list_parser = subparsers.add_parser("list", help="List assets that can be used for manual checks")
@@ -379,7 +373,7 @@ def main() -> int:
 
     try:
         if args.command == "info":
-            print_runtime_info()
+            print_runtime_info(json_output=args.json)
             return 0
         if args.command == "bootstrap":
             return run_bootstrap()

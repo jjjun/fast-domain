@@ -125,7 +125,10 @@ remote client addresses.
 
 ```bash
 uv run fast-domain-info
+uv run fast-domain-info --json
 ```
+
+`fast-domain-info --json` emits the same runtime information model as `GET /info`.
 
 Invoke task:
 
@@ -139,6 +142,10 @@ YouTube download 機能に必要な `yt-dlp` / `ffmpeg` / `ffprobe` は CLI の
 解決された実行パス、version check の実行結果、`ok` / `missing` /
 `unavailable` の状態を持ちます。`config.assets.youtube_download_enabled=True`
 で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。
+`in_project_env` は解決された binary が実行中の interpreter の `sys.prefix` 配下に
+あるかを示し、仮想環境外で実行している場合は `false` です。`version_age_days` は
+`yt-dlp` の `YYYY.MM.DD` version から算出した日数だけを持ち、他の tool では `null`
+です。90 日を超える `yt-dlp` には WARNING を表示します。
 
 The CLI also prints a `[File Descriptors]` section with the same process fd and
 connection breakdown as `GET /info/fds`.

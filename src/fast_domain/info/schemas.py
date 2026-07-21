@@ -28,7 +28,9 @@ class RuntimeToolInfoResponse(BaseModel):
     resolved_path: str | None
     available: bool
     status: str
+    in_project_env: bool = False
     version: str = ""
+    version_age_days: int | None = None
     error: str = ""
 
 

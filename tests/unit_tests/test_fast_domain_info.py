@@ -6,6 +6,7 @@ Testing Guide: docs/guides/testing/README.md
 
 from __future__ import annotations
 
+import json
 import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -120,6 +121,7 @@ def _sample_runtime_info() -> RuntimeInfo:
                         available=True,
                         status="ok",
                         version="2026.04.29",
+                        version_age_days=100,
                     ),
                 ],
             ),
@@ -169,6 +171,7 @@ def test_display_info_with_arq_enabled(monkeypatch, capsys):
         assert "Enable            : True" in out
         assert "yt-dlp" in out
         assert "2026.04.29" in out
+        assert "yt-dlp is 100 days old; update it before YouTube downloads" in out
         assert "Logical Total" not in out
         assert "Task Log Count    : 12" in out
         assert "[Arq Configuration]" in out
@@ -205,6 +208,17 @@ def test_display_info_with_arq_disabled(monkeypatch, capsys):
         _restore_arq_config(snapshot)
 
 
+def test_display_info_as_json(monkeypatch, capsys):
+    from fast_domain.info import cli
+
+    monkeypatch.setattr(cli, "collect_runtime_info_sync", _sample_runtime_info)
+
+    cli.display_info(json_output=True)
+
+    output = json.loads(capsys.readouterr().out)
+    assert output["assets"]["youtube_download"]["tools"][0]["in_project_env"] is False
+
+
 def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkeypatch):
     from fast_domain.config import config
     from fast_domain.info import service
@@ -218,7 +232,7 @@ def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkey
 
         monkeypatch.setattr(service.shutil, "which", lambda _binary: None)
 
-        info = service._collect_youtube_download_info()
+        info = service.collect_youtube_download_info()
 
         assert info.enabled is False
         assert info.status == "disabled"
@@ -247,22 +261,26 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
 
         def fake_run(command, **_kwargs):
             commands.append(command)
+            stdout = "2020.01.01" if command[0].endswith("yt-dlp") else f"{command[0]} version line"
             return SimpleNamespace(
                 returncode=0,
-                stdout=f"{command[0]} version line\nsecond line",
+                stdout=f"{stdout}\nsecond line",
                 stderr="",
             )
 
         monkeypatch.setattr(service.shutil, "which", fake_which)
         monkeypatch.setattr(service.subprocess, "run", fake_run)
 
-        info = service._collect_youtube_download_info()
+        info = service.collect_youtube_download_info()
 
         assert info.enabled is True
         assert info.status == "ok"
         assert all(tool.available is True for tool in info.tools)
         assert info.tools[0].resolved_path == "/usr/bin/yt-dlp"
-        assert info.tools[0].version == "/usr/bin/yt-dlp version line"
+        assert info.tools[0].in_project_env is False
+        assert info.tools[0].version == "2020.01.01"
+        assert info.tools[0].version_age_days is not None
+        assert info.tools[0].version_age_days > service.YT_DLP_STALE_VERSION_DAYS
         assert commands == [
             ["/usr/bin/yt-dlp", "--version"],
             ["/usr/bin/ffmpeg", "-version"],
@@ -270,6 +288,26 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
         ]
     finally:
         _restore_youtube_download_config(snapshot)
+
+
+def test_collect_runtime_tool_info_reports_project_environment(monkeypatch):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(
+        service.shutil,
+        "which",
+        lambda _binary: "C:/project/.venv/Scripts/tool.exe",
+    )
+    monkeypatch.setattr(service.sys, "prefix", "C:/project/.venv")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="1.0", stderr=""),
+    )
+
+    info = service._collect_runtime_tool_info(name="tool", configured_binary="tool")
+
+    assert info.in_project_env is True
 
 
 def test_collect_file_descriptor_info_counts_connections(monkeypatch):

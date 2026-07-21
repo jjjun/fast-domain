@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from sqlalchemy.exc import OperationalError
@@ -68,10 +69,48 @@ def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
         ),
         files=SimpleNamespace(resolve_upload_path=lambda _data_path: "C:/tmp/data/uploads"),
     )
-    runtime = SimpleNamespace(config=fake_config)
+    runtime = SimpleNamespace(
+        config=fake_config,
+        collect_verification_ffprobe_info=lambda: SimpleNamespace(
+            configured_binary="ffprobe",
+            resolved_path="C:/ffprobe.exe",
+            version="ffprobe version 8.1",
+        ),
+        collect_youtube_download_info=lambda: SimpleNamespace(
+            enabled=True,
+            tools=[
+                SimpleNamespace(
+                    name="yt-dlp",
+                    configured_binary="yt-dlp",
+                    resolved_path="C:/yt-dlp.exe",
+                    version="2026.07.01",
+                    in_project_env=True,
+                    available=True,
+                    version_age_days=None,
+                ),
+                SimpleNamespace(
+                    name="ffmpeg",
+                    configured_binary="ffmpeg",
+                    resolved_path="C:/ffmpeg.exe",
+                    version="ffmpeg version 8.1",
+                    in_project_env=False,
+                    available=True,
+                    version_age_days=None,
+                ),
+                SimpleNamespace(
+                    name="ffprobe",
+                    configured_binary="ffprobe",
+                    resolved_path="C:/ffprobe.exe",
+                    version="ffprobe version 8.1",
+                    in_project_env=False,
+                    available=True,
+                    version_age_days=None,
+                ),
+            ],
+        ),
+    )
 
     monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
-    monkeypatch.setattr(asset_runtime_check.shutil, "which", lambda _binary: "C:/ffprobe.exe")
     monkeypatch.setattr(
         asset_runtime_check,
         "_ensure_runtime_hook_env",
@@ -84,6 +123,7 @@ def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
     assert "[Asset Runtime]" in out
     assert "config_hook         : fast_domain.config_hook:hook_config_runtime_check" in out
     assert "ffprobe_resolved    : C:/ffprobe.exe" in out
+    assert "ffprobe_version     : ffprobe version 8.1" in out
 
 
 def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
@@ -103,22 +143,130 @@ def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
     monkeypatch.setattr(
         asset_runtime_check,
         "_get_runtime_context",
-        lambda: SimpleNamespace(config=fake_config),
-    )
-    monkeypatch.setattr(
-        asset_runtime_check.shutil,
-        "which",
-        lambda binary: f"C:/{binary}.exe",
-    )
-    monkeypatch.setattr(
-        asset_runtime_check,
-        "_yt_dlp_version",
-        lambda _path: "2026.07.01",
+        lambda: SimpleNamespace(
+            config=fake_config,
+            collect_verification_ffprobe_info=lambda: SimpleNamespace(
+                configured_binary="ffprobe",
+                resolved_path="C:/ffprobe.exe",
+                version="ffprobe version 8.1",
+            ),
+            collect_youtube_download_info=lambda: SimpleNamespace(
+                enabled=True,
+                tools=[
+                    SimpleNamespace(
+                        name=name,
+                        configured_binary=name,
+                        resolved_path=f"C:/{name}.exe",
+                        version="2026.07.01" if name == "yt-dlp" else f"{name} version 8.1",
+                        in_project_env=name == "yt-dlp",
+                        available=True,
+                        version_age_days=None,
+                    )
+                    for name in ("yt-dlp", "ffmpeg", "ffprobe")
+                ],
+            ),
+        ),
     )
 
     asset_runtime_check.print_runtime_info()
 
     assert "yt_dlp_version      : 2026.07.01" in capsys.readouterr().out
+
+
+def test_print_runtime_info_as_json(monkeypatch, capsys):
+    from fast_domain.assets.manual_tests import asset_runtime_check
+    from fast_domain.info.service import RuntimeToolInfo, YoutubeDownloadInfo
+
+    runtime = SimpleNamespace(
+        config=SimpleNamespace(assets=SimpleNamespace()),
+        collect_youtube_download_info=lambda: YoutubeDownloadInfo(
+            enabled=True,
+            status="ok",
+            tools=[
+                RuntimeToolInfo(
+                    name="ffmpeg",
+                    configured_binary="ffmpeg",
+                    resolved_path="/usr/bin/ffmpeg",
+                    available=True,
+                    status="ok",
+                    in_project_env=False,
+                    version="ffmpeg version 8.1",
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
+
+    asset_runtime_check.print_runtime_info(json_output=True)
+
+    assert json.loads(capsys.readouterr().out) == {
+        "enabled": True,
+        "status": "ok",
+        "tools": [
+            {
+                "name": "ffmpeg",
+                "configured_binary": "ffmpeg",
+                "resolved_path": "/usr/bin/ffmpeg",
+                "available": True,
+                "status": "ok",
+                "in_project_env": False,
+                "version": "ffmpeg version 8.1",
+                "version_age_days": None,
+                "error": "",
+            }
+        ]
+    }
+
+
+def test_print_runtime_info_reports_verification_and_youtube_ffprobe(monkeypatch, capsys):
+    from fast_domain.assets.manual_tests import asset_runtime_check
+
+    runtime = SimpleNamespace(
+        config=SimpleNamespace(
+            data_path="C:/tmp/data",
+            assets=SimpleNamespace(purge_retention_days=3),
+            files=SimpleNamespace(resolve_upload_path=lambda _data_path: "C:/tmp/data/uploads"),
+        ),
+        collect_verification_ffprobe_info=lambda: SimpleNamespace(
+            configured_binary="verify-ffprobe",
+            resolved_path="C:/verify-ffprobe.exe",
+            version="ffprobe version verify",
+        ),
+        collect_youtube_download_info=lambda: SimpleNamespace(
+            enabled=True,
+            tools=[
+                SimpleNamespace(
+                    name="yt-dlp",
+                    configured_binary="yt-dlp",
+                    resolved_path="C:/yt-dlp.exe",
+                    version="2026.04.01",
+                    version_age_days=111,
+                ),
+                SimpleNamespace(
+                    name="ffmpeg",
+                    configured_binary="ffmpeg",
+                    resolved_path="C:/ffmpeg.exe",
+                    version="ffmpeg version 8.1",
+                    version_age_days=None,
+                ),
+                SimpleNamespace(
+                    name="ffprobe",
+                    configured_binary="youtube-ffprobe",
+                    resolved_path="C:/youtube-ffprobe.exe",
+                    version="ffprobe version youtube",
+                    version_age_days=None,
+                ),
+            ],
+        ),
+    )
+    monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
+
+    asset_runtime_check.print_runtime_info()
+
+    out = capsys.readouterr().out
+    assert "ffprobe_binary      : verify-ffprobe" in out
+    assert "yt_ffprobe_binary   : youtube-ffprobe" in out
+    assert "yt-dlp is 111 days old; update it before YouTube downloads" in out
 
 
 def test_collect_assets_filters_non_file_backed(monkeypatch):
