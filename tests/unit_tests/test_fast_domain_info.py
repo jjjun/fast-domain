@@ -264,11 +264,12 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
 
         def fake_run(command, **_kwargs):
             commands.append(command)
-            stdout = (
-                "2020.01.01"
-                if command[0].endswith("yt-dlp")
-                else f"{command[0]} version 6.1.1"
-            )
+            if command[0].endswith("yt-dlp"):
+                stdout = "2020.01.01"
+            elif command[0].endswith("ffmpeg"):
+                stdout = "ffmpeg version 6.1.1-3ubuntu5"
+            else:
+                stdout = "ffprobe version 6.1.1-3ubuntu5"
             return SimpleNamespace(
                 returncode=0,
                 stdout=f"{stdout}\nsecond line",
@@ -289,6 +290,8 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
         assert info.tools[0].normalized_version == "2020.01.01"
         assert info.tools[0].version_age_days is not None
         assert info.tools[0].version_age_days > service.YT_DLP_STALE_VERSION_DAYS
+        assert [tool.status for tool in info.tools] == ["ok", "ok", "ok"]
+        assert [tool.minimum_version for tool in info.tools] == [None, "6.1.1", "6.1.1"]
         assert commands == [
             ["/usr/bin/yt-dlp", "--version"],
             ["/usr/bin/ffmpeg", "-version"],
@@ -343,6 +346,42 @@ def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeyp
     assert info.minimum_version == "6.1.1"
     assert info.version == "ffmpeg version 5.1.6"
     assert info.normalized_version == "5.1.6"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected_status"),
+    [
+        ("ffmpeg version 8.1-essentials_build-www.gyan.dev", "ok"),
+        ("ffmpeg version 6.1.1-3ubuntu5", "ok"),
+        ("ffmpeg version 6.1.0-3ubuntu5", "below_minimum_version"),
+        ("ffmpeg version N-113306-g1f2e3d4", "unknown_version"),
+    ],
+)
+def test_collect_runtime_tool_info_enforces_declared_ffmpeg_floor(
+    monkeypatch, output, expected_status
+):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=output,
+            stderr="",
+        ),
+    )
+
+    info = service._collect_runtime_tool_info(
+        name="ffmpeg",
+        configured_binary="ffmpeg",
+        minimum_version=service.FFMPEG_MINIMUM_VERSION,
+    )
+
+    assert service.FFMPEG_MINIMUM_VERSION == (6, 1, 1)
+    assert info.status == expected_status
+    assert info.minimum_version == "6.1.1"
 
 
 @pytest.mark.parametrize(

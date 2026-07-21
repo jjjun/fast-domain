@@ -45,7 +45,7 @@ _task_log_count_cache: tuple[float, int] | None = None
 _RUNTIME_INFO_CACHE_TTL_SECONDS = 60 * 60.0
 _runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo", float]] = {}
 YT_DLP_STALE_VERSION_DAYS = 90
-FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = None
+FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = (6, 1, 1)
 
 
 @dataclass

@@ -310,17 +310,16 @@ reimplementing it.
 | Tool | Supplied by | Installation owner | Supported minimum |
 | --- | --- | --- | --- |
 | `yt-dlp` | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --extra youtube` | Lockfile version (`2026.7.4`) |
-| `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | Pending production-host reading |
-| `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | Pending production-host reading |
+| `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
+| `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | JavaScript runtime | No established requirement | Undetermined | Undetermined; Deno `2.9.3` is observed-working, not a minimum |
 
-The Windows 11 development host uses FFmpeg 8.1. The production-host version
-has not been read, so fast-domain does not declare or enforce an FFmpeg /
-FFprobe floor yet. The deployment-side operator with access to the production
-host must record its installed version before setting the floor; then
-`asset-runtime-check info --json` and `fast-domain-info --json` will report
-`below_minimum_version` when either tool is present but below it, and YouTube
-download readiness will not be `ok` in that case.
+The Windows 11 development host (main1, also reachable as main.goat) uses
+FFmpeg and FFprobe 8.1 from choco `ffmpeg 8.1.0`. The Ubuntu 24.04.4 production
+host (pike3) uses both tools at 6.1.1 from apt `ffmpeg 7:6.1.1-3ubuntu5`.
+The declared 6.1.1 floor is the lower observed bound across those hosts, not a
+tested minimum: versions below it have not been tested. See the [Runtime Info
+Guide](../info/README.md) for readiness status meanings.
 
 The setup script is idempotent and non-interactive when run as root or with
 passwordless `sudo`. Its default installs `ffmpeg` and the `youtube` extra;

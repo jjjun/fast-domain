@@ -153,7 +153,10 @@ machine-readable `normalized_version` field preserves yt-dlp's canonical
 `null` when the output cannot be parsed.
 
 `ffmpeg` と `ffprobe` の supported minimum が宣言された後は、tool がその値未満の場合に
-status が `below_minimum_version` になり、YouTube download readiness は `ok` になりません。
+status が `below_minimum_version` になり、`youtube_download.status` は `unavailable` になります。
+`unknown_version` は tool が解決・実行できたものの version string を parse できない場合の
+status です。これは floor 未満とは異なり、たとえば `N-113306-g...` の git-build FFmpeg が
+該当しますが、同様に `youtube_download.status` を `unavailable` にします。
 
 The CLI also prints a `[File Descriptors]` section with the same process fd and
 connection breakdown as `GET /info/fds`.
