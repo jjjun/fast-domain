@@ -166,13 +166,13 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
         if not identity_type or not identity_key:
             return None
 
-        query = self.session.query(self.model).filter(
-            self.model.identity_type == identity_type,
-            self.model.identity_key == identity_key,
+        return self.find_one(
+            filters=[
+                self.model.identity_type == identity_type,
+                self.model.identity_key == identity_key,
+            ],
+            include_deleted=include_deleted,
         )
-        if not include_deleted and hasattr(self.model, "deleted_at"):
-            query = query.filter(self.model.deleted_at.is_(None))
-        return query.order_by(self.model.id.asc()).first()
 
     def list_purge_candidate_ids(
         self,

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,3 +62,97 @@ def test_sync_asset_item_repository_get_by_id_refreshes_existing_instance(db_tes
 
     assert cached is refreshed
     assert refreshed.title == "Updated title"
+
+
+def test_sync_asset_item_repository_get_by_identity_refreshes_existing_instance(db_test):
+    asset = make_test_asset_item(
+        title="Original title",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    db_test.add(asset)
+    db_test.commit()
+
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+    cached = repo.get_by_identity(asset.identity_type, asset.identity_key)
+
+    with Session(bind=db_test.connection()) as update_session:
+        update_session.execute(
+            update(AssetItemModel)
+            .where(AssetItemModel.id == asset.id)
+            .values(title="Updated title")
+        )
+
+    refreshed = repo.get_by_identity(asset.identity_type, asset.identity_key)
+
+    assert cached is refreshed
+    assert refreshed.title == "Updated title"
+
+
+def test_sync_asset_item_repository_get_by_identity_uses_id_ascending_order(db_test):
+    first = make_test_asset_item(
+        title="First",
+        type=AssetType.LINK,
+        storage_path="",
+        identity_type="url",
+        identity_key="https://example.com/shared",
+    )
+    second = make_test_asset_item(
+        title="Second",
+        type=AssetType.LINK,
+        storage_path="",
+        identity_type="url",
+        identity_key="https://example.com/shared",
+    )
+    db_test.add_all([first, second])
+    db_test.commit()
+
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+
+    assert repo.get_by_identity("url", "https://example.com/shared").id == first.id
+
+
+def test_sync_asset_item_repository_get_by_identity_respects_include_deleted(db_test):
+    asset = make_test_asset_item(
+        title="Deleted",
+        type=AssetType.LINK,
+        storage_path="",
+        identity_type="url",
+        identity_key="https://example.com/deleted",
+    )
+    db_test.add(asset)
+    db_test.flush()
+    asset.deleted_at = datetime.now()
+    db_test.commit()
+
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+
+    assert repo.get_by_identity("url", "https://example.com/deleted") is None
+    assert (
+        repo.get_by_identity(
+            "url",
+            "https://example.com/deleted",
+            include_deleted=True,
+        ).id
+        == asset.id
+    )
+
+
+@pytest.mark.parametrize(
+    ("identity_type", "identity_key"),
+    [("", "identity-key"), ("identity-type", "")],
+)
+def test_sync_asset_item_repository_get_by_identity_returns_none_for_empty_identity(
+    db_test,
+    monkeypatch,
+    identity_type,
+    identity_key,
+):
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+
+    def fail_if_queried(*args, **kwargs):
+        raise AssertionError("find_one should not be called for an empty identity")
+
+    monkeypatch.setattr(repo, "find_one", fail_if_queried)
+
+    assert repo.get_by_identity(identity_type, identity_key) is None
