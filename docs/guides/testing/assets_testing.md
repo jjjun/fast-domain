@@ -235,6 +235,10 @@ Use the OS package for `ffmpeg` / `ffprobe`. The `youtube` extra supplies
 `yt-dlp` commonly appears as YouTube-side HTTP 400 / 403 failures during
 `uv run e2e youtube`.
 
+See the [Assets Guide runtime dependency guidance](../assets/README.md#runtime-dependencies)
+for the related JavaScript-runtime warning and the diagnostic procedure; an
+HTTP 400 / 403 status alone does not distinguish the two causes.
+
 ## Runtime Check Helper
 
 `asset_runtime_check.py` is a manual runtime-check helper under `src/fast_domain/assets/manual_tests/`, not a pytest replacement.

@@ -326,11 +326,45 @@ runtime is deprecated and that some formats may be unavailable:
 by default
 ```
 
-We have observed download modes that select specific formats failing with
-upstream HTTP 403 while this warning is present, on a current `yt-dlp`. Whether
-installing a runtime resolves those failures has not been verified here, so
-treat this as a known consideration rather than a fix. See yt-dlp's EJS wiki page
-for the options.
+On Windows 11, with `yt-dlp` 2026.07.04, `video_only` intermittently failed
+without a JavaScript runtime: one of four runs on identical inputs produced the
+warning and upstream HTTP 403, while three subsequent runs completed without
+either. One run with Deno 2.9.3 on `PATH` also completed. This does not
+establish whether a JavaScript runtime prevents the `video_only` failure,
+because the single with-runtime success cannot be separated from ordinary
+upstream variance.
+
+`audio_only`, `normal`, and `split_av` each completed once without a JavaScript
+runtime; the warning did not appear in those E2Es' captured output or server
+logs. To determine whether a JavaScript runtime prevents the intermittent
+`video_only` failure, repeat runs on both PATH configurations. The observed
+one-in-four failure rate means a single run per configuration is insufficient
+to characterize the result.
+
+The runtime dependency ownership table in fast-domain#256 must record the
+JavaScript runtime requirement as undetermined with this evidence. Deno 2.9.3
+is an observed-working version, not a tested minimum version or an established
+requirement for `video_only`.
+
+For this experiment, Deno 2.9.3 was installed per user with:
+
+```bash
+winget install --id DenoLand.Deno --scope user
+```
+
+`choco install deno` failed without an elevated shell because Chocolatey could
+not access `C:\ProgramData\chocolatey\lib\deno\tools`, and its confirmation
+prompt timed out under non-interactive execution. After the winget install,
+`deno` was still absent from `PATH` in a new shell; the with-Deno run prepended
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\DenoLand.Deno_*` to `PATH` for that
+process. The setup work in fast-domain#256 must use a non-interactive,
+Windows-capable installation path and refresh `PATH` before verification.
+
+An upstream HTTP 400 / 403 status alone does not distinguish a stale `yt-dlp`
+from a missing JavaScript runtime. First confirm the project `yt-dlp` version
+matches the lockfile. Only then compare runs with and without the runtime on
+`PATH`, while checking for the JavaScript-runtime warning. See yt-dlp's EJS wiki
+page for the options.
 
 Check the resolved runtime tools with `asset-runtime-check`, the `/info`
 endpoint, or the YouTube readiness gate run by `uv run e2e youtube`. These
