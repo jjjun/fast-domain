@@ -14,9 +14,10 @@ import argparse
 import importlib
 import os
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
 DEFAULT_RUNTIME_CONFIG_HOOK = "fast_domain.config_hook:hook_config_runtime_check"
@@ -26,6 +27,7 @@ DEFAULT_PROJECT_CONFIG_HOOKS = {
 }
 FILE_BACKED_TYPES = {"audio", "image", "video"}
 VERIFY_SUPPORTED_TYPES = {"audio", "video"}
+YT_DLP_STALE_VERSION_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,31 @@ def _collect_assets(*, include_deleted: bool, only_file_backed: bool) -> list[As
     return rows
 
 
+def _yt_dlp_version(binary_path: str) -> str:
+    try:
+        completed = subprocess.run(
+            [binary_path, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"ERROR: {exc}"
+    output = completed.stdout.strip() or completed.stderr.strip()
+    if completed.returncode != 0:
+        return f"ERROR: {output or f'exit code {completed.returncode}'}"
+    return output.splitlines()[0] if output else "UNKNOWN"
+
+
+def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
+    try:
+        version_date = datetime.strptime(version, "%Y.%m.%d").date()
+    except ValueError:
+        return None
+    return ((today or date.today()) - version_date).days
+
+
 def print_runtime_info() -> None:
     runtime = _get_runtime_context()
     assets_config = runtime.config.assets
@@ -194,6 +221,7 @@ def print_runtime_info() -> None:
     ffprobe_resolved = shutil.which(ffprobe_binary)
     youtube_download_enabled = getattr(assets_config, "youtube_download_enabled", False)
     yt_dlp_binary = getattr(assets_config, "youtube_download_ytdlp_binary", "yt-dlp")
+    yt_dlp_resolved = shutil.which(yt_dlp_binary)
     ffmpeg_binary = getattr(assets_config, "youtube_download_ffmpeg_binary", "ffmpeg")
     print("[Asset Runtime]")
     print(f"  config_hook         : {_ensure_runtime_hook_env()}")
@@ -211,8 +239,17 @@ def print_runtime_info() -> None:
     )
     print(
         "  yt_dlp_resolved     : "
-        f"{shutil.which(yt_dlp_binary) or 'NOT FOUND'}"
+        f"{yt_dlp_resolved or 'NOT FOUND'}"
     )
+    if yt_dlp_resolved:
+        yt_dlp_version = _yt_dlp_version(yt_dlp_resolved)
+        print(f"  yt_dlp_version      : {yt_dlp_version}")
+        version_age_days = _yt_dlp_version_age_days(yt_dlp_version)
+        if version_age_days is not None and version_age_days > YT_DLP_STALE_VERSION_DAYS:
+            print(
+                "  WARNING             : yt-dlp is "
+                f"{version_age_days} days old; update it before YouTube downloads"
+            )
     print(
         "  ffmpeg_binary       : "
         f"{ffmpeg_binary}"

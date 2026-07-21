@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from fast_domain.config import config as fast_domain_config
 
 DEFAULT_SERVER_TIMEOUT_SECONDS = 60.0
 DEFAULT_TERMINATE_TIMEOUT_SECONDS = 10.0
+DEFAULT_PORT_RELEASE_TIMEOUT_SECONDS = 5.0
 SERVER_LOG_TAIL_LINES = 80
 
 
@@ -230,6 +232,9 @@ def wait_for_server(
 def start_server(config: RunConfig) -> ManagedServer:
     env = os.environ.copy()
     env["FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS"] = "0"
+    _, port = _parse_host_port(config.base_url)
+    env["FAST_DOMAIN_DISABLE_RELOAD"] = "1"
+    env["FAST_DOMAIN_SERVER_PORT"] = str(port)
     log_file = tempfile.NamedTemporaryFile(
         mode="w+",
         encoding="utf-8",
@@ -268,7 +273,15 @@ def tail_file(path: Path | None, *, lines: int = SERVER_LOG_TAIL_LINES) -> str:
 def stop_server(server: ManagedServer) -> None:
     process = server.process
     if process.poll() is None:
-        process.terminate()
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            process.terminate()
         try:
             process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
@@ -282,10 +295,60 @@ def stop_server(server: ManagedServer) -> None:
             else:
                 process.kill()
             process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
+    if process.poll() is None:
+        print(
+            f"WARNING: server process did not stop: pid={process.pid}",
+            file=sys.stderr,
+        )
     try:
         server.log_file.close()
     except Exception:
         pass
+
+
+def _is_port_listening(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=0.2):
+            return True
+    except OSError:
+        return False
+
+
+def _listening_process_id(port: int) -> int | None:
+    if os.name != "nt":
+        return None
+    try:
+        completed = subprocess.run(
+            ["netstat", "-ano", "-p", "tcp"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    for line in completed.stdout.splitlines():
+        fields = line.split()
+        if (
+            len(fields) >= 5
+            and fields[0].upper() == "TCP"
+            and fields[3].upper() == "LISTENING"
+            and fields[1].rsplit(":", 1)[-1] == str(port)
+        ):
+            try:
+                return int(fields[-1])
+            except ValueError:
+                return None
+    return None
+
+
+def wait_for_port_release(base_url: str) -> bool:
+    host, port = _parse_host_port(base_url)
+    deadline = time.monotonic() + DEFAULT_PORT_RELEASE_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if not _is_port_listening(host, port):
+            return True
+        time.sleep(0.2)
+    return not _is_port_listening(host, port)
 
 
 def login_succeeds(
@@ -402,7 +465,10 @@ def run(config: RunConfig) -> None:
             print("server startup skipped by --no-server")
             wait_for_server(config.base_url, timeout_seconds=config.server_timeout_seconds)
         elif is_server_reachable(config.base_url):
-            print(f"existing server detected at {config.base_url}; startup skipped")
+            print(
+                f"WARNING: existing server detected at {config.base_url}; startup skipped",
+                file=sys.stderr,
+            )
         else:
             host, port = _parse_host_port(config.base_url)
             print(f"starting API server for {host}:{port}")
@@ -436,6 +502,14 @@ def run(config: RunConfig) -> None:
         if managed_server is not None and started_server:
             stop_server(managed_server)
             print("server stopped")
+            if not wait_for_port_release(config.base_url):
+                _, port = _parse_host_port(config.base_url)
+                pid = _listening_process_id(port)
+                pid_detail = f" pid={pid}" if pid is not None else ""
+                print(
+                    f"WARNING: server teardown left port {port} listening{pid_detail}",
+                    file=sys.stderr,
+                )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import uvicorn
@@ -11,6 +12,15 @@ from fast_domain.config import config as default_config
 
 def _is_development_env(exec_env: str | None) -> bool:
     return (exec_env or "").strip().lower() == "dev"
+
+
+def _reload_is_disabled() -> bool:
+    return os.getenv("FAST_DOMAIN_DISABLE_RELOAD", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _get_reload_dirs() -> list[str] | None:
@@ -26,7 +36,9 @@ def _get_reload_dirs() -> list[str] | None:
 
 def main() -> None:
     """Launch the uvicorn server."""
-    is_dev = _is_development_env(default_config.exec_env)
+    is_dev = (
+        _is_development_env(default_config.exec_env) and not _reload_is_disabled()
+    )
 
     uvicorn.run(
         "fast_domain:app",

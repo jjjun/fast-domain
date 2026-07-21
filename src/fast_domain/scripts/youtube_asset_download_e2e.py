@@ -11,6 +11,7 @@ import json
 import sys
 import time
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any, Iterable, Sequence
 
 import httpx
@@ -32,6 +33,7 @@ SAMPLE_YOUTUBE_URLS = (
     "https://www.youtube.com/watch?v=Qj1HMkqLK1Q",
     "https://www.youtube.com/watch?v=jNQXAC9IVRw",
 )
+YT_DLP_STALE_VERSION_DAYS = 90
 
 
 class CheckFailure(RuntimeError):
@@ -212,6 +214,14 @@ def login(client: httpx.Client, *, email: str, password: str) -> None:
         client.headers["Authorization"] = f"Bearer {access_token}"
 
 
+def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
+    try:
+        version_date = datetime.strptime(version, "%Y.%m.%d").date()
+    except ValueError:
+        return None
+    return ((today or date.today()) - version_date).days
+
+
 def ensure_youtube_download_ready(client: httpx.Client) -> None:
     response = client.get("/info", params={"include_assets_fs": "false"})
     _require_status(response, 200, label="runtime info")
@@ -236,6 +246,35 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
             f"enabled={youtube_download.get('enabled')} status={status} "
             f"base_url={client.base_url} app.root_path={root_path}"
         )
+
+    tools = youtube_download.get("tools")
+    if not isinstance(tools, list):
+        raise CheckFailure(
+            "/info response did not include YouTube download tool details"
+        )
+    yt_dlp = next(
+        (
+            tool
+            for tool in tools
+            if isinstance(tool, dict) and tool.get("name") == "yt-dlp"
+        ),
+        None,
+    )
+    if yt_dlp is None:
+        raise CheckFailure("/info response did not include yt-dlp runtime details")
+    version = yt_dlp.get("version")
+    resolved_path = yt_dlp.get("resolved_path")
+    print(
+        "      yt-dlp: "
+        f"{resolved_path or 'NOT FOUND'} version={version or 'UNKNOWN'}"
+    )
+    if isinstance(version, str):
+        version_age_days = _yt_dlp_version_age_days(version)
+        if version_age_days is not None and version_age_days > YT_DLP_STALE_VERSION_DAYS:
+            raise CheckFailure(
+                f"yt-dlp version {version} at {resolved_path or 'unknown path'} is "
+                f"{version_age_days} days old; update yt-dlp before retrying"
+            )
 
 
 def create_youtube_asset(client: httpx.Client, config: CheckConfig) -> int:

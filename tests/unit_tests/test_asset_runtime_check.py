@@ -86,6 +86,41 @@ def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
     assert "ffprobe_resolved    : C:/ffprobe.exe" in out
 
 
+def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
+    from fast_domain.assets.manual_tests import asset_runtime_check
+
+    fake_config = SimpleNamespace(
+        data_path="C:/tmp/data",
+        assets=SimpleNamespace(
+            verification_ffprobe_binary="ffprobe",
+            youtube_download_enabled=True,
+            youtube_download_ytdlp_binary="yt-dlp",
+            youtube_download_ffmpeg_binary="ffmpeg",
+            purge_retention_days=3,
+        ),
+        files=SimpleNamespace(resolve_upload_path=lambda _data_path: "C:/tmp/data/uploads"),
+    )
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "_get_runtime_context",
+        lambda: SimpleNamespace(config=fake_config),
+    )
+    monkeypatch.setattr(
+        asset_runtime_check.shutil,
+        "which",
+        lambda binary: f"C:/{binary}.exe",
+    )
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "_yt_dlp_version",
+        lambda _path: "2026.07.01",
+    )
+
+    asset_runtime_check.print_runtime_info()
+
+    assert "yt_dlp_version      : 2026.07.01" in capsys.readouterr().out
+
+
 def test_collect_assets_filters_non_file_backed(monkeypatch):
     from fast_domain.assets.manual_tests import asset_runtime_check
 

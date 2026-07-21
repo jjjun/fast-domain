@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 
 import pytest
 
@@ -58,6 +59,48 @@ def test_config_from_args_prefers_explicit_youtube_url() -> None:
     config = script.config_from_args(args)
 
     assert config.youtube_url == "https://www.youtube.com/watch?v=explicit"
+
+
+def test_ytdlp_version_age_days_parses_release_date() -> None:
+    assert script._yt_dlp_version_age_days(
+        "2026.01.01", today=date(2026, 4, 2)
+    ) == 91
+
+
+def test_ensure_youtube_download_ready_rejects_stale_ytdlp(monkeypatch) -> None:
+    runtime_info = {
+        "app": {"root_path": "C:/project"},
+        "assets": {
+            "youtube_download": {
+                "enabled": True,
+                "status": "ok",
+                "tools": [
+                    {
+                        "name": "yt-dlp",
+                        "resolved_path": "C:/tools/yt-dlp.exe",
+                        "version": "2026.01.01",
+                    }
+                ],
+            }
+        },
+    }
+    response = type(
+        "Response",
+        (),
+        {"status_code": 200, "json": lambda self: runtime_info},
+    )()
+    client = type(
+        "Client",
+        (),
+        {
+            "base_url": "http://localhost:8111",
+            "get": lambda self, *_args, **_kwargs: response,
+        },
+    )()
+    monkeypatch.setattr(script, "_yt_dlp_version_age_days", lambda _version: 91)
+
+    with pytest.raises(script.CheckFailure, match="update yt-dlp"):
+        script.ensure_youtube_download_ready(client)
 
 
 def test_verify_download_urls_for_mode_requires_expected_fields() -> None:

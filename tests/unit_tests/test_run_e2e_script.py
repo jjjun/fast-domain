@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from fast_domain.scripts import run_e2e
@@ -100,3 +102,98 @@ def test_ensure_admin_user_fails_when_login_still_fails_after_creation() -> None
             login_check=lambda *args, **kwargs: False,
             admin_creator=lambda **kwargs: None,
         )
+
+
+def test_start_server_disables_reload_and_uses_base_url_port(monkeypatch, tmp_path) -> None:
+    captured = {}
+
+    class FakeLogFile:
+        name = str(tmp_path / "server.log")
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(
+        run_e2e.tempfile,
+        "NamedTemporaryFile",
+        lambda **_kwargs: FakeLogFile(),
+    )
+    monkeypatch.setattr(run_e2e.subprocess, "Popen", fake_popen)
+
+    run_e2e.start_server(_config("video"))
+
+    assert captured["env"]["FAST_DOMAIN_DISABLE_RELOAD"] == "1"
+    assert captured["env"]["FAST_DOMAIN_SERVER_PORT"] == "8111"
+
+
+def test_stop_server_tree_kills_on_windows(monkeypatch) -> None:
+    calls = []
+
+    class Process:
+        pid = 123
+
+        def poll(self):
+            return 0 if calls else None
+
+        def wait(self, timeout):
+            calls.append(("wait", timeout))
+
+    monkeypatch.setattr(run_e2e.os, "name", "nt")
+    monkeypatch.setattr(
+        run_e2e.subprocess,
+        "run",
+        lambda command, **_kwargs: calls.append(("run", command)),
+    )
+
+    run_e2e.stop_server(
+        SimpleNamespace(process=Process(), log_file=SimpleNamespace(close=lambda: None))
+    )
+
+    assert calls[0] == ("run", ["taskkill", "/PID", "123", "/T", "/F"])
+
+
+def test_wait_for_port_release_returns_false_when_port_remains_listening(monkeypatch) -> None:
+    monkeypatch.setattr(run_e2e, "DEFAULT_PORT_RELEASE_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(run_e2e, "_is_port_listening", lambda _host, _port: True)
+
+    assert not run_e2e.wait_for_port_release("http://localhost:8111")
+
+
+def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys) -> None:
+    class Process:
+        pid = 123
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout):
+            pass
+
+    server = SimpleNamespace(
+        process=Process(),
+        log_path="server.log",
+        log_file=SimpleNamespace(close=lambda: None),
+    )
+
+    def fail_e2e_cases(_cases):
+        raise run_e2e.OrchestrationFailure("video E2E failed with exit code 1")
+
+    monkeypatch.setattr(run_e2e.os, "name", "posix")
+    monkeypatch.setattr(run_e2e, "is_server_reachable", lambda _base_url: False)
+    monkeypatch.setattr(run_e2e, "start_server", lambda _config: server)
+    monkeypatch.setattr(run_e2e, "wait_for_server", lambda *args, **kwargs: None)
+    monkeypatch.setattr(run_e2e, "ensure_admin_user", lambda _config: None)
+    monkeypatch.setattr(run_e2e, "run_e2e_cases", fail_e2e_cases)
+    monkeypatch.setattr(run_e2e, "wait_for_port_release", lambda _base_url: True)
+    config = _config("video")
+    config.no_server = False
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="video E2E failed"):
+        run_e2e.run(config)
+
+    assert "WARNING: server process did not stop: pid=123" in capsys.readouterr().err
