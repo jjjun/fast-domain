@@ -1,35 +1,53 @@
 """Unit Tests for Arq Config integration with Repom."""
 
-from repom.config import config as repom_config
+import pytest
+from repom.config import RepomConfig
 
 from fast_domain.arq.config import ArqConfig
 from fast_domain.config import config as fast_domain_config
+from fast_domain.config_hook import hook_config
+
+
+@pytest.fixture
+def hooked_repom_config(monkeypatch) -> RepomConfig:
+    # Repom applies environment overrides after the hook defaults, so clear them.
+    for name in (
+        "REDIS_HOST",
+        "REDIS_PORT",
+        "REDIS_HOST_PORT",
+        "REDIS_PASSWORD",
+        "REDIS_DB",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    return hook_config(RepomConfig())
 
 
 class TestArqConfigIntegration:
     """fast-domain と repom の Config 統合テスト"""
 
-    def test_redis_container_name_is_fast_domain_redis(self):
+    def test_redis_container_name_is_fast_domain_redis(self, hooked_repom_config):
         """Redis コンテナ名が fast_domain_redis に設定されているか"""
-        assert repom_config.redis.container.container_name == "fast_domain_redis"
-        assert repom_config.redis.container.get_container_name() == "fast_domain_redis"
+        assert hooked_repom_config.redis.container.container_name == "fast_domain_redis"
+        assert (
+            hooked_repom_config.redis.container.get_container_name()
+            == "fast_domain_redis"
+        )
 
-    def test_redis_host_from_repom_config(self):
+    def test_redis_host_from_repom_config(self, hooked_repom_config):
         """Redis host が repom_config から参照可能で有効な文字列か"""
-        host = repom_config.redis.host
+        # The hook deliberately does not set Redis host; validate Repom's default.
+        host = hooked_repom_config.redis.host
         assert isinstance(host, str)
         assert len(host) > 0
 
-    def test_redis_port_from_repom_config(self):
+    def test_redis_port_from_repom_config(self, hooked_repom_config):
         """Redis port が repom_config から参照可能で有効なポート番号か"""
-        port = repom_config.redis.port
-        assert isinstance(port, int)
-        assert 1 <= port <= 65535
+        assert hooked_repom_config.redis.port == 26381
 
-    def test_redis_database_from_repom_config(self):
+    def test_redis_database_from_repom_config(self, hooked_repom_config):
         """Redis database が repom_config から参照可能か"""
-        expected_db = repom_config.redis.database
-        assert expected_db == 0
+        assert hooked_repom_config.redis.database == 0
 
     def test_arq_enable_flag(self):
         """Arq enable フラグが正しく設定されているか"""
