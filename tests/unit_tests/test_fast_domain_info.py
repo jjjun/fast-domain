@@ -261,7 +261,11 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
 
         def fake_run(command, **_kwargs):
             commands.append(command)
-            stdout = "2020.01.01" if command[0].endswith("yt-dlp") else f"{command[0]} version line"
+            stdout = (
+                "2020.01.01"
+                if command[0].endswith("yt-dlp")
+                else f"{command[0]} version 6.1.1"
+            )
             return SimpleNamespace(
                 returncode=0,
                 stdout=f"{stdout}\nsecond line",
@@ -308,6 +312,72 @@ def test_collect_runtime_tool_info_reports_project_environment(monkeypatch):
     info = service._collect_runtime_tool_info(name="tool", configured_binary="tool")
 
     assert info.in_project_env is True
+
+
+def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeypatch):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="ffmpeg version 5.1.6",
+            stderr="",
+        ),
+    )
+
+    info = service._collect_runtime_tool_info(
+        name="ffmpeg",
+        configured_binary="ffmpeg",
+        minimum_version=(6, 1, 1),
+    )
+
+    assert info.available is True
+    assert info.status == "below_minimum_version"
+    assert info.minimum_version == "6.1.1"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        ("ffmpeg version 8.1-essentials_build-www.gyan.dev", (8, 1)),
+        ("ffmpeg version 6.1.1-3ubuntu5", (6, 1, 1)),
+        ("ffmpeg version n4.4.2-0ubuntu0.22.04.1", (4, 4, 2)),
+        ("ffmpeg version N-113306-g1f2e3d4", None),
+    ],
+)
+def test_version_from_output_parses_ffmpeg_version_formats(output, expected):
+    from fast_domain.info import service
+
+    assert service._version_from_output(output, name="ffmpeg") == expected
+
+
+def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
+    from fast_domain.info import service
+
+    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        service.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout="ffmpeg version N-113306-g1f2e3d4",
+            stderr="",
+        ),
+    )
+
+    info = service._collect_runtime_tool_info(
+        name="ffmpeg",
+        configured_binary="ffmpeg",
+        minimum_version=(6, 1, 1),
+    )
+
+    assert info.available is True
+    assert info.status == "unknown_version"
+    assert info.minimum_version == "6.1.1"
+    assert "cannot verify" in info.error
 
 
 def test_collect_file_descriptor_info_counts_connections(monkeypatch):

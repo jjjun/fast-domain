@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import socket
 import subprocess
@@ -44,6 +45,7 @@ _task_log_count_cache: tuple[float, int] | None = None
 _RUNTIME_INFO_CACHE_TTL_SECONDS = 60 * 60.0
 _runtime_info_cache: dict[tuple[bool, bool], tuple[float, "RuntimeInfo", float]] = {}
 YT_DLP_STALE_VERSION_DAYS = 90
+FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -56,6 +58,7 @@ class RuntimeToolInfo:
     in_project_env: bool = False
     version: str = ""
     version_age_days: int | None = None
+    minimum_version: str | None = None
     error: str = ""
 
 
@@ -250,11 +253,30 @@ def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int 
     return ((today or date.today()) - version_date).days
 
 
+def _version_from_output(output: str, *, name: str) -> tuple[int, ...] | None:
+    match = re.search(
+        rf"\b{re.escape(name)}\s+version\s+(?:n)?(\d+(?:\.\d+)+)",
+        output,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def _version_is_at_least(version: tuple[int, ...], minimum: tuple[int, ...]) -> bool:
+    length = max(len(version), len(minimum))
+    return version + (0,) * (length - len(version)) >= minimum + (0,) * (
+        length - len(minimum)
+    )
+
+
 def _collect_runtime_tool_info(
     *,
     name: str,
     configured_binary: str,
     version_args: list[str] | None = None,
+    minimum_version: tuple[int, ...] | None = None,
     timeout_seconds: float = 3.0,
 ) -> RuntimeToolInfo:
     resolved_path = shutil.which(configured_binary)
@@ -328,6 +350,40 @@ def _collect_runtime_tool_info(
             or f"Version check failed with exit code {completed.returncode}",
         )
 
+    if minimum_version is not None:
+        detected_version = _version_from_output(output, name=name)
+        minimum_version_text = ".".join(map(str, minimum_version))
+        if detected_version is None:
+            return RuntimeToolInfo(
+                name=name,
+                configured_binary=configured_binary,
+                resolved_path=resolved_path,
+                available=True,
+                status="unknown_version",
+                in_project_env=in_project_env,
+                version=output,
+                minimum_version=minimum_version_text,
+                error=(
+                    "Could not determine version from output; cannot verify the "
+                    f"supported minimum {minimum_version_text}"
+                ),
+            )
+        if not _version_is_at_least(detected_version, minimum_version):
+            return RuntimeToolInfo(
+                name=name,
+                configured_binary=configured_binary,
+                resolved_path=resolved_path,
+                available=True,
+                status="below_minimum_version",
+                in_project_env=in_project_env,
+                version=output,
+                minimum_version=minimum_version_text,
+                error=(
+                    f"Version {output or 'unknown'} is below the supported minimum "
+                    f"{minimum_version_text}"
+                ),
+            )
+
     return RuntimeToolInfo(
         name=name,
         configured_binary=configured_binary,
@@ -338,6 +394,9 @@ def _collect_runtime_tool_info(
         version=output,
         version_age_days=(
             _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
+        ),
+        minimum_version=(
+            ".".join(map(str, minimum_version)) if minimum_version is not None else None
         ),
     )
 
@@ -461,6 +520,7 @@ def collect_verification_ffprobe_info() -> RuntimeToolInfo:
         name="ffprobe",
         configured_binary=fast_domain_config.assets.verification_ffprobe_binary,
         version_args=["-version"],
+        minimum_version=FFMPEG_MINIMUM_VERSION,
     )
 
 
@@ -484,6 +544,7 @@ def collect_youtube_download_info() -> YoutubeDownloadInfo:
                 "ffmpeg",
             ),
             version_args=["-version"],
+            minimum_version=FFMPEG_MINIMUM_VERSION,
         ),
         _collect_runtime_tool_info(
             name="ffprobe",
@@ -493,12 +554,13 @@ def collect_youtube_download_info() -> YoutubeDownloadInfo:
                 "ffprobe",
             ),
             version_args=["-version"],
+            minimum_version=FFMPEG_MINIMUM_VERSION,
         ),
     ]
 
     if not enabled:
         status = "disabled"
-    elif all(tool.available for tool in tools):
+    elif all(tool.status == "ok" for tool in tools):
         status = "ok"
     else:
         status = "unavailable"

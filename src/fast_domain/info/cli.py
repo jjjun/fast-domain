@@ -109,6 +109,11 @@ def display_info(*, json_output: bool = False) -> None:
         )
         if detail:
             print(f"  {tool.name:<17}   {detail}")
+        if tool.status == "below_minimum_version":
+            print(
+                "  WARNING           : "
+                f"{tool.name} is below the supported minimum {tool.minimum_version}"
+            )
         if (
             tool.name == "yt-dlp"
             and tool.version_age_days is not None

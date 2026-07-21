@@ -216,22 +216,8 @@ writable upload storage, the task API, and the relevant external tools. If a
 runtime E2E check cannot be run in the current environment, record the reason in
 the final work summary and make clear which risk remains unverified.
 
-For local asset runtime E2E, install media tooling before running the checks:
-
-```bash
-./scripts/setup_asset_e2e_tools.sh
-```
-
-Manual equivalent for apt-based Linux environments:
-
-```bash
-sudo apt-get install -y ffmpeg
-uv sync --extra youtube
-uv run fast-domain-info
-```
-
-Use the OS package for `ffmpeg` / `ffprobe`. The `youtube` extra supplies
-`yt-dlp`; update it with a dependency bump and lockfile refresh. A stale
+For local asset runtime E2E, follow the [Runtime Dependencies](../assets/README.md#runtime-dependencies)
+guidance for media-tool installation and readiness verification. A stale
 `yt-dlp` commonly appears as YouTube-side HTTP 400 / 403 failures during
 `uv run e2e youtube`.
 

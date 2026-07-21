@@ -147,6 +147,9 @@ YouTube download 機能に必要な `yt-dlp` / `ffmpeg` / `ffprobe` は CLI の
 `yt-dlp` の `YYYY.MM.DD` version から算出した日数だけを持ち、他の tool では `null`
 です。90 日を超える `yt-dlp` には WARNING を表示します。
 
+`ffmpeg` と `ffprobe` の supported minimum が宣言された後は、tool がその値未満の場合に
+status が `below_minimum_version` になり、YouTube download readiness は `ok` になりません。
+
 The CLI also prints a `[File Descriptors]` section with the same process fd and
 connection breakdown as `GET /info/fds`.
 

@@ -60,6 +60,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 ### assets を触るとき
 
 - [Assets Guide](./assets/README.md)
+- [Asset Runtime Dependencies](./assets/README.md#runtime-dependencies)
 - [Assets Usage](./assets/usage.md)
 - [Assets Configuration](./assets/configuration.md)
 - [Assets API And Lifecycle](./assets/api_and_lifecycle.md)

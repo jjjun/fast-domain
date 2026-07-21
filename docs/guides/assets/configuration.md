@@ -162,10 +162,10 @@ AssetConfig(
 : Executable name or absolute path for `yt-dlp`.
 
 `youtube_download_ffmpeg_binary`
-: Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows.
+: Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.
 
 `youtube_download_ffprobe_binary`
-: Executable name or absolute path for `ffprobe`. Keep this available alongside `ffmpeg` for media probing workflows.
+: Executable name or absolute path for `ffprobe`. Keep this available alongside `ffmpeg` for media probing workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.
 
 `youtube_download_timeout_seconds`
 : Per-download timeout used by the built-in `yt-dlp` client.

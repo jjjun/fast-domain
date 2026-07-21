@@ -243,12 +243,22 @@ def print_runtime_info(*, json_output: bool = False) -> None:
         f"{ffmpeg.resolved_path or 'NOT FOUND'}"
     )
     print(f"  ffmpeg_version      : {ffmpeg.version or 'UNKNOWN'}")
+    if getattr(ffmpeg, "status", "") == "below_minimum_version":
+        print(
+            "  WARNING             : ffmpeg is below the supported minimum "
+            f"{getattr(ffmpeg, 'minimum_version', None)}"
+        )
     print(f"  yt_ffprobe_binary   : {youtube_ffprobe.configured_binary}")
     print(
         "  yt_ffprobe_resolved : "
         f"{youtube_ffprobe.resolved_path or 'NOT FOUND'}"
     )
     print(f"  yt_ffprobe_version  : {youtube_ffprobe.version or 'UNKNOWN'}")
+    if getattr(youtube_ffprobe, "status", "") == "below_minimum_version":
+        print(
+            "  WARNING             : ffprobe is below the supported minimum "
+            f"{getattr(youtube_ffprobe, 'minimum_version', None)}"
+        )
     print(f"  purge_retention_days: {assets_config.purge_retention_days}")
     print(
         "  verify_supported    : "

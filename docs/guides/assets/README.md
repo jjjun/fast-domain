@@ -302,21 +302,42 @@ download tasks.
 
 ### Runtime Dependencies
 
-`yt-dlp` is provided by the `youtube` dependency extra. Install it for a runtime
-that enables downloads with:
+fast-domain declares the runtime tools it supports. Installing them is the
+deployment side's responsibility; `scripts/setup_asset_e2e_tools.sh` is the
+public installation mechanism that deployment automation can call without
+reimplementing it.
 
-```bash
-uv sync --extra youtube
-```
+| Tool | Supplied by | Installation owner | Supported minimum |
+| --- | --- | --- | --- |
+| `yt-dlp` | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --extra youtube` | Lockfile version (`2026.7.4`) |
+| `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | Pending production-host reading |
+| `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | Pending production-host reading |
+| JavaScript runtime | No established requirement | Undetermined | Undetermined; Deno `2.9.3` is observed-working, not a minimum |
 
-The fast-domain development dependency group also includes this extra's minimum
-version, so a normal `uv sync` from a fresh checkout can run `uv run e2e youtube`.
-Update `yt-dlp` by raising the dependency floor and refreshing the lockfile; do
+The Windows 11 development host uses FFmpeg 8.1. The production-host version
+has not been read, so fast-domain does not declare or enforce an FFmpeg /
+FFprobe floor yet. The deployment-side operator with access to the production
+host must record its installed version before setting the floor; then
+`asset-runtime-check info --json` and `fast-domain-info --json` will report
+`below_minimum_version` when either tool is present but below it, and YouTube
+download readiness will not be `ok` in that case.
+
+The setup script is idempotent and non-interactive when run as root or with
+passwordless `sudo`. Its default installs `ffmpeg` and the `youtube` extra;
+use `--tool ffmpeg`, `--tool ffprobe`, or `--tool yt-dlp` to select tools. Use
+`--ffmpeg-package-version VERSION` to request an exact apt package version.
+`--check` (also `--dry-run`) delegates readiness to
+`asset-runtime-check info --json` and installs nothing. It exits `0` when the
+selected tools meet requirements, `10` when one is missing or below its floor,
+and `20` when the script itself cannot complete.
+
+Windows setup remains manual: the shell script is for apt-based Linux. Install
+an FFmpeg build and run `uv sync --extra youtube`, then
+use the check-only command to verify the current shell. This is explicit so
+Windows automation does not silently rely on an unsupported installer path.
+
+Update `yt-dlp` by raising its dependency floor and refreshing the lockfile; do
 not use `yt-dlp -U`, because pip-installed `yt-dlp` disables self-updates.
-
-`ffmpeg` and `ffprobe` remain external tools on `PATH`. They do not have a
-usable PyPI distribution, and installing them with the OS package manager is
-the normal deployment model for media-processing applications.
 
 Current `yt-dlp` releases also warn that YouTube extraction without a JavaScript
 runtime is deprecated and that some formats may be unavailable:
@@ -341,10 +362,9 @@ logs. To determine whether a JavaScript runtime prevents the intermittent
 one-in-four failure rate means a single run per configuration is insufficient
 to characterize the result.
 
-The runtime dependency ownership table in fast-domain#256 must record the
-JavaScript runtime requirement as undetermined with this evidence. Deno 2.9.3
-is an observed-working version, not a tested minimum version or an established
-requirement for `video_only`.
+The JavaScript runtime requirement is undetermined with this evidence. Deno
+2.9.3 is an observed-working version, not a tested minimum version or an
+established requirement for `video_only`.
 
 For this experiment, Deno 2.9.3 was installed per user with:
 
@@ -373,20 +393,11 @@ checks report the resolved executable paths and versions. See the
 output contract. Use `asset-runtime-check info --json` for the YouTube download
 tool readiness output without starting the application.
 
-For local development and runtime E2E, prefer installing `ffmpeg` / `ffprobe`
-from the OS package manager. The standard setup entrypoint is:
+For local development, runtime E2E, or deployment automation, use the standard
+setup entrypoint:
 
 ```bash
 ./scripts/setup_asset_e2e_tools.sh
-```
-
-Manual equivalent for apt-based Linux environments:
-
-```bash
-sudo apt-get install -y ffmpeg
-uv sync --extra youtube
-uv run yt-dlp --version
-uv run fast-domain-info
 ```
 
 If YouTube download E2E fails with upstream HTTP 400 / 403 errors, first

@@ -212,6 +212,7 @@ def test_print_runtime_info_as_json(monkeypatch, capsys):
                 "in_project_env": False,
                 "version": "ffmpeg version 8.1",
                 "version_age_days": None,
+                "minimum_version": None,
                 "error": "",
             }
         ]

@@ -254,23 +254,8 @@ The `e2e` command applies that override automatically for the E2E process.
 the API key when configured, but the actual media download is performed by
 `yt-dlp` and requires working `yt-dlp`, `ffmpeg`, and `ffprobe` binaries.
 
-Recommended local setup before running this check:
-
-```bash
-./scripts/setup_asset_e2e_tools.sh
-```
-
-Manual equivalent for apt-based Linux environments:
-
-```bash
-sudo apt-get install -y ffmpeg
-uv sync --extra youtube
-uv run fast-domain-info
-```
-
-`ffprobe` is provided by the `ffmpeg` package on common Linux distributions.
-The `youtube` extra provides the locked `yt-dlp` console script; update it with
-a dependency bump rather than `yt-dlp -U`.
+Before running this check, follow the [Runtime Dependencies](./README.md#runtime-dependencies)
+guidance for supported tools, installation, and readiness verification.
 
 By default the script uses a built-in sample YouTube URL. Use `--sample-index 2`
 to select the second built-in sample, or `--youtube-url` to provide an explicit
