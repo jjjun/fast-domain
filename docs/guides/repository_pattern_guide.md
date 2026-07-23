@@ -1,6 +1,7 @@
 # BaseRepository Pattern A/B Support Guide
 
-> 📘 **このドキュメントは**: repom の BaseRepository Pattern A（推奨）と Pattern B（非推奨）のサポートについて説明します
+> 📘 **このドキュメントは**: repom の BaseRepository Pattern A（推奨）と
+> Pattern B（カスタム初期化が必要な場合）のサポートについて説明します
 
 ---
 
@@ -12,7 +13,6 @@
 4. [使用例](#使用例)
 5. [内部実装](#内部実装)
 6. [テスト](#テスト)
-7. [移行ガイド](#移行ガイド)
 
 ---
 
@@ -21,9 +21,10 @@
 repom の `BaseRepository` には2つのパターンがあります：
 
 - **Pattern A（推奨）**: `__init__` を定義せず、Generic から model を自動推論
-- **Pattern B（非推奨）**: 明示的に `__init__` を定義して model を指定
+- **Pattern B（条件付き推奨）**: カスタム初期化が必要な場合に、明示的な
+  `__init__` で model を指定
 
-fast-domain v2.0 以降、**両方のパターンを完全サポート**しています。
+現行の fast-domain は **両方のパターンをサポート**しています。
 
 ---
 
@@ -262,5 +263,4 @@ else:
 
 ---
 
-**最終更新:** 2025-12-25  
-**対応バージョン:** fast-domain v2.0+
+**最終更新:** 2026-07-24

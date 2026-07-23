@@ -16,7 +16,10 @@ CRUD エンドポイント、認証、Invoke タスク、Arq、assets、runtime 
 - assets を触る: `docs/guides/assets/README.md`
 - auth を触る: `docs/guides/auth/README.md`
 - invoke を触る: `docs/guides/invoke/README.md`
-- 他 project / package への修正提案を書く: `docs/proposals/README.md`
+- runtime info / files を触る: `docs/guides/info/README.md`, `docs/guides/files/README.md`
+- AI (MCP) を触る: `docs/guides/ai/README.md`
+- 他 project / package への修正提案を書く: `issuekit protocol` の
+  cross-project proposal 手順
 
 ## セットアップ
 
@@ -78,6 +81,7 @@ uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
 - Assets
 - Files
 - Runtime info
+- AI (MCP)
 
 ## 診断コマンド
 
@@ -98,4 +102,5 @@ uv run invoke info.fast-domain-info
 - config 関連の判断は `docs/guides/config_hook.md` を基準にしてください
 - feature の追加や自動登録の判断は `docs/guides/feature/feature_declaration_guide.md` を基準にしてください
 - テスト戦略は `docs/guides/testing/README.md` を基準にしてください
-- 他 repo や downstream project への提案は `docs/proposals/README.md` を基準にしてください
+- 他 repo や downstream project への提案は、`issuekit protocol` を確認して
+  `issuekit propose --to <project>` で対象プロジェクトの API 受信箱へ送ってください

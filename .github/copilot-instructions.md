@@ -20,7 +20,9 @@ guide への入口と Copilot 向けの進め方だけを示します。
 - files: `docs/guides/files/README.md`
 - config_hook: `docs/guides/config_hook.md`
 - 新機能: `docs/guides/feature/feature_declaration_guide.md`
-- 他 package / project への提案: `docs/proposals/README.md`, `docs/proposals/_template.md`
+- 他 package / project への提案: issuekit のクロスプロジェクト提案
+  (`issuekit propose` で対象プロジェクトの API 受信箱へ。手順は
+  `issuekit protocol`)
 
 ## Runtime E2E
 
@@ -45,7 +47,10 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
   プロジェクトへ `issuekit propose --to <project>` で提案する (例: repom は `--to repom`)
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
-- `fast-domain` だけでは完結しない論点は `docs/proposals/` での文書化を検討する
+- issue は issuekit API (`project = "fast-domain"`) で管理し、手順は
+  `issuekit protocol` を正本とする
+- `fast-domain` だけでは完結しない論点は
+  `issuekit propose --to <project>` で対象プロジェクトへ提案する
 - 文字化けした文章をそのまま追記・再利用しない。必要なら UTF-8 の日本語文書として再作成する
 
 ## 注意事項
@@ -55,4 +60,4 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ---
 
-**最終更新:** 2026-07-04
+**最終更新:** 2026-07-24

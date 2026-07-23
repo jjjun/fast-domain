@@ -82,6 +82,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Invoke Loader](./invoke/loader.md)
 - [Invoke API](./invoke/api.md)
 - [Tracked Task](./invoke/tracked_task.md)
+- [Invoke CLI Parameter Helpers](./invoke/cli_helpers.md)
 
 ### Arq / Redis を触るとき
 
@@ -131,4 +132,4 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
 - 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
 
-Last updated: 2026-05-19
+Last updated: 2026-07-24

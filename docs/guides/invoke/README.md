@@ -218,6 +218,7 @@ uv run invoke tasks.refresh-registry
 - [ローダーガイド](./loader.md)
 - [TaskLog / Tracking ガイド](./tracked_task.md)
 - [設定ガイド](./configuration.md)
+- [CLI parameter helper ガイド](./cli_helpers.md)
 
 ## Scheduled Worker Launch Mode
 

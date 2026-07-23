@@ -314,9 +314,9 @@ reimplementing it.
 | `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | JavaScript runtime | No established requirement | Undetermined | Undetermined; Deno `2.9.3` is observed-working, not a minimum |
 
-The Windows 11 development host (main1, also reachable as main.goat) uses
-FFmpeg and FFprobe 8.1 from choco `ffmpeg 8.1.0`. The Ubuntu 24.04.4 production
-host (pike3) uses both tools at 6.1.1 from apt `ffmpeg 7:6.1.1-3ubuntu5`.
+An observed Windows 11 development host uses FFmpeg and FFprobe 8.1 from choco
+`ffmpeg 8.1.0`. An observed Ubuntu 24.04.4 production host uses both tools at
+6.1.1 from apt `ffmpeg 7:6.1.1-3ubuntu5`.
 The declared 6.1.1 floor is the lower observed bound across those hosts, not a
 tested minimum: versions below it have not been tested. See the [Runtime Info
 Guide](../info/README.md) for readiness status meanings.
@@ -372,7 +372,7 @@ winget install --id DenoLand.Deno --scope user
 ```
 
 `choco install deno` failed without an elevated shell because Chocolatey could
-not access `C:\ProgramData\chocolatey\lib\deno\tools`, and its confirmation
+not access `%ProgramData%\chocolatey\lib\deno\tools`, and its confirmation
 prompt timed out under non-interactive execution. After the winget install,
 `deno` was still absent from `PATH` in a new shell; the with-Deno run prepended
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\DenoLand.Deno_*` to `PATH` for that

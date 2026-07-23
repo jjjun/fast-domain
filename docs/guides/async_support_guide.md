@@ -22,7 +22,8 @@
 
 ### fast-domain の非同期サポート
 
-fast-domain v2.0 から、全ての CRUD デコレータが**同期・非同期を自動判定**するようになりました。
+現行の fast-domain では、全ての CRUD デコレータが
+**同期・非同期を自動判定**します。
 
 **主な特徴:**
 - ✅ 単一のデコレータで同期・非同期両対応
@@ -240,7 +241,7 @@ async def read_tasks(
 
 ### AsyncBaseRepository の基本
 
-repom v2.0 から `AsyncBaseRepository` が追加されました。
+現行の repom は `AsyncBaseRepository` を提供しています。
 
 詳細は `submod/repom/docs/guides/repository/async_repository_guide.md`（`submod/repom` が存在する場合） を参照してください。
 
@@ -600,4 +601,3 @@ class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
 
 `find_and_serialize` と `async_find_and_serialize` は意図的に分離されています。
 単一関数を `async def` で統一すると、同期側でもコルーチン化され呼び出し側の負担が増えるためです。
-

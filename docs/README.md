@@ -1,79 +1,31 @@
 # Documentation - fast-domain
 
-Fast Domain プロジェクトのドキュメント構造です。
+fast-domain の実装事実と推奨運用は
+[Guides index](guides/README.md) に集約しています。設定名、feature 構成、
+テスト方針を確認するときは、対象 feature の guide と現行実装を参照してください。
 
-## 📂 ディレクトリ構造
+## 主な入口
 
-```
-docs/
-├── README.md           # このファイル
-├── guides/             📘 使い方ガイド
-│   ├── auth/           🔐 認証・ユーザー管理
-│   │   ├── README.md   # 認証ガイド（サーバー側）
-│   │   ├── client_guide.md
-│   │   ├── default_user_creation.md
-│   │   └── implementation_check.md
-│   ├── decorators/     🎨 CRUDデコレータ
-│   ├── testing/        🧪 テストガイド
-│   ├── repository_pattern_guide.md  # 🆕 Pattern A/B サポート
-│   ├── architecture_vision.md
-│   ├── lifecycle_hooks_guide.md
-│   └── logging_guide.md
-├── proposals/          🤝 他 package / project への提案
-└── issue/              📋 問題管理
-    ├── README.md
-    ├── active/         # 作業中・未着手
-    └── completed/      # 完了済み（001, 002, ...）
-```
+- [Guides index](guides/README.md)
+- [Testing guide](guides/testing/README.md)
+- [Config hook guide](guides/config_hook.md)
+- [Feature declaration guide](guides/feature/feature_declaration_guide.md)
+- [Production guide](guides/production.md)
 
-## 📖 各ディレクトリの役割
+feature 別の auth、invoke、arq、assets、info、files、AI (MCP) や、CRUD
+decorator の資料は Guides index からたどれます。共通基盤の仕様をこの
+ディレクトリへ複製せず、basekit や repom が所有する内容は各プロジェクトの正本を
+参照してください。
 
-### guides/ - 使い方ガイド
-機能の使い方を説明する実用的なマニュアル。
+## Issue と cross-project proposal
 
-**主要ガイド:**
+issue と他プロジェクトへの proposal はローカル Markdown では管理しません。
+`project = "fast-domain"` の issuekit API が正本です。
 
-- **[repository_pattern_guide.md](guides/repository_pattern_guide.md)**: BaseRepository Pattern A/B サポート 🆕
-  - Pattern A（推奨）と Pattern B（非推奨）の違い
-  - fast-domain の自動対応機能と内部実装
-  - 使用例、ベストプラクティス、移行ガイド
+- 手順の確認: `issuekit protocol --role <role>`
+- 状態の確認: `issuekit info`, `issuekit queue`
+- 他プロジェクトへの提案:
+  `issuekit propose --to <project> --title <title> --body <body>`
 
-- **[decorators/](guides/decorators/)**: CRUDデコレータガイド 🎨
-  - list_endpoint, read_endpoint, create_endpoint など
-  - Pattern A/B 自動対応
-  
-- **[testing/](guides/testing/)**: テスト戦略とベストプラクティス 🧪
-  - Unit Tests / Integration Tests
-  - Repository Pattern A/B のテスト方法
-
-**命名**: `<feature_name>_guide.md`
-
-#### guides/auth/ - 認証・ユーザー管理 🔐
-認証機能とユーザー管理に関するドキュメント。
-
-- **README.md**: サーバー側認証ガイド（FastAPI Users統合）
-- **client_guide.md**: クライアント側実装ガイド（Next.js + TypeScript）
-- **default_user_creation.md**: デフォルトユーザー自動作成
-- **implementation_check.md**: 実装とドキュメントの整合性チェック
-
-### proposals/ - 他 package / project への提案
-`fast-domain` から downstream project や関連 package に向けて出す提案文書。
-未確定だが共有したい仕様調整、修正依頼、責務分離の整理を扱う。
-
-**命名**: `NNN_<target>_<slug>.md`
-
-### issue/ - 問題管理
-実装タスクの管理と記録。完了時に`completed/`へ移動して連番付与。
-
-**命名**: 
-- `active/`: `XXX_<name>.md`
-- `completed/`: `NNN_<name>.md` (NNN: 001, 002, ...)
-
-## 🔄 情報のライフサイクル
-
-```text
-issue/active/ → issue/completed/ → guides/
-proposals/ → issue/active/ または target project 共有 → guides/
-```
-
-詳細は各ディレクトリのREADME.mdを参照してください。
+proposal は対象プロジェクトの API 受信箱へ送ります。廃止済みの
+`docs/issues/` や `docs/proposals/` を再作成しないでください。
