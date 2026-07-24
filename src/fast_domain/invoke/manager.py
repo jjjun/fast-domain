@@ -2,7 +2,6 @@
 
 import json
 import logging
-import re
 import threading
 import traceback
 from collections.abc import Mapping as MappingABC
@@ -14,6 +13,11 @@ from sqlalchemy.exc import OperationalError
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
+from fast_domain.redaction import (
+    MAX_STORED_TRACEBACK_CHARS,
+    redact_sensitive_text,
+    sanitize_traceback,
+)
 
 try:
     import psutil
@@ -22,21 +26,12 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-MAX_STORED_TRACEBACK_CHARS = 8192
 DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
 MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
 CANCEL_DELIVERY_LAG_OPTION_KEY = "cancel_delivery_lag"
 _CANCEL_LAG_RATIO_THRESHOLD = 1.2
 _CANCEL_LAG_SECONDS_THRESHOLD = 30.0
 _JSON_SEPARATORS = (",", ":")
-_SENSITIVE_TEXT_PATTERNS = (
-    re.compile(
-        r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\s,;]+)",
-    ),
-    re.compile(
-        r"(?i)((?:password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*)(['\"]?)([^'\"\s,;}]+)(['\"]?)",
-    ),
-)
 
 TERMINAL_STATUSES = frozenset(
     {
@@ -58,28 +53,6 @@ class TaskAlreadyRunningError(Exception):
 
 class TaskResourceBusyError(TaskAlreadyRunningError):
     """A declared task resource is already held by another active task."""
-
-
-def redact_sensitive_text(text: str) -> str:
-    """Redact common credential patterns from task output text."""
-    redacted = text
-    for pattern in _SENSITIVE_TEXT_PATTERNS:
-        if pattern.groups >= 4:
-            redacted = pattern.sub(r"\1\2[REDACTED]\4", redacted)
-        else:
-            redacted = pattern.sub(r"\1\2[REDACTED]", redacted)
-    return redacted
-
-
-def _truncate_traceback(traceback_text: str) -> str:
-    if len(traceback_text) <= MAX_STORED_TRACEBACK_CHARS:
-        return traceback_text
-    suffix = "\n...[traceback truncated]"
-    return traceback_text[: MAX_STORED_TRACEBACK_CHARS - len(suffix)] + suffix
-
-
-def _sanitize_traceback(traceback_text: str) -> str:
-    return _truncate_traceback(redact_sensitive_text(traceback_text))
 
 
 def truncate_task_message(
@@ -653,7 +626,7 @@ class TaskLogManager:
             message: Output message from task execution
         """
         error_type = type(exception).__name__
-        tb_message = _sanitize_traceback(traceback.format_exc())
+        tb_message = sanitize_traceback(traceback.format_exc())
         message_content = (
             sanitize_task_message(message, self.max_stored_message_chars)
             if self.enable_message_logging

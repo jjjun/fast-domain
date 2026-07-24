@@ -44,6 +44,8 @@ def register_ai_tools(cfg: Any) -> None:
     """
     if cfg.ai.expose_builtin_task_log_tools:
         import_module("fast_domain.ai.tools.task_logs")
+    if cfg.ai.expose_builtin_error_log_tools and getattr(cfg.errorlog, "enable", False):
+        import_module("fast_domain.ai.tools.error_logs")
 
     for package in cfg.ai.get_tool_packages():
         try:

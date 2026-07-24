@@ -87,6 +87,11 @@ def create_app(
 
     configure_middleware(app)
 
+    if getattr(getattr(config, "errorlog", None), "enable", False):
+        from fast_domain.errorlog.capture import install_errorlog
+
+        install_errorlog(app, config.errorlog)
+
     # Windows環境でのRange Request時のConnectionResetErrorを抑制
     @app.exception_handler(ConnectionResetError)
     async def suppress_connection_reset_error(request, exc):
@@ -212,6 +217,12 @@ def load_lifecycle_hooks() -> Callable | None:
 
         lifecycle_funcs.append(task_registry_lifespan)
         _get_logger().info("Auto-registered task registry lifecycle")
+
+    if getattr(getattr(config, "errorlog", None), "enable", False) is True:
+        from fast_domain.errorlog.capture import errorlog_lifespan
+
+        lifecycle_funcs.append(errorlog_lifespan)
+        _get_logger().info("Auto-registered errorlog lifecycle")
 
     # 4b. Auto-register ai feature (in-process MCP server) lifecycle (if enabled)
     if getattr(getattr(config, "ai", None), "enable", False):

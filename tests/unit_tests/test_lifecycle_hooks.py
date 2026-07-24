@@ -52,6 +52,22 @@ class TestLoadLifecycleHooks:
 
         assert combined is not None
 
+    @patch("fast_domain._auto_register_repom_lifecycle")
+    @patch("fast_domain.config.config")
+    def test_load_lifecycle_hooks_auto_registers_errorlog(self, mock_config, mock_repom_register):
+        from fast_domain import load_lifecycle_hooks
+
+        mock_config.lifecycle_hooks = []
+        mock_config.arq.enable = False
+        mock_config.tasks.enable = False
+        mock_config.db.postgres_docker_auto_start = False
+        mock_config.ai.enable = False
+        mock_config.errorlog.enable = True
+        mock_repom_register.return_value = []
+
+        with patch("fast_domain.errorlog.capture.errorlog_lifespan"):
+            assert load_lifecycle_hooks() is not None
+
     @patch("fast_domain.import_module")
     @patch("fast_domain.config.config")
     def test_load_lifecycle_hooks_single(self, mock_config, mock_import):

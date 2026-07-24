@@ -12,6 +12,7 @@ from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
 from fast_domain.db.config import DatabaseConfig
+from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.feature_registry import (
     DEFAULT_FEATURE_DECLARATIONS,
     FeatureDeclaration,
@@ -36,6 +37,7 @@ class FastDomainConfig(Config):
     files: FileConfig = field(default_factory=FileConfig)
     info: InfoConfig = field(default_factory=InfoConfig)
     ai: AiConfig = field(default_factory=AiConfig)
+    errorlog: ErrorLogConfig = field(default_factory=ErrorLogConfig)
     security_check: SecurityCheckConfig = field(default_factory=SecurityCheckConfig)
 
     docs_url: str | None = field(default="/docs")

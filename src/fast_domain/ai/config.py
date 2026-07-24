@@ -23,6 +23,7 @@ class AiConfig:
     mount_path: str = field(default="/mcp")
     tool_packages: list[str] = field(default_factory=list)
     expose_builtin_task_log_tools: bool = field(default=True)
+    expose_builtin_error_log_tools: bool = field(default=True)
 
     def get_tool_packages(self) -> list[str]:
         return normalize_paths(self.tool_packages)

@@ -60,4 +60,10 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
         enabled_attr="ai.enable",
         router_path_attr="ai.router_path",
     ),
+    FeatureDeclaration(
+        name="errorlog",
+        enabled_attr="errorlog.enable",
+        router_path_attr="errorlog.router_path",
+        model_locations=("fast_domain.errorlog",),
+    ),
 )
