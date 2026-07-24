@@ -198,7 +198,6 @@ class TestBearerAndCookieTogether:
         # Bearer token in body
         data = login_response.json()
         assert "access_token" in data
-        bearer_token = data["access_token"]
 
         # Cookie is set
         assert "access_token" in login_response.cookies

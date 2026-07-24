@@ -6,14 +6,10 @@ from repom.database import get_db_session
 from sqlalchemy.orm import Session
 
 from fast_domain.testing import (
-    api_client,
-    auth_api_client,
-    auth_client_factory,
     authenticated_request,
     create_auth_test_client,
     create_test_client,
     get_auth_headers,
-    test_client_factory,
 )
 
 router = APIRouter()
@@ -114,7 +110,7 @@ class TestCreateAuthTestClient:
         from fast_domain.config import config
 
         app = create_app(routers=load_routers())
-        client = create_auth_test_client(app, async_db_test)
+        create_auth_test_client(app, async_db_test)
 
         # Verify auth is enabled
         assert config.auth.enable is True
@@ -130,7 +126,7 @@ class TestCreateAuthTestClient:
         from fast_domain.config import config
 
         app = create_app(routers=load_routers())
-        client = create_auth_test_client(
+        create_auth_test_client(
             app,
             async_db_test,
             auth_config={"access_token_expire_minutes": 60}
@@ -149,7 +145,7 @@ class TestCreateAuthTestClient:
         from fast_domain.config import config
 
         app = create_app(routers=load_routers())
-        client = create_auth_test_client(app, async_db_test)
+        create_auth_test_client(app, async_db_test)
 
         # Verify override exists
         assert get_user_db in app.dependency_overrides
@@ -170,7 +166,7 @@ class TestCreateAuthTestClient:
             pytest.skip("repom not installed")
 
         app = create_app(routers=load_routers())
-        client = create_auth_test_client(app, async_db_test)
+        create_auth_test_client(app, async_db_test)
 
         # Verify override exists
         assert get_async_db_session in app.dependency_overrides
@@ -191,7 +187,7 @@ class TestCreateAuthTestClient:
             pytest.skip("repom not installed")
 
         app = create_app(routers=load_routers())
-        client = create_auth_test_client(app, async_db_test, sync_db_session=db_test)
+        create_auth_test_client(app, async_db_test, sync_db_session=db_test)
 
         # Verify override exists
         assert get_db_session in app.dependency_overrides
@@ -305,7 +301,7 @@ class TestAuthClientFactory:
 
         # Manually create factory context
         from fast_domain.testing import create_auth_test_client
-        client = create_auth_test_client(app, async_db_test)
+        create_auth_test_client(app, async_db_test)
 
         # Verify override exists
         assert get_user_db in app.dependency_overrides
@@ -333,7 +329,7 @@ class TestAuthClientFactory:
 
         # Manually create factory context
         from fast_domain.testing import create_auth_test_client
-        client = create_auth_test_client(app, async_db_test)
+        create_auth_test_client(app, async_db_test)
 
         # Verify override exists
         assert get_async_db_session in app.dependency_overrides
@@ -353,7 +349,7 @@ class TestAuthClientFactory:
         from fast_domain.config import config
 
         app = create_app(routers=load_routers())
-        client = auth_client_factory(
+        auth_client_factory(
             app,
             auth_config={"access_token_expire_minutes": 120}
         )

@@ -9,7 +9,6 @@ CONFIG_HOOK 経由で router_paths を設定することで、
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Callable, Iterator

@@ -46,7 +46,6 @@ asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 
 [dependency-groups]
 dev = [
-  "httpx2>=2.0.0,<3.0.0",
   "pytest>=8,<10",
   "pytest-asyncio>=0.24.0",
   "pytest-cov>=7.1.0,<8.0.0",
@@ -66,7 +65,7 @@ repom = { path = "./submod/repom", editable = true }
 line-length = 88
 
 [tool.ruff.lint]
-select = ["I"]
+select = ["I", "F"]
 
 [build-system]
 requires = ["hatchling"]

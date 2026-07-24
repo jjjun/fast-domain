@@ -5,8 +5,7 @@ from __future__ import annotations
 import inspect
 from unittest.mock import patch
 
-import pytest
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from fast_domain.auth.decorators import require_role

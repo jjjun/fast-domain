@@ -52,17 +52,6 @@ def rollback(c, steps=1):
     _exec_rollback(c, steps)
 
 
-def _exec_reset(c):
-    """データベースをリセット（実装部分）"""
-    pass
-
-
-@task()
-def reset(c):
-    """データベースをリセット（全テーブル削除＋再マイグレーション）"""
-    _exec_reset(c)
-
-
 def _exec_alembic_setup(c, message="init"):
     """alembic 管理の初期化（実装部分）"""
     # repom の alembic_init を使用

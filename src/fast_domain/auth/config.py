@@ -17,7 +17,6 @@ class AuthConfig:
 
     Attributes:
         enable: 認証機能を有効化
-        user_model_location: Userモデルの場所（親プロジェクトで変更可能）
         secret_key: JWT署名キー（環境変数推奨）
         algorithm: JWT署名アルゴリズム
         access_token_expire_minutes: アクセストークン有効期限（分）
@@ -33,7 +32,6 @@ class AuthConfig:
 
     # 基本設定
     enable: bool = field(default=False)
-    user_model_location: str = field(default="fast_domain.auth")
 
     # JWT設定
     secret_key: str | None = field(default=None)

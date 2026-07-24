@@ -1,6 +1,10 @@
 name: Test
 
 on:
+  pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -28,6 +32,9 @@ jobs:
 
       - name: Sync locked environment
         run: uv sync --all-extras --dev --locked
+
+      - name: Run lint
+        run: uv run ruff check src tests --no-cache
 
       - name: Run tests
         run: uv run pytest

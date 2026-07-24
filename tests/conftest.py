@@ -2,7 +2,7 @@ import os
 import sys
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 import pytest
 import pytest_asyncio
@@ -296,6 +296,17 @@ async def admin_user(async_db_test):
 
 
 @pytest.fixture
+def test_client_factory(db_test):
+    """Create sync test clients sharing the test database session."""
+    from fast_domain.testing import create_test_client
+
+    def _factory(app):
+        return create_test_client(app, db_test)
+
+    return _factory
+
+
+@pytest.fixture
 def auth_client_factory(async_db_test, db_test):
     """認証付きTestClient factory
 
@@ -323,6 +334,7 @@ def auth_client_factory(async_db_test, db_test):
         app: FastAPI,
         auth_config: Optional[dict[str, Any]] = None,
         sync_db_session: Optional[Any] = None,
+        transaction_dependency: Any | None = None,
     ) -> TestClient:
         # Use provided sync_db_session, or fall back to db_test
         session_to_use = sync_db_session if sync_db_session is not None else db_test
@@ -330,7 +342,8 @@ def auth_client_factory(async_db_test, db_test):
             app,
             async_db_test,
             auth_config,
-            sync_db_session=session_to_use
+            sync_db_session=session_to_use,
+            transaction_dependency=transaction_dependency,
         )
         return client
 

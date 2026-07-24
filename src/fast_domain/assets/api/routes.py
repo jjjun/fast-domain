@@ -574,7 +574,6 @@ async def update_asset_item(
 @router.delete("/items/{item_id}", response_model=AssetItemDeleteResponse)
 async def delete_asset_item(item_id: int, session: AsyncSession = Depends(get_async_db_session)):
     """Soft-delete an asset item and run optional project-side cleanup."""
-    service = AssetItemService(session=session)
     relation_cleanup = fast_domain_config.assets.soft_delete_relation_cleanup
 
     try:

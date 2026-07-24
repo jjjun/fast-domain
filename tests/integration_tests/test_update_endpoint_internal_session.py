@@ -23,7 +23,6 @@ Important Discovery:
 
 from typing import Optional
 
-import pytest
 from fastapi import APIRouter
 from pydantic import BaseModel
 from repom.database import _db_manager, get_reusable_sync_transaction
@@ -210,7 +209,7 @@ class TestUpdateEndpointInternalSession:
 
         # Update both fields
         update_payload = UserUpdate(name="All New Name", email="allnew@example.com")
-        result = update_user_multi(user_id=user_id, payload=update_payload)
+        update_user_multi(user_id=user_id, payload=update_payload)
 
         # Verify persistence of all fields
         with _db_manager.get_sync_session() as session:
@@ -245,7 +244,7 @@ class TestUpdateEndpointInternalSession:
 
         # Update only name
         update_payload = UserUpdate(name="Only Name Changed")
-        result = update_user_partial(user_id=user_id, payload=update_payload)
+        update_user_partial(user_id=user_id, payload=update_payload)
 
         # Verify persistence
         with _db_manager.get_sync_session() as session:

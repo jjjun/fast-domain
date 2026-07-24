@@ -8,13 +8,12 @@ import threading
 import time
 import traceback
 import uuid
-from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
-from starlette.types import ASGIApp, Receive, Scope, Send
 from sqlalchemy.exc import OperationalError
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.redaction import redact_sensitive_text, sanitize_traceback

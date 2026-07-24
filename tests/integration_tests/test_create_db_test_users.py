@@ -296,7 +296,7 @@ class TestCreateDbTestUsersSync:
         from fast_domain.auth.models import User
 
         # ユーザーを作成
-        users = create_db_test_users_sync(db_test, count=3)
+        create_db_test_users_sync(db_test, count=3)
 
         # 同じセッションで query
         all_users = db_test.query(User).all()

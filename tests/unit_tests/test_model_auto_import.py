@@ -1,7 +1,6 @@
 """Unit tests for model auto-import functionality."""
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+import importlib
+from unittest.mock import patch
 
 import pytest
 
@@ -66,7 +65,7 @@ def test_load_models_without_repom():
         # config.py の load_models 部分を再実行
         # この部分は ImportError を catch して何もしないはず
         try:
-            from repom.utility import load_models
+            importlib.import_module("repom.utility")
             pytest.fail("repom should not be importable in this test")
         except (ImportError, AttributeError):
             # 期待通りのエラー
@@ -81,7 +80,7 @@ def test_model_import_with_excluded_dirs(test_config):
 
     # test_config fixture により設定は既に適用済み
     # モデルをインポート（エラーなく実行されることを確認）
-    failures = import_from_packages(
+    import_from_packages(
         package_names=test_config.model_locations,
         excluded_dirs=test_config.model_excluded_dirs,
         allowed_prefixes=test_config.allowed_package_prefixes,
@@ -123,7 +122,7 @@ def test_model_import_strict_mode():
         )
 
     # strict モードでない場合はエラーを出さない（失敗リストを返す）
-    failures = import_from_packages(
+    import_from_packages(
         package_names=['nonexistent.package'],
         allowed_prefixes={'nonexistent.'},
         fail_on_error=False

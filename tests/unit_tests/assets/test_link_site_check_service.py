@@ -1,18 +1,16 @@
 """Tests for LinkSiteCheckService."""
 
-from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
     SiteCheckStatus,
 )
 from fast_domain.assets.services.link_site_check_service import (
     LinkSiteCheckService,
-    SiteCheckResult,
 )
 from tests.fixtures.assets import make_test_asset_item
 

@@ -10,7 +10,6 @@ import pytest
 pytest.importorskip("mcp")
 
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from starlette.routing import Mount
 
 from fast_domain.ai import registry

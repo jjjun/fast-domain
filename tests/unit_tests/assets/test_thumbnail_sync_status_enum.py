@@ -4,7 +4,6 @@ Verifies that the SQLAlchemy SQLEnum column uses lowercase values
 (matching migration and existing DB data) rather than uppercase member names.
 """
 
-import pytest
 
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,

@@ -217,7 +217,6 @@ class TestCreateAdminUserSync:
 
     def test_create_admin_user_sync_uses_config(self, db_test, test_config):
         """config から設定を読み込んでユーザーを作成する"""
-        from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 
         # 認証を有効化
         test_config.auth.enable = True
@@ -249,7 +248,6 @@ class TestCreateAdminUserSync:
 
     def test_create_admin_user_sync_with_default_config(self, db_test, test_config):
         """デフォルト config でユーザーを作成する"""
-        from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 
         # 認証を有効化（デフォルト config を使用）
         test_config.auth.enable = True

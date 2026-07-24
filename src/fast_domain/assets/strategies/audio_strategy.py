@@ -2,8 +2,6 @@
 
 from typing import Any, Dict, Optional
 
-from fastapi import UploadFile
-
 from fast_domain.assets.models.asset_item import (
     AssetType,
     AssetVerificationStatus,

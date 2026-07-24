@@ -16,12 +16,12 @@ from sqlalchemy.orm import sessionmaker
 from fast_domain.invoke.manager import (
     CANCEL_DELIVERY_LAG_OPTION_KEY,
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
-    MAX_STORED_TRACEBACK_CHARS,
     MESSAGE_TRUNCATED_MARKER,
     TaskAlreadyRunningError,
     TaskLogManager,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.redaction import MAX_STORED_TRACEBACK_CHARS
 
 
 def _reset_task_logs_table() -> None:
@@ -40,7 +40,6 @@ def _get_latest_task_log() -> Dict[str, object]:
 
         return {
             "task_name": log.task_name,
-            "status": log.status,
             "error_type": log.error_type,
             "message": log.message,
             "status": log.status,

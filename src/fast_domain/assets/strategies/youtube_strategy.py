@@ -1,7 +1,7 @@
 """YouTube asset type strategy with YouTube Data API v3 integration."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlsplit
 

@@ -1,15 +1,13 @@
 """Tests for YouTube thumbnail sync service."""
 
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.youtube_thumbnail_sync_service import (
-    ThumbnailSyncResult,
     YoutubeThumbnailSyncService,
 )
 from tests.fixtures.assets import make_test_asset_item

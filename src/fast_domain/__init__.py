@@ -8,9 +8,12 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from importlib import import_module
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
 
 from basekit.logging import get_logger
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter, FastAPI
 
 _CONFIG_DEFAULT = object()
 

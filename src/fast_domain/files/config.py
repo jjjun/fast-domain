@@ -15,7 +15,6 @@ class FileConfig:
     upload_asset_path: str | None = field(default=None)
     default_group: str = field(default="general")
     max_file_size: int = field(default=50 * 1024 * 1024)
-    max_files_per_upload: int = field(default=10)
     allowed_extensions: set[str] = field(
         default_factory=lambda: {
             ".jpg",

@@ -62,10 +62,6 @@ $env:TEST_DB_URL="sqlite:///./data/fast_domain/test.db"; uv run pytest tests/int
 import os
 
 import pytest
-import pytest_asyncio
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 # 現在のDB URLを取得
 TEST_DB_URL = os.environ.get('TEST_DB_URL', 'sqlite:///:memory:')
@@ -150,7 +146,7 @@ class TestFileBased:
         # ← ファイルベースSQLiteでは "database is locked" が発生するはず
 
         with pytest.raises(Exception) as exc_info:
-            response = auth_api_client.post(
+            auth_api_client.post(
                 "/auth/register",
                 json={
                     "email": "newuser@example.com",

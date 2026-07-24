@@ -39,7 +39,6 @@ file 関連設定は `config.files` に集約されています。
 - `config.files.upload_asset_path`
 - `config.files.default_group`
 - `config.files.max_file_size`
-- `config.files.max_files_per_upload`
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
 

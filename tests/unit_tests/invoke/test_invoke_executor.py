@@ -82,7 +82,7 @@ def test_executor_creates_task_log():
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     executor.execute(("sample-task", {}))
 
@@ -179,7 +179,7 @@ def test_executor_captures_output():
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     executor.execute(("print-task", {}))
 
@@ -211,7 +211,7 @@ def test_executor_records_error():
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     with pytest.raises(ValueError):
         executor.execute(("failing-task", {}))
@@ -307,7 +307,7 @@ def test_executor_blocks_duplicate_with_psutil():
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     with pytest.raises(TaskAlreadyRunningError):
         executor.execute(("duplicate-task", {}))
@@ -350,7 +350,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     with pytest.raises(TaskAlreadyRunningError):
         executor.execute(("blocked-task", {}))
@@ -395,7 +395,7 @@ def test_executor_allows_without_psutil_when_configured(
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     with caplog.at_level("WARNING"):
         executor.execute(("opt-out-task", {}))
@@ -427,7 +427,7 @@ def test_executor_with_no_config():
     assert executor.task_log_manager.check_duplicate is True
     assert executor.task_log_manager.block_without_psutil is True
 
-    context = Context()
+    Context()
     executor.execute(("no-config-task", {}))
 
     log = _get_latest_task_log()
@@ -457,7 +457,7 @@ def test_executor_marks_is_running_false_on_error():
     collection._fast_domain_config = config
 
     executor = TrackedExecutor(collection)
-    context = Context(config=config)
+    Context(config=config)
 
     with pytest.raises(RuntimeError):
         executor.execute(("error-task", {}))
@@ -480,6 +480,6 @@ def test_executor_without_task_name():
     collection = Collection()
     executor = TrackedExecutor(collection, config=config)
 
-    result = executor.execute()
+    executor.execute()
 
     assert _get_task_logs_count() == 0

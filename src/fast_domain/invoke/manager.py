@@ -6,7 +6,7 @@ import threading
 import traceback
 from collections.abc import Mapping as MappingABC
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
@@ -14,7 +14,6 @@ from sqlalchemy.exc import OperationalError
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.redaction import (
-    MAX_STORED_TRACEBACK_CHARS,
     redact_sensitive_text,
     sanitize_traceback,
 )

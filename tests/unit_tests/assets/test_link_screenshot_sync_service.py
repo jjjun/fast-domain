@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
     ScreenshotSyncStatus,
@@ -15,7 +15,6 @@ from fast_domain.assets.models.asset_item_link import (
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,
-    ScreenshotSyncResult,
 )
 from tests.fixtures.assets import make_test_asset_item
 

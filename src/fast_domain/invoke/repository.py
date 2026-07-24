@@ -3,7 +3,6 @@ import os
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import Query
 from pydantic import Field
 from repom import BaseRepository, FilterParams
 from sqlalchemy import and_, delete, or_

@@ -10,9 +10,8 @@ Test Strategy:
 - Uses factory-boy for flexible test data generation
 """
 
-import pytest
 
-from tests.factories import ProductFactory, UserFactory
+from tests.factories import UserFactory
 from tests.fixtures.test_models.product import Product
 from tests.fixtures.test_models.user import User
 
