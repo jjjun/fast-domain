@@ -94,7 +94,7 @@ Generic uploads use:
 
 Content validation uses lightweight header sniffing for common binary formats:
 
-- images: JPEG, PNG, GIF, WebP
+- images: JPEG, PNG, GIF, WebP, AVIF
 - video: MP4, MOV, WebM, AVI
 - audio: MP3, WAV, Ogg
 - documents: PDF

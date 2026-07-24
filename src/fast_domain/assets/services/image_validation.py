@@ -14,6 +14,7 @@ _CANONICAL_IMAGE_FILE_METADATA_BY_FORMAT = {
     "PNG": (".png", "image/png"),
     "GIF": (".gif", "image/gif"),
     "WEBP": (".webp", "image/webp"),
+    "AVIF": (".avif", "image/avif"),
 }
 
 

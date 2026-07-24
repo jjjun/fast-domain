@@ -29,6 +29,7 @@ _BINARY_MIME_BY_EXTENSION = {
     ".png": {"image/png"},
     ".gif": {"image/gif"},
     ".webp": {"image/webp"},
+    ".avif": {"image/avif"},
     ".mp4": {"video/mp4"},
     ".mov": {"video/quicktime"},
     ".webm": {"video/webm"},
@@ -38,6 +39,17 @@ _BINARY_MIME_BY_EXTENSION = {
     ".ogg": {"audio/ogg"},
     ".pdf": {"application/pdf"},
 }
+
+
+def _iso_ftyp_brands(data: bytes) -> set[bytes]:
+    """Return major and compatible brands from an ISOBMFF ftyp box, if present."""
+    if len(data) < 16 or data[4:8] != b"ftyp":
+        return set()
+    box_size = min(int.from_bytes(data[:4], "big"), len(data))
+    brands = {data[8:12]}
+    for i in range(16, box_size - 3, 4):
+        brands.add(data[i : i + 4])
+    return brands
 
 
 class FileUploadService:
@@ -113,6 +125,9 @@ class FileUploadService:
         if data.startswith(b"\x1a\x45\xdf\xa3"):
             return "video/webm"
         if len(data) >= 12 and data[4:8] == b"ftyp":
+            brands = _iso_ftyp_brands(data)
+            if brands & {b"avif", b"avis"}:
+                return "image/avif"
             return "video/quicktime" if data[8:12] == b"qt  " else "video/mp4"
         return None
 

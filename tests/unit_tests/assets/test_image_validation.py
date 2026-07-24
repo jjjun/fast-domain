@@ -1,7 +1,7 @@
 from io import BytesIO
 
 import pytest
-from PIL import Image
+from PIL import Image, features
 
 from fast_domain.assets.services.image_validation import (
     canonical_image_file_metadata,
@@ -14,6 +14,17 @@ def _png_bytes(width: int, height: int) -> bytes:
     buf = BytesIO()
     Image.new("RGB", (width, height), color="red").save(buf, format="PNG")
     return buf.getvalue()
+
+
+@pytest.mark.skipif(not features.check("avif"), reason="Pillow lacks libavif support")
+def test_validate_image_bytes_accepts_avif():
+    buf = BytesIO()
+    Image.new("RGB", (4, 4)).save(buf, format="AVIF")
+
+    image_format, size = validate_image_bytes(buf.getvalue())
+
+    assert image_format == "AVIF"
+    assert size == (4, 4)
 
 
 def test_validate_image_bytes_returns_format_and_size():
@@ -44,6 +55,7 @@ def test_validate_image_bytes_rejects_pixel_count_over_limit(monkeypatch):
         ("PNG", (".png", "image/png")),
         ("GIF", (".gif", "image/gif")),
         ("WEBP", (".webp", "image/webp")),
+        ("AVIF", (".avif", "image/avif")),
     ],
 )
 def test_canonical_image_file_metadata_returns_extension_and_mime_type(

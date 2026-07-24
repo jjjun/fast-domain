@@ -268,7 +268,9 @@ filtering.
 : Maximum number of concurrent thumbnail download attempts inside one task run. The default is `1`, preserving sequential behavior. Values above `1` only parallelize external HTTP/image validation work; DB updates and file persistence still run sequentially on the task session.
 
 `thumbnail_allowed_formats`
-: Image formats accepted by thumbnail validation.
+: Image formats accepted by thumbnail validation. `image/avif` and `.avif`
+  uploads are supported; deployments can include `"AVIF"` here when AVIF
+  thumbnails are desired. The default remains unchanged.
 
 `site_check_timeout_seconds`
 : Timeout used by link site health checks.

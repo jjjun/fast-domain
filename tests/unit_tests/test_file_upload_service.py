@@ -1,6 +1,7 @@
 from io import BytesIO
 
 import pytest
+from PIL import Image, features
 from starlette.datastructures import UploadFile
 
 from fast_domain.exceptions import (
@@ -23,6 +24,55 @@ class ChunkedUpload:
         if not self._chunks:
             return b""
         return self._chunks.pop(0)
+
+
+def _avif_bytes() -> bytes:
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4)).save(buffer, format="AVIF")
+    return buffer.getvalue()
+
+
+@pytest.mark.skipif(not features.check("avif"), reason="Pillow lacks libavif support")
+def test_detect_mime_from_header_detects_avif():
+    assert FileUploadService().detect_mime_from_header(_avif_bytes()) == "image/avif"
+
+
+def test_detect_mime_from_header_detects_mp4():
+    data = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42"
+
+    assert FileUploadService().detect_mime_from_header(data) == "video/mp4"
+
+
+def test_detect_mime_from_header_detects_quicktime():
+    data = b"\x00\x00\x00\x10ftypqt  \x00\x00\x00\x00"
+
+    assert FileUploadService().detect_mime_from_header(data) == "video/quicktime"
+
+
+def test_detect_mime_from_header_does_not_detect_heic_as_avif():
+    data = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+
+    assert FileUploadService().detect_mime_from_header(data) != "image/avif"
+
+
+@pytest.mark.skipif(not features.check("avif"), reason="Pillow lacks libavif support")
+def test_bytes_upload_accepts_avif(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+
+    import asyncio
+
+    result = asyncio.run(
+        FileUploadService().upload_file(
+            _avif_bytes(),
+            filename="image.avif",
+            content_type="image/avif",
+        )
+    )
+
+    assert result["mime_type"] == "image/avif"
+    assert result["file_extension"] == ".avif"
 
 
 def test_save_file_streams_and_deletes_partial_file_when_size_exceeded(tmp_path, monkeypatch):
