@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+import fast_domain.config as config_module
 from fast_domain.config import FastDomainConfig
+from fast_domain.feature_registry import FeatureDeclaration
 
 
 def test_config_initialization():
@@ -496,3 +498,119 @@ def test_get_model_locations_deduplicates_manual_and_feature_locations():
 
     result = config.get_model_locations()
     assert result.count("fast_domain.auth") == 1
+
+
+@pytest.mark.parametrize(
+    (
+        "manual_values",
+        "feature_enabled",
+        "declarations",
+        "dynamic_value",
+        "expected",
+    ),
+    [
+        (
+            "manual.path, dynamic.path",
+            True,
+            (
+                FeatureDeclaration(
+                    name="test",
+                    enabled_attr="assets.enable",
+                    router_path="static.path",
+                    router_path_attr="assets.router_path",
+                ),
+            ),
+            "dynamic.path",
+            ["manual.path", "dynamic.path"],
+        ),
+        (
+            ["manual.path", "manual.path"],
+            True,
+            (
+                FeatureDeclaration(
+                    name="test",
+                    enabled_attr="assets.enable",
+                    router_path="static.path",
+                ),
+            ),
+            None,
+            ["manual.path", "static.path"],
+        ),
+        (
+            ["manual.path"],
+            False,
+            (
+                FeatureDeclaration(
+                    name="test",
+                    enabled_attr="assets.enable",
+                    router_path="static.path",
+                ),
+            ),
+            None,
+            ["manual.path"],
+        ),
+        (["manual.path"], True, (), None, ["manual.path"]),
+    ],
+)
+def test_resolve_feature_paths_handles_declaration_edge_cases(
+    monkeypatch,
+    manual_values,
+    feature_enabled,
+    declarations,
+    dynamic_value,
+    expected,
+):
+    config = FastDomainConfig()
+    config.assets.enable = feature_enabled
+    config.assets.router_path = dynamic_value
+    monkeypatch.setattr(config_module, "DEFAULT_FEATURE_DECLARATIONS", declarations)
+
+    assert config._resolve_feature_paths(
+        manual_values,
+        static_field="router_path",
+        dynamic_field="router_path_attr",
+    ) == expected
+
+
+@pytest.mark.parametrize(
+    ("resolver", "static_field", "dynamic_field"),
+    [
+        (
+            lambda config: config.get_router_paths(),
+            "router_path",
+            "router_path_attr",
+        ),
+        (
+            lambda config: config.get_task_packages(),
+            "task_packages",
+            "task_packages_attr",
+        ),
+        (
+            lambda config: config.get_model_locations(),
+            "model_locations",
+            "model_locations_attr",
+        ),
+        (
+            lambda config: config.get_arq_definition_packages(),
+            "arq_definition_packages",
+            "arq_definition_packages_attr",
+        ),
+    ],
+)
+def test_public_feature_resolvers_delegate_to_shared_resolver(
+    monkeypatch,
+    resolver,
+    static_field,
+    dynamic_field,
+):
+    config = FastDomainConfig()
+    calls = []
+
+    def resolve(manual_values, *, static_field, dynamic_field):
+        calls.append((manual_values, static_field, dynamic_field))
+        return ["resolved.path"]
+
+    monkeypatch.setattr(config, "_resolve_feature_paths", resolve)
+
+    assert resolver(config) == ["resolved.path"]
+    assert calls[0][1:] == (static_field, dynamic_field)

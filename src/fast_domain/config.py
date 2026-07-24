@@ -156,93 +156,32 @@ class FastDomainConfig(Config):
         return candidate
 
     def get_router_paths(self) -> list[str]:
-        paths: list[str] = []
-
-        if self.router_paths:
-            if isinstance(self.router_paths, str):
-                if "," in self.router_paths:
-                    paths = [
-                        s.strip() for s in self.router_paths.split(",") if s.strip()
-                    ]
-                else:
-                    paths = [self.router_paths]
-            else:
-                paths = list(self.router_paths)
-
-        for declaration in DEFAULT_FEATURE_DECLARATIONS:
-            if not self._is_feature_enabled(declaration):
-                continue
-
-            router_path = self._resolve_declaration_router_path(declaration)
-            if router_path and router_path not in paths:
-                paths.append(router_path)
-
-        return paths
+        return self._resolve_feature_paths(
+            self.router_paths,
+            static_field="router_path",
+            dynamic_field="router_path_attr",
+        )
 
     def get_task_packages(self) -> list[str]:
-        packages: list[str] = list(self.tasks.get_task_packages())
-
-        for declaration in DEFAULT_FEATURE_DECLARATIONS:
-            if not self._is_feature_enabled(declaration):
-                continue
-
-            feature_packages: list[str] = []
-            if declaration.task_packages_attr:
-                raw = self._resolve_attr_path(declaration.task_packages_attr)
-                feature_packages = normalize_paths(raw)
-            elif declaration.task_packages:
-                feature_packages = list(declaration.task_packages)
-
-            for pkg in feature_packages:
-                if pkg not in packages:
-                    packages.append(pkg)
-
-        return packages
+        return self._resolve_feature_paths(
+            self.tasks.get_task_packages(),
+            static_field="task_packages",
+            dynamic_field="task_packages_attr",
+        )
 
     def get_model_locations(self) -> list[str]:
-        locations: list[str] = list(normalize_paths(self.model_locations))
-
-        for declaration in DEFAULT_FEATURE_DECLARATIONS:
-            if not self._is_feature_enabled(declaration):
-                continue
-
-            feature_locations: list[str] = []
-            if declaration.model_locations_attr:
-                raw = self._resolve_attr_path(declaration.model_locations_attr)
-                feature_locations = normalize_paths(raw)
-            elif declaration.model_locations:
-                feature_locations = list(declaration.model_locations)
-
-            for location in feature_locations:
-                if location not in locations:
-                    locations.append(location)
-
-        return locations
+        return self._resolve_feature_paths(
+            self.model_locations,
+            static_field="model_locations",
+            dynamic_field="model_locations_attr",
+        )
 
     def get_arq_definition_packages(self) -> list[str]:
-        packages: list[str] = []
-
-        manual_packages = normalize_paths(self.arq.definition_packages)
-        for package in manual_packages:
-            if package not in packages:
-                packages.append(package)
-
-        for declaration in DEFAULT_FEATURE_DECLARATIONS:
-            if not self._is_feature_enabled(declaration):
-                continue
-
-            feature_packages: list[str] = []
-            if declaration.arq_definition_packages_attr:
-                raw = self._resolve_attr_path(declaration.arq_definition_packages_attr)
-                feature_packages = normalize_paths(raw)
-            elif declaration.arq_definition_packages:
-                feature_packages = list(declaration.arq_definition_packages)
-
-            for package in feature_packages:
-                if package not in packages:
-                    packages.append(package)
-
-        return packages
+        return self._resolve_feature_paths(
+            self.arq.definition_packages,
+            static_field="arq_definition_packages",
+            dynamic_field="arq_definition_packages_attr",
+        )
 
     def get_arq_task_packages(self) -> list[str]:
         """Return invoke task packages that should be scanned for `arq_cron`.
@@ -257,16 +196,33 @@ class FastDomainConfig(Config):
     def _is_feature_enabled(self, declaration: FeatureDeclaration) -> bool:
         return bool(self._resolve_attr_path(declaration.enabled_attr))
 
-    def _resolve_declaration_router_path(
-        self, declaration: FeatureDeclaration
-    ) -> str | None:
-        if declaration.router_path_attr:
-            resolved = self._resolve_attr_path(declaration.router_path_attr)
-            if isinstance(resolved, str) and resolved:
-                return resolved
-            return None
+    def _resolve_feature_paths(
+        self,
+        manual_values: str | list[str] | None,
+        *,
+        static_field: str,
+        dynamic_field: str,
+    ) -> list[str]:
+        paths: list[str] = []
 
-        return declaration.router_path
+        def add_paths(values: str | list[str] | tuple[str, ...] | None) -> None:
+            for value in normalize_paths(values):
+                if value not in paths:
+                    paths.append(value)
+
+        add_paths(manual_values)
+
+        for declaration in DEFAULT_FEATURE_DECLARATIONS:
+            if not self._is_feature_enabled(declaration):
+                continue
+
+            dynamic_attr = getattr(declaration, dynamic_field)
+            if dynamic_attr:
+                add_paths(self._resolve_attr_path(dynamic_attr))
+            else:
+                add_paths(getattr(declaration, static_field))
+
+        return paths
 
     def _resolve_attr_path(self, attr_path: str):
         current = self
