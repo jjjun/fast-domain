@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from time import perf_counter
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
@@ -398,3 +400,72 @@ def test_assets_openapi_exposes_non_nullable_response_tags_and_tag_validation(
     )
     assert add_tag_name_schema["maxLength"] == 255
     assert add_tag_name_schema["pattern"] == r"^[^\r\n\t\x00-\x1f\x7f]+$"
+
+    bulk_pairs_schema = schemas["BulkRemoveAssetTagsRequest"]["properties"]["pairs"]
+    assert bulk_pairs_schema["maxItems"] == 100
+
+
+def test_assets_tags_bulk_remove_rejects_more_than_100_pairs(assets_api_client) -> None:
+    response = assets_api_client.post(
+        "/assets/tags/bulk-remove",
+        json={
+            "pairs": [
+                {"asset_item_id": index + 1, "tag_ids": [1]} for index in range(101)
+            ]
+        },
+    )
+
+    assert response.status_code == 422
+    assert "100" in response.text
+
+
+@pytest.mark.run_benchmark
+async def test_assets_tags_bulk_remove_100_assets_uses_fewer_than_ten_queries(
+    assets_api_client,
+    async_db_test,
+    record_property,
+) -> None:
+    tag_names = [f"bulk-tag-{index}" for index in range(5)]
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": f"Bulk Asset {index}",
+                "identity_key": f"bulk-query-count-{index}",
+                "tags": tag_names,
+            }
+            for index in range(100)
+        ],
+    )
+    tags = (
+        (await async_db_test.execute(select(AssetItemTagModel)))
+        .scalars()
+        .all()
+    )
+    tag_ids = [tag.id for tag in tags if tag.name in tag_names]
+    query_count = 0
+
+    def count_queries(*_args) -> None:
+        nonlocal query_count
+        query_count += 1
+
+    engine = async_db_test.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", count_queries)
+    try:
+        started_at = perf_counter()
+        response = assets_api_client.post(
+            "/assets/tags/bulk-remove",
+            json={
+                "pairs": [
+                    {"asset_item_id": asset.id, "tag_ids": tag_ids} for asset in assets
+                ]
+            },
+        )
+        elapsed = perf_counter() - started_at
+    finally:
+        event.remove(engine, "before_cursor_execute", count_queries)
+
+    assert response.status_code == 200
+    assert query_count < 10
+    record_property("bulk_remove_100_assets_latency_seconds", elapsed)
+    record_property("bulk_remove_100_assets_query_count", query_count)

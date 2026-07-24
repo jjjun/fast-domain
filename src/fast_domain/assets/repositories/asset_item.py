@@ -3,7 +3,7 @@ from typing import Optional
 
 from repom import AsyncBaseRepository, BaseRepository, FilterParams
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
@@ -80,6 +80,18 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
     def tag_load_options() -> list:
         return [selectinload(AssetItemModel.tags)]
 
+    @staticmethod
+    def bulk_detail_load_options() -> list:
+        """Load bulk-mutation response data without per-relationship queries."""
+        return [
+            joinedload(AssetItemModel.audio),
+            joinedload(AssetItemModel.image),
+            joinedload(AssetItemModel.video),
+            joinedload(AssetItemModel.youtube),
+            joinedload(AssetItemModel.link),
+            joinedload(AssetItemModel.tags),
+        ]
+
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
         return _build_asset_item_filters(self, params)
 
@@ -91,6 +103,22 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
             return None
 
         return await self.get_by("title", title, single=True)
+
+    async def get_by_ids(
+        self,
+        asset_ids: list[int],
+        *,
+        options: Optional[list] = None,
+    ) -> list[AssetItemModel]:
+        """Load asset items for a bulk operation in one query."""
+        if not asset_ids:
+            return []
+
+        stmt = self._base_select().where(self.model.id.in_(asset_ids))
+        if options:
+            stmt = stmt.options(*options)
+        result = await self.session.execute(stmt)
+        return list(result.scalars().unique().all())
 
     async def get_by_identity(
         self,

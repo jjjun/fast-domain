@@ -113,14 +113,23 @@ class AssetTagService:
             added_tags = []
             existing_tag_names = {tag.name for tag in asset.tags}
 
-            for tag_name in normalized_tag_names:
-                if tag_name in existing_tag_names:
-                    continue
+            requested_tag_names = [
+                tag_name
+                for tag_name in normalized_tag_names
+                if tag_name not in existing_tag_names
+            ]
+            existing_tags = await self.tag_repo.get_by_names(requested_tag_names)
+            tags_by_name = {tag.name: tag for tag in existing_tags}
+            missing_tag_names = [
+                tag_name for tag_name in requested_tag_names if tag_name not in tags_by_name
+            ]
+            created_tags = await self.tag_repo.create_many(missing_tag_names)
+            tags_by_name.update({tag.name: tag for tag in created_tags})
 
-                tag = await self.tag_repo.get_or_create(tag_name)
+            for tag_name in requested_tag_names:
+                tag = tags_by_name[tag_name]
                 asset.tags.append(tag)
                 added_tags.append(serialize_asset_tag(tag))
-                existing_tag_names.add(tag_name)
 
             await self.session.commit()
 
@@ -180,21 +189,39 @@ class AssetTagService:
     ) -> Dict[str, Any]:
         """Remove tag associations across multiple assets with partial success."""
         try:
+            merged_tag_ids_by_asset_id: dict[int, list[int]] = {}
+            asset_ids: list[int] = []
+            tag_ids: list[int] = []
+            for pair in pairs:
+                asset_id = pair["asset_item_id"]
+                if asset_id not in merged_tag_ids_by_asset_id:
+                    merged_tag_ids_by_asset_id[asset_id] = []
+                    asset_ids.append(asset_id)
+                for tag_id in pair["tag_ids"]:
+                    if tag_id not in merged_tag_ids_by_asset_id[asset_id]:
+                        merged_tag_ids_by_asset_id[asset_id].append(tag_id)
+                    if tag_id not in tag_ids:
+                        tag_ids.append(tag_id)
+
+            assets = await self.asset_repo.get_by_ids(
+                asset_ids,
+                options=AssetItemRepository.bulk_detail_load_options(),
+            )
+            assets_by_id = {asset.id: asset for asset in assets}
+            tags_by_id = {
+                tag.id: tag for tag in await self.tag_repo.get_by_ids(tag_ids)
+            }
+
             updated_items_by_id: dict[int, Dict[str, Any]] = {}
             failed_pairs: list[dict[str, Any]] = []
 
-            for pair in pairs:
-                asset_id = pair["asset_item_id"]
-                tag_ids = list(dict.fromkeys(pair["tag_ids"]))
-                asset = await self.asset_repo.get_by_id(
-                    asset_id,
-                    options=AssetItemRepository.detail_load_options(),
-                )
+            for asset_id, requested_tag_ids in merged_tag_ids_by_asset_id.items():
+                asset = assets_by_id.get(asset_id)
                 if not asset:
                     failed_pairs.append(
                         {
                             "asset_item_id": asset_id,
-                            "tag_ids": tag_ids,
+                            "tag_ids": requested_tag_ids,
                             "reason": "asset_not_found",
                         }
                     )
@@ -203,8 +230,8 @@ class AssetTagService:
                 asset_tags_by_id = {tag.id: tag for tag in asset.tags}
                 removed_any = False
 
-                for tag_id in tag_ids:
-                    tag = await self.tag_repo.get_by_id(tag_id)
+                for tag_id in requested_tag_ids:
+                    tag = tags_by_id.get(tag_id)
                     if not tag:
                         failed_pairs.append(
                             {
@@ -262,14 +289,17 @@ class AssetTagService:
             asset.tags.clear()
 
             added_tags = []
-            unique_tag_names = set()
+            unique_tag_names = list(dict.fromkeys(normalized_tag_names))
+            existing_tags = await self.tag_repo.get_by_names(unique_tag_names)
+            tags_by_name = {tag.name: tag for tag in existing_tags}
+            missing_tag_names = [
+                tag_name for tag_name in unique_tag_names if tag_name not in tags_by_name
+            ]
+            created_tags = await self.tag_repo.create_many(missing_tag_names)
+            tags_by_name.update({tag.name: tag for tag in created_tags})
 
-            for tag_name in normalized_tag_names:
-                if tag_name in unique_tag_names:
-                    continue
-                unique_tag_names.add(tag_name)
-
-                tag = await self.tag_repo.get_or_create(tag_name)
+            for tag_name in unique_tag_names:
+                tag = tags_by_name[tag_name]
                 asset.tags.append(tag)
                 added_tags.append(serialize_asset_tag(tag))
 

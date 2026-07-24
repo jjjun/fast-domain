@@ -284,6 +284,9 @@ inside one pair are ignored. The endpoint allows partial success: successful
 asset updates are returned in `updated_items`, while missing assets, missing
 tags, or missing associations are reported in `failed_pairs`.
 
+Bulk removal accepts at most 100 pairs per request. Split larger dashboard
+selections into multiple requests.
+
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`

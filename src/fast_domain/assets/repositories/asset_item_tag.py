@@ -1,6 +1,7 @@
 from typing import Optional
 
 from repom import AsyncBaseRepository, FilterParams
+from sqlalchemy import select
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.tag_names import normalize_asset_tag_name
@@ -29,6 +30,36 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
         if name is None:
             return None
         return await self.get_by("name", normalize_asset_tag_name(name), single=True)
+
+    async def get_by_ids(self, tag_ids: list[int]) -> list[AssetItemTagModel]:
+        """Load tags for a bulk operation in one query."""
+        if not tag_ids:
+            return []
+
+        result = await self.session.execute(
+            select(self.model).where(self.model.id.in_(tag_ids))
+        )
+        return list(result.scalars().all())
+
+    async def get_by_names(self, names: list[str]) -> list[AssetItemTagModel]:
+        """Load normalized tag names for a bulk operation in one query."""
+        if not names:
+            return []
+
+        result = await self.session.execute(
+            select(self.model).where(self.model.name.in_(names))
+        )
+        return list(result.scalars().all())
+
+    async def create_many(self, names: list[str]) -> list[AssetItemTagModel]:
+        """Create tags together so callers can flush once."""
+        if not names:
+            return []
+
+        tags = [self.model(name=name) for name in names]
+        self.session.add_all(tags)
+        await self.session.flush()
+        return tags
 
     async def get_or_create(self, name: str) -> AssetItemTagModel:
         """

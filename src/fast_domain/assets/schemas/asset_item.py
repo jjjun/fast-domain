@@ -216,7 +216,10 @@ class BulkRemoveAssetTagsRequest(BaseModel):
     pairs: list[AssetTagMutationPair] = Field(
         ...,
         min_length=1,
-        description="Asset/tag-id pairs to process. Each pair can partially fail.",
+        max_length=100,
+        description=(
+            "Up to 100 asset/tag-id pairs to process. Each pair can partially fail."
+        ),
     )
 
 

@@ -41,7 +41,8 @@ async def test_add_tags_skips_existing_names_and_serializes_result():
     asset.tags = [existing_tag]
 
     asset_repo.get_by_id = AsyncMock(return_value=asset)
-    tag_repo.get_or_create = AsyncMock(return_value=new_tag)
+    tag_repo.get_by_names = AsyncMock(return_value=[])
+    tag_repo.create_many = AsyncMock(return_value=[new_tag])
 
     result = await service.add_tags(10, ["featured", "new"])
 
@@ -64,11 +65,13 @@ async def test_add_tags_normalizes_names_before_lookup():
     asset.tags = []
 
     asset_repo.get_by_id = AsyncMock(return_value=asset)
-    tag_repo.get_or_create = AsyncMock(return_value=new_tag)
+    tag_repo.get_by_names = AsyncMock(return_value=[])
+    tag_repo.create_many = AsyncMock(return_value=[new_tag])
 
     result = await service.add_tags(10, [" Featured "])
 
-    tag_repo.get_or_create.assert_awaited_once_with("featured")
+    tag_repo.get_by_names.assert_awaited_once_with(["featured"])
+    tag_repo.create_many.assert_awaited_once_with(["featured"])
     assert result["added_tags"] == [{"id": 2, "name": "featured"}]
 
 
@@ -161,13 +164,8 @@ async def test_bulk_remove_tags_removes_associations_and_reports_failures():
     asset.tags = [tag_1, tag_2]
 
     asset_repo.get_by_id = AsyncMock(side_effect=[asset, None])
-    tag_repo.get_by_id = AsyncMock(
-        side_effect=[
-            tag_1,
-            tag_3,
-            None,
-        ]
-    )
+    asset_repo.get_by_ids = AsyncMock(return_value=[asset])
+    tag_repo.get_by_ids = AsyncMock(return_value=[tag_1, tag_3])
 
     result = await service.bulk_remove_tags(
         [
@@ -184,4 +182,37 @@ async def test_bulk_remove_tags_removes_associations_and_reports_failures():
         {"asset_item_id": 10, "tag_ids": [99], "reason": "tag_not_found"},
         {"asset_item_id": 404, "tag_ids": [1], "reason": "asset_not_found"},
     ]
+    asset_repo.get_by_ids.assert_awaited_once()
+    tag_repo.get_by_ids.assert_awaited_once_with([1, 3, 99])
+    asset_repo.get_by_id.assert_not_called()
+    tag_repo.get_by_id.assert_not_called()
+    session.commit.assert_awaited_once()
+
+
+async def test_bulk_remove_tags_merges_duplicate_asset_pairs_in_request_order():
+    service, asset_repo, tag_repo, session = _build_service()
+    first_tag = AssetItemTagModel(id=1, name="first")
+    second_tag = AssetItemTagModel(id=2, name="second")
+    asset = make_test_asset_item(
+        id=10,
+        title="Asset",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+    )
+    asset.tags = [first_tag, second_tag]
+    asset_repo.get_by_ids = AsyncMock(return_value=[asset])
+    tag_repo.get_by_ids = AsyncMock(return_value=[first_tag, second_tag])
+
+    result = await service.bulk_remove_tags(
+        [
+            {"asset_item_id": 10, "tag_ids": [1]},
+            {"asset_item_id": 10, "tag_ids": [2, 1]},
+        ]
+    )
+
+    assert asset.tags == []
+    assert [item["id"] for item in result["updated_items"]] == [10]
+    assert result["failed_pairs"] == []
+    tag_repo.get_by_ids.assert_awaited_once_with([1, 2])
     session.commit.assert_awaited_once()
