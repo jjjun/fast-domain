@@ -16,4 +16,7 @@ restore = task(track=True, api_enabled=True)(_restore)
 verify = task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 0})(_verify)
 verify_failed = task(track=True, arq_cron={"hour": 19, "minute": 0})(_verify_failed)
 
+for _task in (purge, restore, verify, verify_failed):
+    _task.__fast_domain_declaring_module__ = __name__
+
 __all__: list[str] = []

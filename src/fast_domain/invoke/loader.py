@@ -226,6 +226,7 @@ def _matching_task_packages(
 
 def _collect_tasks(module: object) -> list[tuple[str, Task]]:
     tasks_found: list[tuple[str, Task]] = []
+    module_name = getattr(module, "__name__", None)
 
     for attr_name in dir(module):
         if attr_name.startswith("_"):
@@ -233,10 +234,19 @@ def _collect_tasks(module: object) -> list[tuple[str, Task]]:
 
         attr = getattr(module, attr_name)
 
-        if isinstance(attr, Task):
+        if isinstance(attr, Task) and _is_task_declared_in_module(attr, module_name):
             tasks_found.append((attr_name, attr))
 
     return tasks_found
+
+
+def _is_task_declared_in_module(task_obj: Task, module_name: str | None) -> bool:
+    declaring_module = getattr(
+        task_obj,
+        "__fast_domain_declaring_module__",
+        getattr(task_obj.body, "__module__", None),
+    )
+    return declaring_module == module_name
 
 
 def _add_tasks_to_collection(

@@ -240,18 +240,15 @@ def migrate(c):
 
 ## Duplicate task exports
 
-The loader collects every public `invoke.Task` object it finds under configured
-task packages. If one module imports and re-exports a `Task` object from another
-module, the same object can be registered under multiple full task names.
+The loader collects a public `invoke.Task` only from the module that declares
+its task function. Re-exporting a task from a package `__init__.py` or a
+convenience module does not create another CLI, API, cron, random, on-demand,
+or worker task name.
 
-fast-domain keeps all discovered names for backward compatibility, but the API
-registry logs a warning when the same `Task` object identity appears under more
-than one full task name. Treat the warning as diagnostic: no task is removed and
-startup does not fail.
+Use the task's declaring module and its normal namespace as its canonical name.
+Distinct task objects may use the same function name when they are declared in
+different modules.
 
-To avoid accidental duplicates:
-
-- Do not re-export task objects from package `__init__.py` or convenience
-  modules unless the alias is intentional.
-- If a module exists only to support imports and should not be scanned for
-  tasks, set `__fast_domain_skip_task_collection__ = True` in that module.
+When a module deliberately creates a `Task` around a callable declared in a
+different module, it must set the task object's
+`__fast_domain_declaring_module__` attribute to its own module name.

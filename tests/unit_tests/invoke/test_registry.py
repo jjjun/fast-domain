@@ -192,48 +192,7 @@ class TestTaskRegistry:
         assert parameter["required"] is False
         assert parameter["default"] is None
 
-    def test_registry_warns_for_duplicate_task_exports(self, caplog):
-        @invoke_task
-        def cleanup(c):
-            pass
-
-        cleanup.api_enabled = True
-
-        collection = Collection()
-        collection.add_task(cleanup, name="cleanup")
-        ops_collection = Collection()
-        ops_collection.add_task(cleanup, name="cleanup-alias")
-        collection.add_collection(ops_collection, name="ops")
-
-        caplog.set_level("WARNING", logger="fast_domain")
-        with patch(
-            "fast_domain.invoke.loader.load_task_collection_from_config",
-            return_value=collection,
-        ):
-            snapshot = refresh_task_registry()
-
-        assert snapshot.tasks_by_name["cleanup"] is cleanup
-        assert snapshot.tasks_by_name["ops.cleanup-alias"] is cleanup
-        assert [metadata["name"] for metadata in snapshot.api_metadata_payload] == [
-            "cleanup",
-            "ops.cleanup-alias",
-        ]
-
-        duplicate_warnings = [
-            record
-            for record in caplog.records
-            if "Duplicate invoke task export detected" in record.message
-        ]
-        assert len(duplicate_warnings) == 1
-        warning_message = duplicate_warnings[0].message
-        assert "cleanup" in warning_message
-        assert "ops.cleanup-alias" in warning_message
-        assert "__fast_domain_skip_task_collection__" in warning_message
-
-    def test_registry_does_not_warn_for_distinct_tasks_with_same_function_name(
-        self,
-        caplog,
-    ):
+    def test_registry_keeps_distinct_tasks_with_same_function_name(self):
         def cleanup(c):
             pass
 
@@ -246,7 +205,6 @@ class TestTaskRegistry:
         ops_collection.add_task(second_cleanup, name="cleanup")
         collection.add_collection(ops_collection, name="ops")
 
-        caplog.set_level("WARNING", logger="fast_domain")
         with patch(
             "fast_domain.invoke.loader.load_task_collection_from_config",
             return_value=collection,
@@ -255,10 +213,6 @@ class TestTaskRegistry:
 
         assert snapshot.tasks_by_name["cleanup"] is first_cleanup
         assert snapshot.tasks_by_name["ops.cleanup"] is second_cleanup
-        assert not any(
-            "Duplicate invoke task export detected" in record.message
-            for record in caplog.records
-        )
 
     def test_registry_parameter_extraction_does_not_mutate_task_help(self):
         help_value = {"display_name": "Optional display name"}

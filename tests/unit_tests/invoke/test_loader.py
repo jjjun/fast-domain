@@ -254,14 +254,17 @@ class TestLoadTasksFromPackages:
 
         root_module = types.ModuleType("tasks")
         root_module.__file__ = "tasks/__init__.py"
+        root_task.body.__module__ = root_module.__name__
         root_module.root_task = root_task
 
         nested_module = types.ModuleType("tasks.ops")
         nested_module.__file__ = "tasks/ops.py"
+        nested_task.body.__module__ = nested_module.__name__
         nested_module.nested_task = nested_task
 
         unrelated_module = types.ModuleType("tasks_extra")
         unrelated_module.__file__ = "tasks_extra.py"
+        unrelated_task.body.__module__ = unrelated_module.__name__
         unrelated_module.unrelated_task = unrelated_task
 
         monkeypatch.setitem(loader.sys.modules, "tasks", root_module)
@@ -292,10 +295,12 @@ class TestLoadTasksFromPackages:
 
         deploy_module = types.ModuleType("project.tasks.ops.deploy")
         deploy_module.__file__ = "project/tasks/ops/deploy.py"
+        ship_release.body.__module__ = deploy_module.__name__
         deploy_module.ship_release = ship_release
 
         rollback_module = types.ModuleType("project.tasks.ops.rollback")
         rollback_module.__file__ = "project/tasks/ops/rollback.py"
+        rollback_release.body.__module__ = rollback_module.__name__
         rollback_module.rollback_release = rollback_release
 
         monkeypatch.setitem(
@@ -335,10 +340,12 @@ class TestLoadTasksFromPackages:
 
         alpha_module = types.ModuleType("alpha.tasks")
         alpha_module.__file__ = "alpha/tasks/__init__.py"
+        alpha_task.body.__module__ = alpha_module.__name__
         alpha_module.alpha_task = alpha_task
 
         beta_module = types.ModuleType("beta.tasks")
         beta_module.__file__ = "beta/tasks/__init__.py"
+        beta_task.body.__module__ = beta_module.__name__
         beta_module.beta_task = beta_task
 
         monkeypatch.setitem(loader.sys.modules, "alpha.tasks", alpha_module)
@@ -369,11 +376,13 @@ class TestLoadTasksFromPackages:
 
         public_module = types.ModuleType("project.tasks")
         public_module.__file__ = "project/tasks/__init__.py"
+        public_task.body.__module__ = public_module.__name__
         public_module.public_task = public_task
 
         skipped_module = types.ModuleType("project.tasks.ops")
         skipped_module.__file__ = "project/tasks/ops.py"
         skipped_module.__fast_domain_skip_task_collection__ = True
+        skipped_task.body.__module__ = skipped_module.__name__
         skipped_module.skipped_task = skipped_task
 
         monkeypatch.setitem(loader.sys.modules, "project.tasks", public_module)
@@ -390,3 +399,55 @@ class TestLoadTasksFromPackages:
 
         assert "public-task" in task_names
         assert "ops.skipped-task" not in task_names
+
+    def test_load_tasks_from_packages_ignores_re_exported_tasks(self, monkeypatch):
+        @task
+        def cleanup(c):
+            pass
+
+        package_module = types.ModuleType("project.tasks")
+        package_module.__file__ = "project/tasks/__init__.py"
+        package_module.cleanup = cleanup
+
+        cleanup_module = types.ModuleType("project.tasks.cleanup")
+        cleanup_module.__file__ = "project/tasks/cleanup.py"
+        cleanup.body.__module__ = cleanup_module.__name__
+        cleanup_module.cleanup = cleanup
+
+        monkeypatch.setitem(loader.sys.modules, "project.tasks", package_module)
+        monkeypatch.setitem(loader.sys.modules, "project.tasks.cleanup", cleanup_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        tasks = list_tasks_from_packages(["project.tasks"])
+
+        assert tasks == [("cleanup.cleanup", cleanup)]
+
+    def test_load_tasks_from_packages_accepts_deliberate_root_alias(self, monkeypatch):
+        @task
+        def server(c):
+            pass
+
+        package_module = types.ModuleType("project.tasks")
+        package_module.__file__ = "project/tasks/__init__.py"
+        server.__fast_domain_declaring_module__ = package_module.__name__
+        package_module.server = server
+
+        ops_module = types.ModuleType("project.tasks.ops")
+        ops_module.__file__ = "project/tasks/ops.py"
+        ops_module.__fast_domain_skip_task_collection__ = True
+        server.body.__module__ = ops_module.__name__
+        ops_module.server = server
+
+        monkeypatch.setitem(loader.sys.modules, "project.tasks", package_module)
+        monkeypatch.setitem(loader.sys.modules, "project.tasks.ops", ops_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        tasks = list_tasks_from_packages(["project.tasks"])
+
+        assert tasks == [("server", server)]

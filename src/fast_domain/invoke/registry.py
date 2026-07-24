@@ -48,8 +48,6 @@ _registry_snapshot: TaskRegistrySnapshot | None = None
 
 def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
     tasks_by_name: dict[str, Task] = {}
-    task_names_by_identity: dict[int, list[str]] = {}
-    task_by_identity: dict[int, Task] = {}
     api_metadata_payload: list[dict[str, Any]] = []
     cron_metadata: list[_metadata.TaskMetadata] = []
 
@@ -57,9 +55,6 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
         for task_name, task_obj in current.tasks.items():
             full_name = f"{prefix}.{task_name}" if prefix else task_name
             tasks_by_name[full_name] = task_obj
-            task_identity = id(task_obj)
-            task_names_by_identity.setdefault(task_identity, []).append(full_name)
-            task_by_identity.setdefault(task_identity, task_obj)
 
             api_enabled = bool(getattr(task_obj, "api_enabled", False))
             arq_cron_raw = getattr(task_obj, "arq_cron", None)
@@ -94,58 +89,12 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             _walk(sub_collection, new_prefix)
 
     _walk(collection, "")
-    _warn_duplicate_task_exports(task_names_by_identity, task_by_identity)
     return TaskRegistrySnapshot(
         collection=collection,
         tasks_by_name=tasks_by_name,
         api_metadata_payload=api_metadata_payload,
         cron_metadata=cron_metadata,
     )
-
-
-def _warn_duplicate_task_exports(
-    task_names_by_identity: dict[int, list[str]],
-    task_by_identity: dict[int, Task],
-) -> None:
-    for task_identity, task_names in task_names_by_identity.items():
-        if len(task_names) < 2:
-            continue
-
-        task_obj = task_by_identity[task_identity]
-        task_context = _describe_task_context(task_obj)
-        logger.warning(
-            "Duplicate invoke task export detected for %s: %s. "
-            "The same Task object is registered under multiple names; discovery "
-            "output is unchanged. If this is accidental, avoid re-exporting the "
-            "Task object or set __fast_domain_skip_task_collection__ = True on "
-            "re-export-only modules.",
-            task_context,
-            ", ".join(task_names),
-            extra={
-                "duplicate_task_names": list(task_names),
-                "task_context": task_context,
-            },
-        )
-
-
-def _describe_task_context(task_obj: Task) -> str:
-    body = getattr(task_obj, "body", None)
-    module_name = getattr(body, "__module__", None)
-    qualified_name = getattr(body, "__qualname__", None) or getattr(
-        body,
-        "__name__",
-        None,
-    )
-
-    if module_name and qualified_name:
-        return f"{module_name}.{qualified_name}"
-    if qualified_name:
-        return qualified_name
-
-    task_name = getattr(task_obj, "name", None)
-    return str(task_name or "<unknown task>")
-
-
 def build_task_registry() -> TaskRegistrySnapshot:
     from fast_domain.invoke.loader import load_task_collection_from_config
 
