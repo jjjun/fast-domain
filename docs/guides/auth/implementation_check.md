@@ -99,7 +99,6 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.cookie_samesite`
 - `auth.default_user_role`
 - `auth.allow_user_registration`
-- `auth.password_hash_scheme`
 - `auth.login_rate_limit_enabled`
 - `auth.login_rate_limit_window_seconds`
 - `auth.login_rate_limit_max_failed_by_email`

@@ -11,8 +11,8 @@ from fastapi_users import BaseUserManager, IntegerIDMixin
 from fastapi_users.password import PasswordHelper
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from pwdlib import PasswordHash
+from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
-from pwdlib.hashers.bcrypt import BcryptHasher
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,36 +29,27 @@ from fast_domain.auth.normalization import (
 logger = logging.getLogger(__name__)
 
 
-def build_password_helper_for_scheme(scheme: str) -> PasswordHelper:
-    """Build a PasswordHelper that hashes with the configured scheme.
-
-    Both configured modes keep verification support for Argon2 and Bcrypt so
-    existing hashes remain usable while new hashes follow the selected scheme.
-    """
-    normalized_scheme = scheme.strip().lower()
-    if normalized_scheme == "argon2":
-        hashers = (Argon2Hasher(), BcryptHasher())
-    elif normalized_scheme == "bcrypt":
-        hashers = (BcryptHasher(), Argon2Hasher())
-    else:
-        raise ValueError("password_hash_scheme must be one of: argon2, bcrypt")
-
-    return PasswordHelper(PasswordHash(hashers))
-
-
 @lru_cache(maxsize=1)
-def _get_password_helper_cached(scheme: str) -> PasswordHelper:
-    """Return a cached PasswordHelper for the given scheme."""
-    return build_password_helper_for_scheme(scheme)
+def _get_password_helper_cached() -> PasswordHelper:
+    """Return the cached Argon2id password helper.
+
+    The parameters use 3 iterations, 64 MiB of memory, 4 parallel threads,
+    a 32-byte hash, and a 16-byte random salt.
+    """
+    hasher = Argon2Hasher(
+        time_cost=3,
+        memory_cost=65536,
+        parallelism=4,
+        hash_len=32,
+        salt_len=16,
+    )
+    return PasswordHelper(PasswordHash((hasher,)))
 
 
 
 def get_password_helper() -> PasswordHelper:
-    """Return the configured PasswordHelper (cached per scheme)."""
-    runtime = load_auth_config_or_default()
-    scheme = runtime.auth.password_hash_scheme
-
-    return _get_password_helper_cached(scheme)
+    """Return the cached Argon2id password helper."""
+    return _get_password_helper_cached()
 
 
 def requires_admin_password_guard(role: str, default_admin_role: str | None) -> bool:
@@ -97,6 +88,13 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         super().__init__(user_db, password_helper)
         self.reset_password_token_secret = reset_password_token_secret
         self.verification_token_secret = verification_token_secret
+
+    async def authenticate(self, credentials):
+        """Authenticate credentials without accepting unsupported hash formats."""
+        try:
+            return await super().authenticate(credentials)
+        except UnknownHashError:
+            return None
 
     async def on_after_register(self, user: User, request: Optional[Request] = None):
         logger.info("User %s (%s) registered with role '%s'", user.id, user.email, user.role)

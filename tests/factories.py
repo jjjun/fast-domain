@@ -118,12 +118,10 @@ class UserFactory(BaseFactory):
             user = UserFactory.with_password("testpass123", email="test@test.com")
             user = UserFactory.with_password("admin123", role="admin", is_superuser=False)
         """
-        from fast_domain.auth.manager import build_password_helper_for_scheme
+        from fast_domain.auth.manager import get_password_helper
         from fast_domain.auth.models import User
-        from fast_domain.config import config
 
-        # Use the same password hashing scheme as the app
-        password_helper = build_password_helper_for_scheme(config.auth.password_hash_scheme)
+        password_helper = get_password_helper()
 
         # デフォルト値
         defaults = {

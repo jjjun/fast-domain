@@ -62,6 +62,15 @@ Admin-managed user creation is separate:
 - admin only
 - accepts explicit role selection for managed users
 
+## Password Hashing
+
+fast-domain uses Argon2id for all new passwords, including public registration,
+admin creation, and password resets. Its parameters are 3 iterations, 64 MiB
+of memory, 4 parallel threads, a 32-byte hash, and a 16-byte random salt.
+
+`config.auth.password_hash_scheme` was removed. Bcrypt hashes are not accepted;
+reset affected passwords before upgrading to this version.
+
 ## Bearer And Cookie
 
 The auth backend can enable Bearer, Cookie, or both.
