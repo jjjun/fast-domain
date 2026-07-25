@@ -33,6 +33,10 @@ class AssetLinkRegistry:
         *,
         asset_fk: str = "asset_item_id",
     ) -> None:
+        if getattr(model, "deleted_at", None) is None:
+            raise AttributeError(
+                f"{model.__name__} must define deleted_at for asset link cleanup"
+            )
         registration = AssetLinkRegistration(model=model, asset_fk=asset_fk)
         if registration not in self._registrations:
             self._registrations.append(registration)
@@ -119,20 +123,7 @@ class AssetLinkRegistry:
                 .values(deleted_at=deleted_at)
             )
 
-        is_deleted_column = getattr(model, "is_deleted", None)
-        if is_deleted_column is not None:
-            return (
-                update(model)
-                .where(
-                    asset_fk_column.in_(asset_ids),
-                    is_deleted_column.is_(False),
-                )
-                .values(is_deleted=True)
-            )
-
-        raise AttributeError(
-            f"{model.__name__} must define deleted_at or is_deleted for asset link cleanup"
-        )
+        raise AttributeError(f"{model.__name__} must define deleted_at for asset link cleanup")
 
     @staticmethod
     def _normalize_asset_ids(asset_ids: Iterable[int]) -> list[int]:

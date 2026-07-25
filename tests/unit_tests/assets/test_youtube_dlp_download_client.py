@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.assets.services.youtube_download_service import (
+from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
 )
 from fast_domain.config import config
@@ -36,7 +36,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
         assert kwargs["timeout"] == 123
 
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         side_effect=fake_run,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
@@ -68,7 +68,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
         ]
 
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         side_effect=fake_run,
     ):
         result = YoutubeDlpDownloadClient()._run_single(
@@ -92,7 +92,7 @@ def test_run_and_find_output_ignores_partial_and_metadata_files(tmp_path):
     large.write_bytes(b"large-output")
 
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         return_value=Mock(),
     ):
         result = client._run_and_find_output(
@@ -108,7 +108,7 @@ def test_run_and_find_output_reports_missing_binary(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "missing-ytdlp")
 
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         side_effect=FileNotFoundError(),
     ):
         with pytest.raises(RuntimeError, match="yt-dlp binary not found: missing-ytdlp"):
@@ -121,7 +121,7 @@ def test_run_and_find_output_reports_missing_binary(monkeypatch, tmp_path):
 
 def test_run_and_find_output_reports_timeout(tmp_path):
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         side_effect=subprocess.TimeoutExpired(cmd=["yt-dlp"], timeout=1),
     ):
         with pytest.raises(RuntimeError, match="yt-dlp download timed out"):
@@ -134,7 +134,7 @@ def test_run_and_find_output_reports_timeout(tmp_path):
 
 def test_run_and_find_output_reports_stderr_on_failure(tmp_path):
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         side_effect=subprocess.CalledProcessError(
             returncode=1,
             cmd=["yt-dlp"],
@@ -151,7 +151,7 @@ def test_run_and_find_output_reports_stderr_on_failure(tmp_path):
 
 def test_run_and_find_output_requires_output_file(tmp_path):
     with patch(
-        "fast_domain.assets.services.youtube_download_service.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
         return_value=Mock(),
     ):
         with pytest.raises(RuntimeError, match="did not produce an output file"):

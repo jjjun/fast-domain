@@ -20,6 +20,7 @@ from fast_domain.assets.models.asset_item import (
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.asset_source import normalize_asset_source
 from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.image_validation import (
@@ -85,12 +86,13 @@ class SyncAssetIngestionService:
         width: int = 0,
         height: int = 0,
         content_type: str | None = None,
-        source: str = "",
+        source: str | None = None,
     ) -> AssetItemModel:
         if not content:
             raise ValidationError("content is required")
         if not filename or not filename.strip():
             raise ValidationError("filename is required")
+        source = normalize_asset_source(source)
 
         clean_filename = filename.strip()
         resolved_content_type = content_type or mimetypes.guess_type(clean_filename)[0]
@@ -136,7 +138,7 @@ class SyncAssetIngestionService:
         metadata: dict[str, Any] | None = None,
         width: int = 0,
         height: int = 0,
-        source: str = "",
+        source: str | None = None,
     ) -> AssetItemModel:
         content, filename, content_type = self._download_image_bytes(url)
         merged_metadata = dict(metadata or {})
@@ -311,7 +313,7 @@ class SyncAssetIngestionService:
         note: str,
         metadata: dict[str, Any] | None,
         prepared: dict[str, Any],
-        source: str = "",
+        source: str,
     ) -> AssetItemModel:
         file_info = None
         try:

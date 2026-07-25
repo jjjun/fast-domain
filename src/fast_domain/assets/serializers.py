@@ -97,11 +97,6 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
             if asset.youtube.download_video_storage_path
             else None
         )
-        data["downloaded_at"] = (
-            asset.youtube.downloaded_at.isoformat()
-            if asset.youtube.downloaded_at
-            else None
-        )
         data["download_requested_at"] = (
             asset.youtube.download_requested_at.isoformat()
             if asset.youtube.download_requested_at

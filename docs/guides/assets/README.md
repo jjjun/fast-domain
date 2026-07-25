@@ -198,7 +198,7 @@ respect, not desired behaviour. The current semantics are pinned by
 | Admin API / admin UI (via fast-domain) | `"admin"` (set automatically) |
 | Consumer project domain services | e.g. `"ani_dani"`, `"voicescript"` (set by caller) |
 | Consumer project CLI / Invoke tasks | domain name fixed by each implementation |
-| Existing rows after migration | `""` — treated as "unknown / legacy" |
+| Existing rows after migration | `"legacy"` |
 
 ### fast-domain Default Behavior
 
@@ -224,8 +224,7 @@ service.create_or_link_image_from_bytes(
 )
 ```
 
-Omitting `source` leaves it as `""` (unknown). This is allowed for compatibility
-but should be avoided in new implementations.
+Omitting `source`, or passing blank whitespace, is rejected for new assets.
 
 ### create-or-link Behavior
 

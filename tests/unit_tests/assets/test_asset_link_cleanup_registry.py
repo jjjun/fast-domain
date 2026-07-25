@@ -57,11 +57,6 @@ class _CustomFkLinkModel:
     deleted_at = _Column("deleted_at")
 
 
-class _BooleanSoftDeleteLinkModel:
-    asset_item_id = _Column("asset_item_id")
-    is_deleted = _Column("is_deleted")
-
-
 class _SyncSession:
     def __init__(self, rowcounts):
         self.rowcounts = list(rowcounts)
@@ -112,23 +107,11 @@ def test_registry_registers_models_and_soft_deletes_with_bulk_update(
     assert isinstance(session.statements[0].values_payload["deleted_at"], datetime)
 
 
-def test_registry_soft_delete_supports_boolean_soft_delete_column(
-    monkeypatch: pytest.MonkeyPatch,
-):
+def test_registry_rejects_models_without_deleted_at():
     registry = AssetLinkRegistry()
-    registry.register(_BooleanSoftDeleteLinkModel)
-    session = _SyncSession([1])
-    monkeypatch.setattr(
-        "fast_domain.assets.cleanup.update",
-        lambda model: _ValuesStatement(model),
-    )
-
-    count = registry.soft_delete_for_asset(session, 10)
-
-    assert count == 1
-    assert ("in", "asset_item_id", [10]) in session.statements[0].filters
-    assert ("is", "is_deleted", False) in session.statements[0].filters
-    assert session.statements[0].values_payload == {"is_deleted": True}
+    model = type("BooleanSoftDeleteLink", (), {"asset_item_id": _Column("asset_item_id")})
+    with pytest.raises(AttributeError, match="must define deleted_at"):
+        registry.register(model)
 
 
 def test_registry_purges_registered_models_with_bulk_delete(monkeypatch: pytest.MonkeyPatch):

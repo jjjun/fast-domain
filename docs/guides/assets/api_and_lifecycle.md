@@ -109,7 +109,6 @@ it begins the item. It then sets `download_status="downloaded"` with
 `download_finished_at` on success, or `download_status="failed"` with
 `download_error` and `download_finished_at` on failure.
 
-`downloaded_at` is retained as a compatibility alias for successful downloads.
 New clients should use `download_finished_at` for lifecycle state.
 
 `PATCH /assets/youtubes/{item_id}/download` updates stored settings. When
@@ -270,17 +269,13 @@ used by the project model:
 Soft-delete contract:
 
 - `deleted_at` is the preferred fast-domain convention for project-owned link rows.
-- `is_deleted` is also supported by lifecycle, repository, and cleanup helpers
-  for compatibility with existing consumer models.
 - A model passed to helpers with `include_deleted=False` or registered in
-  `AssetLinkRegistry` must define at least one of `deleted_at` or `is_deleted`.
+  `AssetLinkRegistry` must define `deleted_at`.
   Missing both is treated as a model contract error instead of silently returning
   deleted rows.
 - If both columns exist, read/filter helpers prefer `deleted_at`.
 
-`AssetLinkRegistry` can soft-delete registered rows with either convention:
-`deleted_at` is set to the current UTC time, while `is_deleted` is set to
-`True`. Purge physically deletes rows by the configured asset foreign key. The
+`AssetLinkRegistry` sets `deleted_at` to the current UTC time. Purge physically deletes rows by the configured asset foreign key. The
 registry exposes single-asset and multiple-asset cleanup helpers:
 
 - `soft_delete_for_asset(session, asset_id)`

@@ -112,7 +112,7 @@ async def test_create_asset_enqueues_verification_after_create(monkeypatch: pyte
         enqueue_mock,
     )
 
-    result = await service.create_asset("audio", file=Mock())
+    result = await service.create_asset("audio", file=Mock(), source="unit")
 
     assert result is asset
     enqueue_mock.assert_awaited_once_with(asset)

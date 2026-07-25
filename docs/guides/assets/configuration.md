@@ -248,9 +248,8 @@ These helpers de-duplicate ids, use `asset_fk IN (...)`, and return the summed
 rowcount from all registered models. Empty id lists return `0` without issuing
 statements.
 
-Registered link models must expose the configured asset foreign key and either
-`deleted_at` or `is_deleted` for soft-delete cleanup. `deleted_at` is the
-preferred convention for new models; `is_deleted` is supported for compatibility.
+Registered link models must expose the configured asset foreign key and
+`deleted_at` for soft-delete cleanup.
 Models with neither column should not be registered because the cleanup registry
 will raise a model contract error instead of silently skipping soft-delete
 filtering.

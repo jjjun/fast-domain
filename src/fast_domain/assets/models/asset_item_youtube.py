@@ -194,12 +194,6 @@ class AssetItemYoutubeModel(BaseModelAuto):
         default=None,
         info={'description': 'Local path for a video-only downloaded file'}
     )
-    downloaded_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-        default=None,
-        info={'description': 'Last successful download timestamp'}
-    )
     download_requested_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

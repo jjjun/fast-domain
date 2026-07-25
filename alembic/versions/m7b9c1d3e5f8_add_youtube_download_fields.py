@@ -45,10 +45,6 @@ def upgrade() -> None:
     )
     op.add_column(
         "asset_item_youtubes",
-        sa.Column("downloaded_at", sa.DateTime(timezone=True), nullable=True),
-    )
-    op.add_column(
-        "asset_item_youtubes",
         sa.Column("download_attempted_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.add_column(
@@ -103,7 +99,6 @@ def downgrade() -> None:
     op.drop_column("asset_item_youtubes", "download_disabled_at")
     op.drop_column("asset_item_youtubes", "download_retry_count")
     op.drop_column("asset_item_youtubes", "download_attempted_at")
-    op.drop_column("asset_item_youtubes", "downloaded_at")
     op.drop_column("asset_item_youtubes", "download_video_storage_path")
     op.drop_column("asset_item_youtubes", "download_audio_storage_path")
     op.drop_column("asset_item_youtubes", "download_storage_path")

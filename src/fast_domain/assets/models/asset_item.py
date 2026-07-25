@@ -153,7 +153,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
     source: Mapped[str] = mapped_column(
         String(128),
         nullable=False,
-        default="",
+        default="legacy",
         info={"description": "Registration origin (e.g. domain name or process name)"},
     )
 

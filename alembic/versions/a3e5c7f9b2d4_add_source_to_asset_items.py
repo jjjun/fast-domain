@@ -25,7 +25,7 @@ def upgrade() -> None:
             "source",
             sa.String(128),
             nullable=False,
-            server_default="",
+            server_default="legacy",
         ),
     )
     op.alter_column("asset_items", "source", server_default=None)

@@ -31,6 +31,7 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
             filename="cover.png",
             group="anime",
             metadata={"source_domain": "ani_dani"},
+            source="ani_dani",
         )
         created_id = created.id
         created_storage_path = created.storage_path
@@ -41,6 +42,7 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
             content=image_bytes,
             filename="cover-copy.png",
             group="anime",
+            source="ani_dani",
         )
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
         rows = repo.find()
@@ -65,6 +67,7 @@ def test_create_or_link_image_from_bytes_persists_group_and_dimensions(configure
             filename="episode.png",
             group="anime",
             metadata={"source_kind": "episode_thumbnail"},
+            source="ani_dani",
         )
         asset_id = asset.id
 

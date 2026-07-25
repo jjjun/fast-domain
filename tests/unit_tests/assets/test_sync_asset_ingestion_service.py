@@ -48,6 +48,7 @@ def test_create_or_link_image_from_bytes_reuses_existing_active_asset(monkeypatc
     result = service.create_or_link_image_from_bytes(
         content=b"same-image",
         filename="cover.png",
+        source="unit",
     )
 
     assert result is existing
@@ -70,6 +71,7 @@ def test_create_or_link_image_from_bytes_rejects_existing_deleted_asset():
         service.create_or_link_image_from_bytes(
             content=b"same-image",
             filename="cover.png",
+            source="unit",
         )
 
 
@@ -105,6 +107,7 @@ def test_create_or_link_image_from_bytes_uploads_and_persists_new_asset(monkeypa
         filename="test.png",
         group="anime",
         metadata={"source_domain": "ani_dani"},
+        source="ani_dani",
         width=2,
         height=3,
     )
@@ -156,6 +159,7 @@ def test_create_or_link_image_from_bytes_deletes_uploaded_file_when_commit_fails
                 b"\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
             ),
             filename="test.png",
+            source="unit",
         )
 
     session.rollback.assert_called_once()
@@ -323,6 +327,7 @@ def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: p
         url="https://example.com/path/image.png",
         group="anime",
         metadata={"source_domain": "ani_dani"},
+        source="ani_dani",
     )
 
     assert result == "asset"
@@ -336,7 +341,7 @@ def test_create_or_link_image_from_url_delegates_downloaded_bytes(monkeypatch: p
         width=0,
         height=0,
         content_type="image/png",
-        source="",
+        source="ani_dani",
     )
 
 
@@ -387,7 +392,7 @@ def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.Mon
     assert result.source == "ani_dani"
 
 
-def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeypatch: pytest.MonkeyPatch):
+def test_create_or_link_image_from_bytes_rejects_blank_source(monkeypatch: pytest.MonkeyPatch):
     from fast_domain.assets.services.sync_asset_ingestion_service import (
         SyncAssetIngestionService,
     )
@@ -409,14 +414,14 @@ def test_create_or_link_image_from_bytes_source_defaults_to_empty_string(monkeyp
         ),
     )
 
-    result = service.create_or_link_image_from_bytes(
-        content=_MINIMAL_PNG,
-        filename="test.png",
-        width=2,
-        height=3,
-    )
-
-    assert result.source == ""
+    with pytest.raises(ValidationError, match="source is required"):
+        service.create_or_link_image_from_bytes(
+            content=_MINIMAL_PNG,
+            filename="test.png",
+            width=2,
+            height=3,
+            source="  ",
+        )
 
 
 def test_create_or_link_image_from_bytes_does_not_overwrite_source_on_existing_asset():

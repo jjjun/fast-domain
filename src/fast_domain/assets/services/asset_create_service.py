@@ -20,6 +20,7 @@ from fast_domain.assets.models.asset_item_youtube import (
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
+from fast_domain.assets.services.asset_source import normalize_asset_source
 from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.asset_verification_dispatcher import (
     AssetVerificationDispatcher,
@@ -43,6 +44,8 @@ class AssetCreateService:
     async def create_asset(self, asset_type: str, **kwargs: Any):
         if self.session is None:
             raise ServiceError("Async session is required for asset creation")
+
+        kwargs["source"] = normalize_asset_source(kwargs.get("source"))
 
         strategy = StrategyFactory.get_strategy(asset_type)
 
@@ -75,6 +78,7 @@ class AssetCreateService:
         download_requested: bool | None = None,
         download_mode: YoutubeDownloadMode | None = None,
     ) -> tuple[AssetItemModel, dict[str, Any]]:
+        source = normalize_asset_source(source)
         resolved_video_id = video_id or (
             YoutubeStrategy.extract_video_id(video_url) if video_url else None
         )
@@ -164,6 +168,7 @@ class AssetCreateService:
         meta_extra: dict[str, Any] | None = None,
         visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
     ) -> tuple[AssetItemModel, dict[str, Any]]:
+        source = normalize_asset_source(source)
         identity_type, identity_key = AssetIdentityService.build_link_identity(url)
         existing = AssetIdentityService.find_existing_asset(
             session,
@@ -237,8 +242,7 @@ class AssetCreateService:
         width: int = 0,
         height: int = 0,
     ) -> AssetItemModel:
-        if not source or not source.strip():
-            raise ValidationError("source is required for uploaded image asset")
+        source = normalize_asset_source(source)
         strategy = ImageStrategy()
         return await self._get_or_create_uploaded_file_asset(
             session,
@@ -273,8 +277,7 @@ class AssetCreateService:
         duration_ms: int = 0,
         codec: str = "",
     ) -> AssetItemModel:
-        if not source or not source.strip():
-            raise ValidationError("source is required for uploaded video asset")
+        source = normalize_asset_source(source)
         strategy = VideoStrategy()
         return await self._get_or_create_uploaded_file_asset(
             session,
@@ -312,7 +315,7 @@ class AssetCreateService:
         metadata: dict[str, Any] | None,
         type_data: dict[str, Any],
         visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
-        source: str = "",
+        source: str | None = None,
     ) -> AssetItemModel:
         from fast_domain.files import file_upload_service
 
@@ -320,6 +323,7 @@ class AssetCreateService:
             raise ServiceError("Async session is required for asset creation")
         if not file:
             raise ValidationError(f"file is required for {asset_type.value} asset")
+        source = normalize_asset_source(source)
 
         resolved_title, identity_type, identity_key, prepared_data = (
             await self._prepare_file_backed_asset_payload(
@@ -391,6 +395,7 @@ class AssetCreateService:
     ) -> AssetItemModel:
         if not file:
             raise ValidationError(f"file is required for {asset_type.value} asset")
+        source = normalize_asset_source(source)
 
         identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(
             file

@@ -313,7 +313,6 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     download_content_url: str | None = None
     download_audio_content_url: str | None = None
     download_video_content_url: str | None = None
-    downloaded_at: str | None = None
     download_requested_at: str | None = None
     download_started_at: str | None = None
     download_finished_at: str | None = None

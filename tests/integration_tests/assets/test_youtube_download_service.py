@@ -9,9 +9,11 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
-from fast_domain.assets.services.youtube_download_service import (
+from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
+)
+from fast_domain.assets.services.youtube_download_service import (
     YoutubeDownloadService,
     sanitize_download_error,
 )
@@ -254,7 +256,6 @@ def test_youtube_download_service_deletes_downloaded_media(
     youtube.download_video_storage_path = "assets/youtube/video.mp4"
     youtube.download_audio_size_bytes = len(b"audio")
     youtube.download_video_size_bytes = len(b"video")
-    youtube.downloaded_at = datetime.now(timezone.utc)
     youtube.download_started_at = datetime.now(timezone.utc)
     youtube.download_finished_at = datetime.now(timezone.utc)
     youtube.download_task_log_id = 123
@@ -275,7 +276,6 @@ def test_youtube_download_service_deletes_downloaded_media(
     assert youtube.download_video_storage_path is None
     assert youtube.download_audio_size_bytes == 0
     assert youtube.download_video_size_bytes == 0
-    assert youtube.downloaded_at is None
     assert youtube.download_started_at is None
     assert youtube.download_finished_at is None
     assert youtube.download_task_log_id is None
