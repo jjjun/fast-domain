@@ -20,7 +20,6 @@ from fast_domain.invoke.manager import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
     TaskLogManager,
     normalize_max_stored_message_chars,
-    redact_sensitive_text,
     sanitize_task_message,
 )
 from fast_domain.invoke.metadata import TaskMetadata
@@ -31,6 +30,7 @@ from fast_domain.invoke.registry import (
     refresh_task_registry,
 )
 from fast_domain.invoke.tracking import execute_with_task_log
+from fast_domain.redaction import redact_sensitive_text
 
 logger = get_logger(
     __name__.removeprefix("fast_domain."),

@@ -1,22 +1,36 @@
 """TaskLogManager: Unified TaskLog management for CLI and API execution paths"""
 
-import json
 import logging
-import threading
 import traceback
-from collections.abc import Mapping as MappingABC
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
+from fast_domain.invoke.duplicate_guard import (
+    TaskAlreadyRunningError,
+    TaskResourceBusyError,
+    acquire_duplicate_guards,
+)
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
-from fast_domain.redaction import (
-    redact_sensitive_text,
-    sanitize_traceback,
+from fast_domain.invoke.result_sanitization import (
+    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    MESSAGE_TRUNCATED_MARKER,  # noqa: F401
+    normalize_max_stored_message_chars,
+    sanitize_task_message,
+    sanitize_task_result,
+    truncate_task_message,  # noqa: F401
 )
+from fast_domain.invoke.stale_detection import (
+    ACTIVE_ARQ_JOB_STATUSES,
+    STALE_ARQ_JOB_STATUSES,
+    get_arq_job_statuses,
+    mark_stale_arq_log,
+    mark_stale_process_log,
+)
+from fast_domain.redaction import sanitize_traceback
 
 try:
     import psutil
@@ -25,12 +39,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
-MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
 CANCEL_DELIVERY_LAG_OPTION_KEY = "cancel_delivery_lag"
 _CANCEL_LAG_RATIO_THRESHOLD = 1.2
 _CANCEL_LAG_SECONDS_THRESHOLD = 30.0
-_JSON_SEPARATORS = (",", ":")
 
 TERMINAL_STATUSES = frozenset(
     {
@@ -38,130 +49,6 @@ TERMINAL_STATUSES = frozenset(
         TaskStatus.error.value,
     }
 )
-ACTIVE_ARQ_JOB_STATUSES = frozenset({"deferred", "queued", "in_progress"})
-STALE_ARQ_JOB_STATUSES = frozenset({"complete", "not_found"})
-_DUPLICATE_GUARD_LOCK = threading.Lock()
-_DUPLICATE_GUARD_LOCKS: dict[str, threading.Lock] = {}
-
-
-class TaskAlreadyRunningError(Exception):
-    """Task is already running"""
-
-    pass
-
-
-class TaskResourceBusyError(TaskAlreadyRunningError):
-    """A declared task resource is already held by another active task."""
-
-
-def truncate_task_message(
-    message: str,
-    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
-) -> str:
-    """Limit task output while preserving both the beginning and the end."""
-    if max_chars <= 0:
-        return ""
-    if len(message) <= max_chars:
-        return message
-
-    marker = MESSAGE_TRUNCATED_MARKER
-    if max_chars <= len(marker):
-        return marker[:max_chars]
-
-    available_chars = max_chars - len(marker)
-    head_chars = (available_chars + 1) // 2
-    tail_chars = available_chars // 2
-    tail = message[-tail_chars:] if tail_chars else ""
-    return message[:head_chars] + marker + tail
-
-
-def sanitize_task_message(
-    message: str,
-    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
-) -> str:
-    """Redact credentials and cap task output text."""
-    return truncate_task_message(redact_sensitive_text(message), max_chars)
-
-
-def _sanitize_json_strings(value: Any) -> Any:
-    if isinstance(value, str):
-        return redact_sensitive_text(value)
-    if isinstance(value, list):
-        return [_sanitize_json_strings(item) for item in value]
-    if isinstance(value, tuple):
-        return [_sanitize_json_strings(item) for item in value]
-    if isinstance(value, MappingABC):
-        return {key: _sanitize_json_strings(item) for key, item in value.items()}
-    return value
-
-
-def _compact_json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=_JSON_SEPARATORS)
-
-
-def _coerce_task_result_mapping(result: Any) -> dict[str, Any] | None:
-    if isinstance(result, MappingABC):
-        return dict(result)
-
-    to_dict = getattr(result, "to_dict", None)
-    if to_dict is None or not callable(to_dict):
-        return None
-
-    try:
-        mapped = to_dict()
-    except Exception as exc:
-        logger.warning("Failed to serialize task result via to_dict(): %s", exc)
-        return None
-
-    if not isinstance(mapped, MappingABC):
-        return None
-    return dict(mapped)
-
-
-def _truncate_result_json(result_json: str, max_chars: int) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "_truncated": True,
-        "json": truncate_task_message(result_json, max_chars),
-    }
-    while len(_compact_json(payload)) > max_chars and payload["json"]:
-        overflow = len(_compact_json(payload)) - max_chars
-        payload["json"] = payload["json"][: max(0, len(payload["json"]) - overflow - 1)]
-    return payload
-
-
-def sanitize_task_result(
-    result: Any,
-    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
-) -> dict[str, Any] | None:
-    """Return a JSON-safe task result mapping for TaskLog.option_json."""
-    mapped = _coerce_task_result_mapping(result)
-    if mapped is None:
-        return None
-
-    sanitized = _sanitize_json_strings(mapped)
-    try:
-        result_json = _compact_json(sanitized)
-    except (TypeError, ValueError):
-        return None
-
-    if max_chars <= 0:
-        return {"_truncated": True, "json": ""}
-    if len(result_json) <= max_chars:
-        return sanitized
-    return _truncate_result_json(result_json, max_chars)
-
-
-def normalize_max_stored_message_chars(value: Any) -> int:
-    """Return a usable stored-message cap, falling back on invalid config."""
-    if isinstance(value, bool):
-        return DEFAULT_MAX_STORED_MESSAGE_CHARS
-
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return DEFAULT_MAX_STORED_MESSAGE_CHARS
-
-
 def _coerce_positive_seconds(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
@@ -212,100 +99,6 @@ def _build_cancel_delivery_lag_payload(
         "threshold_seconds": _round_seconds(threshold_seconds),
         "warned": warned,
     }
-
-
-def _get_arq_job_status(arq_job_id: str) -> str | None:
-    """Return the current arq job status, or None when it cannot be checked."""
-    try:
-        from arq.jobs import (
-            default_queue_name,
-            in_progress_key_prefix,
-            result_key_prefix,
-            timestamp_ms,
-        )
-        from redis import Redis
-        from repom.config import config as repom_config
-
-        redis = Redis(
-            host=repom_config.redis.host,
-            port=repom_config.redis.port,
-            db=repom_config.redis.database,
-            password=repom_config.redis.password or None,
-        )
-        try:
-            with redis.pipeline(transaction=True) as pipeline:
-                pipeline.exists(result_key_prefix + arq_job_id)
-                pipeline.exists(in_progress_key_prefix + arq_job_id)
-                pipeline.zscore(default_queue_name, arq_job_id)
-                is_complete, is_in_progress, score = pipeline.execute()
-        finally:
-            redis.close()
-
-        if is_complete:
-            return "complete"
-        if is_in_progress:
-            return "in_progress"
-        if score:
-            return "deferred" if score > timestamp_ms() else "queued"
-        return "not_found"
-    except Exception as exc:
-        logger.warning(
-            "Failed to reconcile arq job %s; trusting TaskLog state: %s",
-            arq_job_id,
-            exc,
-        )
-        return None
-
-
-def _mark_stale_arq_log(log: TaskLog, *, now: datetime, arq_status: str) -> None:
-    log.status = TaskStatus.error.value
-    log.finished_at = now
-    log.error_type = "StaleArqJob"
-    log.message = (
-        f"Arq job '{log.arq_job_id}' is no longer active "
-        f"(status: {arq_status}); finalized stale TaskLog."
-    )
-
-
-def _mark_stale_process_log(log: TaskLog, *, now: datetime) -> None:
-    log.status = TaskStatus.error.value
-    log.finished_at = now
-    log.error_type = "StaleTaskProcess"
-    log.message = (
-        f"Task '{log.task_name}' process with PID {log.pid} is no longer running; "
-        "finalized stale TaskLog."
-    )
-
-
-def _get_duplicate_guard_lock(task_name: str) -> threading.Lock:
-    with _DUPLICATE_GUARD_LOCK:
-        lock = _DUPLICATE_GUARD_LOCKS.get(task_name)
-        if lock is None:
-            lock = threading.Lock()
-            _DUPLICATE_GUARD_LOCKS[task_name] = lock
-        return lock
-
-
-def _advisory_lock_key(task_name: str) -> int:
-    import hashlib
-
-    digest = hashlib.blake2b(
-        task_name.encode("utf-8"),
-        digest_size=8,
-        person=b"fastdom",
-    ).digest()
-    return int.from_bytes(digest, byteorder="big", signed=True)
-
-
-def _acquire_database_duplicate_guard(session: Any, task_name: str) -> None:
-    bind = session.get_bind()
-    if bind.dialect.name != "postgresql":
-        return
-
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(:lock_key)"),
-        {"lock_key": _advisory_lock_key(task_name)},
-    )
 
 
 class TaskLogManager:
@@ -407,14 +200,8 @@ class TaskLogManager:
             f"resource:{resource_key}" for resource_key in resource_keys
         ]
         if guard_keys:
-            guard_keys = sorted(set(guard_keys))
-            locks = [_get_duplicate_guard_lock(key) for key in guard_keys]
-            for lock in locks:
-                lock.acquire()
-            try:
-                with self._get_db_session() as session:
-                    for key in guard_keys:
-                        _acquire_database_duplicate_guard(session, key)
+            with self._get_db_session() as session:
+                with acquire_duplicate_guards(session, guard_keys):
                     repo = TaskLogRepository(session=session)
                     if self.check_duplicate:
                         self._raise_if_duplicate_is_active(repo, task_name, now=now)
@@ -427,9 +214,6 @@ class TaskLogManager:
                         now=now,
                         resource_keys=resource_keys,
                     )
-            finally:
-                for lock in reversed(locks):
-                    lock.release()
 
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
@@ -493,18 +277,18 @@ class TaskLogManager:
                     )
             except (psutil.NoSuchProcess, ProcessLookupError):
                 # Process doesn't exist, mark as error.
-                _mark_stale_process_log(prev_log, now=now)
+                mark_stale_process_log(prev_log, now=now)
             return
 
         if prev_log.arq_job_id:
-            arq_status = _get_arq_job_status(prev_log.arq_job_id)
+            arq_status = get_arq_job_statuses([prev_log.arq_job_id])[prev_log.arq_job_id]
             if arq_status in ACTIVE_ARQ_JOB_STATUSES:
                 raise TaskAlreadyRunningError(
                     f"Task '{task_name}' is already queued/running "
                     f"(arq_job_id: {prev_log.arq_job_id})"
                 )
             if arq_status in STALE_ARQ_JOB_STATUSES:
-                _mark_stale_arq_log(
+                mark_stale_arq_log(
                     prev_log,
                     now=now,
                     arq_status=arq_status,
@@ -747,13 +531,16 @@ class TaskLogManager:
 
                 running_names = set()
                 now = datetime.now(timezone.utc)
+                arq_statuses = get_arq_job_statuses(
+                    log.arq_job_id for log in logs if log.arq_job_id
+                )
                 for log in logs:
                     if log.arq_job_id:
-                        arq_status = _get_arq_job_status(log.arq_job_id)
+                        arq_status = arq_statuses[log.arq_job_id]
                         if arq_status in ACTIVE_ARQ_JOB_STATUSES:
                             running_names.add(log.task_name)
                         elif arq_status in STALE_ARQ_JOB_STATUSES:
-                            _mark_stale_arq_log(
+                            mark_stale_arq_log(
                                 log,
                                 now=now,
                                 arq_status=arq_status,
@@ -770,9 +557,9 @@ class TaskLogManager:
                             if process.is_running():
                                 running_names.add(log.task_name)
                             else:
-                                _mark_stale_process_log(log, now=now)
+                                mark_stale_process_log(log, now=now)
                         except (psutil.NoSuchProcess, ProcessLookupError):
-                            _mark_stale_process_log(log, now=now)
+                            mark_stale_process_log(log, now=now)
                     else:
                         # Without psutil, trust the DB state as-is
                         running_names.add(log.task_name)

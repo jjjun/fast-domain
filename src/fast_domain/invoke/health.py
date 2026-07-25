@@ -9,6 +9,7 @@ from typing import Any, Iterable
 
 from invoke import Task
 from repom.database import get_reusable_sync_transaction
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
@@ -67,28 +68,26 @@ def build_task_health_rollups(
 ) -> list[dict[str, Any]]:
     """Build one compact health row per task metadata payload."""
 
-    repo = TaskLogRepository(session=session)
     normalized_window_count = clamp_health_window_count(window_count)
     cutoff = _window_cutoff(window_hours)
     rows: list[dict[str, Any]] = []
+    payloads = [
+        payload
+        for payload in task_payloads
+        if not task_name or task_name in str(payload.get("name", ""))
+    ]
+    logs_by_name = _recent_logs_by_task_name(
+        session,
+        [str(payload.get("name", "")) for payload in payloads],
+        cutoff=cutoff,
+        limit=normalized_window_count,
+    )
 
-    for payload in task_payloads:
+    for payload in payloads:
         name = str(payload.get("name", ""))
-        if task_name and task_name not in name:
-            continue
-
-        filters = [TaskLog.task_name == name]
-        if cutoff is not None:
-            filters.append(TaskLog.created_at >= cutoff)
-
-        logs = repo.find(
-            filters=filters,
-            limit=normalized_window_count,
-            order_by=TaskLog.id.desc(),
-        )
         row = _build_task_health_row(
             payload,
-            logs,
+            logs_by_name.get(name, []),
             task_obj=(tasks_by_name or {}).get(name),
         )
         if only_anomalies and not row["has_anomaly"]:
@@ -96,6 +95,43 @@ def build_task_health_rollups(
         rows.append(row)
 
     return rows
+
+
+def _recent_logs_by_task_name(
+    session: Session,
+    task_names: list[str],
+    *,
+    cutoff: datetime | None,
+    limit: int,
+) -> dict[str, list[TaskLog]]:
+    """Load each task's recent TaskLogs with one windowed query."""
+    names = list(dict.fromkeys(task_names))
+    logs_by_name: dict[str, list[TaskLog]] = {name: [] for name in names}
+    if not names:
+        return logs_by_name
+
+    filters = [TaskLog.task_name.in_(names)]
+    if cutoff is not None:
+        filters.append(TaskLog.created_at >= cutoff)
+    ranked_logs = (
+        select(
+            TaskLog.id.label("id"),
+            func.row_number()
+            .over(partition_by=TaskLog.task_name, order_by=TaskLog.id.desc())
+            .label("row_number"),
+        )
+        .where(*filters)
+        .subquery()
+    )
+    logs = session.scalars(
+        select(TaskLog)
+        .join(ranked_logs, TaskLog.id == ranked_logs.c.id)
+        .where(ranked_logs.c.row_number <= limit)
+        .order_by(TaskLog.id.desc())
+    ).all()
+    for log in logs:
+        logs_by_name[log.task_name].append(log)
+    return logs_by_name
 
 
 def get_task_log_triage_payload(

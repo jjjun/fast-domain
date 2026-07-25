@@ -398,8 +398,8 @@ class TestTaskLogManagerCreate:
             )
 
         monkeypatch.setattr(
-            "fast_domain.invoke.manager._get_arq_job_status",
-            lambda arq_job_id: "not_found",
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: "not_found" for arq_job_id in arq_job_ids},
         )
 
         settings = {
@@ -487,8 +487,8 @@ class TestTaskLogManagerCreate:
             )
 
         monkeypatch.setattr(
-            "fast_domain.invoke.manager._get_arq_job_status",
-            lambda arq_job_id: "queued",
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: "queued" for arq_job_id in arq_job_ids},
         )
 
         settings = {
@@ -1374,8 +1374,8 @@ class TestTaskLogManagerGetRunningTaskNames:
             )
 
         monkeypatch.setattr(
-            "fast_domain.invoke.manager._get_arq_job_status",
-            lambda arq_job_id: "not_found",
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: "not_found" for arq_job_id in arq_job_ids},
         )
 
         running_names = TaskLogManager.get_running_task_names()
@@ -1403,8 +1403,8 @@ class TestTaskLogManagerGetRunningTaskNames:
             )
 
         monkeypatch.setattr(
-            "fast_domain.invoke.manager._get_arq_job_status",
-            lambda arq_job_id: "queued",
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: "queued" for arq_job_id in arq_job_ids},
         )
 
         running_names = TaskLogManager.get_running_task_names()
