@@ -10,6 +10,8 @@ import pytest_asyncio
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
 
+from fast_domain.testing.fixtures import auth_client_factory, test_client_factory  # noqa: F401
+
 # fmt: off
 from repom.testing import create_async_test_fixtures, create_test_fixtures
 
@@ -296,68 +298,6 @@ async def admin_user(async_db_test):
 
 
 @pytest.fixture
-def test_client_factory(db_test):
-    """Create sync test clients sharing the test database session."""
-    from fast_domain.testing import create_test_client
-
-    def _factory(app):
-        return create_test_client(app, db_test)
-
-    return _factory
-
-
-@pytest.fixture
-def auth_client_factory(async_db_test, db_test):
-    """認証付きTestClient factory
-
-    testing.pyのauth_client_factoryをconftest.pyで再エクスポート。
-    これにより全テストでauth_client_factoryが使用可能になる。
-
-    sync/async混在環境をサポート: db_testを自動的に使用して、
-    "database is locked"エラーを防止。
-
-    Usage:
-        def test_with_auth(auth_client_factory):
-            from fast_domain import create_app, load_routers
-            app = create_app(routers=load_routers())
-            client = auth_client_factory(app)
-            response = client.post("/auth/register", json={...})
-    """
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from fast_domain.testing import _clear_auth_overrides, create_auth_test_client
-
-    created_apps: list[FastAPI] = []
-
-    def _factory(
-        app: FastAPI,
-        auth_config: Optional[dict[str, Any]] = None,
-        sync_db_session: Optional[Any] = None,
-        transaction_dependency: Any | None = None,
-    ) -> TestClient:
-        # Use provided sync_db_session, or fall back to db_test
-        session_to_use = sync_db_session if sync_db_session is not None else db_test
-        client = create_auth_test_client(
-            app,
-            async_db_test,
-            auth_config,
-            sync_db_session=session_to_use,
-            transaction_dependency=transaction_dependency,
-        )
-        return client
-
-    def _teardown() -> None:
-        for app in created_apps:
-            _clear_auth_overrides(app)
-
-    try:
-        yield _factory
-    finally:
-        _teardown()
-
-
-@pytest.fixture
 def auth_api_client(auth_client_factory):
     """認証付きデフォルトアプリクライアント
 
@@ -457,9 +397,11 @@ def auth_client_factory_async(async_db_test):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from fast_domain.config import config
     from fast_domain.testing import _clear_auth_overrides, create_auth_test_client
 
     created_apps: list[FastAPI] = []
+    auth_enabled = config.auth.enable
 
     def _factory(
         app: FastAPI,
@@ -478,7 +420,7 @@ def auth_client_factory_async(async_db_test):
 
     def _teardown() -> None:
         for app in created_apps:
-            _clear_auth_overrides(app)
+            _clear_auth_overrides(app, auth_enabled=auth_enabled)
 
     try:
         yield _factory

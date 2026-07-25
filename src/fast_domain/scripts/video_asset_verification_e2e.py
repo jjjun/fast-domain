@@ -15,11 +15,25 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Sequence
 
 import httpx
 
 from fast_domain.config import config as fast_domain_config
+from fast_domain.scripts._asset_e2e_client import (
+    CheckFailure,
+    get_asset_item,
+    item as _item,
+    json_object as _json,
+    login,
+    parse_json_stdout,
+    probe_media_url,
+    purge_asset,
+    require_status as _require_status,
+    run_task_sync,
+    soft_delete_asset,
+    verify_purge_result,
+)
 
 CASE_NAMES = (
     "omitted-video",
@@ -30,10 +44,6 @@ CASE_NAMES = (
 )
 DEFAULT_CASES = ("omitted-video", "wrong-video", "unsupported-video")
 VIDEO_FINAL_STATUSES = {"verified", "mismatch"}
-
-
-class CheckFailure(RuntimeError):
-    """Raised when the runtime check fails."""
 
 
 @dataclass(frozen=True)
@@ -95,22 +105,6 @@ def parse_cases(raw_cases: str) -> list[str]:
             if value not in expanded:
                 expanded.append(value)
     return expanded
-
-
-def parse_json_stdout(stdout: str) -> dict[str, Any]:
-    """Parse the last non-empty stdout line as JSON."""
-    for line in reversed(stdout.splitlines()):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            parsed = json.loads(stripped)
-        except json.JSONDecodeError as exc:
-            raise CheckFailure(f"task stdout did not end with JSON: {stripped}") from exc
-        if not isinstance(parsed, dict):
-            raise CheckFailure("task stdout JSON must be an object")
-        return parsed
-    raise CheckFailure("task stdout is empty")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -206,39 +200,6 @@ def config_from_args(args: argparse.Namespace) -> CheckConfig:
         generate_fixtures=not args.no_generate_fixtures,
         ffmpeg_binary=args.ffmpeg_binary,
     )
-
-
-def _require_status(
-    response: httpx.Response,
-    expected: int | Iterable[int],
-    *,
-    label: str,
-) -> None:
-    expected_set = {expected} if isinstance(expected, int) else set(expected)
-    if response.status_code in expected_set:
-        return
-    body = response.text[:1000]
-    raise CheckFailure(
-        f"{label} failed: expected HTTP {sorted(expected_set)}, "
-        f"got {response.status_code}: {body}"
-    )
-
-
-def _json(response: httpx.Response, *, label: str) -> dict[str, Any]:
-    try:
-        data = response.json()
-    except ValueError as exc:
-        raise CheckFailure(f"{label} did not return JSON") from exc
-    if not isinstance(data, dict):
-        raise CheckFailure(f"{label} JSON response must be an object")
-    return data
-
-
-def _item(data: dict[str, Any], *, label: str) -> dict[str, Any]:
-    item = data.get("item")
-    if not isinstance(item, dict):
-        raise CheckFailure(f"{label} response did not include item object")
-    return item
 
 
 def _run_ffmpeg(command: list[str], *, label: str) -> None:
@@ -379,19 +340,6 @@ def ensure_fixtures(paths: FixturePaths, *, generate: bool, ffmpeg_binary: str) 
         paths.video_mov.write_bytes(b"not an mp4")
 
 
-def login(client: httpx.Client, *, email: str, password: str) -> None:
-    response = client.post(
-        "/auth/login",
-        data={"username": email, "password": password},
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    _require_status(response, 200, label="login")
-    data = _json(response, label="login")
-    access_token = data.get("access_token")
-    if isinstance(access_token, str) and access_token:
-        client.headers["Authorization"] = f"Bearer {access_token}"
-
-
 def ensure_assets_ready(client: httpx.Client) -> None:
     response = client.get("/info", params={"include_assets_fs": "false"})
     _require_status(response, 200, label="runtime info")
@@ -505,39 +453,12 @@ def create_unsupported_video(client: httpx.Client, *, path: Path, content_type: 
     print(f"      {path.name} rejected with HTTP {response.status_code}")
 
 
-def run_task_sync(
-    client: httpx.Client,
-    *,
-    task_name: str,
-    parameters: dict[str, Any],
-) -> dict[str, Any]:
-    response = client.post(
-        f"/tasks/{task_name}/run",
-        params={"mode": "sync"},
-        json={"parameters": parameters},
-    )
-    _require_status(response, 200, label=f"run task {task_name}")
-    data = _json(response, label=f"run task {task_name}")
-    if data.get("status") != "success":
-        raise CheckFailure(
-            f"task {task_name} did not succeed: "
-            f"{data.get('error_type', '')} {data.get('error_message', '')}"
-        )
-    return data
-
-
 def verify_asset(client: httpx.Client, *, asset_id: int) -> None:
     run_task_sync(
         client,
         task_name="assets.verify",
         parameters={"asset_ids": str(asset_id)},
     )
-
-
-def get_asset_item(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
-    response = client.get(f"/assets/items/{asset_id}")
-    _require_status(response, 200, label=f"read asset {asset_id}")
-    return _item(_json(response, label=f"read asset {asset_id}"), label=f"read asset {asset_id}")
 
 
 def assert_video_verified(item: dict[str, Any], *, expect_mismatch: bool = False) -> None:
@@ -561,51 +482,6 @@ def assert_audio_verified(item: dict[str, Any]) -> None:
     duration_ms = item.get("duration_ms")
     if not isinstance(duration_ms, int) or duration_ms <= 0:
         raise CheckFailure(f"audio duration_ms was not measured: {item}")
-
-
-def probe_media_url(client: httpx.Client, *, url: str, max_bytes: int) -> int:
-    total = 0
-    with client.stream("GET", url) as response:
-        _require_status(response, 200, label=f"media GET {url}")
-        for chunk in response.iter_bytes(chunk_size=min(max_bytes, 8192)):
-            if not chunk:
-                continue
-            total += len(chunk)
-            if total >= max_bytes:
-                break
-    if total <= 0:
-        raise CheckFailure(f"media endpoint returned no bytes: {url}")
-    return total
-
-
-def soft_delete_asset(client: httpx.Client, *, asset_id: int) -> None:
-    response = client.delete(f"/assets/items/{asset_id}")
-    _require_status(response, 200, label=f"soft delete asset {asset_id}")
-
-
-def purge_asset(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
-    data = run_task_sync(
-        client,
-        task_name="assets.purge",
-        parameters={"asset_ids": str(asset_id), "retention_days": 0},
-    )
-    return parse_json_stdout(str(data.get("stdout", "")))
-
-
-def verify_purge_result(result: dict[str, Any], *, asset_id: int) -> None:
-    if result.get("retention_days") != 0:
-        raise CheckFailure(f"purge did not use retention_days=0: {result}")
-    matching = [
-        item
-        for item in result.get("results", [])
-        if isinstance(item, dict) and item.get("asset_id") == asset_id
-    ]
-    if not matching:
-        raise CheckFailure(f"purge result did not include asset_id={asset_id}: {result}")
-    if matching[0].get("status") != "purged":
-        raise CheckFailure(f"asset_id={asset_id} was not purged: {matching[0]}")
-    if matching[0].get("file_deleted") is not True:
-        raise CheckFailure(f"asset_id={asset_id} did not report file_deleted=true")
 
 
 def cleanup_asset(
