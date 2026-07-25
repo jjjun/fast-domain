@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Query
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,5 +38,5 @@ async def get_runtime_info(
 
 @router.get("/info/fds", response_model=FileDescriptorInfoResponse)
 async def get_file_descriptor_info():
-    info = collect_file_descriptor_info()
+    info = await asyncio.to_thread(collect_file_descriptor_info)
     return info.to_dict()

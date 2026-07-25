@@ -6,9 +6,11 @@ Testing Guide: docs/guides/testing/README.md
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -27,15 +29,11 @@ from fast_domain.info.service import (
 
 @pytest.fixture(autouse=True)
 def clear_info_service_caches():
-    from fast_domain.info import service
+    from fast_domain.info.cache import reset_info_caches
 
-    service._task_log_count_cache = None
-    service._fs_stats_cache.clear()
-    service._runtime_info_cache.clear()
+    reset_info_caches()
     yield
-    service._task_log_count_cache = None
-    service._fs_stats_cache.clear()
-    service._runtime_info_cache.clear()
+    reset_info_caches()
 
 
 def _snapshot_arq_config():
@@ -623,7 +621,7 @@ async def test_collect_task_log_count_async_uses_12h_cache(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
-    from fast_domain.info import service
+    from fast_domain.info import cache, service
 
     second_result = Mock()
     second_result.scalar_one.return_value = 9
@@ -634,7 +632,7 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
     expired_now = (
         service.time.monotonic() - service._TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
     )
-    service._task_log_count_cache = (expired_now, 7)
+    cache.task_log_count_cache = (expired_now, 7)
 
     refreshed = await service._collect_task_log_count_async(session)
 
@@ -790,7 +788,9 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
 
     monkeypatch.setattr(service.time, "monotonic", fake_monotonic)
     monkeypatch.setattr(service.time, "time", fake_time)
-    monkeypatch.setattr(service, "_collect_directory_stats", fake_collect)
+    monkeypatch.setattr(
+        "fast_domain.info.collectors._collect_directory_stats", fake_collect
+    )
 
     (
         first_size,
@@ -1040,3 +1040,99 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
     assert first.response_cache_refresh_at != second.response_cache_refresh_at
     assert first.app.task_log_count == 1
     assert second.app.task_log_count == 2
+
+
+@pytest.mark.asyncio
+async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
+    from fast_domain.info import runtime_tools
+
+    def delayed_probe(**kwargs):
+        time.sleep(0.05)
+        return RuntimeToolInfo(
+            name=kwargs["name"],
+            configured_binary=kwargs["configured_binary"],
+            resolved_path=None,
+            available=False,
+            status="missing",
+        )
+
+    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", delayed_probe)
+
+    heartbeat = False
+
+    async def tick():
+        nonlocal heartbeat
+        await asyncio.sleep(0.01)
+        heartbeat = True
+
+    await asyncio.gather(runtime_tools.collect_youtube_download_info_async(), tick())
+
+    assert heartbeat is True
+
+
+@pytest.mark.asyncio
+async def test_youtube_tool_probes_run_concurrently(monkeypatch):
+    from fast_domain.info import runtime_tools
+
+    def delayed_probe(**kwargs):
+        time.sleep(0.08)
+        return RuntimeToolInfo(
+            name=kwargs["name"],
+            configured_binary=kwargs["configured_binary"],
+            resolved_path=None,
+            available=False,
+            status="missing",
+        )
+
+    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", delayed_probe)
+
+    started = time.perf_counter()
+    await runtime_tools.collect_youtube_download_info_async()
+
+    assert time.perf_counter() - started < 0.18
+
+
+@pytest.mark.asyncio
+async def test_collect_runtime_info_uses_single_flight_refresh(monkeypatch):
+    from fast_domain.info import service
+
+    refresh_calls = 0
+
+    async def delayed_refresh(*_args, **_kwargs):
+        nonlocal refresh_calls
+        refresh_calls += 1
+        await asyncio.sleep(0.02)
+        return _sample_runtime_info()
+
+    monkeypatch.setattr(service, "_refresh_runtime_info", delayed_refresh)
+
+    first, second = await asyncio.gather(
+        service.collect_runtime_info(include_assets_fs=True),
+        service.collect_runtime_info(include_assets_fs=True),
+    )
+
+    assert refresh_calls == 1
+    assert first is second
+
+
+@pytest.mark.asyncio
+async def test_file_descriptor_route_uses_thread_for_process_inspection(monkeypatch):
+    from fast_domain.info.api import routes
+
+    def delayed_collection():
+        time.sleep(0.05)
+        return _sample_fd_info()
+
+    monkeypatch.setattr(routes, "collect_file_descriptor_info", delayed_collection)
+
+    heartbeat = False
+
+    async def tick():
+        nonlocal heartbeat
+        await asyncio.sleep(0.01)
+        heartbeat = True
+
+    info, _ = await asyncio.gather(routes.get_file_descriptor_info(), tick())
+
+    assert heartbeat is True
+    assert info["pid"] == 123

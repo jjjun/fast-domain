@@ -53,15 +53,11 @@ def info_api_client(db_test, async_db_test) -> TestClient:
 
 @pytest.fixture(autouse=True)
 def clear_info_service_caches():
-    from fast_domain.info import service
+    from fast_domain.info.cache import reset_info_caches
 
-    service._task_log_count_cache = None
-    service._fs_stats_cache.clear()
-    service._runtime_info_cache.clear()
+    reset_info_caches()
     yield
-    service._task_log_count_cache = None
-    service._fs_stats_cache.clear()
-    service._runtime_info_cache.clear()
+    reset_info_caches()
 
 
 @pytest.mark.asyncio

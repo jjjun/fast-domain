@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import asyncio
+import re
+import shutil
+import subprocess
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+from fast_domain.config import config as fast_domain_config
+from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
+
+YT_DLP_STALE_VERSION_DAYS = 90
+FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = (6, 1, 1)
+
+
+def _first_output_line(text: str) -> str:
+    return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
+def _is_in_project_env(resolved_path: str) -> bool:
+    if sys.prefix == sys.base_prefix:
+        return False
+    try:
+        Path(resolved_path).resolve().relative_to(Path(sys.prefix).resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
+    try:
+        version_date = datetime.strptime(version, "%Y.%m.%d").date()
+    except ValueError:
+        return None
+    return ((today or date.today()) - version_date).days
+
+
+def _version_match_from_output(output: str, *, name: str) -> re.Match[str] | None:
+    if name == "yt-dlp":
+        match = re.fullmatch(r"(\d+(?:\.\d+)+)", output)
+        if match is not None:
+            return match
+    return re.search(
+        rf"\b{re.escape(name)}\s+version\s+(?:n)?(\d+(?:\.\d+)+)", output, re.IGNORECASE
+    )
+
+
+def _version_from_output(output: str, *, name: str) -> tuple[int, ...] | None:
+    match = _version_match_from_output(output, name=name)
+    return tuple(int(part) for part in match.group(1).split(".")) if match else None
+
+
+def _normalized_version_text(output: str, *, name: str) -> str | None:
+    match = _version_match_from_output(output, name=name)
+    return match.group(1) if match else None
+
+
+def _version_is_at_least(version: tuple[int, ...], minimum: tuple[int, ...]) -> bool:
+    length = max(len(version), len(minimum))
+    return version + (0,) * (length - len(version)) >= minimum + (0,) * (
+        length - len(minimum)
+    )
+
+
+def _collect_runtime_tool_info(
+    *,
+    name: str,
+    configured_binary: str,
+    version_args: list[str] | None = None,
+    minimum_version: tuple[int, ...] | None = None,
+    timeout_seconds: float = 3.0,
+) -> RuntimeToolInfo:
+    resolved_path = shutil.which(configured_binary)
+    if not resolved_path:
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            None,
+            False,
+            "missing",
+            error=f"Binary not found: {configured_binary}",
+        )
+    in_project_env = _is_in_project_env(resolved_path)
+    try:
+        completed = subprocess.run(
+            [resolved_path, *(version_args or ["--version"])],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            resolved_path,
+            False,
+            "unavailable",
+            in_project_env=in_project_env,
+            error=f"Version check timed out after {timeout_seconds:g}s",
+        )
+    except Exception as exc:
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            resolved_path,
+            False,
+            "unavailable",
+            in_project_env=in_project_env,
+            error=str(exc),
+        )
+    output = _first_output_line(completed.stdout) or _first_output_line(
+        completed.stderr
+    )
+    normalized_version = _normalized_version_text(output, name=name)
+    detected_version = _version_from_output(output, name=name)
+    age = _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
+    if completed.returncode != 0:
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            resolved_path,
+            False,
+            "unavailable",
+            in_project_env,
+            output,
+            normalized_version,
+            age,
+            error=output
+            or f"Version check failed with exit code {completed.returncode}",
+        )
+    minimum_version_text = (
+        ".".join(map(str, minimum_version)) if minimum_version else None
+    )
+    if minimum_version and detected_version is None:
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            resolved_path,
+            True,
+            "unknown_version",
+            in_project_env,
+            output,
+            normalized_version,
+            minimum_version=minimum_version_text,
+            error=f"Could not determine version from output; cannot verify the supported minimum {minimum_version_text}",
+        )
+    if minimum_version and not _version_is_at_least(detected_version, minimum_version):
+        return RuntimeToolInfo(
+            name,
+            configured_binary,
+            resolved_path,
+            True,
+            "below_minimum_version",
+            in_project_env,
+            output,
+            normalized_version,
+            minimum_version=minimum_version_text,
+            error=f"Version {output or 'unknown'} is below the supported minimum {minimum_version_text}",
+        )
+    return RuntimeToolInfo(
+        name,
+        configured_binary,
+        resolved_path,
+        True,
+        "ok",
+        in_project_env,
+        output,
+        normalized_version,
+        age,
+        minimum_version_text,
+    )
+
+
+def collect_verification_ffprobe_info() -> RuntimeToolInfo:
+    return _collect_runtime_tool_info(
+        name="ffprobe",
+        configured_binary=fast_domain_config.assets.verification_ffprobe_binary,
+        version_args=["-version"],
+        minimum_version=FFMPEG_MINIMUM_VERSION,
+    )
+
+
+def _youtube_tool_specs() -> list[dict[str, object]]:
+    assets = fast_domain_config.assets
+    return [
+        {
+            "name": "yt-dlp",
+            "configured_binary": getattr(
+                assets, "youtube_download_ytdlp_binary", "yt-dlp"
+            ),
+        },
+        {
+            "name": "ffmpeg",
+            "configured_binary": getattr(
+                assets, "youtube_download_ffmpeg_binary", "ffmpeg"
+            ),
+            "version_args": ["-version"],
+            "minimum_version": FFMPEG_MINIMUM_VERSION,
+        },
+        {
+            "name": "ffprobe",
+            "configured_binary": getattr(
+                assets, "youtube_download_ffprobe_binary", "ffprobe"
+            ),
+            "version_args": ["-version"],
+            "minimum_version": FFMPEG_MINIMUM_VERSION,
+        },
+    ]
+
+
+def collect_youtube_download_info() -> YoutubeDownloadInfo:
+    tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
+    enabled = bool(
+        getattr(fast_domain_config.assets, "youtube_download_enabled", False)
+    )
+    return YoutubeDownloadInfo(
+        enabled,
+        "disabled"
+        if not enabled
+        else "ok"
+        if all(tool.status == "ok" for tool in tools)
+        else "unavailable",
+        tools,
+    )
+
+
+async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
+    tools = await asyncio.gather(
+        *(
+            asyncio.to_thread(_collect_runtime_tool_info, **spec)
+            for spec in _youtube_tool_specs()
+        )
+    )
+    enabled = bool(
+        getattr(fast_domain_config.assets, "youtube_download_enabled", False)
+    )
+    return YoutubeDownloadInfo(
+        enabled,
+        "disabled"
+        if not enabled
+        else "ok"
+        if all(tool.status == "ok" for tool in tools)
+        else "unavailable",
+        list(tools),
+    )
