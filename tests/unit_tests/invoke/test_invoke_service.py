@@ -20,12 +20,14 @@ from fast_domain.invoke.registry import (
     get_task_registry,
 )
 from fast_domain.invoke.service import (
+    SyncTaskConcurrencyLimitError,
     TaskExecutionResult,
     TaskNotApiEnabledError,
     TaskNotFoundError,
     enqueue_invoke_task,
     enqueue_invoke_task_allowing_duplicate_task_log,
     execute_invoke_task,
+    execute_invoke_task_in_subprocess,
     execute_task_object,
     get_api_enabled_task_payloads,
     get_cron_configured_tasks,
@@ -688,6 +690,97 @@ class TestExecuteInvokeTask:
         assert "password=[REDACTED]" in result.stdout
         assert "Authorization: Bearer [REDACTED]" in result.stderr
         assert "token=[REDACTED]" in result.error_message
+
+    def test_execute_api_task_redacts_secret_split_across_writes(self, monkeypatch):
+        @invoke_task
+        def split_secret(c):
+            sys.stdout.write("password=")
+            sys.stdout.write("split-secret")
+
+        split_secret.api_enabled = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: split_secret,
+        )
+
+        result = execute_invoke_task("split.secret")
+
+        assert "split-secret" not in result.stdout
+        assert result.stdout == "password=[REDACTED]"
+
+    @pytest.mark.asyncio
+    async def test_sync_subprocess_uses_configured_timeout(self, monkeypatch):
+        @invoke_task
+        def sample(c):
+            pass
+
+        sample.api_enabled = True
+        calls = []
+
+        async def fake_execute(task, **kwargs):
+            calls.append((task, kwargs))
+            return TaskExecutionResult(status="success")
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: sample,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.subprocess_runner.execute_task_in_subprocess",
+            fake_execute,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.config.tasks.sync_timeout_seconds",
+            12.5,
+        )
+
+        result = await execute_invoke_task_in_subprocess("sample")
+
+        assert result.status == "success"
+        assert calls[0][1]["timeout_seconds"] == 12.5
+
+    @pytest.mark.asyncio
+    async def test_sync_concurrency_quota_is_checked_before_subprocess_start(
+        self,
+        monkeypatch,
+    ):
+        @invoke_task
+        def sample(c):
+            pass
+
+        sample.api_enabled = True
+        started = asyncio.Event()
+        release = asyncio.Event()
+        call_count = 0
+
+        async def fake_execute(task, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            started.set()
+            await release.wait()
+            return TaskExecutionResult(status="success")
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: sample,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.subprocess_runner.execute_task_in_subprocess",
+            fake_execute,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.config.tasks.sync_max_concurrency",
+            1,
+        )
+
+        first = asyncio.create_task(execute_invoke_task_in_subprocess("sample"))
+        await started.wait()
+        with pytest.raises(SyncTaskConcurrencyLimitError):
+            await execute_invoke_task_in_subprocess("sample")
+        release.set()
+        await first
+
+        assert call_count == 1
 
 
 class TestEnqueueInvokeTask:

@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import os
 import signal
+import threading
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -80,7 +81,13 @@ class TaskNotApiEnabledError(Exception):
     """Raised when an API request targets a non API-enabled task."""
 
 
+class SyncTaskConcurrencyLimitError(Exception):
+    """Raised when the synchronous task execution quota is exhausted."""
+
+
 TaskMetadataPayload = Dict[str, Any]
+_sync_execution_lock = threading.Lock()
+_active_sync_executions = 0
 
 
 @dataclass
@@ -209,13 +216,37 @@ async def execute_invoke_task_in_subprocess(
 
     normalized_kwargs = normalize_task_execution_parameters(task, kwargs)
 
-    return await execute_task_in_subprocess(
-        task,
-        task_name=task_name,
-        kwargs=normalized_kwargs,
-        require_api_enabled=True,
-        tracking_mode="api",
-    )
+    max_concurrency = max(1, int(config.tasks.sync_max_concurrency))
+    _acquire_sync_execution_slot(max_concurrency)
+    try:
+        return await execute_task_in_subprocess(
+            task,
+            task_name=task_name,
+            kwargs=normalized_kwargs,
+            require_api_enabled=True,
+            tracking_mode="api",
+            timeout_seconds=config.tasks.sync_timeout_seconds,
+        )
+    finally:
+        _release_sync_execution_slot()
+
+
+def _acquire_sync_execution_slot(max_concurrency: int) -> None:
+    global _active_sync_executions
+
+    with _sync_execution_lock:
+        if _active_sync_executions >= max_concurrency:
+            raise SyncTaskConcurrencyLimitError(
+                f"Synchronous task concurrency limit reached ({max_concurrency})"
+            )
+        _active_sync_executions += 1
+
+
+def _release_sync_execution_slot() -> None:
+    global _active_sync_executions
+
+    with _sync_execution_lock:
+        _active_sync_executions -= 1
 
 
 async def enqueue_invoke_task(task_name: str, **kwargs) -> Dict[str, Any]:

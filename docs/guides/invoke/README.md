@@ -64,6 +64,20 @@ parameter value with `shlex.quote` before interpolation.
   - 指定 task を API 経由で実行する（デフォルト: async）
   - `mode=async`: arq worker に enqueue し、`TaskEnqueueResponse` を返す
   - `mode=sync`: 同期実行し、完了まで待つ
+
+Synchronous execution runs in an isolated child process and is bounded by
+`config.tasks.sync_timeout_seconds` and
+`config.tasks.sync_max_concurrency`. A timeout returns HTTP 504, and an
+exhausted concurrency quota returns HTTP 429 before another child is started.
+Use queued `mode=async` execution for long-running tasks.
+When arq is unavailable, `mode=async` requests fall back to this synchronous
+path, so the same timeout and concurrency quota apply and may return HTTP 504 or
+HTTP 429.
+
+Captured stdout and stderr are retained independently up to
+`config.tasks.max_stored_message_chars`. When output is truncated, the retained
+head and tail use the existing `...[message truncated]...` marker and
+`TaskLog.option_json.output_truncation` records which stream was truncated.
 - `GET /tasks/logs`
   - TaskLog 一覧を返す
 - `GET /tasks/logs/{log_id}`

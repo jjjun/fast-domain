@@ -16,6 +16,8 @@ class TaskConfig:
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
     max_stored_message_chars: int = field(default=65536)
+    sync_timeout_seconds: float = field(default=300.0)
+    sync_max_concurrency: int = field(default=4)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)
@@ -167,6 +169,38 @@ config.tasks.enable_message_logging = False
 config.tasks.max_stored_message_chars = 65536
 config.tasks.max_stored_message_chars = 131072
 ```
+
+## sync_timeout_seconds
+
+Hard runtime limit, in seconds, for synchronous API task execution.
+
+**Default:** `300.0`
+
+```python
+config.tasks.sync_timeout_seconds = 120.0
+```
+
+When the limit is reached, fast-domain terminates the complete subprocess group,
+records timeout metadata in `TaskLog.option_json`, and returns HTTP 504. Prefer
+`mode=async` for long-running work.
+
+## sync_max_concurrency
+
+Maximum number of synchronous API task subprocesses running in one application
+process.
+
+**Default:** `4`
+
+```python
+config.tasks.sync_max_concurrency = 2
+```
+
+The quota is checked before a child process is started. Requests above the quota
+return HTTP 429. This limit is process-local; deployments with multiple
+application workers enforce it independently in each worker.
+When arq is unavailable, `mode=async` requests fall back to synchronous
+execution, so `sync_timeout_seconds` and `sync_max_concurrency` also apply to
+those requests and may return HTTP 504 or HTTP 429.
 
 ## check_duplicate
 

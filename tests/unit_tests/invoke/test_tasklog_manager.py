@@ -854,6 +854,48 @@ class TestTaskLogManagerUpdateSuccess:
         assert MESSAGE_TRUNCATED_MARKER in stored_result["json"]
 
 
+class TestTaskLogManagerExecutionMetadata:
+    def test_records_output_truncation_metadata(self):
+        _reset_task_logs_table()
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "max_stored_message_chars": 64,
+                "check_duplicate": False,
+            }
+        )
+        task_log_id = manager.create("test_task")
+
+        manager.record_output_truncation(
+            task_log_id,
+            stdout_truncated=True,
+            stderr_truncated=False,
+        )
+
+        assert _get_latest_task_log()["option_json"]["output_truncation"] == {
+            "max_chars_per_stream": 64,
+            "stdout": True,
+            "stderr": False,
+        }
+
+    def test_records_timeout_metadata(self):
+        _reset_task_logs_table()
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+        task_log_id = manager.create("test_task")
+
+        manager.record_timeout(task_log_id, 12.5)
+
+        assert _get_latest_task_log()["option_json"]["timeout"] == {
+            "timed_out": True,
+            "timeout_seconds": 12.5,
+        }
+
+
 class TestTaskLogManagerUpdateError:
     """Test TaskLogManager.update_error() method"""
 

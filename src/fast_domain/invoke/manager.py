@@ -398,6 +398,46 @@ class TaskLogManager:
             if log:
                 log.arq_job_id = arq_job_id
 
+    def record_output_truncation(
+        self,
+        task_log_id: int,
+        *,
+        stdout_truncated: bool,
+        stderr_truncated: bool,
+    ) -> None:
+        """Store deterministic metadata when captured task output was truncated."""
+        if not stdout_truncated and not stderr_truncated:
+            return
+
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if log and log.status not in TERMINAL_STATUSES:
+                option_json = dict(log.option_json or {})
+                option_json["output_truncation"] = {
+                    "max_chars_per_stream": self.max_stored_message_chars,
+                    "stdout": stdout_truncated,
+                    "stderr": stderr_truncated,
+                }
+                log.option_json = option_json
+
+    def record_timeout(self, task_log_id: int, timeout_seconds: Any) -> None:
+        """Store deterministic metadata for a hard execution timeout."""
+        timeout = _coerce_positive_seconds(timeout_seconds)
+        if timeout is None:
+            return
+
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if log and log.status not in TERMINAL_STATUSES:
+                option_json = dict(log.option_json or {})
+                option_json["timeout"] = {
+                    "timed_out": True,
+                    "timeout_seconds": timeout,
+                }
+                log.option_json = option_json
+
     def update_error(
         self, task_log_id: int, exception: BaseException, message: str
     ) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -17,10 +19,16 @@ from invoke import Task
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
+from fast_domain.invoke.io_capture import BoundedCaptureWriter
 from fast_domain.invoke.manager import (
     TaskAlreadyRunningError,
     TaskLogManager,
     TaskResourceBusyError,
+)
+from fast_domain.invoke.result_sanitization import (
+    DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    normalize_max_stored_message_chars,
+    sanitize_task_message,
 )
 from fast_domain.invoke.service import (
     TaskExecutionResult,
@@ -39,6 +47,12 @@ async def execute_task_in_subprocess(
     task_log_id: int | None = None,
     timeout_seconds: Any = None,
 ) -> TaskExecutionResult:
+    max_message_chars = normalize_max_stored_message_chars(
+        get_task_tracking_settings().get(
+            "max_stored_message_chars",
+            DEFAULT_MAX_STORED_MESSAGE_CHARS,
+        )
+    )
     temp_dir = Path(tempfile.mkdtemp(prefix="fast-domain-invoke-"))
     input_path = temp_dir / "input.json"
     task_log_id_path = temp_dir / "task-log-id"
@@ -67,6 +81,7 @@ async def execute_task_in_subprocess(
                 task_log_id=task_log_id,
                 task_log_id_path=task_log_id_path,
                 timeout_seconds=timeout_seconds,
+                max_message_chars=max_message_chars,
             )
         except NotImplementedError:
             # Some event loops (notably the Windows SelectorEventLoop used by
@@ -79,6 +94,7 @@ async def execute_task_in_subprocess(
                 task_log_id=task_log_id,
                 task_log_id_path=task_log_id_path,
                 timeout_seconds=timeout_seconds,
+                max_message_chars=max_message_chars,
             )
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -103,6 +119,7 @@ async def _run_via_async_subprocess(
     task_log_id: int | None,
     task_log_id_path: Path,
     timeout_seconds: Any,
+    max_message_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
 ) -> TaskExecutionResult:
     process = await asyncio.create_subprocess_exec(
         *command,
@@ -111,15 +128,30 @@ async def _run_via_async_subprocess(
         **get_subprocess_process_group_kwargs(),
     )
 
+    execution = asyncio.create_task(
+        _communicate_incrementally(process, max_message_chars)
+    )
     try:
-        stdout, stderr = await process.communicate()
+        if timeout_seconds is None:
+            stdout, stderr = await asyncio.shield(execution)
+        else:
+            stdout, stderr = await asyncio.wait_for(
+                asyncio.shield(execution),
+                timeout=float(timeout_seconds),
+            )
     except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
         request_task_cancellation(process)
-        with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(process.wait(), timeout=5)
+        with suppress(asyncio.CancelledError, asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(execution), timeout=5)
         if process.returncode is None:
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(process.wait(), timeout=5)
+        if not execution.done() or process.returncode is None:
             kill_process_group(process)
-            await process.wait()
+            if process.returncode is None:
+                await process.wait()
+        with suppress(Exception, asyncio.CancelledError):
+            await execution
         cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
         if cancelled_task_log_id is not None:
             mark_task_log_cancelled(
@@ -130,13 +162,53 @@ async def _run_via_async_subprocess(
         raise
 
     try:
-        _raise_for_returncode(process.returncode, stdout, stderr)
+        _raise_for_returncode(
+            process.returncode,
+            stdout,
+            stderr,
+            max_chars=max_message_chars,
+        )
     except InvokeSubprocessError as exc:
         failed_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
         if failed_task_log_id is not None:
             mark_task_log_failed(failed_task_log_id, exc)
         raise
     return _load_result_payload(output_path)
+
+
+async def _communicate_incrementally(
+    process: Any,
+    max_chars: int,
+) -> tuple[bytes, bytes]:
+    if (
+        not hasattr(process, "stdout")
+        or process.stdout is None
+        or not hasattr(process, "stderr")
+        or process.stderr is None
+    ):
+        return await process.communicate()
+
+    stdout_writer = BoundedCaptureWriter(max_chars)
+    stderr_writer = BoundedCaptureWriter(max_chars)
+    stdout_task = asyncio.create_task(
+        _drain_async_stream(process.stdout, stdout_writer)
+    )
+    stderr_task = asyncio.create_task(
+        _drain_async_stream(process.stderr, stderr_writer)
+    )
+    await process.wait()
+    await asyncio.gather(stdout_task, stderr_task)
+    return stdout_writer.getvalue().encode(), stderr_writer.getvalue().encode()
+
+
+async def _drain_async_stream(stream: Any, writer: BoundedCaptureWriter) -> None:
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    while True:
+        chunk = await stream.read(65536)
+        if not chunk:
+            break
+        writer.write(decoder.decode(chunk))
+    writer.write(decoder.decode(b"", final=True))
 
 
 async def _run_via_thread_subprocess(
@@ -146,12 +218,19 @@ async def _run_via_thread_subprocess(
     task_log_id: int | None,
     task_log_id_path: Path,
     timeout_seconds: Any,
+    max_message_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
 ) -> TaskExecutionResult:
     loop = asyncio.get_running_loop()
-    runner = BlockingSubprocessRunner(command)
+    runner = BlockingSubprocessRunner(command, max_chars=max_message_chars)
     completed_future = loop.run_in_executor(None, runner.run)
     try:
-        completed = await asyncio.shield(completed_future)
+        if timeout_seconds is None:
+            completed = await asyncio.shield(completed_future)
+        else:
+            completed = await asyncio.wait_for(
+                asyncio.shield(completed_future),
+                timeout=float(timeout_seconds),
+            )
     except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
         runner.request_cancellation()
         with suppress(asyncio.TimeoutError):
@@ -170,7 +249,12 @@ async def _run_via_thread_subprocess(
         raise
 
     try:
-        _raise_for_returncode(completed.returncode, completed.stdout, completed.stderr)
+        _raise_for_returncode(
+            completed.returncode,
+            completed.stdout,
+            completed.stderr,
+            max_chars=max_message_chars,
+        )
     except InvokeSubprocessError as exc:
         failed_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
         if failed_task_log_id is not None:
@@ -179,9 +263,30 @@ async def _run_via_thread_subprocess(
     return _load_result_payload(output_path)
 
 
+def _drain_blocking_stream(stream: Any, writer: BoundedCaptureWriter) -> None:
+    if stream is None:
+        return
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    try:
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                break
+            writer.write(decoder.decode(chunk))
+        writer.write(decoder.decode(b"", final=True))
+    finally:
+        stream.close()
+
+
 class BlockingSubprocessRunner:
-    def __init__(self, command: list[str]):
+    def __init__(
+        self,
+        command: list[str],
+        *,
+        max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    ):
         self.command = command
+        self.max_chars = max_chars
         self.process: subprocess.Popen[bytes] | None = None
 
     @property
@@ -197,12 +302,30 @@ class BlockingSubprocessRunner:
             stderr=subprocess.PIPE,
             **get_subprocess_process_group_kwargs(),
         )
-        stdout, stderr = self.process.communicate()
+        stdout_writer = BoundedCaptureWriter(self.max_chars)
+        stderr_writer = BoundedCaptureWriter(self.max_chars)
+        threads = [
+            threading.Thread(
+                target=_drain_blocking_stream,
+                args=(self.process.stdout, stdout_writer),
+                daemon=True,
+            ),
+            threading.Thread(
+                target=_drain_blocking_stream,
+                args=(self.process.stderr, stderr_writer),
+                daemon=True,
+            ),
+        ]
+        for thread in threads:
+            thread.start()
+        self.process.wait()
+        for thread in threads:
+            thread.join()
         return subprocess.CompletedProcess(
             self.command,
             self.process.returncode,
-            stdout,
-            stderr,
+            stdout_writer.getvalue().encode(),
+            stderr_writer.getvalue().encode(),
         )
 
     def terminate(self) -> None:
@@ -226,13 +349,23 @@ def _raise_for_returncode(
     returncode: int | None,
     stdout: bytes | None,
     stderr: bytes | None,
+    *,
+    max_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
 ) -> None:
     if returncode == 0:
         return
+    stdout_text = sanitize_task_message(
+        (stdout or b"").decode(errors="replace"),
+        max_chars,
+    )
+    stderr_text = sanitize_task_message(
+        (stderr or b"").decode(errors="replace"),
+        max_chars,
+    )
     raise InvokeSubprocessError(
         "Invoke subprocess failed "
-        f"(exit={returncode}, stdout={(stdout or b'').decode(errors='replace')!r}, "
-        f"stderr={(stderr or b'').decode(errors='replace')!r})"
+        f"(exit={returncode}, stdout={stdout_text!r}, "
+        f"stderr={stderr_text!r})"
     )
 
 
@@ -273,9 +406,16 @@ def mark_task_log_cancelled(
     manager.update_error(
         task_log_id,
         exception,
-        "Arq invoke job was cancelled",
+        (
+            f"Invoke task timed out after {float(timeout_seconds):g} seconds"
+            if isinstance(exception, asyncio.TimeoutError)
+            and timeout_seconds is not None
+            else "Arq invoke job was cancelled"
+        ),
     )
-    if timeout_seconds is not None:
+    if isinstance(exception, asyncio.TimeoutError):
+        manager.record_timeout(task_log_id, timeout_seconds)
+    elif timeout_seconds is not None:
         manager.record_cancel_delivery_lag(
             task_log_id,
             exception,
@@ -312,8 +452,7 @@ def request_task_cancellation(process: Any) -> None:
 
 
 def kill_process_group(process: Any) -> None:
-    if process.returncode is not None:
-        return
+    # Kill after reaping too: grandchildren may still hold the output pipes open.
     if is_windows():
         kill_windows_process_tree(process)
         return

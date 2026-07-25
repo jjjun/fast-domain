@@ -56,7 +56,10 @@ def execute_with_task_log(
         )
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
 
-    with capture_io(tee=tee) as captured:
+    with capture_io(
+        tee=tee,
+        max_chars=task_log_manager.max_stored_message_chars,
+    ) as captured:
         try:
             result = task_callable()
 
@@ -65,6 +68,11 @@ def execute_with_task_log(
                     active_task_log_id,
                     captured.get_combined(),
                     result=result,
+                )
+                task_log_manager.record_output_truncation(
+                    active_task_log_id,
+                    stdout_truncated=captured.stdout.truncated,
+                    stderr_truncated=captured.stderr.truncated,
                 )
 
             return TrackedExecutionOutcome(
@@ -83,6 +91,11 @@ def execute_with_task_log(
                         active_task_log_id,
                         exc,
                         captured.get_combined(),
+                    )
+                    task_log_manager.record_output_truncation(
+                        active_task_log_id,
+                        stdout_truncated=captured.stdout.truncated,
+                        stderr_truncated=captured.stderr.truncated,
                     )
                 except Exception as update_error:
                     logger.warning(

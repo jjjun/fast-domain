@@ -1,5 +1,6 @@
 """Task logging endpoints."""
 
+import asyncio
 from typing import List, Union
 
 from basekit.logging import get_logger
@@ -31,6 +32,7 @@ from fast_domain.invoke.schemas import (
     TaskMetadataResponse,
 )
 from fast_domain.invoke.service import (
+    SyncTaskConcurrencyLimitError,
     TaskNotApiEnabledError,
     TaskNotFoundError,
     enqueue_invoke_task,
@@ -166,6 +168,19 @@ def create_task_router() -> APIRouter:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
+            )
+        except SyncTaskConcurrencyLimitError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail=(
+                    "Synchronous task execution timed out after "
+                    f"{config.tasks.sync_timeout_seconds:g} seconds"
+                ),
             )
         except Exception:
             logger.exception("Task execution failed for task_name=%s", task_name)

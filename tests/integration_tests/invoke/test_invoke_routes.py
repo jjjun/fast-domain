@@ -20,6 +20,7 @@ from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
 from fast_domain.invoke.service import (
+    SyncTaskConcurrencyLimitError,
     TaskExecutionResult,
     TaskNotApiEnabledError,
     TaskNotFoundError,
@@ -847,6 +848,34 @@ def test_post_invoke_tasks_run_async_falls_back_to_sync_when_arq_disabled(client
     }
     assert "arq_job_id" not in response.json()
     mock_execute.assert_called_once_with("backup")
+
+
+def test_post_invoke_tasks_run_sync_returns_gateway_timeout(client):
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess",
+        side_effect=asyncio.TimeoutError,
+    ):
+        response = client.post(
+            "/tasks/backup/run?mode=sync",
+            json={"parameters": {}},
+        )
+
+    assert response.status_code == 504
+    assert "timed out" in response.json()["detail"]
+
+
+def test_post_invoke_tasks_run_sync_rejects_exhausted_concurrency_quota(client):
+    with patch(
+        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess",
+        side_effect=SyncTaskConcurrencyLimitError("quota exhausted"),
+    ):
+        response = client.post(
+            "/tasks/backup/run?mode=sync",
+            json={"parameters": {}},
+        )
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == "quota exhausted"
 
 
 @pytest.mark.asyncio

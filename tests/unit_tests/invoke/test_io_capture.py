@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
 
-from fast_domain.invoke.io_capture import _Tee, capture_io
+from fast_domain.invoke.io_capture import BoundedCaptureWriter, _Tee, capture_io
+from fast_domain.invoke.result_sanitization import truncate_task_message
 
 
 class _OriginalStream:
@@ -112,3 +114,56 @@ def test_capture_io_isolates_concurrent_thread_output():
     assert "task-b:0" in second_output
     assert "task-b:49" in second_output
     assert "task-a:" not in second_output
+
+
+@pytest.mark.parametrize(
+    ("max_chars", "value"),
+    [
+        (64, "below limit"),
+        (64, "x" * 64),
+        (64, "head-" + ("x" * 100) + "-tail"),
+        (8, "x" * 100),
+        (0, "x"),
+    ],
+)
+def test_bounded_capture_matches_task_message_truncation(max_chars, value):
+    writer = BoundedCaptureWriter(max_chars)
+
+    for offset in range(0, len(value), 7):
+        writer.write(value[offset : offset + 7])
+
+    assert writer.getvalue() == truncate_task_message(value, max_chars)
+    assert writer.truncated is (len(value) > max_chars)
+
+
+def test_bounded_capture_preserves_split_writes_and_return_lengths():
+    writer = BoundedCaptureWriter(64)
+
+    assert writer.write("head-secret") == len("head-secret")
+    assert writer.write("-middle-" + ("x" * 100)) == len("-middle-" + ("x" * 100))
+    assert writer.write("-tail-secret") == len("-tail-secret")
+
+    assert writer.getvalue() == truncate_task_message(
+        "head-secret-middle-" + ("x" * 100) + "-tail-secret",
+        64,
+    )
+
+
+def test_bounded_capture_fileno_matches_stringio():
+    writer = BoundedCaptureWriter(64)
+
+    with pytest.raises(io.UnsupportedOperation):
+        writer.fileno()
+
+
+def test_capture_io_bounds_stdout_and_stderr_independently():
+    with capture_io(max_chars=64) as captured:
+        print("stdout-" + ("o" * 100) + "-tail")
+        print("stderr-" + ("e" * 100) + "-tail", file=sys.stderr)
+
+    assert captured.stdout.getvalue().startswith("stdout-")
+    assert captured.stdout.getvalue().endswith("-tail\n")
+    assert captured.stderr.getvalue().startswith("stderr-")
+    assert captured.stderr.getvalue().endswith("-tail\n")
+    assert len(captured.stdout.getvalue()) == 64
+    assert len(captured.stderr.getvalue()) == 64

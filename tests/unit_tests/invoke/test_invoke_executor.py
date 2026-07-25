@@ -188,6 +188,37 @@ def test_executor_captures_output():
     assert "stderr line" in log["message"]
 
 
+def test_executor_records_bounded_stream_truncation():
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = True
+    config.tasks.max_stored_message_chars = 64
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    @task(track=True)
+    def noisy_task(ctx):
+        print("stdout-" + ("o" * 100) + "-tail")
+        sys.stderr.write("short stderr\n")
+
+    collection = Collection()
+    collection.add_task(noisy_task, name="noisy-task")
+    collection._fast_domain_config = config
+
+    TrackedExecutor(collection).execute(("noisy-task", {}))
+
+    log = _get_latest_task_log()
+    assert log["option_json"]["output_truncation"] == {
+        "max_chars_per_stream": 64,
+        "stdout": True,
+        "stderr": False,
+    }
+
+
 def test_executor_records_error():
     """Executor records task errors."""
     from fast_domain.invoke import task

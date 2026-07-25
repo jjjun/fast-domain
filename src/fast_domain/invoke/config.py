@@ -26,6 +26,8 @@ class TaskConfig:
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
     max_stored_message_chars: int = field(default=65536)
+    sync_timeout_seconds: float = field(default=300.0)
+    sync_max_concurrency: int = field(default=4)
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)

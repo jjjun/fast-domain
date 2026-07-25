@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from random import Random
@@ -29,10 +30,13 @@ from fast_domain.invoke import task
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
+    InvokeSubprocessError,
+    _run_via_async_subprocess,
     _run_via_thread_subprocess,
     execute_task_in_subprocess,
     get_subprocess_process_group_kwargs,
     get_task_ref,
+    mark_task_log_cancelled,
     terminate_process_group,
 )
 
@@ -731,6 +735,35 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     ]
 
 
+def test_subprocess_timeout_records_deterministic_metadata(monkeypatch):
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            calls.append((task_log_id, type(exception).__name__, message))
+
+        def record_timeout(self, task_log_id, timeout_seconds):
+            calls.append(("timeout", task_log_id, timeout_seconds))
+
+        def finalize(self, task_log_id):
+            calls.append(("finalize", task_log_id))
+
+    calls = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
+        FakeTaskLogManager,
+    )
+
+    mark_task_log_cancelled(123, asyncio.TimeoutError(), timeout_seconds=12.5)
+
+    assert calls == [
+        (123, "TimeoutError", "Invoke task timed out after 12.5 seconds"),
+        ("timeout", 123, 12.5),
+        ("finalize", 123),
+    ]
+
+
 @pytest.mark.asyncio
 async def test_subprocess_runner_uses_private_ipc_directory(
     monkeypatch,
@@ -830,8 +863,9 @@ async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
         raise NotImplementedError
 
     class FakeBlockingSubprocessRunner:
-        def __init__(self, command):
+        def __init__(self, command, *, max_chars):
             self.command = command
+            self.max_chars = max_chars
 
         def run(self):
             output_path = Path(self.command[self.command.index("--output") + 1])
@@ -938,8 +972,9 @@ async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_pat
     class FakeBlockingSubprocessRunner:
         instances = []
 
-        def __init__(self, command):
+        def __init__(self, command, *, max_chars):
             self.command = command
+            self.max_chars = max_chars
             self.returncode = None
             self.started = threading.Event()
             self.release = threading.Event()
@@ -1105,6 +1140,85 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
         (456, "CancelledError", "Arq invoke job was cancelled"),
         ("finalize", 456),
     ]
+
+
+@pytest.mark.asyncio
+async def test_async_subprocess_drains_large_streams_with_bounded_failure_message(
+    tmp_path,
+):
+    command = [
+        sys.executable,
+        "-c",
+        (
+            "import sys; "
+            "sys.stdout.write('o' * 1000000); "
+            "sys.stderr.write('e' * 1000000); "
+            "raise SystemExit(7)"
+        ),
+    ]
+
+    with pytest.raises(InvokeSubprocessError) as exc_info:
+        await _run_via_async_subprocess(
+            command,
+            output_path=tmp_path / "result.json",
+            task_log_id=None,
+            task_log_id_path=tmp_path / "task-log-id",
+            timeout_seconds=10,
+            max_message_chars=128,
+        )
+
+    message = str(exc_info.value)
+    assert len(message) < 400
+    assert "...[message truncated]..." in message
+    assert "exit=7" in message
+
+
+@pytest.mark.asyncio
+async def test_thread_subprocess_drains_large_streams_with_bounded_failure_message(
+    tmp_path,
+):
+    command = [
+        sys.executable,
+        "-c",
+        (
+            "import sys; "
+            "sys.stdout.write('o' * 1000000); "
+            "sys.stderr.write('e' * 1000000); "
+            "raise SystemExit(7)"
+        ),
+    ]
+
+    with pytest.raises(InvokeSubprocessError) as exc_info:
+        await _run_via_thread_subprocess(
+            command,
+            output_path=tmp_path / "result.json",
+            task_log_id=None,
+            task_log_id_path=tmp_path / "task-log-id",
+            timeout_seconds=10,
+            max_message_chars=128,
+        )
+
+    message = str(exc_info.value)
+    assert len(message) < 400
+    assert "...[message truncated]..." in message
+    assert "exit=7" in message
+
+
+@pytest.mark.asyncio
+async def test_async_subprocess_timeout_waits_for_process_and_readers(tmp_path):
+    started_at = time.monotonic()
+
+    with pytest.raises(asyncio.TimeoutError):
+        await _run_via_async_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            output_path=tmp_path / "result.json",
+            task_log_id=None,
+            task_log_id_path=tmp_path / "task-log-id",
+            timeout_seconds=0.1,
+            max_message_chars=128,
+        )
+
+    assert time.monotonic() - started_at < 10
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows-specific process handling")
