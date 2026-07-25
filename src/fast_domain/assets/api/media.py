@@ -1,0 +1,196 @@
+import mimetypes
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from repom.database import get_async_db_session
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fast_domain.assets.api.common import get_typed_asset_or_404
+from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.auth.dependencies import get_optional_user
+from fast_domain.auth.models import User
+from fast_domain.config import config as fast_domain_config
+
+router = APIRouter(prefix="/media", tags=["media"])
+
+
+def _ensure_asset_media_access(asset, current_user: User | None) -> None:
+    if asset.visibility == AssetVisibility.PUBLIC:
+        return
+    if current_user is None or not current_user.is_active:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if asset.visibility == AssetVisibility.AUTHENTICATED:
+        return
+    if asset.visibility == AssetVisibility.ADMIN and current_user.has_role("admin"):
+        return
+    raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def _asset_media_headers(visibility: AssetVisibility) -> dict[str, str]:
+    cache_control = (
+        "public, max-age=3600"
+        if visibility == AssetVisibility.PUBLIC
+        else "private, no-store"
+    )
+    return {"Cache-Control": cache_control, "Vary": "Origin, Cookie"}
+
+
+def _resolve_and_validate_file_path(storage_path: str) -> Path:
+    """Resolve a storage path and validate it exists within upload root."""
+    upload_root_str = fast_domain_config.files.resolve_upload_path(
+        fast_domain_config.data_path
+    )
+    if upload_root_str is None:
+        raise HTTPException(status_code=500, detail="Upload path is not configured")
+    upload_root = Path(upload_root_str)
+    full_path = fast_domain_config.files.resolve_storage_path(
+        fast_domain_config.data_path, storage_path
+    )
+    try:
+        full_path.resolve().relative_to(upload_root.resolve())
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Access denied") from exc
+    if not full_path.exists() or not full_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return full_path
+
+
+@router.get("/assets/{item_id}")
+async def serve_asset_media(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    service = AssetItemService(session=session)
+    asset = await service.get_asset_by_id(item_id)
+    if (
+        asset is None
+        or asset.type not in {AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}
+        or not asset.storage_path
+    ):
+        raise HTTPException(status_code=404, detail="Asset media not found")
+    _ensure_asset_media_access(asset, current_user)
+    return FileResponse(
+        _resolve_and_validate_file_path(asset.storage_path),
+        headers=_asset_media_headers(asset.visibility),
+    )
+
+
+@router.get("/assets/{item_id}/thumbnail")
+async def serve_asset_thumbnail(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's thumbnail image."""
+    asset, youtube = await get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.YOUTUBE,
+        detail_attr="youtube",
+        not_found_detail="Asset not found",
+    )
+    if not youtube.thumbnail_storage_path:
+        raise HTTPException(status_code=404, detail="Thumbnail not found")
+    _ensure_asset_media_access(asset, current_user)
+    return FileResponse(
+        _resolve_and_validate_file_path(youtube.thumbnail_storage_path),
+        headers=_asset_media_headers(asset.visibility),
+    )
+
+
+async def _serve_youtube_download_file(
+    *,
+    item_id: int,
+    storage_path_attr: str,
+    current_user: User | None,
+    session: AsyncSession,
+) -> FileResponse:
+    asset, youtube = await get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.YOUTUBE,
+        detail_attr="youtube",
+        not_found_detail="Asset not found",
+    )
+    storage_path = getattr(youtube, storage_path_attr)
+    if not storage_path:
+        raise HTTPException(status_code=404, detail="Download not found")
+    _ensure_asset_media_access(asset, current_user)
+    full_path = _resolve_and_validate_file_path(storage_path)
+    media_type, _ = mimetypes.guess_type(full_path.name)
+    return FileResponse(
+        full_path,
+        headers=_asset_media_headers(asset.visibility),
+        media_type=media_type or "application/octet-stream",
+    )
+
+
+@router.get("/assets/{item_id}/download")
+async def serve_youtube_download(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's combined downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_storage_path",
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.get("/assets/{item_id}/download/audio")
+async def serve_youtube_download_audio(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's audio-only downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_audio_storage_path",
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.get("/assets/{item_id}/download/video")
+async def serve_youtube_download_video(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a YouTube asset's video-only downloaded file."""
+    return await _serve_youtube_download_file(
+        item_id=item_id,
+        storage_path_attr="download_video_storage_path",
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.get("/assets/{item_id}/screenshot")
+async def serve_asset_screenshot(
+    item_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_async_db_session),
+) -> FileResponse:
+    """Serve a Link asset's screenshot image."""
+    asset, link = await get_typed_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=AssetType.LINK,
+        detail_attr="link",
+        not_found_detail="Asset not found",
+    )
+    if not link.screenshot_storage_path:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    _ensure_asset_media_access(asset, current_user)
+    return FileResponse(
+        _resolve_and_validate_file_path(link.screenshot_storage_path),
+        headers=_asset_media_headers(asset.visibility),
+    )
