@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+from collections.abc import MutableMapping
 
 import httpcore
 import httpx
@@ -31,11 +32,15 @@ def build_guarded_async_httpx_client(
     timeout: float | httpx.Timeout | None,
     follow_redirects: bool = False,
     allow_private_networks: bool = False,
+    resolved_addresses: MutableMapping[tuple[str, int], str] | None = None,
 ) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         timeout=timeout,
         follow_redirects=follow_redirects,
-        transport=GuardedAsyncHTTPTransport(allow_private_networks=allow_private_networks),
+        transport=GuardedAsyncHTTPTransport(
+            allow_private_networks=allow_private_networks,
+            resolved_addresses=resolved_addresses,
+        ),
     )
 
 
@@ -89,6 +94,7 @@ class GuardedAsyncHTTPTransport(httpx.AsyncHTTPTransport):
         local_address: str | None = None,
         retries: int = 0,
         socket_options: typing.Iterable[SOCKET_OPTION] | None = None,
+        resolved_addresses: MutableMapping[tuple[str, int], str] | None = None,
     ) -> None:
         ssl_context = create_ssl_context(verify=verify, cert=cert, trust_env=trust_env)
         self._pool = httpcore.AsyncConnectionPool(
@@ -102,6 +108,7 @@ class GuardedAsyncHTTPTransport(httpx.AsyncHTTPTransport):
             retries=retries,
             network_backend=_GuardedAsyncBackend(
                 allow_private_networks=allow_private_networks,
+                resolved_addresses=resolved_addresses,
             ),
             socket_options=socket_options,
         )
@@ -151,8 +158,14 @@ class _GuardedSyncBackend:
 
 
 class _GuardedAsyncBackend:
-    def __init__(self, *, allow_private_networks: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        allow_private_networks: bool = False,
+        resolved_addresses: MutableMapping[tuple[str, int], str] | None = None,
+    ) -> None:
         self.allow_private_networks = allow_private_networks
+        self.resolved_addresses = resolved_addresses
         self.backend = httpcore.AnyIOBackend()
 
     async def connect_tcp(
@@ -163,12 +176,19 @@ class _GuardedAsyncBackend:
         local_address: str | None = None,
         socket_options: typing.Iterable[SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
-        connect_host = resolve_external_fetch_ip(
-            _decode_host(host),
-            port=port,
-            scheme=_scheme_for_port(port),
-            allow_private_networks=self.allow_private_networks,
+        hostname = _decode_host(host)
+        connect_host = (
+            self.resolved_addresses.get((hostname, port))
+            if self.resolved_addresses is not None
+            else None
         )
+        if connect_host is None:
+            connect_host = resolve_external_fetch_ip(
+                hostname,
+                port=port,
+                scheme=_scheme_for_port(port),
+                allow_private_networks=self.allow_private_networks,
+            )
         return await self.backend.connect_tcp(
             connect_host,
             port,

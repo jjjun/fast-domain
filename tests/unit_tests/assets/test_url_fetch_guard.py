@@ -1,6 +1,8 @@
 """Unit tests for external URL fetch guards."""
 
+import asyncio
 import socket
+import time
 
 import pytest
 
@@ -8,6 +10,7 @@ from fast_domain.assets.services.url_fetch_guard import (
     UnsafeExternalUrlError,
     resolve_external_fetch_ip,
     validate_external_fetch_url,
+    validate_external_fetch_url_async,
     validate_external_redirect_url,
 )
 
@@ -76,3 +79,32 @@ def test_validate_external_redirect_url_rejects_unlisted_public_host(monkeypatch
             location="https://example.com/image.jpg",
             allowed_hosts=["img.youtube.com"],
         )
+
+
+@pytest.mark.anyio
+async def test_async_validation_resolves_once_without_stalling_event_loop(monkeypatch):
+    calls = 0
+
+    def delayed_getaddrinfo(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        time.sleep(0.2)
+        return _fake_addrinfo("93.184.216.34")
+
+    monkeypatch.setattr(socket, "getaddrinfo", delayed_getaddrinfo)
+
+    validation = asyncio.create_task(
+        validate_external_fetch_url_async("https://example.com/path")
+    )
+    await asyncio.sleep(0.01)
+
+    assert not validation.done()
+    assert calls == 1
+    validated_url = await validation
+    assert validated_url.ip == "93.184.216.34"
+    redirected_url = await validate_external_fetch_url_async(
+        "https://example.com/redirected",
+        validated_addresses={(validated_url.hostname, validated_url.port): validated_url.ip},
+    )
+    assert redirected_url.ip == "93.184.216.34"
+    assert calls == 1

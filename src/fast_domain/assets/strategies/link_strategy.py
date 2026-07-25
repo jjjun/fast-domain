@@ -1,7 +1,8 @@
 """Link asset type strategy with URL metadata extraction."""
 
+import asyncio
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -18,8 +19,7 @@ from fast_domain.assets.services.asset_identity_service import AssetIdentityServ
 from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
 from fast_domain.assets.services.url_fetch_guard import (
     UnsafeExternalUrlError,
-    validate_external_fetch_url,
-    validate_external_redirect_url,
+    validate_external_fetch_url_async,
 )
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
@@ -173,35 +173,86 @@ class LinkStrategy(AssetTypeStrategy):
     async def _fetch_from_url_async(self, url: str) -> Dict[str, Any]:
         headers = {"User-Agent": _USER_AGENT}
         cfg = fast_domain_config.assets
-        current_url = validate_external_fetch_url(
+        validated_url = await validate_external_fetch_url_async(
             url,
             allowed_hosts=cfg.external_fetch_allowed_hosts,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         )
+        current_url = validated_url.url
+        resolved_addresses = {
+            (validated_url.hostname, validated_url.port): validated_url.ip
+        }
 
         async with build_guarded_async_httpx_client(
             timeout=self.timeout,
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
+            resolved_addresses=resolved_addresses,
         ) as client:
             for _ in range(cfg.external_fetch_max_redirects + 1):
-                response = await client.get(current_url, headers=headers)
-                if 300 <= response.status_code < 400:
-                    location = response.headers.get("location")
-                    current_url = validate_external_redirect_url(
-                        base_url=current_url,
-                        location=location or "",
-                        allowed_hosts=cfg.external_fetch_allowed_hosts,
-                        allow_private_networks=cfg.external_fetch_allow_private_networks,
+                async with client.stream("GET", current_url, headers=headers) as response:
+                    if 300 <= response.status_code < 400:
+                        location = response.headers.get("location")
+                        current_url = await self._validate_redirect_url_async(
+                            base_url=current_url,
+                            location=location or "",
+                            allowed_hosts=cfg.external_fetch_allowed_hosts,
+                            allow_private_networks=cfg.external_fetch_allow_private_networks,
+                            resolved_addresses=resolved_addresses,
+                        )
+                        continue
+                    response.raise_for_status()
+                    content = await self._read_bounded_response_bytes(
+                        response,
+                        max_bytes=cfg.external_fetch_max_response_bytes,
                     )
-                    continue
-                response.raise_for_status()
-                content = response.content
-                if len(content) > cfg.external_fetch_max_response_bytes:
-                    raise UnsafeExternalUrlError("url response exceeds max size")
-                return self._extract_metadata_from_html(url=current_url, html=content)
+                return await asyncio.to_thread(
+                    self._extract_metadata_from_html,
+                    url=current_url,
+                    html=content,
+                )
 
         raise UnsafeExternalUrlError("too many redirects while fetching URL metadata")
+
+    @staticmethod
+    async def _read_bounded_response_bytes(response, *, max_bytes: int) -> bytes:
+        content_length = response.headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_size = int(content_length)
+            except ValueError:
+                declared_size = None
+            if declared_size is not None and declared_size > max_bytes:
+                raise UnsafeExternalUrlError("url response exceeds max size")
+
+        chunks: list[bytes] = []
+        total_size = 0
+        async for chunk in response.aiter_bytes():
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise UnsafeExternalUrlError("url response exceeds max size")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    @staticmethod
+    async def _validate_redirect_url_async(
+        *,
+        base_url: str,
+        location: str,
+        allowed_hosts: list[str] | None,
+        allow_private_networks: bool,
+        resolved_addresses: dict[tuple[str, int], str],
+    ) -> str:
+        if not location:
+            raise UnsafeExternalUrlError("redirect location is empty")
+        validated_url = await validate_external_fetch_url_async(
+            urljoin(base_url, location),
+            allowed_hosts=allowed_hosts,
+            allow_private_networks=allow_private_networks,
+            validated_addresses=resolved_addresses,
+        )
+        resolved_addresses[(validated_url.hostname, validated_url.port)] = validated_url.ip
+        return validated_url.url
 
     def _extract_metadata_from_html(self, *, url: str, html: bytes) -> Dict[str, Any]:
         soup = BeautifulSoup(html, "html.parser")

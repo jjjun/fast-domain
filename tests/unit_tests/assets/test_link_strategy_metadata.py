@@ -1,3 +1,4 @@
+import tracemalloc
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -70,6 +71,39 @@ class TestLinkStrategyMetadata:
         assert link_strategy._is_valid_url("ftp://example.com") is False
         assert link_strategy._is_valid_url("not a url") is False
         assert link_strategy._is_valid_url("") is False
+
+    async def test_bounded_response_stops_after_the_first_excessive_chunk(self, link_strategy):
+        class Response:
+            headers = {}
+
+            def __init__(self):
+                self.consumed = 0
+
+            async def aiter_bytes(self):
+                for _ in range(100 * 1024):
+                    chunk = b"x" * 1024
+                    self.consumed += len(chunk)
+                    yield chunk
+
+        response = Response()
+        tracemalloc.start()
+        with pytest.raises(ValueError, match="exceeds max size"):
+            await link_strategy._read_bounded_response_bytes(response, max_bytes=8 * 1024)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+
+        assert response.consumed == 9 * 1024
+        assert peak < 64 * 1024
+
+    async def test_bounded_response_rejects_excessive_content_length(self, link_strategy):
+        class Response:
+            headers = {"content-length": str(100 * 1024 * 1024)}
+
+            def aiter_bytes(self):
+                raise AssertionError("response body should not be consumed")
+
+        with pytest.raises(ValueError, match="exceeds max size"):
+            await link_strategy._read_bounded_response_bytes(Response(), max_bytes=8 * 1024)
 
 
 class TestLinkStrategyCreateWithMetadata:
