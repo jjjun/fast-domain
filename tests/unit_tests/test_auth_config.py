@@ -141,12 +141,45 @@ def test_production_rs_algorithm_requires_key_pair():
         config.validate_production_safety(exec_env="production")
 
 
-def test_production_rs_algorithm_allows_key_pair_without_hs_secret():
+def test_rs_algorithm_requires_token_secret_in_every_environment():
     config = AuthConfig(
         enable=True,
         algorithm="RS256",
         private_key="private-key",
         public_key="public-key",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError) as exc_info:
+        config.validate_production_safety(exec_env="dev")
+
+    assert "secret_key" in str(exc_info.value)
+    assert "password-reset and verification tokens" in str(exc_info.value)
+
+
+def test_rs_algorithm_rejects_default_token_secret():
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        private_key="private-key",
+        public_key="public-key",
+        secret_key="CHANGE_THIS_SECRET_KEY",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="secret_key"):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_production_rs_algorithm_allows_key_pair_with_token_secret():
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        private_key="private-key",
+        public_key="public-key",
+        secret_key="reset-token-hmac-secret",
         enable_cookie=False,
         allow_user_registration=False,
     )

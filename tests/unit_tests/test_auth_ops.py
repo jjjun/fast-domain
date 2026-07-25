@@ -74,6 +74,8 @@ def test_doctor_reports_missing_rs256_keys_and_jwks():
 
     assert "[fail] private_key" in formatted
     assert "[fail] public_key" in formatted
+    assert "[fail] secret_key" in formatted
+    assert "password-reset and verification tokens" in formatted
     assert "[fail] jwks_enabled" in formatted
     assert "[warn] key_id" in formatted
     assert "[hint] generate_rs256_keypair" in formatted
@@ -121,7 +123,7 @@ def test_doctor_reports_production_cookie_failure():
     assert "[fail] cookie_secure" in formatted
 
 
-def test_doctor_warns_for_dev_hs256_default_secret_and_suggests_rs256():
+def test_doctor_fails_for_dev_hs256_missing_secret_and_suggests_rs256():
     config = _config(algorithm="HS256", secret_key=None)
 
     diagnostics = run_auth_doctor(config)
@@ -129,8 +131,8 @@ def test_doctor_warns_for_dev_hs256_default_secret_and_suggests_rs256():
 
     assert "[warn] hs_algorithm" in formatted
     assert "RS256/JWKS is recommended" in formatted
-    assert "[warn] secret_key" in formatted
-    assert "built-in development default" in formatted
+    assert "[fail] secret_key" in formatted
+    assert "project-specific secret_key in every environment" in formatted
     assert "[hint] generate_rs256_keypair" in formatted
 
 

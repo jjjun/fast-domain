@@ -157,6 +157,15 @@ def run_auth_doctor(
         )
         _add(
             diagnostics,
+            "fail" if auth.secret_key in (None, DEFAULT_AUTH_SECRET_KEY) else "ok",
+            "secret_key",
+            "RS* deployments still require a project-specific secret_key as the HMAC "
+            "secret for password-reset and verification tokens"
+            if auth.secret_key in (None, DEFAULT_AUTH_SECRET_KEY)
+            else "project-specific secret_key is configured",
+        )
+        _add(
+            diagnostics,
             "ok" if auth.jwks_enabled else "fail",
             "jwks_enabled",
             "JWKS endpoint is enabled" if auth.jwks_enabled else "RS* algorithm should enable JWKS endpoint",
@@ -184,18 +193,11 @@ def run_auth_doctor(
             ),
         )
         uses_default_secret = auth.secret_key in (None, DEFAULT_AUTH_SECRET_KEY)
-        secret_key_level = (
-            "fail" if is_production and uses_default_secret
-            else "warn" if uses_default_secret
-            else "ok"
-        )
         _add(
             diagnostics,
-            secret_key_level,
+            "fail" if uses_default_secret else "ok",
             "secret_key",
-            "production HS* algorithm requires a project-specific secret_key"
-            if is_production and uses_default_secret
-            else "secret_key is not configured; runtime will use the built-in development default"
+            "HS* algorithm requires a project-specific secret_key in every environment"
             if uses_default_secret
             else "project-specific secret_key is configured",
         )

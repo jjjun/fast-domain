@@ -255,6 +255,9 @@ def hook_config(config):
     config.auth.algorithm = "RS256"
     config.auth.private_key = os.environ["FAST_DOMAIN_AUTH_PRIVATE_KEY"]
     config.auth.public_key = os.environ["FAST_DOMAIN_AUTH_PUBLIC_KEY"]
+    # Still required with RS256: HMAC secret for password-reset and
+    # verification tokens (never used for JWT signing in this mode).
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
     config.auth.key_id = "mine-api-2026-05"
     config.auth.access_token_issuer = "mine-api"
     config.auth.access_token_audience = "mine-dashboard"
@@ -266,7 +269,11 @@ With RS256:
 - access tokens are signed with `private_key`
 - fast-domain validates incoming tokens with `public_key`
 - `key_id` is emitted as JWT header `kid` when set
-- production safety checks require both private and public keys
+- `secret_key` is still required: fastapi-users signs password-reset and
+  email-verification tokens with an HMAC secret, which stays server-side and is
+  independent of the RS256 signing keys
+- production safety checks require the private key, the public key, and
+  `secret_key`, in every environment
 
 Client applications such as browser apps and mobile apps may use token claims
 for UI hints, but final authorization decisions should still happen on trusted
@@ -426,8 +433,9 @@ def hook_config(config):
 
 Fast-domain rejects startup in every environment when an enabled HS* algorithm
 has no secret or uses `CHANGE_THIS_SECRET_KEY`, an enabled RS* algorithm lacks
-either key, or both Bearer and Cookie transports are disabled. It also rejects
-`admin123` as an admin password in every environment.
+either key or a `secret_key` for password-reset/verification tokens, or both
+Bearer and Cookie transports are disabled. It also rejects `admin123` as an
+admin password in every environment.
 
 Public registration is disabled by default, cookies are secure by default, and
 login rate limiting is enabled by default. For local HTTP development, set
@@ -449,7 +457,9 @@ Required production settings:
 - for HS* algorithms, `config.auth.secret_key` must be set and must not be
   `CHANGE_THIS_SECRET_KEY`
 - for RS* algorithms, `config.auth.private_key` and `config.auth.public_key`
-  must be set
+  must be set, and `config.auth.secret_key` is still required (and must not be
+  `CHANGE_THIS_SECRET_KEY`) as the HMAC secret for password-reset and
+  verification tokens
 - if cookie auth is enabled, `config.auth.cookie_secure` must be `True`
 - regardless of environment, `config.auth.cookie_samesite="none"` requires
   `config.auth.cookie_secure=True`

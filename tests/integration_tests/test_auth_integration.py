@@ -250,6 +250,7 @@ class TestAccessTokenContract:
                 "algorithm": "RS256",
                 "private_key": private_key,
                 "public_key": public_key,
+                "secret_key": "rs256-reset-token-hmac-secret",
                 "key_id": "mine-api-2026-05",
                 "access_token_issuer": "mine-api",
                 "access_token_audience": "mine-dashboard",
@@ -291,6 +292,44 @@ class TestAccessTokenContract:
         assert "n" in jwk
         assert "e" in jwk
         assert "d" not in jwk
+
+    def test_rs256_assembly_fails_without_token_secret(self, test_config):
+        from fast_domain.auth.config import AuthProductionConfigError
+
+        private_key, public_key = _generate_rsa_key_pair()
+        test_config.auth.enable = True
+        test_config.auth.algorithm = "RS256"
+        test_config.auth.private_key = private_key
+        test_config.auth.public_key = public_key
+        test_config.auth.secret_key = None
+
+        with pytest.raises(AuthProductionConfigError) as exc_info:
+            test_config.validate_http_security()
+
+        assert "config.auth.secret_key" in str(exc_info.value)
+        assert "password-reset and verification tokens" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_rs256_me_without_credentials_returns_401_not_500(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        private_key, public_key = _generate_rsa_key_pair()
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "algorithm": "RS256",
+                "private_key": private_key,
+                "public_key": public_key,
+                "secret_key": "rs256-reset-token-hmac-secret",
+            },
+        )
+
+        response = client.get("/auth/me")
+
+        assert response.status_code == 401
 
     def test_jwks_route_is_not_registered_for_hs256(
         self,

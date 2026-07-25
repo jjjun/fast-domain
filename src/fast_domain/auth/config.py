@@ -17,7 +17,8 @@ class AuthConfig:
 
     Attributes:
         enable: 認証機能を有効化
-        secret_key: JWT署名キー（環境変数推奨）
+        secret_key: JWT署名キー（環境変数推奨）。RS* 構成でも
+            パスワードリセット・メール検証トークンの HMAC シークレットとして必須
         algorithm: JWT署名アルゴリズム
         access_token_expire_minutes: アクセストークン有効期限（分）
         enable_bearer: Bearer認証（Authorization ヘッダー）を有効化
@@ -143,6 +144,13 @@ class AuthConfig:
                 errors.append("config.auth.private_key must be set for RS* JWT algorithms")
             if not self.public_key:
                 errors.append("config.auth.public_key must be set for RS* JWT algorithms")
+            if not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
+                errors.append(
+                    "RS* JWT signing uses config.auth.private_key/public_key, but "
+                    "config.auth.secret_key is still required as the HMAC secret "
+                    "for password-reset and verification tokens; set it to a "
+                    "project-specific value (not CHANGE_THIS_SECRET_KEY)"
+                )
         elif not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
             errors.append(
                 "config.auth.secret_key must be set and must not use "
