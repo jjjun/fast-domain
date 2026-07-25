@@ -30,12 +30,8 @@ uv run pip-audit -r requirements-audit.txt
 
 Do not commit `requirements-audit.txt`; it is a temporary audit artifact.
 
-This is a local cross-check only. `pip-audit -r` builds an isolated venv and
-runs `ensurepip`, which fails on uv's standalone CPython in CI (exit 127). CI
-therefore audits the installed environment instead: after
-`uv sync --all-extras --dev --locked` every extra, dev, and transitive
-dependency is installed, so `uv run pip-audit` covers the same resolution
-without the isolated-venv build.
+CI runs both this full-lock audit and the installed-environment audit after
+`uv sync --all-extras --dev --locked`.
 
 ## Current Allowlist
 
@@ -63,10 +59,9 @@ temporary allowlist entry with the image-specific evidence.
 
 ## CI Policy
 
-`.github/workflows/dependency-audit.yml` runs the installed-environment audit
-(`uv sync --all-extras --dev --locked` then `uv run pip-audit`) on relevant
-dependency file changes, weekly, and on manual dispatch. The full-lock export
-audit above is a local-only cross-check (see the note in Full Lock Audit).
+`.github/workflows/dependency-audit.yml` runs both the installed-environment
+audit and the full-lock export audit on relevant dependency file changes,
+weekly, and on manual dispatch.
 
 Required policy:
 

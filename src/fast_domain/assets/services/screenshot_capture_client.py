@@ -84,7 +84,8 @@ class PlaywrightScreenshotCaptureClient:
         except ImportError:
             raise RuntimeError(
                 "playwright is not installed. "
-                "Install it with: pip install playwright && playwright install chromium"
+                "Install it with: pip install fast-domain[screenshots] && "
+                "playwright install chromium"
             )
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -138,7 +139,8 @@ class PlaywrightScreenshotCaptureClient:
         except ImportError:
             error = RuntimeError(
                 "playwright is not installed. "
-                "Install it with: pip install playwright && playwright install chromium"
+                "Install it with: pip install fast-domain[screenshots] && "
+                "playwright install chromium"
             )
             return [ParallelOutcome(error=error) for _ in inputs]
         try:

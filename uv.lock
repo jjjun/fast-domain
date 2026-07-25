@@ -665,25 +665,13 @@ name = "fast-domain"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aiosqlite" },
-    { name = "argon2-cffi" },
-    { name = "asyncpg" },
     { name = "basekit" },
-    { name = "beautifulsoup4" },
     { name = "fastapi" },
-    { name = "fastapi-users" },
-    { name = "fastapi-users-db-sqlalchemy" },
     { name = "httpx" },
     { name = "invoke" },
-    { name = "pillow" },
-    { name = "playwright" },
     { name = "psutil" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pwdlib" },
     { name = "python-dotenv" },
-    { name = "python-multipart" },
     { name = "repom" },
-    { name = "requests" },
     { name = "sse-starlette" },
     { name = "starlette" },
     { name = "uvicorn" },
@@ -693,8 +681,49 @@ dependencies = [
 ai = [
     { name = "mcp" },
 ]
+all = [
+    { name = "aiosqlite" },
+    { name = "argon2-cffi" },
+    { name = "arq" },
+    { name = "asyncpg" },
+    { name = "beautifulsoup4" },
+    { name = "fastapi-users" },
+    { name = "fastapi-users-db-sqlalchemy" },
+    { name = "mcp" },
+    { name = "pillow" },
+    { name = "playwright" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pwdlib" },
+    { name = "python-multipart" },
+    { name = "requests" },
+    { name = "yt-dlp" },
+]
 arq = [
     { name = "arq" },
+]
+assets = [
+    { name = "beautifulsoup4" },
+    { name = "pillow" },
+    { name = "requests" },
+]
+auth = [
+    { name = "argon2-cffi" },
+    { name = "fastapi-users" },
+    { name = "fastapi-users-db-sqlalchemy" },
+    { name = "pwdlib" },
+    { name = "python-multipart" },
+]
+postgres = [
+    { name = "psycopg", extra = ["binary"] },
+]
+postgres-async = [
+    { name = "asyncpg" },
+]
+screenshots = [
+    { name = "playwright" },
+]
+sqlite = [
+    { name = "aiosqlite" },
 ]
 youtube = [
     { name = "yt-dlp" },
@@ -715,33 +744,48 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiosqlite", specifier = ">=0.22.0,<0.23.0" },
-    { name = "argon2-cffi", specifier = ">=25.1.0,<26.0.0" },
+    { name = "aiosqlite", marker = "extra == 'all'", specifier = ">=0.22.0,<0.23.0" },
+    { name = "aiosqlite", marker = "extra == 'sqlite'", specifier = ">=0.22.0,<0.23.0" },
+    { name = "argon2-cffi", marker = "extra == 'all'", specifier = ">=25.1.0,<26.0.0" },
+    { name = "argon2-cffi", marker = "extra == 'auth'", specifier = ">=25.1.0,<26.0.0" },
+    { name = "arq", marker = "extra == 'all'", specifier = ">=0.28.0,<0.29.0" },
     { name = "arq", marker = "extra == 'arq'", specifier = ">=0.28.0,<0.29.0" },
-    { name = "asyncpg", specifier = ">=0.31,<0.32" },
+    { name = "asyncpg", marker = "extra == 'all'", specifier = ">=0.31,<0.32" },
+    { name = "asyncpg", marker = "extra == 'postgres-async'", specifier = ">=0.31,<0.32" },
     { name = "basekit", git = "https://github.com/jjjun/basekit.git?branch=main" },
-    { name = "beautifulsoup4", specifier = ">=4.12.3,<5.0.0" },
+    { name = "beautifulsoup4", marker = "extra == 'all'", specifier = ">=4.12.3,<5.0.0" },
+    { name = "beautifulsoup4", marker = "extra == 'assets'", specifier = ">=4.12.3,<5.0.0" },
     { name = "fastapi", specifier = ">=0.136.1,<0.137.0" },
-    { name = "fastapi-users", specifier = ">=15.0.4,<16.0.0" },
-    { name = "fastapi-users-db-sqlalchemy", specifier = ">=7.0.0,<8.0.0" },
+    { name = "fastapi-users", marker = "extra == 'all'", specifier = ">=15.0.4,<16.0.0" },
+    { name = "fastapi-users", marker = "extra == 'auth'", specifier = ">=15.0.4,<16.0.0" },
+    { name = "fastapi-users-db-sqlalchemy", marker = "extra == 'all'", specifier = ">=7.0.0,<8.0.0" },
+    { name = "fastapi-users-db-sqlalchemy", marker = "extra == 'auth'", specifier = ">=7.0.0,<8.0.0" },
     { name = "httpx", specifier = ">=0.28.1,<0.29.0" },
     { name = "invoke", specifier = ">=3.0.3,<4.0.0" },
     { name = "mcp", marker = "extra == 'ai'", specifier = ">=1.2.0" },
-    { name = "pillow", specifier = ">=12.2.0,<13.0.0" },
-    { name = "playwright", specifier = ">=1.60.0,<2.0" },
+    { name = "mcp", marker = "extra == 'all'", specifier = ">=1.2.0" },
+    { name = "pillow", marker = "extra == 'all'", specifier = ">=12.2.0,<13.0.0" },
+    { name = "pillow", marker = "extra == 'assets'", specifier = ">=12.2.0,<13.0.0" },
+    { name = "playwright", marker = "extra == 'all'", specifier = ">=1.60.0,<2.0" },
+    { name = "playwright", marker = "extra == 'screenshots'", specifier = ">=1.60.0,<2.0" },
     { name = "psutil", specifier = ">=7.2.2,<8.0.0" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.1,<4.0" },
-    { name = "pwdlib", specifier = ">=0.3.0,<0.4.0" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'all'", specifier = ">=3.1,<4.0" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.1,<4.0" },
+    { name = "pwdlib", marker = "extra == 'all'", specifier = ">=0.3.0,<0.4.0" },
+    { name = "pwdlib", marker = "extra == 'auth'", specifier = ">=0.3.0,<0.4.0" },
     { name = "python-dotenv", specifier = ">=1.0.0,<2.0.0" },
-    { name = "python-multipart", specifier = ">=0.0.31,<0.1.0" },
+    { name = "python-multipart", marker = "extra == 'all'", specifier = ">=0.0.31,<0.1.0" },
+    { name = "python-multipart", marker = "extra == 'auth'", specifier = ">=0.0.31,<0.1.0" },
     { name = "repom", editable = "submod/repom" },
-    { name = "requests", specifier = ">=2.33.0,<3.0.0" },
+    { name = "requests", marker = "extra == 'all'", specifier = ">=2.33.0,<3.0.0" },
+    { name = "requests", marker = "extra == 'assets'", specifier = ">=2.33.0,<3.0.0" },
     { name = "sse-starlette", specifier = ">=3.4.4,<4.0.0" },
     { name = "starlette", specifier = ">=1.3.1,<1.4" },
     { name = "uvicorn", specifier = ">=0.46.0,<0.47.0" },
+    { name = "yt-dlp", marker = "extra == 'all'", specifier = ">=2026.7.4" },
     { name = "yt-dlp", marker = "extra == 'youtube'", specifier = ">=2026.7.4" },
 ]
-provides-extras = ["arq", "ai", "youtube"]
+provides-extras = ["auth", "assets", "sqlite", "postgres", "postgres-async", "screenshots", "arq", "ai", "youtube", "all"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -22,8 +22,12 @@ permissions:
 
 jobs:
   audit:
-    name: pip-audit
+    name: pip-audit (${{ matrix.mode }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [installed, lock]
 
     steps:
       - name: Check out repository
@@ -43,4 +47,13 @@ jobs:
         run: uv sync --all-extras --dev --locked
 
       - name: Audit installed environment
+        if: matrix.mode == 'installed'
         run: uv run pip-audit
+
+      - name: Export full lock
+        if: matrix.mode == 'lock'
+        run: uv export --all-extras --dev --format requirements-txt --no-hashes --output-file requirements-audit.txt
+
+      - name: Audit full lock
+        if: matrix.mode == 'lock'
+        run: uv run pip-audit -r requirements-audit.txt

@@ -33,8 +33,79 @@ jobs:
       - name: Sync locked environment
         run: uv sync --all-extras --dev --locked
 
+      - name: Check lockfile
+        run: uv lock --check
+
       - name: Run lint
         run: uv run ruff check src tests --no-cache
 
       - name: Run tests
         run: uv run pytest
+
+  installation-smoke:
+    name: Installation smoke (${{ matrix.extra }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extra: [auth, assets, sqlite, postgres, postgres-async, screenshots, arq, ai, youtube, all]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Sync documented extra
+        run: |
+          start=$(date +%s)
+          uv sync --extra ${{ matrix.extra }} --no-dev --locked
+          echo "install_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure clean environment
+        run: |
+          echo "package_count=$(uv pip list --format json | jq length)" >> "$GITHUB_STEP_SUMMARY"
+          echo "installed_size=$(du -sh .venv | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify extra runtime modules
+        run: uv run --no-sync python tests/smoke_extra.py ${{ matrix.extra }}
+
+  minimal-installation-smoke:
+    name: Minimal installation smoke
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: python -m pip install uv
+
+      - name: Sync minimal locked environment
+        run: |
+          start=$(date +%s)
+          uv sync --no-dev --locked
+          echo "install_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure clean environment
+        run: |
+          echo "package_count=$(uv pip list --format json | jq length)" >> "$GITHUB_STEP_SUMMARY"
+          echo "installed_size=$(du -sh .venv | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Import fast-domain and create the default app
+        run: uv run --no-sync python -c "from fast_domain import create_app; create_app()"

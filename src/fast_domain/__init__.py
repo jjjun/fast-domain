@@ -40,8 +40,6 @@ def configure_middleware(app) -> None:
     """Attach shared middleware to the FastAPI application."""
     from fastapi.middleware.cors import CORSMiddleware
 
-    from fast_domain.auth.middleware import CookieCSRFMiddleware
-
     config = _get_config()
 
     app.add_middleware(
@@ -52,7 +50,10 @@ def configure_middleware(app) -> None:
         allow_headers=config.cors_allow_headers,
         expose_headers=config.cors_expose_headers,
     )
-    app.add_middleware(CookieCSRFMiddleware)
+    if config.auth.enable:
+        from fast_domain.auth.middleware import CookieCSRFMiddleware
+
+        app.add_middleware(CookieCSRFMiddleware)
 
 
 def include_routers(app, routers: Iterable) -> None:
@@ -72,9 +73,10 @@ def create_app(
     """Application factory used by uvicorn entry points."""
     from fastapi import FastAPI
 
-    from fast_domain.files.api.routes import router as file_router
+    from fast_domain.optional_dependencies import validate_enabled_extras
 
     config = _get_config()
+    validate_enabled_extras(config)
     config.validate_http_security()
     resolved_docs_url = config.docs_url if docs_url is _CONFIG_DEFAULT else docs_url
     resolved_redoc_url = config.redoc_url if redoc_url is _CONFIG_DEFAULT else redoc_url
@@ -112,7 +114,10 @@ def create_app(
         _get_logger().debug(f"ConnectionResetError suppressed for {request.url.path}")
         return None
 
-    app.include_router(file_router)
+    if config.auth.enable:
+        from fast_domain.files.api.routes import router as file_router
+
+        app.include_router(file_router)
 
     if routers is not None:
         include_routers(app, routers)
