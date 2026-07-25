@@ -1,0 +1,279 @@
+"""Playwright-backed, network-restricted screenshot capture."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Iterator, Mapping, Protocol
+
+import httpx
+
+from fast_domain.assets.services.bounded_parallel import ParallelOutcome
+from fast_domain.assets.services.guarded_httpx import (
+    build_guarded_async_httpx_client,
+    build_guarded_httpx_client,
+)
+from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
+from fast_domain.config import config as fast_domain_config
+
+logger = logging.getLogger(__name__)
+
+_SCREENSHOT_REQUEST_HEADER_ALLOWLIST = {"accept", "accept-language", "referer", "user-agent"}
+_SCREENSHOT_RESPONSE_HEADER_BLOCKLIST = {
+    "connection", "content-encoding", "content-length", "keep-alive",
+    "proxy-authenticate", "proxy-authorization", "te", "trailer",
+    "transfer-encoding", "upgrade",
+}
+_SCREENSHOT_ROUTE_METHODS = {"GET", "HEAD"}
+_CHROMIUM_NETWORK_HARDENING_ARGS = [
+    "--disable-dev-shm-usage",
+    "--disable-quic",
+    "--disable-webrtc",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+]
+
+
+@dataclass(frozen=True)
+class ScreenshotCaptureInput:
+    """A screenshot request safe to process outside the persistence session."""
+
+    asset_id: int
+    url: str
+
+
+class ScreenshotCaptureClient(Protocol):
+    """Capture boundary used by screenshot synchronization orchestration."""
+
+    def capture(self, url: str, *, browser: object | None = None) -> bytes | None: ...
+
+    def capture_parallel(
+        self, inputs: list[ScreenshotCaptureInput], *, parallelism: int
+    ) -> list[ParallelOutcome[bytes | None]]: ...
+
+    def capture_with_browser(self, url: str, browser: object) -> bytes | None: ...
+
+    def open_browser(self) -> Iterator[object]: ...
+
+
+class PlaywrightScreenshotCaptureClient:
+    """Capture screenshots without allowing browser-owned network connections."""
+
+    def capture(self, url: str, *, browser: object | None = None) -> bytes | None:
+        url = self._validate_url(url)
+        if browser is not None:
+            return self.capture_with_browser(url, browser)
+        try:
+            with self.open_browser() as owned_browser:
+                return self.capture_with_browser(url, owned_browser)
+        except RuntimeError as exc:
+            if "playwright is not installed" in str(exc):
+                raise
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+
+    @contextmanager
+    def open_browser(self) -> Iterator[object]:
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            raise RuntimeError(
+                "playwright is not installed. "
+                "Install it with: pip install playwright && playwright install chromium"
+            )
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                headless=True, args=_CHROMIUM_NETWORK_HARDENING_ARGS
+            )
+            try:
+                yield browser
+            finally:
+                browser.close()
+
+    def capture_with_browser(self, url: str, browser: object) -> bytes | None:
+        cfg = fast_domain_config.assets
+        context = None
+        try:
+            context = browser.new_context(
+                viewport={"width": cfg.screenshot_viewport_width, "height": cfg.screenshot_viewport_height},
+                permissions=[],
+                service_workers="block",
+                java_script_enabled=cfg.screenshot_java_script_enabled,
+            )
+            page = context.new_page()
+            page.route("**/*", self._handle_route)
+            page.route_web_socket("**/*", self._abort_web_socket)
+            page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
+            return page.screenshot(type="png", full_page=False)
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+        finally:
+            if context is not None:
+                context.close()
+
+    def capture_parallel(
+        self, inputs: list[ScreenshotCaptureInput], *, parallelism: int
+    ) -> list[ParallelOutcome[bytes | None]]:
+        def run_capture() -> list[ParallelOutcome[bytes | None]]:
+            return asyncio.run(self._capture_parallel_async(inputs, parallelism=parallelism))
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return run_capture()
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(run_capture).result()
+
+    async def _capture_parallel_async(
+        self, inputs: list[ScreenshotCaptureInput], *, parallelism: int
+    ) -> list[ParallelOutcome[bytes | None]]:
+        try:
+            from playwright.async_api import async_playwright
+        except ImportError:
+            error = RuntimeError(
+                "playwright is not installed. "
+                "Install it with: pip install playwright && playwright install chromium"
+            )
+            return [ParallelOutcome(error=error) for _ in inputs]
+        try:
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(
+                    headless=True, args=_CHROMIUM_NETWORK_HARDENING_ARGS
+                )
+                try:
+                    semaphore = asyncio.Semaphore(parallelism)
+
+                    async def capture_one(item: ScreenshotCaptureInput) -> ParallelOutcome[bytes | None]:
+                        async with semaphore:
+                            try:
+                                return ParallelOutcome(value=await self._capture_async(item.url, browser))
+                            except Exception as exc:
+                                return ParallelOutcome(error=exc)
+
+                    return await asyncio.gather(*(capture_one(item) for item in inputs))
+                finally:
+                    await browser.close()
+        except Exception as exc:
+            logger.warning("Shared screenshot browser launch failed: %s", exc)
+            return [ParallelOutcome(error=exc) for _ in inputs]
+
+    async def _capture_async(self, url: str, browser: object) -> bytes | None:
+        url = self._validate_url(url)
+        cfg = fast_domain_config.assets
+        context = None
+        try:
+            context = await browser.new_context(
+                viewport={"width": cfg.screenshot_viewport_width, "height": cfg.screenshot_viewport_height},
+                permissions=[],
+                service_workers="block",
+                java_script_enabled=cfg.screenshot_java_script_enabled,
+            )
+            page = await context.new_page()
+            await page.route("**/*", self._handle_route_async)
+            await page.route_web_socket("**/*", self._abort_web_socket_async)
+            await page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
+            return await page.screenshot(type="png", full_page=False)
+        except Exception as exc:
+            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            return None
+        finally:
+            if context is not None:
+                await context.close()
+
+    @staticmethod
+    def _abort_web_socket(web_socket: Any) -> None:
+        web_socket.close()
+
+    @staticmethod
+    async def _abort_web_socket_async(web_socket: Any) -> None:
+        await web_socket.close()
+
+    def _handle_route(self, route: Any, request: Any) -> None:
+        if not self._should_allow_request(request.url, request.resource_type):
+            route.abort()
+            return
+        try:
+            self._fulfill_route(route, request)
+        except Exception as exc:
+            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            route.abort()
+
+    async def _handle_route_async(self, route: Any, request: Any) -> None:
+        if not self._should_allow_request(request.url, request.resource_type):
+            await route.abort()
+            return
+        try:
+            await self._fulfill_route_async(route, request)
+        except Exception as exc:
+            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            await route.abort()
+
+    def _fulfill_route(self, route: Any, request: Any) -> None:
+        method = str(request.method).upper()
+        if method not in _SCREENSHOT_ROUTE_METHODS:
+            route.abort()
+            return
+        cfg = fast_domain_config.assets
+        with build_guarded_httpx_client(timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
+            with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
+                body = b"" if method == "HEAD" else self._read_body(response, max_bytes=cfg.external_fetch_max_response_bytes)
+                route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)
+
+    async def _fulfill_route_async(self, route: Any, request: Any) -> None:
+        method = str(request.method).upper()
+        if method not in _SCREENSHOT_ROUTE_METHODS:
+            await route.abort()
+            return
+        cfg = fast_domain_config.assets
+        async with build_guarded_async_httpx_client(timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
+            async with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
+                body = b"" if method == "HEAD" else await self._read_body_async(response, max_bytes=cfg.external_fetch_max_response_bytes)
+                await route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)
+
+    @staticmethod
+    def _request_headers(headers: Mapping[str, str]) -> dict[str, str]:
+        return {key: value for key, value in headers.items() if key.lower() in _SCREENSHOT_REQUEST_HEADER_ALLOWLIST}
+
+    @staticmethod
+    def _response_headers(headers: Mapping[str, str]) -> dict[str, str]:
+        return {key: str(value) for key, value in headers.items() if key.lower() not in _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST}
+
+    @staticmethod
+    def _read_body(response: httpx.Response, *, max_bytes: int) -> bytes:
+        chunks: list[bytes] = []
+        total_size = 0
+        for chunk in response.iter_bytes(chunk_size=64 * 1024):
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise ValueError("screenshot route response exceeds max size")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    @staticmethod
+    async def _read_body_async(response: httpx.Response, *, max_bytes: int) -> bytes:
+        chunks: list[bytes] = []
+        total_size = 0
+        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise ValueError("screenshot route response exceeds max size")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def _validate_url(self, url: str) -> str:
+        return validate_external_fetch_url(url, allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts, allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks)
+
+    def _should_allow_request(self, url: str, resource_type: str) -> bool:
+        if resource_type in set(fast_domain_config.assets.screenshot_blocked_resource_types):
+            return False
+        try:
+            self._validate_url(url)
+        except ValueError:
+            return False
+        return True

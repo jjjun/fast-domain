@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional
@@ -33,6 +30,11 @@ from fast_domain.assets.services.guarded_httpx import (
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
+)
+from fast_domain.assets.services.screenshot_capture_client import (
+    PlaywrightScreenshotCaptureClient,
+    ScreenshotCaptureClient,
+    ScreenshotCaptureInput,
 )
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.sync_item_persistence import (
@@ -64,7 +66,6 @@ _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST = {
 }
 _SCREENSHOT_ROUTE_METHODS = {"GET", "HEAD"}
 
-
 class ScreenshotSyncResult:
     """Result of a single screenshot sync attempt."""
 
@@ -72,12 +73,6 @@ class ScreenshotSyncResult:
         self.asset_id = asset_id
         self.status = status
         self.message = message
-
-
-@dataclass(frozen=True)
-class _ScreenshotCaptureInput:
-    asset_id: int
-    url: str
 
 
 class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, ScreenshotSyncResult]):
@@ -88,6 +83,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         session: Session,
         *,
         upload_root: Optional[Path] = None,
+        capture_client: ScreenshotCaptureClient | None = None,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -101,6 +97,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 or "."
             )
         )
+        self.capture_client = capture_client or PlaywrightScreenshotCaptureClient()
 
     def sync_screenshot(
         self,
@@ -296,7 +293,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             if self._needs_screenshot_capture(link, force=force)
         ]
         capture_inputs = [
-            _ScreenshotCaptureInput(asset_id=link.asset_item_id, url=link.url)
+            ScreenshotCaptureInput(asset_id=link.asset_item_id, url=link.url)
             for link in capture_targets
         ]
         outcomes = self._capture_screenshot_inputs_parallel(
@@ -420,166 +417,25 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
     def _capture_screenshot_inputs_parallel(
         self,
-        inputs: list[_ScreenshotCaptureInput],
+        inputs: list[ScreenshotCaptureInput],
         *,
         parallelism: int,
     ) -> list[ParallelOutcome[bytes | None]]:
-        def run_capture() -> list[ParallelOutcome[bytes | None]]:
-            return asyncio.run(
-                self._capture_screenshot_inputs_parallel_async(
-                    inputs,
-                    parallelism=parallelism,
-                )
-            )
-
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return run_capture()
-
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(run_capture).result()
-
-    async def _capture_screenshot_inputs_parallel_async(
-        self,
-        inputs: list[_ScreenshotCaptureInput],
-        *,
-        parallelism: int,
-    ) -> list[ParallelOutcome[bytes | None]]:
-        try:
-            from playwright.async_api import async_playwright
-        except ImportError:
-            exc = RuntimeError(
-                "playwright is not installed. "
-                "Install it with: pip install playwright && playwright install chromium"
-            )
-            return [ParallelOutcome(error=exc) for _ in inputs]
-
-        try:
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(
-                    headless=True,
-                    args=["--disable-dev-shm-usage"],
-                )
-                try:
-                    semaphore = asyncio.Semaphore(parallelism)
-
-                    async def capture_one(
-                        item: _ScreenshotCaptureInput,
-                    ) -> ParallelOutcome[bytes | None]:
-                        async with semaphore:
-                            try:
-                                image_bytes = await self._capture_screenshot_async(
-                                    item.url,
-                                    browser=browser,
-                                )
-                                return ParallelOutcome(value=image_bytes)
-                            except Exception as exc:
-                                return ParallelOutcome(error=exc)
-
-                    return await asyncio.gather(*(capture_one(item) for item in inputs))
-                finally:
-                    await browser.close()
-        except Exception as exc:
-            logger.warning("Shared screenshot browser launch failed: %s", exc)
-            return [ParallelOutcome(error=exc) for _ in inputs]
-
-    async def _capture_screenshot_async(self, url: str, *, browser) -> bytes | None:
-        url = self._validate_screenshot_url(url)
-        try:
-            return await self._capture_screenshot_with_async_browser(url, browser)
-        except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
-            return None
-
-    async def _capture_screenshot_with_async_browser(self, url: str, browser) -> bytes | None:
-        cfg = fast_domain_config.assets
-        timeout_ms = cfg.screenshot_timeout_seconds * 1000
-        width = cfg.screenshot_viewport_width
-        height = cfg.screenshot_viewport_height
-        context = None
-        try:
-            context = await browser.new_context(
-                viewport={"width": width, "height": height},
-                permissions=[],
-                service_workers="block",
-            )
-            page = await context.new_page()
-
-            await page.route("**/*", self._handle_screenshot_route_async)
-            await page.goto(url, timeout=timeout_ms, wait_until="networkidle")
-            image_bytes = await page.screenshot(type="png", full_page=False)
-            return image_bytes
-        except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
-            return None
-        finally:
-            if context is not None:
-                await context.close()
+        return self.capture_client.capture_parallel(inputs, parallelism=parallelism)
 
     def _capture_screenshot(self, url: str, *, browser=None) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""
-        url = self._validate_screenshot_url(url)
-
         if browser is not None:
             return self._capture_screenshot_with_browser(url, browser)
-
-        try:
-            with self._open_screenshot_browser() as owned_browser:
-                return self._capture_screenshot_with_browser(url, owned_browser)
-        except RuntimeError as exc:
-            if "playwright is not installed" in str(exc):
-                raise
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
-            return None
-        except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
-            return None
+        return self.capture_client.capture(url, browser=browser)
 
     @contextmanager
     def _open_screenshot_browser(self) -> Iterator[object]:
-        try:
-            from playwright.sync_api import sync_playwright
-        except ImportError:
-            raise RuntimeError(
-                "playwright is not installed. "
-                "Install it with: pip install playwright && playwright install chromium"
-            )
-
-        with sync_playwright() as p:
-            browser = p.chromium.launch(
-                headless=True,
-                args=["--disable-dev-shm-usage"],
-            )
-            try:
-                yield browser
-            finally:
-                browser.close()
+        with self.capture_client.open_browser() as browser:
+            yield browser
 
     def _capture_screenshot_with_browser(self, url: str, browser) -> bytes | None:
-        cfg = fast_domain_config.assets
-        timeout_ms = cfg.screenshot_timeout_seconds * 1000
-        width = cfg.screenshot_viewport_width
-        height = cfg.screenshot_viewport_height
-        context = None
-        try:
-            context = browser.new_context(
-                viewport={"width": width, "height": height},
-                permissions=[],
-                service_workers="block",
-            )
-            page = context.new_page()
-
-            page.route("**/*", self._handle_screenshot_route)
-            page.goto(url, timeout=timeout_ms, wait_until="networkidle")
-            image_bytes = page.screenshot(type="png", full_page=False)
-            return image_bytes
-        except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
-            return None
-        finally:
-            if context is not None:
-                context.close()
+        return self.capture_client.capture_with_browser(url, browser)
 
     def _handle_screenshot_route(self, route: Any, request: Any) -> None:
         if not self._should_allow_screenshot_request(

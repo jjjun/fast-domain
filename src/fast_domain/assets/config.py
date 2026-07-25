@@ -84,6 +84,7 @@ class AssetConfig:
     screenshot_viewport_height: int = field(default=800)
     screenshot_timeout_seconds: int = field(default=30)
     screenshot_parallelism: int = field(default=1)
+    screenshot_java_script_enabled: bool = field(default=False)
     screenshot_blocked_resource_types: list[str] = field(
         default_factory=lambda: ["media", "font"]
     )

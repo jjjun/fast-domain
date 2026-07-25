@@ -56,6 +56,25 @@ class _FakeScreenshotClient:
         return _FakeScreenshotStream(self.response)
 
 
+class _InjectedCaptureClient:
+    def __init__(self):
+        self.inputs = []
+
+    def capture(self, url, *, browser=None):
+        self.inputs.append((url, browser))
+        return b"png"
+
+    def capture_parallel(self, inputs, *, parallelism):
+        return [ParallelOutcome(value=b"png") for _ in inputs]
+
+    def capture_with_browser(self, url, browser):
+        return self.capture(url, browser=browser)
+
+    @contextmanager
+    def open_browser(self):
+        yield object()
+
+
 class TestLinkScreenshotSyncService:
     """Unit tests for LinkScreenshotSyncService."""
 
@@ -100,6 +119,29 @@ class TestLinkScreenshotSyncService:
 
         result = service.sync_screenshot(999)
         assert result.status == "not_found"
+
+    def test_sync_screenshot_uses_injected_capture_client(self, tmp_path):
+        asset = self._make_asset_with_link()
+        session = Mock()
+        capture_client = _InjectedCaptureClient()
+        service = LinkScreenshotSyncService(
+            session=session,
+            upload_root=tmp_path,
+            capture_client=capture_client,
+        )
+        repo_mock = Mock()
+        repo_mock.get_by_id.return_value = asset
+        service.asset_repo = repo_mock
+
+        with patch(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config"
+        ) as mock_cfg:
+            mock_cfg.assets.screenshot_enabled = True
+            with patch.object(service, "_save_screenshot", return_value="assets/link/screen.png"):
+                result = service.sync_screenshot(1)
+
+        assert result.status == "synced"
+        assert capture_client.inputs == [("https://example.com", None)]
 
     def test_sync_screenshot_skips_manual_without_force(self):
         asset = self._make_asset_with_link(

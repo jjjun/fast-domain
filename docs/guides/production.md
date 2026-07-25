@@ -159,8 +159,9 @@ For production:
 - keep `config.assets.external_fetch_allow_private_networks=False`
 - set `config.assets.external_fetch_allowed_hosts` wherever the allowed upstreams
   are known
-- run workers with egress restrictions that block metadata services and private
-  control planes
+- run workers in an OS or container network policy that permits only approved
+  public TCP egress and blocks loopback, RFC1918, link-local, metadata-service,
+  private control-plane, UDP, and WebSocket destinations
 
 For asset fetches, fast-domain uses a guarded transport that resolves and
 validates the target host at TCP connect time, then connects to the validated IP
@@ -168,6 +169,11 @@ while preserving the original hostname for HTTP `Host`, TLS SNI, and certificate
 verification. This covers link metadata, link site checks, YouTube metadata,
 thumbnail sync, image ingestion from URL, and Playwright screenshot route
 fulfillment.
+
+Screenshot workers also disable JavaScript by default and abort browser
+WebSockets. Chromium is launched with WebRTC and QUIC disabled, but deployment
+egress policy remains required defense in depth because browser features and
+their network behavior evolve independently of the guarded HTTP transport.
 
 Host allowlists and network policy are still part of the production SSRF
 baseline, not optional hardening.

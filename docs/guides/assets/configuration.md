@@ -54,6 +54,7 @@ Current fields:
 - `screenshot_viewport_height`
 - `screenshot_timeout_seconds`
 - `screenshot_parallelism`
+- `screenshot_java_script_enabled`
 - `screenshot_blocked_resource_types`
 - `screenshot_allowed_formats`
 - `image_max_pixels`
@@ -108,6 +109,7 @@ AssetConfig(
     screenshot_viewport_height=800,
     screenshot_timeout_seconds=30,
     screenshot_parallelism=1,
+    screenshot_java_script_enabled=False,
     screenshot_blocked_resource_types=["media", "font"],
     screenshot_allowed_formats=["PNG", "JPEG"],
     image_max_pixels=50_000_000,
@@ -316,6 +318,11 @@ filtering.
   `1` are opt-in and only parallelize browser context capture work; DB updates,
   retry counters, file persistence, and commit/rollback handling are still
   applied sequentially in candidate order on the task session.
+
+`screenshot_java_script_enabled`
+: Enables page JavaScript during screenshot capture. The default is `False`.
+  Enable it only for a documented capture mode that requires it; WebSockets,
+  WebRTC, QUIC, and direct UDP remain disabled.
 
 `screenshot_blocked_resource_types`
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
