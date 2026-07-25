@@ -325,25 +325,30 @@ class AssetCreateService:
             raise ValidationError(f"file is required for {asset_type.value} asset")
         source = normalize_asset_source(source)
 
-        resolved_title, identity_type, identity_key, prepared_data = (
-            await self._prepare_file_backed_asset_payload(
+        staged = await file_upload_service.stage_upload(
+            file,
+            upload_kind="asset",
+            group=group,
+        )
+        file_path = None
+        try:
+            resolved_title, _, _, prepared_data = await self._prepare_file_backed_asset_payload(
                 strategy=strategy,
-                file=file,
+                file=staged,
                 title=title,
                 asset_label=asset_label,
                 type_data=type_data,
             )
-        )
-        await AssetIdentityService.ensure_unique_identity(
-            self.asset_repo,
-            identity_type,
-            identity_key,
-        )
-
-        file_path = None
-        try:
-            file_info = await file_upload_service.upload_file(
-                file=file,
+            identity_type, identity_key = AssetIdentityService.build_file_identity_from_staged_upload(
+                staged
+            )
+            await AssetIdentityService.ensure_unique_identity(
+                self.asset_repo,
+                identity_type,
+                identity_key,
+            )
+            file_info = await file_upload_service.commit_staged_upload(
+                staged,
                 upload_kind="asset",
                 group=group,
             )
@@ -375,6 +380,8 @@ class AssetCreateService:
                 message=f"Failed to create {asset_type.value} asset",
                 cleanup=((lambda: file_upload_service.delete_file(file_path)) if file_path else None),
             )
+        finally:
+            await file_upload_service.discard_staged_upload(staged)
 
     @staticmethod
     async def _get_or_create_uploaded_file_asset(
@@ -397,38 +404,38 @@ class AssetCreateService:
             raise ValidationError(f"file is required for {asset_type.value} asset")
         source = normalize_asset_source(source)
 
-        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(
-            file
+        staged = await file_upload_service.stage_upload(
+            file,
+            upload_kind="asset",
+            group=upload_group,
         )
-        existing = AssetCreateService._find_existing_uploaded_asset(
-            session,
-            asset_type=asset_type,
-            identity_type=identity_type,
-            identity_key=identity_key,
-        )
-        if existing is not None:
-            if getattr(existing, "deleted_at", None) is not None or getattr(
-                existing, "is_deleted", False
-            ):
-                raise DuplicateResourceError(
-                    f"Asset identity already exists: {identity_type}={identity_key}"
-                )
-            return existing
+        file_path = None
+        try:
+            identity_type, identity_key = AssetIdentityService.build_file_identity_from_staged_upload(
+                staged
+            )
+            existing = AssetCreateService._find_existing_uploaded_asset(
+                session,
+                asset_type=asset_type,
+                identity_type=identity_type,
+                identity_key=identity_key,
+            )
+            if existing is not None:
+                if getattr(existing, "deleted_at", None) is not None:
+                    raise DuplicateResourceError(
+                        f"Asset identity already exists: {identity_type}={identity_key}"
+                    )
+                return existing
 
-        resolved_title, _, _, prepared_data = (
-            await AssetCreateService._prepare_file_backed_asset_payload(
+            resolved_title, _, _, prepared_data = await AssetCreateService._prepare_file_backed_asset_payload(
                 strategy=strategy,
-                file=file,
+                file=staged,
                 title=title,
                 asset_label=asset_label,
                 type_data=type_data,
             )
-        )
-
-        file_path = None
-        try:
-            file_info = await file_upload_service.upload_file(
-                file=file,
+            file_info = await file_upload_service.commit_staged_upload(
+                staged,
                 upload_kind="asset",
                 group=upload_group,
             )
@@ -463,6 +470,8 @@ class AssetCreateService:
             if isinstance(exc, (ValidationError, DuplicateResourceError)):
                 raise
             raise ServiceError(f"Failed to create {asset_type.value} asset: {exc}") from exc
+        finally:
+            await file_upload_service.discard_staged_upload(staged)
 
     @staticmethod
     def _find_existing_uploaded_asset(
@@ -492,7 +501,7 @@ class AssetCreateService:
     async def _prepare_file_backed_asset_payload(
         *,
         strategy: Any,
-        file: UploadFile,
+        file: Any,
         title: str | None,
         asset_label: str,
         type_data: dict[str, Any],
@@ -502,7 +511,7 @@ class AssetCreateService:
             file=file,
             asset_label=asset_label,
         )
-        identity_type, identity_key = await AssetIdentityService.build_file_identity_from_upload(file)
+        identity_type, identity_key = AssetIdentityService.build_file_identity_from_staged_upload(file)
         prepared_data = await strategy.prepare_file_backed_create_data(
             title=resolved_title,
             file=file,

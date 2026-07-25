@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict, Optional
 
 from fast_domain.assets.models.asset_item import (
@@ -6,7 +7,7 @@ from fast_domain.assets.models.asset_item import (
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
-from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.exceptions import ValidationError
 
@@ -65,9 +66,9 @@ class ImageStrategy(AssetTypeStrategy):
         height = prepared.get("height", 0)
         if width == 0 or height == 0:
             try:
-                contents = await file.read()
-                _, (detected_width, detected_height) = validate_image_bytes(contents)
-                await file.seek(0)
+                _, (detected_width, detected_height) = await asyncio.to_thread(
+                    validate_image_path, file.path
+                )
             except Exception as exc:
                 raise ValidationError(f"Failed to detect image dimensions: {exc}") from exc
             prepared["width"] = detected_width if width == 0 else width

@@ -1,5 +1,12 @@
+import asyncio
+import hashlib
+import time
 from io import BytesIO
+from math import ceil
+from pathlib import Path
+from time import perf_counter
 
+import psutil
 import pytest
 from PIL import Image, features
 from starlette.datastructures import UploadFile
@@ -24,6 +31,33 @@ class ChunkedUpload:
         if not self._chunks:
             return b""
         return self._chunks.pop(0)
+
+
+class CountingUpload(ChunkedUpload):
+    def __init__(self, chunks: list[bytes]):
+        super().__init__(chunks)
+        self.read_count = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        self.read_count += 1
+        return await super().read(size)
+
+
+class GeneratedUpload:
+    filename = "large.txt"
+    content_type = "text/plain"
+
+    def __init__(self, size: int):
+        self.remaining = size
+        self.read_count = 0
+
+    async def read(self, size: int = -1) -> bytes:
+        self.read_count += 1
+        if not self.remaining:
+            return b""
+        chunk_size = min(self.remaining, size if size >= 0 else self.remaining)
+        self.remaining -= chunk_size
+        return b"x" * chunk_size
 
 
 def _avif_bytes() -> bytes:
@@ -105,6 +139,127 @@ def test_save_file_streams_valid_upload(tmp_path, monkeypatch):
     assert target.read_bytes() == b"1234"
     assert result["file_size"] == 4
     assert result["file_path"] == str(target)
+
+
+def test_stage_upload_reads_once_hashes_and_commits(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    upload = CountingUpload([b"first ", b"second"])
+    service = FileUploadService()
+
+    import asyncio
+
+    staged = asyncio.run(service.stage_upload(upload, upload_kind="file"))
+    result = asyncio.run(
+        service.commit_staged_upload(staged, upload_kind="file", filename="note.txt")
+    )
+
+    assert upload.read_count == 3
+    assert staged.content_hash == hashlib.sha256(b"first second").hexdigest()
+    assert not staged.path.exists()
+    assert Path(result["file_path"]).read_bytes() == b"first second"
+
+
+def test_stage_upload_removes_temporary_file_when_size_limit_is_exceeded(
+    tmp_path, monkeypatch
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    service = FileUploadService()
+
+    with pytest.raises(FileSizeExceededError):
+        import asyncio
+
+        asyncio.run(
+            service.stage_upload(
+                ChunkedUpload([b"12", b"345"]),
+                upload_kind="file",
+                max_size=4,
+            )
+        )
+
+    assert not list((tmp_path / "uploads").rglob(".*.upload"))
+
+
+def test_stage_upload_keeps_event_loop_responsive_during_slow_disk_writes(
+    tmp_path, monkeypatch
+):
+    from fast_domain.config import config
+    from fast_domain.files.service import _write_chunk
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+
+    def slow_write(path, chunk):
+        time.sleep(0.02)
+        _write_chunk(path, chunk)
+
+    monkeypatch.setattr("fast_domain.files.service._write_chunk", slow_write)
+
+    async def stage_with_heartbeat():
+        ticks = 0
+        finished = False
+
+        async def heartbeat():
+            nonlocal ticks
+            while not finished:
+                ticks += 1
+                await asyncio.sleep(0.001)
+
+        heartbeat_task = asyncio.create_task(heartbeat())
+        try:
+            staged = await FileUploadService().stage_upload(
+                ChunkedUpload([b"chunk"] * 10), upload_kind="file"
+            )
+        finally:
+            finished = True
+            await heartbeat_task
+        await FileUploadService().discard_staged_upload(staged)
+        return ticks
+
+    assert asyncio.run(stage_with_heartbeat()) >= 3
+
+
+@pytest.mark.run_benchmark
+@pytest.mark.parametrize(
+    ("megabytes", "concurrency"),
+    [(1, 1), (1, 8), (10, 1), (10, 8), (50, 1), (50, 8)],
+)
+def test_stage_upload_benchmark_reports_streaming_metrics(
+    tmp_path, monkeypatch, record_property, megabytes, concurrency
+):
+    from fast_domain.config import config
+
+    payload_size = megabytes * 1024 * 1024
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    uploads = [GeneratedUpload(payload_size) for _ in range(concurrency)]
+    service = FileUploadService()
+    process = psutil.Process()
+
+    async def stage_uploads():
+        staged_uploads = await asyncio.gather(
+            *(service.stage_upload(upload, upload_kind="file") for upload in uploads)
+        )
+        await asyncio.gather(
+            *(service.discard_staged_upload(staged) for staged in staged_uploads)
+        )
+
+    rss_before = process.memory_info().rss
+    started_at = perf_counter()
+    asyncio.run(stage_uploads())
+    elapsed = perf_counter() - started_at
+    rss_after = process.memory_info().rss
+
+    expected_read_count = ceil(payload_size / (1024 * 1024)) + 1
+    assert all(upload.read_count == expected_read_count for upload in uploads)
+    benchmark_name = f"stage_upload_{megabytes}mb_concurrency_{concurrency}"
+    record_property(f"{benchmark_name}_latency_seconds", elapsed)
+    record_property(f"{benchmark_name}_rss_bytes", max(rss_before, rss_after))
+    record_property(
+        f"{benchmark_name}_stream_read_count",
+        sum(upload.read_count for upload in uploads),
+    )
 
 
 def test_resolve_storage_path_rejects_paths_outside_upload_root(tmp_path):

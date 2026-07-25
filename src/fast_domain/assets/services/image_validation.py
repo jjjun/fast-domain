@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image
 
@@ -40,6 +41,35 @@ def validate_image_bytes(
 
     try:
         with Image.open(BytesIO(content)) as image:
+            image_format = (image.format or "").upper()
+            width, height = image.size
+            if width <= 0 or height <= 0:
+                raise ValidationError("image dimensions must be positive")
+            if width * height > max_pixels:
+                raise ValidationError(f"image exceeds max pixel count of {max_pixels}")
+            if allowed_formats is not None and image_format not in allowed_formats:
+                raise ValidationError(
+                    f"Image format must be one of: {', '.join(allowed_formats)}"
+                )
+            image.verify()
+    except ValidationError:
+        raise
+    except Exception as exc:
+        raise ValidationError("Invalid image file") from exc
+
+    return image_format, (width, height)
+
+
+def validate_image_path(
+    path: Path,
+    *,
+    allowed_formats: list[str] | None = None,
+) -> tuple[str, tuple[int, int]]:
+    """Validate an image file without loading its complete body into memory."""
+    max_pixels = fast_domain_config.assets.image_max_pixels
+
+    try:
+        with Image.open(path) as image:
             image_format = (image.format or "").upper()
             width, height = image.size
             if width <= 0 or height <= 0:

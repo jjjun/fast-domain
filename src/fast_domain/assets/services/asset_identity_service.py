@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
+from fast_domain.files.service import StagedUpload
 
 
 class AssetIdentityService:
@@ -27,6 +28,10 @@ class AssetIdentityService:
             hasher.update(chunk)
         await file.seek(0)
         return "content_hash", hasher.hexdigest()
+
+    @staticmethod
+    def build_file_identity_from_staged_upload(staged: StagedUpload) -> tuple[str, str]:
+        return "content_hash", staged.content_hash
 
     @classmethod
     def build_file_identity_from_bytes(cls, content: bytes) -> tuple[str, str]:

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -9,7 +10,7 @@ from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_item_service import AssetItemService
-from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.exceptions import (
     DuplicateResourceError,
     FileServiceError,
@@ -107,32 +108,50 @@ async def upload_image_subresource(
         not_found_detail=not_found_detail,
     )
     service = AssetItemService(session=session)
-    contents = await file.read()
-    if len(contents) > max_size:
-        raise HTTPException(
-            status_code=400, detail=f"File size exceeds maximum of {max_size} bytes"
-        )
+    staged = None
+    file_info = None
     try:
-        img_format, _ = validate_image_bytes(contents, allowed_formats=allowed_formats)
-    except ValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    existing_path = getattr(detail, storage_path_attr)
+        try:
+            staged = await file_upload_service.stage_upload(
+                file,
+                upload_kind="asset",
+                group=group,
+                max_size=max_size,
+            )
+            img_format, _ = await asyncio.to_thread(
+                validate_image_path, staged.path, allowed_formats=allowed_formats
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise_http_from_service_exception(exc)
+        ext = _image_extension_for_format(img_format, default=default_ext)
+        file_info = await file_upload_service.commit_staged_upload(
+            staged,
+            upload_kind="asset",
+            group=group,
+            filename=filename_factory(detail, ext),
+        )
+        existing_path = getattr(detail, storage_path_attr)
+        setattr(detail, storage_path_attr, file_info["relative_path"])
+        setattr(detail, status_attr, manual_status_value)
+        setattr(detail, synced_at_attr, datetime.now(timezone.utc))
+        await session.commit()
+    except Exception:
+        if file_info is not None:
+            try:
+                file_upload_service.delete_file(file_info["file_path"])
+            except Exception:
+                pass
+        raise
+    finally:
+        if staged is not None:
+            await file_upload_service.discard_staged_upload(staged)
     if existing_path:
         try:
             file_upload_service.delete_file(existing_path)
         except Exception:
             pass
-    ext = _image_extension_for_format(img_format, default=default_ext)
-    file_info = await file_upload_service.upload_file(
-        contents,
-        upload_kind="asset",
-        group=group,
-        filename=filename_factory(detail, ext),
-    )
-    setattr(detail, storage_path_attr, file_info["relative_path"])
-    setattr(detail, status_attr, manual_status_value)
-    setattr(detail, synced_at_attr, datetime.now(timezone.utc))
-    await session.commit()
     asset = await service.get_asset_by_id(
         item_id, options=AssetItemRepository.detail_load_options()
     )

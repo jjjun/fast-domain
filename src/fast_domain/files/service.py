@@ -1,9 +1,13 @@
 """File upload service."""
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import mimetypes
+import os
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -39,6 +43,27 @@ _BINARY_MIME_BY_EXTENSION = {
     ".ogg": {"audio/ogg"},
     ".pdf": {"application/pdf"},
 }
+
+
+@dataclass
+class StagedUpload:
+    """A validated upload held in a temporary local file until it is committed."""
+
+    path: Path
+    filename: str
+    content_type: str | None
+    size: int
+    content_hash: str
+    header: bytes
+
+
+def _write_chunk(path: Path, chunk: bytes) -> None:
+    with path.open("ab") as handle:
+        handle.write(chunk)
+
+
+def _unlink(path: Path) -> None:
+    path.unlink(missing_ok=True)
 
 
 def _iso_ftyp_brands(data: bytes) -> set[bytes]:
@@ -175,6 +200,87 @@ class FileUploadService:
         except ValueError:
             return str(absolute_path.name)
 
+    async def stage_upload(
+        self,
+        file: UploadFile,
+        *,
+        upload_kind: str,
+        group: str | None = None,
+        max_size: int | None = None,
+    ) -> StagedUpload:
+        """Read an upload once into a bounded temporary file and hash it."""
+        self.validate_file(file)
+        normalized_kind = self.settings.normalize_upload_kind(upload_kind)
+        normalized_group = self.settings.normalize_group(group)
+        limit = self.settings.max_file_size if max_size is None else max_size
+        upload_dir = self.get_upload_dir(upload_kind=normalized_kind, group=normalized_group)
+        await asyncio.to_thread(upload_dir.mkdir, parents=True, exist_ok=True)
+        staged_path = upload_dir / f".{uuid.uuid4().hex}.upload"
+        hasher = hashlib.sha256()
+        total_size = 0
+        header = b""
+        try:
+            while chunk := await file.read(1024 * 1024):
+                total_size += len(chunk)
+                if total_size > limit:
+                    raise FileSizeExceededError(total_size, limit)
+                if len(header) < 4096:
+                    header += chunk[: 4096 - len(header)]
+                hasher.update(chunk)
+                await asyncio.to_thread(_write_chunk, staged_path, chunk)
+            self.validate_file_content(
+                filename=file.filename,
+                content_type=getattr(file, "content_type", None),
+                data=header,
+            )
+            return StagedUpload(
+                path=staged_path,
+                filename=file.filename,
+                content_type=getattr(file, "content_type", None),
+                size=total_size,
+                content_hash=hasher.hexdigest(),
+                header=header,
+            )
+        except BaseException:
+            await asyncio.to_thread(_unlink, staged_path)
+            raise
+
+    async def commit_staged_upload(
+        self,
+        staged: StagedUpload,
+        *,
+        upload_kind: str,
+        group: str | None = None,
+        filename: str | None = None,
+    ) -> Dict[str, Any]:
+        """Atomically move a staged upload into its final storage location."""
+        normalized_kind = self.settings.normalize_upload_kind(upload_kind)
+        normalized_group = self.settings.normalize_group(group)
+        filename_prefix = f"{self.settings.get_upload_dirname(normalized_kind)}_{normalized_group}"
+        safe_filename = filename or self.generate_safe_filename(staged.filename, filename_prefix)
+        if Path(safe_filename).name != safe_filename:
+            raise ValueError("filename must not contain a path")
+        upload_dir = self.get_upload_dir(upload_kind=normalized_kind, group=normalized_group)
+        await asyncio.to_thread(upload_dir.mkdir, parents=True, exist_ok=True)
+        final_path = upload_dir / safe_filename
+        try:
+            await asyncio.to_thread(os.replace, staged.path, final_path)
+        except BaseException:
+            await asyncio.to_thread(_unlink, staged.path)
+            raise
+        mime_type, _ = mimetypes.guess_type(staged.filename)
+        return {
+            "file_path": str(final_path),
+            "relative_path": self.get_relative_path(final_path),
+            "original_filename": staged.filename,
+            "file_size": staged.size,
+            "mime_type": mime_type,
+            "file_extension": final_path.suffix.lower(),
+        }
+
+    async def discard_staged_upload(self, staged: StagedUpload) -> None:
+        await asyncio.to_thread(_unlink, staged.path)
+
     async def save_file(self, file: UploadFile, file_path: Path) -> Dict[str, Any]:
         file_path.parent.mkdir(parents=True, exist_ok=True)
         total_size = 0
@@ -225,18 +331,19 @@ class FileUploadService:
         filename_prefix = f"{self.settings.get_upload_dirname(normalized_kind)}_{normalized_group}"
 
         if isinstance(file, (UploadFile, StarletteUploadFile)):
-            self.validate_file(file)
-
-            safe_filename = custom_filename or self.generate_safe_filename(
-                file.filename,
-                filename_prefix,
-            )
-            file_path = self.get_upload_path(
+            if custom_filename and Path(custom_filename).name != custom_filename:
+                raise ValueError("custom_filename must not contain a path")
+            staged = await self.stage_upload(
+                file,
                 upload_kind=normalized_kind,
                 group=normalized_group,
-                filename=safe_filename,
             )
-            return await self.save_file(file, file_path)
+            return await self.commit_staged_upload(
+                staged,
+                upload_kind=normalized_kind,
+                group=normalized_group,
+                filename=custom_filename,
+            )
 
         if isinstance(file, bytes):
             if not filename:
@@ -252,6 +359,8 @@ class FileUploadService:
             if len(file) > self.settings.max_file_size:
                 raise FileSizeExceededError(len(file), self.settings.max_file_size)
 
+            if custom_filename and Path(custom_filename).name != custom_filename:
+                raise ValueError("custom_filename must not contain a path")
             safe_filename = custom_filename or self.generate_safe_filename(
                 filename,
                 filename_prefix,
@@ -295,4 +404,4 @@ class FileUploadService:
 
 file_upload_service = FileUploadService()
 
-__all__ = ["FileUploadService", "file_upload_service"]
+__all__ = ["FileUploadService", "StagedUpload", "file_upload_service"]

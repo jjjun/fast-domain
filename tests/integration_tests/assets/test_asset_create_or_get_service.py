@@ -335,7 +335,7 @@ async def test_get_or_create_uploaded_image_asset_reuses_active_asset_without_up
     db_test.commit()
     upload_mock = AsyncMock()
     monkeypatch.setattr(
-        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        "fast_domain.assets.services.asset_create_service.file_upload_service.commit_staged_upload",
         upload_mock,
     )
 
@@ -358,7 +358,7 @@ async def test_get_or_create_uploaded_image_asset_creates_and_flushes(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr(
-        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        "fast_domain.assets.services.asset_create_service.file_upload_service.commit_staged_upload",
         AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/anime/poster.png",
@@ -424,9 +424,9 @@ async def test_get_or_create_uploaded_video_asset_creates_video_detail(
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    content = b"fake mp4 bytes"
+    content = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42"
     monkeypatch.setattr(
-        "fast_domain.assets.services.asset_create_service.file_upload_service.upload_file",
+        "fast_domain.assets.services.asset_create_service.file_upload_service.commit_staged_upload",
         AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/anime/clip.mp4",
