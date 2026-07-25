@@ -94,6 +94,34 @@ Relevant settings:
 - `config.auth.cookie_httponly`
 - `config.auth.cookie_samesite`
 
+## CSRF Protection For Cookie Authentication
+
+Unsafe requests authenticated with the auth cookie require a trusted `Origin` or
+`Referer` and a signed double-submit `X-CSRF-Token`. Bearer-authenticated requests are not
+subject to this browser CSRF flow.
+
+The login response includes `csrf_token` and the same token in the
+`X-CSRF-Token` response header. Send it in that header for the next unsafe
+request. Each successful unsafe cookie request returns a replacement token in
+the response header and updates the readable `csrf_token` cookie. Cookie logout also requires a token, but does not return
+a replacement because it clears the auth cookie. A frontend may also fetch a fresh token with
+`GET /auth/csrf` while authenticated by cookie.
+
+Configure browser origins explicitly. An empty list permits only the API's own
+origin, which is safe for same-origin applications but does not authorize a
+sibling subdomain.
+
+```python
+def hook_config(config):
+    config.auth.csrf_trusted_origins = ["https://app.example.com"]
+    config.auth.csrf_token_ttl_seconds = 900
+    return config
+```
+
+`csrf_trust_forwarded_origin` is off by default. Enable it only behind a
+trusted reverse proxy that removes client-supplied `Forwarded`,
+`X-Forwarded-Proto`, and `X-Forwarded-Host` headers before adding its own.
+
 ## Access Token Contract
 
 `/auth/login` returns a JWT access token. Bearer and Cookie auth use the same

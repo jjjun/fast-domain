@@ -58,6 +58,11 @@ class AuthConfig:
     cookie_secure: bool = field(default=True)  # 本番環境では True（HTTPS必須）
     cookie_httponly: bool = field(default=True)  # XSS対策
     cookie_samesite: str = field(default="lax")  # CSRF対策（"lax", "strict", "none"）
+    csrf_enabled: bool = field(default=True)
+    csrf_cookie_name: str = field(default="csrf_token")
+    csrf_trusted_origins: list[str] = field(default_factory=list)
+    csrf_token_ttl_seconds: int = field(default=900)
+    csrf_trust_forwarded_origin: bool = field(default=False)
 
     # ロール設定
     default_user_role: str = field(default="user")
@@ -122,6 +127,9 @@ class AuthConfig:
             return
 
         errors: list[str] = []
+
+        if self.csrf_token_ttl_seconds <= 0:
+            errors.append("config.auth.csrf_token_ttl_seconds must be greater than zero")
 
         if not self.enable_bearer and not self.enable_cookie:
             errors.append(

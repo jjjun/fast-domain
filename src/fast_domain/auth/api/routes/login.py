@@ -12,6 +12,7 @@ from fast_domain.auth.backend import (
     clear_auth_cookie,
     get_jwt_strategy,
 )
+from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.rate_limit import (
@@ -85,10 +86,22 @@ def create_login_router() -> APIRouter:
             token = await strategy.write_token(user)
             expiration_metadata = get_token_expiration_metadata(token)
         apply_login_cookie(response, token)
+        csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
+        if csrf_token:
+            response.headers[CSRF_HEADER_NAME] = csrf_token
+            response.set_cookie(
+                key=auth_config.csrf_cookie_name,
+                value=csrf_token,
+                max_age=auth_config.csrf_token_ttl_seconds,
+                httponly=False,
+                secure=auth_config.cookie_secure,
+                samesite=auth_config.cookie_samesite,
+            )
 
         return TokenResponse(
             access_token=token,
             token_type="bearer",
+            csrf_token=csrf_token,
             **expiration_metadata,
         )
 
@@ -100,7 +113,14 @@ def create_login_router() -> APIRouter:
         description="Clears the auth cookie when cookie auth is enabled.",
     )
     async def logout(response: Response) -> LogoutResponse:
+        auth_config = load_auth_config_or_default().auth
         clear_auth_cookie(response)
+        response.delete_cookie(
+            key=auth_config.csrf_cookie_name,
+            httponly=False,
+            secure=auth_config.cookie_secure,
+            samesite=auth_config.cookie_samesite,
+        )
 
         return LogoutResponse(success=True, message="Successfully logged out")
 

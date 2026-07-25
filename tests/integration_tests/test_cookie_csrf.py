@@ -1,0 +1,154 @@
+"""Integration coverage for cookie-authenticated CSRF protection."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, FastAPI
+
+from fast_domain.auth.backend import current_active_user
+from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
+from fast_domain.auth.models import User
+from fast_domain.testing import authenticated_request, create_test_user_with_role
+
+
+def _csrf_client(auth_client_factory, monkeypatch):
+    from fast_domain import configure_middleware
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.auth, "csrf_trusted_origins", ["https://app.example.test"])
+    app = FastAPI()
+    configure_middleware(app)
+    app.include_router(create_auth_router())
+
+    router = APIRouter()
+
+    @router.post("/mutate")
+    async def mutate(_: User = Depends(current_active_user)):
+        return {"ok": True}
+
+    app.include_router(router)
+    return auth_client_factory(app, auth_config={"allow_user_registration": True})
+
+
+def test_cookie_mutation_requires_trusted_origin_and_token(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-admin@example.com", role="admin")
+
+    missing_token = client.post("/mutate", headers={"Origin": "https://app.example.test"})
+    assert missing_token.status_code == 403
+
+    invalid_token = client.post(
+        "/mutate",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: "invalid"},
+    )
+    assert invalid_token.status_code == 403
+
+    sibling_origin = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://admin.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert sibling_origin.status_code == 403
+
+    allowed = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers[CSRF_HEADER_NAME] != auth_data["csrf_token"]
+    rotated = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: allowed.headers[CSRF_HEADER_NAME],
+        },
+    )
+    assert rotated.status_code == 200
+
+
+def test_cookie_logout_requires_csrf_token(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-logout@example.com", role="admin")
+
+    assert client.post("/auth/logout", headers={"Origin": "https://app.example.test"}).status_code == 403
+    response = client.post(
+        "/auth/logout",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert response.status_code == 200
+    assert CSRF_HEADER_NAME not in response.headers
+
+
+def test_cookie_csrf_tokens_expire_and_cannot_be_replayed(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-replay@example.com", role="admin")
+    headers = {
+        "Origin": "https://app.example.test",
+        CSRF_HEADER_NAME: auth_data["csrf_token"],
+    }
+
+    assert client.post("/mutate", headers=headers).status_code == 200
+    assert client.post("/mutate", headers=headers).status_code == 403
+
+    from fast_domain.auth import csrf
+
+    monkeypatch.setattr(csrf.time, "time", lambda: 1_000)
+    expired_token = issue_csrf_token(client.cookies.get("access_token"))
+    client.cookies.set("csrf_token", expired_token)
+    monkeypatch.setattr(csrf.time, "time", lambda: 2_000)
+    expired = client.post(
+        "/mutate",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: expired_token},
+    )
+    assert expired.status_code == 403
+
+
+def test_bearer_requests_do_not_require_csrf_token(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-bearer@example.com", role="admin")
+
+    response = authenticated_request(client, "POST", "/mutate", auth_data["access_token"])
+    assert response.status_code == 200
+
+
+def test_safe_requests_do_not_consume_csrf_tokens(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-safe@example.com", role="admin")
+
+    assert client.get("/auth/me").status_code == 200
+    response = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert response.status_code == 200
+
+
+def test_proxy_derived_same_origin_is_allowed(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.auth, "csrf_trusted_origins", [])
+    monkeypatch.setattr(config.auth, "csrf_trust_forwarded_origin", True)
+    auth_data = create_test_user_with_role(client, email="csrf-proxy@example.com", role="admin")
+
+    response = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://api.example.test",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "api.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert response.status_code == 200

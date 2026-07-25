@@ -9,6 +9,7 @@ from fast_domain.auth.backend import configure_auth
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 
 from .admin import create_admin_router
+from .csrf import create_csrf_router
 from .jwks import create_jwks_router
 from .login import create_login_router
 from .profile import create_profile_router
@@ -24,6 +25,7 @@ def create_auth_router() -> APIRouter:
     auth_router = APIRouter(prefix=auth_config.base_path, tags=["Authentication"])
 
     auth_router.include_router(create_login_router())
+    auth_router.include_router(create_csrf_router())
     if auth_config.allow_user_registration:
         auth_router.include_router(create_register_router())
     auth_router.include_router(create_admin_router())

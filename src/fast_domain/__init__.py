@@ -40,6 +40,8 @@ def configure_middleware(app) -> None:
     """Attach shared middleware to the FastAPI application."""
     from fastapi.middleware.cors import CORSMiddleware
 
+    from fast_domain.auth.middleware import CookieCSRFMiddleware
+
     config = _get_config()
 
     app.add_middleware(
@@ -50,6 +52,7 @@ def configure_middleware(app) -> None:
         allow_headers=config.cors_allow_headers,
         expose_headers=config.cors_expose_headers,
     )
+    app.add_middleware(CookieCSRFMiddleware)
 
 
 def include_routers(app, routers: Iterable) -> None:

@@ -70,6 +70,16 @@ def test_login_rate_limit_is_enabled_by_default():
     assert config.login_rate_limit_trust_forwarded_for is False
 
 
+def test_csrf_protection_is_enabled_by_default_for_cookie_auth():
+    config = AuthConfig()
+
+    assert config.csrf_enabled is True
+    assert config.csrf_cookie_name == "csrf_token"
+    assert config.csrf_trusted_origins == []
+    assert config.csrf_token_ttl_seconds == 900
+    assert config.csrf_trust_forwarded_origin is False
+
+
 def test_samesite_none_requires_secure_even_outside_production():
     config = AuthConfig(
         enable=True,

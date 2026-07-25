@@ -215,6 +215,7 @@ def create_test_user_with_role(
         "user": user_data,
         "access_token": token_data["access_token"],
         "token_type": token_data["token_type"],
+        "csrf_token": token_data.get("csrf_token"),
     }
 
 

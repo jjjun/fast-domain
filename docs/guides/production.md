@@ -114,6 +114,18 @@ def hook_config(config):
 
 Avoid wildcard origins when credentials are enabled.
 
+## Cookie CSRF And Reverse Proxies
+
+Cookie-authenticated unsafe requests require a trusted browser origin and a
+one-time `X-CSRF-Token`. Set `config.auth.csrf_trusted_origins` to each browser
+origin that is allowed to make credentialed mutations. CORS origins do not
+replace this list.
+
+Leave `config.auth.csrf_trust_forwarded_origin=False` unless the application is
+behind a trusted proxy which strips inbound forwarding headers and sets
+`Forwarded` or `X-Forwarded-Proto` plus `X-Forwarded-Host` itself. Always use
+HTTPS and keep `config.auth.cookie_secure=True` for production cookie auth.
+
 ## Related Security Settings
 
 For authenticated deployments, also review:

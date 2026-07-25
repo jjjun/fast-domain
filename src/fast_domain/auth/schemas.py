@@ -25,6 +25,10 @@ class TokenResponse(BaseModel):
         description="UTC ISO 8601 timestamp matching the JWT exp claim.",
         examples=["2026-05-06T12:34:56Z"],
     )
+    csrf_token: str | None = Field(
+        default=None,
+        description="CSRF token for cookie-authenticated unsafe requests.",
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
