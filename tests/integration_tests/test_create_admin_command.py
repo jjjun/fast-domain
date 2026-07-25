@@ -61,9 +61,13 @@ class TestCreateAdminUser:
         # 認証を有効化
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.default_admin_password = "test-admin-password"
 
         # デフォルト値でユーザー作成
-        create_admin_user(session=db_test)
+        create_admin_user(
+            password=test_config.auth.default_admin_password,
+            session=db_test,
+        )
 
         # 検証
         from fast_domain.auth.models import User
@@ -139,9 +143,10 @@ class TestCreateAdminUser:
         test_config.auth.secret_key = "test-secret-key"
         test_config.auth.cookie_secure = True
         test_config.auth.allow_user_registration = False
+        test_config.auth.default_admin_password = "admin123"
 
         with pytest.raises(RuntimeError) as exc_info:
-            create_admin_user(session=db_test)
+            create_admin_user(password="admin123", session=db_test)
 
         assert "default admin password" in str(exc_info.value)
 
@@ -252,10 +257,14 @@ class TestCreateAdminUserSync:
         # 認証を有効化（デフォルト config を使用）
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.default_admin_password = "test-admin-password"
 
         # ユーザー作成（デフォルト値）
         from fast_domain.auth.scripts.create_admin import create_admin_user
-        create_admin_user(session=db_test)
+        create_admin_user(
+            password=test_config.auth.default_admin_password,
+            session=db_test,
+        )
 
         # 検証
         from fast_domain.auth.models import User
@@ -278,6 +287,7 @@ class TestCreateAdminUserSync:
         # 認証を有効化
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.default_admin_password = "test-admin-password"
 
         # 既存ユーザーを作成
         password_helper = get_password_helper()
@@ -295,7 +305,10 @@ class TestCreateAdminUserSync:
 
         # 重複で作成を試みる（アプリケーションレベルで ValueError）
         with pytest.raises(ValueError) as exc_info:
-            create_admin_user(session=db_test)
+            create_admin_user(
+                password=test_config.auth.default_admin_password,
+                session=db_test,
+            )
 
         assert "already exists" in str(exc_info.value)
 

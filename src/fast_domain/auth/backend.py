@@ -16,7 +16,6 @@ from fastapi_users.authentication import (
 )
 
 from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.models import User
@@ -126,11 +125,6 @@ def get_jwt_strategy() -> JWTStrategy:
     if _jwt_strategy_cache_key == cache_key and _jwt_strategy_cache is not None:
         return _jwt_strategy_cache
 
-    if secret == DEFAULT_AUTH_SECRET_KEY:
-        logger.warning(
-            "Using default secret key for JWT. Please set config.auth.secret_key in production!"
-        )
-
     strategy = FastDomainJWTStrategy(
         secret=secret,
         lifetime_seconds=lifetime_seconds,
@@ -231,16 +225,6 @@ def get_auth_backends() -> list[AuthenticationBackend]:
             AuthenticationBackend(
                 name="jwt-cookie",
                 transport=get_cookie_transport(),
-                get_strategy=get_jwt_strategy,
-            )
-        )
-
-    if not backends:
-        logger.warning("No authentication backends enabled; falling back to bearer")
-        backends.append(
-            AuthenticationBackend(
-                name="jwt-bearer",
-                transport=get_bearer_transport(),
                 get_strategy=get_jwt_strategy,
             )
         )

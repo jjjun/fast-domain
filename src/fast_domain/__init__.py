@@ -72,6 +72,7 @@ def create_app(
     from fast_domain.files.api.routes import router as file_router
 
     config = _get_config()
+    config.validate_http_security()
     resolved_docs_url = config.docs_url if docs_url is _CONFIG_DEFAULT else docs_url
     resolved_redoc_url = config.redoc_url if redoc_url is _CONFIG_DEFAULT else redoc_url
     resolved_openapi_url = (

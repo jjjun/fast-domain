@@ -280,3 +280,11 @@ uv run pytest tests/unit_tests/ai tests/integration_tests/ai
 - [Config Hook Guide](../config_hook.md)
 - [Tracked Task](../invoke/tracked_task.md)
 - [Repository Pattern Guide](../repository_pattern_guide.md)
+
+## Authentication Requirement
+
+The HTTP MCP mount is always admin-only. Enabling `config.ai.enable=True`
+requires working fast-domain authentication: auth must be enabled, JWT key
+material must be configured, and Bearer or Cookie transport must be enabled.
+Otherwise application assembly fails and `/mcp` is not mounted. The MCP guard
+never forwards an anonymous request to the child ASGI app.

@@ -123,7 +123,6 @@ async def resolve_stream_auth_user_optional(
 
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.backend import get_jwt_strategy
-    from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
     from fast_domain.auth.manager import UserManager, get_password_helper
     from fast_domain.auth.models import User
 
@@ -133,10 +132,7 @@ async def resolve_stream_auth_user_optional(
 
     strategy = get_jwt_strategy()
     runtime = load_auth_config_or_default()
-    secret = (
-        runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
-        or DEFAULT_AUTH_SECRET_KEY
-    )
+    secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
 
     async with stream_auth_session_for_request(request) as session:
         user_db = SQLAlchemyUserDatabase(session, User)

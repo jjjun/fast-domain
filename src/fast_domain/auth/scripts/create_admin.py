@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 def create_admin_user(
     email: str = "admin@localhost",
-    password: str = "admin123",
+    password: str | None = None,
     role: str = "admin",
     display_name: Optional[str] = None,
     avatar_url: Optional[str] = None,
@@ -28,6 +28,12 @@ def create_admin_user(
     if not auth_config.enable:
         raise RuntimeError(
             "Authentication is not enabled. Set config.auth.enable = True in your config_hook."
+        )
+
+    if not password:
+        raise RuntimeError(
+            "An admin password is required. Set config.auth.default_admin_password "
+            "or pass an explicit password."
         )
 
     auth_config.validate_production_safety(exec_env=runtime.exec_env)

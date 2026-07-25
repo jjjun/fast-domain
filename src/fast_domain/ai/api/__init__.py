@@ -74,6 +74,7 @@ def mount_ai_app(app: Any, cfg: Any) -> None:
 def setup_ai_feature(app: Any, cfg: Any | None = None) -> None:
     """Register tools and mount the MCP app (idempotent)."""
     cfg = cfg or config
+    cfg.validate_http_security()
     register_ai_tools(cfg)
     mount_ai_app(app, cfg)
 

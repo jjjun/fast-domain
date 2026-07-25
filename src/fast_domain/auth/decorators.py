@@ -8,7 +8,11 @@ from typing import Any, Callable, TypeVar
 
 from fastapi import Depends
 
-from fast_domain.auth.dependencies import get_current_user_with_role
+from fast_domain.auth.config import AuthProductionConfigError
+from fast_domain.auth.dependencies import (
+    get_auth_unavailable_dependency,
+    get_current_user_with_role,
+)
 from fast_domain.auth.models import User, UserRole
 from fast_domain.config import config
 
@@ -73,8 +77,19 @@ def require_role(required_role: str | UserRole) -> Callable[[F], F]:
     """Require the given role for endpoint access."""
 
     def decorator(func: F) -> F:
+        try:
+            config.auth.validate_production_safety(exec_env=config.exec_env)
+        except AuthProductionConfigError as exc:
+            return _decorate_with_dependency(
+                func,
+                get_auth_unavailable_dependency(str(exc)),
+            )
+
         if not config.auth.enable:
-            return func
+            return _decorate_with_dependency(
+                func,
+                get_auth_unavailable_dependency("Authentication is not enabled"),
+            )
 
         dependency = get_current_user_with_role(required_role)
         return _decorate_with_dependency(func, dependency)

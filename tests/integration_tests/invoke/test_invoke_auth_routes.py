@@ -16,10 +16,12 @@ from tests.factories import UserFactory
 
 
 @pytest.fixture
-def invoke_auth_app():
+def invoke_auth_app(test_config):
     from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.invoke.api.routes import create_task_router
 
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     app = FastAPI()
     app.include_router(create_auth_router())
     app.include_router(create_task_router())
@@ -28,7 +30,10 @@ def invoke_auth_app():
 
 @pytest.fixture
 def invoke_auth_client(auth_client_factory, invoke_auth_app) -> TestClient:
-    return auth_client_factory(invoke_auth_app)
+    return auth_client_factory(
+        invoke_auth_app,
+        auth_config={"allow_user_registration": True},
+    )
 
 
 @pytest.fixture

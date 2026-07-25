@@ -198,15 +198,18 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
 def test_media_asset_authenticated_requires_logged_in_cookie(
     auth_client_factory,
     configure_upload_dirs,
+    test_config,
 ):
     from fast_domain.assets.api import ROUTERS
     from fast_domain.auth.api.routes import create_auth_router
 
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     app = FastAPI()
     app.include_router(create_auth_router())
     for router in ROUTERS:
         app.include_router(router)
-    client = auth_client_factory(app)
+    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
 
     admin_auth = create_test_user_with_role(
         client,
@@ -239,15 +242,18 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
 def test_media_asset_admin_forbids_non_admin_cookie(
     auth_client_factory,
     configure_upload_dirs,
+    test_config,
 ):
     from fast_domain.assets.api import ROUTERS
     from fast_domain.auth.api.routes import create_auth_router
 
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     app = FastAPI()
     app.include_router(create_auth_router())
     for router in ROUTERS:
         app.include_router(router)
-    client = auth_client_factory(app)
+    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
 
     admin_auth = create_test_user_with_role(
         client,
@@ -286,6 +292,7 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
     auth_client_factory,
     configure_upload_dirs,
     async_db_test,
+    test_config,
 ):
     from fast_domain.assets.api import ROUTERS
     from fast_domain.auth.api.routes import create_auth_router
@@ -310,11 +317,13 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
         storage_path="assets/link/screen.png",
     )
 
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     app = FastAPI()
     app.include_router(create_auth_router())
     for router in ROUTERS:
         app.include_router(router)
-    client = auth_client_factory(app)
+    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
 
     client.cookies.clear()
     public_response = client.get(f"/media/assets/{public_thumbnail_id}/thumbnail")

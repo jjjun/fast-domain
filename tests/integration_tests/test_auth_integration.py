@@ -28,6 +28,7 @@ def _generate_rsa_key_pair() -> tuple[str, str]:
 def _configured_auth_client(auth_client_factory, test_config, auth_config: dict):
     from fast_domain.auth.api.routes import create_auth_router
 
+    auth_config = {**auth_config, "allow_user_registration": True}
     test_config.auth.enable = True
     for key, value in auth_config.items():
         setattr(test_config.auth, key, value)

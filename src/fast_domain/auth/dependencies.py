@@ -20,6 +20,18 @@ from fast_domain.auth.models import User, UserRole
 get_current_user = current_user
 get_current_active_user = current_active_user
 
+
+def get_auth_unavailable_dependency(detail: str):
+    """Return a dependency that prevents protected routes from becoming public."""
+
+    async def _raise_auth_unavailable() -> None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Authentication is unavailable: {detail}",
+        )
+
+    return _raise_auth_unavailable
+
 def get_current_user_with_role(required_role: str | UserRole):
     """指定されたロールを持つユーザを要求する依存関数ファクトリ
 

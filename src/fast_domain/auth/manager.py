@@ -17,7 +17,6 @@ from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import (
     normalize_avatar_url,
@@ -152,8 +151,6 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
     """Yield the configured user manager."""
     runtime = load_auth_config_or_default()
     secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
-    if not secret:
-        secret = DEFAULT_AUTH_SECRET_KEY
 
     password_helper = get_password_helper()
 

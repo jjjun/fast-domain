@@ -96,6 +96,22 @@ class FastDomainConfig(Config):
                 ]
             )
 
+    def validate_http_security(self) -> None:
+        """Ensure HTTP features with privileged operations have working auth."""
+        self.auth.validate_production_safety(exec_env=self.exec_env)
+        sensitive_features = {
+            "AI MCP": self.ai.enable,
+            "task administration": self.tasks.enable,
+            "error-log tools": self.errorlog.enable,
+        }
+        enabled_features = [name for name, enabled in sensitive_features.items() if enabled]
+        if enabled_features and not self.auth.enable:
+            features = ", ".join(enabled_features)
+            raise RuntimeError(
+                f"Authentication must be enabled for {features}. Set config.auth.enable = True "
+                "and configure JWT secret material and an authentication transport."
+            )
+
     @property
     def server_port(self) -> Optional[str]:
         return self._get_or_default(

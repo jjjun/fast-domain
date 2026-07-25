@@ -144,8 +144,8 @@ state.
 
 ## Login Rate Limit Contract
 
-Login rate limiting is disabled by default for backward compatibility. Enable it
-explicitly at the project level:
+Login rate limiting is enabled by default. Configure the store and limits at
+the project level; use Redis for production deployments:
 
 ```python
 def hook_config(config):
@@ -381,6 +381,36 @@ If zero-downtime key rotation is required, treat multi-key JWKS publishing as a
 separate design task. With a single configured key, replacing the key pair can
 invalidate existing tokens for clients that can no longer verify the old `kid`.
 
+## Required Authentication Configuration
+
+Authentication no longer has runtime fallback credentials. Whenever
+`config.auth.enable=True`, configure JWT material and at least one transport:
+
+```python
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
+    config.auth.enable_bearer = True
+    config.auth.enable_cookie = True
+    config.auth.cookie_secure = True
+    return config
+```
+
+Fast-domain rejects startup in every environment when an enabled HS* algorithm
+has no secret or uses `CHANGE_THIS_SECRET_KEY`, an enabled RS* algorithm lacks
+either key, or both Bearer and Cookie transports are disabled. It also rejects
+`admin123` as an admin password in every environment.
+
+Public registration is disabled by default, cookies are secure by default, and
+login rate limiting is enabled by default. For local HTTP development, set
+`config.auth.cookie_secure=False` explicitly. Set
+`config.auth.allow_user_registration=True` only when public signup is part of
+the application contract.
+
+`config.auth.default_admin_password` defaults to `None`. Supply an explicit
+password to `create_admin_user()` or configure a project-specific value before
+using the non-interactive create-admin command.
+
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
@@ -412,7 +442,7 @@ def hook_config(config):
     return config
 ```
 
-`auth.create-admin` also rejects the built-in `admin123` password in production.
+`auth.create-admin` rejects the built-in `admin123` password in every environment.
 Set `config.auth.default_admin_password` to a project-specific strong password
 before running the task.
 
@@ -517,6 +547,7 @@ The login helper leaves the auth cookie on the test client, which matches browse
 
 ## Related Guides
 
+- [Authentication Migration](./migration.md)
 - [Assets Guide](../assets/README.md)
 - [Files Guide](../files/README.md)
 - [Testing Guide](../testing/README.md)

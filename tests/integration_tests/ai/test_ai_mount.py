@@ -33,11 +33,14 @@ _MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 @pytest.fixture
 def ai_enabled():
     original = config.ai.enable
+    original_registration = config.auth.allow_user_registration
     config.ai.enable = True
+    config.auth.allow_user_registration = True
     try:
         yield
     finally:
         config.ai.enable = original
+        config.auth.allow_user_registration = original_registration
 
 
 @pytest.fixture

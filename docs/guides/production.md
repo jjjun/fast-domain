@@ -125,6 +125,17 @@ For authenticated deployments, also review:
 
 See [Auth Guide](./auth/README.md) for the production auth baseline.
 
+Sensitive built-in HTTP features require working authentication in every
+environment, not only when `config.exec_env` is set to a production value:
+
+- AI MCP (`config.ai.enable`)
+- task administration (`config.tasks.enable`)
+- error-log tools (`config.errorlog.enable`)
+
+Application assembly rejects these features if authentication is disabled,
+missing JWT key material, or has no enabled transport. Do not use
+`CHANGE_THIS_SECRET_KEY` or `admin123`; both are rejected in all environments.
+
 ## Asset External Fetches
 
 When `assets` is enabled, some features perform server-side fetches for

@@ -27,10 +27,8 @@ class AuthGuardASGIApp:
 
         from fast_domain.config import config
 
-        # Auth enforcement mirrors the rest of the app: only enforce when the
-        # auth feature is enabled.
         if not config.auth.enable:
-            await self.app(scope, receive, send)
+            await _send_error(send, 503, "Authentication is unavailable")
             return
 
         from starlette.requests import Request

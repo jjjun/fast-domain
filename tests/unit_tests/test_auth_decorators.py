@@ -74,19 +74,24 @@ class TestRequireRole:
         assert admin_endpoint.__name__ == "admin_endpoint"
         assert "_auth_current_user" in sig.parameters
 
-    def test_skips_check_when_auth_disabled(self):
+    def test_rejects_request_when_auth_disabled(self):
         with patch("fast_domain.auth.decorators.config") as mock_config:
             mock_config.auth.enable = False
+            mock_config.auth.validate_production_safety.return_value = None
+            mock_config.exec_env = "test"
+            called = False
 
             @require_role("admin")
             async def protected_endpoint():
+                nonlocal called
+                called = True
                 return {"message": "success without auth"}
 
             client = _build_app(protected_endpoint)
             response = client.get("/test")
 
-            assert response.status_code == 200
-            assert response.json() == {"message": "success without auth"}
+            assert response.status_code == 503
+            assert called is False
 
     def test_returns_401_when_user_missing(self):
         @require_role("admin")

@@ -50,16 +50,17 @@ def test_production_public_registration_can_be_explicitly_enabled():
     config.validate_production_safety(exec_env="prod")
 
 
-def test_non_production_keeps_development_defaults_allowed():
+def test_auth_requires_secret_key_in_every_environment():
     config = AuthConfig(enable=True)
 
-    config.validate_production_safety(exec_env="test")
+    with pytest.raises(AuthProductionConfigError, match="secret_key"):
+        config.validate_production_safety(exec_env="test")
 
 
-def test_login_rate_limit_defaults_are_backwards_compatible():
+def test_login_rate_limit_is_enabled_by_default():
     config = AuthConfig(enable=True)
 
-    assert config.login_rate_limit_enabled is False
+    assert config.login_rate_limit_enabled is True
     assert config.login_rate_limit_store == "memory"
     assert config.login_rate_limit_window_seconds == 300
     assert config.login_rate_limit_max_failed_by_email == 10
@@ -87,12 +88,35 @@ def test_samesite_none_requires_secure_even_outside_production():
 def test_samesite_none_allows_secure_cookie():
     config = AuthConfig(
         enable=True,
+        secret_key="test-secret",
         enable_cookie=True,
         cookie_samesite="none",
         cookie_secure=True,
     )
 
     config.validate_production_safety(exec_env="dev")
+
+
+def test_auth_requires_at_least_one_transport():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        enable_bearer=False,
+        enable_cookie=False,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="transport"):
+        config.validate_production_safety(exec_env="development")
+
+
+def test_default_admin_password_is_rejected_in_every_environment():
+    config = AuthConfig()
+
+    with pytest.raises(AuthProductionConfigError, match="default admin password"):
+        config.validate_admin_password_for_environment(
+            password="admin123",
+            exec_env="development",
+        )
 
 
 def test_production_rs_algorithm_requires_key_pair():

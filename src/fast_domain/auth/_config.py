@@ -16,11 +16,13 @@ class AuthRuntimeConfig:
 
 
 def load_auth_config_or_default() -> AuthRuntimeConfig:
-    """Return the global auth config, or a test-friendly fallback."""
+    """Return the global auth config or fail when it cannot be loaded."""
     try:
         from fast_domain.config import config
 
         return AuthRuntimeConfig(auth=config.auth, exec_env=config.exec_env)
-    except (ImportError, AttributeError):
-        fallback = AuthConfig(enable=True, enable_cookie=False)
-        return AuthRuntimeConfig(auth=fallback, exec_env=None)
+    except (ImportError, AttributeError) as exc:
+        raise RuntimeError(
+            "Authentication configuration is unavailable. Ensure fast_domain.config "
+            "loads successfully before enabling authentication."
+        ) from exc

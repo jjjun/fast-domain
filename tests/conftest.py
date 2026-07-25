@@ -331,6 +331,7 @@ def auth_api_client(auth_client_factory):
 
     # Enable auth before creating app
     config.auth.enable = True
+    config.auth.allow_user_registration = True
 
     # Create app and manually include auth routes
     app = FastAPI()
@@ -341,7 +342,7 @@ def auth_api_client(auth_client_factory):
     auth_router = create_auth_router()
     app.include_router(auth_router)
 
-    return auth_client_factory(app)
+    return auth_client_factory(app, auth_config={"allow_user_registration": True})
 
 
 @pytest.fixture
@@ -449,6 +450,7 @@ def auth_api_client_async(auth_client_factory_async):
 
     # Enable auth before creating app
     config.auth.enable = True
+    config.auth.allow_user_registration = True
 
     # Create app and manually include auth routes
     app = FastAPI()
@@ -459,7 +461,10 @@ def auth_api_client_async(auth_client_factory_async):
     auth_router = create_auth_router()
     app.include_router(auth_router)
 
-    return auth_client_factory_async(app)
+    return auth_client_factory_async(
+        app,
+        auth_config={"allow_user_registration": True},
+    )
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -480,6 +485,7 @@ def dual_auth_config():
 
     # 認証を有効化
     config.auth.enable = True
+    config.auth.secret_key = "test-auth-secret-key"
 
     # Cookie 設定（テスト用のカスタマイズ）
     config.auth.cookie_name = "access_token"

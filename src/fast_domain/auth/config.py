@@ -55,7 +55,7 @@ class AuthConfig:
 
     # Cookie設定
     cookie_name: str = field(default="access_token")
-    cookie_secure: bool = field(default=False)  # 本番環境では True（HTTPS必須）
+    cookie_secure: bool = field(default=True)  # 本番環境では True（HTTPS必須）
     cookie_httponly: bool = field(default=True)  # XSS対策
     cookie_samesite: str = field(default="lax")  # CSRF対策（"lax", "strict", "none"）
 
@@ -63,18 +63,18 @@ class AuthConfig:
     default_user_role: str = field(default="user")
 
     # ユーザー登録設定
-    allow_user_registration: bool = field(default=True)
+    allow_user_registration: bool = field(default=False)
     allow_user_registration_in_production: bool = field(default=False)
 
     # 初期管理者ユーザー設定（create-admin コマンド用）
     default_admin_email: str = field(default="admin@localhost")
-    default_admin_password: str = field(default="admin123")
+    default_admin_password: str | None = field(default=None)
     default_admin_role: str = field(default="admin")
 
     # パスワードハッシュ化アルゴリズム
 
     # Login rate limit settings
-    login_rate_limit_enabled: bool = field(default=False)
+    login_rate_limit_enabled: bool = field(default=True)
     login_rate_limit_window_seconds: int = field(default=300)
     login_rate_limit_max_failed_by_email: int = field(default=10)
     login_rate_limit_max_failed_by_ip: int = field(default=50)
@@ -123,6 +123,24 @@ class AuthConfig:
 
         errors: list[str] = []
 
+        if not self.enable_bearer and not self.enable_cookie:
+            errors.append(
+                "At least one authentication transport must be enabled: "
+                "config.auth.enable_bearer or config.auth.enable_cookie"
+            )
+
+        asymmetric_algorithm = self.algorithm.upper().startswith("RS")
+        if asymmetric_algorithm:
+            if not self.private_key:
+                errors.append("config.auth.private_key must be set for RS* JWT algorithms")
+            if not self.public_key:
+                errors.append("config.auth.public_key must be set for RS* JWT algorithms")
+        elif not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
+            errors.append(
+                "config.auth.secret_key must be set and must not use "
+                "CHANGE_THIS_SECRET_KEY"
+            )
+
         if (
             self.enable_cookie
             and self.cookie_samesite.strip().lower() == "none"
@@ -138,19 +156,6 @@ class AuthConfig:
                 raise AuthProductionConfigError("; ".join(errors))
             return
 
-        asymmetric_algorithm = self.algorithm.upper().startswith("RS")
-
-        if not asymmetric_algorithm and (
-            not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY
-        ):
-            errors.append("config.auth.secret_key must be set in production")
-
-        if asymmetric_algorithm:
-            if not self.private_key:
-                errors.append("config.auth.private_key must be set for RS* JWT algorithms")
-            if not self.public_key:
-                errors.append("config.auth.public_key must be set for RS* JWT algorithms")
-
         if self.enable_cookie and not self.cookie_secure:
             errors.append("config.auth.cookie_secure must be True in production")
 
@@ -165,7 +170,9 @@ class AuthConfig:
 
     def get_runtime_secret_key(self, *, exec_env: str | None) -> str:
         self.validate_production_safety(exec_env=exec_env)
-        return self.secret_key or DEFAULT_AUTH_SECRET_KEY
+        if not self.secret_key:
+            raise AuthProductionConfigError("config.auth.secret_key must be set")
+        return self.secret_key
 
     def validate_admin_password_for_environment(
         self,
@@ -173,8 +180,8 @@ class AuthConfig:
         password: str,
         exec_env: str | None,
     ) -> None:
-        if self.is_production_env(exec_env) and password == DEFAULT_ADMIN_PASSWORD:
+        if password == DEFAULT_ADMIN_PASSWORD:
             raise AuthProductionConfigError(
-                "The default admin password is not allowed in production. "
+                "The default admin password is not allowed. "
                 "Set config.auth.default_admin_password to a project-specific strong password."
             )

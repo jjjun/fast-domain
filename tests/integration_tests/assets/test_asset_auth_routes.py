@@ -18,12 +18,14 @@ def _build_png_bytes(color: str = "red") -> bytes:
 
 
 @pytest.fixture
-def assets_auth_client(auth_client_factory, async_db_test) -> TestClient:
+def assets_auth_client(auth_client_factory, async_db_test, test_config) -> TestClient:
     from repom.database import get_async_db_session
 
     from fast_domain.assets.api import ROUTERS
     from fast_domain.auth.api.routes import create_auth_router
 
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     app = FastAPI()
     app.include_router(create_auth_router())
     for router in ROUTERS:
@@ -33,7 +35,7 @@ def assets_auth_client(auth_client_factory, async_db_test) -> TestClient:
         yield async_db_test
 
     app.dependency_overrides[get_async_db_session] = override_get_async_db_session
-    return auth_client_factory(app)
+    return auth_client_factory(app, auth_config={"allow_user_registration": True})
 
 
 def test_asset_list_requires_admin_authentication(assets_auth_client: TestClient):
