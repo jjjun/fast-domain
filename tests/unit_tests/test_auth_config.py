@@ -185,3 +185,39 @@ def test_production_rs_algorithm_allows_key_pair_with_token_secret():
     )
 
     config.validate_production_safety(exec_env="production")
+
+
+@pytest.mark.parametrize("exec_env", ["test", "development", "production"])
+def test_google_sign_in_requires_client_id_in_every_environment(exec_env):
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="google_client_id"):
+        config.validate_production_safety(exec_env=exec_env)
+
+
+def test_google_sign_in_requires_https_jwks_url():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_jwks_url="http://example.com/jwks",
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="google_jwks_url"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_sign_in_requires_auth_to_be_enabled():
+    config = AuthConfig(
+        enable=False,
+        google_enable=True,
+        google_client_id="client-id",
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="auth.enable"):
+        config.validate_production_safety(exec_env="test")

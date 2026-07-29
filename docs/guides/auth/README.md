@@ -235,6 +235,84 @@ behind a trusted proxy that sanitizes `X-Forwarded-For`.
 If no client host is available, only the email counter is used for that request;
 IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
+## Google ID Token Sign-In
+
+Google Identity Services credentials can sign in users that already exist in
+`auth_users`:
+
+```text
+POST /auth/google/id-token
+```
+
+Request:
+
+```json
+{
+  "id_token": "<google id token>",
+  "nonce": "<optional expected nonce>"
+}
+```
+
+The success response is the same `TokenResponse` returned by `POST /auth/login`,
+including `access_token`, `token_type`, `expires_in`, `expires_at`, and
+`csrf_token` when cookie authentication is enabled. The endpoint also sets the
+same auth and CSRF cookies as password login.
+
+This flow never creates a user. After verifying the Google signature and claims,
+fast-domain first resolves an existing link by the Google `sub` claim. For a
+first sign-in, it may link the credential to an existing user whose email
+matches case-insensitively, but only after Google reports
+`email_verified: true`. Once linked, `sub` remains the identity key; the stored
+email is refreshed for operator visibility but is not used to rematch the
+account.
+
+Multiple Google accounts may link to the same fast-domain user when their
+verified emails match that user. Each Google `sub` can link to only one user.
+
+Stable error details are:
+
+- `400 GOOGLE_ID_TOKEN_INVALID`
+- `403 GOOGLE_EMAIL_NOT_VERIFIED`
+- `403 GOOGLE_DOMAIN_NOT_ALLOWED`
+- `403 GOOGLE_ACCOUNT_NOT_REGISTERED`
+- `403 GOOGLE_ACCOUNT_INACTIVE`
+- `503 GOOGLE_JWKS_UNAVAILABLE`
+- `429` with the same rate-limit body and `Retry-After` header as password login
+
+Google sign-in failures increment the shared client-IP counter. A successful
+Google sign-in does not clear that broad counter; successful password login
+continues to clear only its narrow email+IP counter.
+
+Enable the endpoint in a project `config_hook.py`:
+
+```python
+import os
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.google_enable = True
+    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
+    config.auth.google_allowed_domains = ["example.com"]
+    config.auth.google_require_nonce = True
+    config.auth.google_jwks_url = "https://www.googleapis.com/oauth2/v3/certs"
+    config.auth.google_jwks_cache_seconds = 3600
+    return config
+```
+
+`google_allowed_domains=[]` accepts accounts without an `hd` restriction.
+`google_require_nonce=True` requires the caller to provide the expected nonce
+and requires the token claim to match it. Google sign-in requires
+`auth.enable=True`, a non-empty `google_client_id`, and an HTTPS
+`google_jwks_url` in every environment.
+
+The link model intentionally does not inherit from fastapi-users'
+`SQLAlchemyBaseOAuthAccountTable`. That table requires provider access-token
+storage, while this flow receives only an ID token and stores no access token,
+refresh token, or provider token expiration. An authorization code flow for
+Google API access and refresh tokens is a separate future design and can revisit
+that integration deliberately.
+
 ## HS256 And RS256
 
 HS256 remains the runtime default for backward compatibility and simple

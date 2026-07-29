@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
 from repom.database import Base as RepomBase
-from sqlalchemy import Boolean, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
 class UserRole(str, Enum):
@@ -35,6 +36,12 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     display_name: Mapped[str] = mapped_column(String(length=100), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(length=500), nullable=True, default=None)
     bio: Mapped[Optional[str]] = mapped_column(String(length=1000), nullable=True, default=None)
+    oauth_accounts: Mapped[list["OAuthAccount"]] = relationship(
+        "fast_domain.auth.models.OAuthAccount",
+        back_populates="user",
+        lazy="raise",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         return (
@@ -55,3 +62,37 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         user_level = role_hierarchy.get(self.role, 0)
         required_level = role_hierarchy.get(required_role, 999)
         return user_level >= required_level
+
+
+class OAuthAccount(RepomBase):
+    """External identity linked to an existing authentication user."""
+
+    __tablename__ = "auth_oauth_accounts"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "subject",
+            name="uq_auth_oauth_accounts_provider_subject",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("auth_users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(String(length=32), nullable=False)
+    subject: Mapped[str] = mapped_column(String(length=255), nullable=False)
+    email: Mapped[Optional[str]] = mapped_column(String(length=320), nullable=True)
+    linked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    user: Mapped[User] = relationship(User, back_populates="oauth_accounts")

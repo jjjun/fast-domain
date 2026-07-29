@@ -7,6 +7,7 @@ from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.rate_limit import (
     InMemoryLoginRateLimitStore,
     RedisLoginRateLimitStore,
+    build_ip_login_rate_limit_subject,
     build_login_rate_limit_subject,
     check_login_rate_limit,
     record_login_failure,
@@ -97,6 +98,25 @@ async def test_success_clears_email_ip_counter():
     decision = await check_login_rate_limit(subject, config)
 
     assert decision is not None
+
+
+@pytest.mark.asyncio
+async def test_google_success_does_not_clear_password_login_ip_counter():
+    config = _config(login_rate_limit_max_failed_by_ip=1)
+    request = _request()
+    password_subject = build_login_rate_limit_subject(
+        request,
+        "user@example.com",
+        config,
+    )
+    google_subject = build_ip_login_rate_limit_subject(request, config)
+
+    await record_login_failure(password_subject, config)
+    await record_login_success(google_subject, config)
+
+    decision = await check_login_rate_limit(password_subject, config)
+    assert decision is not None
+    assert "ip" in decision.blocked_keys
 
 
 def test_forwarded_for_header_is_not_trusted_by_default():

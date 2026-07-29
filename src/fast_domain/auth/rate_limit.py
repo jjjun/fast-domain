@@ -42,7 +42,7 @@ class LoginRateLimitBucket:
 class LoginRateLimitSubject:
     """Normalized identifiers used by login rate limiting."""
 
-    email_hash: str
+    email_hash: str | None
     ip_hash: str | None
     email_ip_hash: str | None
     client_ip: str | None
@@ -249,6 +249,20 @@ def build_login_rate_limit_subject(
     )
 
 
+def build_ip_login_rate_limit_subject(
+    request: Request,
+    config: AuthConfig,
+) -> LoginRateLimitSubject:
+    """Build an IP-only subject when identity is unknown before verification."""
+    client_ip = _get_client_ip(request, config)
+    return LoginRateLimitSubject(
+        email_hash=None,
+        ip_hash=_hash_identifier(client_ip) if client_ip else None,
+        email_ip_hash=None,
+        client_ip=client_ip,
+    )
+
+
 async def check_login_rate_limit(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
@@ -327,7 +341,7 @@ def _buckets(
     config: AuthConfig,
 ) -> tuple[LoginRateLimitBucket, ...]:
     buckets: list[LoginRateLimitBucket] = []
-    if config.login_rate_limit_max_failed_by_email > 0:
+    if config.login_rate_limit_max_failed_by_email > 0 and subject.email_hash:
         buckets.append(
             LoginRateLimitBucket(
                 key_type="email",
@@ -413,6 +427,7 @@ __all__ = [
     "LoginRateLimitDecision",
     "LoginRateLimitSubject",
     "RedisLoginRateLimitStore",
+    "build_ip_login_rate_limit_subject",
     "build_login_rate_limit_subject",
     "check_login_rate_limit",
     "record_login_failure",

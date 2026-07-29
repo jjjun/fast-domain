@@ -1,6 +1,7 @@
 """認証機能の設定"""
 
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
@@ -72,6 +73,14 @@ class AuthConfig:
     allow_user_registration: bool = field(default=False)
     allow_user_registration_in_production: bool = field(default=False)
 
+    # Google ID token sign-in settings
+    google_enable: bool = field(default=False)
+    google_client_id: str | None = field(default=None)
+    google_allowed_domains: list[str] = field(default_factory=list)
+    google_require_nonce: bool = field(default=False)
+    google_jwks_url: str = field(default="https://www.googleapis.com/oauth2/v3/certs")
+    google_jwks_cache_seconds: int = field(default=3600)
+
     # 初期管理者ユーザー設定（create-admin コマンド用）
     default_admin_email: str = field(default="admin@localhost")
     default_admin_password: str | None = field(default=None)
@@ -124,10 +133,26 @@ class AuthConfig:
 
     def validate_production_safety(self, *, exec_env: str | None) -> None:
         """Fail fast when production auth settings are unsafe."""
+        google_errors: list[str] = []
+        if self.google_enable:
+            if not self.enable:
+                google_errors.append(
+                    "config.auth.enable must be True when config.auth.google_enable=True"
+                )
+            if not self.google_client_id or not self.google_client_id.strip():
+                google_errors.append(
+                    "config.auth.google_client_id must be set when "
+                    "config.auth.google_enable=True"
+                )
+            if urlparse(self.google_jwks_url).scheme.lower() != "https":
+                google_errors.append("config.auth.google_jwks_url must use https")
+
         if not self.enable:
+            if google_errors:
+                raise AuthProductionConfigError("; ".join(google_errors))
             return
 
-        errors: list[str] = []
+        errors = google_errors
 
         if self.csrf_token_ttl_seconds <= 0:
             errors.append("config.auth.csrf_token_ttl_seconds must be greater than zero")

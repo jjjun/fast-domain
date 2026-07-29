@@ -42,6 +42,13 @@ class TokenResponse(BaseModel):
     )
 
 
+class GoogleIDTokenRequest(BaseModel):
+    """Google Identity Services credential payload."""
+
+    id_token: str = Field(..., min_length=1, description="Google ID token credential.")
+    nonce: str | None = Field(default=None, min_length=1, description="Expected nonce claim.")
+
+
 class LogoutResponse(BaseModel):
     """Logout response."""
 
