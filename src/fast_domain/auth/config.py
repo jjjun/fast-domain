@@ -75,6 +75,9 @@ class AuthConfig:
 
     # Google ID token sign-in settings
     google_enable: bool = field(default=False)
+    google_allow_signup: bool = field(default=False)
+    google_allow_signup_in_production: bool = field(default=False)
+    google_signup_role: str | None = field(default=None)
     google_client_id: str | None = field(default=None)
     google_allowed_domains: list[str] = field(default_factory=list)
     google_require_nonce: bool = field(default=False)
@@ -134,6 +137,23 @@ class AuthConfig:
     def validate_production_safety(self, *, exec_env: str | None) -> None:
         """Fail fast when production auth settings are unsafe."""
         google_errors: list[str] = []
+        if self.google_allow_signup and not self.google_enable:
+            google_errors.append(
+                "config.auth.google_enable must be True when "
+                "config.auth.google_allow_signup=True"
+            )
+        if self.google_allow_signup:
+            from fast_domain.auth.manager import requires_admin_password_guard
+
+            signup_role = (
+                self.google_signup_role
+                if self.google_signup_role is not None
+                else self.default_user_role
+            )
+            if requires_admin_password_guard(signup_role, self.default_admin_role):
+                google_errors.append(
+                    "The effective Google signup role must not be admin-equivalent"
+                )
         if self.google_enable:
             if not self.enable:
                 google_errors.append(
@@ -204,6 +224,12 @@ class AuthConfig:
             errors.append(
                 "config.auth.allow_user_registration=True requires "
                 "config.auth.allow_user_registration_in_production=True in production"
+            )
+
+        if self.google_allow_signup and not self.google_allow_signup_in_production:
+            errors.append(
+                "config.auth.google_allow_signup=True requires "
+                "config.auth.google_allow_signup_in_production=True in production"
             )
 
         if errors:

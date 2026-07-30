@@ -20,6 +20,7 @@ from jwt import PyJWTError
 
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm, public_key_to_jwk
+from fast_domain.auth.normalization import normalize_role
 
 PRIVATE_MATERIAL_FIELDS = {"d", "p", "q", "dp", "dq", "qi", "oth"}
 
@@ -88,6 +89,11 @@ def build_auth_status(config: Any) -> dict[str, Any]:
     auth = config.auth
     fingerprint = get_public_key_fingerprint(auth.public_key)
     recommended_key_dir = default_auth_key_dir(config) if config.data_path else None
+    google_signup_role = (
+        auth.google_signup_role
+        if auth.google_signup_role is not None
+        else auth.default_user_role
+    )
 
     return {
         "exec_env": config.exec_env,
@@ -117,6 +123,9 @@ def build_auth_status(config: Any) -> dict[str, Any]:
         "cookie_secure": auth.cookie_secure,
         "allow_user_registration": auth.allow_user_registration,
         "allow_user_registration_in_production": auth.allow_user_registration_in_production,
+        "google_allow_signup": auth.google_allow_signup,
+        "google_allow_signup_in_production": auth.google_allow_signup_in_production,
+        "google_signup_effective_role": normalize_role(google_signup_role),
     }
 
 
@@ -133,6 +142,11 @@ def run_auth_doctor(
     algorithm = (auth.algorithm or "").upper()
     is_asymmetric = is_asymmetric_jwt_algorithm(algorithm)
     is_production = auth.is_production_env(config.exec_env)
+    google_signup_role = (
+        auth.google_signup_role
+        if auth.google_signup_role is not None
+        else auth.default_user_role
+    )
 
     _add(
         diagnostics,
@@ -141,6 +155,17 @@ def run_auth_doctor(
         "auth is enabled" if auth.enable else "auth is disabled",
     )
     _add(diagnostics, "ok", "algorithm", f"algorithm is {auth.algorithm}")
+    _add(
+        diagnostics,
+        "warn" if auth.google_allow_signup else "ok",
+        "google_allow_signup",
+        (
+            "Google account signup is enabled with effective role "
+            f"{normalize_role(google_signup_role)}"
+            if auth.google_allow_signup
+            else "Google account signup is disabled"
+        ),
+    )
 
     if is_asymmetric:
         _add(
@@ -246,6 +271,16 @@ def run_auth_doctor(
             "production registration setting is explicit"
             if not auth.allow_user_registration or auth.allow_user_registration_in_production
             else "production public registration requires explicit opt-in",
+        )
+        _add(
+            diagnostics,
+            "ok"
+            if not auth.google_allow_signup or auth.google_allow_signup_in_production
+            else "fail",
+            "google_signup",
+            "production Google signup setting is explicit"
+            if not auth.google_allow_signup or auth.google_allow_signup_in_production
+            else "production Google signup requires explicit opt-in",
         )
 
     if base_url:

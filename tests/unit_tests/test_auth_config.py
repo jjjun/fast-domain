@@ -221,3 +221,55 @@ def test_google_sign_in_requires_auth_to_be_enabled():
 
     with pytest.raises(AuthProductionConfigError, match="auth.enable"):
         config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_requires_google_sign_in_to_be_enabled():
+    config = AuthConfig(
+        google_allow_signup=True,
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="google_enable"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_rejects_admin_equivalent_role():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_allow_signup=True,
+        google_signup_role="admin",
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="admin-equivalent"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_requires_explicit_production_opt_in():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_allow_signup=True,
+    )
+
+    with pytest.raises(
+        AuthProductionConfigError,
+        match="google_allow_signup_in_production",
+    ):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_google_signup_production_opt_in_is_accepted():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_allow_signup=True,
+        google_allow_signup_in_production=True,
+    )
+
+    config.validate_production_safety(exec_env="production")

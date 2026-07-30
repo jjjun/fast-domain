@@ -237,8 +237,8 @@ IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
 ## Google ID Token Sign-In
 
-Google Identity Services credentials can sign in users that already exist in
-`auth_users`:
+Google Identity Services credentials can sign in existing users and, when
+explicitly enabled, create a user on first sign-in:
 
 ```text
 POST /auth/google/id-token
@@ -258,13 +258,31 @@ including `access_token`, `token_type`, `expires_in`, `expires_at`, and
 `csrf_token` when cookie authentication is enabled. The endpoint also sets the
 same auth and CSRF cookies as password login.
 
-This flow never creates a user. After verifying the Google signature and claims,
-fast-domain first resolves an existing link by the Google `sub` claim. For a
-first sign-in, it may link the credential to an existing user whose email
-matches case-insensitively, but only after Google reports
+By default this flow never creates a user. After verifying the Google signature
+and claims, fast-domain first resolves an existing link by the Google `sub`
+claim. For a first sign-in, it may link the credential to an existing user whose
+email matches case-insensitively, but only after Google reports
 `email_verified: true`. Once linked, `sub` remains the identity key; the stored
 email is refreshed for operator visibility but is not used to rematch the
 account.
+
+Set `google_allow_signup=True` to create a user and Google link atomically when
+no user matches. `google_signup_role` selects the new user's role and falls back
+to `default_user_role` when unset. The effective signup role must not be
+admin-equivalent. Production also requires
+`google_allow_signup_in_production=True`.
+
+Google-provisioned users:
+
+- use the verified, lower-cased Google email and set `is_verified=True`
+- derive `display_name` from the Google `name` claim, then the email local part
+- receive an Argon2id hash of a random, unreturned password
+- can use the existing password-reset flow to add password login later
+- do not copy the Google profile picture into `avatar_url`
+
+Provisioning logs the new database user ID and role at INFO without logging the
+email or Google subject. Concurrent first sign-ins retry uniqueness conflicts
+and resolve the user and link created by the winning request.
 
 Multiple Google accounts may link to the same fast-domain user when their
 verified emails match that user. Each Google `sub` can link to only one user.
@@ -292,6 +310,9 @@ import os
 def hook_config(config):
     config.auth.enable = True
     config.auth.google_enable = True
+    config.auth.google_allow_signup = True
+    config.auth.google_signup_role = "visitor"
+    config.auth.google_allow_signup_in_production = True
     config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
     config.auth.google_allowed_domains = ["example.com"]
     config.auth.google_require_nonce = True
@@ -305,6 +326,13 @@ def hook_config(config):
 and requires the token claim to match it. Google sign-in requires
 `auth.enable=True`, a non-empty `google_client_id`, and an HTTPS
 `google_jwks_url` in every environment.
+
+Google sign-in uses the shared client-IP failure counter, while successful
+sign-in does not clear that broad counter. When a browser-facing BFF calls this
+endpoint, it must forward a sanitized client address from a trusted proxy or
+explicitly tune `login_rate_limit_max_failed_by_ip`; otherwise all users behind
+the BFF share one IP bucket. An unregistered account is not recorded as a
+failure when Google signup is enabled because it is provisioned instead.
 
 The link model intentionally does not inherit from fastapi-users'
 `SQLAlchemyBaseOAuthAccountTable`. That table requires provider access-token
@@ -544,6 +572,9 @@ Required production settings:
 - public registration requires explicit opt-in:
   - `config.auth.allow_user_registration=True`
   - `config.auth.allow_user_registration_in_production=True`
+- Google signup requires explicit opt-in:
+  - `config.auth.google_allow_signup=True`
+  - `config.auth.google_allow_signup_in_production=True`
 
 Recommended production baseline:
 

@@ -1,12 +1,14 @@
 from dataclasses import replace
 
 from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
+from fast_domain.auth.normalization import normalize_role
 from fast_domain.config import config as fast_domain_config
 from fast_domain.security_check.context import (
     SecurityCheckContext,
     SecurityCheckResult,
     fail_result,
     pass_result,
+    warn_result,
 )
 
 AUTH_ENABLED_LABEL = "auth is enabled in production"
@@ -65,4 +67,24 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
                 "Public registration must be disabled in production.",
             )
         )
+
+    signup_role = (
+        auth.google_signup_role
+        if auth.google_signup_role is not None
+        else auth.default_user_role
+    )
+    if auth.google_allow_signup:
+        results.append(
+            warn_result(
+                "google_allow_signup is enabled",
+                f"Effective Google signup role: {normalize_role(signup_role)}.",
+            )
+        )
+    else:
+        results.append(pass_result("google_allow_signup is disabled"))
+
+    if auth.google_allow_signup_in_production:
+        results.append(warn_result("google_allow_signup_in_production is enabled"))
+    else:
+        results.append(pass_result("google_allow_signup_in_production is disabled"))
     return results

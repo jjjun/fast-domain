@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from repom.database import get_async_db_session
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
@@ -22,7 +24,9 @@ from fast_domain.auth.google import (
     verify_google_id_token,
 )
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
+from fast_domain.auth.manager import get_password_helper
 from fast_domain.auth.models import OAuthAccount, User
+from fast_domain.auth.normalization import derive_display_name, normalize_role
 from fast_domain.auth.rate_limit import (
     build_ip_login_rate_limit_subject,
     check_login_rate_limit,
@@ -92,7 +96,7 @@ def create_google_router() -> APIRouter:
             },
         },
         summary="Google ID token sign-in",
-        description="Signs in an existing user with a Google Identity Services credential.",
+        description="Signs in or provisions a user with a Google Identity Services credential.",
     )
     async def google_id_token_login(
         payload: GoogleIDTokenRequest,
@@ -135,32 +139,77 @@ def create_google_router() -> APIRouter:
                 )
             raise HTTPException(status_code=error_status, detail=exc.reason) from exc
 
-        user, link = await _resolve_google_user(
-            session,
-            subject=identity.subject,
-            email=identity.email,
-        )
-        if user is None:
-            await record_login_failure(rate_limit_subject, auth_config)
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
-            )
-        if not user.is_active:
-            await session.rollback()
-            await record_login_failure(rate_limit_subject, auth_config)
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=GOOGLE_ACCOUNT_INACTIVE,
-            )
+        provisioned = False
+        normalized_email = identity.email.strip().lower()
+        for attempt in range(3):
+            try:
+                user, link = await _resolve_google_user(
+                    session,
+                    subject=identity.subject,
+                    email=normalized_email,
+                )
+                created = False
+                if user is None:
+                    if not auth_config.google_allow_signup:
+                        await record_login_failure(rate_limit_subject, auth_config)
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
+                        )
+                    signup_role = (
+                        auth_config.google_signup_role
+                        if auth_config.google_signup_role is not None
+                        else auth_config.default_user_role
+                    )
+                    user = User(
+                        email=normalized_email,
+                        hashed_password=get_password_helper().hash(
+                            secrets.token_urlsafe(48)
+                        ),
+                        is_active=True,
+                        is_superuser=False,
+                        is_verified=True,
+                        role=normalize_role(signup_role),
+                        display_name=derive_display_name(normalized_email, identity.name),
+                    )
+                    session.add(user)
+                    await session.flush()
+                    link = OAuthAccount(
+                        user_id=user.id,
+                        provider="google",
+                        subject=identity.subject,
+                        email=normalized_email,
+                    )
+                    session.add(link)
+                    created = True
 
-        now = datetime.now(timezone.utc)
-        if link is not None:
-            link.email = identity.email.strip().lower()
-            link.last_login_at = now
-            session.add(link)
-        await session.commit()
-        await session.refresh(user)
+                if not user.is_active:
+                    await session.rollback()
+                    await record_login_failure(rate_limit_subject, auth_config)
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=GOOGLE_ACCOUNT_INACTIVE,
+                    )
+
+                now = datetime.now(timezone.utc)
+                if link is not None:
+                    link.email = normalized_email
+                    link.last_login_at = now
+                    session.add(link)
+                await session.commit()
+                await session.refresh(user)
+                provisioned = created
+                break
+            except IntegrityError:
+                await session.rollback()
+                if attempt == 2:
+                    raise
+
+        if provisioned:
+            logger.info(
+                "Google account provisioned",
+                extra={"user_id": user.id, "role": user.role},
+            )
 
         await record_login_success(rate_limit_subject, auth_config)
         strategy = get_jwt_strategy()
