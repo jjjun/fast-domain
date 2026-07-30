@@ -50,6 +50,15 @@ def module_fallback_task(c):
     pass
 
 
+def psutil_stub(process_factory):
+    return SimpleNamespace(
+        Process=process_factory,
+        Error=psutil.Error,
+        NoSuchProcess=psutil.NoSuchProcess,
+        AccessDenied=psutil.AccessDenied,
+    )
+
+
 def test_register_invoke_task_crons_registers_only_tasks_with_metadata():
     @task(arq_cron={"hour": 3, "minute": 0})
     def cleanup(c):
@@ -1332,8 +1341,8 @@ def test_windows_process_tree_kill_skips_reused_pid(monkeypatch):
     )
     taskkill_calls = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil.Process",
-        lambda pid: ReusedProcess(),
+        "fast_domain.invoke.subprocess_runner.psutil",
+        psutil_stub(lambda pid: ReusedProcess()),
     )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.subprocess.run",
@@ -1358,8 +1367,8 @@ def test_windows_process_tree_kill_fails_closed_for_access_denied(monkeypatch):
     )
     taskkill_calls = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil.Process",
-        lambda pid: InaccessibleProcess(),
+        "fast_domain.invoke.subprocess_runner.psutil",
+        psutil_stub(lambda pid: InaccessibleProcess()),
     )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.subprocess.run",
@@ -1390,8 +1399,8 @@ def test_posix_process_group_kill_continues_when_recorded_pid_is_gone(monkeypatc
         raising=False,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil.Process",
-        lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid)),
+        "fast_domain.invoke.subprocess_runner.psutil",
+        psutil_stub(lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid))),
     )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.send_process_group_signal",
@@ -1420,8 +1429,8 @@ def test_posix_process_group_kill_skips_creation_time_mismatch(monkeypatch):
         lambda: False,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil.Process",
-        lambda pid: ReusedProcess(),
+        "fast_domain.invoke.subprocess_runner.psutil",
+        psutil_stub(lambda pid: ReusedProcess()),
     )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.send_process_group_signal",
