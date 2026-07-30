@@ -11,6 +11,7 @@ from pathlib import Path
 from random import Random
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from fast_domain.arq.invoke_bridge import (
@@ -31,11 +32,14 @@ from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
     InvokeSubprocessError,
+    ProcessIdentity,
     _run_via_async_subprocess,
     _run_via_thread_subprocess,
     execute_task_in_subprocess,
     get_subprocess_process_group_kwargs,
     get_task_ref,
+    kill_process_group,
+    kill_windows_process_tree,
     mark_task_log_cancelled,
     terminate_process_group,
 )
@@ -1210,15 +1214,223 @@ async def test_async_subprocess_timeout_waits_for_process_and_readers(tmp_path):
 
     with pytest.raises(asyncio.TimeoutError):
         await _run_via_async_subprocess(
-            [sys.executable, "-c", "import time; time.sleep(60)"],
+            [
+                sys.executable,
+                "-c",
+                "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', \"import signal, time; signal.signal(getattr(signal, 'SIGBREAK', signal.SIGTERM), signal.SIG_IGN); time.sleep(60)\"]); time.sleep(60)",
+            ],
             output_path=tmp_path / "result.json",
             task_log_id=None,
             task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=0.1,
+            timeout_seconds=0.5,
             max_message_chars=128,
         )
 
     assert time.monotonic() - started_at < 10
+
+
+@pytest.mark.asyncio
+async def test_async_subprocess_re_cancellation_closes_process_identity(
+    monkeypatch,
+    tmp_path,
+):
+    class FakeProcess:
+        pid = 4321
+        returncode = None
+
+        async def communicate(self):
+            raise asyncio.CancelledError()
+
+        async def wait(self):
+            self.returncode = 0
+            raise asyncio.CancelledError()
+
+    process_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(),
+        windows_handle=123,
+    )
+    closed_identities = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
+        lambda *args, **kwargs: asyncio.sleep(0, result=FakeProcess()),
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.capture_process_identity",
+        lambda process: process_identity,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.close_process_identity",
+        closed_identities.append,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.is_windows",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        lambda process, sig: None,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await _run_via_async_subprocess(
+            [sys.executable, "-c", "pass"],
+            output_path=tmp_path / "result.json",
+            task_log_id=None,
+            task_log_id_path=tmp_path / "task-log-id",
+            timeout_seconds=None,
+        )
+
+    assert closed_identities == [process_identity]
+
+
+def test_windows_process_tree_kill_falls_back_when_identity_capture_failed(
+    monkeypatch,
+):
+    process = SimpleNamespace(pid=4321, returncode=0)
+    child_kills = []
+    kill_time_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(
+            children=lambda recursive: [
+                SimpleNamespace(kill=lambda: child_kills.append(9876))
+            ]
+        ),
+    )
+    taskkill_calls = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.is_windows",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.capture_process_identity",
+        lambda process: kill_time_identity,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.subprocess.run",
+        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
+    )
+
+    kill_process_group(process, None)
+
+    assert len(taskkill_calls) == 1
+    assert child_kills == [9876]
+
+
+def test_windows_process_tree_kill_skips_reused_pid(monkeypatch):
+    class ReusedProcess:
+        def create_time(self):
+            return 200.0
+
+    process = SimpleNamespace(pid=4321, returncode=0)
+    process_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(),
+    )
+    taskkill_calls = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.psutil.Process",
+        lambda pid: ReusedProcess(),
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.subprocess.run",
+        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
+    )
+
+    kill_windows_process_tree(process, process_identity)
+
+    assert taskkill_calls == []
+
+
+def test_windows_process_tree_kill_fails_closed_for_access_denied(monkeypatch):
+    class InaccessibleProcess:
+        def create_time(self):
+            raise psutil.AccessDenied(4321)
+
+    process = SimpleNamespace(pid=4321, returncode=0)
+    process_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(),
+    )
+    taskkill_calls = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.psutil.Process",
+        lambda pid: InaccessibleProcess(),
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.subprocess.run",
+        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
+    )
+
+    kill_windows_process_tree(process, process_identity)
+
+    assert taskkill_calls == []
+
+
+def test_posix_process_group_kill_continues_when_recorded_pid_is_gone(monkeypatch):
+    process = SimpleNamespace(pid=4321, returncode=0)
+    sigkill = 9
+    process_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(),
+    )
+    signals = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.is_windows",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.signal.SIGKILL",
+        sigkill,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.psutil.Process",
+        lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid)),
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        lambda target, sig: signals.append((target.pid, sig)),
+    )
+
+    kill_process_group(process, process_identity)
+
+    assert signals == [(4321, sigkill)]
+
+
+def test_posix_process_group_kill_skips_creation_time_mismatch(monkeypatch):
+    class ReusedProcess:
+        def create_time(self):
+            return 200.0
+
+    process = SimpleNamespace(pid=4321, returncode=0)
+    process_identity = ProcessIdentity(
+        pid=4321,
+        create_time=100.0,
+        process=SimpleNamespace(),
+    )
+    signals = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.is_windows",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.psutil.Process",
+        lambda pid: ReusedProcess(),
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        lambda target, sig: signals.append((target.pid, sig)),
+    )
+
+    kill_process_group(process, process_identity)
+
+    assert signals == []
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows-specific process handling")

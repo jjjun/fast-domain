@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import ctypes
 import json
+import logging
 import os
 import shutil
 import signal
@@ -11,9 +13,11 @@ import sys
 import tempfile
 import threading
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import psutil  # Required runtime dependency; invoke process identity relies on it.
 from invoke import Task
 
 from fast_domain.invoke.execution_parameters import (
@@ -35,6 +39,24 @@ from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     get_task_tracking_settings,
 )
+
+logger = logging.getLogger(__name__)
+_kernel32: Any = None
+
+
+class _ProcessIdentityNotRecorded:
+    pass
+
+
+_PROCESS_IDENTITY_NOT_RECORDED = _ProcessIdentityNotRecorded()
+
+
+@dataclass
+class ProcessIdentity:
+    pid: int
+    create_time: float
+    process: psutil.Process
+    windows_handle: int | None = None
 
 
 async def execute_task_in_subprocess(
@@ -127,39 +149,51 @@ async def _run_via_async_subprocess(
         stderr=asyncio.subprocess.PIPE,
         **get_subprocess_process_group_kwargs(),
     )
+    process_identity = capture_process_identity(process)
 
-    execution = asyncio.create_task(
-        _communicate_incrementally(process, max_message_chars)
-    )
     try:
-        if timeout_seconds is None:
-            stdout, stderr = await asyncio.shield(execution)
-        else:
-            stdout, stderr = await asyncio.wait_for(
-                asyncio.shield(execution),
-                timeout=float(timeout_seconds),
+        execution = asyncio.create_task(
+            _communicate_incrementally(process, max_message_chars)
+        )
+        try:
+            if timeout_seconds is None:
+                stdout, stderr = await asyncio.shield(execution)
+            else:
+                stdout, stderr = await asyncio.wait_for(
+                    asyncio.shield(execution),
+                    timeout=float(timeout_seconds),
+                )
+        except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
+            # Descendants are captured before cancellation because taskkill cannot
+            # recover the tree after the child exits. Later descendants may be
+            # missed, but retaining the known tree preserves post-reap cleanup.
+            process_children = (
+                get_windows_process_children(process_identity)
+                if is_windows() and process_identity is not None
+                else None
             )
-    except (asyncio.CancelledError, asyncio.TimeoutError) as exc:
-        request_task_cancellation(process)
-        with suppress(asyncio.CancelledError, asyncio.TimeoutError):
-            await asyncio.wait_for(asyncio.shield(execution), timeout=5)
-        if process.returncode is None:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(process.wait(), timeout=5)
-        if not execution.done() or process.returncode is None:
-            kill_process_group(process)
+            request_task_cancellation(process)
+            with suppress(asyncio.CancelledError, asyncio.TimeoutError):
+                await asyncio.wait_for(asyncio.shield(execution), timeout=5)
             if process.returncode is None:
-                await process.wait()
-        with suppress(Exception, asyncio.CancelledError):
-            await execution
-        cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
-        if cancelled_task_log_id is not None:
-            mark_task_log_cancelled(
-                cancelled_task_log_id,
-                exc,
-                timeout_seconds=timeout_seconds,
-            )
-        raise
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(process.wait(), timeout=5)
+            if not execution.done() or process.returncode is None:
+                kill_process_group(process, process_identity, process_children)
+                if process.returncode is None:
+                    await process.wait()
+            with suppress(Exception, asyncio.CancelledError):
+                await execution
+            cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
+            if cancelled_task_log_id is not None:
+                mark_task_log_cancelled(
+                    cancelled_task_log_id,
+                    exc,
+                    timeout_seconds=timeout_seconds,
+                )
+            raise
+    finally:
+        close_process_identity(process_identity)
 
     try:
         _raise_for_returncode(
@@ -451,10 +485,28 @@ def request_task_cancellation(process: Any) -> None:
         send_process_group_signal(process, signal.SIGTERM)
 
 
-def kill_process_group(process: Any) -> None:
-    # Kill after reaping too: grandchildren may still hold the output pipes open.
+def kill_process_group(
+    process: Any,
+    process_identity: (
+        ProcessIdentity | None | _ProcessIdentityNotRecorded
+    ) = _PROCESS_IDENTITY_NOT_RECORDED,
+    process_children: list[psutil.Process] | None = None,
+) -> None:
+    # A Windows handle pins the recorded pid until cleanup. If an unpinned
+    # recorded pid is gone, Windows skips pid-based killing, while POSIX still
+    # targets the group; both skip a positively mismatched creation time.
+    recorded_identity = (
+        process_identity if isinstance(process_identity, ProcessIdentity) else None
+    )
+    identity_matches = process_identity_matches(recorded_identity)
+    if identity_matches is False:
+        return
     if is_windows():
-        kill_windows_process_tree(process)
+        kill_windows_process_tree(
+            process,
+            recorded_identity,
+            process_children,
+        )
         return
     with suppress(ProcessLookupError):
         send_process_group_signal(process, signal.SIGKILL)
@@ -484,14 +536,32 @@ def send_process_group_signal(
 
 
 def terminate_windows_process_tree(process: Any) -> None:
-    for child in get_windows_process_children(process.pid):
-        with suppress(Exception):
-            child.terminate()
+    process_identity = capture_process_identity(process)
+    try:
+        for child in get_windows_process_children(process_identity):
+            with suppress(Exception):
+                child.terminate()
+    finally:
+        close_process_identity(process_identity)
     with suppress(ProcessLookupError):
         process.terminate()
 
 
-def kill_windows_process_tree(process: Any) -> None:
+def kill_windows_process_tree(
+    process: Any,
+    process_identity: ProcessIdentity | None = None,
+    process_children: list[psutil.Process] | None = None,
+) -> None:
+    if process_identity is not None:
+        identity_matches = process_identity_matches(process_identity)
+        if identity_matches is False:
+            return
+        if identity_matches is None and not getattr(
+            process_identity,
+            "windows_handle",
+            None,
+        ):
+            return
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with suppress(FileNotFoundError, ProcessLookupError):
         subprocess.run(
@@ -501,7 +571,14 @@ def kill_windows_process_tree(process: Any) -> None:
             check=False,
             creationflags=creationflags,
         )
-    for child in get_windows_process_children(process.pid):
+    if process_children is None:
+        children_identity = process_identity or capture_process_identity(process)
+        try:
+            process_children = get_windows_process_children(children_identity)
+        finally:
+            if process_identity is None:
+                close_process_identity(children_identity)
+    for child in process_children:
         with suppress(Exception):
             child.kill()
     if process.returncode is None:
@@ -509,16 +586,86 @@ def kill_windows_process_tree(process: Any) -> None:
             process.kill()
 
 
-def get_windows_process_children(pid: int):
+def capture_process_identity(process: Any) -> ProcessIdentity | None:
+    pid = getattr(process, "pid", None)
+    if pid is None:
+        return None
     try:
-        import psutil
-    except ImportError:
-        return []
+        identity_process = psutil.Process(pid)
+        create_time = identity_process.create_time()
+    except (psutil.Error, ProcessLookupError):
+        return None
+    return ProcessIdentity(
+        pid=pid,
+        create_time=create_time,
+        process=identity_process,
+        windows_handle=open_windows_process_handle(pid),
+    )
 
+
+def process_identity_matches(
+    process_identity: ProcessIdentity | None,
+) -> bool | None:
+    if process_identity is None:
+        return None
     try:
-        return psutil.Process(pid).children(recursive=True)
+        current_process = psutil.Process(process_identity.pid)
+        return current_process.create_time() == process_identity.create_time
+    except (psutil.NoSuchProcess, ProcessLookupError):
+        return None
+    except psutil.Error:
+        # AccessDenied and other indeterminate errors fail closed: without a
+        # verified identity, pid-based killing could target an unrelated process.
+        return False
+
+
+def get_windows_process_children(
+    process_identity: ProcessIdentity | None,
+) -> list[psutil.Process]:
+    if process_identity is None:
+        return []
+    try:
+        return process_identity.process.children(recursive=True)
     except (psutil.Error, ProcessLookupError):
         return []
+
+
+def open_windows_process_handle(pid: int) -> int | None:
+    if not is_windows():
+        return None
+
+    handle = _get_kernel32().OpenProcess(0x1000, False, pid)
+    if not handle:
+        logger.warning(
+            "OpenProcess failed while pinning subprocess pid %s (error %s)",
+            pid,
+            ctypes.get_last_error(),
+        )
+        return None
+    return handle
+
+
+def close_process_identity(process_identity: ProcessIdentity | None) -> None:
+    if process_identity is None or process_identity.windows_handle is None:
+        return
+
+    _get_kernel32().CloseHandle(process_identity.windows_handle)
+    process_identity.windows_handle = None
+
+
+def _get_kernel32() -> Any:
+    global _kernel32
+    if _kernel32 is None:
+        _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _kernel32.OpenProcess.argtypes = [
+            ctypes.c_ulong,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        _kernel32.OpenProcess.restype = ctypes.c_void_p
+        _kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        _kernel32.CloseHandle.restype = ctypes.c_int
+    return _kernel32
 
 
 def read_task_log_id(path: Path) -> int | None:
