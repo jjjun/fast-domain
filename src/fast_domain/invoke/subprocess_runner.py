@@ -44,13 +44,6 @@ logger = logging.getLogger(__name__)
 _kernel32: Any = None
 
 
-class _ProcessIdentityNotRecorded:
-    pass
-
-
-_PROCESS_IDENTITY_NOT_RECORDED = _ProcessIdentityNotRecorded()
-
-
 @dataclass
 class ProcessIdentity:
     pid: int
@@ -487,24 +480,19 @@ def request_task_cancellation(process: Any) -> None:
 
 def kill_process_group(
     process: Any,
-    process_identity: (
-        ProcessIdentity | None | _ProcessIdentityNotRecorded
-    ) = _PROCESS_IDENTITY_NOT_RECORDED,
+    process_identity: ProcessIdentity | None = None,
     process_children: list[psutil.Process] | None = None,
 ) -> None:
     # A Windows handle pins the recorded pid until cleanup. If an unpinned
     # recorded pid is gone, Windows skips pid-based killing, while POSIX still
     # targets the group; both skip a positively mismatched creation time.
-    recorded_identity = (
-        process_identity if isinstance(process_identity, ProcessIdentity) else None
-    )
-    identity_matches = process_identity_matches(recorded_identity)
+    identity_matches = process_identity_matches(process_identity)
     if identity_matches is False:
         return
     if is_windows():
         kill_windows_process_tree(
             process,
-            recorded_identity,
+            process_identity,
             process_children,
         )
         return
