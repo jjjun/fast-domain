@@ -91,6 +91,18 @@ class TestUserModel:
         )
         assert user.has_role("unknown") is False
 
+    def test_arbitrary_role_fails_all_threshold_gates(self):
+        user = User(
+            id=1,
+            email="visitor@example.com",
+            hashed_password="hashed",
+            role="visitor",
+            display_name="Visitor",
+        )
+        assert user.has_role(UserRole.USER) is False
+        assert user.has_role(UserRole.ADMIN) is False
+        assert user.has_role("visitor") is False
+
 
 class TestAdminPasswordGuardRoles:
     def test_default_admin_role_requires_guard(self):

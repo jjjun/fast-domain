@@ -15,6 +15,7 @@ from fast_domain.auth.backend import (
     current_user_optional,
 )
 from fast_domain.auth.models import User, UserRole
+from fast_domain.auth.normalization import normalize_role
 
 # Re-export common dependencies
 get_current_user = current_user
@@ -49,6 +50,36 @@ def get_current_user_with_role(required_role: str | UserRole):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Insufficient permissions. Required role: {required_role}",
+            )
+        return user
+
+    return _get_user
+
+
+def require_any_role(
+    *roles: str | UserRole,
+    include_admin: bool = True,
+):
+    """Require an active user whose role is in an explicit allowlist."""
+    allowed_roles = list(dict.fromkeys(normalize_role(role) for role in roles))
+    admin_role = normalize_role(UserRole.ADMIN)
+    if include_admin and admin_role not in allowed_roles:
+        allowed_roles.append(admin_role)
+    if not allowed_roles:
+        raise ValueError("At least one role is required")
+
+    allowed_role_set = set(allowed_roles)
+
+    async def _get_user(
+        user: User = Depends(get_current_active_user),
+    ) -> User:
+        if normalize_role(user.role) not in allowed_role_set:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Insufficient permissions. Required roles: "
+                    f"{', '.join(allowed_roles)}"
+                ),
             )
         return user
 

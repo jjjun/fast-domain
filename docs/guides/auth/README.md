@@ -48,6 +48,17 @@ Current policy:
 - admin-only business endpoints are protected with `require_admin()` / `get_current_user_with_role(...)`
 - `is_superuser` remains on the user model for compatibility, but new fast-domain authorization logic should not depend on it
 
+Arbitrary role strings are supported. `normalize_role()` strips surrounding
+whitespace, truncates roles to 50 characters, and does not validate them against
+`UserRole`. Role comparison remains case-sensitive.
+
+Threshold dependencies only recognize roles in the built-in role hierarchy. A
+role absent from that hierarchy satisfies none of `require_user()`,
+`require_admin()`, or `get_current_user_with_role(...)`, including a threshold
+request for the same arbitrary role. Use `require_any_role(...)` to make a narrow
+role useful on explicitly selected endpoints without changing threshold
+semantics.
+
 ## Public Register And Admin Create
 
 `POST /auth/register` is the public self-registration endpoint.
@@ -682,8 +693,15 @@ Main dependencies:
 
 - `get_current_active_user` — active ユーザーを要求する（通常の認証保護に使用）
 - `get_current_user_with_role(...)` — 指定ロールを要求する
+- `require_any_role(...)` — 明示的なロール許可リストのいずれかを要求する
 - `require_admin()` — admin ロール専用エンドポイントに使用
 - `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
+
+`require_any_role(*roles, include_admin=True)` normalizes both the configured
+roles and the active user's role with `normalize_role()`, then compares them
+directly. Admin is allowed implicitly by default. Pass `include_admin=False` for
+strict isolation; explicitly listing `admin` still allows it. An empty effective
+allowlist is rejected when the dependency is constructed.
 
 Additional dependencies:
 
