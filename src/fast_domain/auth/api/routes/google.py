@@ -78,12 +78,18 @@ async def _resolve_google_user(
     return user, link
 
 
-def create_google_router() -> APIRouter:
+def create_google_router(
+    *,
+    path: str,
+    allow_signup: bool,
+    signup_role: str,
+    client_id: str,
+) -> APIRouter:
     """Create the Google ID token sign-in route."""
     router = APIRouter()
 
     @router.post(
-        "/google/id-token",
+        path,
         response_model=TokenResponse,
         status_code=status.HTTP_200_OK,
         responses={
@@ -125,6 +131,7 @@ def create_google_router() -> APIRouter:
                 payload.id_token,
                 auth_config=auth_config,
                 expected_nonce=payload.nonce,
+                client_id=client_id,
             )
         except GoogleIdentityError as exc:
             if exc.reason == GOOGLE_JWKS_UNAVAILABLE:
@@ -150,17 +157,12 @@ def create_google_router() -> APIRouter:
                 )
                 created = False
                 if user is None:
-                    if not auth_config.google_allow_signup:
+                    if not allow_signup:
                         await record_login_failure(rate_limit_subject, auth_config)
                         raise HTTPException(
                             status_code=status.HTTP_403_FORBIDDEN,
                             detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
                         )
-                    signup_role = (
-                        auth_config.google_signup_role
-                        if auth_config.google_signup_role is not None
-                        else auth_config.default_user_role
-                    )
                     user = User(
                         email=normalized_email,
                         hashed_password=get_password_helper().hash(

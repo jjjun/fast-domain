@@ -99,6 +99,22 @@ async def test_valid_token_returns_google_identity(auth_config, stub_jwks):
 
 
 @pytest.mark.asyncio
+async def test_client_id_override_controls_audience_validation(
+    auth_config,
+    stub_jwks,
+):
+    profile_client_id = "profile-client-id"
+
+    identity = await verify_google_id_token(
+        make_token(claims=make_claims(aud=profile_client_id)),
+        auth_config=auth_config,
+        client_id=profile_client_id,
+    )
+
+    assert identity.subject == "google-subject"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("claim", "value"),
     [

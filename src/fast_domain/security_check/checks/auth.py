@@ -87,4 +87,29 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
         results.append(warn_result("google_allow_signup_in_production is enabled"))
     else:
         results.append(pass_result("google_allow_signup_in_production is disabled"))
+    if auth.google_enable:
+        results.append(
+            warn_result(
+                f"Google sign-in mount {auth.base_path}/google/id-token",
+                "Signup: "
+                f"{auth.google_allow_signup}; production opt-in: "
+                f"{auth.google_allow_signup_in_production}; effective signup role: "
+                f"{normalize_role(signup_role)}.",
+            )
+        )
+    for profile in auth.google_signup_profiles:
+        profile_role = (
+            profile.signup_role
+            if profile.signup_role is not None
+            else auth.default_user_role
+        )
+        results.append(
+            warn_result(
+                f"Google sign-in mount {profile.path}",
+                "Signup: "
+                f"{profile.allow_signup}; production opt-in: "
+                f"{profile.allow_signup_in_production}; effective signup role: "
+                f"{normalize_role(profile_role)}.",
+            )
+        )
     return results

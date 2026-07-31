@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from sqlalchemy import delete, func, select
 
 from fast_domain.auth.api.routes import google as google_routes
+from fast_domain.auth.config import GoogleSignupProfile
 from fast_domain.auth.google import (
     GOOGLE_DOMAIN_NOT_ALLOWED,
     GOOGLE_EMAIL_NOT_VERIFIED,
@@ -59,6 +60,33 @@ def _configured_google_client(
         "google_allow_signup_in_production": False,
         "google_signup_role": None,
         "google_client_id": "google-client-id",
+        "enable_cookie": False,
+        **(auth_overrides or {}),
+    }
+    test_config.auth.enable = True
+    for key, value in auth_config.items():
+        setattr(test_config.auth, key, value)
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    return auth_client_factory(app, auth_config=auth_config)
+
+
+def _configured_google_profile_client(
+    auth_client_factory,
+    test_config,
+    *,
+    profiles,
+    auth_overrides=None,
+):
+    from fast_domain.auth.api.routes import create_auth_router
+
+    auth_config = {
+        "secret_key": "google-auth-test-secret-with-32-bytes",
+        "google_enable": False,
+        "google_allow_signup": False,
+        "google_client_id": "global-google-client-id",
+        "google_signup_profiles": profiles,
         "enable_cookie": False,
         **(auth_overrides or {}),
     }
@@ -283,6 +311,120 @@ async def test_google_signup_uses_role_and_display_name_fallbacks(
     assert user is not None
     assert user.role == expected_role
     assert user.display_name == expected_display_name
+
+
+@pytest.mark.asyncio
+async def test_google_signup_profiles_provision_different_roles(
+    auth_client_factory,
+    test_config,
+    async_db_test,
+    monkeypatch,
+):
+    async def verify(*_args, client_id, **_kwargs):
+        return _google_identity(
+            subject=f"{client_id}-subject",
+            email=f"{client_id}@example.com",
+        )
+
+    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    client = _configured_google_profile_client(
+        auth_client_factory,
+        test_config,
+        profiles=[
+            GoogleSignupProfile(
+                path="/first/auth/google",
+                allow_signup=True,
+                signup_role="first-role",
+                client_id="first-client",
+            ),
+            GoogleSignupProfile(
+                path="/second/auth/google",
+                allow_signup=True,
+                signup_role="second-role",
+                client_id="second-client",
+            ),
+        ],
+    )
+
+    first = client.post("/first/auth/google", json={"id_token": "credential"})
+    second = client.post("/second/auth/google", json={"id_token": "credential"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    users = (
+        await async_db_test.scalars(
+            select(User).where(
+                User.email.in_(
+                    ["first-client@example.com", "second-client@example.com"]
+                )
+            )
+        )
+    ).all()
+    assert {user.email: user.role for user in users} == {
+        "first-client@example.com": "first-role",
+        "second-client@example.com": "second-role",
+    }
+
+
+@pytest.mark.asyncio
+async def test_google_signup_profile_existing_user_keeps_account_role(
+    auth_client_factory,
+    test_config,
+    test_user,
+    async_db_test,
+    monkeypatch,
+):
+    test_user.role = "existing-role"
+    await async_db_test.commit()
+
+    async def verify(*_args, **_kwargs):
+        return _google_identity(email=test_user.email)
+
+    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    client = _configured_google_profile_client(
+        auth_client_factory,
+        test_config,
+        profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="new-user-role",
+            ),
+        ],
+    )
+
+    response = client.post("/product/auth/google", json={"id_token": "credential"})
+
+    assert response.status_code == 200
+    await async_db_test.refresh(test_user)
+    assert test_user.role == "existing-role"
+
+
+@pytest.mark.asyncio
+async def test_google_signup_profile_disabled_signup_allows_existing_user_sign_in(
+    auth_client_factory,
+    test_config,
+    test_user,
+    monkeypatch,
+):
+    async def verify(*_args, **_kwargs):
+        return _google_identity(email=test_user.email)
+
+    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    client = _configured_google_profile_client(
+        auth_client_factory,
+        test_config,
+        profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=False,
+            ),
+        ],
+    )
+
+    response = client.post("/product/auth/google", json={"id_token": "credential"})
+
+    assert response.status_code == 200
 
 
 @pytest.mark.asyncio

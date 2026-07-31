@@ -327,6 +327,43 @@ and requires the token claim to match it. Google sign-in requires
 `auth.enable=True`, a non-empty `google_client_id`, and an HTTPS
 `google_jwks_url` in every environment.
 
+Projects can also declare independent Google sign-in mounts:
+
+```python
+from fast_domain.auth.config import GoogleSignupProfile
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
+    config.auth.google_signup_profiles = [
+        GoogleSignupProfile(
+            path="/api/product/auth/google",
+            allow_signup=True,
+            signup_role="product-user",
+            allow_signup_in_production=True,
+        ),
+    ]
+    return config
+```
+
+Each profile path is the exact absolute `POST` path; it is not placed under
+`auth.base_path`. Paths must be non-empty and unique. When the legacy
+`google_enable` route is also enabled, a profile must not use
+`auth.base_path + "/google/id-token"`. Profiles are mounted even when
+`google_enable=False`, while the legacy route and its global settings remain
+unchanged.
+
+The profile `client_id` overrides `google_client_id` for that mount. When it is
+unset, the global client ID is used. Shared domain, nonce, JWKS, cookie, CSRF,
+JWT, and rate-limit settings still come from `auth`. Every signup-enabled
+profile needs its own `allow_signup_in_production=True` in production, and its
+effective signup role must not be admin-equivalent.
+
+The signup role is used only when the mount provisions a new user. A user
+resolved through an existing Google link or matching verified email keeps the
+role already stored on the account, including an admin role.
+
 Google sign-in uses the shared client-IP failure counter, while successful
 sign-in does not clear that broad counter. When a browser-facing BFF calls this
 endpoint, it must forward a sanitized client address from a trusted proxy or

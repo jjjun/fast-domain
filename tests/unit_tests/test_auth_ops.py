@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from fast_domain.auth.config import AuthConfig
+from fast_domain.auth.config import AuthConfig, GoogleSignupProfile
 from fast_domain.auth.ops import (
     KeyPairResult,
     build_auth_status,
@@ -73,6 +73,40 @@ def test_status_reports_google_signup_configuration():
     assert status["google_allow_signup"] is True
     assert status["google_allow_signup_in_production"] is True
     assert status["google_signup_effective_role"] == "member"
+
+
+def test_status_enumerates_legacy_and_profile_google_mounts():
+    config = _config(
+        base_path="/auth",
+        default_user_role="member",
+        google_enable=True,
+        google_allow_signup=False,
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="product-user",
+                allow_signup_in_production=True,
+            ),
+        ],
+    )
+
+    status = build_auth_status(config)
+
+    assert status["google_signup_mounts"] == [
+        {
+            "path": "/auth/google/id-token",
+            "allow_signup": False,
+            "allow_signup_in_production": False,
+            "effective_signup_role": "member",
+        },
+        {
+            "path": "/product/auth/google",
+            "allow_signup": True,
+            "allow_signup_in_production": True,
+            "effective_signup_role": "product-user",
+        },
+    ]
 
 
 def test_doctor_reports_missing_rs256_keys_and_jwks():
@@ -154,6 +188,26 @@ def test_doctor_reports_google_signup_role_and_production_opt_in():
     assert "[warn] google_allow_signup: Google account signup is enabled" in formatted
     assert "effective role visitor" in formatted
     assert "[fail] google_signup" in formatted
+
+
+def test_doctor_enumerates_google_signup_profiles():
+    config = _config(
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="product-user",
+                allow_signup_in_production=True,
+            ),
+        ],
+    )
+
+    diagnostics = run_auth_doctor(config)
+    formatted = "\n".join(format_diagnostics(diagnostics))
+
+    assert "[warn] google_signup_mount /product/auth/google" in formatted
+    assert "effective role product-user" in formatted
+    assert "production opt-in is True" in formatted
 
 
 def test_doctor_fails_for_dev_hs256_missing_secret_and_suggests_rs256():

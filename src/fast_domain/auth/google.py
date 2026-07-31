@@ -139,9 +139,13 @@ async def verify_google_id_token(
     *,
     auth_config: AuthConfig,
     expected_nonce: str | None = None,
+    client_id: str | None = None,
 ) -> GoogleIdentity:
     """Verify a Google ID token and return its accepted identity claims."""
     subject: str | None = None
+    effective_client_id = (
+        client_id if client_id is not None else auth_config.google_client_id
+    )
     try:
         header = jwt.get_unverified_header(id_token)
         if header.get("alg") != "RS256":
@@ -155,7 +159,7 @@ async def verify_google_id_token(
             id_token,
             key,
             algorithms=["RS256"],
-            audience=auth_config.google_client_id,
+            audience=effective_client_id,
             leeway=GOOGLE_TOKEN_LEEWAY_SECONDS,
             options={"require": ["aud", "iss", "exp", "iat"]},
         )
@@ -163,7 +167,7 @@ async def verify_google_id_token(
         email = _optional_string(claims, "email")
         if subject is None or email is None:
             raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)
-        if claims.get("aud") != auth_config.google_client_id:
+        if claims.get("aud") != effective_client_id:
             raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)
         if claims.get("iss") not in GOOGLE_ISSUERS:
             raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)

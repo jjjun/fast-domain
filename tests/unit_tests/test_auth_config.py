@@ -2,7 +2,11 @@
 
 import pytest
 
-from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
+from fast_domain.auth.config import (
+    AuthConfig,
+    AuthProductionConfigError,
+    GoogleSignupProfile,
+)
 
 
 def test_production_auth_requires_secret_key():
@@ -270,6 +274,154 @@ def test_google_signup_production_opt_in_is_accepted():
         google_client_id="client-id",
         google_allow_signup=True,
         google_allow_signup_in_production=True,
+    )
+
+    config.validate_production_safety(exec_env="production")
+
+
+@pytest.mark.parametrize("path", ["", "auth/google"])
+def test_google_signup_profile_requires_absolute_non_empty_path(path):
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path=path, allow_signup=False),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="absolute paths"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_requires_auth_to_be_enabled():
+    config = AuthConfig(
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="auth.enable"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_uses_global_client_id_fallback():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="global-client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+        ],
+    )
+
+    config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_client_id_override_is_usable():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=False,
+                client_id="profile-client-id",
+            ),
+        ],
+    )
+
+    config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_requires_effective_client_id():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="effective client_id"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_paths_must_be_unique():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="paths must be unique"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_rejects_legacy_path_collision():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/auth/google/id-token", allow_signup=False),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="collides"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_rejects_admin_equivalent_role():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="admin",
+            ),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="admin-equivalent"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_requires_explicit_production_opt_in():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=True),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="profile.*production"):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_google_signup_profile_production_opt_in_is_accepted():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                allow_signup_in_production=True,
+            ),
+        ],
     )
 
     config.validate_production_safety(exec_env="production")

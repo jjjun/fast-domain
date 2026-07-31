@@ -94,6 +94,30 @@ def build_auth_status(config: Any) -> dict[str, Any]:
         if auth.google_signup_role is not None
         else auth.default_user_role
     )
+    google_signup_mounts = []
+    if auth.google_enable:
+        google_signup_mounts.append(
+            {
+                "path": f"{auth.base_path}/google/id-token",
+                "allow_signup": auth.google_allow_signup,
+                "allow_signup_in_production": auth.google_allow_signup_in_production,
+                "effective_signup_role": normalize_role(google_signup_role),
+            }
+        )
+    for profile in auth.google_signup_profiles:
+        profile_role = (
+            profile.signup_role
+            if profile.signup_role is not None
+            else auth.default_user_role
+        )
+        google_signup_mounts.append(
+            {
+                "path": profile.path,
+                "allow_signup": profile.allow_signup,
+                "allow_signup_in_production": profile.allow_signup_in_production,
+                "effective_signup_role": normalize_role(profile_role),
+            }
+        )
 
     return {
         "exec_env": config.exec_env,
@@ -126,6 +150,7 @@ def build_auth_status(config: Any) -> dict[str, Any]:
         "google_allow_signup": auth.google_allow_signup,
         "google_allow_signup_in_production": auth.google_allow_signup_in_production,
         "google_signup_effective_role": normalize_role(google_signup_role),
+        "google_signup_mounts": google_signup_mounts,
     }
 
 
@@ -161,11 +186,40 @@ def run_auth_doctor(
         "google_allow_signup",
         (
             "Google account signup is enabled with effective role "
-            f"{normalize_role(google_signup_role)}"
+            f"{normalize_role(google_signup_role)} at "
+            f"{auth.base_path}/google/id-token; production opt-in is "
+            f"{auth.google_allow_signup_in_production}"
             if auth.google_allow_signup
-            else "Google account signup is disabled"
+            else (
+                "Google account signup is disabled at "
+                f"{auth.base_path}/google/id-token; effective role is "
+                f"{normalize_role(google_signup_role)}; production opt-in is "
+                f"{auth.google_allow_signup_in_production}"
+            )
         ),
     )
+    for profile in auth.google_signup_profiles:
+        profile_role = (
+            profile.signup_role
+            if profile.signup_role is not None
+            else auth.default_user_role
+        )
+        _add(
+            diagnostics,
+            "warn" if profile.allow_signup else "ok",
+            f"google_signup_mount {profile.path}",
+            (
+                "Google account signup is enabled with effective role "
+                f"{normalize_role(profile_role)}; production opt-in is "
+                f"{profile.allow_signup_in_production}"
+                if profile.allow_signup
+                else (
+                    "Google account signup is disabled with effective role "
+                    f"{normalize_role(profile_role)}; production opt-in is "
+                    f"{profile.allow_signup_in_production}"
+                )
+            ),
+        )
 
     if is_asymmetric:
         _add(
@@ -282,6 +336,19 @@ def run_auth_doctor(
             if not auth.google_allow_signup or auth.google_allow_signup_in_production
             else "production Google signup requires explicit opt-in",
         )
+        for profile in auth.google_signup_profiles:
+            _add(
+                diagnostics,
+                "ok"
+                if not profile.allow_signup
+                or profile.allow_signup_in_production
+                else "fail",
+                f"google_signup {profile.path}",
+                "production Google signup setting is explicit"
+                if not profile.allow_signup
+                or profile.allow_signup_in_production
+                else "production Google signup requires explicit opt-in",
+            )
 
     if base_url:
         diagnostics.append(_check_online_jwks(base_url, auth.jwks_path, timeout_seconds))

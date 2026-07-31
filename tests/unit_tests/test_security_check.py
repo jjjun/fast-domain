@@ -9,7 +9,7 @@ from repom.redis.config import RedisConfig
 from fast_domain.ai.config import AiConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
-from fast_domain.auth.config import AuthConfig
+from fast_domain.auth.config import AuthConfig, GoogleSignupProfile
 from fast_domain.config import FastDomainConfig
 from fast_domain.db.config import DatabaseConfig
 from fast_domain.security_check import (
@@ -132,6 +132,38 @@ def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
     assert statuses["google_allow_signup is enabled"] == "WARN"
     assert statuses["google_allow_signup_in_production is enabled"] == "WARN"
     assert "visitor" in signup_result.detail
+
+
+def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="product-user",
+                allow_signup_in_production=True,
+            ),
+        ],
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_flags(_context())
+    profile_result = next(
+        result
+        for result in results
+        if result.label == "Google sign-in mount /product/auth/google"
+    )
+
+    assert profile_result.status == "WARN"
+    assert "Signup: True" in profile_result.detail
+    assert "production opt-in: True" in profile_result.detail
+    assert "product-user" in profile_result.detail
 
 
 def test_cors_reports_wildcard_failure_and_localhost_warning(monkeypatch):

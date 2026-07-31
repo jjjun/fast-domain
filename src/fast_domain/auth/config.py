@@ -13,6 +13,17 @@ class AuthProductionConfigError(RuntimeError):
 
 
 @dataclass
+class GoogleSignupProfile:
+    """Configuration for one exact-path Google ID token sign-in mount."""
+
+    path: str
+    allow_signup: bool
+    signup_role: str | None = None
+    client_id: str | None = None
+    allow_signup_in_production: bool = False
+
+
+@dataclass
 class AuthConfig:
     """認証関連の設定を集約
 
@@ -83,6 +94,7 @@ class AuthConfig:
     google_require_nonce: bool = field(default=False)
     google_jwks_url: str = field(default="https://www.googleapis.com/oauth2/v3/certs")
     google_jwks_cache_seconds: int = field(default=3600)
+    google_signup_profiles: list[GoogleSignupProfile] = field(default_factory=list)
 
     # 初期管理者ユーザー設定（create-admin コマンド用）
     default_admin_email: str = field(default="admin@localhost")
@@ -137,6 +149,56 @@ class AuthConfig:
     def validate_production_safety(self, *, exec_env: str | None) -> None:
         """Fail fast when production auth settings are unsafe."""
         google_errors: list[str] = []
+        profile_paths: set[str] = set()
+        legacy_google_path = f"{self.base_path}/google/id-token"
+        for profile in self.google_signup_profiles:
+            if not profile.path or not profile.path.startswith("/"):
+                google_errors.append(
+                    "config.auth.google_signup_profiles paths must be non-empty "
+                    "absolute paths"
+                )
+            elif profile.path in profile_paths:
+                google_errors.append(
+                    "config.auth.google_signup_profiles paths must be unique: "
+                    f"{profile.path}"
+                )
+            else:
+                profile_paths.add(profile.path)
+            if self.google_enable and profile.path == legacy_google_path:
+                google_errors.append(
+                    "Google signup profile path collides with the legacy Google route: "
+                    f"{profile.path}"
+                )
+            if not self.enable:
+                google_errors.append(
+                    "config.auth.enable must be True when Google signup profiles "
+                    "are configured"
+                )
+            effective_client_id = (
+                profile.client_id
+                if profile.client_id is not None
+                else self.google_client_id
+            )
+            if not effective_client_id or not effective_client_id.strip():
+                google_errors.append(
+                    "Each Google signup profile requires a usable effective client_id"
+                )
+            if profile.allow_signup:
+                from fast_domain.auth.manager import requires_admin_password_guard
+
+                signup_role = (
+                    profile.signup_role
+                    if profile.signup_role is not None
+                    else self.default_user_role
+                )
+                if requires_admin_password_guard(
+                    signup_role,
+                    self.default_admin_role,
+                ):
+                    google_errors.append(
+                        "The effective Google signup profile role must not be "
+                        "admin-equivalent"
+                    )
         if self.google_allow_signup and not self.google_enable:
             google_errors.append(
                 "config.auth.google_enable must be True when "
@@ -164,6 +226,9 @@ class AuthConfig:
                     "config.auth.google_client_id must be set when "
                     "config.auth.google_enable=True"
                 )
+            if urlparse(self.google_jwks_url).scheme.lower() != "https":
+                google_errors.append("config.auth.google_jwks_url must use https")
+        elif self.google_signup_profiles:
             if urlparse(self.google_jwks_url).scheme.lower() != "https":
                 google_errors.append("config.auth.google_jwks_url must use https")
 
@@ -231,6 +296,13 @@ class AuthConfig:
                 "config.auth.google_allow_signup=True requires "
                 "config.auth.google_allow_signup_in_production=True in production"
             )
+        for profile in self.google_signup_profiles:
+            if profile.allow_signup and not profile.allow_signup_in_production:
+                errors.append(
+                    "Google signup profile "
+                    f"{profile.path} requires allow_signup_in_production=True "
+                    "in production"
+                )
 
         if errors:
             raise AuthProductionConfigError("; ".join(errors))
