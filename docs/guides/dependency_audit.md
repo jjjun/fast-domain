@@ -25,10 +25,21 @@ dependencies are covered by the same gate:
 ```powershell
 uv export --all-extras --dev --format requirements-txt --no-hashes `
   --output-file requirements-audit.txt
-uv run pip-audit -r requirements-audit.txt
+uv run pip-audit -r requirements-audit.txt --no-deps --disable-pip
 ```
 
 Do not commit `requirements-audit.txt`; it is a temporary audit artifact.
+
+Both flags are required. Without `--disable-pip`, `pip-audit -r` builds a
+throwaway virtualenv to resolve the requirements, and a uv-provided CPython has
+no `ensurepip`, so the command dies with exit status 127 before auditing
+anything. `--no-deps` alone does not avoid this; it only satisfies the
+precondition that `--disable-pip` enforces. The export is already the full
+`uv.lock` resolution, so skipping resolution costs no coverage.
+
+This failure is invisible on a machine whose interpreter has `ensurepip`, which
+is why fast-domain#295 landed a `--no-deps`-only fix that passed locally and
+still failed in CI. Confirm this command against a CI run, not only locally.
 
 CI runs both this full-lock audit and the installed-environment audit after
 `uv sync --all-extras --dev --locked`.
