@@ -236,6 +236,37 @@ class TestModuleGrouping:
 class TestLoadTasksFromPackages:
     """Coverage for collection naming behavior from grouped modules."""
 
+    def test_load_tasks_from_packages_combines_builtin_and_configured_prefixes(
+        self,
+        monkeypatch,
+    ):
+        from fast_domain.config import config
+
+        captured = {}
+        allowed_prefixes = {"consumer."}
+        monkeypatch.setattr(config, "allowed_package_prefixes", allowed_prefixes)
+
+        def capture_import_options(**kwargs):
+            captured.update(kwargs)
+            return []
+
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            capture_import_options,
+        )
+
+        list_tasks_from_packages(["consumer.tasks"])
+
+        assert captured["allowed_prefixes"] == {
+            "app.",
+            "consumer.",
+            "fast_domain.",
+            "myapp.",
+            "src.",
+            "tasks",
+            "tests.",
+        }
+
     def test_load_tasks_from_packages_preserves_root_tasks_package_names(
         self,
         monkeypatch,

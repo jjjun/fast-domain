@@ -12,8 +12,8 @@ class AiConfig:
     """Feature settings for fast_domain.ai.
 
     The ai feature mounts an in-process MCP server on the FastAPI application as
-    an ASGI sub-app. It is disabled by default. Downstream repositories (mine-py)
-    add their own MCP tools by listing tool packages in ``tool_packages``; the
+    an ASGI sub-app. It is disabled by default. Downstream repositories add
+    their own MCP tools by listing tool packages in ``tool_packages``; the
     feature imports each package at setup time so their ``@mcp_tool`` decorators
     register as a side effect.
     """

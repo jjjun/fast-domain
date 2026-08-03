@@ -16,6 +16,15 @@ logger = logging.getLogger(__name__)
 
 _GroupedTaskModules = dict[str, list[tuple[str, object]]]
 
+_BUILT_IN_ALLOWED_PACKAGE_PREFIXES = {
+    "fast_domain.",
+    "src.",
+    "app.",
+    "myapp.",
+    "tasks",
+    "tests.",
+}
+
 
 def _ensure_models_loaded_for_tasks() -> None:
     """
@@ -100,18 +109,14 @@ def _load_tasks_from_packages(
 ) -> Collection:
     from basekit.discovery import import_from_packages
 
+    from fast_domain.config import config
+
     normalized_package_names = _normalize_task_package_names(package_names)
     failures = import_from_packages(
         package_names=normalized_package_names,
-        allowed_prefixes={
-            "fast_domain.",
-            "src.",
-            "app.",
-            "myapp.",
-            "mine_py.",
-            "tasks",
-            "tests.",
-        },
+        allowed_prefixes=(
+            _BUILT_IN_ALLOWED_PACKAGE_PREFIXES | config.allowed_package_prefixes
+        ),
         fail_on_error=False,
     )
 

@@ -152,6 +152,7 @@ def setup_test_task_packages():
 
     # invoke loader は package-based のみを使用
     config.tasks.task_packages = ["tests.fixtures.invoke_tasks"]
+    config.allowed_package_prefixes.add("tests.")
 
     yield
 

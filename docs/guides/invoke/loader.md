@@ -203,7 +203,7 @@ Failed to import task package 'myapp.tasks': ModuleNotFoundError
 
 - package がインストール対象か
 - `PYTHONPATH` や package 配置が正しいか
-- loader の `allowed_prefixes` に合う package か
+- loader の組み込み prefix または `config.allowed_package_prefixes` に合う package か
 
 ### task 名の衝突
 
