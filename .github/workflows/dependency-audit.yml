@@ -56,4 +56,6 @@ jobs:
 
       - name: Audit full lock
         if: matrix.mode == 'lock'
-        run: uv run pip-audit -r requirements-audit.txt
+        # The export already contains the full uv.lock resolution, so no dependency resolution remains.
+        # --no-deps avoids a throwaway venv that fails because uv-provided CPython has no ensurepip.
+        run: uv run pip-audit -r requirements-audit.txt --no-deps
