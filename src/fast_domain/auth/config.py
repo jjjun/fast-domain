@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from fast_domain.auth.normalization import normalize_role
+
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
 PRODUCTION_EXEC_ENVS = {"prod", "production"}
@@ -21,6 +23,7 @@ class GoogleSignupProfile:
     signup_role: str | None = None
     client_id: str | None = None
     allow_signup_in_production: bool = False
+    sign_in_roles: frozenset[str] | None = None
 
 
 @dataclass
@@ -152,6 +155,11 @@ class AuthConfig:
         profile_paths: set[str] = set()
         legacy_google_path = f"{self.base_path}/google/id-token"
         for profile in self.google_signup_profiles:
+            normalized_sign_in_roles = (
+                frozenset(normalize_role(role) for role in profile.sign_in_roles)
+                if profile.sign_in_roles is not None
+                else None
+            )
             if not profile.path or not profile.path.startswith("/"):
                 google_errors.append(
                     "config.auth.google_signup_profiles paths must be non-empty "
@@ -198,6 +206,14 @@ class AuthConfig:
                     google_errors.append(
                         "The effective Google signup profile role must not be "
                         "admin-equivalent"
+                    )
+                if (
+                    normalized_sign_in_roles is not None
+                    and normalize_role(signup_role) not in normalized_sign_in_roles
+                ):
+                    google_errors.append(
+                        "The effective Google signup profile role must be included "
+                        "in sign_in_roles"
                     )
         if self.google_allow_signup and not self.google_enable:
             google_errors.append(

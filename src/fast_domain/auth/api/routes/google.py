@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 GOOGLE_ACCOUNT_NOT_REGISTERED = "GOOGLE_ACCOUNT_NOT_REGISTERED"
 GOOGLE_ACCOUNT_INACTIVE = "GOOGLE_ACCOUNT_INACTIVE"
+GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED = "GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED"
 
 
 async def _resolve_google_user(
@@ -84,9 +85,15 @@ def create_google_router(
     allow_signup: bool,
     signup_role: str,
     client_id: str,
+    sign_in_roles: frozenset[str] | None = None,
 ) -> APIRouter:
     """Create the Google ID token sign-in route."""
     router = APIRouter()
+    normalized_sign_in_roles = (
+        frozenset(normalize_role(role) for role in sign_in_roles)
+        if sign_in_roles is not None
+        else None
+    )
 
     @router.post(
         path,
@@ -191,6 +198,16 @@ def create_google_router(
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail=GOOGLE_ACCOUNT_INACTIVE,
+                    )
+
+                if (
+                    normalized_sign_in_roles is not None
+                    and normalize_role(user.role) not in normalized_sign_in_roles
+                ):
+                    await session.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED,
                     )
 
                 now = datetime.now(timezone.utc)

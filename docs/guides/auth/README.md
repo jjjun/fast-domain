@@ -305,8 +305,12 @@ Stable error details are:
 - `403 GOOGLE_DOMAIN_NOT_ALLOWED`
 - `403 GOOGLE_ACCOUNT_NOT_REGISTERED`
 - `403 GOOGLE_ACCOUNT_INACTIVE`
+- `403 GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED`
 - `503 GOOGLE_JWKS_UNAVAILABLE`
 - `429` with the same rate-limit body and `Retry-After` header as password login
+
+These detail strings are stable constants that consumers may branch on, including
+`GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED` when showing a distinct sign-in message.
 
 Google sign-in failures increment the shared client-IP counter. A successful
 Google sign-in does not clear that broad counter; successful password login
@@ -352,6 +356,7 @@ def hook_config(config):
             path="/api/product/auth/google",
             allow_signup=True,
             signup_role="product-user",
+            sign_in_roles=frozenset({"product-user", "admin"}),
             allow_signup_in_production=True,
         ),
     ]
@@ -374,6 +379,16 @@ effective signup role must not be admin-equivalent.
 The signup role is used only when the mount provisions a new user. A user
 resolved through an existing Google link or matching verified email keeps the
 role already stored on the account, including an admin role.
+
+`sign_in_roles=None` is the default and preserves unrestricted sign-in for
+existing accounts. When set, it gates existing accounts at sign-in. Configured
+roles and the stored user role are compared after `normalize_role()`, so
+surrounding whitespace does not matter; role casing remains significant. When
+`allow_signup=True`, the normalized effective `signup_role` must be included in
+`sign_in_roles`, or `validate_production_safety()` raises during startup.
+
+This sign-in gate does not replace runtime role gates: a token minted before a
+role change remains valid until it expires.
 
 Google sign-in uses the shared client-IP failure counter, while successful
 sign-in does not clear that broad counter. When a browser-facing BFF calls this

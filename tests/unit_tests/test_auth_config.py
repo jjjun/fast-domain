@@ -396,6 +396,43 @@ def test_google_signup_profile_rejects_admin_equivalent_role():
         config.validate_production_safety(exec_env="test")
 
 
+def test_google_signup_profile_rejects_signup_role_outside_sign_in_roles():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role="product-user",
+                sign_in_roles=frozenset({"admin"}),
+            ),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="sign_in_roles"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_google_signup_profile_accepts_normalized_signup_role_in_sign_in_roles():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                signup_role=" product-user ",
+                sign_in_roles=frozenset({" product-user ", "admin"}),
+            ),
+        ],
+    )
+
+    config.validate_production_safety(exec_env="test")
+
+
 def test_google_signup_profile_requires_explicit_production_opt_in():
     config = AuthConfig(
         enable=True,

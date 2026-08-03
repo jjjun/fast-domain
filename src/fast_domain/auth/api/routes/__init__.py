@@ -61,6 +61,7 @@ def create_auth_router() -> APIRouter:
                     if profile.client_id is not None
                     else auth_config.google_client_id
                 ),
+                sign_in_roles=profile.sign_in_roles,
             ),
             tags=["Authentication"],
         )
