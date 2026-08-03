@@ -25,21 +25,39 @@ dependencies are covered by the same gate:
 ```powershell
 uv export --all-extras --dev --format requirements-txt --no-hashes `
   --output-file requirements-audit.txt
+(Get-Content requirements-audit.txt) -replace ' *;.*', '' `
+  | Set-Content requirements-audit.txt -Encoding utf8
 uv run pip-audit -r requirements-audit.txt --no-deps --disable-pip
 ```
 
-Do not commit `requirements-audit.txt`; it is a temporary audit artifact.
+Do not commit `requirements-audit.txt`; it is a temporary audit artifact. CI
+does the same three steps with `sed -i 's/ *;.*//'` in place of the PowerShell
+replace.
 
-Both flags are required. Without `--disable-pip`, `pip-audit -r` builds a
-throwaway virtualenv to resolve the requirements, and a uv-provided CPython has
-no `ensurepip`, so the command dies with exit status 127 before auditing
-anything. `--no-deps` alone does not avoid this; it only satisfies the
-precondition that `--disable-pip` enforces. The export is already the full
-`uv.lock` resolution, so skipping resolution costs no coverage.
+All three parts matter, and two of them exist because of failures that a local
+run cannot reveal.
 
-This failure is invisible on a machine whose interpreter has `ensurepip`, which
-is why fast-domain#295 landed a `--no-deps`-only fix that passed locally and
-still failed in CI. Confirm this command against a CI run, not only locally.
+`--disable-pip` is what avoids the throwaway virtualenv that `pip-audit -r`
+builds to resolve requirements. A uv-provided CPython has no `ensurepip`, so
+without it the command dies with exit status 127 before auditing anything.
+`--no-deps` alone does not avoid this; it only satisfies the precondition that
+`--disable-pip` enforces. The export is already the full `uv.lock` resolution,
+so skipping resolution costs no coverage.
+
+Stripping environment markers is what keeps platform-gated packages in scope.
+pip-audit evaluates each requirement's marker against the running environment
+and silently drops non-matching entries; they are not even listed as skipped.
+Auditing this export unstripped on Linux discards every `sys_platform == 'win32'`
+package, which is precisely the coverage the full-lock audit adds over the
+installed-environment audit. If `uv.lock` ever pins one package to different
+versions per platform, stripping makes pip-audit fail with a
+duplicate-requirements error rather than audit the wrong version.
+
+Neither failure reproduces on a Windows developer machine: `ensurepip` is
+present, and `win32` markers evaluate true. fast-domain#295 landed a wrong fix
+for each in turn, both of which passed local verification. Confirm this command
+against a CI run, not only locally, and check the audited count in the workflow
+log rather than assuming it.
 
 CI runs both this full-lock audit and the installed-environment audit after
 `uv sync --all-extras --dev --locked`.
