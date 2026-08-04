@@ -6,8 +6,8 @@ from repom.database import get_db_session
 from sqlalchemy.orm import Session
 
 from fast_domain.testing import (
-    authenticated_request,
     auth_client_factory,
+    authenticated_request,
     create_auth_test_client,
     create_test_client,
     get_auth_headers,

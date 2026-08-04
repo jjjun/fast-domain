@@ -45,19 +45,10 @@ Examples:
 
 from __future__ import annotations
 
-from typing import Any, Callable, Generator, Optional
+from typing import Any, Callable, Generator
 
-import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-
-try:  # noqa: SIM105 - import fallback is intentional
-    from repom.database import get_db_session as _default_get_db_session
-except ImportError as exc:  # pragma: no cover - repom is required at runtime
-    raise ImportError(
-        "repom is required to use fast_domain.testing utilities"
-    ) from exc
 
 try:
     from sqlalchemy.ext.asyncio import AsyncSession

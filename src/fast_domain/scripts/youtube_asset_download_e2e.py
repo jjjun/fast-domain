@@ -7,7 +7,6 @@ real network and yt-dlp work, so it is a runtime check rather than a pytest test
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from dataclasses import dataclass
@@ -20,16 +19,21 @@ from fast_domain.config import config as fast_domain_config
 from fast_domain.scripts._asset_e2e_client import (
     CheckFailure,
     get_asset_item,
-    item as _item,
-    json_object as _json,
     login,
-    parse_json_stdout,
     probe_media_url,
     purge_asset,
-    require_status as _require_status,
     run_task_sync,
     soft_delete_asset,
     verify_purge_result,
+)
+from fast_domain.scripts._asset_e2e_client import (
+    item as _item,
+)
+from fast_domain.scripts._asset_e2e_client import (
+    json_object as _json,
+)
+from fast_domain.scripts._asset_e2e_client import (
+    require_status as _require_status,
 )
 
 DOWNLOAD_MODE_URL_FIELDS: dict[str, tuple[str, ...]] = {

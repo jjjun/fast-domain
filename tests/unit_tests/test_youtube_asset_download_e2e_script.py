@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 
 from fast_domain.scripts import youtube_asset_download_e2e as script
+from fast_domain.scripts._asset_e2e_client import parse_json_stdout
 
 
 def test_parse_modes_deduplicates_and_preserves_order() -> None:
@@ -128,7 +129,7 @@ def test_verify_download_urls_for_mode_rejects_stale_unexpected_field() -> None:
 
 
 def test_parse_json_stdout_reads_last_non_empty_line() -> None:
-    assert script.parse_json_stdout('noise\n{"purged_count": 1}\n') == {
+    assert parse_json_stdout('noise\n{"purged_count": 1}\n') == {
         "purged_count": 1
     }
 

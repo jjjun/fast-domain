@@ -52,7 +52,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-try:  # noqa: SIM105 - import fallback is intentional
+try:
     from repom.database import get_db_session as _default_get_db_session
 except ImportError as exc:  # pragma: no cover - repom is required at runtime
     raise ImportError(
@@ -156,4 +156,3 @@ def api_client(db_test: Session, test_client_factory):  # type: ignore[override]
     from fast_domain import app  # Lazy load to honour config.router_paths
 
     return test_client_factory(app)
-

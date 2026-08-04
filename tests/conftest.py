@@ -10,10 +10,13 @@ import pytest_asyncio
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
 
-from fast_domain.testing.fixtures import auth_client_factory, test_client_factory  # noqa: F401
-
 # fmt: off
 from repom.testing import create_async_test_fixtures, create_test_fixtures
+
+from fast_domain.testing.fixtures import (  # noqa: F401
+    auth_client_factory,
+    test_client_factory,
+)
 
 # fmt: on
 
@@ -299,7 +302,7 @@ async def admin_user(async_db_test):
 
 
 @pytest.fixture
-def auth_api_client(auth_client_factory):
+def auth_api_client(auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
     """認証付きデフォルトアプリクライアント
 
     fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
