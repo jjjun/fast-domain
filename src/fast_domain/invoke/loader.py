@@ -34,7 +34,7 @@ def _ensure_models_loaded_for_tasks() -> None:
         from repom.utility import load_models
 
         load_models(context="invoke_tasks")
-        logger.info("Models loaded for Invoke tasks")
+        logger.debug("Models loaded for Invoke tasks")
     except ImportError:
         logger.debug("repom not available, skipping model loading")
     except Exception as e:
@@ -51,7 +51,7 @@ def load_task_collection_from_config() -> Collection:
         logger.warning("No task_packages configured. No tasks loaded.")
         return Collection()
 
-    logger.info(f"Loading tasks from {len(task_packages)} package(s): {task_packages}")
+    logger.debug("Loading tasks from %s package(s): %s", len(task_packages), task_packages)
     return _load_tasks_from_packages(
         package_names=task_packages,
         namespace_name=config.tasks.namespace_name,
@@ -69,7 +69,7 @@ def load_tasks_from_config() -> Collection | Program:
     if config.tasks.enable_tracking:
         from fast_domain.invoke.executor import TrackedExecutor
 
-        logger.info("Task tracking enabled, using TrackedExecutor")
+        logger.debug("Task tracking enabled, using TrackedExecutor")
         collection._fast_domain_config = config
         return Program(namespace=collection, executor_class=TrackedExecutor)
 
@@ -169,7 +169,7 @@ def _load_tasks_from_packages(
                 ", ".join(t[0] for t in tasks_found),
             )
 
-    logger.info("Package-based loading completed: %s task(s) found", task_count)
+    logger.debug("Package-based loading completed: %s task(s) found", task_count)
     return root_collection
 
 
