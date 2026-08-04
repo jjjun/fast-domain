@@ -107,6 +107,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Async Support Guide](./async_support_guide.md)
 - [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)
 - [Logging Guide](./logging_guide.md)
+- [Error Log Guide](./errorlog.md)
 - [Exception Handler Guide](./exception_handlers.md)
 
 ## 主な feature

@@ -115,13 +115,27 @@ class ErrorLogCapture:
         self._thread.join(timeout=2)
 
 
+def _resolve_capture_logger_prefixes(settings: Any) -> tuple[str, ...]:
+    return tuple(getattr(settings, "capture_logger_prefixes", None) or ["fast_domain"])
+
+
+def _attachment_logger_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        prefix
+        for index, prefix in enumerate(prefixes)
+        if prefix not in prefixes[:index]
+        and not any(prefix != ancestor and prefix.startswith(f"{ancestor}.") for ancestor in prefixes)
+    )
+
+
 class ErrorLogHandler(logging.Handler):
-    def __init__(self, capture: ErrorLogCapture):
+    def __init__(self, capture: ErrorLogCapture, prefixes: tuple[str, ...] | None = None):
         super().__init__(logging.WARNING)
         self.capture = capture
+        self.prefixes = prefixes or _resolve_capture_logger_prefixes(capture.settings)
 
     def emit(self, record: logging.LogRecord) -> None:
-        if record.name.startswith("fast_domain"):
+        if any(record.name.startswith(prefix) for prefix in self.prefixes):
             self.capture.capture_log_record(record)
 
 
@@ -133,7 +147,8 @@ async def errorlog_lifespan(app: Any):
         capture.stop()
     handler = getattr(app.state, "errorlog_handler", None)
     if handler is not None:
-        logging.getLogger("fast_domain").removeHandler(handler)
+        for logger in getattr(app.state, "errorlog_loggers", []):
+            logger.removeHandler(handler)
 
 
 class ErrorLogMiddleware:
@@ -161,9 +176,13 @@ class ErrorLogMiddleware:
 
 def install_errorlog(app: Any, settings: Any) -> ErrorLogCapture:
     capture = ErrorLogCapture(settings)
-    handler = ErrorLogHandler(capture)
-    logging.getLogger("fast_domain").addHandler(handler)
+    prefixes = _resolve_capture_logger_prefixes(settings)
+    handler = ErrorLogHandler(capture, prefixes)
+    loggers = [logging.getLogger(prefix) for prefix in _attachment_logger_prefixes(prefixes)]
+    for logger in loggers:
+        logger.addHandler(handler)
     app.add_middleware(ErrorLogMiddleware, capture=capture)
     app.state.errorlog_capture = capture
     app.state.errorlog_handler = handler
+    app.state.errorlog_loggers = loggers
     return capture
