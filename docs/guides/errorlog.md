@@ -27,3 +27,12 @@ Do not configure a prefix that matches the logger used for error-log writer
 failures. Writer failures are marked to prevent recursive capture, and keeping
 that guard intact avoids an error-log persistence failure generating more
 error-log records.
+
+Deduplication is local to each process. Within the configured deduplication
+window, records are grouped by error type, request path, and logger name. This
+keeps same-type failures from different task loggers distinct, while each worker
+process may still persist one matching record of its own.
+
+On shutdown, error capture waits up to two seconds for its writer thread to
+drain queued records. A pending database write that exceeds this bound can be
+dropped when the process exits.

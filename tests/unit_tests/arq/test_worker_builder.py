@@ -255,6 +255,37 @@ def test_build_worker_settings_preserves_unauthenticated_redis(monkeypatch):
     assert worker_settings.redis_settings.password is None
 
 
+async def test_build_worker_settings_installs_and_stops_errorlog(monkeypatch):
+    from fast_domain.config import config
+
+    logging_capture = Mock()
+    monkeypatch.setattr(config.errorlog, "enable", True)
+    monkeypatch.setattr(
+        "fast_domain.errorlog.capture.install_errorlog_logging",
+        Mock(return_value=logging_capture),
+    )
+
+    worker_settings = build_worker_settings([], [])
+    ctx = {}
+
+    await worker_settings.on_startup(ctx)
+    await worker_settings.on_shutdown(ctx)
+
+    assert ctx == {}
+    logging_capture.stop.assert_called_once()
+
+
+def test_build_worker_settings_omits_errorlog_hooks_when_disabled(monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.errorlog, "enable", False)
+
+    worker_settings = build_worker_settings([], [])
+
+    assert worker_settings.on_startup is None
+    assert worker_settings.on_shutdown is None
+
+
 def test_build_worker_settings_passes_configured_redis_password(monkeypatch):
     monkeypatch.setattr(repom_config.redis, "password", "redis-secret")
 

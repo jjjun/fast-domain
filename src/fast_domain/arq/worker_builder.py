@@ -112,8 +112,24 @@ def build_worker_settings(
         )
         cron_jobs = _build_cron_jobs(registry.cron_jobs, cron_enabled=cron_enabled)
         redis_settings = build_redis_settings()
+        on_startup = _errorlog_worker_startup if fast_domain_config.errorlog.enable else None
+        on_shutdown = _errorlog_worker_shutdown if fast_domain_config.errorlog.enable else None
 
     return WorkerSettings
+
+
+async def _errorlog_worker_startup(ctx: dict) -> None:
+    from fast_domain.errorlog.capture import install_errorlog_logging
+
+    ctx["fast_domain_errorlog_logging"] = install_errorlog_logging(
+        fast_domain_config.errorlog
+    )
+
+
+async def _errorlog_worker_shutdown(ctx: dict) -> None:
+    logging_capture = ctx.pop("fast_domain_errorlog_logging", None)
+    if logging_capture is not None:
+        logging_capture.stop()
 
 
 def _build_functions(

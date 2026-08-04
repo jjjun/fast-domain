@@ -29,25 +29,36 @@ def main() -> int:
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
 
-    payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    logging_capture = None
     try:
-        result = _execute_from_payload(payload)
-    except (
-        TaskAlreadyRunningError,
-        TaskNotApiEnabledError,
-        InvalidTaskExecutionParametersError,
-    ) as exc:
+        from fast_domain.config import config
+        from fast_domain.errorlog.capture import install_errorlog_logging
+
+        if config.errorlog.enable:
+            logging_capture = install_errorlog_logging(config.errorlog)
+
+        payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+        try:
+            result = _execute_from_payload(payload)
+        except (
+            TaskAlreadyRunningError,
+            TaskNotApiEnabledError,
+            InvalidTaskExecutionParametersError,
+        ) as exc:
+            Path(args.output).write_text(
+                json.dumps(_known_exception_to_payload(exc)),
+                encoding="utf-8",
+            )
+            return 0
+
         Path(args.output).write_text(
-            json.dumps(_known_exception_to_payload(exc)),
+            json.dumps(result.to_dict()),
             encoding="utf-8",
         )
         return 0
-
-    Path(args.output).write_text(
-        json.dumps(result.to_dict()),
-        encoding="utf-8",
-    )
-    return 0
+    finally:
+        if logging_capture is not None:
+            logging_capture.stop()
 
 
 def _execute_from_payload(payload: dict[str, Any]):

@@ -23,7 +23,7 @@ class ErrorLogCapture:
     def __init__(self, settings: Any):
         self.settings = settings
         self.queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=settings.queue_size)
-        self._dedup: dict[tuple[str, str | None], float] = {}
+        self._dedup: dict[tuple[str, str | None, str | None], float] = {}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="fast-domain-errorlog", daemon=True)
         self._thread.start()
@@ -31,7 +31,11 @@ class ErrorLogCapture:
     def submit(self, payload: dict[str, Any]) -> None:
         if self._stop.is_set():
             return
-        key = (payload["error_type"], payload.get("path"))
+        key = (
+            payload["error_type"],
+            payload.get("path"),
+            payload.get("logger_name"),
+        )
         now = time.monotonic()
         self._prune_dedup(now)
         if now - self._dedup.get(key, 0) < self.settings.dedup_window_seconds:
@@ -101,8 +105,11 @@ class ErrorLogCapture:
             with get_reusable_sync_transaction() as session:
                 session.add_all(ErrorLog(**item) for item in batch)
         except OperationalError:
-            with get_reusable_sync_transaction() as session:
-                ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
+            try:
+                with get_reusable_sync_transaction() as session:
+                    ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
+            except OperationalError:
+                pass
             with get_reusable_sync_transaction() as session:
                 session.add_all(ErrorLog(**item) for item in batch)
 
@@ -139,16 +146,40 @@ class ErrorLogHandler(logging.Handler):
             self.capture.capture_log_record(record)
 
 
+class ErrorLogLogging:
+    def __init__(
+        self,
+        capture: ErrorLogCapture,
+        handler: ErrorLogHandler,
+        loggers: list[logging.Logger],
+    ):
+        self.capture = capture
+        self.handler = handler
+        self.loggers = loggers
+
+    def stop(self) -> None:
+        self.capture.stop()
+        for logger in self.loggers:
+            logger.removeHandler(self.handler)
+
+
+def install_errorlog_logging(settings: Any) -> ErrorLogLogging:
+    """Attach error-log capture to configured logging namespaces."""
+    capture = ErrorLogCapture(settings)
+    prefixes = _resolve_capture_logger_prefixes(settings)
+    handler = ErrorLogHandler(capture, prefixes)
+    loggers = [logging.getLogger(prefix) for prefix in _attachment_logger_prefixes(prefixes)]
+    for logger in loggers:
+        logger.addHandler(handler)
+    return ErrorLogLogging(capture, handler, loggers)
+
+
 @asynccontextmanager
 async def errorlog_lifespan(app: Any):
     yield
-    capture = getattr(app.state, "errorlog_capture", None)
-    if capture is not None:
-        capture.stop()
-    handler = getattr(app.state, "errorlog_handler", None)
-    if handler is not None:
-        for logger in getattr(app.state, "errorlog_loggers", []):
-            logger.removeHandler(handler)
+    logging_capture = getattr(app.state, "errorlog_logging", None)
+    if logging_capture is not None:
+        logging_capture.stop()
 
 
 class ErrorLogMiddleware:
@@ -175,14 +206,10 @@ class ErrorLogMiddleware:
 
 
 def install_errorlog(app: Any, settings: Any) -> ErrorLogCapture:
-    capture = ErrorLogCapture(settings)
-    prefixes = _resolve_capture_logger_prefixes(settings)
-    handler = ErrorLogHandler(capture, prefixes)
-    loggers = [logging.getLogger(prefix) for prefix in _attachment_logger_prefixes(prefixes)]
-    for logger in loggers:
-        logger.addHandler(handler)
-    app.add_middleware(ErrorLogMiddleware, capture=capture)
-    app.state.errorlog_capture = capture
-    app.state.errorlog_handler = handler
-    app.state.errorlog_loggers = loggers
-    return capture
+    logging_capture = install_errorlog_logging(settings)
+    app.add_middleware(ErrorLogMiddleware, capture=logging_capture.capture)
+    app.state.errorlog_capture = logging_capture.capture
+    app.state.errorlog_handler = logging_capture.handler
+    app.state.errorlog_loggers = logging_capture.loggers
+    app.state.errorlog_logging = logging_capture
+    return logging_capture.capture
