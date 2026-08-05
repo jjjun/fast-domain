@@ -239,6 +239,13 @@ Assets can be filtered by `source` via the list API:
 GET /assets/items?source=ani_dani
 ```
 
+Assets can be excluded by repeated `exclude_source` values. This combines with
+all other filters, including `source`:
+
+```
+GET /assets/items?exclude_source=markdown_editor&exclude_source=legacy
+```
+
 The `AssetItemFilterParams.source` field is also available for repository-level filtering
 in consumer project services.
 

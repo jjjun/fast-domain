@@ -50,6 +50,10 @@ def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
     source: Optional[str] = Query(None, description="Filter by registration origin"),
+    exclude_source: Optional[list[str]] = Query(
+        None,
+        description="Exclude assets registered from these origins. Repeat to exclude multiple origins.",
+    ),
     tags: Optional[list[str]] = Query(
         None,
         description="Repeated tag names. Multiple values use OR semantics. Matching is case-insensitive according to the asset tag normalization rule. Assets are de-duplicated by asset id before pagination, and total is the de-duplicated count before offset/limit.",
@@ -61,7 +65,11 @@ def asset_filter_params(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return AssetItemFilterParams(
-        q=q, type=type, source=source, tags=normalized_tags or None
+        q=q,
+        type=type,
+        source=source,
+        exclude_source=exclude_source,
+        tags=normalized_tags or None,
     )
 
 

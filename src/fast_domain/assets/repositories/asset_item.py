@@ -14,6 +14,7 @@ class AssetItemFilterParams(FilterParams):
     q: Optional[str] = None
     type: Optional[AssetType] = None
     source: Optional[str] = None
+    exclude_source: Optional[list[str]] = None
     tags: Optional[list[str]] = None
 
 
@@ -33,6 +34,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
         filters.append(repo.model.type == params.type)
     if params.source is not None:
         filters.append(repo.model.source == params.source)
+    if params.exclude_source:
+        filters.append(repo.model.source.notin_(params.exclude_source))
     if params.tags:
         normalized_tags = normalize_asset_tag_names(params.tags)
         filters.append(

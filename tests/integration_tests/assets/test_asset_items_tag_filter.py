@@ -259,6 +259,110 @@ async def test_assets_items_tags_query_combines_with_type_and_source(
 
 
 @pytest.mark.asyncio
+async def test_assets_items_exclude_source_filters_and_updates_total(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Curated Sample",
+                "identity_key": "api-exclude-curated",
+                "source": "admin",
+                "tags": ["sample"],
+            },
+            {
+                "title": "Editor Sample",
+                "identity_key": "api-exclude-editor",
+                "source": "markdown_editor",
+                "tags": ["sample"],
+            },
+            {
+                "title": "Editor Other",
+                "identity_key": "api-exclude-editor-other",
+                "source": "markdown_editor",
+                "tags": ["other"],
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items"
+        "?q=Sample"
+        "&type=link"
+        "&tags=sample"
+        "&exclude_source=markdown_editor"
+        "&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+
+
+@pytest.mark.asyncio
+async def test_assets_items_exclude_source_repeats_and_source_intersects(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {"title": "Admin", "identity_key": "api-exclude-admin", "source": "admin"},
+            {
+                "title": "Editor",
+                "identity_key": "api-exclude-editor-repeat",
+                "source": "markdown_editor",
+            },
+            {"title": "Legacy", "identity_key": "api-exclude-legacy", "source": "legacy"},
+        ],
+    )
+
+    unfiltered_response = assets_api_client.get("/assets/items?order_by=id:asc")
+    excluded_response = assets_api_client.get(
+        "/assets/items"
+        "?exclude_source=markdown_editor"
+        "&exclude_source=legacy"
+        "&order_by=id:asc"
+    )
+    source_response = assets_api_client.get(
+        "/assets/items?source=admin&exclude_source=admin&order_by=id:asc"
+    )
+
+    assert unfiltered_response.status_code == 200
+    assert unfiltered_response.json()["total"] == 3
+    assert [item["id"] for item in unfiltered_response.json()["items"]] == [
+        asset.id for asset in assets
+    ]
+
+    assert excluded_response.status_code == 200
+    assert excluded_response.json()["total"] == 1
+    assert [item["id"] for item in excluded_response.json()["items"]] == [assets[0].id]
+
+    assert source_response.status_code == 200
+    assert source_response.json()["total"] == 0
+    assert source_response.json()["items"] == []
+
+
+def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(
+    assets_api_client,
+) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    exclude_source_param = next(
+        param for param in parameters if param["name"] == "exclude_source"
+    )
+
+    assert "Repeat to exclude multiple origins" in exclude_source_param["description"]
+    assert exclude_source_param["schema"]["anyOf"][0]["type"] == "array"
+    assert exclude_source_param["schema"]["anyOf"][0]["items"]["type"] == "string"
+
+
+@pytest.mark.asyncio
 async def test_assets_items_blank_tags_query_preserves_unfiltered_behavior(
     assets_api_client,
     async_db_test,
