@@ -4,6 +4,43 @@ import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
+
+from fast_domain.invoke import invoke_runner
+
+
+def test_invoke_runner_configures_logging_before_installing_errorlog(
+    monkeypatch, tmp_path
+):
+    input_path = tmp_path / "input.json"
+    output_path = tmp_path / "output.json"
+    input_path.write_text(json.dumps({"task_name": "test"}), encoding="utf-8")
+    calls: list[str] = []
+    logging_capture = SimpleNamespace(stop=lambda: calls.append("stop"))
+
+    monkeypatch.setattr(
+        invoke_runner,
+        "get_fast_domain_logger",
+        lambda _module_name: calls.append("configure"),
+    )
+    monkeypatch.setattr(
+        "fast_domain.errorlog.capture.install_errorlog_logging",
+        lambda _settings: calls.append("install") or logging_capture,
+    )
+    monkeypatch.setattr(
+        invoke_runner,
+        "_execute_from_payload",
+        lambda _payload: SimpleNamespace(to_dict=lambda: {"status": "ok"}),
+    )
+    monkeypatch.setattr("fast_domain.config.config.errorlog.enable", True)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["invoke_runner", "--input", str(input_path), "--output", str(output_path)],
+    )
+
+    assert invoke_runner.main() == 0
+    assert calls == ["configure", "install", "stop"]
 
 
 def test_invoke_runner_import_preloads_auth_models_before_tasklog_models():

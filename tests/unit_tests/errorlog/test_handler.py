@@ -2,6 +2,7 @@ import asyncio
 import logging
 from types import SimpleNamespace
 
+import basekit.logging as basekit_logging
 import pytest
 
 from fast_domain.errorlog.capture import (
@@ -9,6 +10,7 @@ from fast_domain.errorlog.capture import (
     ErrorLogHandler,
     errorlog_lifespan,
     install_errorlog,
+    install_errorlog_logging,
 )
 from fast_domain.errorlog.config import ErrorLogConfig
 
@@ -73,6 +75,53 @@ def test_handler_uses_default_prefix_when_prefixes_are_unset(capture):
 
     assert capture.queue.get_nowait()["logger_name"] == "fast_domain.service"
     assert capture.queue.empty()
+
+
+def test_handler_is_not_a_basekit_output_handler(capture):
+    handler = ErrorLogHandler(capture)
+
+    assert handler.basekit_configures_output is False
+
+
+def test_capture_handler_does_not_prevent_basekit_logging_configuration(
+    monkeypatch, tmp_path
+):
+    prefix = "errorlog_test_application"
+    package_logger = logging.getLogger(prefix)
+    original_handlers = package_logger.handlers[:]
+    original_level = package_logger.level
+    was_configured = prefix in basekit_logging._configured_logger_names
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+
+    for handler in original_handlers:
+        package_logger.removeHandler(handler)
+    basekit_logging._configured_logger_names.discard(prefix)
+    logging_capture = install_errorlog_logging(_settings([prefix]))
+
+    try:
+        configured = basekit_logging.configure_default_logging(
+            prefix,
+            str(tmp_path / "application"),
+        )
+
+        assert configured is True
+        assert logging_capture.handler in package_logger.handlers
+        assert any(
+            isinstance(handler, logging.FileHandler)
+            for handler in package_logger.handlers
+        )
+    finally:
+        logging_capture.stop()
+        for handler in package_logger.handlers[:]:
+            package_logger.removeHandler(handler)
+            handler.close()
+        for handler in original_handlers:
+            package_logger.addHandler(handler)
+        package_logger.setLevel(original_level)
+        if was_configured:
+            basekit_logging._configured_logger_names.add(prefix)
+        else:
+            basekit_logging._configured_logger_names.discard(prefix)
 
 
 def test_handler_captures_configured_application_prefix(capture):

@@ -5,7 +5,7 @@ Enable structured request and internal error capture with
 captured only when their logger name starts with one of
 `config.errorlog.capture_logger_prefixes`.
 
-The handler is attached to the configured logger namespaces; when an ancestor
+Each listed prefix is an attachment target for the handler; when an ancestor
 and descendant are both configured, it attaches only to the ancestor to avoid
 duplicate capture. Child logger records must propagate to that namespace for
 capture to occur.

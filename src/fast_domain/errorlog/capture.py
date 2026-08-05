@@ -136,6 +136,8 @@ def _attachment_logger_prefixes(prefixes: tuple[str, ...]) -> tuple[str, ...]:
 
 
 class ErrorLogHandler(logging.Handler):
+    basekit_configures_output = False
+
     def __init__(self, capture: ErrorLogCapture, prefixes: tuple[str, ...] | None = None):
         super().__init__(logging.WARNING)
         self.capture = capture

@@ -8,6 +8,7 @@ from typing import Any
 
 from invoke import Task
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
@@ -33,6 +34,8 @@ def main() -> int:
     try:
         from fast_domain.config import config
         from fast_domain.errorlog.capture import install_errorlog_logging
+
+        get_fast_domain_logger(__name__)
 
         if config.errorlog.enable:
             logging_capture = install_errorlog_logging(config.errorlog)
