@@ -6,7 +6,9 @@ authors = [{ name = "jj", email = "soft.management943@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.12,<4.0"
 dependencies = [
-  "basekit",
+  # This floor is inert while [tool.uv.sources] uses a git branch;
+  # uv.lock is the effective pin until basekit is consumed from an index.
+  "basekit>=0.6.0",
   "fastapi>=0.136.1,<0.137.0",
   "uvicorn>=0.46.0,<0.47.0",
   "repom",
