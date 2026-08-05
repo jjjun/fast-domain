@@ -11,10 +11,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
-from basekit.logging import get_logger
 from invoke import Config, Context, Task
 from starlette.concurrency import run_in_threadpool
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.config import config
 from fast_domain.invoke.execution_parameters import normalize_task_execution_parameters
 from fast_domain.invoke.manager import (
@@ -33,13 +33,7 @@ from fast_domain.invoke.registry import (
 from fast_domain.invoke.tracking import execute_with_task_log
 from fast_domain.redaction import redact_sensitive_text
 
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 
 
 async def _run_async_task_body(task_body: Callable[..., Any], *args, **kwargs) -> Any:

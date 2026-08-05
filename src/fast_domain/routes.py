@@ -14,18 +14,12 @@ from types import ModuleType
 from typing import Any, Callable, Iterator
 
 from basekit.discovery import import_from_packages
-from basekit.logging import get_logger
 from fastapi import APIRouter
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.config import config
 
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 
 RouterTuple = tuple[APIRouter, ...]
 RouterFactory = Callable[[], APIRouter]

@@ -4,7 +4,6 @@ import asyncio
 import time
 from pathlib import Path
 
-from basekit.logging import get_logger
 from repom.diagnostics.database_info import (
     DatabaseInfo,
     collect_database_info_async,
@@ -14,6 +13,7 @@ from repom.diagnostics.database_info import (
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.config import config as fast_domain_config
 from fast_domain.info import cache
 from fast_domain.info.models import AssetInfo
@@ -23,13 +23,7 @@ from fast_domain.info.runtime_tools import (
 )
 from fast_domain.invoke.models import TaskLog
 
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=fast_domain_config.log_file_path,
-    sqlalchemy_echo=getattr(fast_domain_config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(fast_domain_config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 
 
 def _collect_directory_stats(path_str: str) -> tuple[int, int]:

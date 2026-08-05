@@ -20,20 +20,14 @@ import contextlib
 from importlib import import_module
 from typing import Any, AsyncIterator
 
-from basekit.logging import get_logger
 from starlette.routing import Mount
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.ai.server import handle_streamable_http, mcp_session_lifespan
 from fast_domain.config import config
 
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 
 
 def register_ai_tools(cfg: Any) -> None:

@@ -24,16 +24,21 @@ def _get_config():
     return config
 
 
-def _get_logger() -> logging.Logger:
+def get_fast_domain_logger(module_name: str) -> logging.Logger:
     config = _get_config()
-    logger_segment = __name__.removeprefix("fast_domain.") or "__init__"
+    logger_segment = module_name.removeprefix("fast_domain.") or "__init__"
     return get_logger(
         logger_segment,
         logger_name="fast_domain",
         log_file_path=config.log_file_path,
+        level=config.log_level,
         sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
         sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
     )
+
+
+def _get_logger() -> logging.Logger:
+    return get_fast_domain_logger(__name__)
 
 
 def configure_middleware(app) -> None:
@@ -346,5 +351,6 @@ __all__ = [
     "create_app",
     "app",
     "configure_middleware",
+    "get_fast_domain_logger",
     "include_routers",
 ]

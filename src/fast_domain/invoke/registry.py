@@ -5,10 +5,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from basekit.logging import get_logger
 from invoke import Collection, Task
 
-from fast_domain.config import config
+from fast_domain import get_fast_domain_logger
 from fast_domain.invoke import metadata as _metadata
 
 __all__ = [
@@ -21,13 +20,7 @@ __all__ = [
     "task_registry_lifespan",
 ]
 
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 
 
 @dataclass(frozen=True)
