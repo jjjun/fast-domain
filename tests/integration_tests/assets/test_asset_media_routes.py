@@ -195,6 +195,64 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
     assert response.content
 
 
+def test_media_asset_honors_conditional_and_range_requests(
+    auth_client_factory,
+    configure_upload_dirs,
+):
+    from fast_domain.assets.api import ROUTERS
+    from fast_domain.auth.api.routes import create_auth_router
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    for router in ROUTERS:
+        app.include_router(router)
+    client = auth_client_factory(app)
+
+    admin_auth = create_test_user_with_role(
+        client,
+        email="media-conditional-admin@example.com",
+        role="admin",
+    )
+    item = _create_image_asset(
+        client,
+        admin_auth["access_token"],
+        title="Conditional Poster",
+        visibility="public",
+    )
+
+    client.cookies.clear()
+    initial_response = client.get(item["content_url"])
+    etag = initial_response.headers["etag"]
+    last_modified = initial_response.headers["last-modified"]
+
+    matching_response = client.get(
+        item["content_url"], headers={"If-None-Match": etag}
+    )
+    assert matching_response.status_code == 304
+    assert matching_response.content == b""
+    assert matching_response.headers["etag"] == etag
+    assert matching_response.headers["cache-control"] == "public, max-age=3600"
+
+    modified_since_response = client.get(
+        item["content_url"], headers={"If-Modified-Since": last_modified}
+    )
+    assert modified_since_response.status_code == 304
+    assert modified_since_response.content == b""
+
+    stale_response = client.get(
+        item["content_url"], headers={"If-None-Match": '"stale"'}
+    )
+    assert stale_response.status_code == 200
+    assert stale_response.content == initial_response.content
+
+    range_response = client.get(
+        item["content_url"],
+        headers={"Range": "bytes=0-3", "If-Range": etag},
+    )
+    assert range_response.status_code == 206
+    assert range_response.content == initial_response.content[:4]
+
+
 def test_media_asset_authenticated_requires_logged_in_cookie(
     auth_client_factory,
     configure_upload_dirs,
@@ -237,6 +295,12 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
     assert user_response.status_code == 200
     assert user_response.headers["content-type"] == "image/png"
     assert user_response.headers["cache-control"] == "private, no-store"
+
+    client.cookies.clear()
+    conditional_response = client.get(
+        item["content_url"], headers={"If-None-Match": user_response.headers["etag"]}
+    )
+    assert conditional_response.status_code == 401
 
 
 def test_media_asset_admin_forbids_non_admin_cookie(
@@ -338,6 +402,41 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
     private_response = client.get(f"/media/assets/{private_screenshot_id}/screenshot")
     assert private_response.status_code == 200
     assert private_response.headers["cache-control"] == "private, no-store"
+
+
+async def test_mutable_media_returns_updated_bytes_after_overwrite(
+    auth_client_factory,
+    configure_upload_dirs,
+    async_db_test,
+):
+    from fast_domain.assets.api import ROUTERS
+    from fast_domain.auth.api.routes import create_auth_router
+
+    screenshot_path = configure_upload_dirs / "assets" / "link" / "screen.png"
+    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+    screenshot_path.write_bytes(b"original screenshot")
+    screenshot_id = await _create_link_screenshot_asset(
+        async_db_test,
+        title="link-screen-cache-safety",
+        visibility=AssetVisibility.PUBLIC,
+        storage_path="assets/link/screen.png",
+    )
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    for router in ROUTERS:
+        app.include_router(router)
+    client = auth_client_factory(app)
+
+    initial_response = client.get(f"/media/assets/{screenshot_id}/screenshot")
+    assert initial_response.status_code == 200
+
+    screenshot_path.write_bytes(b"updated screenshot with a different size")
+    updated_response = client.get(
+        f"/media/assets/{screenshot_id}/screenshot",
+        headers={"If-None-Match": initial_response.headers["etag"]},
+    )
+    assert updated_response.status_code == 200
+    assert updated_response.content == b"updated screenshot with a different size"
 
 
 async def test_youtube_download_media_public_allows_file_download(

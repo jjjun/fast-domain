@@ -43,6 +43,7 @@ class AssetConfig:
     youtube_download_video_format: str = field(default="bestvideo/best")
     youtube_download_audio_ext: str = field(default="m4a")
     youtube_download_container: str | None = field(default="mp4")
+    authenticated_media_cache_control: str = field(default="private, no-store")
     audio_metadata_verifier: Callable[[Path], dict[str, Any]] | None = field(default=None, repr=False)
     video_metadata_verifier: Callable[[Path], dict[str, Any]] | None = field(default=None, repr=False)
     soft_delete_relation_cleanup: Callable[[AsyncSession, int], Awaitable[None]] | None = field(

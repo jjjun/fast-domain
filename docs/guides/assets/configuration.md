@@ -31,6 +31,7 @@ Current fields:
 - `youtube_download_video_format`
 - `youtube_download_audio_ext`
 - `youtube_download_container`
+- `authenticated_media_cache_control`
 - `audio_metadata_verifier`
 - `video_metadata_verifier`
 - `soft_delete_relation_cleanup`
@@ -86,6 +87,7 @@ AssetConfig(
     youtube_download_video_format="bestvideo/best",
     youtube_download_audio_ext="m4a",
     youtube_download_container="mp4",
+    authenticated_media_cache_control="private, no-store",
     audio_metadata_verifier=None,
     video_metadata_verifier=None,
     soft_delete_relation_cleanup=None,
@@ -191,6 +193,13 @@ AssetConfig(
 
 `youtube_download_container`
 : Container passed to `yt-dlp --merge-output-format` for normal downloads. Set to `None` to omit this option.
+
+`authenticated_media_cache_control`
+: Cache-Control value for authenticated and admin generic asset media. The default
+  `private, no-store` preserves the existing privacy policy. `private, no-cache`
+  permits storage while requiring revalidation. A value with `max-age` applies
+  only to immutable generic asset media; mutable screenshots, thumbnails, and
+  YouTube download URLs use `private, no-cache` instead.
 
 `audio_metadata_verifier`
 : Optional callback override for audio verification. The callback receives the resolved stored file path and should return a dict such as `{"duration_ms": 1234}`.
