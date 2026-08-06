@@ -1,11 +1,11 @@
-"""Google ID token sign-in route."""
+"""Google ID token and optional authorization-code sign-in routes."""
 
 from __future__ import annotations
 
 import logging
 import secrets
 from datetime import datetime, timezone
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -56,6 +56,20 @@ GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED = "GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED"
 GOOGLE_CODE_INVALID = "GOOGLE_CODE_INVALID"
 GOOGLE_REDIRECT_URI_NOT_ALLOWED = "GOOGLE_REDIRECT_URI_NOT_ALLOWED"
 GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE = "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE"
+
+
+async def _exchange_authorization_code(
+    token_endpoint: str,
+    exchange_data: dict[str, str],
+) -> tuple[httpx.Response, Any]:
+    async with httpx.AsyncClient(timeout=GOOGLE_HTTP_TIMEOUT_SECONDS) as http_client:
+        token_response = await http_client.post(token_endpoint, data=exchange_data)
+    if token_response.status_code >= 500:
+        return token_response, None
+    try:
+        return token_response, token_response.json()
+    except ValueError:
+        return token_response, None
 
 
 async def _resolve_google_user(
@@ -227,7 +241,7 @@ def create_google_router(
     client_secret: str | None = None,
     allowed_redirect_uris: list[str] | None = None,
 ) -> APIRouter:
-    """Create the Google ID token sign-in route."""
+    """Create Google ID token and optional authorization-code sign-in routes."""
     router = APIRouter()
     normalized_sign_in_roles = (
         frozenset(normalize_role(role) for role in sign_in_roles)
@@ -344,11 +358,10 @@ def create_google_router(
             if payload.code_verifier:
                 exchange_data["code_verifier"] = payload.code_verifier
             try:
-                async with httpx.AsyncClient(timeout=GOOGLE_HTTP_TIMEOUT_SECONDS) as http_client:
-                    token_response = await http_client.post(
-                        auth_config.google_token_endpoint,
-                        data=exchange_data,
-                    )
+                token_response, token_payload = await _exchange_authorization_code(
+                    auth_config.google_token_endpoint,
+                    exchange_data,
+                )
             except httpx.RequestError as exc:
                 logger.info(
                     "Google token endpoint unavailable",
@@ -368,10 +381,9 @@ def create_google_router(
                     detail=GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE,
                 )
             if token_response.status_code >= 400:
-                try:
-                    error_code = token_response.json().get("error")
-                except ValueError:
-                    error_code = None
+                error_code = (
+                    token_payload.get("error") if token_payload is not None else None
+                )
                 logger.info(
                     "Google authorization code rejected",
                     extra={"google_error": error_code},
@@ -382,8 +394,8 @@ def create_google_router(
                     detail=GOOGLE_CODE_INVALID,
                 )
             try:
-                id_token = token_response.json()["id_token"]
-            except (KeyError, TypeError, ValueError) as exc:
+                id_token = token_payload["id_token"]
+            except (KeyError, TypeError) as exc:
                 await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,

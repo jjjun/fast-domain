@@ -47,6 +47,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Generator, Optional
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -63,6 +64,34 @@ except ImportError as exc:  # pragma: no cover
 SessionDependency = Callable[[], Generator[Session, None, None]]
 AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
 GenericDependency = Callable[..., Any]
+
+
+def mock_google_token_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[str, dict[str, str]], httpx.Response],
+) -> list[tuple[str, dict[str, str]]]:
+    """Mock Google authorization-code exchanges and return captured requests."""
+    requests: list[tuple[str, dict[str, str]]] = []
+
+    class MockAsyncClient:
+        def __init__(self, *, timeout: float) -> None:
+            self.timeout = timeout
+
+        async def __aenter__(self) -> MockAsyncClient:
+            return self
+
+        async def __aexit__(self, *_args: object) -> None:
+            return None
+
+        async def post(self, url: str, *, data: dict[str, str]) -> httpx.Response:
+            requests.append((url, data))
+            return handler(url, data)
+
+    monkeypatch.setattr(
+        "fast_domain.auth.api.routes.google.httpx.AsyncClient",
+        MockAsyncClient,
+    )
+    return requests
 
 
 def create_auth_test_client(

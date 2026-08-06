@@ -5,6 +5,7 @@ from .auth import (
     auth_api_client,
     auth_client_factory,
     create_auth_test_client,
+    mock_google_token_endpoint,
 )
 from .clients import (
     _clear_dependency_overrides,
@@ -32,5 +33,6 @@ __all__ = [
     "create_test_client",
     "create_test_user_with_role",
     "get_auth_headers",
+    "mock_google_token_endpoint",
     "test_client_factory",
 ]

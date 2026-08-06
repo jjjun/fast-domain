@@ -23,6 +23,7 @@ from fast_domain.auth.google import (
 )
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.rate_limit import reset_login_rate_limit_store
+from fast_domain.testing import mock_google_token_endpoint
 
 
 @pytest.fixture(autouse=True)
@@ -100,30 +101,6 @@ def _configured_google_profile_client(
     app = FastAPI()
     app.include_router(create_auth_router())
     return auth_client_factory(app, auth_config=auth_config)
-
-
-def _mock_google_token_endpoint(monkeypatch, handler):
-    requests = []
-
-    class MockAsyncClient:
-        def __init__(self, *, timeout):
-            assert timeout == 10.0
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        async def post(self, url, *, data):
-            requests.append((url, data))
-            return handler(url, data)
-
-    monkeypatch.setattr(
-        "fast_domain.auth.api.routes.google.httpx.AsyncClient",
-        MockAsyncClient,
-    )
-    return requests
 
 
 @pytest.mark.asyncio
@@ -825,8 +802,10 @@ def test_google_code_rejects_unlisted_redirect_before_exchange(
             "google_allowed_redirect_uris": ["https://app.example.com/callback"],
         },
     )
-    exchange = AsyncMock()
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.httpx.AsyncClient", exchange)
+    requests = mock_google_token_endpoint(
+        monkeypatch,
+        lambda _url, _data: httpx.Response(200, json={"id_token": "unused"}),
+    )
 
     response = client.post(
         "/auth/google/id-token/code",
@@ -835,7 +814,7 @@ def test_google_code_rejects_unlisted_redirect_before_exchange(
 
     assert response.status_code == 400
     assert response.json() == {"detail": GOOGLE_REDIRECT_URI_NOT_ALLOWED}
-    exchange.assert_not_called()
+    assert requests == []
 
 
 @pytest.mark.asyncio
@@ -852,7 +831,7 @@ async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
     async def verify(*_args, **_kwargs):
         return _google_identity(email=test_user.email)
 
-    requests = _mock_google_token_endpoint(
+    requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(
             200,
@@ -911,7 +890,7 @@ def test_google_code_invalid_grant_records_login_failure(
     monkeypatch,
 ):
     record_failure = AsyncMock()
-    _mock_google_token_endpoint(
+    mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(400, json={"error": "invalid_grant"}),
     )
@@ -955,7 +934,7 @@ def test_google_code_endpoint_unavailable_does_not_record_login_failure(
             )
         return httpx.Response(500)
 
-    _mock_google_token_endpoint(monkeypatch, token_endpoint)
+    mock_google_token_endpoint(monkeypatch, token_endpoint)
     monkeypatch.setattr(
         "fast_domain.auth.api.routes.google.record_login_failure",
         record_failure,
@@ -990,7 +969,7 @@ def test_google_code_forwards_code_verifier_only_when_provided(
     async def verify(*_args, **_kwargs):
         return _google_identity(email=test_user.email)
 
-    requests = _mock_google_token_endpoint(
+    requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )
@@ -1020,7 +999,7 @@ def test_google_code_rate_limit_rejects_before_token_exchange(
     test_config,
     monkeypatch,
 ):
-    requests = _mock_google_token_endpoint(
+    requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(400, json={"error": "invalid_grant"}),
     )
@@ -1053,7 +1032,7 @@ async def test_google_profile_code_uses_secret_and_redirect_uri_overrides(
     async def verify(*_args, **_kwargs):
         return _google_identity(email=test_user.email)
 
-    requests = _mock_google_token_endpoint(
+    requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )

@@ -345,6 +345,12 @@ client-IP rate limit runs before the exchange. Invalid codes return
 return `GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE` without incrementing the failure
 counter.
 
+Tests can fake authorization-code exchanges with
+`fast_domain.testing.mock_google_token_endpoint(monkeypatch, handler)`. The
+handler receives the token endpoint URL and form data, returns an
+`httpx.Response`, and the helper returns the captured requests. This is the
+supported test seam; do not monkeypatch the route module's `httpx.AsyncClient`.
+
 Enable the endpoint in a project `config_hook.py`:
 
 ```python
