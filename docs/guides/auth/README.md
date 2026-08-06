@@ -316,6 +316,35 @@ Google sign-in failures increment the shared client-IP counter. A successful
 Google sign-in does not clear that broad counter; successful password login
 continues to clear only its narrow email+IP counter.
 
+## Google Authorization Code Sign-In
+
+When `google_client_secret` is configured, fast-domain additionally mounts:
+
+```text
+POST /auth/google/id-token/code
+```
+
+Each Google signup profile with an effective client secret similarly mounts its
+exact profile path followed by `/code`. The legacy ID-token route remains
+available unchanged. Set `google_allowed_redirect_uris` to the exact redirect
+URI allowlist; profiles can override both `client_secret` and
+`allowed_redirect_uris`.
+
+The code route exchanges the authorization code server-side at
+`google_token_endpoint` (default `https://oauth2.googleapis.com/token`) with a
+10-second timeout. It accepts `code`, `redirect_uri`, optional `code_verifier`
+for PKCE, and optional `nonce`. Redirect URIs must exactly match the effective
+allowlist before any outbound request. Production code-route mounts require a
+non-empty allowlist and HTTPS token endpoint.
+
+Only the returned ID token is used. Access and refresh tokens are never stored,
+logged, or returned, and the route never requests offline access. The same
+client-IP rate limit runs before the exchange. Invalid codes return
+`GOOGLE_CODE_INVALID`, unlisted redirects return
+`GOOGLE_REDIRECT_URI_NOT_ALLOWED`, and token endpoint network or 5xx failures
+return `GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE` without incrementing the failure
+counter.
+
 Enable the endpoint in a project `config_hook.py`:
 
 ```python

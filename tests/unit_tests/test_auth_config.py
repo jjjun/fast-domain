@@ -462,3 +462,37 @@ def test_google_signup_profile_production_opt_in_is_accepted():
     )
 
     config.validate_production_safety(exec_env="production")
+
+
+def test_google_code_sign_in_requires_redirect_uris_in_production():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_client_secret="client-secret",
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="allowed_redirect_uris"):
+        config.validate_production_safety(exec_env="production")
+
+
+def test_google_code_sign_in_requires_https_token_endpoint_in_production():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_enable=True,
+        google_client_id="client-id",
+        google_token_endpoint="http://oauth.example.com/token",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=False,
+                client_secret="profile-client-secret",
+                allowed_redirect_uris=["https://product.example.com/callback"],
+            ),
+        ],
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="google_token_endpoint"):
+        config.validate_production_safety(exec_env="production")

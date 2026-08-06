@@ -49,6 +49,15 @@ class GoogleIDTokenRequest(BaseModel):
     nonce: str | None = Field(default=None, min_length=1, description="Expected nonce claim.")
 
 
+class GoogleAuthCodeRequest(BaseModel):
+    """Google OAuth authorization code payload."""
+
+    code: str = Field(..., min_length=1, description="Google authorization code.")
+    redirect_uri: str = Field(..., min_length=1, description="OAuth redirect URI.")
+    code_verifier: str | None = Field(default=None, min_length=1, description="PKCE verifier.")
+    nonce: str | None = Field(default=None, min_length=1, description="Expected nonce claim.")
+
+
 class LogoutResponse(BaseModel):
     """Logout response."""
 

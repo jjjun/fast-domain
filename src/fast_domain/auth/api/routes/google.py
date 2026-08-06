@@ -6,6 +6,7 @@ import logging
 import secrets
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from repom.database import get_async_db_session
@@ -35,6 +36,7 @@ from fast_domain.auth.rate_limit import (
 )
 from fast_domain.auth.schemas import (
     ErrorResponse,
+    GoogleAuthCodeRequest,
     GoogleIDTokenRequest,
     RateLimitErrorResponse,
     TokenResponse,
@@ -45,6 +47,9 @@ logger = logging.getLogger(__name__)
 GOOGLE_ACCOUNT_NOT_REGISTERED = "GOOGLE_ACCOUNT_NOT_REGISTERED"
 GOOGLE_ACCOUNT_INACTIVE = "GOOGLE_ACCOUNT_INACTIVE"
 GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED = "GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED"
+GOOGLE_CODE_INVALID = "GOOGLE_CODE_INVALID"
+GOOGLE_REDIRECT_URI_NOT_ALLOWED = "GOOGLE_REDIRECT_URI_NOT_ALLOWED"
+GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE = "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE"
 
 
 async def _resolve_google_user(
@@ -86,6 +91,8 @@ def create_google_router(
     signup_role: str,
     client_id: str,
     sign_in_roles: frozenset[str] | None = None,
+    client_secret: str | None = None,
+    allowed_redirect_uris: list[str] | None = None,
 ) -> APIRouter:
     """Create the Google ID token sign-in route."""
     router = APIRouter()
@@ -94,6 +101,113 @@ def create_google_router(
         if sign_in_roles is not None
         else None
     )
+
+    async def complete_google_login(
+        identity,
+        *,
+        response: Response,
+        session: AsyncSession,
+        auth_config,
+        rate_limit_subject,
+    ) -> TokenResponse:
+        provisioned = False
+        normalized_email = identity.email.strip().lower()
+        for attempt in range(3):
+            try:
+                user, link = await _resolve_google_user(
+                    session,
+                    subject=identity.subject,
+                    email=normalized_email,
+                )
+                created = False
+                if user is None:
+                    if not allow_signup:
+                        await record_login_failure(rate_limit_subject, auth_config)
+                        raise HTTPException(
+                            status_code=status.HTTP_403_FORBIDDEN,
+                            detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
+                        )
+                    user = User(
+                        email=normalized_email,
+                        hashed_password=get_password_helper().hash(
+                            secrets.token_urlsafe(48)
+                        ),
+                        is_active=True,
+                        is_superuser=False,
+                        is_verified=True,
+                        role=normalize_role(signup_role),
+                        display_name=derive_display_name(normalized_email, identity.name),
+                    )
+                    session.add(user)
+                    await session.flush()
+                    link = OAuthAccount(
+                        user_id=user.id,
+                        provider="google",
+                        subject=identity.subject,
+                        email=normalized_email,
+                    )
+                    session.add(link)
+                    created = True
+                if not user.is_active:
+                    await session.rollback()
+                    await record_login_failure(rate_limit_subject, auth_config)
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=GOOGLE_ACCOUNT_INACTIVE,
+                    )
+                if (
+                    normalized_sign_in_roles is not None
+                    and normalize_role(user.role) not in normalized_sign_in_roles
+                ):
+                    await session.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED,
+                    )
+                now = datetime.now(timezone.utc)
+                if link is not None:
+                    link.email = normalized_email
+                    link.last_login_at = now
+                    session.add(link)
+                await session.commit()
+                await session.refresh(user)
+                provisioned = created
+                break
+            except IntegrityError:
+                await session.rollback()
+                if attempt == 2:
+                    raise
+        if provisioned:
+            logger.info(
+                "Google account provisioned",
+                extra={"user_id": user.id, "role": user.role},
+            )
+        await record_login_success(rate_limit_subject, auth_config)
+        strategy = get_jwt_strategy()
+        if isinstance(strategy, FastDomainJWTStrategy):
+            token, expiration_metadata = await strategy.write_token_with_metadata(user)
+        else:
+            token = await strategy.write_token(user)
+            expiration_metadata = get_token_expiration_metadata(token)
+        apply_login_cookie(response, token)
+        csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
+        if csrf_token:
+            response.headers[CSRF_HEADER_NAME] = csrf_token
+            response.set_cookie(
+                key=auth_config.csrf_cookie_name,
+                value=csrf_token,
+                max_age=auth_config.csrf_token_ttl_seconds,
+                httponly=False,
+                secure=auth_config.cookie_secure,
+                samesite=auth_config.cookie_samesite,
+            )
+        logger.debug("Google ID token sign-in succeeded", extra={"sub": identity.subject})
+        return TokenResponse(
+            access_token=token,
+            token_type="bearer",
+            csrf_token=csrf_token,
+            **expiration_metadata,
+        )
 
     @router.post(
         path,
@@ -153,115 +267,152 @@ def create_google_router(
                 )
             raise HTTPException(status_code=error_status, detail=exc.reason) from exc
 
-        provisioned = False
-        normalized_email = identity.email.strip().lower()
-        for attempt in range(3):
-            try:
-                user, link = await _resolve_google_user(
-                    session,
-                    subject=identity.subject,
-                    email=normalized_email,
+        return await complete_google_login(
+            identity,
+            response=response,
+            session=session,
+            auth_config=auth_config,
+            rate_limit_subject=rate_limit_subject,
+        )
+
+    if client_secret:
+        @router.post(
+            f"{path}/code",
+            response_model=TokenResponse,
+            status_code=status.HTTP_200_OK,
+            responses={
+                400: {
+                    "model": ErrorResponse,
+                    "description": "Invalid Google authorization code",
+                },
+                403: {"model": ErrorResponse, "description": "Google account rejected"},
+                503: {
+                    "model": ErrorResponse,
+                    "description": "Google token endpoint unavailable",
+                },
+                429: {
+                    "model": RateLimitErrorResponse,
+                    "description": "Too many failed sign-in attempts",
+                },
+            },
+            summary="Google authorization code sign-in",
+            description="Signs in or provisions a user with a Google OAuth authorization code.",
+        )
+        async def google_auth_code_login(
+            payload: GoogleAuthCodeRequest,
+            request: Request,
+            response: Response,
+            session: AsyncSession = Depends(get_async_db_session),
+        ) -> TokenResponse | JSONResponse:
+            auth_config = load_auth_config_or_default().auth
+            rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
+            rate_limit_decision = await check_login_rate_limit(
+                rate_limit_subject,
+                auth_config,
+            )
+            if rate_limit_decision is not None:
+                return JSONResponse(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    headers={"Retry-After": str(rate_limit_decision.retry_after)},
+                    content={
+                        "detail": auth_config.login_rate_limit_detail,
+                        "retry_after": rate_limit_decision.retry_after,
+                    },
                 )
-                created = False
-                if user is None:
-                    if not allow_signup:
-                        await record_login_failure(rate_limit_subject, auth_config)
-                        raise HTTPException(
-                            status_code=status.HTTP_403_FORBIDDEN,
-                            detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
-                        )
-                    user = User(
-                        email=normalized_email,
-                        hashed_password=get_password_helper().hash(
-                            secrets.token_urlsafe(48)
-                        ),
-                        is_active=True,
-                        is_superuser=False,
-                        is_verified=True,
-                        role=normalize_role(signup_role),
-                        display_name=derive_display_name(normalized_email, identity.name),
+            if payload.redirect_uri not in (allowed_redirect_uris or []):
+                await record_login_failure(rate_limit_subject, auth_config)
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=GOOGLE_REDIRECT_URI_NOT_ALLOWED,
+                )
+            exchange_data = {
+                "grant_type": "authorization_code",
+                "code": payload.code,
+                "redirect_uri": payload.redirect_uri,
+                "client_id": client_id,
+                "client_secret": client_secret,
+            }
+            if payload.code_verifier:
+                exchange_data["code_verifier"] = payload.code_verifier
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as http_client:
+                    token_response = await http_client.post(
+                        auth_config.google_token_endpoint,
+                        data=exchange_data,
                     )
-                    session.add(user)
-                    await session.flush()
-                    link = OAuthAccount(
-                        user_id=user.id,
-                        provider="google",
-                        subject=identity.subject,
-                        email=normalized_email,
-                    )
-                    session.add(link)
-                    created = True
-
-                if not user.is_active:
-                    await session.rollback()
+            except httpx.RequestError as exc:
+                logger.info(
+                    "Google token endpoint unavailable",
+                    extra={"error_type": type(exc).__name__},
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE,
+                ) from exc
+            if token_response.status_code >= 500:
+                logger.info(
+                    "Google token endpoint unavailable",
+                    extra={"status_code": token_response.status_code},
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE,
+                )
+            if token_response.status_code >= 400:
+                try:
+                    error_code = token_response.json().get("error")
+                except ValueError:
+                    error_code = None
+                logger.info(
+                    "Google authorization code rejected",
+                    extra={"google_error": error_code},
+                )
+                await record_login_failure(rate_limit_subject, auth_config)
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=GOOGLE_CODE_INVALID,
+                )
+            try:
+                id_token = token_response.json()["id_token"]
+            except (KeyError, TypeError, ValueError) as exc:
+                await record_login_failure(rate_limit_subject, auth_config)
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=GOOGLE_CODE_INVALID,
+                ) from exc
+            try:
+                identity = await verify_google_id_token(
+                    id_token,
+                    auth_config=auth_config,
+                    expected_nonce=payload.nonce,
+                    client_id=client_id,
+                )
+            except GoogleIdentityError as exc:
+                if exc.reason == GOOGLE_JWKS_UNAVAILABLE:
+                    error_status = status.HTTP_503_SERVICE_UNAVAILABLE
+                else:
                     await record_login_failure(rate_limit_subject, auth_config)
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=GOOGLE_ACCOUNT_INACTIVE,
+                    error_status = (
+                        status.HTTP_403_FORBIDDEN
+                        if exc.reason
+                        in {GOOGLE_EMAIL_NOT_VERIFIED, GOOGLE_DOMAIN_NOT_ALLOWED}
+                        else status.HTTP_400_BAD_REQUEST
                     )
-
-                if (
-                    normalized_sign_in_roles is not None
-                    and normalize_role(user.role) not in normalized_sign_in_roles
-                ):
-                    await session.rollback()
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED,
-                    )
-
-                now = datetime.now(timezone.utc)
-                if link is not None:
-                    link.email = normalized_email
-                    link.last_login_at = now
-                    session.add(link)
-                await session.commit()
-                await session.refresh(user)
-                provisioned = created
-                break
-            except IntegrityError:
-                await session.rollback()
-                if attempt == 2:
-                    raise
-
-        if provisioned:
-            logger.info(
-                "Google account provisioned",
-                extra={"user_id": user.id, "role": user.role},
+                raise HTTPException(status_code=error_status, detail=exc.reason) from exc
+            return await complete_google_login(
+                identity,
+                response=response,
+                session=session,
+                auth_config=auth_config,
+                rate_limit_subject=rate_limit_subject,
             )
-
-        await record_login_success(rate_limit_subject, auth_config)
-        strategy = get_jwt_strategy()
-        if isinstance(strategy, FastDomainJWTStrategy):
-            token, expiration_metadata = await strategy.write_token_with_metadata(user)
-        else:
-            token = await strategy.write_token(user)
-            expiration_metadata = get_token_expiration_metadata(token)
-        apply_login_cookie(response, token)
-        csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
-        if csrf_token:
-            response.headers[CSRF_HEADER_NAME] = csrf_token
-            response.set_cookie(
-                key=auth_config.csrf_cookie_name,
-                value=csrf_token,
-                max_age=auth_config.csrf_token_ttl_seconds,
-                httponly=False,
-                secure=auth_config.cookie_secure,
-                samesite=auth_config.cookie_samesite,
-            )
-
-        logger.debug(
-            "Google ID token sign-in succeeded",
-            extra={"sub": identity.subject},
-        )
-        return TokenResponse(
-            access_token=token,
-            token_type="bearer",
-            csrf_token=csrf_token,
-            **expiration_metadata,
-        )
 
     return router
 
 
-__all__ = ["create_google_router"]
+__all__ = [
+    "GOOGLE_CODE_INVALID",
+    "GOOGLE_REDIRECT_URI_NOT_ALLOWED",
+    "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE",
+    "create_google_router",
+]

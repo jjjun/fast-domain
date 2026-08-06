@@ -22,6 +22,8 @@ class GoogleSignupProfile:
     allow_signup: bool
     signup_role: str | None = None
     client_id: str | None = None
+    client_secret: str | None = None
+    allowed_redirect_uris: list[str] | None = None
     allow_signup_in_production: bool = False
     sign_in_roles: frozenset[str] | None = None
 
@@ -93,6 +95,9 @@ class AuthConfig:
     google_allow_signup_in_production: bool = field(default=False)
     google_signup_role: str | None = field(default=None)
     google_client_id: str | None = field(default=None)
+    google_client_secret: str | None = field(default=None)
+    google_token_endpoint: str = field(default="https://oauth2.googleapis.com/token")
+    google_allowed_redirect_uris: list[str] = field(default_factory=list)
     google_allowed_domains: list[str] = field(default_factory=list)
     google_require_nonce: bool = field(default=False)
     google_jwks_url: str = field(default="https://www.googleapis.com/oauth2/v3/certs")
@@ -187,10 +192,25 @@ class AuthConfig:
                 if profile.client_id is not None
                 else self.google_client_id
             )
+            effective_client_secret = (
+                profile.client_secret
+                if profile.client_secret is not None
+                else self.google_client_secret
+            )
+            effective_redirect_uris = (
+                profile.allowed_redirect_uris
+                if profile.allowed_redirect_uris is not None
+                else self.google_allowed_redirect_uris
+            )
             if not effective_client_id or not effective_client_id.strip():
                 google_errors.append(
                     "Each Google signup profile requires a usable effective client_id"
                 )
+            if effective_client_secret and self.is_production_env(exec_env):
+                if not effective_redirect_uris:
+                    google_errors.append(
+                        "Each Google code sign-in mount requires allowed_redirect_uris in production"
+                    )
             if profile.allow_signup:
                 from fast_domain.auth.manager import requires_admin_password_guard
 
@@ -244,9 +264,38 @@ class AuthConfig:
                 )
             if urlparse(self.google_jwks_url).scheme.lower() != "https":
                 google_errors.append("config.auth.google_jwks_url must use https")
+            if self.google_client_secret and self.is_production_env(exec_env):
+                if not self.google_allowed_redirect_uris:
+                    google_errors.append(
+                        "config.auth.google_allowed_redirect_uris must be set for Google code sign-in in production"
+                    )
+            if (
+                (
+                    self.google_client_secret
+                    or any(
+                        profile.client_secret is not None
+                        for profile in self.google_signup_profiles
+                    )
+                )
+                and self.is_production_env(exec_env)
+            ):
+                if urlparse(self.google_token_endpoint).scheme.lower() != "https":
+                    google_errors.append("config.auth.google_token_endpoint must use https")
         elif self.google_signup_profiles:
             if urlparse(self.google_jwks_url).scheme.lower() != "https":
                 google_errors.append("config.auth.google_jwks_url must use https")
+            if any(
+                (
+                    profile.client_secret
+                    if profile.client_secret is not None
+                    else self.google_client_secret
+                )
+                for profile in self.google_signup_profiles
+            ) and (
+                self.is_production_env(exec_env)
+                and urlparse(self.google_token_endpoint).scheme.lower() != "https"
+            ):
+                google_errors.append("config.auth.google_token_endpoint must use https")
 
         if not self.enable:
             if google_errors:

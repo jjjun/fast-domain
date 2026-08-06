@@ -38,6 +38,8 @@ def create_auth_router() -> APIRouter:
                     else auth_config.default_user_role
                 ),
                 client_id=auth_config.google_client_id,
+                client_secret=auth_config.google_client_secret,
+                allowed_redirect_uris=auth_config.google_allowed_redirect_uris,
             )
         )
     if auth_config.allow_user_registration:
@@ -62,6 +64,16 @@ def create_auth_router() -> APIRouter:
                     else auth_config.google_client_id
                 ),
                 sign_in_roles=profile.sign_in_roles,
+                client_secret=(
+                    profile.client_secret
+                    if profile.client_secret is not None
+                    else auth_config.google_client_secret
+                ),
+                allowed_redirect_uris=(
+                    profile.allowed_redirect_uris
+                    if profile.allowed_redirect_uris is not None
+                    else auth_config.google_allowed_redirect_uris
+                ),
             ),
             tags=["Authentication"],
         )
