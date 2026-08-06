@@ -98,11 +98,7 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
     for profile in auth.google_signup_profiles:
-        profile_role = (
-            profile.signup_role
-            if profile.signup_role is not None
-            else auth.default_user_role
-        )
+        profile_role = profile.effective_signup_role(auth)
         results.append(
             warn_result(
                 f"Google sign-in mount {profile.path}",

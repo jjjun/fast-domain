@@ -27,6 +27,26 @@ class GoogleSignupProfile:
     allow_signup_in_production: bool = False
     sign_in_roles: frozenset[str] | None = None
 
+    def effective_client_id(self, auth: "AuthConfig") -> str | None:
+        return self.client_id if self.client_id is not None else auth.google_client_id
+
+    def effective_client_secret(self, auth: "AuthConfig") -> str | None:
+        return (
+            self.client_secret
+            if self.client_secret is not None
+            else auth.google_client_secret
+        )
+
+    def effective_allowed_redirect_uris(self, auth: "AuthConfig") -> list[str]:
+        return (
+            self.allowed_redirect_uris
+            if self.allowed_redirect_uris is not None
+            else auth.google_allowed_redirect_uris
+        )
+
+    def effective_signup_role(self, auth: "AuthConfig") -> str:
+        return self.signup_role if self.signup_role is not None else auth.default_user_role
+
 
 @dataclass
 class AuthConfig:
@@ -187,21 +207,9 @@ class AuthConfig:
                     "config.auth.enable must be True when Google signup profiles "
                     "are configured"
                 )
-            effective_client_id = (
-                profile.client_id
-                if profile.client_id is not None
-                else self.google_client_id
-            )
-            effective_client_secret = (
-                profile.client_secret
-                if profile.client_secret is not None
-                else self.google_client_secret
-            )
-            effective_redirect_uris = (
-                profile.allowed_redirect_uris
-                if profile.allowed_redirect_uris is not None
-                else self.google_allowed_redirect_uris
-            )
+            effective_client_id = profile.effective_client_id(self)
+            effective_client_secret = profile.effective_client_secret(self)
+            effective_redirect_uris = profile.effective_allowed_redirect_uris(self)
             if not effective_client_id or not effective_client_id.strip():
                 google_errors.append(
                     "Each Google signup profile requires a usable effective client_id"
@@ -214,11 +222,7 @@ class AuthConfig:
             if profile.allow_signup:
                 from fast_domain.auth.manager import requires_admin_password_guard
 
-                signup_role = (
-                    profile.signup_role
-                    if profile.signup_role is not None
-                    else self.default_user_role
-                )
+                signup_role = profile.effective_signup_role(self)
                 if requires_admin_password_guard(
                     signup_role,
                     self.default_admin_role,
@@ -252,6 +256,10 @@ class AuthConfig:
                 google_errors.append(
                     "The effective Google signup role must not be admin-equivalent"
                 )
+        has_code_mount_secret = bool(self.google_client_secret) or any(
+            profile.effective_client_secret(self)
+            for profile in self.google_signup_profiles
+        )
         if self.google_enable:
             if not self.enable:
                 google_errors.append(
@@ -269,29 +277,13 @@ class AuthConfig:
                     google_errors.append(
                         "config.auth.google_allowed_redirect_uris must be set for Google code sign-in in production"
                     )
-            if (
-                (
-                    self.google_client_secret
-                    or any(
-                        profile.client_secret is not None
-                        for profile in self.google_signup_profiles
-                    )
-                )
-                and self.is_production_env(exec_env)
-            ):
+            if has_code_mount_secret and self.is_production_env(exec_env):
                 if urlparse(self.google_token_endpoint).scheme.lower() != "https":
                     google_errors.append("config.auth.google_token_endpoint must use https")
         elif self.google_signup_profiles:
             if urlparse(self.google_jwks_url).scheme.lower() != "https":
                 google_errors.append("config.auth.google_jwks_url must use https")
-            if any(
-                (
-                    profile.client_secret
-                    if profile.client_secret is not None
-                    else self.google_client_secret
-                )
-                for profile in self.google_signup_profiles
-            ) and (
+            if has_code_mount_secret and (
                 self.is_production_env(exec_env)
                 and urlparse(self.google_token_endpoint).scheme.lower() != "https"
             ):

@@ -53,27 +53,11 @@ def create_auth_router() -> APIRouter:
             create_google_router(
                 path=profile.path,
                 allow_signup=profile.allow_signup,
-                signup_role=(
-                    profile.signup_role
-                    if profile.signup_role is not None
-                    else auth_config.default_user_role
-                ),
-                client_id=(
-                    profile.client_id
-                    if profile.client_id is not None
-                    else auth_config.google_client_id
-                ),
+                signup_role=profile.effective_signup_role(auth_config),
+                client_id=profile.effective_client_id(auth_config),
                 sign_in_roles=profile.sign_in_roles,
-                client_secret=(
-                    profile.client_secret
-                    if profile.client_secret is not None
-                    else auth_config.google_client_secret
-                ),
-                allowed_redirect_uris=(
-                    profile.allowed_redirect_uris
-                    if profile.allowed_redirect_uris is not None
-                    else auth_config.google_allowed_redirect_uris
-                ),
+                client_secret=profile.effective_client_secret(auth_config),
+                allowed_redirect_uris=profile.effective_allowed_redirect_uris(auth_config),
             ),
             tags=["Authentication"],
         )

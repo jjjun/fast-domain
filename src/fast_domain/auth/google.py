@@ -23,6 +23,7 @@ GOOGLE_DOMAIN_NOT_ALLOWED = "GOOGLE_DOMAIN_NOT_ALLOWED"
 GOOGLE_JWKS_UNAVAILABLE = "GOOGLE_JWKS_UNAVAILABLE"
 GOOGLE_TOKEN_LEEWAY_SECONDS = 60
 GOOGLE_JWKS_REFRESH_COOLDOWN_SECONDS = 60
+GOOGLE_HTTP_TIMEOUT_SECONDS = 10.0
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ _jwks_locks: dict[str, asyncio.Lock] = {}
 
 async def _fetch_google_jwks(url: str) -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
-        response = await client.get(url, timeout=10.0)
+        response = await client.get(url, timeout=GOOGLE_HTTP_TIMEOUT_SECONDS)
         response.raise_for_status()
         return response.json()
 

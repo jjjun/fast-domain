@@ -105,11 +105,7 @@ def build_auth_status(config: Any) -> dict[str, Any]:
             }
         )
     for profile in auth.google_signup_profiles:
-        profile_role = (
-            profile.signup_role
-            if profile.signup_role is not None
-            else auth.default_user_role
-        )
+        profile_role = profile.effective_signup_role(auth)
         google_signup_mounts.append(
             {
                 "path": profile.path,
@@ -199,11 +195,7 @@ def run_auth_doctor(
         ),
     )
     for profile in auth.google_signup_profiles:
-        profile_role = (
-            profile.signup_role
-            if profile.signup_role is not None
-            else auth.default_user_role
-        )
+        profile_role = profile.effective_signup_role(auth)
         _add(
             diagnostics,
             "warn" if profile.allow_signup else "ok",

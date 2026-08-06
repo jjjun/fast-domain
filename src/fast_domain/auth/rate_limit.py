@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Protocol
 
-from fastapi import Request
+from fastapi import Request, status
+from fastapi.responses import JSONResponse
 
 from fast_domain.auth.config import AuthConfig
 
@@ -62,6 +63,21 @@ class LoginRateLimitDecision:
 
     retry_after: int
     blocked_keys: tuple[str, ...]
+
+
+def build_rate_limit_response(
+    decision: LoginRateLimitDecision,
+    auth_config: AuthConfig,
+) -> JSONResponse:
+    """Build the common login rate-limit response."""
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        headers={"Retry-After": str(decision.retry_after)},
+        content={
+            "detail": auth_config.login_rate_limit_detail,
+            "retry_after": decision.retry_after,
+        },
+    )
 
 
 class LoginRateLimitStore(Protocol):

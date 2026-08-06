@@ -17,6 +17,7 @@ from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_met
 from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.rate_limit import (
     build_login_rate_limit_subject,
+    build_rate_limit_response,
     check_login_rate_limit,
     record_login_failure,
     record_login_success,
@@ -64,14 +65,7 @@ def create_login_router() -> APIRouter:
             auth_config,
         )
         if rate_limit_decision is not None:
-            return JSONResponse(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                headers={"Retry-After": str(rate_limit_decision.retry_after)},
-                content={
-                    "detail": auth_config.login_rate_limit_detail,
-                    "retry_after": rate_limit_decision.retry_after,
-                },
-            )
+            return build_rate_limit_response(rate_limit_decision, auth_config)
 
         user = await user_manager.authenticate(form_data)
         if user is None or not user.is_active:
