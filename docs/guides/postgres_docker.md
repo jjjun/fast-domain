@@ -94,19 +94,24 @@ masked plan.
 Dry-run a password-only rotation for the configured PostgreSQL role:
 
 ```bash
-uv run invoke repom.postgres.rotate-credentials --new-password "new-password"
+uv run invoke repom.postgres.rotate-credentials --new-password-stdin
 ```
 
 Execute the reviewed plan:
 
 ```bash
 uv run invoke repom.postgres.rotate-credentials \
-  --new-password "new-password" \
+  --new-password-stdin \
   --execute
 ```
 
 The task delegates to `repom.postgres.credentials.rotate_postgres_credentials`.
 repom uses `PGPASSWORD` for the current password and masks secrets in output.
+`--new-password` and `--current-password` expose values in process arguments;
+prefer the `-stdin` options or TTY prompts. `--new-password-stdin` reads the new
+password first, followed by `--current-password-stdin` when both are used.
+`--allow-config-password` explicitly permits `config.postgres.password` as the
+new password.
 
 ### PostgreSQL Replacement Role
 
@@ -116,9 +121,9 @@ application-specific role:
 ```bash
 uv run invoke repom.postgres.rotate-credentials \
   --current-user repom \
-  --current-password "old-password" \
+  --current-password-stdin \
   --new-user fast_domain_app \
-  --new-password "new-password" \
+  --new-password-stdin \
   --databases "fast_domain,fast_domain_dev,fast_domain_test" \
   --execute
 ```
@@ -134,16 +139,20 @@ Use `--schemas "public,other_schema"` when grants are needed outside `public`.
 Dry-run the pgAdmin administrator password update:
 
 ```bash
-uv run invoke repom.pgadmin.rotate-password --new-password "new-password"
+uv run invoke repom.pgadmin.rotate-password --new-password-stdin
 ```
 
 Execute the update:
 
 ```bash
 uv run invoke repom.pgadmin.rotate-password \
-  --new-password "new-password" \
+  --new-password-stdin \
   --execute
 ```
+
+`--new-password` exposes the value in process arguments; prefer
+`--new-password-stdin` or the TTY prompt. `--allow-config-password` explicitly
+permits `config.pgadmin.password` as the new password.
 
 If the pgAdmin image cannot update the existing user, regenerate compose with
 the new pgAdmin env values and recreate only the pgAdmin volume:

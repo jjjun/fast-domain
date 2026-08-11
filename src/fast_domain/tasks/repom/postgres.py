@@ -1,6 +1,7 @@
 """PostgreSQL Docker and credential operation tasks."""
 
 from repom.config import config as repom_config
+from repom.credentials import resolve_password
 from repom.postgres.credentials import (
     CredentialRotationResult,
     PostgresCredentialRotationPlan,
@@ -12,7 +13,7 @@ from repom.postgres.manage import start as pg_start
 from repom.postgres.manage import stop as pg_stop
 
 from fast_domain.invoke import task
-from fast_domain.tasks.cli_helpers import parse_csv_values
+from fast_domain.tasks.cli_helpers import ensure_at_most_one_option, parse_csv_values
 
 
 def _print_rotation_result(result: CredentialRotationResult) -> None:
@@ -70,18 +71,43 @@ def remove(c):
 def rotate_credentials(
     c,
     new_password=None,
+    new_password_stdin=False,
+    allow_config_password=False,
     current_user=None,
     current_password=None,
+    current_password_stdin=False,
     new_user=None,
     databases=None,
     schemas=None,
     execute=False,
 ):
-    """Rotate PostgreSQL credentials through repom's data-preserving helper."""
+    """Rotate PostgreSQL credentials; password arguments are visible in argv."""
 
-    password = new_password or repom_config.postgres.password
-    if not password:
-        raise ValueError("new_password or config.postgres.password is required")
+    ensure_at_most_one_option(
+        new_password=new_password is not None,
+        new_password_stdin=new_password_stdin,
+        allow_config_password=allow_config_password,
+    )
+    ensure_at_most_one_option(
+        current_password=current_password is not None,
+        current_password_stdin=current_password_stdin,
+    )
+    password = resolve_password(
+        password=new_password,
+        read_stdin=new_password_stdin,
+        allow_config_password=allow_config_password,
+        config_password=repom_config.postgres.password,
+        prompt="New PostgreSQL password: ",
+        option_name="--new-password",
+    )
+    current_password = resolve_password(
+        password=current_password,
+        read_stdin=current_password_stdin,
+        allow_config_password=True,
+        config_password=repom_config.postgres.password,
+        prompt="Current PostgreSQL password: ",
+        option_name="--current-password",
+    )
 
     database_values = parse_csv_values(databases)
     schema_values = parse_csv_values(schemas)

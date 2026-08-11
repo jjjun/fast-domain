@@ -1,4 +1,7 @@
+from io import StringIO
 from types import SimpleNamespace
+
+import pytest
 
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.tasks.repom import pgadmin, postgres, redis
@@ -75,6 +78,50 @@ def test_postgres_rotate_credentials_execute_flag(monkeypatch):
     assert captured["rotate"] == {"plan": "postgres-plan", "dry_run": False}
 
 
+def test_postgres_rotate_credentials_reads_new_password_before_current_password(
+    monkeypatch,
+):
+    captured = {}
+
+    monkeypatch.setattr(
+        postgres.PostgresCredentialRotationPlan,
+        "from_config",
+        staticmethod(lambda **kwargs: captured.update(kwargs) or "postgres-plan"),
+    )
+    monkeypatch.setattr(
+        postgres,
+        "rotate_postgres_credentials",
+        lambda *_args, **_kwargs: SimpleNamespace(dry_run=True, masked_output=()),
+    )
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO("new-secret\nold-secret\n"))
+
+    postgres.rotate_credentials.body(
+        object(),
+        new_password_stdin=True,
+        current_password_stdin=True,
+    )
+
+    assert captured["new_password"] == "new-secret"
+    assert captured["current_password"] == "old-secret"
+
+
+def test_postgres_rotate_credentials_rejects_conflicting_password_sources():
+    with pytest.raises(ValueError, match="Only one of"):
+        postgres.rotate_credentials.body(
+            object(),
+            new_password="new-secret",
+            new_password_stdin=True,
+        )
+
+    with pytest.raises(ValueError, match="Only one of"):
+        postgres.rotate_credentials.body(
+            object(),
+            new_password="new-secret",
+            current_password="old-secret",
+            current_password_stdin=True,
+        )
+
+
 def test_pgadmin_rotate_password_delegates_to_repom(monkeypatch, capsys):
     captured = {}
 
@@ -104,6 +151,16 @@ def test_pgadmin_rotate_password_delegates_to_repom(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "Dry-run credential rotation plan:" in output
     assert "new-secret" not in output
+
+
+def test_pgadmin_rotate_password_rejects_missing_or_empty_password(monkeypatch):
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO(""))
+
+    with pytest.raises(ValueError, match="--new-password, --new-password-stdin"):
+        pgadmin.rotate_password.body(object())
+
+    with pytest.raises(ValueError, match="--new-password must not be empty"):
+        pgadmin.rotate_password.body(object(), new_password="")
 
 
 def test_pgadmin_recreate_volume_requires_execute_and_confirm(monkeypatch, capsys):
@@ -185,6 +242,62 @@ def test_redis_rotate_password_execute_flag(monkeypatch):
     )
 
     assert captured["dry_run"] is False
+
+
+def test_redis_rotate_password_reads_new_password_before_old_password(monkeypatch):
+    captured = {}
+
+    def fake_rotate_password(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("repom.redis.manage.rotate_password", fake_rotate_password)
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO("new-secret\nold-secret\n"))
+
+    redis.rotate_password.body(
+        object(),
+        new_password_stdin=True,
+        old_password_stdin=True,
+    )
+
+    assert captured["new_password"] == "new-secret"
+    assert captured["old_password"] == "old-secret"
+
+
+def test_redis_rotate_password_rejects_conflicting_password_sources():
+    with pytest.raises(ValueError, match="Only one of"):
+        redis.rotate_password.body(
+            object(),
+            new_password="new-secret",
+            allow_config_password=True,
+        )
+
+    with pytest.raises(ValueError, match="Only one of"):
+        redis.rotate_password.body(
+            object(),
+            new_password="new-secret",
+            old_password="old-secret",
+            old_password_stdin=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("rotation_task", "kwargs"),
+    [
+        (postgres.rotate_credentials, {}),
+        (pgadmin.rotate_password, {}),
+        (redis.rotate_password, {}),
+        (postgres.rotate_credentials, {"new_password": ""}),
+        (pgadmin.rotate_password, {"new_password": ""}),
+        (redis.rotate_password, {"new_password": ""}),
+    ],
+)
+def test_rotation_tasks_reject_missing_or_empty_new_password(
+    monkeypatch, rotation_task, kwargs
+):
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO(""))
+
+    with pytest.raises(ValueError):
+        rotation_task.body(object(), **kwargs)
 
 
 def test_credential_rotation_tasks_are_cli_only_and_discoverable():

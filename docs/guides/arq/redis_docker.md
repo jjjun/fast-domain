@@ -95,20 +95,26 @@ Dry-run a password change:
 
 ```bash
 uv run invoke repom.redis.rotate-password \
-  --new-password "new-password" \
-  --old-password "old-password"
+  --new-password-stdin \
+  --old-password-stdin
 ```
 
 Execute the password change:
 
 ```bash
 uv run invoke repom.redis.rotate-password \
-  --new-password "new-password" \
-  --old-password "old-password" \
+  --new-password-stdin \
+  --old-password-stdin \
   --execute
 ```
 
-If Redis currently has no password, omit `--old-password`.
+If Redis currently has no password, omit the old-password option.
+
+`--new-password` and `--old-password` expose values in process arguments;
+prefer the `-stdin` options or TTY prompts. When both stdin options are used,
+provide the new password first and the old password second.
+`--allow-config-password` explicitly permits `config.redis.password` as the
+new password.
 
 repom applies `CONFIG SET requirepass` to the running Redis instance and then
 regenerates `redis.conf` with the new password so the setting survives restart.

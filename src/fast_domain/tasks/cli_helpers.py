@@ -19,6 +19,13 @@ def parse_csv_ints(raw: str | None) -> list[int]:
         raise ValueError(f"Invalid integer list: {raw}") from exc
 
 
+def ensure_at_most_one_option(**options: object) -> None:
+    """Reject simultaneous values from mutually exclusive CLI options."""
+    selected = [name for name, value in options.items() if value]
+    if len(selected) > 1:
+        raise ValueError(f"Only one of {', '.join(selected)} may be used")
+
+
 def normalize_mode(
     mode: str,
     *,
