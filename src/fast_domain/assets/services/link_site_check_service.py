@@ -22,7 +22,10 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
+from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
+    build_guarded_httpx_client,
+)
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -100,6 +103,10 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 http_status=http_status,
                 check_status=check_status,
             )
+        except ProxyRequiredError:
+            # Not a per-link failure: recording it as one would bump every
+            # link's retry counter and eventually disable them all.
+            raise
         except Exception as exc:
             return self._apply_site_check_error(link, exc)
 

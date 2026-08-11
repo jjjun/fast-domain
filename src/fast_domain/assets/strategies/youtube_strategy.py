@@ -15,7 +15,10 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
 )
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
+from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
+    build_guarded_async_httpx_client,
+)
 from fast_domain.assets.services.url_fetch_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
@@ -158,6 +161,8 @@ class YoutubeStrategy(AssetTypeStrategy):
                 youtube_url=youtube_url,
                 metadata=metadata,
             )
+        except ProxyRequiredError:
+            raise
         except Exception:
             return self._build_fallback_metadata(video_id=video_id, youtube_url=youtube_url)
 

@@ -24,7 +24,10 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
+from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
+    build_guarded_httpx_client,
+)
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
@@ -494,6 +497,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
                 return None
 
             return image_bytes
+        except ProxyRequiredError:
+            # An operator misconfiguration. Swallowing it here would retry the
+            # fallback resolutions and burn the asset's retry budget as if
+            # YouTube had 404'd.
+            raise
         except Exception as exc:
             logger.debug("Thumbnail download failed for %s: %s", url, exc)
             return None

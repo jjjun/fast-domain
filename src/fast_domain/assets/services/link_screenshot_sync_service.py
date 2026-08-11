@@ -24,6 +24,7 @@ from fast_domain.assets.services.bounded_parallel import (
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
 )
@@ -162,6 +163,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 self.session,
                 ScreenshotSyncResult(link_asset_id, "synced"),
             )
+        except ProxyRequiredError:
+            # An operator misconfiguration, not a per-asset capture failure.
+            # Marking it as one would consume screenshot_retry_count for every
+            # link and permanently disable them after failed_max_retries.
+            raise
         except Exception as exc:
             return rollback_mark_failure_and_return(
                 self.session,
@@ -272,6 +278,10 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             browser = None
             try:
                 browser = stack.enter_context(self._open_screenshot_browser())
+            except ProxyRequiredError:
+                # Proceeding with browser=None would retry every link
+                # individually against the same misconfiguration.
+                raise
             except Exception as exc:
                 logger.warning("Shared screenshot browser launch failed: %s", exc)
 
@@ -400,6 +410,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 self.session,
                 ScreenshotSyncResult(link_asset_id, "synced"),
             )
+        except ProxyRequiredError:
+            # An operator misconfiguration, not a per-asset capture failure.
+            # Marking it as one would consume screenshot_retry_count for every
+            # link and permanently disable them after failed_max_retries.
+            raise
         except Exception as exc:
             return rollback_mark_failure_and_return(
                 self.session,

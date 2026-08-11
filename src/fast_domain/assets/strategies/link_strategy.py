@@ -16,7 +16,10 @@ from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
 )
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.services.guarded_httpx import build_guarded_async_httpx_client
+from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
+    build_guarded_async_httpx_client,
+)
 from fast_domain.assets.services.url_fetch_guard import (
     UnsafeExternalUrlError,
     validate_external_fetch_url_async,
@@ -158,7 +161,7 @@ class LinkStrategy(AssetTypeStrategy):
                 "site_name": metadata.get("site_name", ""),
                 "description": metadata.get("description", ""),
             }
-        except UnsafeExternalUrlError:
+        except (UnsafeExternalUrlError, ProxyRequiredError):
             raise
         except Exception:
             return self._build_fallback_metadata(url)

@@ -13,8 +13,10 @@ import httpx
 
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.guarded_httpx import (
+    ProxyRequiredError,
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
+    resolve_external_fetch_proxy,
 )
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
@@ -34,6 +36,28 @@ _CHROMIUM_NETWORK_HARDENING_ARGS = [
     "--disable-webrtc",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]
+
+
+def _chromium_launch_kwargs() -> dict[str, Any]:
+    """Launch options for the capture browser, including the egress proxy.
+
+    Page traffic is re-issued through the guarded client by page.route, but
+    Chromium can still emit out-of-band requests. Without a launch proxy those
+    would leave from the raw host address while page traffic went through the
+    proxy, which is exactly the correlation the proxy is meant to prevent.
+    """
+    kwargs: dict[str, Any] = {
+        "headless": True,
+        "args": _CHROMIUM_NETWORK_HARDENING_ARGS,
+    }
+    resolved = resolve_external_fetch_proxy()
+    if resolved is not None:
+        proxy: dict[str, str] = {"server": resolved.server}
+        if resolved.username is not None:
+            proxy["username"] = resolved.username
+            proxy["password"] = resolved.password or ""
+        kwargs["proxy"] = proxy
+    return kwargs
 
 
 @dataclass(frozen=True)
@@ -68,6 +92,8 @@ class PlaywrightScreenshotCaptureClient:
         try:
             with self.open_browser() as owned_browser:
                 return self.capture_with_browser(url, owned_browser)
+        except ProxyRequiredError:
+            raise
         except RuntimeError as exc:
             if "playwright is not installed" in str(exc):
                 raise
@@ -88,9 +114,7 @@ class PlaywrightScreenshotCaptureClient:
                 "playwright install chromium"
             )
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(
-                headless=True, args=_CHROMIUM_NETWORK_HARDENING_ARGS
-            )
+            browser = playwright.chromium.launch(**_chromium_launch_kwargs())
             try:
                 yield browser
             finally:
@@ -111,6 +135,8 @@ class PlaywrightScreenshotCaptureClient:
             page.route_web_socket("**/*", self._abort_web_socket)
             page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
             return page.screenshot(type="png", full_page=False)
+        except ProxyRequiredError:
+            raise
         except Exception as exc:
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
@@ -145,9 +171,7 @@ class PlaywrightScreenshotCaptureClient:
             return [ParallelOutcome(error=error) for _ in inputs]
         try:
             async with async_playwright() as playwright:
-                browser = await playwright.chromium.launch(
-                    headless=True, args=_CHROMIUM_NETWORK_HARDENING_ARGS
-                )
+                browser = await playwright.chromium.launch(**_chromium_launch_kwargs())
                 try:
                     semaphore = asyncio.Semaphore(parallelism)
 
@@ -155,12 +179,16 @@ class PlaywrightScreenshotCaptureClient:
                         async with semaphore:
                             try:
                                 return ParallelOutcome(value=await self._capture_async(item.url, browser))
+                            except ProxyRequiredError:
+                                raise
                             except Exception as exc:
                                 return ParallelOutcome(error=exc)
 
                     return await asyncio.gather(*(capture_one(item) for item in inputs))
                 finally:
                     await browser.close()
+        except ProxyRequiredError:
+            raise
         except Exception as exc:
             logger.warning("Shared screenshot browser launch failed: %s", exc)
             return [ParallelOutcome(error=exc) for _ in inputs]
@@ -181,6 +209,8 @@ class PlaywrightScreenshotCaptureClient:
             await page.route_web_socket("**/*", self._abort_web_socket_async)
             await page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
             return await page.screenshot(type="png", full_page=False)
+        except ProxyRequiredError:
+            raise
         except Exception as exc:
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
@@ -202,6 +232,10 @@ class PlaywrightScreenshotCaptureClient:
             return
         try:
             self._fulfill_route(route, request)
+        except ProxyRequiredError:
+            # An operator misconfiguration, not a blocked resource. Degrading it
+            # to a warning would produce a silently blank screenshot.
+            raise
         except Exception as exc:
             logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
             route.abort()
@@ -212,6 +246,8 @@ class PlaywrightScreenshotCaptureClient:
             return
         try:
             await self._fulfill_route_async(route, request)
+        except ProxyRequiredError:
+            raise
         except Exception as exc:
             logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
             await route.abort()

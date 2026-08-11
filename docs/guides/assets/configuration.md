@@ -48,6 +48,8 @@ Current fields:
 - `external_fetch_allowed_hosts`
 - `external_fetch_max_redirects`
 - `external_fetch_max_response_bytes`
+- `external_fetch_proxy_url`
+- `external_fetch_proxy_required`
 - `screenshot_enabled`
 - `screenshot_max_size_bytes`
 - `screenshot_stale_after_hours`
@@ -104,6 +106,8 @@ AssetConfig(
     external_fetch_allowed_hosts=None,
     external_fetch_max_redirects=5,
     external_fetch_max_response_bytes=2 * 1024 * 1024,
+    external_fetch_proxy_url=None,
+    external_fetch_proxy_required=False,
     screenshot_enabled=False,
     screenshot_max_size_bytes=10 * 1024 * 1024,
     screenshot_stale_after_hours=24 * 30,
@@ -303,6 +307,12 @@ filtering.
 `external_fetch_max_response_bytes`
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
+`external_fetch_proxy_url`
+: Optional forward proxy for every guarded asset fetch, for example `"http://127.0.0.1:8888"`. Only `http` and `https` are accepted; `socks5` is rejected at configuration time. Credentials may be supplied as userinfo (`http://user:pass@host:port`) and are sent as a `Proxy-Authorization` header. The default is `None`, which egresses directly. Setting this changes the SSRF posture — see [External Fetch Security](#external-fetch-security).
+
+`external_fetch_proxy_required`
+: Fails closed when no usable proxy is configured. With `True` and an empty `external_fetch_proxy_url`, building any guarded client raises `ProxyRequiredError` before a socket is opened, so a missing proxy stops the work instead of silently egressing directly. The error propagates out of the sync services rather than being recorded as a per-item failure, so it aborts the run instead of consuming every asset's retry budget. The default is `False`.
+
 `screenshot_enabled`
 : Enables Playwright-based link screenshot sync. The default is `False`.
 
@@ -388,18 +398,78 @@ By default, these fetches:
 This protection is intended to prevent SSRF through asset URLs. Consumer projects that need to fetch private URLs must explicitly opt in with `external_fetch_allow_private_networks=True` and should combine that with a narrow `external_fetch_allowed_hosts` list.
 
 Asset fetches use the guarded transport in
-`assets.services.guarded_httpx`. The transport resolves and validates the target
-host at TCP connect time, then connects to that validated IP while preserving the
-original hostname for HTTP `Host`, TLS SNI, and certificate verification. This
-reduces the DNS rebinding window for link metadata, link site checks, image
-ingestion from URL, YouTube metadata, thumbnail sync, and Playwright screenshot
-route fulfillment. Playwright screenshot contexts block service workers and
+`assets.services.guarded_httpx`. Unless `external_fetch_proxy_url` is set, the
+transport resolves and validates the target host at TCP connect time, then
+connects to that validated IP while preserving the original hostname for HTTP
+`Host`, TLS SNI, and certificate verification. This reduces the DNS rebinding
+window for link metadata, link site checks, image ingestion from URL, YouTube
+metadata, thumbnail sync, and Playwright screenshot route fulfillment.
+Playwright screenshot contexts block service workers and
 fulfill routed document/subresource requests with guarded server-side fetches
 instead of allowing Chromium to continue the request directly.
 
 In production, prefer explicit `external_fetch_allowed_hosts` values for every
 feature that fetches user-controlled URLs, and run workers with network egress
 restrictions so they cannot reach metadata services or private control planes.
+
+### Outbound Proxy
+
+By default every guarded asset fetch egresses **directly** from the worker host.
+Ambient `HTTP_PROXY` / `HTTPS_PROXY` variables do **not** apply to them: the
+guarded client supplies an explicit transport, and httpx skips environment
+proxies whenever a custom transport is given. Routing asset egress through a
+proxy therefore requires `external_fetch_proxy_url`.
+
+When it is set, the proxy carries:
+
+| Path | Proxied by `external_fetch_proxy_url` |
+| --- | --- |
+| Image ingestion from URL | Yes |
+| Link metadata / preview | Yes |
+| Link site health check | Yes |
+| YouTube Data API metadata | Yes |
+| YouTube thumbnail sync | Yes |
+| Playwright screenshot route fulfillment | Yes |
+| Playwright browser out-of-band traffic | Yes, via the Chromium launch proxy |
+| `yt-dlp` media download | **No** — the subprocess inherits `HTTP_PROXY` / `HTTPS_PROXY` from the environment instead |
+| A consumer-supplied `youtube_metadata_fetcher` callback | **No** — it replaces the guarded fetch entirely |
+| A consumer-supplied `SyncAssetIngestionService(request_session=...)` | **No** — the injected client short-circuits the guarded builder, so neither the proxy nor `external_fetch_proxy_required` applies |
+
+Set both `external_fetch_proxy_url` and the ambient proxy variables when
+`youtube_download_enabled` is on and all egress must take the same path. The
+last two rows are consumer-owned override seams: a project that supplies its
+own fetcher or session is responsible for that path's egress.
+
+**Proxy mode changes what protects you.** A forward proxy performs the target's
+name resolution itself, so connect-time IP pinning cannot be retained:
+
+- Retained: the `http`/`https` scheme allowlist, `external_fetch_allowed_hosts`,
+  the pre-flight public-address check, redirect re-validation, and response size
+  caps. For `https` targets the TLS identity of the real target also survives —
+  the proxy sees only `CONNECT host:443` and cannot intercept without a trusted
+  certificate.
+- Exposed to the proxy: everything about an `http` target. The guard permits
+  `http`, and such a request is forwarded in absolute form, so the proxy sees
+  the full URL, headers and body and can rewrite the response. Combine the
+  proxy with an `https`-only upstream policy if that matters.
+- Delegated to the proxy: connect-time IP pinning and with it DNS-rebinding
+  containment. The in-process public-address check becomes advisory — a host
+  that resolves public for the worker but private inside the proxy's own DNS
+  view will be reached. Use a proxy that applies its own egress policy.
+
+The proxy endpoint itself is exempt from the private-address check, by exact
+`(host, port)` match against this setting only, so a loopback proxy works
+without relaxing `external_fetch_allow_private_networks`.
+
+Failure is closed: once a proxy is configured there is no direct-connection
+fallback, so an unreachable proxy, a refused `CONNECT`, or a `407` fails the
+fetch rather than egressing directly. Note that a dead proxy consumes the full
+image-download retry budget before the error surfaces.
+
+If the deployment can instead place the worker inside the proxy's network
+namespace or container network, prefer that: it covers `yt-dlp` and Chromium
+uniformly and keeps connect-time IP pinning intact, because no HTTP proxy sits
+in the path.
 
 ## Screenshot Worker Security
 

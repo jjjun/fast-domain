@@ -163,12 +163,31 @@ For production:
   public TCP egress and blocks loopback, RFC1918, link-local, metadata-service,
   private control-plane, UDP, and WebSocket destinations
 
-For asset fetches, fast-domain uses a guarded transport that resolves and
-validates the target host at TCP connect time, then connects to the validated IP
-while preserving the original hostname for HTTP `Host`, TLS SNI, and certificate
+For asset fetches, fast-domain uses a guarded transport that, unless
+`config.assets.external_fetch_proxy_url` is set, resolves and validates the
+target host at TCP connect time, then connects to the validated IP while
+preserving the original hostname for HTTP `Host`, TLS SNI, and certificate
 verification. This covers link metadata, link site checks, YouTube metadata,
 thumbnail sync, image ingestion from URL, and Playwright screenshot route
 fulfillment.
+
+Guarded asset fetches egress **directly** by default. Ambient `HTTP_PROXY` /
+`HTTPS_PROXY` do not apply to them, because the guarded client supplies an
+explicit transport and httpx skips environment proxies in that case. To route
+asset egress through a VPN or filtering proxy, set
+`config.assets.external_fetch_proxy_url`, and set
+`config.assets.external_fetch_proxy_required=True` so a missing proxy stops the
+work instead of egressing directly. Note that `yt-dlp` downloads are a
+subprocess and follow the ambient variables instead, so set both when
+`youtube_download_enabled` is on.
+
+Proxy mode moves connect-time IP pinning and DNS-rebinding containment to the
+proxy: the target's name resolution happens there, so the in-process
+public-address check becomes advisory and a split-horizon DNS view inside the
+proxy can reach hosts the worker considers public. Use a proxy that enforces its
+own egress policy. Where the deployment can put the worker inside the proxy's
+network namespace or container network instead, prefer that — it covers
+`yt-dlp` and Chromium uniformly and keeps connect-time pinning intact.
 
 Screenshot workers also disable JavaScript by default and abort browser
 WebSockets. Chromium is launched with WebRTC and QUIC disabled, but deployment

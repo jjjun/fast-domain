@@ -78,6 +78,9 @@ class AssetConfig:
     external_fetch_allowed_hosts: list[str] | None = field(default=None)
     external_fetch_max_redirects: int = field(default=5)
     external_fetch_max_response_bytes: int = field(default=2 * 1024 * 1024)
+    # repr=False: the URL may carry proxy credentials as userinfo.
+    external_fetch_proxy_url: str | None = field(default=None, repr=False)
+    external_fetch_proxy_required: bool = field(default=False)
 
     # Screenshot sync
     screenshot_enabled: bool = field(default=False)
