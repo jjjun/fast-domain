@@ -9,7 +9,14 @@ incidents.
 
 - config: `src/fast_domain/info/config.py`
 - API: `src/fast_domain/info/api/routes.py`
-- service: `src/fast_domain/info/service.py`
+- service: `src/fast_domain/info/service.py` (収集全体の取りまとめと `RuntimeInfo` 組み立て)
+- collectors: `src/fast_domain/info/collectors.py` (assets filesystem / TaskLog 件数 / DB 情報)
+- runtime tools: `src/fast_domain/info/runtime_tools.py` (`yt-dlp` / `ffmpeg` / `ffprobe` の解決と version 判定)
+- file descriptors: `src/fast_domain/info/file_descriptors.py` (`GET /info/fds` の fd / socket 集計)
+- cache: `src/fast_domain/info/cache.py` (全体レスポンス cache と個別 cache の TTL)
+- models: `src/fast_domain/info/models.py` (内部 dataclass)
+- schemas: `src/fast_domain/info/schemas.py` (API レスポンススキーマ)
+- CLI: `src/fast_domain/info/cli.py`
 - tasks: `src/fast_domain/info/tasks/`
 
 ## feature の有効化

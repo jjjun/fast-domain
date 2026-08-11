@@ -296,7 +296,7 @@ selections into multiple requests.
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`
-- API: `src/fast_domain/assets/api/routes.py`
+- API: `src/fast_domain/assets/api/` (split by domain: `items.py`, `youtube.py`, `links.py`, `tags.py`, `media.py`)
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`

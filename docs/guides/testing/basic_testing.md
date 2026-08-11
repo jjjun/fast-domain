@@ -121,7 +121,9 @@ def test_api(db_test):
 
 - `docs/guides/testing_guide.md` は旧パス
 - 現在のテスト入口は `docs/guides/testing/README.md`
-- 現行の auth / testing helper 名は `tests/conftest.py` と `src/fast_domain/testing.py` を参照する
+- 現行の auth / testing helper 名は `tests/conftest.py` と `src/fast_domain/testing/`
+  を参照する。`testing` は単一モジュールではなくパッケージで、`auth.py` / `clients.py` /
+  `fixtures.py` / `requests.py` / `users.py` に分かれている
 
 ## 関連ドキュメント
 

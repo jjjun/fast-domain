@@ -1,6 +1,9 @@
 # Assets API And Lifecycle
 
-This page describes the current API surface implemented in `src/fast_domain/assets/api/routes.py`.
+This page describes the current API surface implemented in `src/fast_domain/assets/api/`.
+The router is split by domain: `items.py`, `youtube.py`, `links.py`, `tags.py`,
+and `media.py`, with shared helpers in `common.py`. `src/fast_domain/assets/api/__init__.py`
+exposes them as `ROUTERS`.
 
 ## API Surface
 
