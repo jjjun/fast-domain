@@ -4,8 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 from repom.database import get_reusable_sync_transaction
 
+from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
+from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.registry import refresh_task_registry
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.service import get_cron_configured_tasks
@@ -82,6 +84,43 @@ def cleanup_task_logs(c, retention_days: int = None, include_running: bool = Fal
         f"cutoff={result['cutoff']}"
     )
     return result
+
+
+def _get_declared_task_timeouts() -> dict[str, float]:
+    task_timeouts: dict[str, float] = {}
+    for task_name, task_obj in resolve_invoke_tasks(
+        package_names=fast_domain_config.get_arq_task_packages()
+    ):
+        arq_cron = getattr(task_obj, "arq_cron", None) or {}
+        arq_job = getattr(task_obj, "arq_job", None) or {}
+        timeout = arq_cron.get("timeout", arq_job.get("timeout"))
+        if timeout is None or isinstance(timeout, bool):
+            continue
+        try:
+            timeout_seconds = float(timeout)
+        except (TypeError, ValueError):
+            continue
+        if timeout_seconds > 0:
+            task_timeouts[task_name] = timeout_seconds
+    return task_timeouts
+
+
+@task(track=False)
+def reconcile_stale_task_logs(c):
+    """Finalize stale active TaskLogs when periodic reconciliation is enabled."""
+    if not fast_domain_config.tasks.enable_stale_task_reconciliation:
+        return {"enabled": False, "running_task_names": []}
+
+    running_task_names = TaskLogManager.get_running_task_names(
+        task_timeouts=_get_declared_task_timeouts(),
+        stale_timeout_grace_seconds=(
+            fast_domain_config.tasks.stale_task_timeout_grace_seconds
+        ),
+    )
+    return {
+        "enabled": True,
+        "running_task_names": sorted(running_task_names),
+    }
 
 
 def _format_cron_metadata(arq_cron: dict) -> str:

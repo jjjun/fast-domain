@@ -82,3 +82,21 @@ def mark_stale_process_log(log: TaskLog, *, now: datetime) -> None:
         f"Task '{log.task_name}' process with PID {log.pid} is no longer running; "
         "finalized stale TaskLog."
     )
+
+
+def mark_stale_timeout_log(
+    log: TaskLog,
+    *,
+    now: datetime,
+    timeout_seconds: float,
+    grace_seconds: float,
+) -> None:
+    """Finalize a TaskLog that exceeded its declared execution timeout."""
+    log.status = TaskStatus.error.value
+    log.finished_at = now
+    log.error_type = "StaleTaskTimeout"
+    log.message = (
+        f"Task '{log.task_name}' exceeded its declared timeout of "
+        f"{timeout_seconds:g} seconds plus {grace_seconds:g} seconds grace; "
+        "finalized stale TaskLog."
+    )

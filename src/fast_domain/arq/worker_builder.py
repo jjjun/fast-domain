@@ -8,6 +8,7 @@ from arq import cron
 from arq.worker import func as arq_func
 
 from fast_domain.arq.invoke_bridge import (
+    create_invoke_cron_task,
     register_invoke_task_crons,
     register_invoke_task_jobs,
     register_invoke_task_random,
@@ -86,6 +87,8 @@ def build_registry(
         registry,
         tasks=resolved_tasks,
     )
+    if fast_domain_config.tasks.enable_stale_task_reconciliation:
+        _register_stale_task_reconciliation_cron(registry)
     register_invoke_task_random(
         registry,
         tasks=resolved_tasks,
@@ -95,6 +98,19 @@ def build_registry(
         tasks=resolved_tasks,
     )
     return registry
+
+
+def _register_stale_task_reconciliation_cron(registry: WorkerRegistry) -> None:
+    from fast_domain.invoke.tasks.tasks import reconcile_stale_task_logs
+
+    registry.cron(
+        create_invoke_cron_task(
+            "tasks.reconcile-stale-task-logs",
+            reconcile_stale_task_logs,
+        ),
+        name="tasks.reconcile-stale-task-logs",
+        minute=set(range(0, 60, 5)),
+    )
 
 
 def build_worker_settings(

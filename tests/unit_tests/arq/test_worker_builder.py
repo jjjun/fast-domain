@@ -12,6 +12,7 @@ from fast_domain.arq.worker_builder import (
     build_worker_settings,
 )
 from fast_domain.arq.worker_definitions import CronDefinition
+from fast_domain.config import config
 from fast_domain.invoke import task
 
 
@@ -373,6 +374,27 @@ def test_build_registry_auto_registers_invoke_task_crons_from_task_packages(monk
     assert register_random.call_args.kwargs["tasks"] == resolved_tasks
     register_jobs.assert_called_once()
     assert register_jobs.call_args.kwargs["tasks"] == resolved_tasks
+
+
+def test_build_registry_does_not_register_stale_task_reconciliation_when_disabled(
+    monkeypatch,
+):
+    original_enabled = config.tasks.enable_stale_task_reconciliation
+    config.tasks.enable_stale_task_reconciliation = False
+
+    try:
+        monkeypatch.setattr(
+            "fast_domain.arq.worker_builder.load_arq_definition_modules",
+            lambda module_names: [],
+        )
+
+        registry = build_registry([], ["fast_domain.invoke.tasks"])
+
+        assert "tasks.reconcile-stale-task-logs" not in {
+            cron_job.name for cron_job in registry.cron_jobs
+        }
+    finally:
+        config.tasks.enable_stale_task_reconciliation = original_enabled
 
 
 def test_build_registry_uses_arq_task_packages_by_default(monkeypatch):

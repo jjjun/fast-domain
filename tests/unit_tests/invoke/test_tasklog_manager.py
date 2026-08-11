@@ -1457,6 +1457,35 @@ class TestTaskLogManagerGetRunningTaskNames:
             assert log.status == TaskStatus.queued.value
             assert log.finished_at is None
 
+    def test_get_running_task_names_finalizes_log_past_declared_timeout(self):
+        """Logs past their declared timeout are finalized without a process probe."""
+        _reset_task_logs_table()
+        now = datetime.now(timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="timed_out_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=0,
+                    started_at=now - timedelta(seconds=121),
+                )
+            )
+
+        running_names = TaskLogManager.get_running_task_names(
+            task_timeouts={"timed_out_task": 60},
+            stale_timeout_grace_seconds=60,
+        )
+
+        assert "timed_out_task" not in running_names
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(task_name="timed_out_task").one()
+            assert log.status == TaskStatus.error.value
+            assert log.finished_at is not None
+            assert log.error_type == "StaleTaskTimeout"
+
 
 class TestTaskLogManagerIntegration:
     """Integration tests for TaskLogManager"""

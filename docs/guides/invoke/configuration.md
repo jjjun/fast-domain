@@ -21,6 +21,8 @@ class TaskConfig:
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)
+    enable_stale_task_reconciliation: bool = field(default=False)
+    stale_task_timeout_grace_seconds: float = field(default=60.0)
 ```
 
 ## 推奨: task_packages（パッケージベース）
@@ -281,6 +283,23 @@ config.tasks.task_log_retention_days = 15
 
 CLI からは `--retention-days` で一時的にオーバーライドできます。
 `--include-running` は CLI からの既定値で、定期 cron 実行では引数既定値のままとなります。
+
+## Stale TaskLog reconciliation
+
+Set `enable_stale_task_reconciliation` to enable the built-in
+`tasks.reconcile-stale-task-logs` cron task. It runs every five minutes and
+reuses normal active-task reconciliation to finalize logs whose ARQ job or
+recorded process is no longer active.
+
+```python
+config.tasks.enable_stale_task_reconciliation = True
+config.tasks.stale_task_timeout_grace_seconds = 60.0
+```
+
+For tasks that declare an ARQ timeout, a running TaskLog older than the timeout
+plus `stale_task_timeout_grace_seconds` is finalized even when no process or
+ARQ job identifier can be checked. Keep the grace period large enough for
+normal cancellation and shutdown handling.
 
 ### namespace_name
 

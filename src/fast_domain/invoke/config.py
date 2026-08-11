@@ -31,6 +31,8 @@ class TaskConfig:
     check_duplicate: bool = field(default=True)
     block_without_psutil: bool = field(default=True)
     task_log_retention_days: int = field(default=30)
+    enable_stale_task_reconciliation: bool = field(default=False)
+    stale_task_timeout_grace_seconds: float = field(default=60.0)
 
     def get_task_packages(self) -> list[str]:
         """タスクパッケージを取得（repom discovery 用）

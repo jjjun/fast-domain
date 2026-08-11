@@ -244,6 +244,9 @@ run `arq_cron` task bodies or deferred `arq_random` task bodies that were queued
 before the worker started. Tasks with `api_enabled=True` remain available through
 their on-demand `invoke_task:*` job names.
 
+When `config.tasks.enable_stale_task_reconciliation = True`, the built-in
+`tasks.reconcile-stale-task-logs` cron task runs every five minutes.
+
 ## Cron Parameters
 
 `arq_cron` can include fixed task parameters:

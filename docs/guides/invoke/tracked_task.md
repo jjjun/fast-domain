@@ -202,6 +202,16 @@ def hook_config(config):
     return config
 ```
 
+## Periodic stale TaskLog reconciliation
+
+Enable `config.tasks.enable_stale_task_reconciliation` to run the built-in
+`tasks.reconcile-stale-task-logs` cron task every five minutes. It reconciles
+active TaskLogs even when no task-status API request arrives. For a task with a
+declared ARQ timeout, a running log older than that timeout plus
+`config.tasks.stale_task_timeout_grace_seconds` is finalized before process
+probing, which also covers hosts without `psutil` and scheduled logs without an
+ARQ job id.
+
 ## message 保存設定
 
 `config.tasks.enable_message_logging` で stdout/stderr を `TaskLog.message` に保存するかを切り替えます。

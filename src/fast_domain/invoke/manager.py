@@ -29,6 +29,7 @@ from fast_domain.invoke.stale_detection import (
     get_arq_job_statuses,
     mark_stale_arq_log,
     mark_stale_process_log,
+    mark_stale_timeout_log,
 )
 from fast_domain.redaction import sanitize_traceback
 
@@ -545,16 +546,26 @@ class TaskLogManager:
                 log.finished_at = now
 
     @staticmethod
-    def get_running_task_names() -> set:
+    def get_running_task_names(
+        *,
+        task_timeouts: Mapping[str, Any] | None = None,
+        stale_timeout_grace_seconds: Any = 0,
+    ) -> set:
         """Return a set of task names whose processes are verified to be still running.
 
         For performance, this checks only the latest running log per task name,
         then validates the process via psutil and clears stale flags automatically.
 
+        ``task_timeouts`` maps task names to declared ARQ timeouts. A running
+        log older than its timeout plus the configured grace period is finalized
+        before ARQ or process reconciliation.
+
         Returns:
             set: Set of task names confirmed as still running
         """
         active_statuses = (TaskStatus.queued.value, TaskStatus.running.value)
+        resolved_task_timeouts = task_timeouts or {}
+        grace_seconds = _coerce_positive_seconds(stale_timeout_grace_seconds) or 0.0
         try:
             with TaskLogManager._get_db_session() as session:
                 latest_active_ids = (
@@ -575,6 +586,26 @@ class TaskLogManager:
                     log.arq_job_id for log in logs if log.arq_job_id
                 )
                 for log in logs:
+                    timeout_seconds = _coerce_positive_seconds(
+                        resolved_task_timeouts.get(log.task_name)
+                    )
+                    if (
+                        timeout_seconds is not None
+                        and log.status == TaskStatus.running.value
+                        and log.started_at is not None
+                        and (
+                            _ensure_aware_utc(now) - _ensure_aware_utc(log.started_at)
+                        ).total_seconds()
+                        > timeout_seconds + grace_seconds
+                    ):
+                        mark_stale_timeout_log(
+                            log,
+                            now=now,
+                            timeout_seconds=timeout_seconds,
+                            grace_seconds=grace_seconds,
+                        )
+                        continue
+
                     if log.arq_job_id:
                         arq_status = arq_statuses[log.arq_job_id]
                         if arq_status in ACTIVE_ARQ_JOB_STATUSES:
