@@ -66,6 +66,8 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Assets Configuration](./assets/configuration.md)
 - [Assets API And Lifecycle](./assets/api_and_lifecycle.md)
 - [Upload Field Resolution](./assets/upload_field_resolution.md)
+- [Balanced Fetch Guide](./assets/balanced_fetch_guide.md)
+- [YouTube Thumbnail Client Guide](./assets/youtube_thumbnail_client_guide.md)
 - [Assets Testing](./testing/assets_testing.md)
 
 ### auth を触るとき
@@ -74,6 +76,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Client Guide](./auth/client_guide.md)
 - [Default User Creation](./auth/default_user_creation.md)
 - [Implementation Check](./auth/implementation_check.md)
+- [Auth Migration](./auth/migration.md)
 - [Testing Guide](./testing/README.md)
 
 ### invoke を触るとき
@@ -89,6 +92,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 
 - [Arq Guide](./arq/README.md)
 - [Arq Integration](./arq/arq_integration.md)
+- [Arq Registry / `arq_defs`](./arq/arq_registry_and_defs.md)
 - [Redis Docker](./arq/redis_docker.md)
 - [PostgreSQL / pgAdmin Docker](./postgres_docker.md)
 
@@ -134,4 +138,4 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
 - 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
 
-Last updated: 2026-07-24
+Last updated: 2026-08-11

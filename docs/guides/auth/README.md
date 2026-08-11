@@ -434,10 +434,15 @@ failure when Google signup is enabled because it is provisioned instead.
 
 The link model intentionally does not inherit from fastapi-users'
 `SQLAlchemyBaseOAuthAccountTable`. That table requires provider access-token
-storage, while this flow receives only an ID token and stores no access token,
-refresh token, or provider token expiration. An authorization code flow for
-Google API access and refresh tokens is a separate future design and can revisit
-that integration deliberately.
+storage, while both Google routes keep only an ID token and store no access
+token, refresh token, or provider token expiration. This includes the
+authorization code route described above: it performs the exchange server-side
+but discards everything except the ID token.
+
+Obtaining and retaining Google API access and refresh tokens, so the server can
+later call Google APIs on the user's behalf, is a separate future design. That
+is the piece not yet built, not the code exchange itself, and it can revisit
+this integration deliberately.
 
 ## HS256 And RS256
 
