@@ -43,6 +43,7 @@ from fast_domain.assets.services.url_fetch_guard import (
     validate_external_redirect_url,
 )
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 
 logger = logging.getLogger(__name__)
 
@@ -448,6 +449,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
 
         try:
             with build_guarded_httpx_client(
+                profile=EGRESS_PROFILE_ASSETS,
                 timeout=15,
                 follow_redirects=False,
                 allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,

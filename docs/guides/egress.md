@@ -1,0 +1,49 @@
+# Egress Guide
+
+`fast_domain.egress` is a shared subsystem, not a declared feature. It controls
+the route an outbound HTTP request takes; it does not enable routes, tasks, or
+models.
+
+## Layers and profiles
+
+Asset fetches use three layers: URL admission, connect-time IP pinning, and
+egress routing. Auth uses route-only clients because its Google endpoints are
+operator-configured rather than user supplied. Route-only clients always install
+an explicit transport, so they do not consult ambient `HTTP_PROXY` or
+`HTTPS_PROXY` values.
+
+Profiles are opt-in per path. Supported names are `assets` and `auth`. A missing
+profile is direct egress; profiles never inherit from a global default. Configure
+one explicitly when needed:
+
+```python
+from fast_domain.egress.config import EgressProfile
+
+config.egress.profiles["assets"] = EgressProfile(
+    proxy_url="http://127.0.0.1:8888",
+    proxy_required=True,
+)
+```
+
+The legacy `AssetConfig.external_fetch_proxy_url` and
+`external_fetch_proxy_required` fields remain supported for assets only. Their
+effective values are mirrored to the assets egress profile at initialization.
+
+## Coverage
+
+| Path | Profile | Guarded | Proxy capable |
+| --- | --- | --- | --- |
+| Asset URL fetches and screenshots | `assets` | Yes | Yes |
+| YouTube metadata and thumbnails | `assets` | Yes | Yes |
+| `yt-dlp` media downloads | `assets` | N/A | Yes, through child environment |
+| Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
+| Auth doctor JWKS probe | None | No | Direct only |
+
+fast-domain passes the assets proxy to the `yt-dlp` child process itself. Do not
+set process-wide proxy variables to configure fast-domain egress: they can alter
+unrelated libraries. The invoke subprocess runner intentionally remains outside
+this model because it executes consumer task code.
+
+Non-HTTP infrastructure connections, including PostgreSQL, Redis (including
+`auth.login_rate_limit_redis_url`), and arq, are outside the egress model and
+are never affected by profiles.

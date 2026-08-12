@@ -13,6 +13,8 @@ import httpx
 import jwt
 
 from fast_domain.auth.config import AuthConfig
+from fast_domain.egress.config import EGRESS_PROFILE_AUTH
+from fast_domain.egress.httpx_client import build_routed_async_httpx_client
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +58,10 @@ _jwks_locks: dict[str, asyncio.Lock] = {}
 
 
 async def _fetch_google_jwks(url: str) -> dict[str, Any]:
-    async with httpx.AsyncClient() as client:
+    async with build_routed_async_httpx_client(
+        profile=EGRESS_PROFILE_AUTH,
+        timeout=GOOGLE_HTTP_TIMEOUT_SECONDS,
+    ) as client:
         response = await client.get(url, timeout=GOOGLE_HTTP_TIMEOUT_SECONDS)
         response.raise_for_status()
         return response.json()

@@ -26,6 +26,7 @@ from fast_domain.assets.services.url_fetch_guard import (
 )
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 _USER_AGENT = (
@@ -187,6 +188,7 @@ class LinkStrategy(AssetTypeStrategy):
         }
 
         async with build_guarded_async_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
             timeout=self.timeout,
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,

@@ -13,12 +13,16 @@ import pytest
 
 from fast_domain.assets.services.guarded_httpx import ProxyRequiredError
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
 
 
 @pytest.fixture
 def proxy_required_but_missing(monkeypatch):
-    monkeypatch.setattr(fast_domain_config.assets, "external_fetch_proxy_url", None)
-    monkeypatch.setattr(fast_domain_config.assets, "external_fetch_proxy_required", True)
+    monkeypatch.setitem(
+        fast_domain_config.egress.profiles,
+        EGRESS_PROFILE_ASSETS,
+        EgressProfile(proxy_required=True),
+    )
 
 
 @pytest.mark.asyncio
@@ -75,3 +79,27 @@ def test_screenshot_capture_does_not_swallow_it(proxy_required_but_missing):
     client = PlaywrightScreenshotCaptureClient()
     with pytest.raises(ProxyRequiredError):
         client.capture("https://example.com/")
+
+
+def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch):
+    from unittest.mock import Mock
+
+    from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadMode
+    from fast_domain.assets.services.youtube_download_service import (
+        YoutubeDownloadService,
+    )
+
+    youtube = Mock(
+        asset_item_id=1,
+        download_requested=True,
+        download_mode=YoutubeDownloadMode.NORMAL,
+    )
+    service = YoutubeDownloadService.__new__(YoutubeDownloadService)
+    service.session = Mock()
+    service.download_client = Mock()
+    service.download_client.download.side_effect = ProxyRequiredError("proxy required")
+    monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(service, "_mark_download_processing", lambda model: None)
+
+    with pytest.raises(ProxyRequiredError):
+        service._download_model(youtube)

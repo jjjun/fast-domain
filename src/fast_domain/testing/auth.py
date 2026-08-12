@@ -74,8 +74,8 @@ def mock_google_token_endpoint(
     requests: list[tuple[str, dict[str, str]]] = []
 
     class MockAsyncClient:
-        def __init__(self, *, timeout: float) -> None:
-            self.timeout = timeout
+        def __init__(self, **kwargs: object) -> None:
+            self.timeout = kwargs.get("timeout")
 
         async def __aenter__(self) -> MockAsyncClient:
             return self
@@ -88,8 +88,8 @@ def mock_google_token_endpoint(
             return handler(url, data)
 
     monkeypatch.setattr(
-        "fast_domain.auth.api.routes.google.httpx.AsyncClient",
-        MockAsyncClient,
+        "fast_domain.auth.api.routes.google.build_routed_async_httpx_client",
+        lambda **_kwargs: MockAsyncClient(),
     )
     return requests
 

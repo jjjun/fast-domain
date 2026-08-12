@@ -16,10 +16,12 @@ from fast_domain.assets.services.guarded_httpx import (
     ProxyRequiredError,
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
-    resolve_external_fetch_proxy,
 )
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.policy import resolve_profile
+from fast_domain.egress.proxy import resolve_egress_proxy
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,7 @@ def _chromium_launch_kwargs() -> dict[str, Any]:
         "headless": True,
         "args": _CHROMIUM_NETWORK_HARDENING_ARGS,
     }
-    resolved = resolve_external_fetch_proxy()
+    resolved = resolve_egress_proxy(resolve_profile(EGRESS_PROFILE_ASSETS))
     if resolved is not None:
         proxy: dict[str, str] = {"server": resolved.server}
         if resolved.username is not None:
@@ -258,7 +260,7 @@ class PlaywrightScreenshotCaptureClient:
             route.abort()
             return
         cfg = fast_domain_config.assets
-        with build_guarded_httpx_client(timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
+        with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
             with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
                 body = b"" if method == "HEAD" else self._read_body(response, max_bytes=cfg.external_fetch_max_response_bytes)
                 route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)
@@ -269,7 +271,7 @@ class PlaywrightScreenshotCaptureClient:
             await route.abort()
             return
         cfg = fast_domain_config.assets
-        async with build_guarded_async_httpx_client(timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
+        async with build_guarded_async_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
             async with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
                 body = b"" if method == "HEAD" else await self._read_body_async(response, max_bytes=cfg.external_fetch_max_response_bytes)
                 await route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)

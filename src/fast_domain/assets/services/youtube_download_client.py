@@ -11,6 +11,8 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
 )
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.subprocess_env import build_subprocess_egress_env
 
 
 @dataclass
@@ -140,6 +142,7 @@ class YoutubeDlpDownloadClient:
                 capture_output=True,
                 text=True,
                 timeout=cfg.youtube_download_timeout_seconds,
+                env=build_subprocess_egress_env(EGRESS_PROFILE_ASSETS),
             )
         except FileNotFoundError as exc:
             raise RuntimeError(

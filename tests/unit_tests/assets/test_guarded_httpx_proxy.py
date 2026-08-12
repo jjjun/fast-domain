@@ -14,42 +14,38 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from fast_domain.assets.config import AssetConfig
 from fast_domain.assets.services.guarded_httpx import (
     ProxyRequiredError,
     _GuardedAsyncBackend,
     _GuardedSyncBackend,
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
-    redact_proxy_url,
-    resolve_external_fetch_proxy,
 )
 from fast_domain.assets.services.url_fetch_guard import UnsafeExternalUrlError
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
+from fast_domain.egress.proxy import redact_proxy_url, resolve_egress_proxy
 
 # --------------------------------------------------------------------------
-# resolve_external_fetch_proxy
+# resolve_egress_proxy
 # --------------------------------------------------------------------------
 
 
 def test_proxy_is_unset_by_default():
-    assert resolve_external_fetch_proxy(AssetConfig()) is None
+    assert resolve_egress_proxy(EgressProfile()) is None
 
 
 def test_required_without_url_fails_closed():
-    cfg = AssetConfig(external_fetch_proxy_required=True)
-    with pytest.raises(ProxyRequiredError, match="external_fetch_proxy_required"):
-        resolve_external_fetch_proxy(cfg)
+    with pytest.raises(ProxyRequiredError, match="proxy is required"):
+        resolve_egress_proxy(EgressProfile(proxy_required=True))
 
 
 def test_blank_url_is_treated_as_unset():
-    assert resolve_external_fetch_proxy(AssetConfig(external_fetch_proxy_url="   ")) is None
+    assert resolve_egress_proxy(EgressProfile(proxy_url="   ")) is None
 
 
 def test_resolves_host_and_port():
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://127.0.0.1:8888")
-    )
+    resolved = resolve_egress_proxy(EgressProfile(proxy_url="http://127.0.0.1:8888"))
     assert resolved is not None
     assert resolved.endpoint == ("127.0.0.1", 8888)
     assert resolved.server == "http://127.0.0.1:8888"
@@ -58,9 +54,7 @@ def test_resolves_host_and_port():
 def test_ipv6_proxy_url_keeps_brackets_but_reports_bare_endpoint():
     # urlparse strips the brackets; httpcore needs them back in the URL but
     # hands the bare form to the network backend as the origin host.
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://[::1]:8888")
-    )
+    resolved = resolve_egress_proxy(EgressProfile(proxy_url="http://[::1]:8888"))
     assert resolved is not None
     assert resolved.server == "http://[::1]:8888"
     assert resolved.endpoint == ("::1", 8888)
@@ -68,8 +62,8 @@ def test_ipv6_proxy_url_keeps_brackets_but_reports_bare_endpoint():
 
 def test_userinfo_becomes_proxy_authorization():
     # httpcore.Proxy silently drops userinfo embedded in the URL.
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://user:p%40ss@127.0.0.1:8888")
+    resolved = resolve_egress_proxy(
+        EgressProfile(proxy_url="http://user:p%40ss@127.0.0.1:8888")
     )
     assert resolved is not None
     assert resolved.username == "user"
@@ -84,7 +78,7 @@ def test_userinfo_becomes_proxy_authorization():
 )
 def test_unsupported_scheme_is_rejected(url):
     with pytest.raises(ProxyRequiredError, match="must be an http or https URL"):
-        resolve_external_fetch_proxy(AssetConfig(external_fetch_proxy_url=url))
+        resolve_egress_proxy(EgressProfile(proxy_url=url))
 
 
 # Every one of these is a shape that reaches the error path, so none of them
@@ -102,9 +96,9 @@ def test_unsupported_scheme_is_rejected(url):
     ],
 )
 def test_rejection_never_echoes_the_password(url):
-    cfg = AssetConfig(external_fetch_proxy_url=url)
+    cfg = EgressProfile(proxy_url=url)
     with pytest.raises(ProxyRequiredError) as excinfo:
-        resolve_external_fetch_proxy(cfg)
+        resolve_egress_proxy(cfg)
     assert "hunter2" not in str(excinfo.value)
     assert "***@" in str(excinfo.value)
 
@@ -119,15 +113,15 @@ def test_redact_proxy_url():
 
 
 def test_proxy_url_is_not_in_config_repr():
-    cfg = AssetConfig(external_fetch_proxy_url="http://user:secret@127.0.0.1:8888")
+    cfg = EgressProfile(proxy_url="http://user:secret@127.0.0.1:8888")
     assert "secret" not in repr(cfg)
 
 
 def test_resolved_proxy_repr_hides_credentials():
     # This object is a live local in every guarded client build, so it shows up
     # in any traceback rendered with frame locals.
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://user:hunter2@127.0.0.1:8888")
+    resolved = resolve_egress_proxy(
+        EgressProfile(proxy_url="http://user:hunter2@127.0.0.1:8888")
     )
     assert "hunter2" not in repr(resolved)
     assert "user" not in repr(resolved)
@@ -136,8 +130,8 @@ def test_resolved_proxy_repr_hides_credentials():
 def test_empty_username_still_sends_credentials():
     # A token-style proxy. Dropping the password would contact the proxy
     # unauthenticated and fail with an opaque 407.
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://:hunter2@127.0.0.1:8888")
+    resolved = resolve_egress_proxy(
+        EgressProfile(proxy_url="http://:hunter2@127.0.0.1:8888")
     )
     assert resolved is not None
     assert resolved.proxy.headers == [(b"Proxy-Authorization", b"Basic Omh1bnRlcjI=")]
@@ -145,8 +139,8 @@ def test_empty_username_still_sends_credentials():
 
 def test_non_ascii_password_is_sent_as_utf8():
     # RFC 7617 allows UTF-8; httpcore rejects non-ASCII str credentials.
-    resolved = resolve_external_fetch_proxy(
-        AssetConfig(external_fetch_proxy_url="http://user:p%C3%A4ss@127.0.0.1:8888")
+    resolved = resolve_egress_proxy(
+        EgressProfile(proxy_url="http://user:p%C3%A4ss@127.0.0.1:8888")
     )
     assert resolved is not None
     assert resolved.password == "päss"
@@ -156,9 +150,9 @@ def test_non_ascii_password_is_sent_as_utf8():
 def test_non_ascii_hostname_stays_on_the_error_contract():
     # httpcore raises TypeError, not ValueError, for non-ASCII URLs. Letting it
     # escape would defeat every `except ProxyRequiredError` guard.
-    cfg = AssetConfig(external_fetch_proxy_url="http://proýxy.example:8080")
+    cfg = EgressProfile(proxy_url="http://proýxy.example:8080")
     with pytest.raises(ProxyRequiredError):
-        resolve_external_fetch_proxy(cfg)
+        resolve_egress_proxy(cfg)
 
 
 # --------------------------------------------------------------------------
@@ -312,13 +306,27 @@ def no_target_dns(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", guarded)
 
 
-@pytest.fixture
-def proxy_config(monkeypatch):
+@pytest.fixture(params=("egress_profile", "legacy_assets"))
+def proxy_config(monkeypatch, request):
     def apply(url: str | None, *, required: bool = False):
-        monkeypatch.setattr(fast_domain_config.assets, "external_fetch_proxy_url", url)
-        monkeypatch.setattr(
-            fast_domain_config.assets, "external_fetch_proxy_required", required
-        )
+        if request.param == "egress_profile":
+            monkeypatch.setitem(
+                fast_domain_config.egress.profiles,
+                EGRESS_PROFILE_ASSETS,
+                EgressProfile(proxy_url=url, proxy_required=required),
+            )
+        else:
+            monkeypatch.delitem(
+                fast_domain_config.egress.profiles,
+                EGRESS_PROFILE_ASSETS,
+                raising=False,
+            )
+            monkeypatch.setattr(fast_domain_config.assets, "external_fetch_proxy_url", url)
+            monkeypatch.setattr(
+                fast_domain_config.assets,
+                "external_fetch_proxy_required",
+                required,
+            )
 
     return apply
 
@@ -326,7 +334,7 @@ def proxy_config(monkeypatch):
 def test_guarded_client_routes_through_the_proxy(proxy_config, no_target_dns):
     with _ProxyStub() as proxy:
         proxy_config(proxy.url)
-        with build_guarded_httpx_client(timeout=5.0) as client:
+        with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
             response = client.get("http://example.com/pic.png")
 
     assert response.status_code == 200
@@ -339,7 +347,7 @@ def test_guarded_client_routes_through_the_proxy(proxy_config, no_target_dns):
 async def test_guarded_async_client_routes_through_the_proxy(proxy_config, no_target_dns):
     with _ProxyStub() as proxy:
         proxy_config(proxy.url)
-        async with build_guarded_async_httpx_client(timeout=5.0) as client:
+        async with build_guarded_async_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
             response = await client.get("http://example.com/pic.png")
 
     assert response.status_code == 200
@@ -349,7 +357,7 @@ async def test_guarded_async_client_routes_through_the_proxy(proxy_config, no_ta
 def test_proxy_credentials_reach_the_proxy(proxy_config, no_target_dns):
     with _ProxyStub() as proxy:
         proxy_config(f"http://user:p%40ss@127.0.0.1:{proxy.port}")
-        with build_guarded_httpx_client(timeout=5.0) as client:
+        with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
             client.get("http://example.com/pic.png")
 
     assert proxy.requests  # reached the proxy, not the target
@@ -358,7 +366,7 @@ def test_proxy_credentials_reach_the_proxy(proxy_config, no_target_dns):
 def test_proxy_407_does_not_fall_back_to_a_direct_connection(proxy_config, no_target_dns):
     with _ProxyStub(status_line=b"HTTP/1.1 407 Proxy Authentication Required") as proxy:
         proxy_config(proxy.url)
-        with build_guarded_httpx_client(timeout=5.0) as client:
+        with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
             response = client.get("http://example.com/pic.png")
 
     # The 407 surfaces to the caller; crucially the no_target_dns fixture proves
@@ -374,7 +382,7 @@ def test_dead_proxy_fails_instead_of_egressing_directly(proxy_config, no_target_
     # The stub is now closed, so the proxy endpoint refuses connections.
     proxy_config(dead_url)
 
-    with build_guarded_httpx_client(timeout=5.0) as client:
+    with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
         with pytest.raises(httpx.ConnectError):
             client.get("http://example.com/pic.png")
 
@@ -382,11 +390,11 @@ def test_dead_proxy_fails_instead_of_egressing_directly(proxy_config, no_target_
 def test_required_proxy_raises_before_any_socket(proxy_config):
     proxy_config(None, required=True)
     with pytest.raises(ProxyRequiredError):
-        build_guarded_httpx_client(timeout=5.0)
+        build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0)
 
 
 @pytest.mark.asyncio
 async def test_required_proxy_raises_for_async_builder(proxy_config):
     proxy_config(None, required=True)
     with pytest.raises(ProxyRequiredError):
-        build_guarded_async_httpx_client(timeout=5.0)
+        build_guarded_async_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0)

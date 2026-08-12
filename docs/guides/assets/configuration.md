@@ -308,10 +308,10 @@ filtering.
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
 `external_fetch_proxy_url`
-: Optional forward proxy for every guarded asset fetch, for example `"http://127.0.0.1:8888"`. Only `http` and `https` are accepted; `socks5` is rejected at configuration time. Credentials may be supplied as userinfo (`http://user:pass@host:port`) and are sent as a `Proxy-Authorization` header. The default is `None`, which egresses directly. Setting this changes the SSRF posture — see [External Fetch Security](#external-fetch-security).
+: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_url` instead. It remains supported for one release. Only `http` and `https` are accepted; `socks5` is rejected at configuration time.
 
 `external_fetch_proxy_required`
-: Fails closed when no usable proxy is configured. With `True` and an empty `external_fetch_proxy_url`, building any guarded client raises `ProxyRequiredError` before a socket is opened, so a missing proxy stops the work instead of silently egressing directly. The error propagates out of the sync services rather than being recorded as a per-item failure, so it aborts the run instead of consuming every asset's retry budget. The default is `False`.
+: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable.
 
 `screenshot_enabled`
 : Enables Playwright-based link screenshot sync. The default is `False`.
@@ -431,14 +431,13 @@ When it is set, the proxy carries:
 | YouTube thumbnail sync | Yes |
 | Playwright screenshot route fulfillment | Yes |
 | Playwright browser out-of-band traffic | Yes, via the Chromium launch proxy |
-| `yt-dlp` media download | **No** — the subprocess inherits `HTTP_PROXY` / `HTTPS_PROXY` from the environment instead |
+| `yt-dlp` media download | Yes — fast-domain passes the configured assets proxy to the subprocess |
 | A consumer-supplied `youtube_metadata_fetcher` callback | **No** — it replaces the guarded fetch entirely |
 | A consumer-supplied `SyncAssetIngestionService(request_session=...)` | **No** — the injected client short-circuits the guarded builder, so neither the proxy nor `external_fetch_proxy_required` applies |
 
-Set both `external_fetch_proxy_url` and the ambient proxy variables when
-`youtube_download_enabled` is on and all egress must take the same path. Set
-`NO_PROXY` to exclude localhost and LAN destinations from the ambient proxy
-variables. These two rows are consumer-owned override seams: a project that
+Configure `config.egress.profiles["assets"]` instead of process-wide proxy
+variables. fast-domain passes that proxy to `yt-dlp`; process-wide variables
+can reroute unrelated paths, including authentication. These two rows are consumer-owned override seams: a project that
 supplies its own fetcher or session is responsible for that path's egress.
 
 **Proxy mode changes what protects you.** A forward proxy performs the target's

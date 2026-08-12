@@ -38,6 +38,7 @@ from fast_domain.assets.services.youtube_download_client import (
     sanitize_download_error,
 )
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.proxy import ProxyRequiredError
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +200,8 @@ class YoutubeDownloadService:
                     self._current_paths(youtube),
                 ),
             )
+        except ProxyRequiredError:
+            raise
         except Exception as exc:
             return rollback_mark_failure_and_return(
                 self.session,

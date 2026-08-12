@@ -36,6 +36,7 @@ from fast_domain.assets.services.sync_item_persistence import (
 )
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +146,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         )
         try:
             with build_guarded_httpx_client(
+                profile=EGRESS_PROFILE_ASSETS,
                 follow_redirects=False,
                 timeout=timeout,
                 allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,

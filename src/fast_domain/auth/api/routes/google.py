@@ -47,6 +47,8 @@ from fast_domain.auth.schemas import (
     RateLimitErrorResponse,
     TokenResponse,
 )
+from fast_domain.egress.config import EGRESS_PROFILE_AUTH
+from fast_domain.egress.httpx_client import build_routed_async_httpx_client
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +64,10 @@ async def _exchange_authorization_code(
     token_endpoint: str,
     exchange_data: dict[str, str],
 ) -> tuple[httpx.Response, Any]:
-    async with httpx.AsyncClient(timeout=GOOGLE_HTTP_TIMEOUT_SECONDS) as http_client:
+    async with build_routed_async_httpx_client(
+        profile=EGRESS_PROFILE_AUTH,
+        timeout=GOOGLE_HTTP_TIMEOUT_SECONDS,
+    ) as http_client:
         token_response = await http_client.post(token_endpoint, data=exchange_data)
     if token_response.status_code >= 500:
         return token_response, None

@@ -175,11 +175,10 @@ Guarded asset fetches egress **directly** by default. Ambient `HTTP_PROXY` /
 `HTTPS_PROXY` do not apply to them, because the guarded client supplies an
 explicit transport and httpx skips environment proxies in that case. To route
 asset egress through a VPN or filtering proxy, set
-`config.assets.external_fetch_proxy_url`, and set
-`config.assets.external_fetch_proxy_required=True` so a missing proxy stops the
-work instead of egressing directly. Note that `yt-dlp` downloads are a
-subprocess and follow the ambient variables instead, so set both when
-`youtube_download_enabled` is on.
+`config.egress.profiles["assets"]` to an `EgressProfile` with `proxy_url` and
+`proxy_required=True`. The legacy AssetConfig fields remain supported during the
+migration. `yt-dlp` receives this proxy in its child environment; do not set
+process-wide proxy variables for fast-domain.
 
 Proxy mode moves connect-time IP pinning and DNS-rebinding containment to the
 proxy: the target's name resolution happens there, so the in-process

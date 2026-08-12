@@ -33,6 +33,7 @@ from fast_domain.assets.services.url_fetch_guard import (
 )
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 from fast_domain.files import file_upload_service
 
@@ -185,6 +186,7 @@ class SyncAssetIngestionService:
             return self._get_with_redirect_guard_client(self.request_session, url)
 
         with build_guarded_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
             timeout=self.timeout_seconds,
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,

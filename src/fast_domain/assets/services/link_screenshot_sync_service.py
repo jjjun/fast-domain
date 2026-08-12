@@ -44,6 +44,7 @@ from fast_domain.assets.services.sync_item_persistence import (
 )
 from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 
 logger = logging.getLogger(__name__)
 
@@ -488,6 +489,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         cfg = fast_domain_config.assets
         with build_guarded_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
             timeout=cfg.screenshot_timeout_seconds,
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
@@ -517,6 +519,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         cfg = fast_domain_config.assets
         async with build_guarded_async_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
             timeout=cfg.screenshot_timeout_seconds,
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,

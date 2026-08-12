@@ -254,6 +254,10 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
 | `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL` | `config.assets.external_fetch_proxy_url` | Point guarded asset egress at a deployment-local forward proxy, e.g. a VPN sidecar. Blank or whitespace is ignored so it cannot clobber a hook-set value |
 | `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` | `config.assets.external_fetch_proxy_required` | Fail closed when no proxy is configured. Truthy values are `1`, `true`, `yes`, `on`; unset leaves the hook-set value alone |
+| `FAST_DOMAIN_EGRESS_ASSETS_PROXY_URL` | `config.egress.profiles["assets"].proxy_url` | Configure the assets egress profile without ambient proxy variables |
+| `FAST_DOMAIN_EGRESS_ASSETS_PROXY_REQUIRED` | `config.egress.profiles["assets"].proxy_required` | Require the configured assets proxy |
+| `FAST_DOMAIN_EGRESS_AUTH_PROXY_URL` | `config.egress.profiles["auth"].proxy_url` | Configure the auth egress profile explicitly |
+| `FAST_DOMAIN_EGRESS_AUTH_PROXY_REQUIRED` | `config.egress.profiles["auth"].proxy_required` | Require the configured auth proxy |
 | `FAST_DOMAIN_ARQ_WORKER_MODULE` | `config.arq.worker_module` | Switch the worker module used by invoke tasks |
 | `FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START` | `config.db.postgres_docker_auto_start` | Explicitly enable or disable PostgreSQL Docker bootstrap |
 | `FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT` | `config.db.postgres_docker_start_timeout` | Set the PostgreSQL Docker readiness timeout in seconds |

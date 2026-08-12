@@ -13,6 +13,7 @@ from fast_domain.config_hooks.auth import apply_auth_rs256_config
 from fast_domain.config_hooks.docker_autostart import (
     apply_docker_autostart_env_overrides,
 )
+from fast_domain.config_hooks.egress import apply_egress_env_overrides
 from fast_domain.config_hooks.model import apply_model_settings
 from fast_domain.config_hooks.server import apply_server_env_overrides
 
@@ -102,6 +103,7 @@ def hook_config(config: dataclass) -> dataclass:
 
     apply_server_env_overrides(config)
     apply_asset_env_overrides(config)
+    apply_egress_env_overrides(config)
     apply_docker_autostart_env_overrides(config)
     _apply_repom_env_overrides(config)
     apply_model_settings(config)

@@ -15,6 +15,7 @@
 
 - [Architecture Vision](./architecture_vision.md)
 - [Config Hook Guide](./config_hook.md)
+- [Egress Guide](./egress.md)
 - [Feature Guide](./feature/README.md)
 
 ### テストを書くとき

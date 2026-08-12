@@ -12,6 +12,7 @@ from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig
 from fast_domain.db.config import DatabaseConfig
+from fast_domain.egress.config import KNOWN_EGRESS_PROFILES, EgressConfig, EgressProfile
 from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.feature_registry import (
     DEFAULT_FEATURE_DECLARATIONS,
@@ -39,6 +40,7 @@ class FastDomainConfig(Config):
     ai: AiConfig = field(default_factory=AiConfig)
     errorlog: ErrorLogConfig = field(default_factory=ErrorLogConfig)
     security_check: SecurityCheckConfig = field(default_factory=SecurityCheckConfig)
+    egress: EgressConfig = field(default_factory=EgressConfig)
 
     docs_url: str | None = field(default="/docs")
     redoc_url: str | None = field(default="/redoc")
@@ -72,6 +74,19 @@ class FastDomainConfig(Config):
 
     def init(self) -> None:
         super().init()
+        assets_profile = self.egress.profiles.get("assets", EgressProfile())
+        assets_profile = EgressProfile(
+            proxy_url=self.assets.external_fetch_proxy_url or assets_profile.proxy_url,
+            proxy_required=(
+                self.assets.external_fetch_proxy_required or assets_profile.proxy_required
+            ),
+        )
+        self.egress.profiles["assets"] = assets_profile
+        self.assets.external_fetch_proxy_url = assets_profile.proxy_url
+        self.assets.external_fetch_proxy_required = assets_profile.proxy_required
+        for name in self.egress.profiles:
+            if name not in KNOWN_EGRESS_PROFILES:
+                raise RuntimeError(f"unknown egress profile: {name}")
         if self.auto_create_dirs:
             self._ensure_path_exists(
                 [
