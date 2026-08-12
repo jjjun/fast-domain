@@ -184,10 +184,15 @@ subprocess and follow the ambient variables instead, so set both when
 Proxy mode moves connect-time IP pinning and DNS-rebinding containment to the
 proxy: the target's name resolution happens there, so the in-process
 public-address check becomes advisory and a split-horizon DNS view inside the
-proxy can reach hosts the worker considers public. Use a proxy that enforces its
-own egress policy. Where the deployment can put the worker inside the proxy's
-network namespace or container network instead, prefer that — it covers
-`yt-dlp` and Chromium uniformly and keeps connect-time pinning intact.
+proxy can reach hosts the worker considers public. Use a proxy that enforces
+its own egress policy; see the Outbound Proxy section of the assets guide,
+`docs/guides/assets/configuration.md`, for the properties it must have. Where
+the deployment can put the worker inside the proxy's network namespace or
+container network instead, prefer that — it covers `yt-dlp` and Chromium
+uniformly and keeps connect-time pinning intact. This requires every other
+worker dependency to be reachable from inside that namespace. Opening
+the proxy firewall to reach host-published services removes the egress
+filtering that makes proxy mode safe in the first place.
 
 Screenshot workers also disable JavaScript by default and abort browser
 WebSockets. Chromium is launched with WebRTC and QUIC disabled, but deployment

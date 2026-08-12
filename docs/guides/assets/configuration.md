@@ -436,9 +436,10 @@ When it is set, the proxy carries:
 | A consumer-supplied `SyncAssetIngestionService(request_session=...)` | **No** — the injected client short-circuits the guarded builder, so neither the proxy nor `external_fetch_proxy_required` applies |
 
 Set both `external_fetch_proxy_url` and the ambient proxy variables when
-`youtube_download_enabled` is on and all egress must take the same path. The
-last two rows are consumer-owned override seams: a project that supplies its
-own fetcher or session is responsible for that path's egress.
+`youtube_download_enabled` is on and all egress must take the same path. Set
+`NO_PROXY` to exclude localhost and LAN destinations from the ambient proxy
+variables. These two rows are consumer-owned override seams: a project that
+supplies its own fetcher or session is responsible for that path's egress.
 
 **Proxy mode changes what protects you.** A forward proxy performs the target's
 name resolution itself, so connect-time IP pinning cannot be retained:
@@ -455,7 +456,11 @@ name resolution itself, so connect-time IP pinning cannot be retained:
 - Delegated to the proxy: connect-time IP pinning and with it DNS-rebinding
   containment. The in-process public-address check becomes advisory — a host
   that resolves public for the worker but private inside the proxy's own DNS
-  view will be reached. Use a proxy that applies its own egress policy.
+  view will be reached. Use a proxy that denies private and link-local
+  destinations, resolves target names with its own resolver, and enforces DNS
+  rebinding protection with no exempt hostnames. Relaxing any of these
+  safeguards, such as by configuring an outbound-subnet allowlist or exempt
+  hostname list, voids the containment delegated to the proxy.
 
 The proxy endpoint itself is exempt from the private-address check, by exact
 `(host, port)` match against this setting only, so a loopback proxy works
@@ -465,11 +470,17 @@ Failure is closed: once a proxy is configured there is no direct-connection
 fallback, so an unreachable proxy, a refused `CONNECT`, or a `407` fails the
 fetch rather than egressing directly. Note that a dead proxy consumes the full
 image-download retry budget before the error surfaces.
+A destination refused by proxy policy can likewise surface as a generic proxy
+`500` or timeout, indistinguishable from an ordinary asset download failure;
+check the proxy's own log when downloads begin failing after it is enabled.
 
 If the deployment can instead place the worker inside the proxy's network
 namespace or container network, prefer that: it covers `yt-dlp` and Chromium
 uniformly and keeps connect-time IP pinning intact, because no HTTP proxy sits
 in the path.
+This requires every other worker dependency to be reachable from inside that
+namespace. Opening the proxy firewall to reach host-published services removes
+the egress filtering that makes proxy mode safe in the first place.
 
 ## Screenshot Worker Security
 
