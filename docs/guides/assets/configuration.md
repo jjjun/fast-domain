@@ -398,8 +398,10 @@ By default, these fetches:
 This protection is intended to prevent SSRF through asset URLs. Consumer projects that need to fetch private URLs must explicitly opt in with `external_fetch_allow_private_networks=True` and should combine that with a narrow `external_fetch_allowed_hosts` list.
 
 Asset fetches use the guarded transport in
-`assets.services.guarded_httpx`. Unless `external_fetch_proxy_url` is set, the
-transport resolves and validates the target host at TCP connect time, then
+`assets.services.guarded_httpx`. Unless a proxy is configured for
+the `assets` egress profile, either directly or through the deprecated
+`external_fetch_proxy_url`, the transport resolves and validates the target
+host at TCP connect time, then
 connects to that validated IP while preserving the original hostname for HTTP
 `Host`, TLS SNI, and certificate verification. This reduces the DNS rebinding
 window for link metadata, link site checks, image ingestion from URL, YouTube
@@ -418,11 +420,12 @@ By default every guarded asset fetch egresses **directly** from the worker host.
 Ambient `HTTP_PROXY` / `HTTPS_PROXY` variables do **not** apply to them: the
 guarded client supplies an explicit transport, and httpx skips environment
 proxies whenever a custom transport is given. Routing asset egress through a
-proxy therefore requires `external_fetch_proxy_url`.
+proxy is done with `config.egress.profiles["assets"]`; the deprecated
+`external_fetch_proxy_*` settings still work for one release.
 
 When it is set, the proxy carries:
 
-| Path | Proxied by `external_fetch_proxy_url` |
+| Path | Proxied by the `assets` egress profile |
 | --- | --- |
 | Image ingestion from URL | Yes |
 | Link metadata / preview | Yes |
@@ -437,7 +440,9 @@ When it is set, the proxy carries:
 
 Configure `config.egress.profiles["assets"]` instead of process-wide proxy
 variables. fast-domain passes that proxy to `yt-dlp`; process-wide variables
-can reroute unrelated paths, including authentication. These two rows are consumer-owned override seams: a project that
+can reroute unrelated paths, including authentication.
+
+The last two rows above are consumer-owned override seams: a project that
 supplies its own fetcher or session is responsible for that path's egress.
 
 **Proxy mode changes what protects you.** A forward proxy performs the target's
