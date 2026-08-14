@@ -151,6 +151,36 @@ def test_capture_dedup_suppresses_same_message(monkeypatch):
         capture.stop()
 
 
+def test_capture_dedup_does_not_refresh_suppressed_timestamp(monkeypatch):
+    settings = SimpleNamespace(
+        queue_size=10,
+        batch_size=10,
+        flush_interval_seconds=1,
+        dedup_window_seconds=60,
+        secret_key_pattern="password|token",
+        redact_patterns=[],
+        environment_secret_keys=[],
+    )
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(settings)
+    try:
+        payload = {
+            "error_type": "ERROR",
+            "path": None,
+            "logger_name": "tasks.one",
+            "message": "repeated failure",
+        }
+        capture.submit(payload)
+        key = capture._dedup_key(payload)
+        submitted_at = capture._dedup[key]
+
+        capture.submit(payload)
+
+        assert capture._dedup[key] == submitted_at
+    finally:
+        capture.stop()
+
+
 def test_capture_dedup_evicts_oldest_entries_at_size_bound(monkeypatch):
     settings = SimpleNamespace(
         queue_size=10,

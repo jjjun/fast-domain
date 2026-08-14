@@ -161,32 +161,77 @@ class ErrorLogHandler(logging.Handler):
             self.capture.capture_log_record(record)
 
 
-class ErrorLogLogging:
-    def __init__(
-        self,
-        capture: ErrorLogCapture,
-        handler: ErrorLogHandler,
-        loggers: list[logging.Logger],
-    ):
-        self.capture = capture
-        self.handler = handler
+class _ErrorLogLoggingState:
+    def __init__(self, settings: Any, prefixes: tuple[str, ...]):
+        self.capture = ErrorLogCapture(settings)
+        self.prefixes = prefixes
+        self.handler = ErrorLogHandler(self.capture, prefixes)
+        self.loggers: list[logging.Logger] = []
+        self.holders = 0
+        self.update_loggers()
+
+    def update_loggers(self) -> None:
+        attachment_prefixes = _attachment_logger_prefixes(self.prefixes)
+        loggers = [logging.getLogger(prefix) for prefix in attachment_prefixes]
+        for logger in self.loggers:
+            if logger not in loggers:
+                logger.removeHandler(self.handler)
+        for logger in loggers:
+            if logger not in self.loggers:
+                logger.addHandler(self.handler)
         self.loggers = loggers
 
+
+class ErrorLogLogging:
+    def __init__(self, state: _ErrorLogLoggingState):
+        self._state = state
+        self._stopped = False
+
+    @property
+    def capture(self) -> ErrorLogCapture:
+        return self._state.capture
+
+    @property
+    def handler(self) -> ErrorLogHandler:
+        return self._state.handler
+
+    @property
+    def loggers(self) -> list[logging.Logger]:
+        return self._state.loggers
+
     def stop(self) -> None:
-        self.capture.stop()
-        for logger in self.loggers:
-            logger.removeHandler(self.handler)
+        global _errorlog_logging_state
+
+        if self._stopped:
+            return
+        self._stopped = True
+        self._state.holders -= 1
+        if self._state.holders:
+            return
+        self._state.capture.stop()
+        for logger in self._state.loggers:
+            logger.removeHandler(self._state.handler)
+        _errorlog_logging_state = None
+
+
+_errorlog_logging_state: _ErrorLogLoggingState | None = None
 
 
 def install_errorlog_logging(settings: Any) -> ErrorLogLogging:
     """Attach error-log capture to configured logging namespaces."""
-    capture = ErrorLogCapture(settings)
+    global _errorlog_logging_state
+
     prefixes = _resolve_capture_logger_prefixes(settings)
-    handler = ErrorLogHandler(capture, prefixes)
-    loggers = [logging.getLogger(prefix) for prefix in _attachment_logger_prefixes(prefixes)]
-    for logger in loggers:
-        logger.addHandler(handler)
-    return ErrorLogLogging(capture, handler, loggers)
+    if _errorlog_logging_state is None:
+        _errorlog_logging_state = _ErrorLogLoggingState(settings, prefixes)
+    else:
+        _errorlog_logging_state.prefixes = tuple(
+            dict.fromkeys((*_errorlog_logging_state.prefixes, *prefixes))
+        )
+        _errorlog_logging_state.handler.prefixes = _errorlog_logging_state.prefixes
+        _errorlog_logging_state.update_loggers()
+    _errorlog_logging_state.holders += 1
+    return ErrorLogLogging(_errorlog_logging_state)
 
 
 @asynccontextmanager

@@ -38,7 +38,12 @@ without the message digest. The deduplication map is bounded by
 
 When enabled, error logs are captured by the ASGI app, ARQ workers, managed
 invoke subprocesses, and direct invoke CLI execution through `TrackedExecutor`.
-Each execution context drains capture on shutdown before it exits.
+Installation is idempotent per process: repeated
+`install_errorlog_logging` calls share one capture and handler, and a later
+install merges additional `capture_logger_prefixes` into the shared handler.
+The first install's `ErrorLogConfig` governs the shared capture; later installs
+contribute only their prefixes. Each install receives a handle, and the final
+holder drains capture on shutdown before it exits.
 
 On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be

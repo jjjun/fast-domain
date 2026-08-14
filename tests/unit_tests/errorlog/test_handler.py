@@ -163,6 +163,56 @@ def test_handler_skips_errorlog_marked_records(capture):
     assert capture.queue.empty()
 
 
+def test_install_logging_reuses_capture_and_handler(monkeypatch):
+    prefix = "errorlog_test_idempotent"
+    logger = logging.getLogger(prefix)
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    first = install_errorlog_logging(_settings([prefix]))
+    second = install_errorlog_logging(_settings([prefix]))
+
+    try:
+        logger.warning("one record")
+
+        assert first.capture is second.capture
+        assert logger.handlers.count(first.handler) == 1
+        assert first.capture.queue.qsize() == 1
+    finally:
+        second.stop()
+        first.stop()
+
+
+def test_install_logging_adds_new_prefixes_to_shared_capture(monkeypatch):
+    first_prefix = "errorlog_test_first"
+    second_prefix = "errorlog_test_second"
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    first = install_errorlog_logging(_settings([first_prefix]))
+    second = install_errorlog_logging(_settings([second_prefix]))
+
+    try:
+        logging.getLogger(second_prefix).warning("second namespace")
+
+        assert first.capture.queue.get_nowait()["logger_name"] == second_prefix
+    finally:
+        second.stop()
+        first.stop()
+
+
+def test_stopping_second_install_keeps_first_capture_live(monkeypatch):
+    prefix = "errorlog_test_stop"
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    first = install_errorlog_logging(_settings([prefix]))
+    second = install_errorlog_logging(_settings([prefix]))
+
+    second.stop()
+    logging.getLogger(prefix).warning("still captured")
+
+    try:
+        assert first.capture.queue.get_nowait()["logger_name"] == prefix
+        assert not first.capture._stop.is_set()
+    finally:
+        first.stop()
+
+
 def test_install_captures_application_logger_and_removes_handlers_on_teardown(installed_errorlog):
     app, capture = installed_errorlog(["fast_domain", "myapp", "myapp.service"])
 

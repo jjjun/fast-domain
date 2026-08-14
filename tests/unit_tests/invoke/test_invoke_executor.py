@@ -1,5 +1,6 @@
 """Unit tests for Invoke TrackedExecutor."""
 
+import logging
 import os
 import sys
 from types import SimpleNamespace
@@ -631,3 +632,39 @@ def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
 
     assert len(records) == 1
     assert records[0] == "internal"
+
+
+def test_executor_and_app_share_live_errorlog_capture(db_test, monkeypatch):
+    from fast_domain import create_app
+    from fast_domain.config import config as app_config
+    from fast_domain.invoke import task
+
+    _reset_error_logs_table()
+    monkeypatch.setattr(app_config.errorlog, "enable", True)
+    monkeypatch.setattr(app_config.errorlog, "flush_interval_seconds", 0.01)
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+    config.errorlog = app_config.errorlog
+
+    @task
+    def server(ctx):
+        app = create_app()
+        app.state.errorlog_logging.stop()
+        logging.getLogger("fast_domain.server_shape").error("server shape error")
+
+    collection = Collection()
+    collection.add_task(server, name="server")
+    collection._fast_domain_config = config
+
+    TrackedExecutor(collection).execute(("server", {}))
+
+    with get_reusable_sync_transaction() as session:
+        records = session.query(ErrorLog).filter_by(
+            logger_name="fast_domain.server_shape"
+        ).all()
+
+    assert len(records) == 1
