@@ -2,6 +2,7 @@
 
 import os
 import sys
+from types import SimpleNamespace
 from typing import Dict
 from unittest.mock import Mock
 
@@ -9,6 +10,8 @@ import pytest
 from invoke import Collection, Context
 from repom.database import get_reusable_sync_transaction
 
+from fast_domain.errorlog.config import ErrorLogConfig
+from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke.executor import TrackedExecutor
 from fast_domain.invoke.manager import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -21,6 +24,12 @@ def _reset_task_logs_table() -> None:
     with get_reusable_sync_transaction() as session:
         TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
         TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+
+
+def _reset_error_logs_table() -> None:
+    with get_reusable_sync_transaction() as session:
+        ErrorLog.__table__.drop(bind=session.bind, checkfirst=True)
+        ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
 
 
 def _get_latest_task_log() -> Dict[str, object]:
@@ -67,6 +76,7 @@ def test_executor_creates_task_log():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -100,6 +110,7 @@ def test_executor_persists_structured_result():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -131,6 +142,7 @@ def test_executor_runs_async_task_body():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -162,6 +174,7 @@ def test_executor_captures_output():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -194,6 +207,7 @@ def test_executor_records_bounded_stream_truncation():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
     config.tasks.max_stored_message_chars = 64
@@ -226,6 +240,7 @@ def test_executor_records_error():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -262,6 +277,7 @@ def test_executor_tracks_multi_task_failure_per_task():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = True
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -321,6 +337,7 @@ def test_executor_blocks_duplicate_with_psutil():
         )
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -364,6 +381,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -409,6 +427,7 @@ def test_executor_allows_without_psutil_when_configured(
     monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -471,6 +490,7 @@ def test_executor_marks_is_running_false_on_error():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -502,6 +522,7 @@ def test_executor_without_task_name():
     _reset_task_logs_table()
 
     config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
@@ -514,3 +535,99 @@ def test_executor_without_task_name():
     executor.execute()
 
     assert _get_task_logs_count() == 0
+
+
+def test_executor_installs_and_stops_errorlog_capture(monkeypatch):
+    from fast_domain.invoke import task
+
+    logging_capture = Mock()
+    monkeypatch.setattr(
+        "fast_domain.errorlog.capture.install_errorlog_logging",
+        Mock(return_value=logging_capture),
+    )
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+    config.errorlog = SimpleNamespace(enable=True)
+
+    @task(track=True)
+    def sample_task(ctx):
+        return "done"
+
+    collection = Collection()
+    collection.add_task(sample_task, name="sample-task")
+    collection._fast_domain_config = config
+
+    TrackedExecutor(collection).execute(("sample-task", {}))
+
+    logging_capture.stop.assert_called_once()
+
+
+def test_executor_stops_errorlog_capture_after_task_failure(monkeypatch):
+    from fast_domain.invoke import task
+
+    logging_capture = Mock()
+    monkeypatch.setattr(
+        "fast_domain.errorlog.capture.install_errorlog_logging",
+        Mock(return_value=logging_capture),
+    )
+
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+    config.errorlog = SimpleNamespace(enable=True)
+
+    @task(track=True)
+    def failing_task(ctx):
+        raise RuntimeError("boom")
+
+    collection = Collection()
+    collection.add_task(failing_task, name="failing-task")
+    collection._fast_domain_config = config
+
+    with pytest.raises(RuntimeError, match="boom"):
+        TrackedExecutor(collection).execute(("failing-task", {}))
+
+    logging_capture.stop.assert_called_once()
+
+
+def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
+    from fast_domain.invoke import task
+
+    _reset_error_logs_table()
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+    config.errorlog = ErrorLogConfig(enable=True, flush_interval_seconds=0.01)
+
+    @task(track=True)
+    def failing_task(ctx):
+        raise RuntimeError("error log failure")
+
+    collection = Collection()
+    collection.add_task(failing_task, name="failing-task")
+    collection._fast_domain_config = config
+
+    with pytest.raises(RuntimeError, match="error log failure"):
+        TrackedExecutor(collection).execute(("failing-task", {}))
+
+    with get_reusable_sync_transaction() as session:
+        records = [
+            record.source
+            for record in session.query(ErrorLog).filter_by(
+                logger_name="fast_domain.invoke.tracking"
+            )
+        ]
+
+    assert len(records) == 1
+    assert records[0] == "internal"

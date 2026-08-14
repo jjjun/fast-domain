@@ -29,9 +29,16 @@ that guard intact avoids an error-log persistence failure generating more
 error-log records.
 
 Deduplication is local to each process. Within the configured deduplication
-window, records are grouped by error type, request path, and logger name. This
-keeps same-type failures from different task loggers distinct, while each worker
-process may still persist one matching record of its own.
+window, records are grouped by error type, request path, logger name, and a
+short digest of the redacted message. This suppresses repeats of the same
+failure while preserving distinct failures from one logger. Set
+`config.errorlog.dedup_key_strategy = "legacy"` to use the previous grouping
+without the message digest. The deduplication map is bounded by
+`config.errorlog.dedup_max_entries` and evicts the oldest entries first.
+
+When enabled, error logs are captured by the ASGI app, ARQ workers, managed
+invoke subprocesses, and direct invoke CLI execution through `TrackedExecutor`.
+Each execution context drains capture on shutdown before it exits.
 
 On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be

@@ -10,6 +10,7 @@ import traceback
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from hashlib import sha256
 from typing import Any
 
 from sqlalchemy.exc import OperationalError
@@ -23,7 +24,7 @@ class ErrorLogCapture:
     def __init__(self, settings: Any):
         self.settings = settings
         self.queue: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=settings.queue_size)
-        self._dedup: dict[tuple[str, str | None, str | None], float] = {}
+        self._dedup: dict[tuple[Any, ...], float] = {}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="fast-domain-errorlog", daemon=True)
         self._thread.start()
@@ -31,16 +32,13 @@ class ErrorLogCapture:
     def submit(self, payload: dict[str, Any]) -> None:
         if self._stop.is_set():
             return
-        key = (
-            payload["error_type"],
-            payload.get("path"),
-            payload.get("logger_name"),
-        )
+        key = self._dedup_key(payload)
         now = time.monotonic()
         self._prune_dedup(now)
         if now - self._dedup.get(key, 0) < self.settings.dedup_window_seconds:
             return
         self._dedup[key] = now
+        self._prune_dedup(now)
         try:
             self.queue.put_nowait(payload)
         except queue.Full:
@@ -56,6 +54,21 @@ class ErrorLogCapture:
             for key, submitted_at in self._dedup.items()
             if now - submitted_at < window
         }
+        max_entries = getattr(self.settings, "dedup_max_entries", self.settings.queue_size)
+        if max_entries >= 0 and len(self._dedup) > max_entries:
+            for _ in range(len(self._dedup) - max_entries):
+                del self._dedup[next(iter(self._dedup))]
+
+    def _dedup_key(self, payload: dict[str, Any]) -> tuple[Any, ...]:
+        key = (
+            payload["error_type"],
+            payload.get("path"),
+            payload.get("logger_name"),
+        )
+        if getattr(self.settings, "dedup_key_strategy", "message") == "legacy":
+            return key
+        message = str(payload.get("message") or "")
+        return (*key, sha256(message.encode()).hexdigest()[:16])
 
     def capture_request_exception(self, scope: Scope, request_id: str, exc: BaseException) -> None:
         self.submit(self._request_payload(scope, request_id, type(exc).__name__, str(exc), traceback.format_exc(), 500))

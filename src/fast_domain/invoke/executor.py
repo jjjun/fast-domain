@@ -42,55 +42,73 @@ class TrackedExecutor(Executor):
         *tasks: Union[str, Tuple[str, Dict[str, Any]], ParserContext],
     ) -> Dict[Task, Result]:
         """Execute invoke tasks with per-task TaskLog tracking."""
-        debug("Examining top level tasks {!r}".format([x for x in tasks]))
-        calls = self.normalize(tasks)
-        debug("Tasks (now Calls) with kwargs: {!r}".format(calls))
+        logging_capture = None
+        errorlog_config = getattr(
+            getattr(self.collection, "_fast_domain_config", None), "errorlog", None
+        )
+        if errorlog_config is None:
+            from fast_domain.config import config as fast_domain_config
 
-        direct = list(calls)
-        expanded = self.expand_calls(calls)
+            errorlog_config = fast_domain_config.errorlog
+
         try:
-            dedupe = self.config.tasks.dedupe
-        except AttributeError:
-            dedupe = True
-        calls = self.dedupe(expanded) if dedupe else expanded
+            if getattr(errorlog_config, "enable", False):
+                from fast_domain.errorlog.capture import install_errorlog_logging
 
-        results = {}
-        for call in calls:
-            autoprint = call in direct and call.autoprint
-            debug("Executing {!r}".format(call))
+                logging_capture = install_errorlog_logging(errorlog_config)
 
-            config = self.config
-            collection_config = self.collection.configuration(call.called_as)
-            config.load_collection(collection_config)
-            config.load_shell_env()
-            debug("Finished loading collection & shell env configs")
+            debug("Examining top level tasks {!r}".format([x for x in tasks]))
+            calls = self.normalize(tasks)
+            debug("Tasks (now Calls) with kwargs: {!r}".format(calls))
 
-            context = call.make_context(config, core_parse_result=self.core)
-            args = (context, *call.args)
-            task_name = call.called_as or call.task.name
-            resource_keys = tuple(getattr(call.task, "resource_keys", ()))
-            should_track = bool(getattr(call.task, "should_track", False)) or bool(resource_keys)
+            direct = list(calls)
+            expanded = self.expand_calls(calls)
+            try:
+                dedupe = self.config.tasks.dedupe
+            except AttributeError:
+                dedupe = True
+            calls = self.dedupe(expanded) if dedupe else expanded
 
-            def run_call():
-                if inspect.iscoroutinefunction(call.task.body):
-                    result = asyncio.run(call.task.body(*args, **call.kwargs))
-                else:
-                    result = call.task(*args, **call.kwargs)
-                if autoprint:
-                    print(result)
-                return result
+            results = {}
+            for call in calls:
+                autoprint = call in direct and call.autoprint
+                debug("Executing {!r}".format(call))
 
-            outcome = execute_with_task_log(
-                task_name=task_name,
-                task_callable=run_call,
-                task_log_manager=self.task_log_manager,
-                should_track=should_track,
-                tee=self.enable_message_logging,
-                resource_keys=resource_keys,
-            )
-            if outcome.error is not None:
-                raise outcome.error.with_traceback(outcome.error_traceback)
+                config = self.config
+                collection_config = self.collection.configuration(call.called_as)
+                config.load_collection(collection_config)
+                config.load_shell_env()
+                debug("Finished loading collection & shell env configs")
 
-            results[call.task] = outcome.result
+                context = call.make_context(config, core_parse_result=self.core)
+                args = (context, *call.args)
+                task_name = call.called_as or call.task.name
+                resource_keys = tuple(getattr(call.task, "resource_keys", ()))
+                should_track = bool(getattr(call.task, "should_track", False)) or bool(resource_keys)
 
-        return results
+                def run_call():
+                    if inspect.iscoroutinefunction(call.task.body):
+                        result = asyncio.run(call.task.body(*args, **call.kwargs))
+                    else:
+                        result = call.task(*args, **call.kwargs)
+                    if autoprint:
+                        print(result)
+                    return result
+
+                outcome = execute_with_task_log(
+                    task_name=task_name,
+                    task_callable=run_call,
+                    task_log_manager=self.task_log_manager,
+                    should_track=should_track,
+                    tee=self.enable_message_logging,
+                    resource_keys=resource_keys,
+                )
+                if outcome.error is not None:
+                    raise outcome.error.with_traceback(outcome.error_traceback)
+
+                results[call.task] = outcome.result
+
+            return results
+        finally:
+            if logging_capture is not None:
+                logging_capture.stop()
