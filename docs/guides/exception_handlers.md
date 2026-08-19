@@ -38,9 +38,10 @@ Log internal details separately and raise a concise user-facing message.
 while its full message remains available to error logging. This prevents its
 table and column details from being returned to the API client.
 This guarantee applies only to an unwrapped `NulByteError` that reaches the
-registered handler. For example, `asset_create_service.py` re-raises
-`ValueError` as `ValidationError(str(exc))` at lines 57, 202, and 523, so those
-422 responses can still include the repom column name.
+registered handler. Catching `ValueError` around session work and re-raising it
+with `str(exc)` defeats this type-keyed message table, because the handler
+selects the sanitized message from the exception type. Preserve `NulByteError`
+unchanged in those wrappers, including `asset_create_service.py`.
 If a route catches `NulByteError` and continues using the same session, it must roll back before further database work.
 A commit that runs in dependency teardown, such as `get_async_db_transaction`, raises after the response has started, so Starlette reports `RuntimeError: Caught handled exception, but response already started` and no 422 is produced. Route authors who need the mapped status must commit inside the handler.
 

@@ -92,8 +92,8 @@ async def test_create_asset_wraps_value_error_as_validation_error(monkeypatch: p
         lambda asset_type: strategy,
     )
 
-    with pytest.raises(ValidationError):
-        await service.create_asset("link", url="https://example.com")
+    with pytest.raises(ValidationError, match="broken input"):
+        await service.create_asset("link", url="https://example.com", source="unit")
 
 
 async def test_create_asset_enqueues_verification_after_create(monkeypatch: pytest.MonkeyPatch):

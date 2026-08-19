@@ -2,6 +2,7 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 from fastapi import UploadFile
+from repom import NulByteError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, selectinload
@@ -53,6 +54,8 @@ class AssetCreateService:
             asset = await strategy.create_asset(service=self, **kwargs)
             await AssetVerificationDispatcher.enqueue_after_create(asset)
             return asset
+        except NulByteError:
+            raise
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
         except (ValidationError, DuplicateResourceError, ServiceError):

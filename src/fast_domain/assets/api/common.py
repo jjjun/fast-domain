@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import HTTPException, UploadFile
+from repom import NulByteError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetType
@@ -25,6 +26,8 @@ def raise_http_from_service_exception(exc: Exception) -> None:
     """Convert service-layer exceptions into HTTP exceptions."""
     if isinstance(exc, ResourceNotFoundError):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if isinstance(exc, NulByteError):
+        raise exc
     if isinstance(
         exc, (ValidationError, DuplicateResourceError, FileServiceError, ValueError)
     ):

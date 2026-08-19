@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import Depends, FastAPI
@@ -10,7 +11,9 @@ from repom.database import get_async_db_session
 from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.requests import Request
 
+from fast_domain.assets.api.common import raise_http_from_service_exception
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.exception_handlers import (
     DEFAULT_EXCEPTION_MESSAGES,
     DEFAULT_EXCEPTION_STATUS_CODES,
@@ -149,6 +152,49 @@ async def test_register_exception_handlers_maps_nul_byte_request_to_unprocessabl
         "Request contains a NUL (0x00) byte that cannot be stored"
     )
     assert any("asset_item_tags.name" in message for message in capture.messages)
+
+
+def test_register_exception_handlers_sanitizes_nul_byte_error_from_asset_create_service(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    app = FastAPI()
+    capture = ErrorlogCapture()
+    app.state.errorlog_capture = capture
+    register_exception_handlers(app)
+    strategy = Mock()
+    strategy.create_asset = AsyncMock(side_effect=NulByteError("asset_items.title", 3))
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_create_service.StrategyFactory.get_strategy",
+        lambda asset_type: strategy,
+    )
+
+    @app.post("/asset-create")
+    async def create_asset(title: str):
+        service = AssetCreateService(session=Mock())
+        return await service.create_asset(
+            "link",
+            title=title,
+            url="https://example.com",
+            source="unit",
+        )
+
+    response = TestClient(app).post("/asset-create", params={"title": "bad\x00title"})
+
+    assert response.status_code == 422
+    assert "asset_items.title" not in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Request contains a NUL (0x00) byte that cannot be stored"
+    )
+    assert any("asset_items.title" in message for message in capture.messages)
+
+
+def test_raise_http_from_service_exception_reraises_nul_byte_error():
+    error = NulByteError("asset_items.title", 3)
+
+    with pytest.raises(NulByteError) as raised:
+        raise_http_from_service_exception(error)
+
+    assert raised.value is error
 
 
 def test_register_exception_handlers_accepts_project_specific_mapping():

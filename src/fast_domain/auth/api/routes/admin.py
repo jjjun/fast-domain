@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
+from repom import NulByteError
 from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,6 +64,8 @@ def create_admin_router() -> APIRouter:
         )
         try:
             user = await user_manager.create(create_payload, safe=False)
+        except NulByteError:
+            raise
         except UserAlreadyExists as exc:
             raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:
