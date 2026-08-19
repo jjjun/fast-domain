@@ -57,7 +57,14 @@ def build_exception_handler(
     )
 
     async def handler(request: Request, exc: Exception) -> JSONResponse:
-        status_code = resolved_status_codes.get(type(exc), 500)
+        status_code = next(
+            (
+                resolved_status_codes[exception_type]
+                for exception_type in type(exc).__mro__
+                if exception_type in resolved_status_codes
+            ),
+            500,
+        )
         capture = getattr(request.app.state, "errorlog_capture", None)
         if capture is not None:
             capture.capture_handled_exception(request, exc, status_code)

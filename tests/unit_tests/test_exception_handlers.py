@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from repom import NulByteError
 from repom.database import get_async_db_session
 from starlette.middleware.exceptions import ExceptionMiddleware
+from starlette.requests import Request
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.exception_handlers import (
@@ -17,6 +18,7 @@ from fast_domain.exception_handlers import (
 from fast_domain.exceptions import (
     ConflictError,
     DuplicateResourceError,
+    ExternalAPIError,
     ExternalAPIPaymentRequiredError,
     ResourceNotFoundError,
     ValidationError,
@@ -25,6 +27,22 @@ from fast_domain.exceptions import (
 
 class ProjectOnlyError(Exception):
     pass
+
+
+class ProjectValidationError(ValidationError):
+    pass
+
+
+class UnmappedError(Exception):
+    pass
+
+
+class ErrorlogCapture:
+    def __init__(self):
+        self.status_codes: list[int] = []
+
+    def capture_handled_exception(self, request, exc, status_code):
+        self.status_codes.append(status_code)
 
 
 def test_default_exception_status_codes_include_common_service_errors():
@@ -48,6 +66,47 @@ def test_register_exception_handlers_maps_default_exceptions_to_json_response():
 
     assert response.status_code == 409
     assert response.json() == {"detail": "already exists"}
+
+
+def test_register_exception_handlers_maps_subclass_to_mapped_base_status_and_captures_it():
+    app = FastAPI()
+    capture = ErrorlogCapture()
+    app.state.errorlog_capture = capture
+    register_exception_handlers(app)
+
+    @app.get("/project-validation")
+    async def project_validation():
+        raise ProjectValidationError("project-specific invalid input")
+
+    response = TestClient(app).get("/project-validation")
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "project-specific invalid input"}
+    assert capture.status_codes == [422]
+
+
+def test_register_exception_handlers_prefers_explicit_subclass_mapping_over_base_mapping():
+    app = FastAPI()
+    register_exception_handlers(app, {ExternalAPIError: 502})
+
+    @app.get("/payment-required")
+    async def payment_required():
+        raise ExternalAPIPaymentRequiredError("upgrade required")
+
+    response = TestClient(app).get("/payment-required")
+
+    assert response.status_code == 402
+
+
+@pytest.mark.asyncio
+async def test_build_exception_handler_uses_500_for_unmapped_exception():
+    app = FastAPI()
+    request = Request({"type": "http", "app": app})
+    handler = build_exception_handler()
+
+    response = await handler(request, UnmappedError("unexpected"))
+
+    assert response.status_code == 500
 
 
 @pytest.mark.asyncio
