@@ -288,3 +288,18 @@ requires working fast-domain authentication: auth must be enabled, JWT key
 material must be configured, and Bearer or Cookie transport must be enabled.
 Otherwise application assembly fails and `/mcp` is not mounted. The MCP guard
 never forwards an anonymous request to the child ASGI app.
+
+## Safe log investigation
+
+The task-log and error-log reading tools return structured, agent-safe views by
+default. They omit log messages, tracebacks, task options, error contexts, and
+concrete request paths; instead they return text profiles and parsed traceback
+locations. Error-log results expose the trusted route template as
+`route_template`.
+
+This is a breaking output-shape change. A consumer that needs the previous
+content must call a single-log fetch with `include_raw=true`; raw values are
+returned in nonce-delimited quarantine wrappers and must be treated as untrusted
+log data. Secret redaction and instruction neutralisation are separate controls:
+`fast_domain.redaction` removes secrets, while `fast_domain.agent_safe`
+quarantines third-party instructions.

@@ -2,18 +2,25 @@
 
 These tools are thin presentation adapters: they delegate to the existing
 invoke repository layer (``TaskLogRepository`` + ``TaskLogFilterParams``) and
-return the existing ``TaskLog.to_dict()`` serialization, so filtering and
-serialization stay identical to the REST API under ``fast_domain.invoke.api``.
+return agent-safe views of the existing ``TaskLog.to_dict()`` serialization, so
+filtering stays identical to the REST API under ``fast_domain.invoke.api``.
 """
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from repom.database import get_reusable_sync_transaction
 
+from fast_domain.agent_safe import (
+    quarantine,
+    text_profile,
+    text_value_profile,
+    traceback_frames,
+)
 from fast_domain.ai.registry import mcp_tool
 from fast_domain.invoke.health import (
     DEFAULT_HEALTH_WINDOW_COUNT,
@@ -27,7 +34,6 @@ from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 _DEFAULT_LIST_LIMIT = 50
 _MAX_LIST_LIMIT = 500
 _DEFAULT_SUMMARY_WINDOW_COUNT = 500
-_DEFAULT_MESSAGE_MAX_CHARS = 1000
 _MAX_MESSAGE_MAX_CHARS = 10000
 
 
@@ -39,18 +45,6 @@ def _clamp_limit(value: Any, *, default: int, maximum: int) -> int:
     if limit <= 0:
         return default
     return min(limit, maximum)
-
-
-def _clamp_message_max_chars(value: Any) -> int:
-    if value is None or isinstance(value, bool):
-        return _DEFAULT_MESSAGE_MAX_CHARS
-    try:
-        max_chars = int(value)
-    except (TypeError, ValueError):
-        return _DEFAULT_MESSAGE_MAX_CHARS
-    if max_chars < 0:
-        return _DEFAULT_MESSAGE_MAX_CHARS
-    return min(max_chars, _MAX_MESSAGE_MAX_CHARS)
 
 
 def _window_cutoff(window_hours: Any) -> datetime:
@@ -70,14 +64,43 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
     )
 
 
-def _serialize_list_log(log: TaskLog, *, message_max_chars: int) -> dict[str, Any]:
+def _traceback_from_options(option_json: object) -> str:
+    if isinstance(option_json, dict):
+        traceback = option_json.get("traceback")
+        if isinstance(traceback, str):
+            return traceback
+    return ""
+
+
+def _safe_log(log: TaskLog) -> dict[str, Any]:
     item = log.to_dict()
-    message = item.get("message")
-    if isinstance(message, str) and len(message) > message_max_chars:
-        item["message"] = message[:message_max_chars]
-        item["message_truncated"] = True
-        item["message_original_chars"] = len(message)
-    return item
+    traceback = _traceback_from_options(item.get("option_json"))
+    return {
+        "id": item["id"],
+        "task_name": item["task_name"],
+        "status": item["status"],
+        "error_type": item["error_type"],
+        "pid": item["pid"],
+        "arq_job_id": item["arq_job_id"],
+        "started_at": item["started_at"],
+        "finished_at": item["finished_at"],
+        "created_at": item["created_at"],
+        "has_error": item["has_error"],
+        "message_profile": text_profile(item["message"]),
+        "option_json_profile": text_value_profile(item.get("option_json")),
+        "traceback_profile": text_profile(traceback),
+        "traceback_frames": traceback_frames(traceback),
+    }
+
+
+def _raw_log(log: TaskLog) -> dict[str, Any]:
+    item = log.to_dict()
+    traceback = _traceback_from_options(item.get("option_json"))
+    return {
+        "message": quarantine(item["message"]),
+        "option_json": quarantine(json.dumps(item.get("option_json"), default=str)),
+        "traceback": quarantine(traceback),
+    }
 
 
 @mcp_tool(
@@ -133,9 +156,8 @@ def _serialize_list_log(log: TaskLog, *, message_max_chars: int) -> dict[str, An
                 "minimum": 0,
                 "maximum": _MAX_MESSAGE_MAX_CHARS,
                 "description": (
-                    "Maximum message preview characters per row "
-                    f"(default {_DEFAULT_MESSAGE_MAX_CHARS}). Use get_task_log "
-                    "for the full message."
+                    "Accepted for compatibility; log text is not returned by "
+                    "this tool."
                 ),
             },
             "offset": {
@@ -159,7 +181,6 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
     limit = _clamp_limit(
         arguments.get("limit"), default=_DEFAULT_LIST_LIMIT, maximum=_MAX_LIST_LIMIT
     )
-    message_max_chars = _clamp_message_max_chars(arguments.get("message_max_chars"))
     try:
         offset = max(int(arguments.get("offset", 0)), 0)
     except (TypeError, ValueError):
@@ -171,12 +192,10 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
         logs = repo.find(params=params, limit=limit, offset=offset)
         result: Dict[str, Any] = {
             "items": [
-                _serialize_list_log(log, message_max_chars=message_max_chars)
-                for log in logs
+                _safe_log(log) for log in logs
             ],
             "limit": limit,
             "offset": offset,
-            "message_max_chars": message_max_chars,
         }
         if include_count:
             result["total"] = repo.count_by_params(params)
@@ -186,8 +205,8 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
 @mcp_tool(
     name="get_task_log",
     description=(
-        "Fetch a single task log by id, including the captured message and "
-        "option_json (with option_json['traceback'] for error investigation)."
+        "Fetch a single task log by id. Raw log content is omitted by default; "
+        "pass include_raw=true to receive it quarantined as untrusted data."
     ),
     input_schema={
         "type": "object",
@@ -195,6 +214,10 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
             "log_id": {
                 "type": "integer",
                 "description": "TaskLog id to fetch.",
+            },
+            "include_raw": {
+                "type": "boolean",
+                "description": "Include quarantined raw message and option data.",
             },
         },
         "required": ["log_id"],
@@ -208,7 +231,10 @@ def get_task_log(arguments: Dict[str, Any]) -> Dict[str, Any]:
         log = repo.get_by_id(log_id)
         if log is None:
             return {"found": False, "log_id": log_id, "item": None}
-        return {"found": True, "log_id": log_id, "item": log.to_dict()}
+        result = {"found": True, "log_id": log_id, "item": _safe_log(log)}
+        if arguments.get("include_raw", False):
+            result["raw"] = _raw_log(log)
+        return result
 
 
 @mcp_tool(
