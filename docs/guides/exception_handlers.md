@@ -15,6 +15,7 @@ Default mappings:
 | `ConflictError` | `409` |
 | `DuplicateResourceError` | `409` |
 | `ValidationError` | `422` |
+| `NulByteError` | `422` |
 | `ExternalAPIPaymentRequiredError` | `402` |
 
 Project code can pass additional mappings to `register_exception_handlers()` or
@@ -32,6 +33,14 @@ Only raise registered service exceptions with messages that are safe to return
 to API clients. Do not include internal filesystem paths, secrets, SQL details,
 raw provider responses, or other operator-only diagnostics in `str(exc)`.
 Log internal details separately and raise a concise user-facing message.
+`NulByteError` is an exception to the default `str(exc)` response: an unwrapped
+`NulByteError` reaching the registered handler returns a static public message,
+while its full message remains available to error logging. This prevents its
+table and column details from being returned to the API client.
+This guarantee applies only to an unwrapped `NulByteError` that reaches the
+registered handler. For example, `asset_create_service.py` re-raises
+`ValueError` as `ValidationError(str(exc))` at lines 57, 202, and 523, so those
+422 responses can still include the repom column name.
 If a route catches `NulByteError` and continues using the same session, it must roll back before further database work.
 A commit that runs in dependency teardown, such as `get_async_db_transaction`, raises after the response has started, so Starlette reports `RuntimeError: Caught handled exception, but response already started` and no 422 is produced. Route authors who need the mapped status must commit inside the handler.
 
@@ -46,6 +55,10 @@ from fast_domain.exception_handlers import register_exception_handlers
 app = FastAPI()
 register_exception_handlers(app)
 ```
+
+`messages` is an optional body-shaping mapping for exceptions already routed by
+`status_codes`; it does not register a handler on its own. Both mappings include
+their default entries unless `include_default=False` is passed.
 
 `exception_handlers_lifespan()` is available when a project wants startup-time
 registration. The implementation does not reset `app.middleware_stack`; when

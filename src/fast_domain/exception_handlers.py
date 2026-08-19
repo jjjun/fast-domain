@@ -30,6 +30,10 @@ DEFAULT_EXCEPTION_STATUS_CODES: dict[type[Exception], int] = {
     ExternalAPIPaymentRequiredError: 402,
 }
 
+DEFAULT_EXCEPTION_MESSAGES: dict[type[Exception], str] = {
+    NulByteError: "Request contains a NUL (0x00) byte that cannot be stored",
+}
+
 ExceptionHandler = Callable[[Request, Exception], Awaitable[JSONResponse]]
 
 
@@ -46,13 +50,31 @@ def merge_exception_status_codes(
     return merged
 
 
+def merge_exception_messages(
+    messages: Mapping[type[Exception], str] | None = None,
+    *,
+    include_default: bool = True,
+) -> dict[type[Exception], str]:
+    merged: dict[type[Exception], str] = {}
+    if include_default:
+        merged.update(DEFAULT_EXCEPTION_MESSAGES)
+    if messages:
+        merged.update(messages)
+    return merged
+
+
 def build_exception_handler(
     status_codes: Mapping[type[Exception], int] | None = None,
+    messages: Mapping[type[Exception], str] | None = None,
     *,
     include_default: bool = True,
 ) -> ExceptionHandler:
     resolved_status_codes = merge_exception_status_codes(
         status_codes,
+        include_default=include_default,
+    )
+    resolved_messages = merge_exception_messages(
+        messages,
         include_default=include_default,
     )
 
@@ -65,21 +87,31 @@ def build_exception_handler(
             ),
             500,
         )
+        message = next(
+            (
+                resolved_messages[exception_type]
+                for exception_type in type(exc).__mro__
+                if exception_type in resolved_messages
+            ),
+            str(exc),
+        )
         capture = getattr(request.app.state, "errorlog_capture", None)
         if capture is not None:
             capture.capture_handled_exception(request, exc, status_code)
         return JSONResponse(
             status_code=status_code,
-            content={"detail": str(exc)},
+            content={"detail": message},
         )
 
     handler.status_codes = resolved_status_codes  # type: ignore[attr-defined]
+    handler.messages = resolved_messages  # type: ignore[attr-defined]
     return handler
 
 
 def register_exception_handlers(
     app: Any,
     status_codes: Mapping[type[Exception], int] | None = None,
+    messages: Mapping[type[Exception], str] | None = None,
     *,
     include_default: bool = True,
 ) -> None:
@@ -87,8 +119,13 @@ def register_exception_handlers(
         status_codes,
         include_default=include_default,
     )
+    resolved_messages = merge_exception_messages(
+        messages,
+        include_default=include_default,
+    )
     handler = build_exception_handler(
         resolved_status_codes,
+        resolved_messages,
         include_default=False,
     )
     for exception_type in resolved_status_codes:
@@ -98,6 +135,7 @@ def register_exception_handlers(
 
 def exception_handlers_lifespan(
     status_codes: Mapping[type[Exception], int] | None = None,
+    messages: Mapping[type[Exception], str] | None = None,
     *,
     include_default: bool = True,
 ) -> Callable[..., Any]:
@@ -106,6 +144,7 @@ def exception_handlers_lifespan(
         register_exception_handlers(
             app,
             status_codes,
+            messages,
             include_default=include_default,
         )
         yield

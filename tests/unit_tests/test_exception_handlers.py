@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -10,6 +12,7 @@ from starlette.requests import Request
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.exception_handlers import (
+    DEFAULT_EXCEPTION_MESSAGES,
     DEFAULT_EXCEPTION_STATUS_CODES,
     build_exception_handler,
     exception_handlers_lifespan,
@@ -40,9 +43,11 @@ class UnmappedError(Exception):
 class ErrorlogCapture:
     def __init__(self):
         self.status_codes: list[int] = []
+        self.messages: list[str] = []
 
     def capture_handled_exception(self, request, exc, status_code):
         self.status_codes.append(status_code)
+        self.messages.append(str(exc))
 
 
 def test_default_exception_status_codes_include_common_service_errors():
@@ -52,6 +57,12 @@ def test_default_exception_status_codes_include_common_service_errors():
     assert DEFAULT_EXCEPTION_STATUS_CODES[ValidationError] == 422
     assert DEFAULT_EXCEPTION_STATUS_CODES[NulByteError] == 422
     assert DEFAULT_EXCEPTION_STATUS_CODES[ExternalAPIPaymentRequiredError] == 402
+
+
+def test_default_exception_messages_include_nul_byte_error():
+    assert DEFAULT_EXCEPTION_MESSAGES[NulByteError] == (
+        "Request contains a NUL (0x00) byte that cannot be stored"
+    )
 
 
 def test_register_exception_handlers_maps_default_exceptions_to_json_response():
@@ -114,6 +125,8 @@ async def test_register_exception_handlers_maps_nul_byte_request_to_unprocessabl
     async_db_test,
 ):
     app = FastAPI()
+    capture = ErrorlogCapture()
+    app.state.errorlog_capture = capture
     register_exception_handlers(app)
 
     async def override_session():
@@ -131,12 +144,20 @@ async def test_register_exception_handlers_maps_nul_byte_request_to_unprocessabl
         response = client.post("/nul-byte")
 
     assert response.status_code == 422
-    assert "asset_item_tags.name" in response.json()["detail"]
+    assert "asset_item_tags.name" not in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "Request contains a NUL (0x00) byte that cannot be stored"
+    )
+    assert any("asset_item_tags.name" in message for message in capture.messages)
 
 
 def test_register_exception_handlers_accepts_project_specific_mapping():
     app = FastAPI()
-    register_exception_handlers(app, {ProjectOnlyError: 418})
+    register_exception_handlers(
+        app,
+        {ProjectOnlyError: 418},
+        {ProjectOnlyError: "project-specific public message"},
+    )
 
     @app.get("/project")
     async def project():
@@ -145,7 +166,7 @@ def test_register_exception_handlers_accepts_project_specific_mapping():
     response = TestClient(app).get("/project")
 
     assert response.status_code == 418
-    assert response.json() == {"detail": "project-specific"}
+    assert response.json() == {"detail": "project-specific public message"}
 
 
 def test_register_exception_handlers_does_not_rebuild_middleware_stack():
@@ -176,6 +197,37 @@ def test_build_exception_handler_can_exclude_default_mapping():
     handler = build_exception_handler({ProjectOnlyError: 418}, include_default=False)
 
     assert handler.status_codes == {ProjectOnlyError: 418}
+    assert handler.messages == {}
+
+
+@pytest.mark.asyncio
+async def test_build_exception_handler_without_default_messages_uses_exception_message():
+    app = FastAPI()
+    request = Request({"type": "http", "app": app})
+    handler = build_exception_handler({NulByteError: 422}, include_default=False)
+
+    response = await handler(request, NulByteError("items.name", 3))
+
+    assert response.status_code == 422
+    assert json.loads(response.body) == {
+        "detail": "NUL (0x00) byte at offset 3 in column 'items.name' is not storable"
+    }
+
+
+@pytest.mark.asyncio
+async def test_build_exception_handler_resolves_message_and_status_independently():
+    app = FastAPI()
+    request = Request({"type": "http", "app": app})
+    handler = build_exception_handler(
+        {ProjectValidationError: 400},
+        {ValidationError: "invalid request"},
+        include_default=False,
+    )
+
+    response = await handler(request, ProjectValidationError("internal detail"))
+
+    assert response.status_code == 400
+    assert json.loads(response.body) == {"detail": "invalid request"}
 
 
 def test_exception_handlers_lifespan_registers_handlers_on_startup():
