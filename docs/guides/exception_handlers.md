@@ -32,6 +32,8 @@ Only raise registered service exceptions with messages that are safe to return
 to API clients. Do not include internal filesystem paths, secrets, SQL details,
 raw provider responses, or other operator-only diagnostics in `str(exc)`.
 Log internal details separately and raise a concise user-facing message.
+If a route catches `NulByteError` and continues using the same session, it must roll back before further database work.
+A commit that runs in dependency teardown, such as `get_async_db_transaction`, raises after the response has started, so Starlette reports `RuntimeError: Caught handled exception, but response already started` and no 422 is produced. Route authors who need the mapped status must commit inside the handler.
 
 ## Registration
 

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Request
+from repom import NulByteError
 from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.responses import JSONResponse
 
@@ -25,6 +26,7 @@ DEFAULT_EXCEPTION_STATUS_CODES: dict[type[Exception], int] = {
     ConflictError: 409,
     DuplicateResourceError: 409,
     ValidationError: 422,
+    NulByteError: 422,
     ExternalAPIPaymentRequiredError: 402,
 }
 
