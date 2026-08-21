@@ -22,6 +22,7 @@ Current fields:
 - `youtube_metadata_fetcher`
 - `youtube_download_enabled`
 - `youtube_download_ytdlp_binary`
+- `youtube_download_js_runtime`
 - `youtube_download_ffmpeg_binary`
 - `youtube_download_ffprobe_binary`
 - `youtube_download_timeout_seconds`
@@ -80,6 +81,7 @@ AssetConfig(
     youtube_metadata_fetcher=None,
     youtube_download_enabled=False,
     youtube_download_ytdlp_binary="yt-dlp",
+    youtube_download_js_runtime="node",
     youtube_download_ffmpeg_binary="ffmpeg",
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
@@ -168,6 +170,9 @@ AssetConfig(
 
 `youtube_download_ytdlp_binary`
 : Executable name or absolute path for `yt-dlp`.
+
+`youtube_download_js_runtime`
+: Node runtime specification passed to `yt-dlp --js-runtimes`. The default `node` requires Node.js 22.0.0 or newer in the worker environment. Set `node:/absolute/path/to/node` when the worker does not resolve Node as `node`.
 
 `youtube_download_ffmpeg_binary`
 : Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.

@@ -11,7 +11,7 @@ incidents.
 - API: `src/fast_domain/info/api/routes.py`
 - service: `src/fast_domain/info/service.py` (収集全体の取りまとめと `RuntimeInfo` 組み立て)
 - collectors: `src/fast_domain/info/collectors.py` (assets filesystem / TaskLog 件数 / DB 情報)
-- runtime tools: `src/fast_domain/info/runtime_tools.py` (`yt-dlp` / `ffmpeg` / `ffprobe` の解決と version 判定)
+- runtime tools: `src/fast_domain/info/runtime_tools.py` (`yt-dlp` / Node / `yt-dlp-ejs` / `ffmpeg` / `ffprobe` の解決と version 判定)
 - file descriptors: `src/fast_domain/info/file_descriptors.py` (`GET /info/fds` の fd / socket 集計)
 - cache: `src/fast_domain/info/cache.py` (全体レスポンス cache と個別 cache の TTL)
 - models: `src/fast_domain/info/models.py` (内部 dataclass)
@@ -144,11 +144,13 @@ uv run invoke fast-domain.info
 ```
 
 CLI は同期版の runtime 情報収集を使います。CLI 表示は API と同じデータ源を使いますが、表示整形は CLI 側で行います。
-YouTube download 機能に必要な `yt-dlp` / `ffmpeg` / `ffprobe` は CLI の
+YouTube download 機能に必要な `yt-dlp` / Node / `yt-dlp-ejs` / `ffmpeg` / `ffprobe` は CLI の
 `[YouTube Downloads]` に表示されます。各 tool は設定された binary 名、
 解決された実行パス、version check の実行結果、`ok` / `missing` /
 `unavailable` の状態を持ちます。`config.assets.youtube_download_enabled=True`
-で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。
+で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。Node is supported from 22.0.0; configure an explicit Node binary as
+`node:/absolute/path/to/node`. Missing `yt-dlp-ejs` reports `missing` with the
+package diagnostic.
 `in_project_env` は解決された binary が実行中の interpreter の `sys.prefix` 配下に
 あるかを示し、仮想環境外で実行している場合は `false` です。`version_age_days` は
 `yt-dlp` の `YYYY.MM.DD` version から算出した日数だけを持ち、他の tool では `null`

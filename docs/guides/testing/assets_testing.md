@@ -222,8 +222,8 @@ guidance for media-tool installation and readiness verification. A stale
 `uv run e2e youtube`.
 
 See the [Assets Guide runtime dependency guidance](../assets/README.md#runtime-dependencies)
-for the related JavaScript-runtime warning and the diagnostic procedure; an
-HTTP 400 / 403 status alone does not distinguish the two causes.
+for the required Node runtime and EJS solver diagnostic procedure; an HTTP 400
+/ 403 status alone does not distinguish the causes.
 
 ## Runtime Check Helper
 

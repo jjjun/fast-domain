@@ -120,7 +120,7 @@ selected = sys.argv[2:]
 names = {
     "ffmpeg": ("ffmpeg", "ffprobe"),
     "ffprobe": ("ffprobe",),
-    "yt-dlp": ("yt-dlp",),
+    "yt-dlp": ("yt-dlp", "node", "yt-dlp-ejs"),
 }
 failed = False
 for selected_tool in selected:

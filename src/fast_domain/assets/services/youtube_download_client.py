@@ -120,6 +120,7 @@ class YoutubeDlpDownloadClient:
             "-o",
             output_template,
         ]
+        command.extend(["--js-runtimes", cfg.youtube_download_js_runtime])
         max_size = cfg.youtube_download_max_file_size_bytes
         if max_size is not None:
             command.extend(["--max-filesize", str(max_size)])

@@ -80,7 +80,17 @@ def test_ensure_youtube_download_ready_rejects_stale_ytdlp(monkeypatch) -> None:
                         "name": "yt-dlp",
                         "resolved_path": "C:/tools/yt-dlp.exe",
                         "version": "2026.01.01",
-                    }
+                    },
+                    {
+                        "name": "node",
+                        "resolved_path": "C:/tools/node.exe",
+                        "version": "v26.5.0",
+                    },
+                    {
+                        "name": "yt-dlp-ejs",
+                        "resolved_path": None,
+                        "version": "0.8.0",
+                    },
                 ],
             }
         },

@@ -42,7 +42,7 @@ ai = [
     "mcp>=1.2.0",
 ]
 # yt-dlp has no upper bound because YouTube changes require current releases.
-youtube = ["yt-dlp>=2026.7.4"]
+youtube = ["yt-dlp[default]>=2026.7.4"]
 all = [
     "python-multipart>=0.0.31,<0.1.0",
     "fastapi-users>=15.0.4,<16.0.0",
@@ -58,7 +58,7 @@ all = [
     "playwright>=1.60.0,<2.0",
     "arq>=0.28.0,<0.29.0",
     "mcp>=1.2.0",
-    "yt-dlp>=2026.7.4",
+    "yt-dlp[default]>=2026.7.4",
 ]
 
 [project.scripts]

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from datetime import date, datetime
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from fast_domain.config import config as fast_domain_config
@@ -13,6 +14,7 @@ from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
 YT_DLP_STALE_VERSION_DAYS = 90
 FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = (6, 1, 1)
+NODE_MINIMUM_VERSION: tuple[int, ...] = (22, 0, 0)
 
 
 def _first_output_line(text: str) -> str:
@@ -42,6 +44,10 @@ def _version_match_from_output(output: str, *, name: str) -> re.Match[str] | Non
         match = re.fullmatch(r"(\d+(?:\.\d+)+)", output)
         if match is not None:
             return match
+    if name == "node":
+        match = re.fullmatch(r"v?(\d+(?:\.\d+)+)", output)
+        if match is not None:
+            return match
     return re.search(
         rf"\b{re.escape(name)}\s+version\s+(?:n)?(\d+(?:\.\d+)+)", output, re.IGNORECASE
     )
@@ -68,11 +74,13 @@ def _collect_runtime_tool_info(
     *,
     name: str,
     configured_binary: str,
+    executable_binary: str | None = None,
     version_args: list[str] | None = None,
     minimum_version: tuple[int, ...] | None = None,
     timeout_seconds: float = 3.0,
 ) -> RuntimeToolInfo:
-    resolved_path = shutil.which(configured_binary)
+    executable_binary = executable_binary or configured_binary
+    resolved_path = shutil.which(executable_binary)
     if not resolved_path:
         return RuntimeToolInfo(
             name,
@@ -80,7 +88,7 @@ def _collect_runtime_tool_info(
             None,
             False,
             "missing",
-            error=f"Binary not found: {configured_binary}",
+            error=f"Binary not found: {executable_binary}",
         )
     in_project_env = _is_in_project_env(resolved_path)
     try:
@@ -174,6 +182,30 @@ def _collect_runtime_tool_info(
     )
 
 
+def _collect_python_package_info(*, name: str) -> RuntimeToolInfo:
+    try:
+        installed_version = version(name)
+    except PackageNotFoundError:
+        return RuntimeToolInfo(
+            name,
+            name,
+            None,
+            False,
+            "missing",
+            error=f"Python package not installed: {name}",
+        )
+    return RuntimeToolInfo(
+        name,
+        name,
+        None,
+        True,
+        "ok",
+        True,
+        installed_version,
+        installed_version,
+    )
+
+
 def collect_verification_ffprobe_info() -> RuntimeToolInfo:
     return _collect_runtime_tool_info(
         name="ffprobe",
@@ -181,6 +213,13 @@ def collect_verification_ffprobe_info() -> RuntimeToolInfo:
         version_args=["-version"],
         minimum_version=FFMPEG_MINIMUM_VERSION,
     )
+
+
+def _node_executable_from_runtime_spec(runtime_spec: str) -> str:
+    prefix, separator, executable = runtime_spec.partition(":")
+    if prefix == "node" and separator and executable:
+        return executable
+    return runtime_spec
 
 
 def _youtube_tool_specs() -> list[dict[str, object]]:
@@ -191,6 +230,14 @@ def _youtube_tool_specs() -> list[dict[str, object]]:
             "configured_binary": getattr(
                 assets, "youtube_download_ytdlp_binary", "yt-dlp"
             ),
+        },
+        {
+            "name": "node",
+            "configured_binary": assets.youtube_download_js_runtime,
+            "executable_binary": _node_executable_from_runtime_spec(
+                assets.youtube_download_js_runtime
+            ),
+            "minimum_version": NODE_MINIMUM_VERSION,
         },
         {
             "name": "ffmpeg",
@@ -213,6 +260,7 @@ def _youtube_tool_specs() -> list[dict[str, object]]:
 
 def collect_youtube_download_info() -> YoutubeDownloadInfo:
     tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
+    tools.append(_collect_python_package_info(name="yt-dlp-ejs"))
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )
@@ -234,6 +282,8 @@ async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
             for spec in _youtube_tool_specs()
         )
     )
+    ejs = await asyncio.to_thread(_collect_python_package_info, name="yt-dlp-ejs")
+    tools = [*tools, ejs]
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )
@@ -244,5 +294,5 @@ async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
         else "ok"
         if all(tool.status == "ok" for tool in tools)
         else "unavailable",
-        list(tools),
+        tools,
     )

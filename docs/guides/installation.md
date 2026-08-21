@@ -15,7 +15,7 @@ Install only the features your application enables:
 | `screenshots` | `pip install fast-domain[screenshots]` | Playwright-backed link screenshots. |
 | `arq` | `pip install fast-domain[arq]` | Redis-backed job queues. |
 | `ai` | `pip install fast-domain[ai]` | MCP server support. |
-| `youtube` | `pip install fast-domain[youtube]` | YouTube downloads with yt-dlp. |
+| `youtube` | `pip install fast-domain[youtube]` | YouTube downloads with yt-dlp and its matching EJS solver. |
 | `all` | `pip install fast-domain[all]` | Every supported optional feature. |
 
 Applications that enable auth, assets, tasks, or error logging also need a

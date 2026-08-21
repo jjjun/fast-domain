@@ -322,10 +322,10 @@ reimplementing it.
 
 | Tool | Supplied by | Installation owner | Supported minimum |
 | --- | --- | --- | --- |
-| `yt-dlp` | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --extra youtube` | Lockfile version (`2026.7.4`) |
+| `yt-dlp` and EJS solver | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --extra youtube` | Lockfile version (`2026.7.4`) |
 | `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
-| JavaScript runtime | No established requirement | Undetermined | Undetermined; Deno `2.9.3` is observed-working, not a minimum |
+| JavaScript runtime | Worker environment | Deployment owner installs Node.js | Node.js 22.0.0 |
 
 An observed Windows 11 development host uses FFmpeg and FFprobe 8.1 from choco
 `ffmpeg 8.1.0`. An observed Ubuntu 24.04.4 production host uses both tools at
@@ -351,52 +351,31 @@ Windows automation does not silently rely on an unsupported installer path.
 Update `yt-dlp` by raising its dependency floor and refreshing the lockfile; do
 not use `yt-dlp -U`, because pip-installed `yt-dlp` disables self-updates.
 
-Current `yt-dlp` releases also warn that YouTube extraction without a JavaScript
-runtime is deprecated and that some formats may be unavailable:
+Current `yt-dlp` releases require both the matching EJS solver scripts and a
+supported JavaScript runtime for YouTube extraction. The `youtube` and `all`
+extras install `yt-dlp[default]`, which installs `yt-dlp-ejs` alongside the
+selected yt-dlp release. fast-domain defaults to Node and passes
+`--js-runtimes node` directly to every yt-dlp subprocess, including ARQ
+workers. This does not rely on a user-global yt-dlp config file.
+
+Install Node.js 22.0.0 or newer through the deployment's supported Node
+distribution mechanism and make it available to the worker as `node`, or set
+`config.assets.youtube_download_js_runtime` to `node:/absolute/path/to/node`.
+`scripts/setup_asset_e2e_tools.sh --check --tool yt-dlp` verifies yt-dlp, Node,
+and `yt-dlp-ejs` without installing anything; it exits `10` if any is missing
+or below its supported version.
+
+Without the configured runtime, yt-dlp reports:
 
 ```text
 [youtube] No supported JavaScript runtime could be found. Only deno is enabled
 by default
 ```
 
-On Windows 11, with `yt-dlp` 2026.07.04, `video_only` intermittently failed
-without a JavaScript runtime: one of four runs on identical inputs produced the
-warning and upstream HTTP 403, while three subsequent runs completed without
-either. One run with Deno 2.9.3 on `PATH` also completed. This does not
-establish whether a JavaScript runtime prevents the `video_only` failure,
-because the single with-runtime success cannot be separated from ordinary
-upstream variance.
-
-`audio_only`, `normal`, and `split_av` each completed once without a JavaScript
-runtime; the warning did not appear in those E2Es' captured output or server
-logs. To determine whether a JavaScript runtime prevents the intermittent
-`video_only` failure, repeat runs on both PATH configurations. The observed
-one-in-four failure rate means a single run per configuration is insufficient
-to characterize the result.
-
-The JavaScript runtime requirement is undetermined with this evidence. Deno
-2.9.3 is an observed-working version, not a tested minimum version or an
-established requirement for `video_only`.
-
-For this experiment, Deno 2.9.3 was installed per user with:
-
-```bash
-winget install --id DenoLand.Deno --scope user
-```
-
-`choco install deno` failed without an elevated shell because Chocolatey could
-not access `%ProgramData%\chocolatey\lib\deno\tools`, and its confirmation
-prompt timed out under non-interactive execution. After the winget install,
-`deno` was still absent from `PATH` in a new shell; the with-Deno run prepended
-`%LOCALAPPDATA%\Microsoft\WinGet\Packages\DenoLand.Deno_*` to `PATH` for that
-process. The setup work in fast-domain#256 must use a non-interactive,
-Windows-capable installation path and refresh `PATH` before verification.
-
 An upstream HTTP 400 / 403 status alone does not distinguish a stale `yt-dlp`
-from a missing JavaScript runtime. First confirm the project `yt-dlp` version
-matches the lockfile. Only then compare runs with and without the runtime on
-`PATH`, while checking for the JavaScript-runtime warning. See yt-dlp's EJS wiki
-page for the options.
+from a missing EJS solver or JavaScript runtime. First confirm the project
+`yt-dlp` version matches the lockfile, then run the readiness check before
+retrying. See yt-dlp's EJS wiki page for the options.
 
 Check the resolved runtime tools with `asset-runtime-check`, the `/info`
 endpoint, or the YouTube readiness gate run by `uv run e2e youtube`. These
@@ -445,7 +424,7 @@ normal download candidate query. The endpoint rejects `queued`, `processing`,
 and `manual` download states. Operators can use `assets.youtube.delete-downloads`
 with explicit `asset_ids` for the same operation from Invoke.
 
-Runtime readiness for `yt-dlp`, `ffmpeg`, and `ffprobe` can be checked from
+Runtime readiness for `yt-dlp`, Node, `yt-dlp-ejs`, `ffmpeg`, and `ffprobe` can be checked from
 `uv run fast-domain-info` in the `[YouTube Downloads]` section.
 
 Downloaded files are stored as files owned by the YouTube asset, not as separate

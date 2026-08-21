@@ -63,6 +63,7 @@ def _snapshot_youtube_download_config():
     return {
         "youtube_download_enabled": config.assets.youtube_download_enabled,
         "youtube_download_ytdlp_binary": config.assets.youtube_download_ytdlp_binary,
+        "youtube_download_js_runtime": config.assets.youtube_download_js_runtime,
         "youtube_download_ffmpeg_binary": config.assets.youtube_download_ffmpeg_binary,
         "youtube_download_ffprobe_binary": config.assets.youtube_download_ffprobe_binary,
     }
@@ -75,6 +76,7 @@ def _restore_youtube_download_config(snapshot):
     config.assets.youtube_download_ytdlp_binary = snapshot[
         "youtube_download_ytdlp_binary"
     ]
+    config.assets.youtube_download_js_runtime = snapshot["youtube_download_js_runtime"]
     config.assets.youtube_download_ffmpeg_binary = snapshot[
         "youtube_download_ffmpeg_binary"
     ]
@@ -222,7 +224,7 @@ def test_display_info_as_json(monkeypatch, capsys):
 
 def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools, service
 
     snapshot = _snapshot_youtube_download_config()
     try:
@@ -232,12 +234,23 @@ def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkey
         config.assets.youtube_download_ffprobe_binary = "missing-ffprobe"
 
         monkeypatch.setattr(service.shutil, "which", lambda _binary: None)
+        monkeypatch.setattr(
+            runtime_tools,
+            "version",
+            lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        )
 
         info = service.collect_youtube_download_info()
 
         assert info.enabled is False
         assert info.status == "disabled"
-        assert [tool.name for tool in info.tools] == ["yt-dlp", "ffmpeg", "ffprobe"]
+        assert [tool.name for tool in info.tools] == [
+            "yt-dlp",
+            "node",
+            "ffmpeg",
+            "ffprobe",
+            "yt-dlp-ejs",
+        ]
         assert all(tool.available is False for tool in info.tools)
         assert all(tool.status == "missing" for tool in info.tools)
     finally:
@@ -252,6 +265,7 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
     try:
         config.assets.youtube_download_enabled = True
         config.assets.youtube_download_ytdlp_binary = "yt-dlp"
+        config.assets.youtube_download_js_runtime = "node"
         config.assets.youtube_download_ffmpeg_binary = "ffmpeg"
         config.assets.youtube_download_ffprobe_binary = "ffprobe"
 
@@ -264,6 +278,8 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
             commands.append(command)
             if command[0].endswith("yt-dlp"):
                 stdout = "2020.01.01"
+            elif command[0].endswith("node"):
+                stdout = "v26.5.0"
             elif command[0].endswith("ffmpeg"):
                 stdout = "ffmpeg version 6.1.1-3ubuntu5"
             else:
@@ -276,6 +292,9 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
 
         monkeypatch.setattr(service.shutil, "which", fake_which)
         monkeypatch.setattr(service.subprocess, "run", fake_run)
+        from fast_domain.info import runtime_tools
+
+        monkeypatch.setattr(runtime_tools, "version", lambda name: "2026.07.04")
 
         info = service.collect_youtube_download_info()
 
@@ -288,13 +307,136 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
         assert info.tools[0].normalized_version == "2020.01.01"
         assert info.tools[0].version_age_days is not None
         assert info.tools[0].version_age_days > service.YT_DLP_STALE_VERSION_DAYS
-        assert [tool.status for tool in info.tools] == ["ok", "ok", "ok"]
-        assert [tool.minimum_version for tool in info.tools] == [None, "6.1.1", "6.1.1"]
+        assert [tool.status for tool in info.tools] == ["ok", "ok", "ok", "ok", "ok"]
+        assert [tool.minimum_version for tool in info.tools] == [
+            None,
+            "22.0.0",
+            "6.1.1",
+            "6.1.1",
+            None,
+        ]
         assert commands == [
             ["/usr/bin/yt-dlp", "--version"],
+            ["/usr/bin/node", "--version"],
             ["/usr/bin/ffmpeg", "-version"],
             ["/usr/bin/ffprobe", "-version"],
         ]
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
+def test_collect_youtube_download_info_reports_missing_ejs_solver(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import runtime_tools, service
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+
+        monkeypatch.setattr(service.shutil, "which", lambda binary: f"/usr/bin/{binary}")
+        monkeypatch.setattr(
+            service.subprocess,
+            "run",
+            lambda command, **_kwargs: SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "2026.07.04"
+                    if command[0].endswith("yt-dlp")
+                    else "v26.5.0"
+                    if command[0].endswith("node")
+                    else f"{command[0].rsplit('/', 1)[-1]} version 8.1"
+                ),
+                stderr="",
+            ),
+        )
+        monkeypatch.setattr(
+            runtime_tools,
+            "version",
+            lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        )
+
+        info = service.collect_youtube_download_info()
+
+        assert info.status == "unavailable"
+        assert info.tools[-1].name == "yt-dlp-ejs"
+        assert info.tools[-1].status == "missing"
+        assert info.tools[-1].error == "Python package not installed: yt-dlp-ejs"
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
+def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import runtime_tools, service
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+        config.assets.youtube_download_js_runtime = "node:/opt/node/bin/node"
+        resolved_binaries = []
+
+        def fake_which(binary: str) -> str:
+            resolved_binaries.append(binary)
+            return binary
+
+        monkeypatch.setattr(service.shutil, "which", fake_which)
+        monkeypatch.setattr(
+            service.subprocess,
+            "run",
+            lambda command, **_kwargs: SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "2026.07.04"
+                    if command[0].endswith("yt-dlp")
+                    else "v26.5.0"
+                    if command[0] == "/opt/node/bin/node"
+                    else f"{command[0].rsplit('/', 1)[-1]} version 8.1"
+                ),
+                stderr="",
+            ),
+        )
+        monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+
+        info = service.collect_youtube_download_info()
+
+        assert info.status == "ok"
+        assert info.tools[1].configured_binary == "node:/opt/node/bin/node"
+        assert info.tools[1].resolved_path == "/opt/node/bin/node"
+        assert resolved_binaries[1] == "/opt/node/bin/node"
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
+@pytest.mark.asyncio
+async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import runtime_tools
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+        monkeypatch.setattr(
+            runtime_tools,
+            "_collect_runtime_tool_info",
+            lambda **kwargs: RuntimeToolInfo(
+                name=kwargs["name"],
+                configured_binary=kwargs["configured_binary"],
+                resolved_path="/usr/bin/tool",
+                available=True,
+                status="ok",
+            ),
+        )
+        monkeypatch.setattr(
+            runtime_tools,
+            "version",
+            lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        )
+
+        info = await runtime_tools.collect_youtube_download_info_async()
+
+        assert info.status == "unavailable"
+        assert info.tools[-1].name == "yt-dlp-ejs"
+        assert info.tools[-1].status == "missing"
     finally:
         _restore_youtube_download_config(snapshot)
 

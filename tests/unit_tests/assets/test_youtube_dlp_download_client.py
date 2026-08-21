@@ -15,6 +15,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-test")
     monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
     monkeypatch.setattr(config.assets, "youtube_download_audio_ext", "m4a")
+    monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
     monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 123)
     output = tmp_path / "audio.m4a"
 
@@ -27,6 +28,8 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             "bestaudio",
             "-o",
             str(tmp_path / "audio.%(ext)s"),
+            "--js-runtimes",
+            "node-test",
             "-x",
             "--audio-format",
             "m4a",
@@ -50,6 +53,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
 def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-test")
     monkeypatch.setattr(config.assets, "youtube_download_container", "mp4")
+    monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
     output = tmp_path / "download.mp4"
 
     def fake_run(command, **kwargs):
@@ -61,6 +65,8 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             "bestvideo+bestaudio",
             "-o",
             str(tmp_path / "download.%(ext)s"),
+            "--js-runtimes",
+            "node-test",
             "--merge-output-format",
             "mp4",
             "--",
@@ -80,6 +86,20 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
         )
 
     assert result == output
+
+
+def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
+    monkeypatch.setattr(
+        config.assets, "youtube_download_js_runtime", "node:/opt/node/bin/node"
+    )
+
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "https://example.com/watch?v=1",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert command[command.index("--js-runtimes") + 1] == "node:/opt/node/bin/node"
 
 
 def test_run_and_find_output_ignores_partial_and_metadata_files(tmp_path):

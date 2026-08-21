@@ -204,6 +204,8 @@ def print_runtime_info(*, json_output: bool = False) -> None:
     verification_ffprobe_info = runtime.collect_verification_ffprobe_info()
     tools_by_name = {tool.name: tool for tool in youtube_download_info.tools}
     yt_dlp = tools_by_name["yt-dlp"]
+    node = tools_by_name.get("node")
+    ejs = tools_by_name.get("yt-dlp-ejs")
     ffmpeg = tools_by_name["ffmpeg"]
     youtube_ffprobe = tools_by_name["ffprobe"]
     print("[Asset Runtime]")
@@ -226,6 +228,10 @@ def print_runtime_info(*, json_output: bool = False) -> None:
         f"{yt_dlp.resolved_path or 'NOT FOUND'}"
     )
     print(f"  yt_dlp_version      : {yt_dlp.version or 'UNKNOWN'}")
+    print(f"  js_runtime_binary   : {node.configured_binary if node else 'NOT CONFIGURED'}")
+    print(f"  js_runtime_resolved : {node.resolved_path if node and node.resolved_path else 'NOT FOUND'}")
+    print(f"  js_runtime_version  : {node.version if node and node.version else 'UNKNOWN'}")
+    print(f"  ejs_solver_version  : {ejs.version if ejs and ejs.version else 'NOT FOUND'}")
     if (
         yt_dlp.version_age_days is not None
         and yt_dlp.version_age_days > YT_DLP_STALE_VERSION_DAYS

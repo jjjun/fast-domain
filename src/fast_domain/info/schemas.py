@@ -32,6 +32,7 @@ class RuntimeToolInfoResponse(BaseModel):
     version: str = ""
     normalized_version: str | None = None
     version_age_days: int | None = None
+    minimum_version: str | None = None
     error: str = ""
 
 

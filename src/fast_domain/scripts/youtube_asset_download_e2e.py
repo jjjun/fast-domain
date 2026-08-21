@@ -204,14 +204,12 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
         raise CheckFailure(
             "/info response did not include YouTube download tool details"
         )
-    yt_dlp = next(
-        (
-            tool
-            for tool in tools
-            if isinstance(tool, dict) and tool.get("name") == "yt-dlp"
-        ),
-        None,
-    )
+    tools_by_name = {
+        tool.get("name"): tool
+        for tool in tools
+        if isinstance(tool, dict) and isinstance(tool.get("name"), str)
+    }
+    yt_dlp = tools_by_name.get("yt-dlp")
     if yt_dlp is None:
         raise CheckFailure("/info response did not include yt-dlp runtime details")
     version = yt_dlp.get("version")
@@ -220,6 +218,14 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
         "      yt-dlp: "
         f"{resolved_path or 'NOT FOUND'} version={version or 'UNKNOWN'}"
     )
+    for name in ("node", "yt-dlp-ejs"):
+        tool = tools_by_name.get(name)
+        if tool is None:
+            raise CheckFailure(f"/info response did not include {name} runtime details")
+        print(
+            f"      {name}: {tool.get('resolved_path') or 'project environment'} "
+            f"version={tool.get('version') or 'UNKNOWN'}"
+        )
     if isinstance(version, str):
         version_age_days = _yt_dlp_version_age_days(version)
         if version_age_days is not None and version_age_days > YT_DLP_STALE_VERSION_DAYS:
