@@ -12,7 +12,9 @@ from fast_domain.assets.models.asset_item_youtube import (
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.proxy import redact_proxy_url
 from fast_domain.egress.subprocess_env import build_subprocess_egress_env
+from fast_domain.info.runtime_tools import collect_youtube_download_info
 
 
 @dataclass
@@ -121,6 +123,17 @@ class YoutubeDlpDownloadClient:
             output_template,
         ]
         command.extend(["--js-runtimes", cfg.youtube_download_js_runtime])
+        if cfg.youtube_download_po_token_provider_enabled:
+            _require_po_token_provider_ready()
+            command.extend(
+                [
+                    "--extractor-args",
+                    "youtube:player_client=mweb",
+                    "--extractor-args",
+                    "youtubepot-bgutilhttp:base_url="
+                    + cfg.youtube_download_po_token_provider_base_url,
+                ]
+            )
         max_size = cfg.youtube_download_max_file_size_bytes
         if max_size is not None:
             command.extend(["--max-filesize", str(max_size)])
@@ -168,7 +181,7 @@ class YoutubeDlpDownloadClient:
 
 def sanitize_download_error(value: object, *, max_length: int = 2048) -> str:
     """Normalize external tool errors before storing or returning them."""
-    text = str(value or "")
+    text = _redact_download_secrets(str(value or ""))
     chars: list[str] = []
     previous_space = False
     for char in text:
@@ -184,3 +197,31 @@ def sanitize_download_error(value: object, *, max_length: int = 2048) -> str:
         if len(chars) >= max_length:
             break
     return "".join(chars).strip()
+
+
+def _redact_download_secrets(value: str) -> str:
+    """Remove credentials and provider tokens from external-tool diagnostics."""
+    import re
+
+    value = re.sub(
+        r"https?://[^\s/@]+:[^\s/@]*@[^\s]+",
+        lambda match: redact_proxy_url(match.group(0)),
+        value,
+    )
+    value = re.sub(
+        r"(?i)\b(po_?token|potoken|token)=([^\s&]+)", r"\1=***", value
+    )
+    return re.sub(r'(?i)("(?:po_?token|potoken|token)"\s*:\s*")[^"]+', r"\1***", value)
+
+
+def _require_po_token_provider_ready() -> None:
+    info = collect_youtube_download_info()
+    unavailable = [
+        tool.name
+        for tool in info.tools
+        if tool.name.startswith("bgutil-ytdlp-pot-provider") and tool.status != "ok"
+    ]
+    if unavailable:
+        raise RuntimeError(
+            "PO Token support is enabled but unavailable: " + ", ".join(unavailable)
+        )

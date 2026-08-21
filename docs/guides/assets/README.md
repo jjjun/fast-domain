@@ -427,6 +427,28 @@ with explicit `asset_ids` for the same operation from Invoke.
 Runtime readiness for `yt-dlp`, Node, `yt-dlp-ejs`, `ffmpeg`, and `ffprobe` can be checked from
 `uv run fast-domain-info` in the `[YouTube Downloads]` section.
 
+### PO Token Provider
+
+When YouTube returns HTTP 403 for GVS media requests despite a ready EJS runtime,
+enable `youtube_download_po_token_provider_enabled` and run the matching bgutil
+HTTP provider server. fast-domain pins the Python plugin and server contract to
+version `1.3.1`; readiness fails when either version differs. The provider uses
+the `mweb` yt-dlp client and a per-video token, rather than static configured tokens.
+
+Run the provider separately, for example with a deployment-managed container:
+
+```bash
+docker run --name bgutil-provider --restart unless-stopped --init \
+  --network host brainicism/bgutil-ytdlp-pot-provider:1.3.1-node
+```
+
+Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
+(default `http://127.0.0.1:4416`). The health control request stays local, but the
+provider must be able to reach the same configured assets forward proxy as yt-dlp.
+For Docker, use host networking or an equivalent explicit route to the proxy. A
+required assets proxy fails closed; there is no direct-egress fallback. Do not put
+proxy credentials or PO tokens in logs or configuration diagnostics.
+
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal
 storage paths. Media delivery follows the parent asset's `visibility`.

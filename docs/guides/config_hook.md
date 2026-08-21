@@ -251,6 +251,8 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` | `config.uvicorn_limit_concurrency` | Bound concurrent accepted connections/tasks before fd pressure wedges the worker. When unset, `apply_server_env_overrides()` derives `floor(RLIMIT_NOFILE soft limit * 0.5)`, clamped to `[128, 8192]`, on platforms that expose `RLIMIT_NOFILE` |
 | `FAST_DOMAIN_UVICORN_BACKLOG` | `config.uvicorn_backlog` | Tune the socket listen backlog for the deployment's traffic and kernel limits |
 | `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
+| `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` | `config.assets.youtube_download_po_token_provider_enabled` | Enable the optional bgutil HTTP PO Token provider |
+| `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` | `config.assets.youtube_download_po_token_provider_base_url` | Set the provider's local HTTP base URL |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
 | `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL` | `config.assets.external_fetch_proxy_url` | Point guarded asset egress at a deployment-local forward proxy, e.g. a VPN sidecar. Blank or whitespace is ignored so it cannot clobber a hook-set value |
 | `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` | `config.assets.external_fetch_proxy_required` | Fail closed when no proxy is configured. Truthy values are `1`, `true`, `yes`, `on`; unset leaves the hook-set value alone |

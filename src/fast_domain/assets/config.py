@@ -35,6 +35,11 @@ class AssetConfig:
     youtube_download_enabled: bool = field(default=False)
     youtube_download_ytdlp_binary: str = field(default="yt-dlp")
     youtube_download_js_runtime: str = field(default="node")
+    youtube_download_po_token_provider_enabled: bool = field(default=False)
+    youtube_download_po_token_provider_base_url: str = field(
+        default="http://127.0.0.1:4416", repr=False
+    )
+    youtube_download_po_token_provider_version: str = field(default="1.3.1")
     youtube_download_ffmpeg_binary: str = field(default="ffmpeg")
     youtube_download_ffprobe_binary: str = field(default="ffprobe")
     youtube_download_timeout_seconds: int = field(default=60 * 30)

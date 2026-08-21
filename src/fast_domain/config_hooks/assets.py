@@ -14,6 +14,22 @@ def apply_asset_env_overrides(config: dataclass) -> None:
     if youtube_api_key:
         config.assets.youtube_api_key = youtube_api_key
 
+    po_token_provider_enabled = os.getenv("FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED")
+    if po_token_provider_enabled is not None and po_token_provider_enabled.strip():
+        value = po_token_provider_enabled.strip().lower()
+        if value not in _TRUTHY and value not in _FALSY:
+            raise ValueError(
+                "FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED must be one of "
+                f"{sorted(_TRUTHY | _FALSY)}"
+            )
+        config.assets.youtube_download_po_token_provider_enabled = value in _TRUTHY
+
+    po_token_provider_base_url = os.getenv("FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL")
+    if po_token_provider_base_url and po_token_provider_base_url.strip():
+        config.assets.youtube_download_po_token_provider_base_url = (
+            po_token_provider_base_url.strip()
+        )
+
     proxy_url = os.getenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL")
     if proxy_url and proxy_url.strip():
         config.assets.external_fetch_proxy_url = proxy_url.strip()

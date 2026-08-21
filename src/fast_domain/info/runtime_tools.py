@@ -5,16 +5,21 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from datetime import date, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+import httpx
+
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.proxy import redact_proxy_url
 from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
 YT_DLP_STALE_VERSION_DAYS = 90
 FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = (6, 1, 1)
 NODE_MINIMUM_VERSION: tuple[int, ...] = (22, 0, 0)
+YT_DLP_PLUGIN_LOAD_LOCK = threading.Lock()
 
 
 def _first_output_line(text: str) -> str:
@@ -206,6 +211,114 @@ def _collect_python_package_info(*, name: str) -> RuntimeToolInfo:
     )
 
 
+def _discover_bgutil_http_provider() -> type | None:
+    from yt_dlp import globals as yt_dlp_globals
+    from yt_dlp.extractor.youtube.pot._registry import _pot_providers
+    from yt_dlp.plugins import load_all_plugins
+
+    with YT_DLP_PLUGIN_LOAD_LOCK:
+        if not yt_dlp_globals.all_plugins_loaded.value:
+            load_all_plugins()
+    return next(
+        (
+            provider
+            for provider in _pot_providers.value.values()
+            if getattr(provider, "PROVIDER_NAME", None) == "bgutil:http"
+        ),
+        None,
+    )
+
+
+def _collect_bgutil_provider_plugin_info() -> RuntimeToolInfo:
+    expected_version = fast_domain_config.assets.youtube_download_po_token_provider_version
+    try:
+        provider = _discover_bgutil_http_provider()
+    except Exception as exc:
+        return RuntimeToolInfo(
+            "bgutil-ytdlp-pot-provider",
+            "yt-dlp provider: bgutil:http",
+            None,
+            False,
+            "unavailable",
+            error=f"yt-dlp provider discovery failed: {exc.__class__.__name__}",
+        )
+    if provider is None:
+        return RuntimeToolInfo(
+            "bgutil-ytdlp-pot-provider",
+            "yt-dlp provider: bgutil:http",
+            None,
+            False,
+            "unavailable",
+            error="yt-dlp did not discover the bgutil:http PO Token provider",
+        )
+    actual_version = str(getattr(provider, "PROVIDER_VERSION", ""))
+    if actual_version != expected_version:
+        return RuntimeToolInfo(
+            "bgutil-ytdlp-pot-provider",
+            "yt-dlp provider: bgutil:http",
+            None,
+            True,
+            "version_mismatch",
+            version=actual_version,
+            normalized_version=actual_version or None,
+            minimum_version=expected_version,
+            error="Discovered provider version does not match the configured version",
+        )
+    return RuntimeToolInfo(
+        "bgutil-ytdlp-pot-provider",
+        "yt-dlp provider: bgutil:http",
+        None,
+        True,
+        "ok",
+        version=actual_version,
+        normalized_version=actual_version,
+        minimum_version=expected_version,
+    )
+
+
+def _collect_bgutil_provider_info() -> RuntimeToolInfo:
+    assets = fast_domain_config.assets
+    base_url = assets.youtube_download_po_token_provider_base_url
+    display_base_url = redact_proxy_url(base_url)
+    expected_version = assets.youtube_download_po_token_provider_version
+    try:
+        response = httpx.get(f"{base_url.rstrip('/')}/ping", timeout=5.0, trust_env=False)
+        response.raise_for_status()
+        payload = response.json()
+        actual_version = str(payload.get("version", ""))
+    except Exception as exc:
+        return RuntimeToolInfo(
+            "bgutil-ytdlp-pot-provider-server",
+            display_base_url,
+            None,
+            False,
+            "unavailable",
+            error=f"Provider health check failed: {exc.__class__.__name__}",
+        )
+    if actual_version != expected_version:
+        return RuntimeToolInfo(
+            "bgutil-ytdlp-pot-provider-server",
+            display_base_url,
+            None,
+            True,
+            "version_mismatch",
+            version=actual_version,
+            normalized_version=actual_version or None,
+            minimum_version=expected_version,
+            error="Provider server version does not match the configured plugin version",
+        )
+    return RuntimeToolInfo(
+        "bgutil-ytdlp-pot-provider-server",
+        display_base_url,
+        None,
+        True,
+        "ok",
+        version=actual_version,
+        normalized_version=actual_version,
+        minimum_version=expected_version,
+    )
+
+
 def collect_verification_ffprobe_info() -> RuntimeToolInfo:
     return _collect_runtime_tool_info(
         name="ffprobe",
@@ -261,6 +374,14 @@ def _youtube_tool_specs() -> list[dict[str, object]]:
 def collect_youtube_download_info() -> YoutubeDownloadInfo:
     tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
     tools.append(_collect_python_package_info(name="yt-dlp-ejs"))
+    provider_enabled = bool(
+        getattr(
+            fast_domain_config.assets, "youtube_download_po_token_provider_enabled", False
+        )
+    )
+    if provider_enabled:
+        plugin = _collect_bgutil_provider_plugin_info()
+        tools.extend([plugin, _collect_bgutil_provider_info()])
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )
@@ -284,6 +405,17 @@ async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
     )
     ejs = await asyncio.to_thread(_collect_python_package_info, name="yt-dlp-ejs")
     tools = [*tools, ejs]
+    provider_enabled = bool(
+        getattr(
+            fast_domain_config.assets, "youtube_download_po_token_provider_enabled", False
+        )
+    )
+    if provider_enabled:
+        plugin, provider = await asyncio.gather(
+            asyncio.to_thread(_collect_bgutil_provider_plugin_info),
+            asyncio.to_thread(_collect_bgutil_provider_info),
+        )
+        tools.extend([plugin, provider])
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )

@@ -23,6 +23,9 @@ Current fields:
 - `youtube_download_enabled`
 - `youtube_download_ytdlp_binary`
 - `youtube_download_js_runtime`
+- `youtube_download_po_token_provider_enabled`
+- `youtube_download_po_token_provider_base_url`
+- `youtube_download_po_token_provider_version`
 - `youtube_download_ffmpeg_binary`
 - `youtube_download_ffprobe_binary`
 - `youtube_download_timeout_seconds`
@@ -82,6 +85,9 @@ AssetConfig(
     youtube_download_enabled=False,
     youtube_download_ytdlp_binary="yt-dlp",
     youtube_download_js_runtime="node",
+    youtube_download_po_token_provider_enabled=False,
+    youtube_download_po_token_provider_base_url="http://127.0.0.1:4416",
+    youtube_download_po_token_provider_version="1.3.1",
     youtube_download_ffmpeg_binary="ffmpeg",
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
@@ -173,6 +179,15 @@ AssetConfig(
 
 `youtube_download_js_runtime`
 : Node runtime specification passed to `yt-dlp --js-runtimes`. The default `node` requires Node.js 22.0.0 or newer in the worker environment. Set `node:/absolute/path/to/node` when the worker does not resolve Node as `node`.
+
+`youtube_download_po_token_provider_enabled`
+: Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`.
+
+`youtube_download_po_token_provider_base_url`
+: Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests.
+
+`youtube_download_po_token_provider_version`
+: Exact compatible version required for both the installed Python plugin and the provider server. The default is `1.3.1`.
 
 `youtube_download_ffmpeg_binary`
 : Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.

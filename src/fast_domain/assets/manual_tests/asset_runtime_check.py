@@ -206,6 +206,8 @@ def print_runtime_info(*, json_output: bool = False) -> None:
     yt_dlp = tools_by_name["yt-dlp"]
     node = tools_by_name.get("node")
     ejs = tools_by_name.get("yt-dlp-ejs")
+    po_token_plugin = tools_by_name.get("bgutil-ytdlp-pot-provider")
+    po_token_server = tools_by_name.get("bgutil-ytdlp-pot-provider-server")
     ffmpeg = tools_by_name["ffmpeg"]
     youtube_ffprobe = tools_by_name["ffprobe"]
     print("[Asset Runtime]")
@@ -232,6 +234,15 @@ def print_runtime_info(*, json_output: bool = False) -> None:
     print(f"  js_runtime_resolved : {node.resolved_path if node and node.resolved_path else 'NOT FOUND'}")
     print(f"  js_runtime_version  : {node.version if node and node.version else 'UNKNOWN'}")
     print(f"  ejs_solver_version  : {ejs.version if ejs and ejs.version else 'NOT FOUND'}")
+    if po_token_plugin or po_token_server:
+        print(
+            "  po_token_plugin     : "
+            f"{po_token_plugin.status if po_token_plugin else 'NOT CONFIGURED'}"
+        )
+        print(
+            "  po_token_provider   : "
+            f"{po_token_server.status if po_token_server else 'NOT CONFIGURED'}"
+        )
     if (
         yt_dlp.version_age_days is not None
         and yt_dlp.version_age_days > YT_DLP_STALE_VERSION_DAYS
