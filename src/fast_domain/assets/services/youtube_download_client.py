@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 
 from fast_domain.assets.models.asset_item_youtube import (
@@ -24,6 +25,26 @@ class YoutubeDownloadClientResult:
     download_path: Path | None = None
     audio_path: Path | None = None
     video_path: Path | None = None
+    format_selectors: dict[str, str] = field(default_factory=dict)
+
+
+class YoutubeDownloadFailureKind(str, Enum):
+    """Classifications for yt-dlp failures that affect retry handling."""
+
+    RATE_LIMITED = "rate_limited"
+    BOT_CHECK = "bot_check"
+    GVS_FORBIDDEN = "gvs_forbidden"
+    FORMAT_UNAVAILABLE = "format_unavailable"
+    PERMANENT = "permanent"
+    UNKNOWN = "unknown"
+
+
+class YoutubeDownloadError(RuntimeError):
+    """A sanitized yt-dlp error with a retry-relevant failure kind."""
+
+    def __init__(self, message: str, *, kind: YoutubeDownloadFailureKind):
+        super().__init__(message)
+        self.kind = kind
 
 
 class YoutubeDlpDownloadClient:
@@ -37,52 +58,72 @@ class YoutubeDlpDownloadClient:
         output_dir: Path,
     ) -> YoutubeDownloadClientResult:
         output_dir.mkdir(parents=True, exist_ok=True)
+        cfg = fast_domain_config.assets
         if mode == YoutubeDownloadMode.NORMAL:
+            download_path, format_selector = self._run_single(
+                youtube.youtube_url,
+                temp_dir=output_dir,
+                prefix="download",
+                format_selector=cfg.youtube_download_normal_format,
+                fallback_format=cfg.youtube_download_fallback_format,
+                merge=True,
+            )
             return YoutubeDownloadClientResult(
-                download_path=self._run_single(
-                    youtube.youtube_url,
-                    temp_dir=output_dir,
-                    prefix="download",
-                    format_selector=fast_domain_config.assets.youtube_download_normal_format,
-                    merge=True,
-                )
+                download_path=download_path,
+                format_selectors={"download": format_selector},
             )
         if mode == YoutubeDownloadMode.AUDIO_ONLY:
+            audio_path, format_selector = self._run_audio(
+                youtube.youtube_url, temp_dir=output_dir
+            )
             return YoutubeDownloadClientResult(
-                audio_path=self._run_audio(youtube.youtube_url, temp_dir=output_dir)
+                audio_path=audio_path,
+                format_selectors={"audio": format_selector},
             )
         if mode == YoutubeDownloadMode.VIDEO_ONLY:
+            video_path, format_selector = self._run_single(
+                youtube.youtube_url,
+                temp_dir=output_dir,
+                prefix="video",
+                format_selector=cfg.youtube_download_video_format,
+                merge=False,
+            )
             return YoutubeDownloadClientResult(
-                video_path=self._run_single(
-                    youtube.youtube_url,
-                    temp_dir=output_dir,
-                    prefix="video",
-                    format_selector=fast_domain_config.assets.youtube_download_video_format,
-                    merge=False,
-                )
+                video_path=video_path,
+                format_selectors={"video": format_selector},
             )
         if mode == YoutubeDownloadMode.SPLIT_AV:
+            audio_path, audio_format_selector = self._run_audio(
+                youtube.youtube_url, temp_dir=output_dir
+            )
+            video_path, video_format_selector = self._run_single(
+                youtube.youtube_url,
+                temp_dir=output_dir,
+                prefix="video",
+                format_selector=cfg.youtube_download_video_format,
+                merge=False,
+            )
             return YoutubeDownloadClientResult(
-                audio_path=self._run_audio(youtube.youtube_url, temp_dir=output_dir),
-                video_path=self._run_single(
-                    youtube.youtube_url,
-                    temp_dir=output_dir,
-                    prefix="video",
-                    format_selector=fast_domain_config.assets.youtube_download_video_format,
-                    merge=False,
-                ),
+                audio_path=audio_path,
+                video_path=video_path,
+                format_selectors={
+                    "audio": audio_format_selector,
+                    "video": video_format_selector,
+                },
             )
         raise ValueError(f"Unsupported YouTube download mode: {mode}")
 
-    def _run_audio(self, youtube_url: str, *, temp_dir: Path) -> Path:
+    def _run_audio(self, youtube_url: str, *, temp_dir: Path) -> tuple[Path, str]:
         cfg = fast_domain_config.assets
-        command = self._build_ytdlp_command(
+        return self._run_with_fallback(
             youtube_url,
+            temp_dir=temp_dir,
+            prefix="audio",
             format_selector=cfg.youtube_download_audio_format,
+            fallback_format=cfg.youtube_download_fallback_format,
             output_template=str(temp_dir / "audio.%(ext)s"),
             extra_args=["-x", "--audio-format", cfg.youtube_download_audio_ext],
         )
-        return self._run_and_find_output(command, temp_dir=temp_dir, prefix="audio")
 
     def _run_single(
         self,
@@ -92,18 +133,62 @@ class YoutubeDlpDownloadClient:
         prefix: str,
         format_selector: str,
         merge: bool,
-    ) -> Path:
+        fallback_format: str | None = None,
+    ) -> tuple[Path, str]:
         cfg = fast_domain_config.assets
         extra_args: list[str] = []
         if merge and cfg.youtube_download_container:
             extra_args.extend(["--merge-output-format", cfg.youtube_download_container])
-        command = self._build_ytdlp_command(
+        return self._run_with_fallback(
             youtube_url,
+            temp_dir=temp_dir,
+            prefix=prefix,
             format_selector=format_selector,
+            fallback_format=fallback_format,
             output_template=str(temp_dir / f"{prefix}.%(ext)s"),
             extra_args=extra_args,
         )
-        return self._run_and_find_output(command, temp_dir=temp_dir, prefix=prefix)
+
+    def _run_with_fallback(
+        self,
+        youtube_url: str,
+        *,
+        temp_dir: Path,
+        prefix: str,
+        format_selector: str,
+        fallback_format: str | None = None,
+        output_template: str,
+        extra_args: list[str],
+    ) -> tuple[Path, str]:
+        def run(selector: str) -> Path:
+            command = self._build_ytdlp_command(
+                youtube_url,
+                format_selector=selector,
+                output_template=output_template,
+                extra_args=extra_args,
+            )
+            return self._run_and_find_output(command, temp_dir=temp_dir, prefix=prefix)
+
+        try:
+            return run(format_selector), format_selector
+        except YoutubeDownloadError as exc:
+            if (
+                fallback_format is None
+                or exc.kind
+                not in {
+                    YoutubeDownloadFailureKind.GVS_FORBIDDEN,
+                    YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE,
+                }
+            ):
+                raise
+            self._remove_output_artifacts(temp_dir, prefix=prefix)
+            return run(fallback_format), fallback_format
+
+    @staticmethod
+    def _remove_output_artifacts(temp_dir: Path, *, prefix: str) -> None:
+        for path in temp_dir.glob(f"{prefix}.*"):
+            if path.is_file():
+                path.unlink()
 
     @staticmethod
     def _build_ytdlp_command(
@@ -165,7 +250,15 @@ class YoutubeDlpDownloadClient:
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("yt-dlp download timed out") from exc
         except subprocess.CalledProcessError as exc:
-            raise RuntimeError(sanitize_download_error(exc.stderr) or "yt-dlp download failed") from exc
+            error_text = sanitize_download_error(exc.stderr) or "yt-dlp download failed"
+            classified_output = sanitize_download_error(
+                "\n".join(part for part in (exc.stderr, exc.stdout) if part),
+                max_length=None,
+            )
+            raise YoutubeDownloadError(
+                error_text,
+                kind=classify_youtube_download_failure(classified_output),
+            ) from exc
 
         candidates = [
             path
@@ -179,7 +272,36 @@ class YoutubeDlpDownloadClient:
         return max(candidates, key=lambda path: path.stat().st_size)
 
 
-def sanitize_download_error(value: object, *, max_length: int = 2048) -> str:
+def classify_youtube_download_failure(value: str) -> YoutubeDownloadFailureKind:
+    """Classify redacted, untruncated yt-dlp output for retry decisions."""
+    normalized = value.casefold()
+    if "http error 429" in normalized:
+        return YoutubeDownloadFailureKind.RATE_LIMITED
+    if "sign in to confirm you're not a bot" in normalized:
+        return YoutubeDownloadFailureKind.BOT_CHECK
+    if any(
+        signal in normalized
+        for signal in (
+            "private video",
+            "video unavailable",
+            "this video has been removed",
+            "members-only",
+        )
+    ):
+        return YoutubeDownloadFailureKind.PERMANENT
+    if "http error 403" in normalized and (
+        "fragment" in normalized or "[download]" in normalized
+    ):
+        return YoutubeDownloadFailureKind.GVS_FORBIDDEN
+    if (
+        "requested format is not available" in normalized
+        or "no video formats found" in normalized
+    ):
+        return YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE
+    return YoutubeDownloadFailureKind.UNKNOWN
+
+
+def sanitize_download_error(value: object, *, max_length: int | None = 2048) -> str:
     """Normalize external tool errors before storing or returning them."""
     text = _redact_download_secrets(str(value or ""))
     chars: list[str] = []
@@ -194,7 +316,7 @@ def sanitize_download_error(value: object, *, max_length: int = 2048) -> str:
             continue
         chars.append(char)
         previous_space = False
-        if len(chars) >= max_length:
+        if max_length is not None and len(chars) >= max_length:
             break
     return "".join(chars).strip()
 

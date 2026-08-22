@@ -47,6 +47,7 @@ class AssetConfig:
     youtube_download_normal_format: str = field(default="bv*+ba/b")
     youtube_download_audio_format: str = field(default="bestaudio/best")
     youtube_download_video_format: str = field(default="bestvideo/best")
+    youtube_download_fallback_format: str | None = field(default=None)
     youtube_download_audio_ext: str = field(default="m4a")
     youtube_download_container: str | None = field(default="mp4")
     authenticated_media_cache_control: str = field(default="private, no-store")

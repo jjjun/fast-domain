@@ -33,6 +33,7 @@ Current fields:
 - `youtube_download_normal_format`
 - `youtube_download_audio_format`
 - `youtube_download_video_format`
+- `youtube_download_fallback_format`
 - `youtube_download_audio_ext`
 - `youtube_download_container`
 - `authenticated_media_cache_control`
@@ -95,6 +96,7 @@ AssetConfig(
     youtube_download_normal_format="bv*+ba/b",
     youtube_download_audio_format="bestaudio/best",
     youtube_download_video_format="bestvideo/best",
+    youtube_download_fallback_format=None,
     youtube_download_audio_ext="m4a",
     youtube_download_container="mp4",
     authenticated_media_cache_control="private, no-store",
@@ -211,6 +213,11 @@ AssetConfig(
 
 `youtube_download_video_format`
 : `yt-dlp` format selector for video-only downloads.
+
+`youtube_download_fallback_format`
+: Optional progressive format selector retried once after an adaptive GVS 403 or
+  unavailable format failure for normal or audio downloads. It does not apply to
+  video-only downloads because a progressive format includes an audio track.
 
 `youtube_download_audio_ext`
 : Audio extension passed to `yt-dlp --audio-format`.

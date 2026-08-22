@@ -12,6 +12,8 @@ from fast_domain.assets.models.asset_item_youtube import (
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
+    YoutubeDownloadError,
+    YoutubeDownloadFailureKind,
 )
 from fast_domain.assets.services.youtube_download_service import (
     YoutubeDownloadService,
@@ -205,6 +207,39 @@ def test_youtube_download_service_records_failure(
     assert stored.download_retry_count == 1
     assert stored.download_attempted_at is not None
     assert stored.download_error == "download failed"
+
+
+def test_youtube_download_service_disables_permanent_failure(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    class PermanentFailureDownloadClient:
+        def download(self, youtube, *, mode, output_dir):
+            raise YoutubeDownloadError(
+                "ERROR: Private video",
+                kind=YoutubeDownloadFailureKind.PERMANENT,
+            )
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+
+    service = YoutubeDownloadService(
+        session=db_test,
+        download_client=PermanentFailureDownloadClient(),
+    )
+    result = service.download_asset(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "failed"
+    assert youtube.download_status == YoutubeDownloadStatus.FAILED
+    assert youtube.download_error == "ERROR: Private video"
+    assert youtube.download_disabled_at is not None
+    assert youtube.download_disabled_reason == "permanent"
+    assert youtube.download_retry_count == 0
+    assert youtube.download_attempted_at is None
 
 
 def test_youtube_download_service_treats_queued_as_new_candidate(

@@ -6,8 +6,11 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadMode
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
+    YoutubeDownloadFailureKind,
+    classify_youtube_download_failure,
     sanitize_download_error,
 )
 from fast_domain.config import config
@@ -50,7 +53,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             temp_dir=tmp_path,
         )
 
-    assert result == output
+    assert result == (output, "bestaudio")
 
 
 def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path):
@@ -88,7 +91,203 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             merge=True,
         )
 
-    assert result == output
+    assert result == (output, "bestvideo+bestaudio")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_kind"),
+    [
+        ("ERROR: HTTP Error 429: Too Many Requests", YoutubeDownloadFailureKind.RATE_LIMITED),
+        (
+            "ERROR: Sign in to confirm you're not a bot",
+            YoutubeDownloadFailureKind.BOT_CHECK,
+        ),
+        (
+            "[download] Got error: HTTP Error 403: Forbidden while downloading fragment 1",
+            YoutubeDownloadFailureKind.GVS_FORBIDDEN,
+        ),
+        (
+            "ERROR: Requested format is not available",
+            YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE,
+        ),
+        ("ERROR: No video formats found", YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE),
+        ("ERROR: Private video", YoutubeDownloadFailureKind.PERMANENT),
+        ("ERROR: Video unavailable", YoutubeDownloadFailureKind.PERMANENT),
+        ("ERROR: This video has been removed", YoutubeDownloadFailureKind.PERMANENT),
+        ("ERROR: This is a members-only video", YoutubeDownloadFailureKind.PERMANENT),
+        (
+            "ERROR: Sign in to confirm you're not a bot\nERROR: Video unavailable",
+            YoutubeDownloadFailureKind.BOT_CHECK,
+        ),
+        (
+            "ERROR: HTTP Error 429: Too Many Requests\nERROR: Video unavailable",
+            YoutubeDownloadFailureKind.RATE_LIMITED,
+        ),
+        (
+            "[download] Got error: HTTP Error 403: Forbidden while downloading fragment 1\n"
+            "ERROR: Private video",
+            YoutubeDownloadFailureKind.PERMANENT,
+        ),
+        ("ERROR: extractor failed", YoutubeDownloadFailureKind.UNKNOWN),
+    ],
+)
+def test_classify_youtube_download_failure(error, expected_kind):
+    assert classify_youtube_download_failure(error) == expected_kind
+
+
+def test_run_audio_retries_gvs_failure_with_configured_fallback(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio/best")
+    monkeypatch.setattr(
+        config.assets,
+        "youtube_download_fallback_format",
+        "best[height<=360][ext=mp4]/bestaudio/best",
+    )
+    attempts: list[str] = []
+    output = tmp_path / "audio.m4a"
+
+    def fake_run(command, **kwargs):
+        selector = command[command.index("-f") + 1]
+        attempts.append(selector)
+        if len(attempts) == 1:
+            raise subprocess.CalledProcessError(
+                returncode=1,
+                cmd=command,
+                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
+            )
+        output.write_bytes(b"audio")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        side_effect=fake_run,
+    ):
+        result = YoutubeDlpDownloadClient()._run_audio(
+            "https://example.com/watch?v=1",
+            temp_dir=tmp_path,
+        )
+
+    assert attempts == [
+        "bestaudio/best",
+        "best[height<=360][ext=mp4]/bestaudio/best",
+    ]
+    assert result == (output, "best[height<=360][ext=mp4]/bestaudio/best")
+
+
+def test_run_audio_fallback_discards_failed_attempt_artifacts(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio/best")
+    monkeypatch.setattr(
+        config.assets,
+        "youtube_download_fallback_format",
+        "best[height<=360][ext=mp4]/bestaudio/best",
+    )
+    failed_output = tmp_path / "audio.webm"
+    fallback_output = tmp_path / "audio.m4a"
+    attempts = 0
+
+    def fake_run(command, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            failed_output.write_bytes(b"failed-output-is-larger")
+            raise subprocess.CalledProcessError(
+                returncode=1,
+                cmd=command,
+                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
+            )
+        fallback_output.write_bytes(b"fallback")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        side_effect=fake_run,
+    ):
+        result = YoutubeDlpDownloadClient()._run_audio(
+            "https://example.com/watch?v=1",
+            temp_dir=tmp_path,
+        )
+
+    assert result == (fallback_output, "best[height<=360][ext=mp4]/bestaudio/best")
+    assert not failed_output.exists()
+
+
+def test_download_returns_used_format_selectors(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio/best")
+    monkeypatch.setattr(
+        config.assets,
+        "youtube_download_fallback_format",
+        "best[height<=360][ext=mp4]/bestaudio/best",
+    )
+    output = tmp_path / "audio.m4a"
+    attempts = 0
+
+    def fake_run(command, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise subprocess.CalledProcessError(
+                returncode=1,
+                cmd=command,
+                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
+            )
+        output.write_bytes(b"audio")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        side_effect=fake_run,
+    ):
+        result = YoutubeDlpDownloadClient().download(
+            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            mode=YoutubeDownloadMode.AUDIO_ONLY,
+            output_dir=tmp_path,
+        )
+
+    assert result.audio_path == output
+    assert result.format_selectors == {
+        "audio": "best[height<=360][ext=mp4]/bestaudio/best"
+    }
+
+
+def test_run_audio_does_not_retry_gvs_failure_without_fallback(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_fallback_format", None)
+    run = Mock(
+        side_effect=subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["yt-dlp"],
+            stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
+        )
+    )
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        run,
+    ):
+        with pytest.raises(RuntimeError, match="HTTP Error 403"):
+            YoutubeDlpDownloadClient()._run_audio(
+                "https://example.com/watch?v=1",
+                temp_dir=tmp_path,
+            )
+
+    assert run.call_count == 1
+
+
+def test_run_and_find_output_classifies_untruncated_combined_output(tmp_path):
+    stderr = "progress " + ("x" * 3000)
+    stdout = "[download] fragment 1 failed with HTTP Error 403: Forbidden"
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        side_effect=subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["yt-dlp"],
+            stderr=stderr,
+            output=stdout,
+        ),
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert error.value.kind == YoutubeDownloadFailureKind.GVS_FORBIDDEN
 
 
 def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
@@ -152,7 +351,7 @@ def test_run_audio_passes_assets_proxy_in_environment_without_command_credential
             temp_dir=tmp_path,
         )
 
-    assert result == output
+    assert result == (output, "bestaudio/best")
 
 
 def test_build_ytdlp_command_fails_closed_when_po_token_provider_is_unavailable(

@@ -48,6 +48,7 @@ ALL_DOWNLOAD_URL_FIELDS = (
     "download_video_content_url",
 )
 SAMPLE_YOUTUBE_URLS = (
+    "https://www.youtube.com/watch?v=6LMC4YxpU2g",
     "https://www.youtube.com/watch?v=Qj1HMkqLK1Q",
     "https://www.youtube.com/watch?v=jNQXAC9IVRw",
 )

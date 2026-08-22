@@ -35,6 +35,8 @@ from fast_domain.assets.services.youtube_download_cleanup import (
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
+    YoutubeDownloadError,
+    YoutubeDownloadFailureKind,
     sanitize_download_error,
 )
 from fast_domain.config import config as fast_domain_config
@@ -174,6 +176,16 @@ class YoutubeDownloadService:
                     mode=mode,
                     output_dir=Path(temp_dir_name),
                 )
+                fallback_format = fast_domain_config.assets.youtube_download_fallback_format
+                if (
+                    fallback_format is not None
+                    and fallback_format in client_result.format_selectors.values()
+                ):
+                    logger.info(
+                        "YouTube download used fallback format for asset %d: %s",
+                        asset_id,
+                        client_result.format_selectors,
+                    )
                 stored = self._store_outputs(youtube, client_result)
 
             old_paths = self._current_paths(youtube)
@@ -268,6 +280,13 @@ class YoutubeDownloadService:
         youtube.download_status = YoutubeDownloadStatus.FAILED
         youtube.download_error = sanitize_download_error(str(exc))
         youtube.download_finished_at = datetime.now(timezone.utc)
+        if (
+            isinstance(exc, YoutubeDownloadError)
+            and exc.kind == YoutubeDownloadFailureKind.PERMANENT
+        ):
+            youtube.download_disabled_at = youtube.download_finished_at
+            youtube.download_disabled_reason = exc.kind.value
+            return
         mark_retry_failure(
             youtube,
             attempted_at_attr="download_attempted_at",
