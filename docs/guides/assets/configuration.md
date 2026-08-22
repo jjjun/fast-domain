@@ -186,7 +186,7 @@ AssetConfig(
 : Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`.
 
 `youtube_download_po_token_provider_base_url`
-: Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests.
+: Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests. The provider currently writes generated tokens to standard output, so deploy its Docker container with `--log-driver none` to prevent Docker from persisting them.
 
 `youtube_download_po_token_provider_version`
 : Exact compatible version required for both the installed Python plugin and the provider server. The default is `1.3.1`.

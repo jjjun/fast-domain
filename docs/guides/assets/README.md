@@ -439,7 +439,7 @@ Run the provider separately, for example with a deployment-managed container:
 
 ```bash
 docker run --name bgutil-provider --restart unless-stopped --init \
-  --network host brainicism/bgutil-ytdlp-pot-provider:1.3.1-node
+  --network host --log-driver none brainicism/bgutil-ytdlp-pot-provider:1.3.1-node
 ```
 
 Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
@@ -447,7 +447,11 @@ Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
 provider must be able to reach the same configured assets forward proxy as yt-dlp.
 For Docker, use host networking or an equivalent explicit route to the proxy. A
 required assets proxy fails closed; there is no direct-egress fallback. Do not put
-proxy credentials or PO tokens in logs or configuration diagnostics.
+proxy credentials or PO tokens in logs or configuration diagnostics. The provider
+currently writes generated tokens to standard output, so `--log-driver none` keeps
+Docker from persisting them. This also makes `docker logs` unavailable for the
+container; use the `[YouTube Downloads]` section of `uv run fast-domain-info` to
+verify provider plugin and server readiness.
 
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal
