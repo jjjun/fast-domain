@@ -88,7 +88,7 @@ AssetConfig(
     youtube_download_js_runtime="node",
     youtube_download_po_token_provider_enabled=False,
     youtube_download_po_token_provider_base_url="http://127.0.0.1:4416",
-    youtube_download_po_token_provider_version="1.3.1",
+    youtube_download_po_token_provider_version="1.3.2",
     youtube_download_ffmpeg_binary="ffmpeg",
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
@@ -189,7 +189,7 @@ AssetConfig(
 : Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests. The provider currently writes generated tokens to standard output, so deploy its Docker container with `--log-driver none` to prevent Docker from persisting them.
 
 `youtube_download_po_token_provider_version`
-: Exact compatible version required for both the installed Python plugin and the provider server. The default is `1.3.1`.
+: Exact compatible version required for both the installed Python plugin and the provider server. The default is `1.3.2`. Upgrade the Python package and provider server together: readiness reports `version_mismatch` and provider-mode downloads fail before yt-dlp runs while either side remains on `1.3.1`.
 
 `youtube_download_ffmpeg_binary`
 : Executable name or absolute path for `ffmpeg`. `yt-dlp` uses this for merge and audio extraction workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.

@@ -244,7 +244,7 @@ def test_runtime_info_requires_discovered_bgutil_provider(monkeypatch):
             resolved_path=None,
             available=True,
             status="ok",
-            normalized_version="1.3.1",
+            normalized_version="1.3.2",
         ),
     )
 
@@ -313,7 +313,7 @@ def test_runtime_info_requires_matching_discovered_bgutil_provider_version(monke
             resolved_path=None,
             available=True,
             status="ok",
-            normalized_version="1.3.1",
+            normalized_version="1.3.2",
         ),
     )
 
@@ -374,7 +374,7 @@ def test_bgutil_provider_info_redacts_base_url_userinfo(monkeypatch):
         "get",
         lambda *_args, **_kwargs: SimpleNamespace(
             raise_for_status=lambda: None,
-            json=lambda: {"version": "1.3.1"},
+            json=lambda: {"version": "1.3.2"},
         ),
     )
 

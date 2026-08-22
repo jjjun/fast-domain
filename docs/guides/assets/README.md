@@ -432,14 +432,14 @@ Runtime readiness for `yt-dlp`, Node, `yt-dlp-ejs`, `ffmpeg`, and `ffprobe` can 
 When YouTube returns HTTP 403 for GVS media requests despite a ready EJS runtime,
 enable `youtube_download_po_token_provider_enabled` and run the matching bgutil
 HTTP provider server. fast-domain pins the Python plugin and server contract to
-version `1.3.1`; readiness fails when either version differs. The provider uses
+version `1.3.2`; readiness fails when either version differs. The provider uses
 the `mweb` yt-dlp client and a per-video token, rather than static configured tokens.
 
 Run the provider separately, for example with a deployment-managed container:
 
 ```bash
 docker run --name bgutil-provider --restart unless-stopped --init \
-  --network host --log-driver none brainicism/bgutil-ytdlp-pot-provider:1.3.1-node
+  --network host --log-driver none brainicism/bgutil-ytdlp-pot-provider:1.3.2-node
 ```
 
 Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
@@ -452,6 +452,10 @@ currently writes generated tokens to standard output, so `--log-driver none` kee
 Docker from persisting them. This also makes `docker logs` unavailable for the
 container; use the `[YouTube Downloads]` section of `uv run fast-domain-info` to
 verify provider plugin and server readiness.
+
+Upgrade the Python plugin and provider container together. A deployment that
+updates only one side from `1.3.1` reports `version_mismatch`; provider-mode
+downloads then fail before yt-dlp runs until both sides use `1.3.2`.
 
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal
