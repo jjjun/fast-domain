@@ -36,9 +36,7 @@ def _get_reload_dirs() -> list[str] | None:
 
 def main() -> None:
     """Launch the uvicorn server."""
-    is_dev = (
-        _is_development_env(default_config.exec_env) and not _reload_is_disabled()
-    )
+    is_dev = _is_development_env(default_config.exec_env) and not _reload_is_disabled()
 
     uvicorn.run(
         "fast_domain:app",
