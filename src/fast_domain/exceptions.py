@@ -72,3 +72,7 @@ class ExternalAPIPaymentRequiredError(ExternalAPIError):
 
 class PermissionDeniedError(ServiceError):
     """Raised when an operation is not permitted."""
+
+
+class ServiceUnavailableError(ServiceError):
+    """Raised when a dependency required to perform the operation is unavailable."""

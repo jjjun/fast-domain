@@ -445,7 +445,7 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
         }
 
     monkeypatch.setattr(
-        "fast_domain.assets.api.youtube.enqueue_invoke_task_allowing_duplicate_task_log",
+        "fast_domain.assets.services.youtube_download_orchestrator.enqueue_invoke_task_allowing_duplicate_task_log",
         fake_enqueue,
     )
 
@@ -527,7 +527,7 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
         raise RuntimeError("redis unavailable\nwith control\tchars")
 
     monkeypatch.setattr(
-        "fast_domain.assets.api.youtube.enqueue_invoke_task_allowing_duplicate_task_log",
+        "fast_domain.assets.services.youtube_download_orchestrator.enqueue_invoke_task_allowing_duplicate_task_log",
         fake_enqueue,
     )
 
@@ -581,7 +581,10 @@ async def test_update_youtube_download_settings_cancels_queued_job(
         AsyncMock(return_value=mock_metadata),
     )
     abort_job = AsyncMock(return_value=True)
-    monkeypatch.setattr("fast_domain.assets.api.youtube._abort_arq_job", abort_job)
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_orchestrator._abort_arq_job",
+        abort_job,
+    )
 
     create_response = assets_api_client.post(
         "/assets/youtubes",
@@ -839,7 +842,7 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
         )
 
     monkeypatch.setattr(
-        "fast_domain.assets.api.youtube.delete_youtube_download_files",
+        "fast_domain.assets.services.youtube_download_orchestrator.delete_youtube_download_files",
         fake_delete_files,
     )
 

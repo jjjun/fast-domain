@@ -17,6 +17,7 @@ from fast_domain.exceptions import (
     ExternalAPIPaymentRequiredError,
     PermissionDeniedError,
     ResourceNotFoundError,
+    ServiceUnavailableError,
     ValidationError,
 )
 
@@ -28,6 +29,7 @@ DEFAULT_EXCEPTION_STATUS_CODES: dict[type[Exception], int] = {
     ValidationError: 422,
     NulByteError: 422,
     ExternalAPIPaymentRequiredError: 402,
+    ServiceUnavailableError: 503,
 }
 
 DEFAULT_EXCEPTION_MESSAGES: dict[type[Exception], str] = {

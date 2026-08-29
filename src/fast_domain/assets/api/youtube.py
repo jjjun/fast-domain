@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,17 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fast_domain.assets.api.common import (
     create_asset_response,
     delete_image_subresource,
-    get_typed_asset_or_404,
     item_response,
     upload_image_subresource,
 )
 from fast_domain.assets.models.asset_item import AssetType
-from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
-    ThumbnailSyncStatus,
-    YoutubeDownloadStatus,
-)
-from fast_domain.assets.repositories.asset_item import AssetItemRepository
+from fast_domain.assets.models.asset_item_youtube import ThumbnailSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AssetItemYoutubeCreate,
     AssetItemYoutubeCreateResponse,
@@ -28,20 +20,17 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemYoutubeDownloadUpdateResponse,
 )
 from fast_domain.assets.serializers import serialize_asset_item
-from fast_domain.assets.services.asset_item_service import AssetItemService
-from fast_domain.assets.services.youtube_download_service import (
-    YoutubeDownloadFileDeletionError,
-    delete_youtube_download_files,
-    reset_youtube_download_state,
-    sanitize_download_error,
+from fast_domain.assets.services.youtube_download_orchestrator import (
+    delete_download,
+    request_download,
+    update_download_settings,
 )
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config as fast_domain_config
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
-from fast_domain.invoke.service import (
-    TaskNotApiEnabledError,
-    TaskNotFoundError,
-    enqueue_invoke_task_allowing_duplicate_task_log,
+from fast_domain.exceptions import (
+    ConflictError,
+    ResourceNotFoundError,
+    ServiceUnavailableError,
 )
 
 router = APIRouter(
@@ -51,19 +40,20 @@ router = APIRouter(
 )
 
 
-async def _get_youtube_asset_or_404(
-    *,
-    item_id: int,
-    session: AsyncSession,
-    not_found_detail: str = "YouTube asset not found",
-):
-    return await get_typed_asset_or_404(
-        item_id=item_id,
-        session=session,
-        expected_type=AssetType.YOUTUBE,
-        detail_attr="youtube",
-        not_found_detail=not_found_detail,
-    )
+def _raise_http_for_youtube_download_exception(exc: Exception) -> None:
+    """Map orchestrator exceptions to this router's HTTP status contract.
+
+    Not `raise_http_from_service_exception`: that helper maps `ConflictError`
+    to 500 and has no 503 path, which would change the status code for the
+    download flows' 409/503 cases.
+    """
+    if isinstance(exc, ResourceNotFoundError):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if isinstance(exc, ServiceUnavailableError):
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if isinstance(exc, ConflictError):
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    raise exc
 
 
 @router.post("/youtubes", response_model=AssetItemYoutubeCreateResponse)
@@ -96,19 +86,11 @@ async def update_youtube_download_settings(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Update download settings for a YouTube asset."""
-    service = AssetItemService(session=session)
-    _, youtube = await _get_youtube_asset_or_404(item_id=item_id, session=session)
-    if payload.download_requested is not None:
-        if payload.download_requested is False:
-            await _cancel_youtube_download_request_if_queued(youtube)
-        youtube.download_requested = payload.download_requested
-    if payload.download_mode is not None:
-        youtube.download_mode = payload.download_mode
-    await session.commit()
-    asset = await service.get_asset_by_id(
-        item_id, options=AssetItemRepository.detail_load_options()
-    )
-    return item_response(serialize_asset_item(asset))
+    try:
+        result = await update_download_settings(session, item_id, payload)
+    except Exception as exc:
+        _raise_http_for_youtube_download_exception(exc)
+    return item_response(serialize_asset_item(result.asset))
 
 
 @router.post(
@@ -123,66 +105,15 @@ async def request_youtube_download(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """Mark a YouTube asset as queued and enqueue its download task."""
-    if not fast_domain_config.assets.youtube_download_enabled:
-        raise HTTPException(status_code=409, detail="YouTube download is disabled")
-    if not getattr(fast_domain_config.arq, "enable", False):
-        raise HTTPException(status_code=503, detail="ARQ is not enabled")
-    service = AssetItemService(session=session)
-    asset, youtube = await _get_youtube_asset_or_404(item_id=item_id, session=session)
-    if youtube.download_status in {
-        YoutubeDownloadStatus.QUEUED,
-        YoutubeDownloadStatus.PROCESSING,
-    }:
-        raise HTTPException(
-            status_code=409, detail="YouTube download is already queued or processing"
-        )
-    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
-        raise HTTPException(
-            status_code=409,
-            detail="YouTube download is set to manual; update the download status before requesting",
-        )
-    now = datetime.now(timezone.utc)
-    youtube.download_requested = True
-    if payload.download_mode is not None:
-        youtube.download_mode = payload.download_mode
-    youtube.download_status = YoutubeDownloadStatus.NONE
-    youtube.download_requested_at = now
-    youtube.download_started_at = None
-    youtube.download_finished_at = None
-    youtube.download_error = ""
-    youtube.download_task_log_id = None
-    youtube.download_arq_job_id = None
-    await session.commit()
     try:
-        enqueue_result = await enqueue_invoke_task_allowing_duplicate_task_log(
-            "assets.youtube.download", asset_ids=str(item_id), force=False
-        )
-    except (
-        TaskNotFoundError,
-        TaskNotApiEnabledError,
-        TaskRegistryNotReadyError,
-    ) as exc:
-        await _mark_youtube_download_enqueue_failed(session, item_id, exc)
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        result = await request_download(session, item_id, payload)
     except Exception as exc:
-        await _mark_youtube_download_enqueue_failed(session, item_id, exc)
-        raise HTTPException(
-            status_code=503, detail=f"Failed to enqueue YouTube download: {exc}"
-        ) from exc
-    await session.refresh(asset.youtube)
-    asset.youtube.download_task_log_id = int(enqueue_result["task_log_id"])
-    asset.youtube.download_arq_job_id = enqueue_result.get("arq_job_id") or None
-    if asset.youtube.download_status == YoutubeDownloadStatus.NONE:
-        asset.youtube.download_status = YoutubeDownloadStatus.QUEUED
-    await session.commit()
-    asset = await service.get_asset_by_id(
-        item_id, options=AssetItemRepository.detail_load_options()
-    )
+        _raise_http_for_youtube_download_exception(exc)
     return {
-        "item": serialize_asset_item(asset),
-        "task_log_id": enqueue_result["task_log_id"],
-        "arq_job_id": enqueue_result.get("arq_job_id") or None,
-        "status": enqueue_result["status"],
+        "item": serialize_asset_item(result.asset),
+        "task_log_id": result.task_log_id,
+        "arq_job_id": result.arq_job_id,
+        "status": result.status,
     }
 
 
@@ -194,91 +125,15 @@ async def delete_youtube_download(
     item_id: int, session: AsyncSession = Depends(get_async_db_session)
 ):
     """Delete downloaded media files owned by a YouTube asset."""
-    service = AssetItemService(session=session)
-    _, youtube = await _get_youtube_asset_or_404(item_id=item_id, session=session)
-    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
-        raise HTTPException(
-            status_code=409,
-            detail="YouTube download is already processing and cannot be deleted",
-        )
-    if youtube.download_status == YoutubeDownloadStatus.QUEUED:
-        raise HTTPException(
-            status_code=409,
-            detail="Queued YouTube download must be cancelled before deletion",
-        )
-    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
-        raise HTTPException(
-            status_code=409,
-            detail="Manual YouTube download state cannot be deleted through this endpoint",
-        )
     try:
-        file_deleted = delete_youtube_download_files(youtube)
-    except YoutubeDownloadFileDeletionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    reset_youtube_download_state(youtube)
-    await session.commit()
-    asset = await service.get_asset_by_id(
-        item_id, options=AssetItemRepository.detail_load_options()
-    )
+        result = await delete_download(session, item_id)
+    except Exception as exc:
+        _raise_http_for_youtube_download_exception(exc)
     return {
-        "item": serialize_asset_item(asset),
-        "file_deleted": file_deleted,
+        "item": serialize_asset_item(result.asset),
+        "file_deleted": result.file_deleted,
         "status": "deleted",
     }
-
-
-async def _mark_youtube_download_enqueue_failed(
-    session: AsyncSession, item_id: int, exc: Exception
-) -> None:
-    try:
-        _, youtube = await _get_youtube_asset_or_404(item_id=item_id, session=session)
-    except HTTPException:
-        return
-    youtube.download_status = YoutubeDownloadStatus.FAILED
-    youtube.download_error = sanitize_download_error(
-        f"Failed to enqueue YouTube download: {exc}"
-    )
-    youtube.download_finished_at = datetime.now(timezone.utc)
-    await session.commit()
-
-
-async def _cancel_youtube_download_request_if_queued(
-    youtube: AssetItemYoutubeModel,
-) -> None:
-    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
-        raise HTTPException(
-            status_code=409,
-            detail="YouTube download is already processing and cannot be cancelled",
-        )
-    if youtube.download_status != YoutubeDownloadStatus.QUEUED:
-        return
-    if youtube.download_arq_job_id:
-        try:
-            aborted = await _abort_arq_job(youtube.download_arq_job_id)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Failed to cancel queued YouTube download job: {exc}",
-            ) from exc
-        if not aborted:
-            raise HTTPException(
-                status_code=409,
-                detail="Queued YouTube download job could not be cancelled",
-            )
-    youtube.download_status = YoutubeDownloadStatus.NONE
-    youtube.download_task_log_id = None
-    youtube.download_arq_job_id = None
-    youtube.download_started_at = None
-    youtube.download_finished_at = None
-    youtube.download_error = ""
-
-
-async def _abort_arq_job(arq_job_id: str) -> bool:
-    from arq.jobs import Job
-
-    from fast_domain.arq.dependencies import get_redis_pool
-
-    return await Job(arq_job_id, await get_redis_pool()).abort(timeout=1)
 
 
 @router.put("/youtubes/{item_id}/thumbnail")

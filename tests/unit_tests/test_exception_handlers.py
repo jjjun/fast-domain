@@ -27,6 +27,7 @@ from fast_domain.exceptions import (
     ExternalAPIError,
     ExternalAPIPaymentRequiredError,
     ResourceNotFoundError,
+    ServiceUnavailableError,
     ValidationError,
 )
 
@@ -60,6 +61,7 @@ def test_default_exception_status_codes_include_common_service_errors():
     assert DEFAULT_EXCEPTION_STATUS_CODES[ValidationError] == 422
     assert DEFAULT_EXCEPTION_STATUS_CODES[NulByteError] == 422
     assert DEFAULT_EXCEPTION_STATUS_CODES[ExternalAPIPaymentRequiredError] == 402
+    assert DEFAULT_EXCEPTION_STATUS_CODES[ServiceUnavailableError] == 503
 
 
 def test_default_exception_messages_include_nul_byte_error():

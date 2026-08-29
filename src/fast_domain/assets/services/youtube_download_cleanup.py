@@ -14,9 +14,10 @@ from fast_domain.assets.services.file_delete import (
     unlink_with_retry,
 )
 from fast_domain.config import config as fast_domain_config
+from fast_domain.exceptions import ConflictError
 
 
-class YoutubeDownloadFileDeletionError(RuntimeError):
+class YoutubeDownloadFileDeletionError(ConflictError):
     """Raised when a downloaded media file cannot be physically deleted."""
 
     def __init__(self, storage_path: str, message: str):

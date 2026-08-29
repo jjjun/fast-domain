@@ -17,6 +17,10 @@ Default mappings:
 | `ValidationError` | `422` |
 | `NulByteError` | `422` |
 | `ExternalAPIPaymentRequiredError` | `402` |
+| `ServiceUnavailableError` | `503` |
+
+`ServiceUnavailableError` marks a required dependency being unavailable (for
+example a disabled task-queue integration or a failed enqueue call).
 
 Project code can pass additional mappings to `register_exception_handlers()` or
 `exception_handlers_lifespan()`.
