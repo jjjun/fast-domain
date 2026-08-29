@@ -118,6 +118,51 @@ def test_ensure_youtube_download_ready_rejects_stale_ytdlp(monkeypatch) -> None:
         script.ensure_youtube_download_ready(client)
 
 
+def test_ensure_youtube_download_ready_names_failing_tool() -> None:
+    runtime_info = {
+        "app": {"root_path": "C:/project"},
+        "assets": {
+            "youtube_download": {
+                "enabled": True,
+                "status": "unavailable",
+                "tools": [
+                    {
+                        "name": "yt-dlp",
+                        "resolved_path": "C:/tools/yt-dlp.exe",
+                        "status": "ok",
+                        "error": "",
+                    },
+                    {
+                        "name": "ffmpeg",
+                        "resolved_path": None,
+                        "status": "unavailable",
+                        "error": "Version check timed out after 3s",
+                    },
+                ],
+            }
+        },
+    }
+    response = type(
+        "Response",
+        (),
+        {"status_code": 200, "json": lambda self: runtime_info},
+    )()
+    client = type(
+        "Client",
+        (),
+        {
+            "base_url": "http://localhost:8111",
+            "get": lambda self, *_args, **_kwargs: response,
+        },
+    )()
+
+    with pytest.raises(
+        script.CheckFailure,
+        match=r"failing_tools=\[ffmpeg: status=unavailable error=Version check timed out after 3s\]",
+    ):
+        script.ensure_youtube_download_ready(client)
+
+
 class _FakeDownloadRequestResponse:
     def __init__(self, status_code: int, payload: dict) -> None:
         self.status_code = status_code

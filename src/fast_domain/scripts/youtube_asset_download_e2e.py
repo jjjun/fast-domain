@@ -194,10 +194,25 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
 
     status = youtube_download.get("status")
     if status != "ok":
+        raw_tools = youtube_download.get("tools")
+        failing_tools = (
+            [
+                tool
+                for tool in raw_tools
+                if isinstance(tool, dict) and tool.get("status") != "ok"
+            ]
+            if isinstance(raw_tools, list)
+            else []
+        )
+        failing_tools_detail = "; ".join(
+            f"{tool.get('name')}: status={tool.get('status')} error={tool.get('error') or 'none'}"
+            for tool in failing_tools
+        )
         raise CheckFailure(
             "YouTube download runtime is not ready: "
             f"enabled={youtube_download.get('enabled')} status={status} "
             f"base_url={client.base_url} app.root_path={root_path}"
+            + (f" failing_tools=[{failing_tools_detail}]" if failing_tools_detail else "")
         )
 
     tools = youtube_download.get("tools")
