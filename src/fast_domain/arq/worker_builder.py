@@ -23,6 +23,11 @@ from fast_domain.runtime_env import parse_bool_env
 logger = logging.getLogger(__name__)
 
 ARQ_CRON_ENABLED_ENV = "FAST_DOMAIN_ARQ_CRON_ENABLED"
+# Unset by default so production keeps arq's own 0.5s poll_delay. The runtime E2E
+# harness (run_e2e.start_worker) sets this to give its managed worker a designed,
+# documented margin over the script's request/read/cancel round trip instead of an
+# accidental one (fast-domain#329).
+ARQ_POLL_DELAY_ENV = "FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS"
 
 
 def _ensure_models_loaded_for_arq_worker() -> None:
@@ -119,6 +124,7 @@ def build_worker_settings(
 ) -> type:
     registry = build_registry(module_names, task_package_names)
     cron_enabled = _worker_launch_cron_enabled()
+    poll_delay_override = _worker_poll_delay_override()
 
     class WorkerSettings:
         functions = _build_functions(
@@ -130,6 +136,12 @@ def build_worker_settings(
         redis_settings = build_redis_settings()
         on_startup = _errorlog_worker_startup if fast_domain_config.errorlog.enable else None
         on_shutdown = _errorlog_worker_shutdown if fast_domain_config.errorlog.enable else None
+        # Without this, arq never checks its abort_jobs marker, so
+        # youtube_download_orchestrator._abort_arq_job() can never succeed
+        # (fast-domain#329).
+        allow_abort_jobs = True
+        if poll_delay_override is not None:
+            poll_delay = poll_delay_override
 
     return WorkerSettings
 
@@ -190,6 +202,19 @@ def _worker_launch_cron_enabled() -> bool:
         return True
 
     return parse_bool_env(ARQ_CRON_ENABLED_ENV, raw_value)
+
+
+def _worker_poll_delay_override() -> float | None:
+    raw_value = os.getenv(ARQ_POLL_DELAY_ENV)
+    if raw_value is None:
+        return None
+
+    try:
+        return float(raw_value)
+    except ValueError as exc:
+        raise ValueError(
+            f"{ARQ_POLL_DELAY_ENV} must be a number of seconds, got {raw_value!r}"
+        ) from exc
 
 
 def _build_cron_jobs(

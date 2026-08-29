@@ -104,6 +104,138 @@ def test_ensure_admin_user_fails_when_login_still_fails_after_creation() -> None
         )
 
 
+def test_case_needs_arq_worker_true_only_for_youtube() -> None:
+    video_case, youtube_case = run_e2e.cases_for_target(_config("all"))
+
+    assert not run_e2e.case_needs_arq_worker(video_case)
+    assert run_e2e.case_needs_arq_worker(youtube_case)
+
+
+def test_start_worker_uses_configured_worker_module(monkeypatch, tmp_path) -> None:
+    captured = {}
+
+    class FakeLogFile:
+        name = str(tmp_path / "worker.log")
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(
+        run_e2e.tempfile,
+        "NamedTemporaryFile",
+        lambda **_kwargs: FakeLogFile(),
+    )
+    monkeypatch.setattr(run_e2e.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(
+        run_e2e.fast_domain_config.arq, "worker_module", "fast_domain.arq.worker.WorkerSettings"
+    )
+
+    run_e2e.start_worker(_config("youtube"))
+
+    assert captured["command"] == [
+        run_e2e.sys.executable,
+        "-m",
+        "arq",
+        "fast_domain.arq.worker.WorkerSettings",
+    ]
+    assert captured["env"]["FAST_DOMAIN_ARQ_CRON_ENABLED"] == "0"
+    assert captured["env"]["FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS"] == str(
+        run_e2e.WORKER_POLL_DELAY_SECONDS
+    )
+
+
+def test_wait_for_worker_startup_raises_on_early_exit(tmp_path) -> None:
+    log_path = tmp_path / "worker.log"
+    log_path.write_text("boom", encoding="utf-8")
+
+    class Process:
+        returncode = 1
+
+        def poll(self):
+            return 1
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="arq worker process exited early"):
+        run_e2e.wait_for_worker_startup(Process(), log_path=log_path, grace_seconds=1.0)
+
+
+def test_stop_worker_tree_kills_on_windows(monkeypatch) -> None:
+    calls = []
+
+    class Process:
+        pid = 456
+
+        def poll(self):
+            return 0 if calls else None
+
+        def wait(self, timeout):
+            calls.append(("wait", timeout))
+
+    monkeypatch.setattr(run_e2e.os, "name", "nt")
+    monkeypatch.setattr(
+        run_e2e.subprocess,
+        "run",
+        lambda command, **_kwargs: calls.append(("run", command)),
+    )
+
+    run_e2e.stop_worker(
+        SimpleNamespace(process=Process(), log_file=SimpleNamespace(close=lambda: None))
+    )
+
+    assert calls[0] == ("run", ["taskkill", "/PID", "456", "/T", "/F"])
+
+
+def test_run_e2e_cases_starts_worker_only_around_the_youtube_case(monkeypatch) -> None:
+    events: list[str] = []
+
+    def fake_start_worker(_config):
+        events.append("start_worker")
+        return SimpleNamespace(
+            process=SimpleNamespace(poll=lambda: None),
+            log_path="worker.log",
+            log_file=SimpleNamespace(close=lambda: None),
+        )
+
+    monkeypatch.setattr(run_e2e, "start_worker", fake_start_worker)
+    monkeypatch.setattr(run_e2e, "wait_for_worker_startup", lambda *args, **kwargs: None)
+    monkeypatch.setattr(run_e2e, "stop_worker", lambda _worker: events.append("stop_worker"))
+
+    def fake_main(module_name):
+        def _main(_args):
+            events.append(f"run:{module_name}")
+            return 0
+
+        return _main
+
+    monkeypatch.setattr(
+        "fast_domain.scripts.video_asset_verification_e2e.main",
+        fake_main("video"),
+    )
+    monkeypatch.setattr(
+        "fast_domain.scripts.youtube_asset_download_e2e.main",
+        fake_main("youtube"),
+    )
+
+    cases = run_e2e.cases_for_target(_config("all"))
+    run_e2e.run_e2e_cases(cases, config=_config("all"), manage_worker=True)
+
+    assert events == ["run:video", "start_worker", "run:youtube", "stop_worker"]
+
+
+def test_run_e2e_cases_never_starts_worker_when_manage_worker_is_false(monkeypatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(run_e2e, "start_worker", lambda _config: calls.append("start_worker"))
+    monkeypatch.setattr(
+        "fast_domain.scripts.youtube_asset_download_e2e.main", lambda _args: 0
+    )
+
+    cases = run_e2e.cases_for_target(_config("youtube"))
+    run_e2e.run_e2e_cases(cases, config=_config("youtube"), manage_worker=False)
+
+    assert calls == []
+
+
 def test_start_server_disables_reload_and_uses_base_url_port(monkeypatch, tmp_path) -> None:
     captured = {}
 
@@ -180,7 +312,7 @@ def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys
         log_file=SimpleNamespace(close=lambda: None),
     )
 
-    def fail_e2e_cases(_cases):
+    def fail_e2e_cases(_cases, **_kwargs):
         raise run_e2e.OrchestrationFailure("video E2E failed with exit code 1")
 
     monkeypatch.setattr(run_e2e.os, "name", "posix")

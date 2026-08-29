@@ -442,10 +442,20 @@ docker run --name bgutil-provider --restart unless-stopped --init \
   --network host --log-driver none brainicism/bgutil-ytdlp-pot-provider:1.3.2-node
 ```
 
+On Docker Desktop for Windows, `--network host` does not reach the host loopback
+address. Publish the port instead and point the base URL at it:
+
+```bash
+docker run --name bgutil-provider --restart unless-stopped --init \
+  --log-driver none -p 4416:4416 brainicism/bgutil-ytdlp-pot-provider:1.3.2-node
+```
+
 Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
 (default `http://127.0.0.1:4416`). The health control request stays local, but the
 provider must be able to reach the same configured assets forward proxy as yt-dlp.
-For Docker, use host networking or an equivalent explicit route to the proxy. A
+For Docker, use host networking or an equivalent explicit route to the proxy; on
+Docker Desktop for Windows, where host networking does not reach the host loopback
+address as noted above, point the proxy host at `host.docker.internal` instead. A
 required assets proxy fails closed; there is no direct-egress fallback. Do not put
 proxy credentials or PO tokens in logs or configuration diagnostics. The provider
 currently writes generated tokens to standard output, so `--log-driver none` keeps

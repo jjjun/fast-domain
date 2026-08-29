@@ -8,6 +8,7 @@ from repom.config import config as repom_config
 from fast_domain.arq.worker_builder import (
     _build_cron_jobs,
     _worker_launch_cron_enabled,
+    _worker_poll_delay_override,
     build_registry,
     build_worker_settings,
 )
@@ -87,6 +88,44 @@ def test_worker_launch_cron_enabled_rejects_invalid_env(monkeypatch):
         match="FAST_DOMAIN_ARQ_CRON_ENABLED must be a boolean value",
     ):
         _worker_launch_cron_enabled()
+
+
+def test_worker_poll_delay_override_defaults_to_none_when_env_unset(monkeypatch):
+    monkeypatch.delenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", raising=False)
+
+    assert _worker_poll_delay_override() is None
+
+
+def test_worker_poll_delay_override_parses_env(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", "2.0")
+
+    assert _worker_poll_delay_override() == 2.0
+
+
+def test_worker_poll_delay_override_rejects_invalid_env(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", "soon")
+
+    with pytest.raises(
+        ValueError,
+        match="FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS must be a number of seconds",
+    ):
+        _worker_poll_delay_override()
+
+
+def test_build_worker_settings_omits_poll_delay_when_env_unset(monkeypatch):
+    monkeypatch.delenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", raising=False)
+
+    worker_settings = build_worker_settings([], [])
+
+    assert not hasattr(worker_settings, "poll_delay")
+
+
+def test_build_worker_settings_uses_configured_poll_delay(monkeypatch):
+    monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", "2.0")
+
+    worker_settings = build_worker_settings([], [])
+
+    assert worker_settings.poll_delay == 2.0
 
 
 def test_build_cron_jobs_uses_explicit_enabled_flag():

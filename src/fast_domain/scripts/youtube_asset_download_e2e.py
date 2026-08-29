@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Sequence
 
@@ -22,9 +22,9 @@ from fast_domain.scripts._asset_e2e_client import (
     login,
     probe_media_url,
     purge_asset,
-    run_task_sync,
     soft_delete_asset,
     verify_purge_result,
+    wait_for_download_status,
 )
 from fast_domain.scripts._asset_e2e_client import (
     item as _item,
@@ -259,15 +259,118 @@ def create_youtube_asset(client: httpx.Client, config: CheckConfig) -> int:
     return asset_id
 
 
-def update_download_mode(client: httpx.Client, *, asset_id: int, mode: str) -> None:
+def request_youtube_download(
+    client: httpx.Client, *, asset_id: int, mode: str | None = None
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    if mode is not None:
+        payload["download_mode"] = mode
+    response = client.post(f"/assets/youtubes/{asset_id}/download-request", json=payload)
+    _require_status(response, 200, label=f"request download for asset {asset_id}")
+    return _json(response, label=f"request download for asset {asset_id}")
+
+
+def cancel_youtube_download_request(client: httpx.Client, *, asset_id: int) -> None:
     response = client.patch(
         f"/assets/youtubes/{asset_id}/download",
-        json={
-            "download_requested": True,
-            "download_mode": mode,
-        },
+        json={"download_requested": False},
     )
-    _require_status(response, 200, label=f"update download mode {mode}")
+    _require_status(response, 200, label=f"cancel download request for asset {asset_id}")
+
+
+DOWNLOAD_DELETE_RETRY_ATTEMPTS = 10
+DOWNLOAD_DELETE_RETRY_DELAY_SECONDS = 0.5
+
+
+def delete_youtube_download(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
+    """DELETE the download, retrying while the file is still held open by this script.
+
+    `run_download_delete_round_trip` calls `probe_media_url` immediately before this,
+    which streams the same file the server is about to unlink. On Windows the server can
+    still hold that handle a moment later, and the endpoint correctly reports 409 while
+    that is true; production's own retry budget in file_delete.py (6 attempts * 0.25s =
+    1.5s) is tuned for the unrelated batch purge path and is not always enough to outlast
+    a handle this script itself just opened. Retry here instead, bounded and explicit, so
+    a real regression still fails the step. See fast-domain#329.
+    """
+    response = client.delete(f"/assets/youtubes/{asset_id}/download")
+    for attempt in range(2, DOWNLOAD_DELETE_RETRY_ATTEMPTS + 1):
+        if response.status_code != 409:
+            break
+        time.sleep(DOWNLOAD_DELETE_RETRY_DELAY_SECONDS)
+        response = client.delete(f"/assets/youtubes/{asset_id}/download")
+    waited_seconds = DOWNLOAD_DELETE_RETRY_DELAY_SECONDS * (DOWNLOAD_DELETE_RETRY_ATTEMPTS - 1)
+    _require_status(
+        response,
+        200,
+        label=(
+            f"delete download for asset {asset_id} "
+            f"(retried up to {DOWNLOAD_DELETE_RETRY_ATTEMPTS} attempts over {waited_seconds:g}s)"
+        ),
+    )
+    return _json(response, label=f"delete download for asset {asset_id}")
+
+
+def check_download_request_and_cancel(client: httpx.Client, *, asset_id: int) -> None:
+    """Exercise the real arq enqueue and Job.abort() paths against a running worker.
+
+    `Job.abort()` only resolves once a worker observes the abort marker (arq writes
+    the "cancelled" result from the worker's poll loop, even for a job that has not
+    started); with no worker at all it blocks until its own timeout and this call
+    fails with 503. `run_e2e.start_worker` runs that worker with
+    FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS set to run_e2e.WORKER_POLL_DELAY_SECONDS
+    (well above arq's own 0.5s default), which is a designed margin over this
+    script's request/read/cancel round trip: an earlier run at the default
+    poll_delay had the worker start the job only 0.16s after enqueue, so the
+    download_status="queued" read below must not rely on the default timing being
+    slow enough by chance. See fast-domain#329.
+    """
+    request_data = request_youtube_download(client, asset_id=asset_id)
+    task_log_id = request_data.get("task_log_id")
+    arq_job_id = request_data.get("arq_job_id")
+    if not isinstance(task_log_id, int):
+        raise CheckFailure(
+            f"download-request response missing integer task_log_id: {request_data}"
+        )
+    if not isinstance(arq_job_id, str) or not arq_job_id:
+        raise CheckFailure(f"download-request response missing arq_job_id: {request_data}")
+    if not request_data.get("status"):
+        raise CheckFailure(f"download-request response missing status: {request_data}")
+
+    queued_item = get_asset_item(client, asset_id=asset_id)
+    if queued_item.get("download_task_log_id") != task_log_id:
+        raise CheckFailure(
+            "download_task_log_id was not persisted: "
+            f"expected {task_log_id}, got {queued_item.get('download_task_log_id')}"
+        )
+    if queued_item.get("download_arq_job_id") != arq_job_id:
+        raise CheckFailure(
+            "download_arq_job_id was not persisted: "
+            f"expected {arq_job_id!r}, got {queued_item.get('download_arq_job_id')!r}"
+        )
+    if queued_item.get("download_status") != "queued":
+        raise CheckFailure(
+            "download_status was not queued after download-request: "
+            f"{queued_item.get('download_status')}"
+        )
+
+    cancel_youtube_download_request(client, asset_id=asset_id)
+
+    cancelled_item = get_asset_item(client, asset_id=asset_id)
+    if cancelled_item.get("download_status") != "none":
+        raise CheckFailure(
+            f"download_status was not cleared after cancel: {cancelled_item.get('download_status')}"
+        )
+    if cancelled_item.get("download_task_log_id") is not None:
+        raise CheckFailure(
+            "download_task_log_id was not cleared after cancel: "
+            f"{cancelled_item.get('download_task_log_id')}"
+        )
+    if cancelled_item.get("download_arq_job_id") is not None:
+        raise CheckFailure(
+            "download_arq_job_id was not cleared after cancel: "
+            f"{cancelled_item.get('download_arq_job_id')}"
+        )
 
 
 def verify_download_urls_for_mode(item: dict[str, Any], *, mode: str) -> list[str]:
@@ -311,6 +414,78 @@ def cleanup_asset_after_failure(
         print(f"Purged asset_id={asset_id} after failure.")
 
 
+def _pick_alternate_youtube_url(config: CheckConfig) -> str:
+    for url in SAMPLE_YOUTUBE_URLS:
+        if url != config.youtube_url:
+            return url
+    return config.youtube_url
+
+
+def run_download_delete_round_trip(client: httpx.Client, config: CheckConfig) -> None:
+    """Exercise download-request, the arq worker round trip, and download-delete.
+
+    Uses a dedicated throwaway asset rather than the main flow's asset: download-delete
+    clears the YouTube download storage paths, which would starve the main flow's purge
+    step of its file_deleted=true signal (these test assets never get a thumbnail, so
+    downloaded media is the only file purge would otherwise find). It also needs a
+    different YouTube URL: video_id is unique per asset, and the main asset (created
+    from config.youtube_url) is still alive at this point in the flow. This asset is
+    always purged (regardless of --skip-purge, which governs the main asset only): a
+    soft-deleted-but-unpurged row keeps squatting its video_id and breaks the next run.
+    """
+    mode = config.modes[0]
+    round_trip_config = replace(
+        config, youtube_url=_pick_alternate_youtube_url(config), purge=True
+    )
+    asset_id = create_youtube_asset(client, round_trip_config)
+    print(f"      asset_id={asset_id}")
+    try:
+        request_youtube_download(client, asset_id=asset_id, mode=mode)
+        item = wait_for_download_status(
+            client,
+            asset_id=asset_id,
+            terminal_statuses={"downloaded", "failed"},
+            timeout_seconds=config.timeout_seconds,
+        )
+        if item.get("download_status") != "downloaded":
+            raise CheckFailure(
+                f"download_status is not downloaded for mode={mode}: "
+                f"{item.get('download_status')} error={item.get('download_error')}"
+            )
+        media_urls = verify_download_urls_for_mode(item, mode=mode)
+        for url in media_urls:
+            byte_count = probe_media_url(client, url=url, max_bytes=config.media_probe_bytes)
+            print(f"      {url} -> {byte_count} bytes")
+
+        delete_result = delete_youtube_download(client, asset_id=asset_id)
+        if delete_result.get("file_deleted") is not True:
+            raise CheckFailure(
+                f"download-delete did not report file_deleted=true: {delete_result}"
+            )
+        deleted_item = get_asset_item(client, asset_id=asset_id)
+        if deleted_item.get("download_status") != "none":
+            raise CheckFailure(
+                "download_status was not reset after download-delete: "
+                f"{deleted_item.get('download_status')}"
+            )
+        for url in media_urls:
+            expect_not_found(client, path_or_url=url, label=f"read deleted media {url}")
+
+        soft_delete_asset(client, asset_id=asset_id)
+        purge_asset(client, asset_id=asset_id)
+    except Exception:
+        try:
+            cleanup_asset_after_failure(
+                client, round_trip_config, asset_id=asset_id, soft_deleted=False
+            )
+        except Exception as cleanup_exc:
+            print(
+                f"WARNING: failed to clean up asset_id={asset_id}: {cleanup_exc}",
+                file=sys.stderr,
+            )
+        raise
+
+
 def run_check(config: CheckConfig) -> None:
     timeout = httpx.Timeout(config.timeout_seconds, connect=10.0)
     latest_media_urls: list[str] = []
@@ -324,25 +499,28 @@ def run_check(config: CheckConfig) -> None:
     ) as client:
         try:
             print(f"base_url={config.base_url}")
-            print(f"[1/7] login as {config.email}")
+            print(f"[1/9] login as {config.email}")
             login(client, email=config.email, password=config.password)
 
-            print("[2/7] verify YouTube download runtime readiness")
+            print("[2/9] verify YouTube download runtime readiness")
             ensure_youtube_download_ready(client)
 
-            print("[3/7] create YouTube asset")
+            print("[3/9] create YouTube asset")
             asset_id = create_youtube_asset(client, config)
             print(f"      asset_id={asset_id}")
 
+            print("[4/9] download-request and cancel against real arq/Redis")
+            check_download_request_and_cancel(client, asset_id=asset_id)
+
             for mode in config.modes:
-                print(f"[4/7] download mode={mode}")
-                update_download_mode(client, asset_id=asset_id, mode=mode)
-                run_task_sync(
+                print(f"[5/9] download mode={mode} via download-request and arq worker")
+                request_youtube_download(client, asset_id=asset_id, mode=mode)
+                item = wait_for_download_status(
                     client,
-                    task_name="assets.youtube.download",
-                    parameters={"asset_ids": str(asset_id), "force": True},
+                    asset_id=asset_id,
+                    terminal_statuses={"downloaded", "failed"},
+                    timeout_seconds=config.timeout_seconds,
                 )
-                item = get_asset_item(client, asset_id=asset_id)
                 if item.get("download_status") != "downloaded":
                     raise CheckFailure(
                         f"download_status is not downloaded for mode={mode}: "
@@ -357,7 +535,10 @@ def run_check(config: CheckConfig) -> None:
                     )
                     print(f"      {url} -> {byte_count} bytes")
 
-            print("[5/7] soft delete asset through API")
+            print("[6/9] download-request round trip and download-delete on a separate asset")
+            run_download_delete_round_trip(client, config)
+
+            print("[7/9] soft delete asset through API")
             soft_delete_asset(client, asset_id=asset_id)
             soft_deleted = True
             expect_not_found(
@@ -369,7 +550,7 @@ def run_check(config: CheckConfig) -> None:
                 expect_not_found(client, path_or_url=url, label=f"read soft-deleted media {url}")
 
             if config.purge:
-                print("[6/7] purge asset with retention_days=0")
+                print("[8/9] purge asset with retention_days=0")
                 purge_result = purge_asset(client, asset_id=asset_id)
                 verify_purge_result(purge_result, asset_id=asset_id)
                 expect_not_found(
@@ -380,9 +561,9 @@ def run_check(config: CheckConfig) -> None:
                 for url in latest_media_urls:
                     expect_not_found(client, path_or_url=url, label=f"read purged media {url}")
             else:
-                print("[6/7] purge skipped")
+                print("[8/9] purge skipped")
 
-            print("[7/7] completed")
+            print("[9/9] completed")
         except Exception:
             if asset_id is not None:
                 try:

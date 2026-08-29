@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Iterable
 
 import httpx
@@ -10,6 +11,9 @@ import httpx
 
 class CheckFailure(RuntimeError):
     """Raised when a runtime E2E assertion fails."""
+
+
+DEFAULT_DOWNLOAD_STATUS_POLL_INTERVAL_SECONDS = 2.0
 
 
 def parse_json_stdout(stdout: str) -> dict[str, Any]:
@@ -98,6 +102,31 @@ def get_asset_item(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
         json_object(response, label=f"read asset {asset_id}"),
         label=f"read asset {asset_id}",
     )
+
+
+def wait_for_download_status(
+    client: httpx.Client,
+    *,
+    asset_id: int,
+    terminal_statuses: Iterable[str],
+    timeout_seconds: float,
+    poll_interval_seconds: float = DEFAULT_DOWNLOAD_STATUS_POLL_INTERVAL_SECONDS,
+) -> dict[str, Any]:
+    """Poll an asset until its download_status reaches a terminal value or times out."""
+    terminal = set(terminal_statuses)
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        current = get_asset_item(client, asset_id=asset_id)
+        status = current.get("download_status")
+        if status in terminal:
+            return current
+        if time.monotonic() >= deadline:
+            raise CheckFailure(
+                f"asset {asset_id} download_status did not reach {sorted(terminal)} "
+                f"within {timeout_seconds:g}s: last status={status} "
+                f"error={current.get('download_error')}"
+            )
+        time.sleep(poll_interval_seconds)
 
 
 def probe_media_url(client: httpx.Client, *, url: str, max_bytes: int) -> int:

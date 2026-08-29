@@ -21,7 +21,14 @@ from fast_domain.config import config as fast_domain_config
 DEFAULT_SERVER_TIMEOUT_SECONDS = 60.0
 DEFAULT_TERMINATE_TIMEOUT_SECONDS = 10.0
 DEFAULT_PORT_RELEASE_TIMEOUT_SECONDS = 5.0
+DEFAULT_WORKER_STARTUP_GRACE_SECONDS = 3.0
 SERVER_LOG_TAIL_LINES = 80
+# Well above arq's own 0.5s default poll_delay, and comfortably above the youtube
+# E2E's own request/read/cancel round trip, so the mid-flight download_status ==
+# "queued" read in check_download_request_and_cancel is reliable by design rather
+# than by luck. Still within the abort timeout budget in
+# youtube_download_orchestrator._ABORT_ARQ_JOB_TIMEOUT_SECONDS. See fast-domain#329.
+WORKER_POLL_DELAY_SECONDS = 2.0
 
 
 class OrchestrationFailure(RuntimeError):
@@ -49,6 +56,13 @@ class RunConfig:
 
 @dataclass
 class ManagedServer:
+    process: subprocess.Popen
+    log_path: Path
+    log_file: object
+
+
+@dataclass
+class ManagedWorker:
     process: subprocess.Popen
     log_path: Path
     log_file: object
@@ -176,6 +190,17 @@ def is_child_help_request(config: RunConfig) -> bool:
     )
 
 
+def case_needs_arq_worker(case: E2ECase) -> bool:
+    """The youtube E2E enqueues real arq jobs; nothing else in this harness does.
+
+    Scoped per case rather than per run: video assets also auto-enqueue an arq
+    verify_asset_job on create (AssetVerificationDispatcher), which a worker running
+    for the whole 'all' run would race against the video E2E's own synchronous
+    verification calls. Starting the worker only around the youtube case avoids that.
+    """
+    return case.name == "youtube"
+
+
 def _parse_host_port(base_url: str) -> tuple[str, int]:
     parsed = urlparse(base_url)
     if parsed.scheme not in {"http", "https"}:
@@ -229,6 +254,27 @@ def wait_for_server(
     )
 
 
+def wait_for_worker_startup(
+    process: subprocess.Popen,
+    *,
+    log_path: Path,
+    grace_seconds: float = DEFAULT_WORKER_STARTUP_GRACE_SECONDS,
+) -> None:
+    """Give the arq worker a grace window to fail fast instead of racing its first poll.
+
+    There is no HTTP endpoint to probe here, so this only rules out an immediate crash
+    (bad worker_module, Redis unreachable); it does not confirm the worker is polling.
+    """
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            log_tail = tail_file(log_path)
+            raise OrchestrationFailure(
+                f"arq worker process exited early with code {process.returncode}\n{log_tail}"
+            )
+        time.sleep(0.2)
+
+
 def start_server(config: RunConfig) -> ManagedServer:
     env = os.environ.copy()
     env["FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS"] = "0"
@@ -251,6 +297,35 @@ def start_server(config: RunConfig) -> ManagedServer:
         text=True,
     )
     return ManagedServer(
+        process=process,
+        log_path=Path(log_file.name),
+        log_file=log_file,
+    )
+
+
+def start_worker(config: RunConfig) -> ManagedWorker:
+    env = os.environ.copy()
+    # Cron jobs (e.g. periodic assets.verify) would run against whatever this E2E
+    # process creates, racing the video E2E's deliberately-crafted asset states.
+    # This worker exists only to drain the youtube E2E's own on-demand enqueues.
+    env["FAST_DOMAIN_ARQ_CRON_ENABLED"] = "0"
+    env["FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS"] = str(WORKER_POLL_DELAY_SECONDS)
+    log_file = tempfile.NamedTemporaryFile(
+        mode="w+",
+        encoding="utf-8",
+        prefix="fast-domain-e2e-worker-",
+        suffix=".log",
+        delete=False,
+    )
+    command = [sys.executable, "-m", "arq", fast_domain_config.arq.worker_module]
+    process = subprocess.Popen(
+        command,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        env=env,
+        text=True,
+    )
+    return ManagedWorker(
         process=process,
         log_path=Path(log_file.name),
         log_file=log_file,
@@ -302,6 +377,42 @@ def stop_server(server: ManagedServer) -> None:
         )
     try:
         server.log_file.close()
+    except Exception:
+        pass
+
+
+def stop_worker(worker: ManagedWorker) -> None:
+    process = worker.process
+    if process.poll() is None:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            process.terminate()
+        try:
+            process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                process.kill()
+            process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
+    if process.poll() is None:
+        print(
+            f"WARNING: arq worker process did not stop: pid={process.pid}",
+            file=sys.stderr,
+        )
+    try:
+        worker.log_file.close()
     except Exception:
         pass
 
@@ -432,26 +543,42 @@ def ensure_admin_user(
     )
 
 
-def run_e2e_cases(cases: Sequence[E2ECase]) -> None:
+def run_e2e_cases(
+    cases: Sequence[E2ECase],
+    *,
+    config: RunConfig,
+    manage_worker: bool = False,
+) -> None:
     for index, case in enumerate(cases, start=1):
         print(f"[{index}/{len(cases)}] running {case.name} E2E")
-        if case.module_name.endswith("youtube_asset_download_e2e"):
-            from fast_domain.scripts import youtube_asset_download_e2e as module
-        elif case.module_name.endswith("video_asset_verification_e2e"):
-            from fast_domain.scripts import video_asset_verification_e2e as module
-        else:
-            raise OrchestrationFailure(f"unsupported E2E module: {case.module_name}")
-        exit_code = module.main(case.args)
-        if exit_code != 0:
-            raise OrchestrationFailure(f"{case.name} E2E failed with exit code {exit_code}")
-        print(f"[{index}/{len(cases)}] completed {case.name} E2E")
+        managed_worker: ManagedWorker | None = None
+        if manage_worker and case_needs_arq_worker(case):
+            print(f"starting arq worker: {fast_domain_config.arq.worker_module}")
+            managed_worker = start_worker(config)
+            wait_for_worker_startup(managed_worker.process, log_path=managed_worker.log_path)
+            print(f"arq worker started; log={managed_worker.log_path}")
+        try:
+            if case.module_name.endswith("youtube_asset_download_e2e"):
+                from fast_domain.scripts import youtube_asset_download_e2e as module
+            elif case.module_name.endswith("video_asset_verification_e2e"):
+                from fast_domain.scripts import video_asset_verification_e2e as module
+            else:
+                raise OrchestrationFailure(f"unsupported E2E module: {case.module_name}")
+            exit_code = module.main(case.args)
+            if exit_code != 0:
+                raise OrchestrationFailure(f"{case.name} E2E failed with exit code {exit_code}")
+            print(f"[{index}/{len(cases)}] completed {case.name} E2E")
+        finally:
+            if managed_worker is not None:
+                stop_worker(managed_worker)
+                print("arq worker stopped")
 
 
 def run(config: RunConfig) -> None:
     os.environ["FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS"] = "0"
     cases = cases_for_target(config)
     if is_child_help_request(config):
-        run_e2e_cases(cases)
+        run_e2e_cases(cases, config=config)
         return
 
     managed_server: ManagedServer | None = None
@@ -483,7 +610,7 @@ def run(config: RunConfig) -> None:
             print(f"server is reachable; log={managed_server.log_path}")
 
         ensure_admin_user(config)
-        run_e2e_cases(cases)
+        run_e2e_cases(cases, config=config, manage_worker=started_server)
     except Exception:
         if (
             managed_server is not None

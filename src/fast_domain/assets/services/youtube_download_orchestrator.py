@@ -51,6 +51,14 @@ from fast_domain.invoke.service import (
 )
 
 _YOUTUBE_ASSET_NOT_FOUND_DETAIL = "YouTube asset not found"
+# arq only confirms an abort once a worker polls the abort marker and reports the
+# job as cancelled; that can take longer than one poll cycle to actually land. A 1s
+# budget here raised spurious 503s on real Redis (observed 1.31s and 3.01s aborts
+# against arq's own 0.5s default poll_delay), for an abort that had in fact
+# succeeded. 10s keeps more than 3x margin over that, including for a worker
+# configured with a slower poll_delay (see FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS in
+# fast_domain.arq.worker_builder). See fast-domain#329.
+_ABORT_ARQ_JOB_TIMEOUT_SECONDS = 10.0
 
 
 @dataclass
@@ -212,4 +220,6 @@ async def _abort_arq_job(arq_job_id: str) -> bool:
 
     from fast_domain.arq.dependencies import get_redis_pool
 
-    return await Job(arq_job_id, await get_redis_pool()).abort(timeout=1)
+    return await Job(arq_job_id, await get_redis_pool()).abort(
+        timeout=_ABORT_ARQ_JOB_TIMEOUT_SECONDS
+    )
