@@ -9,7 +9,10 @@ from repom.config_hooks.redis import apply_redis_env_overrides
 from repom.config_hooks.sqlite import apply_sqlite_env_overrides
 
 from fast_domain.config_hooks.assets import apply_asset_env_overrides
-from fast_domain.config_hooks.auth import apply_auth_rs256_config
+from fast_domain.config_hooks.auth import (
+    apply_auth_env_overrides,
+    apply_auth_rs256_config,
+)
 from fast_domain.config_hooks.docker_autostart import (
     apply_docker_autostart_env_overrides,
 )
@@ -60,6 +63,7 @@ def hook_config(config: dataclass) -> dataclass:
     if config.package_name == 'fast_domain':
         config.auth.enable = True
         apply_auth_rs256_config(config)
+        apply_auth_env_overrides(config)
 
         config.tasks.enable = True
         config.arq.enable = True
