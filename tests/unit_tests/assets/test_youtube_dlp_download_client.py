@@ -460,6 +460,13 @@ def test_sanitize_download_error_redacts_proxy_credentials_and_tokens():
     assert "po_token=***" in error
 
 
+def test_sanitize_download_error_redacts_non_http_credentialed_urls():
+    error = sanitize_download_error("redis://user:hunter2@redis.internal:6379 unreachable")
+
+    assert "hunter2" not in error
+    assert "redis://***@redis.internal:6379" in error
+
+
 def test_run_and_find_output_requires_output_file(tmp_path):
     with patch(
         "fast_domain.assets.services.youtube_download_client.subprocess.run",

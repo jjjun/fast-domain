@@ -110,11 +110,11 @@ async def request_download(
         TaskRegistryNotReadyError,
     ) as exc:
         await _mark_youtube_download_enqueue_failed(session, item_id, exc)
-        raise ServiceUnavailableError(str(exc)) from exc
+        raise ServiceUnavailableError(sanitize_download_error(str(exc))) from exc
     except Exception as exc:
         await _mark_youtube_download_enqueue_failed(session, item_id, exc)
         raise ServiceUnavailableError(
-            f"Failed to enqueue YouTube download: {exc}"
+            sanitize_download_error(f"Failed to enqueue YouTube download: {exc}")
         ) from exc
     await session.refresh(asset.youtube)
     asset.youtube.download_task_log_id = int(enqueue_result["task_log_id"])
@@ -208,7 +208,7 @@ async def _cancel_youtube_download_request_if_queued(
             aborted = await _abort_arq_job(youtube.download_arq_job_id)
         except Exception as exc:
             raise ServiceUnavailableError(
-                f"Failed to cancel queued YouTube download job: {exc}"
+                sanitize_download_error(f"Failed to cancel queued YouTube download job: {exc}")
             ) from exc
         if not aborted:
             raise ConflictError("Queued YouTube download job could not be cancelled")

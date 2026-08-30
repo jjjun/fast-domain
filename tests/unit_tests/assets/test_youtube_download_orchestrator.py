@@ -148,6 +148,36 @@ async def test_request_download_marks_failed_and_raises_unavailable_on_other_enq
     assert youtube.download_status == YoutubeDownloadStatus.FAILED
 
 
+async def test_request_download_redacts_credentialed_url_and_token_from_client_message(
+    monkeypatch,
+):
+    monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(fast_domain_config.arq, "enable", True)
+    youtube = _make_youtube()
+    _patch_asset_item_service(monkeypatch, _make_asset(youtube))
+    session = _make_session()
+
+    async def fake_enqueue(*args, **kwargs):
+        raise RuntimeError(
+            "redis://user:hunter2@redis.internal:6379 unreachable po_token=abc123"
+        )
+
+    monkeypatch.setattr(
+        f"{_ORCHESTRATOR}.enqueue_invoke_task_allowing_duplicate_task_log", fake_enqueue
+    )
+
+    with pytest.raises(ServiceUnavailableError) as exc_info:
+        await request_download(session, 1, AssetItemYoutubeDownloadRequest())
+
+    client_message = str(exc_info.value)
+    assert "hunter2" not in client_message
+    assert "abc123" not in client_message
+    assert "po_token=***" in client_message
+    assert "redis://***@redis.internal:6379" in client_message
+    assert "hunter2" not in youtube.download_error
+    assert "abc123" not in youtube.download_error
+
+
 async def test_request_download_success_returns_result_and_updates_asset(monkeypatch):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)

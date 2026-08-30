@@ -326,7 +326,7 @@ def _redact_download_secrets(value: str) -> str:
     import re
 
     value = re.sub(
-        r"https?://[^\s/@]+:[^\s/@]*@[^\s]+",
+        r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/@]+:[^\s/@]*@[^\s]+",
         lambda match: redact_proxy_url(match.group(0)),
         value,
     )
