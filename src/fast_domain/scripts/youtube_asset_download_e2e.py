@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import time
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Sequence
@@ -27,13 +26,16 @@ from fast_domain.scripts._asset_e2e_client import (
     wait_for_download_status,
 )
 from fast_domain.scripts._asset_e2e_client import (
-    item as _item,
-)
-from fast_domain.scripts._asset_e2e_client import (
     json_object as _json,
 )
 from fast_domain.scripts._asset_e2e_client import (
     require_status as _require_status,
+)
+from fast_domain.scripts._youtube_asset_e2e_client import (
+    cancel_youtube_download_request,
+    create_youtube_asset,
+    delete_youtube_download,
+    request_youtube_download,
 )
 
 DOWNLOAD_MODE_URL_FIELDS: dict[str, tuple[str, ...]] = {
@@ -251,89 +253,14 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
             )
 
 
-def create_youtube_asset(client: httpx.Client, config: CheckConfig) -> int:
-    title = f"{config.title_prefix} {int(time.time())}"
-    response = client.post(
-        "/assets/youtubes",
-        json={
-            "title": title,
-            "youtube_url": config.youtube_url,
-            "visibility": "admin",
-            "download_requested": True,
-            "download_mode": config.modes[0],
-            "meta": {
-                "created_by": "fast_domain.scripts.youtube_asset_download_e2e",
-            },
-        },
-    )
-    _require_status(response, 200, label="create YouTube asset")
-    item = _item(_json(response, label="create YouTube asset"), label="create YouTube asset")
-    asset_id = item.get("id")
-    if not isinstance(asset_id, int):
-        raise CheckFailure("create response did not include integer item.id")
-    return asset_id
-
-
-def request_youtube_download(
-    client: httpx.Client, *, asset_id: int, mode: str | None = None
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {}
-    if mode is not None:
-        payload["download_mode"] = mode
-    response = client.post(f"/assets/youtubes/{asset_id}/download-request", json=payload)
-    _require_status(response, 200, label=f"request download for asset {asset_id}")
-    return _json(response, label=f"request download for asset {asset_id}")
-
-
-def cancel_youtube_download_request(client: httpx.Client, *, asset_id: int) -> None:
-    response = client.patch(
-        f"/assets/youtubes/{asset_id}/download",
-        json={"download_requested": False},
-    )
-    _require_status(response, 200, label=f"cancel download request for asset {asset_id}")
-
-
-DOWNLOAD_DELETE_RETRY_ATTEMPTS = 10
-DOWNLOAD_DELETE_RETRY_DELAY_SECONDS = 0.5
-
-
-def delete_youtube_download(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
-    """DELETE the download, retrying while the file is still held open by this script.
-
-    `run_download_delete_round_trip` calls `probe_media_url` immediately before this,
-    which streams the same file the server is about to unlink. On Windows the server can
-    still hold that handle a moment later, and the endpoint correctly reports 409 while
-    that is true; production's own retry budget in file_delete.py (6 attempts * 0.25s =
-    1.5s) is tuned for the unrelated batch purge path and is not always enough to outlast
-    a handle this script itself just opened. Retry here instead, bounded and explicit, so
-    a real regression still fails the step. See fast-domain#329.
-    """
-    response = client.delete(f"/assets/youtubes/{asset_id}/download")
-    for attempt in range(2, DOWNLOAD_DELETE_RETRY_ATTEMPTS + 1):
-        if response.status_code != 409:
-            break
-        time.sleep(DOWNLOAD_DELETE_RETRY_DELAY_SECONDS)
-        response = client.delete(f"/assets/youtubes/{asset_id}/download")
-    waited_seconds = DOWNLOAD_DELETE_RETRY_DELAY_SECONDS * (DOWNLOAD_DELETE_RETRY_ATTEMPTS - 1)
-    _require_status(
-        response,
-        200,
-        label=(
-            f"delete download for asset {asset_id} "
-            f"(retried up to {DOWNLOAD_DELETE_RETRY_ATTEMPTS} attempts over {waited_seconds:g}s)"
-        ),
-    )
-    return _json(response, label=f"delete download for asset {asset_id}")
-
-
 def check_download_request_and_cancel(client: httpx.Client, *, asset_id: int) -> None:
     """Exercise the real arq enqueue and Job.abort() paths against a running worker.
 
     `Job.abort()` only resolves once a worker observes the abort marker (arq writes
     the "cancelled" result from the worker's poll loop, even for a job that has not
     started); with no worker at all it blocks until its own timeout and this call
-    fails with 503. `run_e2e.start_worker` runs that worker with
-    FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS set to run_e2e.WORKER_POLL_DELAY_SECONDS
+    fails with 503. `_e2e_process.start_worker` runs that worker with
+    FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS set to _e2e_process.WORKER_POLL_DELAY_SECONDS
     (well above arq's own 0.5s default), which is a designed margin over this
     script's request/read/cancel round trip: an earlier run at the default
     poll_delay had the worker start the job only 0.16s after enqueue, so the

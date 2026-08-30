@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 ARQ_CRON_ENABLED_ENV = "FAST_DOMAIN_ARQ_CRON_ENABLED"
 # Unset by default so production keeps arq's own 0.5s poll_delay. The runtime E2E
-# harness (run_e2e.start_worker) sets this to give its managed worker a designed,
+# harness (_e2e_process.start_worker) sets this to give its managed worker a designed,
 # documented margin over the script's request/read/cancel round trip instead of an
 # accidental one (fast-domain#329).
 ARQ_POLL_DELAY_ENV = "FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS"
