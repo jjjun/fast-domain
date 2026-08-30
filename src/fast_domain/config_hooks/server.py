@@ -2,6 +2,8 @@ import os
 from dataclasses import dataclass
 from math import floor
 
+from fast_domain.runtime_env import parse_int_env
+
 try:
     import resource
 except ImportError:  # pragma: no cover - exercised by platforms without resource.
@@ -18,10 +20,7 @@ def _read_optional_int_env(name: str) -> int | None:
     if raw_value is None:
         return None
 
-    try:
-        return int(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
+    return parse_int_env(name, raw_value)
 
 
 def _derive_uvicorn_limit_concurrency_from_nofile() -> int | None:

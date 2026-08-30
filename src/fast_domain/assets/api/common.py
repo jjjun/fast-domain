@@ -12,26 +12,41 @@ from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.image_validation import validate_image_path
+from fast_domain.exception_handlers import merge_exception_status_codes
 from fast_domain.exceptions import (
     DuplicateResourceError,
     FileServiceError,
-    ResourceNotFoundError,
     ServiceError,
     ValidationError,
 )
 from fast_domain.files import file_upload_service
 
+# Overrides on top of `exception_handlers.DEFAULT_EXCEPTION_STATUS_CODES`: this
+# API kept 400 for `DuplicateResourceError`, `FileServiceError`, and bare
+# `ValueError` before the two mappers were unified, and nothing depends on
+# changing them, so they stay put. `ValidationError` is deliberately *not*
+# overridden here, adopting the shared table's 422 instead of the 400 this
+# mapper used to return; nothing else in the table conflicts with prior
+# behavior for the exception types actually raised through this API.
+_ASSETS_EXCEPTION_STATUS_CODES = merge_exception_status_codes(
+    {
+        DuplicateResourceError: 400,
+        FileServiceError: 400,
+        ValueError: 400,
+    }
+)
+
 
 def raise_http_from_service_exception(exc: Exception) -> None:
     """Convert service-layer exceptions into HTTP exceptions."""
-    if isinstance(exc, ResourceNotFoundError):
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
     if isinstance(exc, NulByteError):
         raise exc
-    if isinstance(
-        exc, (ValidationError, DuplicateResourceError, FileServiceError, ValueError)
-    ):
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    for exception_type in type(exc).__mro__:
+        if exception_type in _ASSETS_EXCEPTION_STATUS_CODES:
+            raise HTTPException(
+                status_code=_ASSETS_EXCEPTION_STATUS_CODES[exception_type],
+                detail=str(exc),
+            ) from exc
     if isinstance(exc, ServiceError):
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     raise exc

@@ -253,7 +253,7 @@ def test_create_video_asset_rejects_non_mp4(
     }
 
     response = assets_api_client.post("/assets/videos", files=files, data=data)
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert response.json()["detail"] == "Only mp4 video files are supported"
 
 
@@ -798,7 +798,7 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
     async_db_test,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
-    from fast_domain.assets.services.youtube_download_service import (
+    from fast_domain.assets.services.youtube_download_cleanup import (
         YoutubeDownloadFileDeletionError,
     )
 
@@ -963,6 +963,6 @@ def test_create_youtube_asset_invalid_url(assets_api_client) -> None:
         },
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     detail = response.json()["detail"]
     assert "Invalid YouTube URL" in detail or "Failed to extract video ID" in detail

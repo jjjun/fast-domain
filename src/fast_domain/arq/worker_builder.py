@@ -18,7 +18,7 @@ from fast_domain.arq.redis_settings import build_redis_settings
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
-from fast_domain.runtime_env import parse_bool_env
+from fast_domain.runtime_env import parse_bool_env, parse_float_env
 
 logger = logging.getLogger(__name__)
 
@@ -209,12 +209,7 @@ def _worker_poll_delay_override() -> float | None:
     if raw_value is None:
         return None
 
-    try:
-        return float(raw_value)
-    except ValueError as exc:
-        raise ValueError(
-            f"{ARQ_POLL_DELAY_ENV} must be a number of seconds, got {raw_value!r}"
-        ) from exc
+    return parse_float_env(ARQ_POLL_DELAY_ENV, raw_value, unit="seconds")
 
 
 def _build_cron_jobs(

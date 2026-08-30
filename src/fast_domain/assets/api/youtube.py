@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, UploadFile
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,6 +6,7 @@ from fast_domain.assets.api.common import (
     create_asset_response,
     delete_image_subresource,
     item_response,
+    raise_http_from_service_exception,
     upload_image_subresource,
 )
 from fast_domain.assets.models.asset_item import AssetType
@@ -27,33 +28,12 @@ from fast_domain.assets.services.youtube_download_orchestrator import (
 )
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config as fast_domain_config
-from fast_domain.exceptions import (
-    ConflictError,
-    ResourceNotFoundError,
-    ServiceUnavailableError,
-)
 
 router = APIRouter(
     prefix="/assets",
     tags=["assets"],
     dependencies=[Depends(get_current_user_with_role("admin"))],
 )
-
-
-def _raise_http_for_youtube_download_exception(exc: Exception) -> None:
-    """Map orchestrator exceptions to this router's HTTP status contract.
-
-    Not `raise_http_from_service_exception`: that helper maps `ConflictError`
-    to 500 and has no 503 path, which would change the status code for the
-    download flows' 409/503 cases.
-    """
-    if isinstance(exc, ResourceNotFoundError):
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    if isinstance(exc, ServiceUnavailableError):
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if isinstance(exc, ConflictError):
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    raise exc
 
 
 @router.post("/youtubes", response_model=AssetItemYoutubeCreateResponse)
@@ -89,7 +69,7 @@ async def update_youtube_download_settings(
     try:
         result = await update_download_settings(session, item_id, payload)
     except Exception as exc:
-        _raise_http_for_youtube_download_exception(exc)
+        raise_http_from_service_exception(exc)
     return item_response(serialize_asset_item(result.asset))
 
 
@@ -108,7 +88,7 @@ async def request_youtube_download(
     try:
         result = await request_download(session, item_id, payload)
     except Exception as exc:
-        _raise_http_for_youtube_download_exception(exc)
+        raise_http_from_service_exception(exc)
     return {
         "item": serialize_asset_item(result.asset),
         "task_log_id": result.task_log_id,
@@ -128,7 +108,7 @@ async def delete_youtube_download(
     try:
         result = await delete_download(session, item_id)
     except Exception as exc:
-        _raise_http_for_youtube_download_exception(exc)
+        raise_http_from_service_exception(exc)
     return {
         "item": serialize_asset_item(result.asset),
         "file_deleted": result.file_deleted,

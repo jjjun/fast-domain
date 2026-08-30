@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
-    YoutubeDownloadStatus,
-)
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.file_delete import (
     DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
     DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
     unlink_with_retry,
+)
+from fast_domain.assets.services.youtube_download_request import (
+    clear_youtube_download_queue_state,
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ConflictError
@@ -27,10 +27,8 @@ class YoutubeDownloadFileDeletionError(ConflictError):
 
 def reset_youtube_download_state(youtube: AssetItemYoutubeModel) -> None:
     """Clear downloaded media state while preserving metadata and preferred mode."""
+    clear_youtube_download_queue_state(youtube)
     youtube.download_requested = False
-    youtube.download_status = YoutubeDownloadStatus.NONE
-    youtube.download_task_log_id = None
-    youtube.download_arq_job_id = None
     youtube.download_storage_path = None
     youtube.download_audio_storage_path = None
     youtube.download_video_storage_path = None
@@ -38,9 +36,6 @@ def reset_youtube_download_state(youtube: AssetItemYoutubeModel) -> None:
     youtube.download_audio_size_bytes = 0
     youtube.download_video_size_bytes = 0
     youtube.download_requested_at = None
-    youtube.download_started_at = None
-    youtube.download_finished_at = None
-    youtube.download_error = ""
 
 
 def delete_youtube_download_files(

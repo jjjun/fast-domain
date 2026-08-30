@@ -1,8 +1,8 @@
 import os
 from dataclasses import dataclass
 
-_TRUTHY = {"1", "true", "yes", "on"}
-_FALSY = {"0", "false", "no", "off"}
+from fast_domain.runtime_env import FALSE_VALUES as _FALSY
+from fast_domain.runtime_env import TRUE_VALUES as _TRUTHY
 
 
 def apply_asset_env_overrides(config: dataclass) -> None:

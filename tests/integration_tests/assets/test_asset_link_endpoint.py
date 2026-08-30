@@ -84,7 +84,7 @@ def test_create_link_asset_invalid_link_type(assets_api_client):
         link_type="invalid_type",
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert "link_type must be one of" in response.json()["detail"]
 
 
@@ -95,7 +95,7 @@ def test_create_link_asset_invalid_url(assets_api_client):
         url="not-a-valid-url",
     )
 
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert response.json()["detail"] == "url must be a valid http or https URL"
 
 

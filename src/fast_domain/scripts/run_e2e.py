@@ -313,7 +313,7 @@ def start_worker(config: RunConfig) -> ManagedWorker:
     log_file = tempfile.NamedTemporaryFile(
         mode="w+",
         encoding="utf-8",
-        prefix="fast-domain-e2e-worker-",
+        prefix=f"fast-domain-e2e-worker-{config.target}-",
         suffix=".log",
         delete=False,
     )

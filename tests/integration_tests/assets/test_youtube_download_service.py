@@ -14,11 +14,9 @@ from fast_domain.assets.services.youtube_download_client import (
     YoutubeDownloadClientResult,
     YoutubeDownloadError,
     YoutubeDownloadFailureKind,
-)
-from fast_domain.assets.services.youtube_download_service import (
-    YoutubeDownloadService,
     sanitize_download_error,
 )
+from fast_domain.assets.services.youtube_download_service import YoutubeDownloadService
 
 
 class FakeDownloadClient:
