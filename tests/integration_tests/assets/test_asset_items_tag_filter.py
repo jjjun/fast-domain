@@ -142,7 +142,7 @@ async def test_asset_item_repository_combines_tags_with_type_and_source(async_db
     records = await repo.find(
         params=AssetItemFilterParams(
             type=AssetType.YOUTUBE,
-            source="admin",
+            source=["admin"],
             tags=["sample"],
         ),
         order_by="id:asc",
@@ -346,6 +346,34 @@ async def test_assets_items_exclude_source_repeats_and_source_intersects(
     assert source_response.json()["items"] == []
 
 
+@pytest.mark.asyncio
+async def test_assets_items_source_query_repeats_with_or_semantics(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {"title": "Admin", "identity_key": "api-source-or-admin", "source": "admin"},
+            {
+                "title": "Editor",
+                "identity_key": "api-source-or-editor",
+                "source": "markdown_editor",
+            },
+            {"title": "Legacy", "identity_key": "api-source-or-legacy", "source": "legacy"},
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items?source=admin&source=markdown_editor&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 2
+    assert [item["id"] for item in body["items"]] == [assets[0].id, assets[1].id]
+
+
 def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(
     assets_api_client,
 ) -> None:
@@ -360,6 +388,88 @@ def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(
     assert "Repeat to exclude multiple origins" in exclude_source_param["description"]
     assert exclude_source_param["schema"]["anyOf"][0]["type"] == "array"
     assert exclude_source_param["schema"]["anyOf"][0]["items"]["type"] == "string"
+
+
+def test_assets_items_openapi_exposes_repeatable_source_filter(
+    assets_api_client,
+) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    source_param = next(param for param in parameters if param["name"] == "source")
+
+    assert "OR semantics" in source_param["description"]
+    assert source_param["schema"]["anyOf"][0]["type"] == "array"
+    assert source_param["schema"]["anyOf"][0]["items"]["type"] == "string"
+
+
+@pytest.mark.asyncio
+async def test_assets_items_blank_source_query_preserves_unfiltered_behavior(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Blank Source Admin",
+                "identity_key": "api-blank-source-admin",
+                "source": "admin",
+            },
+            {
+                "title": "Blank Source Editor",
+                "identity_key": "api-blank-source-editor",
+                "source": "markdown_editor",
+            },
+        ],
+    )
+
+    unfiltered_response = assets_api_client.get("/assets/items?order_by=id:asc")
+    blank_response = assets_api_client.get(
+        "/assets/items?source=&source=%20&order_by=id:asc"
+    )
+
+    assert unfiltered_response.status_code == 200
+    assert blank_response.status_code == 200
+    assert blank_response.json()["total"] == unfiltered_response.json()["total"]
+    assert [item["id"] for item in blank_response.json()["items"]] == [
+        item["id"] for item in unfiltered_response.json()["items"]
+    ]
+    assert [asset.id for asset in assets] == [
+        item["id"] for item in unfiltered_response.json()["items"]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_assets_items_blank_source_mixed_with_value_drops_blank(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Mixed Source Admin",
+                "identity_key": "api-mixed-source-admin",
+                "source": "admin",
+            },
+            {
+                "title": "Mixed Source Editor",
+                "identity_key": "api-mixed-source-editor",
+                "source": "markdown_editor",
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items?source=&source=admin&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
 
 
 @pytest.mark.asyncio

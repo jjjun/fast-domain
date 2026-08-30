@@ -396,7 +396,7 @@ that do not yet have rows.
 
 - `q`: title or note contains the value
 - `type`: exact asset type
-- `source`: exact registration source
+- `source`: repeated registration origin values, matched by OR
 - `tags`: repeated tag names, matched by OR
 
 Examples:
@@ -414,6 +414,12 @@ requested tags. Tag filtering is combined with other filters by AND and is
 applied before `offset` and `limit`. Assets are de-duplicated by asset id before
 pagination, and `total` is the de-duplicated count before `offset` and `limit`.
 Blank tag query values are ignored after trimming.
+
+`source` values use OR semantics the same way, but are not de-duplicated: `source`
+matches a single column directly, with no join, so there are no duplicate rows to
+collapse. `source` is combined with `exclude_source` by AND, and exclusion wins: an
+origin present in both filters excludes the asset. Blank `source` query values are
+ignored the same way blank tag values are.
 
 ## Tag Mutation Contract
 

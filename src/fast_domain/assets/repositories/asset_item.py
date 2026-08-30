@@ -13,7 +13,7 @@ from fast_domain.assets.tag_names import normalize_asset_tag_names
 class AssetItemFilterParams(FilterParams):
     q: Optional[str] = None
     type: Optional[AssetType] = None
-    source: Optional[str] = None
+    source: Optional[list[str]] = None
     exclude_source: Optional[list[str]] = None
     tags: Optional[list[str]] = None
 
@@ -32,8 +32,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
         )
     if params.type is not None:
         filters.append(repo.model.type == params.type)
-    if params.source is not None:
-        filters.append(repo.model.source == params.source)
+    if params.source:
+        filters.append(repo.model.source.in_(params.source))
     if params.exclude_source:
         filters.append(repo.model.source.notin_(params.exclude_source))
     if params.tags:

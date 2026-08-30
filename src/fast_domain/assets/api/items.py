@@ -49,7 +49,10 @@ router = APIRouter(
 def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
-    source: Optional[str] = Query(None, description="Filter by registration origin"),
+    source: Optional[list[str]] = Query(
+        None,
+        description="Filter by registration origin. Repeat to match multiple origins with OR semantics. Not de-duplicated, since source matches a single column with no join. Combined with exclude_source by AND, so an origin present in both source and exclude_source is excluded.",
+    ),
     exclude_source: Optional[list[str]] = Query(
         None,
         description="Exclude assets registered from these origins. Repeat to exclude multiple origins.",
@@ -64,10 +67,11 @@ def asset_filter_params(
         normalized_tags = normalize_asset_tag_names(raw_tags) if raw_tags else []
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    filtered_sources = [value for value in source or [] if value and value.strip()]
     return AssetItemFilterParams(
         q=q,
         type=type,
-        source=source,
+        source=filtered_sources or None,
         exclude_source=exclude_source,
         tags=normalized_tags or None,
     )

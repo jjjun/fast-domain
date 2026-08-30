@@ -237,21 +237,26 @@ When an asset with the same identity already exists, the existing record is retu
 
 ### Filtering
 
-Assets can be filtered by `source` via the list API:
+Assets can be filtered by repeated `source` values via the list API. Multiple
+values use OR semantics, mirroring `tags`:
 
 ```
 GET /assets/items?source=ani_dani
+GET /assets/items?source=ani_dani&source=ani_lucky
 ```
 
 Assets can be excluded by repeated `exclude_source` values. This combines with
-all other filters, including `source`:
+all other filters, including `source`, and exclusion wins: an origin present in
+both `source` and `exclude_source` is excluded:
 
 ```
 GET /assets/items?exclude_source=markdown_editor&exclude_source=legacy
 ```
 
 The `AssetItemFilterParams.source` field is also available for repository-level filtering
-in consumer project services.
+in consumer project services. Its type is `Optional[list[str]]`, matching `tags`; a bare
+string (`source="admin"`) now raises a pydantic `ValidationError` instead of being coerced
+into a single-value filter, so pass `source=["admin"]`.
 
 Active source values can be discovered through the admin API:
 
