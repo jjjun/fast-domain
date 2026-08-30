@@ -177,5 +177,5 @@ def collect_asset_info_sync() -> AssetInfo:
         info.filesystem_size_text,
         info.filesystem_file_count,
     ) = size, format_size(size), count
-    info.youtube_download = collect_youtube_download_info()
+    info.youtube_download = collect_youtube_download_info(bypass_cache=True)
     return info

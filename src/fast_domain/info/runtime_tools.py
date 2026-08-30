@@ -14,6 +14,7 @@ import httpx
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import redact_proxy_url
+from fast_domain.info import cache
 from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
 YT_DLP_STALE_VERSION_DAYS = 90
@@ -371,7 +372,11 @@ def _youtube_tool_specs() -> list[dict[str, object]]:
     ]
 
 
-def collect_youtube_download_info() -> YoutubeDownloadInfo:
+def collect_youtube_download_info(*, bypass_cache: bool = False) -> YoutubeDownloadInfo:
+    if not bypass_cache:
+        cached = cache.get_cached_youtube_download_info()
+        if cached is not None:
+            return cached
     tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
     tools.append(_collect_python_package_info(name="yt-dlp-ejs"))
     provider_enabled = bool(
@@ -385,7 +390,7 @@ def collect_youtube_download_info() -> YoutubeDownloadInfo:
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )
-    return YoutubeDownloadInfo(
+    info = YoutubeDownloadInfo(
         enabled,
         "disabled"
         if not enabled
@@ -394,9 +399,18 @@ def collect_youtube_download_info() -> YoutubeDownloadInfo:
         else "unavailable",
         tools,
     )
+    if not bypass_cache:
+        cache.set_cached_youtube_download_info(info)
+    return info
 
 
-async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
+async def collect_youtube_download_info_async(
+    *, bypass_cache: bool = False
+) -> YoutubeDownloadInfo:
+    if not bypass_cache:
+        cached = cache.get_cached_youtube_download_info()
+        if cached is not None:
+            return cached
     tools = await asyncio.gather(
         *(
             asyncio.to_thread(_collect_runtime_tool_info, **spec)
@@ -419,7 +433,7 @@ async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
     enabled = bool(
         getattr(fast_domain_config.assets, "youtube_download_enabled", False)
     )
-    return YoutubeDownloadInfo(
+    info = YoutubeDownloadInfo(
         enabled,
         "disabled"
         if not enabled
@@ -428,3 +442,6 @@ async def collect_youtube_download_info_async() -> YoutubeDownloadInfo:
         else "unavailable",
         tools,
     )
+    if not bypass_cache:
+        cache.set_cached_youtube_download_info(info)
+    return info

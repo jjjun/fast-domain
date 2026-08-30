@@ -381,6 +381,78 @@ def test_build_ytdlp_command_fails_closed_when_po_token_provider_is_unavailable(
         )
 
 
+def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tmp_path):
+    from fast_domain.info import cache, runtime_tools
+
+    cache.reset_info_caches()
+    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
+    monkeypatch.setattr(config.assets, "youtube_download_fallback_format", "worst")
+    monkeypatch.setattr(config.assets, "youtube_download_video_format", "bestvideo")
+    monkeypatch.setattr(
+        runtime_tools,
+        "_collect_runtime_tool_info",
+        lambda **kwargs: SimpleNamespace(name=kwargs["name"], status="ok"),
+    )
+    monkeypatch.setattr(
+        runtime_tools,
+        "_collect_python_package_info",
+        lambda *, name: SimpleNamespace(name=name, status="ok"),
+    )
+    monkeypatch.setattr(
+        runtime_tools,
+        "_collect_bgutil_provider_plugin_info",
+        lambda: SimpleNamespace(name="bgutil-ytdlp-pot-provider", status="ok"),
+    )
+    provider_calls = 0
+
+    def fake_provider_info():
+        nonlocal provider_calls
+        provider_calls += 1
+        return SimpleNamespace(name="bgutil-ytdlp-pot-provider-server", status="ok")
+
+    monkeypatch.setattr(
+        runtime_tools, "_collect_bgutil_provider_info", fake_provider_info
+    )
+
+    audio_output = tmp_path / "audio.m4a"
+    video_output = tmp_path / "video.mp4"
+    audio_attempts = 0
+
+    def fake_run(command, **kwargs):
+        nonlocal audio_attempts
+        output_template = command[command.index("-o") + 1]
+        if "audio" in output_template:
+            audio_attempts += 1
+            if audio_attempts == 1:
+                raise subprocess.CalledProcessError(
+                    returncode=1,
+                    cmd=command,
+                    stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
+                )
+            audio_output.write_bytes(b"audio")
+        else:
+            video_output.write_bytes(b"video")
+
+    try:
+        with patch(
+            "fast_domain.assets.services.youtube_download_client.subprocess.run",
+            side_effect=fake_run,
+        ):
+            result = YoutubeDlpDownloadClient().download(
+                SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+                mode=YoutubeDownloadMode.SPLIT_AV,
+                output_dir=tmp_path,
+            )
+    finally:
+        cache.reset_info_caches()
+
+    assert result.audio_path == audio_output
+    assert result.video_path == video_output
+    assert audio_attempts == 2
+    assert provider_calls == 1
+
+
 def test_run_and_find_output_ignores_partial_and_metadata_files(tmp_path):
     client = YoutubeDlpDownloadClient()
     (tmp_path / "download.part").write_bytes(b"partial" * 10)

@@ -3,7 +3,17 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy.exc import OperationalError
+
+
+@pytest.fixture(autouse=True)
+def clear_youtube_download_info_cache():
+    from fast_domain.info.cache import reset_info_caches
+
+    reset_info_caches()
+    yield
+    reset_info_caches()
 
 
 def test_parse_asset_ids_accepts_csv() -> None:

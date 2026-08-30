@@ -407,6 +407,72 @@ def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
         _restore_youtube_download_config(snapshot)
 
 
+def test_collect_youtube_download_info_reuses_cached_result(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import runtime_tools, service
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+        probe_calls = 0
+
+        def fake_probe(**kwargs):
+            nonlocal probe_calls
+            probe_calls += 1
+            return RuntimeToolInfo(
+                name=kwargs["name"],
+                configured_binary=kwargs["configured_binary"],
+                resolved_path="/usr/bin/tool",
+                available=True,
+                status="ok",
+            )
+
+        monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", fake_probe)
+        monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+
+        first = service.collect_youtube_download_info()
+        second = service.collect_youtube_download_info()
+
+        assert first is second
+        assert probe_calls == 4
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
+def test_collect_asset_info_sync_bypasses_youtube_download_info_cache(monkeypatch):
+    from fast_domain.config import config
+    from fast_domain.info import collectors, runtime_tools
+
+    snapshot = _snapshot_youtube_download_config()
+    try:
+        config.assets.youtube_download_enabled = True
+        probe_calls = 0
+
+        def fake_probe(**kwargs):
+            nonlocal probe_calls
+            probe_calls += 1
+            return RuntimeToolInfo(
+                name=kwargs["name"],
+                configured_binary=kwargs["configured_binary"],
+                resolved_path="/usr/bin/tool",
+                available=True,
+                status="ok",
+            )
+
+        monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", fake_probe)
+        monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+        monkeypatch.setattr(
+            collectors, "_collect_directory_stats", lambda _path_str: (0, 0)
+        )
+
+        collectors.collect_asset_info_sync()
+        collectors.collect_asset_info_sync()
+
+        assert probe_calls == 8
+    finally:
+        _restore_youtube_download_config(snapshot)
+
+
 @pytest.mark.asyncio
 async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(monkeypatch):
     from fast_domain.config import config
