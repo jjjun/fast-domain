@@ -312,7 +312,7 @@ async def test_get_info_separates_response_cache_by_query_parameters(
     info_api_client,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from fast_domain.info import service
+    from fast_domain.info import cache, service
 
     database_flags: list[bool] = []
 
@@ -337,7 +337,10 @@ async def test_get_info_separates_response_cache_by_query_parameters(
     assert first.status_code == 200
     assert second.status_code == 200
     assert database_flags == [False, True]
-    assert (
-        first.json()["response_cache_refresh_at"]
-        != second.json()["response_cache_refresh_at"]
-    )
+    # response_cache_refresh_at is a wall-clock deadline, not an identity, so
+    # two distinct cache entries may legitimately carry the same value.
+    # Assert the separation directly against the cache instead.
+    assert set(cache.runtime_info_cache) >= {(True, False), (True, True)}
+    first_cached = cache.runtime_info_cache[(True, False)][1]
+    second_cached = cache.runtime_info_cache[(True, True)][1]
+    assert first_cached is not second_cached
