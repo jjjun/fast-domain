@@ -5,7 +5,11 @@ from repom import AsyncBaseRepository, BaseRepository, FilterParams
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload, selectinload
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetLicenseStatus,
+    AssetType,
+)
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.tag_names import normalize_asset_tag_names
 
@@ -16,6 +20,7 @@ class AssetItemFilterParams(FilterParams):
     source: Optional[list[str]] = None
     exclude_source: Optional[list[str]] = None
     tags: Optional[list[str]] = None
+    license_status: Optional[AssetLicenseStatus] = None
 
 
 def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> list:
@@ -32,6 +37,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
         )
     if params.type is not None:
         filters.append(repo.model.type == params.type)
+    if params.license_status is not None:
+        filters.append(repo.model.license_status == params.license_status)
     if params.source:
         filters.append(repo.model.source.in_(params.source))
     if params.exclude_source:

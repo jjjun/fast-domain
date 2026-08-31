@@ -1,6 +1,10 @@
 from datetime import datetime, timezone
 
-from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item import (
+    AssetLicenseStatus,
+    AssetType,
+    AssetVisibility,
+)
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_youtube import (
@@ -56,6 +60,10 @@ def test_serialize_asset_item_includes_link_fields_and_tags():
     assert data["verification_status"] == "not_required"
     assert data["verified_at"] is None
     assert data["verification_error"] == ""
+    assert data["license_status"] == "unknown"
+    assert data["license_url"] == ""
+    assert data["license_note"] == ""
+    assert data["attribution"] == ""
     assert data["content_url"] is None
     assert data["visibility"] == AssetVisibility.AUTHENTICATED.value
     assert data["tags"] == [
@@ -232,3 +240,45 @@ def test_serialize_asset_item_source_defaults_to_empty_string():
     data = serialize_asset_item(asset)
 
     assert data["source"] == ""
+
+
+def test_serialize_asset_item_includes_license_metadata():
+    asset = make_test_asset_item(
+        id=32,
+        title="Licensed image",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/img.png",
+        size_bytes=64,
+        note="",
+        meta={},
+    )
+    asset.license_status = AssetLicenseStatus.APPROVED
+    asset.license_url = "https://example.com/license"
+    asset.license_note = "cleared for commercial use"
+    asset.attribution = "Photo by Example"
+
+    data = serialize_asset_item(asset)
+
+    assert data["license_status"] == "approved"
+    assert data["license_url"] == "https://example.com/license"
+    assert data["license_note"] == "cleared for commercial use"
+    assert data["attribution"] == "Photo by Example"
+
+
+def test_serialize_asset_item_license_status_defaults_to_unknown():
+    asset = make_test_asset_item(
+        id=33,
+        title="Unset license",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/img.png",
+        size_bytes=64,
+        note="",
+        meta={},
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["license_status"] == "unknown"
+    assert data["license_url"] == ""
+    assert data["license_note"] == ""
+    assert data["attribution"] == ""

@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterable
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
+    AssetLicenseStatus,
     AssetType,
     AssetVerificationStatus,
 )
@@ -31,6 +32,7 @@ def serialize_asset_tag(tag: AssetItemTagModel) -> Dict[str, Any]:
 
 def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
     verification_status = asset.verification_status or AssetVerificationStatus.NOT_REQUIRED
+    license_status = asset.license_status or AssetLicenseStatus.UNKNOWN
     data = {
         "id": asset.id,
         "title": asset.title,
@@ -49,6 +51,10 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "verification_error": asset.verification_error or "",
         "visibility": asset.visibility.value,
         "source": asset.source or "",
+        "license_status": license_status.value,
+        "license_url": asset.license_url or "",
+        "license_note": asset.license_note or "",
+        "attribution": asset.attribution or "",
     }
 
     if asset.type == AssetType.AUDIO and asset.audio:

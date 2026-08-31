@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Dict, List, Literal, Optional,
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from fast_domain.assets.models.asset_item import AssetVisibility
+from fast_domain.assets.models.asset_item import AssetLicenseStatus, AssetVisibility
 from fast_domain.assets.models.asset_item_link import (
     ScreenshotSyncStatus,
     SiteCheckStatus,
@@ -34,6 +34,12 @@ class AssetItemUpdate(BaseModel):
     title: Optional[str] = Field(None, description="Asset title")
     note: Optional[str] = Field(None, description="Free-form note")
     visibility: Optional[AssetVisibility] = Field(None, description="Media visibility")
+    license_status: Optional[AssetLicenseStatus] = Field(
+        None, description="License review status"
+    )
+    license_url: Optional[str] = Field(None, description="License documentation URL")
+    license_note: Optional[str] = Field(None, description="Free-form license note")
+    attribution: Optional[str] = Field(None, description="Required attribution text")
 
     @field_validator("title")
     @classmethod
@@ -254,6 +260,10 @@ class AssetItemBaseResponse(BaseModel):
     verification_error: str
     visibility: str
     source: str
+    license_status: str
+    license_url: str
+    license_note: str
+    attribution: str
 
 
 ASSET_TAGS_RESPONSE_FIELD = Field(

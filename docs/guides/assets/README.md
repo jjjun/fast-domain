@@ -268,6 +268,27 @@ This endpoint returns source values that currently exist on active asset rows,
 with per-source counts. It does not define project-specific display labels or
 future source candidates with zero rows.
 
+## Asset License Metadata
+
+`AssetItemModel` carries generic rights bookkeeping fields, shared by every
+asset type:
+
+- `license_status`: review lifecycle enum `unknown | needs_review | approved |
+  restricted | rejected`, default `unknown`, indexed.
+- `license_url`: license or usage-terms documentation URL, default `""`.
+- `license_note`: free-form license note, default `""`.
+- `attribution`: required attribution text, default `""`.
+
+These fields mirror `verification_status`: a generic review workflow, not a
+project-specific role meaning, so they fit inside the assets feature boundary
+even though "project-specific asset role meanings" are out of scope. A
+project-specific production-funnel vocabulary (candidate/in_use/used/archived)
+is deliberately not part of this feature and stays project-side.
+
+`PATCH` / `PUT /assets/items/{id}` accept all four fields alongside the
+existing common editable fields. `GET /assets/items` accepts `license_status`
+as an exact-match filter.
+
 ## Tag Filtering
 
 `GET /assets/items` accepts repeated `tags` query parameters:

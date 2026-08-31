@@ -3,7 +3,11 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError as PydanticValidationError
 
-from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item import (
+    AssetLicenseStatus,
+    AssetType,
+    AssetVisibility,
+)
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.schemas.asset_item import AssetItemUpdate
 from fast_domain.assets.services.asset_item_service import AssetItemService
@@ -156,6 +160,48 @@ async def test_update_asset_does_not_lose_common_fields_when_identity_check_refr
     session.rollback.assert_not_awaited()
 
 
+async def test_update_asset_updates_license_metadata_fields():
+    service, asset_repo, session = _build_service()
+    asset = make_test_asset_item(
+        id=10,
+        title="Old title",
+        type=AssetType.LINK,
+        identity_type="normalized_url",
+        identity_key="https://example.com/old",
+        storage_path="",
+        size_bytes=0,
+        note="old",
+    )
+    asset.link = AssetItemLinkModel(
+        id=21,
+        asset_item_id=10,
+        url="https://example.com/old",
+        link_type="official_site",
+        site_name="Old Site",
+        description="old desc",
+    )
+    asset_repo.get_by_id.return_value = asset
+
+    result = await service.update_asset(
+        10,
+        AssetItemUpdate(
+            license_status=AssetLicenseStatus.APPROVED,
+            license_url="https://example.com/license",
+            license_note="cleared for commercial use",
+            attribution="Photo by Example",
+        ),
+    )
+
+    assert result is asset
+    assert asset.license_status == AssetLicenseStatus.APPROVED
+    assert asset.license_url == "https://example.com/license"
+    assert asset.license_note == "cleared for commercial use"
+    assert asset.attribution == "Photo by Example"
+    asset_repo.save.assert_awaited_once_with(asset)
+    session.commit.assert_awaited_once()
+    session.rollback.assert_not_awaited()
+
+
 async def test_update_asset_requires_session():
     asset_repo = Mock()
     service = AssetItemService(asset_repo=asset_repo, session=None)
@@ -169,3 +215,8 @@ def test_asset_update_schema_rejects_type_specific_fields():
         AssetItemUpdate(
             url="https://example.com/new",
         )
+
+
+def test_asset_update_schema_rejects_invalid_license_status():
+    with pytest.raises(PydanticValidationError):
+        AssetItemUpdate(license_status="not_a_valid_status")

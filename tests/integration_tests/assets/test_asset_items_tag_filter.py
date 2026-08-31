@@ -5,7 +5,11 @@ from time import perf_counter
 import pytest
 from sqlalchemy import event, select
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import (
+    AssetItemModel,
+    AssetLicenseStatus,
+    AssetType,
+)
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
 from fast_domain.assets.repositories.asset_item import (
@@ -21,6 +25,7 @@ def _asset(
     asset_type: AssetType = AssetType.LINK,
     source: str = "admin",
     note: str = "",
+    license_status: AssetLicenseStatus | None = None,
 ) -> AssetItemModel:
     return AssetItemModel(
         title=title,
@@ -32,6 +37,7 @@ def _asset(
         size_bytes=0,
         note=note,
         source=source,
+        license_status=license_status or AssetLicenseStatus.UNKNOWN,
     )
 
 
@@ -46,6 +52,7 @@ async def _seed_tagged_assets(async_db_test, asset_specs):
             asset_type=spec.get("asset_type", AssetType.LINK),
             source=spec.get("source", "admin"),
             note=spec.get("note", ""),
+            license_status=spec.get("license_status"),
         )
         assets.append(asset)
         for tag_name in spec.get("tags", []):
@@ -372,6 +379,58 @@ async def test_assets_items_source_query_repeats_with_or_semantics(
     body = response.json()
     assert body["total"] == 2
     assert [item["id"] for item in body["items"]] == [assets[0].id, assets[1].id]
+
+
+@pytest.mark.asyncio
+async def test_assets_items_license_status_query_narrows_results(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Approved Asset",
+                "identity_key": "api-license-approved",
+                "license_status": AssetLicenseStatus.APPROVED,
+            },
+            {
+                "title": "Needs Review Asset",
+                "identity_key": "api-license-needs-review",
+                "license_status": AssetLicenseStatus.NEEDS_REVIEW,
+            },
+            {
+                "title": "Unknown Asset",
+                "identity_key": "api-license-unknown",
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items?license_status=approved&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+    assert body["items"][0]["license_status"] == "approved"
+
+
+def test_assets_items_openapi_exposes_license_metadata(assets_api_client) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    data = response.json()
+
+    parameters = data["paths"]["/assets/items"]["get"]["parameters"]
+    assert any(param["name"] == "license_status" for param in parameters)
+
+    schemas = data["components"]["schemas"]
+    link_response_props = schemas["AssetItemLinkResponse"]["properties"]
+    update_props = schemas["AssetItemUpdate"]["properties"]
+    for field in ("license_status", "license_url", "license_note", "attribution"):
+        assert field in link_response_props
+        assert field in update_props
 
 
 def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(

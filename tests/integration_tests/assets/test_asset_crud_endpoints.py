@@ -213,6 +213,58 @@ def test_update_audio_asset_rejects_duration_change(
     )
 
 
+@pytest.mark.asyncio
+async def test_update_audio_asset_allows_license_metadata(
+    assets_api_client,
+    configure_upload_dirs,
+    async_db_test,
+) -> None:
+    create_response = _post_audio_asset(assets_api_client, title="License Audio")
+    assert create_response.status_code == 200
+
+    item_id = create_response.json()["item"]["id"]
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "license_status": "approved",
+            "license_url": "https://example.com/license",
+            "license_note": "cleared for commercial use",
+            "attribution": "Photo by Example",
+        },
+    )
+
+    assert update_response.status_code == 200
+    item = update_response.json()["item"]
+    assert item["license_status"] == "approved"
+    assert item["license_url"] == "https://example.com/license"
+    assert item["license_note"] == "cleared for commercial use"
+    assert item["attribution"] == "Photo by Example"
+
+    repo = AssetItemRepository(session=async_db_test)
+    stored_item = await repo.get_by_id(item_id)
+    assert stored_item is not None
+    assert stored_item.license_status.value == "approved"
+    assert stored_item.license_url == "https://example.com/license"
+
+
+def test_update_audio_asset_rejects_invalid_license_status(
+    assets_api_client,
+    configure_upload_dirs,
+) -> None:
+    create_response = _post_audio_asset(assets_api_client)
+    assert create_response.status_code == 200
+
+    item_id = create_response.json()["item"]["id"]
+    update_response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={
+            "license_status": "not_a_valid_status",
+        },
+    )
+
+    assert update_response.status_code == 422
+
+
 def test_create_audio_asset_generates_title_from_filename(
     assets_api_client,
     configure_upload_dirs,

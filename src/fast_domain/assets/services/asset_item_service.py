@@ -79,6 +79,26 @@ class AssetItemService:
                 asset.note = update_model.note
             if hasattr(update_model, "visibility") and update_model.visibility is not None:
                 asset.visibility = update_model.visibility
+            if (
+                hasattr(update_model, "license_status")
+                and update_model.license_status is not None
+            ):
+                asset.license_status = update_model.license_status
+            if (
+                hasattr(update_model, "license_url")
+                and update_model.license_url is not None
+            ):
+                asset.license_url = update_model.license_url
+            if (
+                hasattr(update_model, "license_note")
+                and update_model.license_note is not None
+            ):
+                asset.license_note = update_model.license_note
+            if (
+                hasattr(update_model, "attribution")
+                and update_model.attribution is not None
+            ):
+                asset.attribution = update_model.attribution
 
             asset.identity_type = identity_type
             asset.identity_key = identity_key

@@ -54,6 +54,16 @@ class AssetVisibility(str, Enum):
     ADMIN = "admin"
 
 
+class AssetLicenseStatus(str, Enum):
+    """Generic rights review status for an asset's license metadata."""
+
+    UNKNOWN = "unknown"
+    NEEDS_REVIEW = "needs_review"
+    APPROVED = "approved"
+    RESTRICTED = "restricted"
+    REJECTED = "rejected"
+
+
 class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use_updated_at=True):
     """Core model representing a generic asset item."""
 
@@ -155,6 +165,31 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         nullable=False,
         default="legacy",
         info={"description": "Registration origin (e.g. domain name or process name)"},
+    )
+    license_status: Mapped[AssetLicenseStatus] = mapped_column(
+        SQLEnum(AssetLicenseStatus, values_callable=_enum_values),
+        nullable=False,
+        default=AssetLicenseStatus.UNKNOWN,
+        index=True,
+        info={"description": "Rights review status for the asset's license metadata"},
+    )
+    license_url: Mapped[str] = mapped_column(
+        String(512),
+        nullable=False,
+        default="",
+        info={"description": "URL documenting the asset's license or usage terms"},
+    )
+    license_note: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={"description": "Free-form note about the asset's license"},
+    )
+    attribution: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        info={"description": "Required attribution text for the asset"},
     )
 
     audio: Mapped[Optional["AssetItemAudioModel"]] = relationship(

@@ -329,6 +329,10 @@ Current update contract:
   - `title`
   - `note`
   - `visibility`
+  - `license_status`
+  - `license_url`
+  - `license_note`
+  - `attribution`
 
 ## Media Delivery Flow
 
@@ -396,6 +400,7 @@ that do not yet have rows.
 
 - `q`: title or note contains the value
 - `type`: exact asset type
+- `license_status`: exact license review status
 - `source`: repeated registration origin values, matched by OR
 - `tags`: repeated tag names, matched by OR
 

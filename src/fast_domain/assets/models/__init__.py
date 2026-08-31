@@ -2,6 +2,7 @@
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
+    AssetLicenseStatus,
     AssetType,
     AssetVerificationStatus,
     AssetVisibility,
@@ -19,6 +20,7 @@ from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 __all__ = [
     "AssetItemModel",
+    "AssetLicenseStatus",
     "AssetType",
     "AssetVerificationStatus",
     "AssetVisibility",

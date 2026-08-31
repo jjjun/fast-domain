@@ -12,7 +12,11 @@ from fast_domain.assets.api.common import (
     message_item_response,
     raise_http_from_service_exception,
 )
-from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.models.asset_item import (
+    AssetLicenseStatus,
+    AssetType,
+    AssetVisibility,
+)
 from fast_domain.assets.repositories.asset_item import (
     AssetItemFilterParams,
     AssetItemRepository,
@@ -49,6 +53,9 @@ router = APIRouter(
 def asset_filter_params(
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
+    license_status: Optional[AssetLicenseStatus] = Query(
+        None, description="Filter by license review status"
+    ),
     source: Optional[list[str]] = Query(
         None,
         description="Filter by registration origin. Repeat to match multiple origins with OR semantics. Not de-duplicated, since source matches a single column with no join. Combined with exclude_source by AND, so an origin present in both source and exclude_source is excluded.",
@@ -71,6 +78,7 @@ def asset_filter_params(
     return AssetItemFilterParams(
         q=q,
         type=type,
+        license_status=license_status,
         source=filtered_sources or None,
         exclude_source=exclude_source,
         tags=normalized_tags or None,
