@@ -56,6 +56,9 @@ def asset_filter_params(
     license_status: Optional[AssetLicenseStatus] = Query(
         None, description="Filter by license review status"
     ),
+    visibility: Optional[AssetVisibility] = Query(
+        None, description="Filter by media delivery visibility"
+    ),
     source: Optional[list[str]] = Query(
         None,
         description="Filter by registration origin. Repeat to match multiple origins with OR semantics. Not de-duplicated, since source matches a single column with no join. Combined with exclude_source by AND, so an origin present in both source and exclude_source is excluded.",
@@ -79,6 +82,7 @@ def asset_filter_params(
         q=q,
         type=type,
         license_status=license_status,
+        visibility=visibility,
         source=filtered_sources or None,
         exclude_source=exclude_source,
         tags=normalized_tags or None,

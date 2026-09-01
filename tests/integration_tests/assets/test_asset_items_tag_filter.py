@@ -9,6 +9,7 @@ from fast_domain.assets.models.asset_item import (
     AssetItemModel,
     AssetLicenseStatus,
     AssetType,
+    AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
@@ -26,6 +27,7 @@ def _asset(
     source: str = "admin",
     note: str = "",
     license_status: AssetLicenseStatus | None = None,
+    visibility: AssetVisibility | None = None,
 ) -> AssetItemModel:
     return AssetItemModel(
         title=title,
@@ -38,6 +40,7 @@ def _asset(
         note=note,
         source=source,
         license_status=license_status or AssetLicenseStatus.UNKNOWN,
+        visibility=visibility or AssetVisibility.AUTHENTICATED,
     )
 
 
@@ -53,6 +56,7 @@ async def _seed_tagged_assets(async_db_test, asset_specs):
             source=spec.get("source", "admin"),
             note=spec.get("note", ""),
             license_status=spec.get("license_status"),
+            visibility=spec.get("visibility"),
         )
         assets.append(asset)
         for tag_name in spec.get("tags", []):
@@ -414,6 +418,93 @@ async def test_assets_items_license_status_query_narrows_results(
     body = response.json()
     assert [item["id"] for item in body["items"]] == [assets[0].id]
     assert body["items"][0]["license_status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_assets_items_visibility_query_narrows_results(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Public Asset",
+                "identity_key": "api-visibility-public",
+                "visibility": AssetVisibility.PUBLIC,
+            },
+            {
+                "title": "Admin Asset",
+                "identity_key": "api-visibility-admin",
+                "visibility": AssetVisibility.ADMIN,
+            },
+            {
+                "title": "Authenticated Asset",
+                "identity_key": "api-visibility-authenticated",
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items?visibility=public&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+    assert body["items"][0]["visibility"] == "public"
+
+
+@pytest.mark.asyncio
+async def test_assets_items_visibility_query_combines_with_type_and_source(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "Admin YouTube Public",
+                "identity_key": "api-visibility-admin-youtube-public",
+                "asset_type": AssetType.YOUTUBE,
+                "source": "admin",
+                "visibility": AssetVisibility.PUBLIC,
+            },
+            {
+                "title": "Admin YouTube Admin-Only",
+                "identity_key": "api-visibility-admin-youtube-admin",
+                "asset_type": AssetType.YOUTUBE,
+                "source": "admin",
+                "visibility": AssetVisibility.ADMIN,
+            },
+            {
+                "title": "Mine YouTube Public",
+                "identity_key": "api-visibility-mine-youtube-public",
+                "asset_type": AssetType.YOUTUBE,
+                "source": "mine",
+                "visibility": AssetVisibility.PUBLIC,
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items"
+        "?type=youtube"
+        "&source=admin"
+        "&visibility=public"
+        "&order_by=id:asc"
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == [assets[0].id]
+
+
+def test_assets_items_openapi_exposes_visibility_filter(assets_api_client) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    assert any(param["name"] == "visibility" for param in parameters)
 
 
 def test_assets_items_openapi_exposes_license_metadata(assets_api_client) -> None:

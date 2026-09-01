@@ -401,7 +401,9 @@ that do not yet have rows.
 - `q`: title or note contains the value
 - `type`: exact asset type
 - `license_status`: exact license review status
+- `visibility`: exact media delivery visibility
 - `source`: repeated registration origin values, matched by OR
+- `exclude_source`: repeated registration origin values to exclude
 - `tags`: repeated tag names, matched by OR
 
 Examples:

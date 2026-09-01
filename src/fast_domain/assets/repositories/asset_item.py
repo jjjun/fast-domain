@@ -9,6 +9,7 @@ from fast_domain.assets.models.asset_item import (
     AssetItemModel,
     AssetLicenseStatus,
     AssetType,
+    AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.tag_names import normalize_asset_tag_names
@@ -22,6 +23,7 @@ class AssetItemFilterParams(FilterParams):
     exclude_source: Optional[list[str]] = None
     tags: Optional[list[str]] = None
     license_status: Optional[AssetLicenseStatus] = None
+    visibility: Optional[AssetVisibility] = None
 
 
 def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> list:
@@ -40,6 +42,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
         filters.append(repo.model.type == params.type)
     if params.license_status is not None:
         filters.append(repo.model.license_status == params.license_status)
+    if params.visibility is not None:
+        filters.append(repo.model.visibility == params.visibility)
     if params.source:
         filters.append(repo.model.source.in_(params.source))
     if params.exclude_source:
