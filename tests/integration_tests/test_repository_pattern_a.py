@@ -9,11 +9,12 @@ Pattern B: 明示的な __init__（非推奨パターン）
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from repom import BaseRepository, build_order_by_query_depends
+from repom import BaseRepository
 from repom.database import Base, _db_manager
 from sqlalchemy import Column, Integer, String
 
 from fast_domain.dependencies import async_find_and_serialize, find_and_serialize
+from fast_domain.repom import build_order_by_query_depends
 
 # ========================================
 # Test Model

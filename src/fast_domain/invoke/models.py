@@ -4,10 +4,11 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from repom import BaseModelAuto
 from sqlalchemy import DateTime, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
+
+from fast_domain.repom import BaseModelAuto
 
 
 class TaskStatus(str, Enum):

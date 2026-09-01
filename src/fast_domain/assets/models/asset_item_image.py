@@ -1,9 +1,10 @@
 from typing import TYPE_CHECKING
 
-from repom import BaseModelAuto
 from repom.utility import get_plural_tablename
 from sqlalchemy import ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from fast_domain.repom import BaseModelAuto
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel

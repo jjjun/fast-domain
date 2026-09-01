@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from repom import BaseRepository, FilterParams
+from repom import BaseRepository
 
 from fast_domain.errorlog.models import ErrorLog
+from fast_domain.repom import FilterParams
 
 
 class ErrorLogFilterParams(FilterParams):

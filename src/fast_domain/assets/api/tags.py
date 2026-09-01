@@ -1,7 +1,6 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from repom import build_order_by_query_depends
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +33,7 @@ from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.dependencies import pagination_params
 from fast_domain.endpoints import create_endpoint
+from fast_domain.repom import build_order_by_query_depends
 
 router = APIRouter(
     prefix="/assets",

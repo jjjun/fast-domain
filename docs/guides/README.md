@@ -115,6 +115,12 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Error Log Guide](./errorlog.md)
 - [Exception Handler Guide](./exception_handlers.md)
 
+### repom から移管された Web 層ヘルパー (BaseModelAuto / FilterParams / order_by) を触るとき
+
+- [repom bridge layer Guide](./repom/README.md)
+- [BaseModelAuto Guide](./repom/base_model_auto_guide.md)
+- [order_by / FilterParams FastAPI 統合 Guide](./repom/order_by_and_filter_params_guide.md)
+
 ## 主な feature
 
 - `auth`
@@ -128,6 +134,9 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 ## あわせて読む repom docs
 
 `submod/repom` が存在する環境では、repom 固有の repository / ORM / testing の詳細を確認できます。
+FastAPI 向けの Web 層ヘルパー（BaseModelAuto / FilterParams.as_query_depends /
+build_order_by_query_depends）は repom にはなく、[repom bridge layer Guide](./repom/README.md)
+が一次情報です。
 
 - `submod/repom/docs/guides/repository/README.md`
 - `submod/repom/docs/guides/repository/repository_session_patterns.md`
@@ -139,4 +148,4 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
 - 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
 
-Last updated: 2026-08-11
+Last updated: 2026-09-01

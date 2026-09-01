@@ -4,7 +4,6 @@ import asyncio
 from typing import List, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from repom import build_order_by_query_depends
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.auth.dependencies import get_current_user_with_role
@@ -39,6 +38,7 @@ from fast_domain.invoke.service import (
     execute_invoke_task_in_subprocess,
     get_api_enabled_task_payloads,
 )
+from fast_domain.repom import build_order_by_query_depends
 from fast_domain.schemas import GenericItemResponse, GenericListResponse
 
 logger = get_fast_domain_logger(__name__)

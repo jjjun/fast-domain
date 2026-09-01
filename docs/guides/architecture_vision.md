@@ -133,7 +133,7 @@ order-service/              # 独立したプロジェクト
 ```python
 # models/user.py
 from sqlalchemy import Column, Integer, String
-from repom import BaseModelAuto
+from fast_domain.repom import BaseModelAuto
 
 class User(BaseModelAuto, use_id=True):
     __tablename__ = "users"

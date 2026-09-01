@@ -1,7 +1,6 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from repom import build_order_by_query_depends
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +41,7 @@ from fast_domain.assets.upload_helpers import parse_meta_field
 from fast_domain.auth.dependencies import get_current_user_with_role
 from fast_domain.config import config as fast_domain_config
 from fast_domain.dependencies import pagination_params
+from fast_domain.repom import build_order_by_query_depends
 
 router = APIRouter(
     prefix="/assets",

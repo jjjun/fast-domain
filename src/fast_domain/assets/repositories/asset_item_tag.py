@@ -1,10 +1,11 @@
 from typing import Optional
 
-from repom import AsyncBaseRepository, FilterParams
+from repom import AsyncBaseRepository
 from sqlalchemy import select
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.tag_names import normalize_asset_tag_name
+from fast_domain.repom import FilterParams
 
 
 class AssetItemTagFilterParams(FilterParams):

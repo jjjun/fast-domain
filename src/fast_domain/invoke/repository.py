@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import List, Optional
 
 from pydantic import Field
-from repom import BaseRepository, FilterParams
+from repom import BaseRepository
 from sqlalchemy import and_, delete, or_
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.repom import FilterParams
 
 
 class TaskLogFilterParams(FilterParams):

@@ -2,12 +2,13 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
-from repom import BaseModelAuto
 from repom.mixins.soft_delete import SoftDeletableMixin
 from repom.utility import get_plural_tablename
 from sqlalchemy import JSON, CheckConstraint, DateTime, Integer, String, Text
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from fast_domain.repom import BaseModelAuto
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
