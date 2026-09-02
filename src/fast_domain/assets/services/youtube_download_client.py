@@ -1,4 +1,10 @@
-"""yt-dlp command construction and process execution."""
+"""yt-dlp command construction and process execution.
+
+`_run_and_find_output` bounds the memory it keeps for a run: the stdout queue
+holds at most `_STDOUT_QUEUE_MAXSIZE` lines (progress lines are dropped,
+best-effort, once it is full) and `stderr_lines` keeps only the most recent
+`_STDERR_LINES_MAXLEN` lines.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +12,7 @@ import logging
 import queue
 import subprocess
 import threading
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
@@ -32,6 +39,11 @@ PROGRESS_TEMPLATE_ARG = (
     + PROGRESS_LINE_PREFIX
     + "%(progress._percent_str)s %(progress.downloaded_bytes)s %(progress.total_bytes_estimate)s"
 )
+
+# Bounds for the in-memory buffers `_run_and_find_output` keeps for a single
+# yt-dlp run (fast-domain#348).
+_STDOUT_QUEUE_MAXSIZE = 1000
+_STDERR_LINES_MAXLEN = 2000
 
 
 @dataclass
@@ -299,10 +311,13 @@ class YoutubeDlpDownloadClient:
             ) from exc
 
         stdout_lines: list[str] = []
-        stderr_lines: list[str] = []
-        stdout_queue: queue.Queue[str | None] = queue.Queue()
+        stderr_lines: deque[str] = deque(maxlen=_STDERR_LINES_MAXLEN)
+        stdout_queue: queue.Queue[str | None] = queue.Queue(maxsize=_STDOUT_QUEUE_MAXSIZE)
+        stdout_errors: list[Exception] = []
         stdout_thread = threading.Thread(
-            target=_drain_to_queue, args=(process.stdout, stdout_queue), daemon=True
+            target=_drain_to_queue,
+            args=(process.stdout, stdout_queue, stdout_errors),
+            daemon=True,
         )
         stderr_thread = threading.Thread(
             target=_drain_to_list, args=(process.stderr, stderr_lines), daemon=True
@@ -312,44 +327,53 @@ class YoutubeDlpDownloadClient:
 
         deadline = monotonic() + cfg.youtube_download_timeout_seconds
         timed_out = False
-        while True:
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                timed_out = True
-                break
-            try:
-                line = stdout_queue.get(timeout=remaining)
-            except queue.Empty:
-                timed_out = True
-                break
-            if line is None:
-                break
-            percent = _parse_progress_percent(line)
-            if percent is None:
-                stdout_lines.append(line.rstrip("\n"))
-            elif on_progress is not None:
-                on_progress(percent, stage)
-
+        on_progress_error_logged = False
         returncode: int | None = None
-        if not timed_out:
-            try:
-                returncode = process.wait(timeout=max(0.0, deadline - monotonic()))
-            except subprocess.TimeoutExpired:
-                timed_out = True
+        try:
+            while True:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    line = stdout_queue.get(timeout=remaining)
+                except queue.Empty:
+                    timed_out = True
+                    break
+                if line is None:
+                    break
+                percent = _parse_progress_percent(line)
+                if percent is None:
+                    stdout_lines.append(line.rstrip("\n"))
+                elif on_progress is not None:
+                    try:
+                        on_progress(percent, stage)
+                    except Exception:
+                        if not on_progress_error_logged:
+                            logger.warning(
+                                "yt-dlp on_progress callback failed", exc_info=True
+                            )
+                            on_progress_error_logged = True
 
-        if timed_out:
-            process.kill()
-            process.wait()
+            if not stdout_errors and not timed_out:
+                try:
+                    returncode = process.wait(timeout=max(0.0, deadline - monotonic()))
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
             stdout_thread.join(timeout=1)
             stderr_thread.join(timeout=1)
             process.stdout.close()
             process.stderr.close()
-            raise RuntimeError("yt-dlp download timed out")
 
-        stdout_thread.join(timeout=1)
-        stderr_thread.join(timeout=1)
-        process.stdout.close()
-        process.stderr.close()
+        if stdout_errors:
+            raise stdout_errors[0]
+
+        if timed_out:
+            raise RuntimeError("yt-dlp download timed out")
 
         if returncode != 0:
             stderr_output = "".join(stderr_lines)
@@ -376,16 +400,33 @@ class YoutubeDlpDownloadClient:
         return max(candidates, key=lambda path: path.stat().st_size)
 
 
-def _drain_to_queue(stream, output_queue: "queue.Queue[str | None]") -> None:
-    """Forward each line from `stream` to `output_queue`, then a `None` sentinel."""
+def _drain_to_queue(
+    stream, output_queue: "queue.Queue[str | None]", errors: list[Exception]
+) -> None:
+    """Forward each line from `stream` to `output_queue`, then a `None` sentinel.
+
+    Progress lines are dropped (best-effort) once `output_queue` is full, so a
+    slow `on_progress` consumer cannot stall yt-dlp's stdout pipe; every other
+    line blocks so failure classification never loses stdout output. Any
+    exception raised while reading `stream` is recorded in `errors` instead of
+    being lost in this daemon thread, so the consumer can re-raise it.
+    """
     try:
         for line in stream:
-            output_queue.put(line)
+            if line.startswith(PROGRESS_LINE_PREFIX):
+                try:
+                    output_queue.put_nowait(line)
+                except queue.Full:
+                    pass
+            else:
+                output_queue.put(line)
+    except Exception as exc:
+        errors.append(exc)
     finally:
         output_queue.put(None)
 
 
-def _drain_to_list(stream, sink: list[str]) -> None:
+def _drain_to_list(stream, sink: deque[str]) -> None:
     """Collect every line from `stream` into `sink`, in order."""
     try:
         for line in stream:

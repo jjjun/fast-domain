@@ -201,7 +201,9 @@ class YoutubeDownloadService:
 
         try:
             mode = self._normalize_mode(youtube.download_mode)
-            with tempfile.TemporaryDirectory(prefix="fast_domain_ytdlp_") as temp_dir_name:
+            with tempfile.TemporaryDirectory(
+                prefix="fast_domain_ytdlp_", ignore_cleanup_errors=True
+            ) as temp_dir_name:
                 client_result = self.download_client.download(
                     youtube,
                     mode=mode,
@@ -219,6 +221,12 @@ class YoutubeDownloadService:
                         client_result.format_selectors,
                     )
                 stored = self._store_outputs(youtube, client_result)
+            if Path(temp_dir_name).exists():
+                logger.debug(
+                    "Failed to clean up temporary yt-dlp directory for asset %d: %s",
+                    asset_id,
+                    temp_dir_name,
+                )
 
             old_paths = self._current_paths(youtube)
             youtube.download_storage_path = stored.download_storage_path

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -41,8 +42,13 @@ class FakePopen:
         self.stderr = FakeStream(stderr_lines)
         self._returncode = returncode
         self.killed = False
+        self._waited = False
+
+    def poll(self):
+        return self._returncode if self._waited else None
 
     def wait(self, timeout=None):
+        self._waited = True
         return self._returncode
 
     def kill(self):
@@ -62,7 +68,28 @@ class TimeoutThenExitPopen(FakePopen):
         self._wait_calls += 1
         if self._wait_calls == 1:
             raise subprocess.TimeoutExpired(cmd="yt-dlp", timeout=timeout)
+        self._waited = True
         return self._returncode
+
+
+class BoomStream:
+    """Iterable stream that raises after yielding a fixed number of lines,
+    simulating a broken pipe read partway through `yt-dlp`'s output."""
+
+    def __init__(self, lines, *, boom_after, exc):
+        self._lines = list(lines)
+        self._boom_after = boom_after
+        self._exc = exc
+        self.closed = False
+
+    def __iter__(self):
+        for index, line in enumerate(self._lines):
+            if index == self._boom_after:
+                raise self._exc
+            yield line
+
+    def close(self):
+        self.closed = True
 
 
 def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
@@ -653,6 +680,102 @@ def test_run_and_find_output_reports_stderr_on_failure(tmp_path):
                 temp_dir=tmp_path,
                 prefix="download",
             )
+
+
+def test_run_and_find_output_keeps_reading_when_on_progress_raises(tmp_path, caplog):
+    output = tmp_path / "download.mp4"
+    output.write_bytes(b"video")
+    process = FakePopen(
+        stdout_lines=[
+            f"{PROGRESS_LINE_PREFIX}10.0% 100 1000\n",
+            f"{PROGRESS_LINE_PREFIX}50.0% 500 1000\n",
+            f"{PROGRESS_LINE_PREFIX}90.0% 900 1000\n",
+        ]
+    )
+    events: list[float] = []
+
+    def flaky_on_progress(percent, stage):
+        events.append(percent)
+        raise RuntimeError("progress callback boom")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=process,
+    ):
+        with caplog.at_level("WARNING"):
+            result = YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+                on_progress=flaky_on_progress,
+            )
+
+    assert result == output
+    assert events == [10.0, 50.0, 90.0]
+    assert process.killed is False
+    assert process.stdout.closed is True
+    assert process.stderr.closed is True
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
+
+
+def test_run_and_find_output_kills_process_when_stdout_stream_raises(tmp_path):
+    class StdoutBroke(RuntimeError):
+        pass
+
+    process = FakePopen()
+    process.stdout = BoomStream(
+        [f"{PROGRESS_LINE_PREFIX}10.0% 100 1000\n"] * 3,
+        boom_after=1,
+        exc=StdoutBroke("stdout pipe broke"),
+    )
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=process,
+    ):
+        with pytest.raises(StdoutBroke, match="stdout pipe broke"):
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert process.killed is True
+    assert process.stdout.closed is True
+    assert process.stderr.closed is True
+
+
+def test_run_and_find_output_drops_progress_lines_when_queue_overflows(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_client._STDOUT_QUEUE_MAXSIZE", 10
+    )
+    progress_lines = [f"{PROGRESS_LINE_PREFIX}{i % 100}.0% {i} 10000\n" for i in range(200)]
+    error_line = "[download] Got error: HTTP Error 403: Forbidden while downloading fragment 1"
+    process = FakePopen(stdout_lines=[*progress_lines, error_line], returncode=1)
+
+    callback_count = 0
+
+    def slow_on_progress(percent, stage):
+        nonlocal callback_count
+        callback_count += 1
+        time.sleep(0.005)
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=process,
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+                on_progress=slow_on_progress,
+            )
+
+    assert error.value.kind == YoutubeDownloadFailureKind.GVS_FORBIDDEN
+    assert callback_count < 200
 
 
 def test_sanitize_download_error_redacts_proxy_credentials_and_tokens():
