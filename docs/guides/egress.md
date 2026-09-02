@@ -44,6 +44,16 @@ set process-wide proxy variables to configure fast-domain egress: they can alter
 unrelated libraries. The invoke subprocess runner intentionally remains outside
 this model because it executes consumer task code.
 
+### Subprocess environment
+
+`egress.subprocess_env.build_subprocess_egress_env` never hands a `yt-dlp`
+child (or the `ffmpeg`/node processes it spawns) the full API/worker process
+environment. It copies only an allowlist of operationally necessary variables
+(`PATH`, locale and CA-bundle variables, temp-dir variables, and similar) plus
+the profile's proxy variables when one is configured, so database URLs, auth
+secrets, and API keys never reach the child's process tree. Callers that need
+another named variable to pass through can request it with `extra_keys=`.
+
 Non-HTTP infrastructure connections, including PostgreSQL, Redis (including
 `auth.login_rate_limit_redis_url`), and arq, are outside the egress model and
 are never affected by profiles.

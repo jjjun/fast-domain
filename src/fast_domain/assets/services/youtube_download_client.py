@@ -474,14 +474,23 @@ def _redact_download_secrets(value: str) -> str:
     import re
 
     value = re.sub(
-        r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/@]+:[^\s/@]*@[^\s]+",
+        r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/@]*:[^\s/@]*@[^\s]+",
         lambda match: redact_proxy_url(match.group(0)),
         value,
     )
     value = re.sub(
-        r"(?i)\b(po_?token|potoken|token)=([^\s&]+)", r"\1=***", value
+        r"""(?i)(?<![A-Za-z0-9_])"""
+        r"""(po_?token|potoken|access_token|refresh_token|id_token|token|api_?key|key|authorization)"""
+        r"""=([^\s&"']+)""",
+        r"\1=***",
+        value,
     )
-    return re.sub(r'(?i)("(?:po_?token|potoken|token)"\s*:\s*")[^"]+', r"\1***", value)
+    return re.sub(
+        r'(?i)("(?:po_?token|potoken|access_token|refresh_token|id_token|token|api_?key|key|authorization)"'
+        r'\s*:\s*")[^"]+',
+        r"\1***",
+        value,
+    )
 
 
 def _require_po_token_provider_ready() -> None:

@@ -96,6 +96,55 @@ def test_credentialed_proxy_reaches_routed_and_subprocess_paths(monkeypatch) -> 
     assert environment["HTTP_PROXY"] == "http://user:p%40ss@127.0.0.1:8888"
 
 
+def test_subprocess_egress_env_allowlists_the_parent_environment(monkeypatch) -> None:
+    monkeypatch.setenv("FAST_DOMAIN_TEST_SECRET", "super-secret")
+    monkeypatch.setitem(
+        fast_domain_config.egress.profiles,
+        EGRESS_PROFILE_AUTH,
+        EgressProfile(),
+    )
+
+    environment = build_subprocess_egress_env(EGRESS_PROFILE_AUTH)
+
+    assert "FAST_DOMAIN_TEST_SECRET" not in environment
+    assert "PATH" in environment
+
+
+def test_subprocess_egress_env_carries_proxy_vars_without_the_full_base(
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(
+        fast_domain_config.egress.profiles,
+        EGRESS_PROFILE_AUTH,
+        EgressProfile(proxy_url="http://user:p%40ss@127.0.0.1:8888"),
+    )
+
+    environment = build_subprocess_egress_env(
+        EGRESS_PROFILE_AUTH, base={"FAST_DOMAIN_TEST_SECRET": "super-secret"}
+    )
+
+    assert "FAST_DOMAIN_TEST_SECRET" not in environment
+    assert environment["HTTP_PROXY"] == "http://user:p%40ss@127.0.0.1:8888"
+
+
+def test_subprocess_egress_env_extra_keys_passes_through_named_variables(
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(
+        fast_domain_config.egress.profiles,
+        EGRESS_PROFILE_AUTH,
+        EgressProfile(),
+    )
+
+    environment = build_subprocess_egress_env(
+        EGRESS_PROFILE_AUTH,
+        base={"FAST_DOMAIN_TEST_SECRET": "super-secret"},
+        extra_keys=["FAST_DOMAIN_TEST_SECRET"],
+    )
+
+    assert environment["FAST_DOMAIN_TEST_SECRET"] == "super-secret"
+
+
 def test_importing_auth_google_does_not_import_assets() -> None:
     result = subprocess.run(
         [

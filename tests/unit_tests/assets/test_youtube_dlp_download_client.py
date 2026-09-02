@@ -674,6 +674,31 @@ def test_sanitize_download_error_redacts_non_http_credentialed_urls():
     assert "redis://***@redis.internal:6379" in error
 
 
+def test_sanitize_download_error_redacts_password_only_proxy_url():
+    error = sanitize_download_error(
+        "connection failed: http://:s3cr3t-token@proxy.internal:8888"
+    )
+
+    assert "s3cr3t-token" not in error
+    assert "http://***@proxy.internal:8888" in error
+
+
+def test_sanitize_download_error_redacts_access_token_and_key_params():
+    error = sanitize_download_error("access_token=abc123 key=AIzaSyXYZ")
+
+    assert "abc123" not in error
+    assert "AIzaSyXYZ" not in error
+    assert "access_token=***" in error
+    assert "key=***" in error
+
+
+def test_sanitize_download_error_redacts_json_access_token_form():
+    error = sanitize_download_error('{"access_token": "abcSECRET123"}')
+
+    assert "abcSECRET123" not in error
+    assert '"access_token": "***"' in error
+
+
 def test_run_and_find_output_requires_output_file(tmp_path):
     with patch(
         "fast_domain.assets.services.youtube_download_client.subprocess.Popen",

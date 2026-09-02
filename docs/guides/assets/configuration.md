@@ -469,6 +469,12 @@ Configure `config.egress.profiles["assets"]` instead of process-wide proxy
 variables. fast-domain passes that proxy to `yt-dlp`; process-wide variables
 can reroute unrelated paths, including authentication.
 
+The `yt-dlp` child process does not inherit the full worker environment: it
+receives an allowlisted copy (`PATH`, locale and CA-bundle variables, and
+similar) plus the resolved assets proxy variables, so secrets such as the
+database URL or auth keys are never exposed to it or to the `ffmpeg`/node
+processes it spawns. See [egress subprocess environment](../egress.md#subprocess-environment).
+
 The last two rows above are consumer-owned override seams: a project that
 supplies its own fetcher or session is responsible for that path's egress.
 
