@@ -146,6 +146,9 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         filters = []
 
         # エラーのみフィルタ（error_type が NULL でも空文字でもない）
+        # NOTE: has_error (models.TaskLog.to_dict) はキャンセルマーカー付きの
+        # 行を除外するが、このクエリフィルタは意図的にそれより広いまま。
+        # error_only=true で運用者がキャンセルも含めて拾えるようにするため。
         if params.error_only is not None and params.error_only:
             filters.append(
                 or_(

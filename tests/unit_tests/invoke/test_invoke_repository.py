@@ -276,6 +276,33 @@ def test_error_only_filter_includes_status_error_without_error_type(
         assert logs[0].to_dict()["has_error"] is True
 
 
+def test_to_dict_has_error_excludes_cancellation_marked_log(
+    db_manager,
+    setup_task_logs_table,
+):
+    with db_manager.get_sync_transaction() as session:
+        cancelled = TaskLog(
+            task_name="cancelled_task",
+            status=TaskStatus.error.value,
+            error_type="CancelledError",
+            message="",
+            pid=1000,
+            option_json={"cancellation": {"cancelled": True, "timed_out": False}},
+        )
+        genuine_error = TaskLog(
+            task_name="cancelled_task",
+            status=TaskStatus.error.value,
+            error_type="ValueError",
+            message="",
+            pid=1000,
+        )
+        session.add_all([cancelled, genuine_error])
+        session.flush()
+
+        assert cancelled.to_dict()["has_error"] is False
+        assert genuine_error.to_dict()["has_error"] is True
+
+
 def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_logs):
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)

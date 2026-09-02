@@ -430,17 +430,18 @@ def mark_task_log_cancelled(
     timeout_seconds: Any = None,
 ) -> None:
     manager = TaskLogManager(get_task_tracking_settings())
+    timed_out = isinstance(exception, asyncio.TimeoutError)
     manager.update_error(
         task_log_id,
         exception,
         (
             f"Invoke task timed out after {float(timeout_seconds):g} seconds"
-            if isinstance(exception, asyncio.TimeoutError)
-            and timeout_seconds is not None
+            if timed_out and timeout_seconds is not None
             else "Arq invoke job was cancelled"
         ),
     )
-    if isinstance(exception, asyncio.TimeoutError):
+    manager.record_cancellation(task_log_id, timed_out=timed_out)
+    if timed_out:
         manager.record_timeout(task_log_id, timeout_seconds)
     elif timeout_seconds is not None:
         manager.record_cancel_delivery_lag(

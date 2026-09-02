@@ -12,7 +12,12 @@ from repom.database import get_reusable_sync_transaction
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.models import (
+    TaskLog,
+    TaskStatus,
+    cancellation_timed_out,
+    is_cancellation_marked,
+)
 from fast_domain.invoke.registry import (
     TaskRegistryNotReadyError,
     get_task_registry,
@@ -196,7 +201,8 @@ def build_task_log_triage(
         error_logs = [
             log
             for log in logs
-            if log.status == TaskStatus.error.value or bool(log.error_type)
+            if not is_cancellation_marked(log.option_json)
+            and (log.status == TaskStatus.error.value or bool(log.error_type))
         ]
         rows.append(
             {
@@ -384,7 +390,8 @@ def _build_task_health_row(
     errors = sum(
         1
         for log in logs
-        if log.status == TaskStatus.error.value or bool(log.error_type)
+        if not is_cancellation_marked(log.option_json)
+        and (log.status == TaskStatus.error.value or bool(log.error_type))
     )
     error_rate = round(errors / len(logs), 4) if logs else 0.0
     last_log = logs[0] if logs else None
@@ -530,6 +537,10 @@ def _find_near_timeout_log(
             if duration >= timeout_budget_sec * ratio:
                 return log
         if log.error_type in _TIMEOUT_ERROR_TYPES:
+            if is_cancellation_marked(log.option_json) and not cancellation_timed_out(
+                log.option_json
+            ):
+                continue
             return log
     return None
 
@@ -544,11 +555,17 @@ def _find_anomalies(
 ) -> tuple[list[str], int | None]:
     reasons: list[str] = []
     worst_log_id: int | None = None
-    last_log = logs[0] if logs else None
+    last_meaningful_log = next(
+        (log for log in logs if not is_cancellation_marked(log.option_json)),
+        None,
+    )
 
-    if last_log is not None and last_log.status != TaskStatus.success.value:
-        reasons.append(f"last_status={last_log.status}")
-        worst_log_id = last_log.id
+    if (
+        last_meaningful_log is not None
+        and last_meaningful_log.status != TaskStatus.success.value
+    ):
+        reasons.append(f"last_status={last_meaningful_log.status}")
+        worst_log_id = last_meaningful_log.id
 
     if error_rate > 0:
         reasons.append(f"error_rate={error_rate:.0%}")
@@ -588,6 +605,8 @@ def _find_anomalies(
 
 def _first_error_log_id(logs: list[TaskLog]) -> int | None:
     for log in logs:
+        if is_cancellation_marked(log.option_json):
+            continue
         if log.status == TaskStatus.error.value or log.error_type:
             return log.id
     return None

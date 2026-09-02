@@ -714,6 +714,9 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
         def update_error(self, task_log_id, exception, message):
             calls.append((task_log_id, type(exception).__name__, message))
 
+        def record_cancellation(self, task_log_id, *, timed_out):
+            calls.append(("cancellation", task_log_id, timed_out))
+
         def finalize(self, task_log_id):
             calls.append(("finalize", task_log_id))
 
@@ -744,6 +747,7 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
 
     assert calls == [
         (123, "CancelledError", "Arq invoke job was cancelled"),
+        ("cancellation", 123, False),
         ("finalize", 123),
     ]
 
@@ -755,6 +759,9 @@ def test_subprocess_timeout_records_deterministic_metadata(monkeypatch):
 
         def update_error(self, task_log_id, exception, message):
             calls.append((task_log_id, type(exception).__name__, message))
+
+        def record_cancellation(self, task_log_id, *, timed_out):
+            calls.append(("cancellation", task_log_id, timed_out))
 
         def record_timeout(self, task_log_id, timeout_seconds):
             calls.append(("timeout", task_log_id, timeout_seconds))
@@ -772,7 +779,39 @@ def test_subprocess_timeout_records_deterministic_metadata(monkeypatch):
 
     assert calls == [
         (123, "TimeoutError", "Invoke task timed out after 12.5 seconds"),
+        ("cancellation", 123, True),
         ("timeout", 123, 12.5),
+        ("finalize", 123),
+    ]
+
+
+def test_subprocess_cancellation_records_marker_without_declared_timeout(
+    monkeypatch,
+):
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            calls.append((task_log_id, type(exception).__name__, message))
+
+        def record_cancellation(self, task_log_id, *, timed_out):
+            calls.append(("cancellation", task_log_id, timed_out))
+
+        def finalize(self, task_log_id):
+            calls.append(("finalize", task_log_id))
+
+    calls = []
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
+        FakeTaskLogManager,
+    )
+
+    mark_task_log_cancelled(123, asyncio.CancelledError())
+
+    assert calls == [
+        (123, "CancelledError", "Arq invoke job was cancelled"),
+        ("cancellation", 123, False),
         ("finalize", 123),
     ]
 
@@ -1014,6 +1053,9 @@ async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_pat
         def update_error(self, task_log_id, exception, message):
             calls.append((task_log_id, type(exception).__name__, message))
 
+        def record_cancellation(self, task_log_id, *, timed_out):
+            calls.append(("cancellation", task_log_id, timed_out))
+
         def record_cancel_delivery_lag(self, task_log_id, exception, timeout_seconds):
             calls.append(
                 (
@@ -1069,6 +1111,7 @@ async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_pat
     assert calls == [
         ("request_cancellation", [sys.executable, "-c", "pass"]),
         (123, "CancelledError", "Arq invoke job was cancelled"),
+        ("cancellation", 123, False),
         ("lag", 123, "CancelledError", 30),
         ("finalize", 123),
     ]
@@ -1098,6 +1141,9 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
 
         def update_error(self, task_log_id, exception, message):
             calls.append((task_log_id, type(exception).__name__, message))
+
+        def record_cancellation(self, task_log_id, *, timed_out):
+            calls.append(("cancellation", task_log_id, timed_out))
 
         def finalize(self, task_log_id):
             calls.append(("finalize", task_log_id))
@@ -1151,6 +1197,7 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
     assert signalled == [(4321, signal.SIGTERM)]
     assert calls == [
         (456, "CancelledError", "Arq invoke job was cancelled"),
+        ("cancellation", 456, False),
         ("finalize", 456),
     ]
 

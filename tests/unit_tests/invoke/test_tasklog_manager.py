@@ -895,6 +895,87 @@ class TestTaskLogManagerExecutionMetadata:
             "timeout_seconds": 12.5,
         }
 
+    def test_records_cancellation_metadata_without_declared_timeout(self):
+        """タイムアウト未宣言のタスクでもキャンセルマーカーは書き込まれる"""
+        _reset_task_logs_table()
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+        task_log_id = manager.create("test_task")
+
+        manager.record_cancellation(task_log_id, timed_out=False)
+
+        assert _get_latest_task_log()["option_json"]["cancellation"] == {
+            "cancelled": True,
+            "timed_out": False,
+        }
+
+    def test_records_cancellation_metadata_alongside_timeout_metadata(self):
+        """TimeoutError 経由のキャンセルは timeout ペイロードと共存する"""
+        _reset_task_logs_table()
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+        task_log_id = manager.create("test_task")
+
+        manager.record_timeout(task_log_id, 12.5)
+        manager.record_cancellation(task_log_id, timed_out=True)
+
+        option_json = _get_latest_task_log()["option_json"]
+        assert option_json["timeout"] == {
+            "timed_out": True,
+            "timeout_seconds": 12.5,
+        }
+        assert option_json["cancellation"] == {
+            "cancelled": True,
+            "timed_out": True,
+        }
+
+    def test_record_cancellation_does_not_clobber_cancel_delivery_lag(self):
+        """cancel_delivery_lag ペイロードを上書きせず併存させる"""
+        _reset_task_logs_table()
+        base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            log = TaskLog(
+                task_name="ani-video.sync-episode",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="",
+                started_at=base,
+            )
+            session.add(log)
+            session.flush()
+            task_log_id = log.id
+
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+
+        manager.record_cancel_delivery_lag(
+            task_log_id,
+            TimeoutError(),
+            300,
+            observed_at=base + timedelta(seconds=343),
+        )
+        manager.record_cancellation(task_log_id, timed_out=False)
+
+        option_json = _get_latest_task_log()["option_json"]
+        assert option_json[CANCEL_DELIVERY_LAG_OPTION_KEY]["elapsed_seconds"] == 343.0
+        assert option_json["cancellation"] == {
+            "cancelled": True,
+            "timed_out": False,
+        }
+
 
 class TestTaskLogManagerUpdateError:
     """Test TaskLogManager.update_error() method"""

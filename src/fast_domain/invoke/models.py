@@ -23,6 +23,24 @@ class TaskStatus(str, Enum):
     error = "error"
 
 
+CANCELLATION_OPTION_KEY = "cancellation"
+
+
+def is_cancellation_marked(option_json: Optional[dict]) -> bool:
+    """option_json が TaskLogManager.record_cancellation の書き込んだキャンセル
+    マーカーを持つか判定する。worker シャットダウン等によるキャンセルを、
+    本物の失敗と区別するために使う。"""
+    marker = (option_json or {}).get(CANCELLATION_OPTION_KEY)
+    return isinstance(marker, dict) and marker.get("cancelled") is True
+
+
+def cancellation_timed_out(option_json: Optional[dict]) -> bool:
+    """キャンセルマーカーが timed_out=True (タイムアウト由来のキャンセル) か
+    判定する。マーカーが無い場合や timed_out=False の場合は False。"""
+    marker = (option_json or {}).get(CANCELLATION_OPTION_KEY)
+    return isinstance(marker, dict) and marker.get("timed_out") is True
+
+
 class TaskLog(BaseModelAuto, use_created_at=True):
     """Invoke タスク実行ログモデル
 
@@ -95,7 +113,10 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         data.update(
             {
                 "has_error": (
-                    self.status == TaskStatus.error.value or bool(self.error_type)
+                    not is_cancellation_marked(self.option_json)
+                    and (
+                        self.status == TaskStatus.error.value or bool(self.error_type)
+                    )
                 ),
             }
         )

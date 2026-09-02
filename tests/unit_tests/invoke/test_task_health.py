@@ -40,8 +40,14 @@ def _add_log(
     duration_sec: float | None,
     error_type: str = "",
     result: dict | None = None,
+    cancellation: dict | None = None,
     message: str = "",
 ) -> TaskLog:
+    option_json: dict = {}
+    if result is not None:
+        option_json["result"] = result
+    if cancellation is not None:
+        option_json["cancellation"] = cancellation
     log = TaskLog(
         task_name=task_name,
         status=status,
@@ -55,7 +61,7 @@ def _add_log(
             else None
         ),
         created_at=started_at,
-        option_json={"result": result} if result is not None else None,
+        option_json=option_json or None,
     )
     session.add(log)
     session.flush()
@@ -225,6 +231,183 @@ def test_task_health_flags_opt_in_result_anomaly(db_manager, task_logs_table):
     assert rows[0]["has_anomaly"] is True
     assert rows[0]["reason"] == "result_has_anomaly"
     assert rows[0]["worst_log_id"] == anomalous_id
+
+
+def test_task_health_excludes_cancellation_marked_log_from_errors(
+    db_manager, task_logs_table
+):
+    base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=base,
+            duration_sec=4,
+        )
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=base + timedelta(minutes=5),
+            duration_sec=3,
+            error_type="CancelledError",
+            cancellation={"cancelled": True, "timed_out": False},
+        )
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=0,
+            window_count=10,
+        )
+
+    assert rows[0]["runs"] == 2
+    assert rows[0]["successes"] == 1
+    assert rows[0]["errors"] == 0
+    assert rows[0]["error_rate"] == 0.0
+
+
+def test_task_health_first_error_log_id_skips_cancellation_marked_log(
+    db_manager, task_logs_table
+):
+    base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        genuine = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=base,
+            duration_sec=1,
+            error_type="RuntimeError",
+        )
+        genuine_id = genuine.id
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=base + timedelta(minutes=5),
+            duration_sec=1,
+            error_type="CancelledError",
+            cancellation={"cancelled": True, "timed_out": False},
+        )
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=base + timedelta(minutes=10),
+            duration_sec=1,
+        )
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=0,
+            window_count=10,
+        )
+
+    assert rows[0]["errors"] == 1
+    assert rows[0]["worst_log_id"] == genuine_id
+    assert "error_rate=33%" in rows[0]["reason"]
+
+
+def test_task_health_anomalies_skip_cancellation_marked_newest_log(
+    db_manager, task_logs_table
+):
+    base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=base,
+            duration_sec=4,
+        )
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=base + timedelta(minutes=5),
+            duration_sec=3,
+            error_type="CancelledError",
+            cancellation={"cancelled": True, "timed_out": False},
+        )
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=0,
+            window_count=10,
+        )
+
+    assert rows[0]["errors"] == 0
+    assert rows[0]["error_rate"] == 0.0
+    assert rows[0]["has_anomaly"] is False
+    assert rows[0]["reason"] == ""
+    assert rows[0]["worst_log_id"] is None
+
+
+def test_task_health_near_timeout_flags_real_timeout_cancellation(
+    db_manager, task_logs_table
+):
+    base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        timed_out = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=base,
+            duration_sec=1,
+            error_type="TimeoutError",
+            cancellation={"cancelled": True, "timed_out": True},
+        )
+        timed_out_id = timed_out.id
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=0,
+            window_count=10,
+        )
+
+    assert rows[0]["near_timeout"] is True
+    assert "near_timeout" in rows[0]["reason"]
+    assert rows[0]["worst_log_id"] == timed_out_id
+
+
+def test_task_log_triage_excludes_cancellation_marked_log_from_error_logs(
+    db_manager, task_logs_table
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=5),
+            duration_sec=1,
+            error_type="CancelledError",
+            cancellation={"cancelled": True, "timed_out": False},
+        )
+        genuine = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=3),
+            duration_sec=1,
+            error_type="RuntimeError",
+        )
+        genuine_id = genuine.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24,
+            now=now,
+        )
+
+    assert items[0]["error_log_ids"] == [genuine_id]
+    assert items[0]["errors"] == 1
 
 
 def test_task_log_triage_reports_stuck_and_empty_error_diagnostics(

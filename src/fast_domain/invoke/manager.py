@@ -13,7 +13,7 @@ from fast_domain.invoke.duplicate_guard import (
     TaskResourceBusyError,
     acquire_duplicate_guards,
 )
-from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.models import CANCELLATION_OPTION_KEY, TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.result_sanitization import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -436,6 +436,21 @@ class TaskLogManager:
                 option_json["timeout"] = {
                     "timed_out": True,
                     "timeout_seconds": timeout,
+                }
+                log.option_json = option_json
+
+    def record_cancellation(self, task_log_id: int, *, timed_out: bool) -> None:
+        """Store a marker distinguishing a worker-cancelled task from a genuine
+        failure. Written unconditionally, unlike record_timeout /
+        record_cancel_delivery_lag which require a declared timeout."""
+        with self._get_db_session() as session:
+            repo = TaskLogRepository(session=session)
+            log = repo.get_by_id(task_log_id)
+            if log and log.status not in TERMINAL_STATUSES:
+                option_json = dict(log.option_json or {})
+                option_json[CANCELLATION_OPTION_KEY] = {
+                    "cancelled": True,
+                    "timed_out": timed_out,
                 }
                 log.option_json = option_json
 
