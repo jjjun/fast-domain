@@ -8,6 +8,8 @@ import pytest
 
 from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadMode
 from fast_domain.assets.services.youtube_download_client import (
+    PROGRESS_LINE_PREFIX,
+    PROGRESS_TEMPLATE_ARG,
     YoutubeDlpDownloadClient,
     YoutubeDownloadFailureKind,
     classify_youtube_download_failure,
@@ -17,15 +19,60 @@ from fast_domain.config import config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
 
 
+class FakeStream:
+    """Iterable stand-in for a `Popen` pipe, closable like the real thing."""
+
+    def __init__(self, lines):
+        self._iter = iter(lines)
+        self.closed = False
+
+    def __iter__(self):
+        return self._iter
+
+    def close(self):
+        self.closed = True
+
+
+class FakePopen:
+    """Stand-in for `subprocess.Popen`, feeding fixed stdout/stderr lines."""
+
+    def __init__(self, *, stdout_lines=(), stderr_lines=(), returncode: int = 0):
+        self.stdout = FakeStream(stdout_lines)
+        self.stderr = FakeStream(stderr_lines)
+        self._returncode = returncode
+        self.killed = False
+
+    def wait(self, timeout=None):
+        return self._returncode
+
+    def kill(self):
+        self.killed = True
+
+
+class TimeoutThenExitPopen(FakePopen):
+    """FakePopen whose first `wait()` call times out; the post-kill wait exits."""
+
+    def __init__(self, *, stdout_lines=(), stderr_lines=(), returncode: int = 0):
+        super().__init__(
+            stdout_lines=stdout_lines, stderr_lines=stderr_lines, returncode=returncode
+        )
+        self._wait_calls = 0
+
+    def wait(self, timeout=None):
+        self._wait_calls += 1
+        if self._wait_calls == 1:
+            raise subprocess.TimeoutExpired(cmd="yt-dlp", timeout=timeout)
+        return self._returncode
+
+
 def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-test")
     monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
     monkeypatch.setattr(config.assets, "youtube_download_audio_ext", "m4a")
     monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
-    monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 123)
     output = tmp_path / "audio.m4a"
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         output.write_bytes(b"audio")
         assert command == [
             "yt-dlp-test",
@@ -34,6 +81,10 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             "bestaudio",
             "-o",
             str(tmp_path / "audio.%(ext)s"),
+            "--newline",
+            "--progress",
+            "--progress-template",
+            PROGRESS_TEMPLATE_ARG,
             "--js-runtimes",
             "node-test",
             "-x",
@@ -42,11 +93,11 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             "--",
             "https://example.com/watch?v=1",
         ]
-        assert kwargs["timeout"] == 123
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
             "https://example.com/watch?v=1",
@@ -62,7 +113,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
     monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
     output = tmp_path / "download.mp4"
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         output.write_bytes(b"video")
         assert command == [
             "yt-dlp-test",
@@ -71,6 +122,10 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             "bestvideo+bestaudio",
             "-o",
             str(tmp_path / "download.%(ext)s"),
+            "--newline",
+            "--progress",
+            "--progress-template",
+            PROGRESS_TEMPLATE_ARG,
             "--js-runtimes",
             "node-test",
             "--merge-output-format",
@@ -78,10 +133,11 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             "--",
             "https://example.com/watch?v=1",
         ]
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_single(
             "https://example.com/watch?v=1",
@@ -145,20 +201,22 @@ def test_run_audio_retries_gvs_failure_with_configured_fallback(monkeypatch, tmp
     attempts: list[str] = []
     output = tmp_path / "audio.m4a"
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         selector = command[command.index("-f") + 1]
         attempts.append(selector)
         if len(attempts) == 1:
-            raise subprocess.CalledProcessError(
+            return FakePopen(
+                stderr_lines=[
+                    "ERROR: HTTP Error 403: Forbidden while downloading fragment 1"
+                ],
                 returncode=1,
-                cmd=command,
-                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
             )
         output.write_bytes(b"audio")
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
             "https://example.com/watch?v=1",
@@ -183,21 +241,23 @@ def test_run_audio_fallback_discards_failed_attempt_artifacts(monkeypatch, tmp_p
     fallback_output = tmp_path / "audio.m4a"
     attempts = 0
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             failed_output.write_bytes(b"failed-output-is-larger")
-            raise subprocess.CalledProcessError(
+            return FakePopen(
+                stderr_lines=[
+                    "ERROR: HTTP Error 403: Forbidden while downloading fragment 1"
+                ],
                 returncode=1,
-                cmd=command,
-                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
             )
         fallback_output.write_bytes(b"fallback")
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
             "https://example.com/watch?v=1",
@@ -218,20 +278,22 @@ def test_download_returns_used_format_selectors(monkeypatch, tmp_path):
     output = tmp_path / "audio.m4a"
     attempts = 0
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
-            raise subprocess.CalledProcessError(
+            return FakePopen(
+                stderr_lines=[
+                    "ERROR: HTTP Error 403: Forbidden while downloading fragment 1"
+                ],
                 returncode=1,
-                cmd=command,
-                stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
             )
         output.write_bytes(b"audio")
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient().download(
             SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
@@ -245,19 +307,47 @@ def test_download_returns_used_format_selectors(monkeypatch, tmp_path):
     }
 
 
+def test_download_invokes_on_progress_with_stage_per_mode(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
+    monkeypatch.setattr(config.assets, "youtube_download_video_format", "bestvideo")
+    events: list[tuple[float, str]] = []
+
+    def fake_popen(command, **kwargs):
+        output_template = command[command.index("-o") + 1]
+        if "audio" in output_template:
+            (tmp_path / "audio.m4a").write_bytes(b"audio")
+        else:
+            (tmp_path / "video.mp4").write_bytes(b"video")
+        return FakePopen(
+            stdout_lines=[f"{PROGRESS_LINE_PREFIX}50.0% 500 1000\n"]
+        )
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
+    ):
+        YoutubeDlpDownloadClient().download(
+            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            mode=YoutubeDownloadMode.SPLIT_AV,
+            output_dir=tmp_path,
+            on_progress=lambda percent, stage: events.append((percent, stage)),
+        )
+
+    assert events == [(50.0, "audio"), (50.0, "video")]
+
+
 def test_run_audio_does_not_retry_gvs_failure_without_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_fallback_format", None)
-    run = Mock(
-        side_effect=subprocess.CalledProcessError(
+    popen = Mock(
+        return_value=FakePopen(
+            stderr_lines=["ERROR: HTTP Error 403: Forbidden while downloading fragment 1"],
             returncode=1,
-            cmd=["yt-dlp"],
-            stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
         )
     )
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        popen,
     ):
         with pytest.raises(RuntimeError, match="HTTP Error 403"):
             YoutubeDlpDownloadClient()._run_audio(
@@ -265,19 +355,35 @@ def test_run_audio_does_not_retry_gvs_failure_without_fallback(monkeypatch, tmp_
                 temp_dir=tmp_path,
             )
 
-    assert run.call_count == 1
+    assert popen.call_count == 1
 
 
 def test_run_and_find_output_classifies_untruncated_combined_output(tmp_path):
     stderr = "progress " + ("x" * 3000)
     stdout = "[download] fragment 1 failed with HTTP Error 403: Forbidden"
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=subprocess.CalledProcessError(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(stdout_lines=[stdout], stderr_lines=[stderr], returncode=1),
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert error.value.kind == YoutubeDownloadFailureKind.GVS_FORBIDDEN
+
+
+def test_run_and_find_output_excludes_progress_lines_from_failure_classification(tmp_path):
+    progress_line = f"{PROGRESS_LINE_PREFIX}10.0% 100 1000\n"
+    stdout_error_line = "[download] fragment 1 failed with HTTP Error 403: Forbidden"
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(
+            stdout_lines=[progress_line, stdout_error_line],
             returncode=1,
-            cmd=["yt-dlp"],
-            stderr=stderr,
-            output=stdout,
         ),
     ):
         with pytest.raises(RuntimeError) as error:
@@ -336,15 +442,16 @@ def test_run_audio_passes_assets_proxy_in_environment_without_command_credential
     )
     output = tmp_path / "audio.m4a"
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         output.write_bytes(b"audio")
         assert "--proxy" not in command
         assert "user:secret" not in " ".join(command)
         assert kwargs["env"]["HTTPS_PROXY"] == "http://user:secret@127.0.0.1:8888"
+        return FakePopen()
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=fake_run,
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
             "https://example.com/watch?v=1",
@@ -419,25 +526,27 @@ def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tm
     video_output = tmp_path / "video.mp4"
     audio_attempts = 0
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         nonlocal audio_attempts
         output_template = command[command.index("-o") + 1]
         if "audio" in output_template:
             audio_attempts += 1
             if audio_attempts == 1:
-                raise subprocess.CalledProcessError(
+                return FakePopen(
+                    stderr_lines=[
+                        "ERROR: HTTP Error 403: Forbidden while downloading fragment 1"
+                    ],
                     returncode=1,
-                    cmd=command,
-                    stderr="ERROR: HTTP Error 403: Forbidden while downloading fragment 1",
                 )
             audio_output.write_bytes(b"audio")
         else:
             video_output.write_bytes(b"video")
+        return FakePopen()
 
     try:
         with patch(
-            "fast_domain.assets.services.youtube_download_client.subprocess.run",
-            side_effect=fake_run,
+            "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+            side_effect=fake_popen,
         ):
             result = YoutubeDlpDownloadClient().download(
                 SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
@@ -463,8 +572,8 @@ def test_run_and_find_output_ignores_partial_and_metadata_files(tmp_path):
     large.write_bytes(b"large-output")
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        return_value=Mock(),
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(),
     ):
         result = client._run_and_find_output(
             ["yt-dlp", "https://example.com/watch?v=1"],
@@ -479,7 +588,7 @@ def test_run_and_find_output_reports_missing_binary(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "missing-ytdlp")
 
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
         side_effect=FileNotFoundError(),
     ):
         with pytest.raises(RuntimeError, match="yt-dlp binary not found: missing-ytdlp"):
@@ -490,10 +599,17 @@ def test_run_and_find_output_reports_missing_binary(monkeypatch, tmp_path):
             )
 
 
-def test_run_and_find_output_reports_timeout(tmp_path):
+def test_run_and_find_output_reports_timeout(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 5)
+    monotonic_values = iter([0.0, 1000.0])
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_client.monotonic",
+        lambda: next(monotonic_values),
+    )
+
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=subprocess.TimeoutExpired(cmd=["yt-dlp"], timeout=1),
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(),
     ):
         with pytest.raises(RuntimeError, match="yt-dlp download timed out"):
             YoutubeDlpDownloadClient()._run_and_find_output(
@@ -503,14 +619,33 @@ def test_run_and_find_output_reports_timeout(tmp_path):
             )
 
 
+def test_run_and_find_output_times_out_when_process_outlives_stdout_eof(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 5)
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_client.monotonic", lambda: 0.0
+    )
+    process = TimeoutThenExitPopen()
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=process,
+    ):
+        with pytest.raises(RuntimeError, match="yt-dlp download timed out"):
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert process.killed is True
+
+
 def test_run_and_find_output_reports_stderr_on_failure(tmp_path):
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        side_effect=subprocess.CalledProcessError(
-            returncode=1,
-            cmd=["yt-dlp"],
-            stderr="download rejected",
-        ),
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(stderr_lines=["download rejected"], returncode=1),
     ):
         with pytest.raises(RuntimeError, match="download rejected"):
             YoutubeDlpDownloadClient()._run_and_find_output(
@@ -541,8 +676,8 @@ def test_sanitize_download_error_redacts_non_http_credentialed_urls():
 
 def test_run_and_find_output_requires_output_file(tmp_path):
     with patch(
-        "fast_domain.assets.services.youtube_download_client.subprocess.run",
-        return_value=Mock(),
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(),
     ):
         with pytest.raises(RuntimeError, match="did not produce an output file"):
             YoutubeDlpDownloadClient()._run_and_find_output(
@@ -550,3 +685,50 @@ def test_run_and_find_output_requires_output_file(tmp_path):
                 temp_dir=tmp_path,
                 prefix="download",
             )
+
+
+def test_run_and_find_output_parses_progress_lines_and_ignores_others(tmp_path):
+    events: list[tuple[float, str]] = []
+    output = tmp_path / "download.mp4"
+    output.write_bytes(b"video")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(
+            stdout_lines=[
+                "[download] Destination: download.mp4\n",
+                f"{PROGRESS_LINE_PREFIX}45.2% 5242880 10485760\n",
+            ]
+        ),
+    ):
+        YoutubeDlpDownloadClient()._run_and_find_output(
+            ["yt-dlp"],
+            temp_dir=tmp_path,
+            prefix="download",
+            stage="video",
+            on_progress=lambda percent, stage: events.append((percent, stage)),
+        )
+
+    assert events == [(45.2, "video")]
+
+
+def test_run_and_find_output_falls_back_to_byte_ratio_when_percent_unknown(tmp_path):
+    events: list[tuple[float, str]] = []
+    output = tmp_path / "download.mp4"
+    output.write_bytes(b"video")
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(
+            stdout_lines=[f"{PROGRESS_LINE_PREFIX}NA% 2000 8000\n"]
+        ),
+    ):
+        YoutubeDlpDownloadClient()._run_and_find_output(
+            ["yt-dlp"],
+            temp_dir=tmp_path,
+            prefix="download",
+            stage="video",
+            on_progress=lambda percent, stage: events.append((percent, stage)),
+        )
+
+    assert events == [(25.0, "video")]

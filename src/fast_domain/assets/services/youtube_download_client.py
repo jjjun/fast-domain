@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+import queue
 import subprocess
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from time import monotonic
 
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -16,6 +21,17 @@ from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 from fast_domain.egress.proxy import redact_proxy_url
 from fast_domain.egress.subprocess_env import build_subprocess_egress_env
 from fast_domain.info.runtime_tools import collect_youtube_download_info
+
+logger = logging.getLogger(__name__)
+
+# Sentinel prefix for the yt-dlp `--progress-template` line, chosen so the
+# parser does not depend on yt-dlp's human-readable progress layout.
+PROGRESS_LINE_PREFIX = "__FAST_DOMAIN_YTDLP_PROGRESS__ "
+PROGRESS_TEMPLATE_ARG = (
+    "download:"
+    + PROGRESS_LINE_PREFIX
+    + "%(progress._percent_str)s %(progress.downloaded_bytes)s %(progress.total_bytes_estimate)s"
+)
 
 
 @dataclass
@@ -56,6 +72,7 @@ class YoutubeDlpDownloadClient:
         *,
         mode: YoutubeDownloadMode,
         output_dir: Path,
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> YoutubeDownloadClientResult:
         output_dir.mkdir(parents=True, exist_ok=True)
         cfg = fast_domain_config.assets
@@ -67,6 +84,8 @@ class YoutubeDlpDownloadClient:
                 format_selector=cfg.youtube_download_normal_format,
                 fallback_format=cfg.youtube_download_fallback_format,
                 merge=True,
+                stage="media",
+                on_progress=on_progress,
             )
             return YoutubeDownloadClientResult(
                 download_path=download_path,
@@ -74,7 +93,7 @@ class YoutubeDlpDownloadClient:
             )
         if mode == YoutubeDownloadMode.AUDIO_ONLY:
             audio_path, format_selector = self._run_audio(
-                youtube.youtube_url, temp_dir=output_dir
+                youtube.youtube_url, temp_dir=output_dir, on_progress=on_progress
             )
             return YoutubeDownloadClientResult(
                 audio_path=audio_path,
@@ -87,6 +106,8 @@ class YoutubeDlpDownloadClient:
                 prefix="video",
                 format_selector=cfg.youtube_download_video_format,
                 merge=False,
+                stage="video",
+                on_progress=on_progress,
             )
             return YoutubeDownloadClientResult(
                 video_path=video_path,
@@ -94,7 +115,7 @@ class YoutubeDlpDownloadClient:
             )
         if mode == YoutubeDownloadMode.SPLIT_AV:
             audio_path, audio_format_selector = self._run_audio(
-                youtube.youtube_url, temp_dir=output_dir
+                youtube.youtube_url, temp_dir=output_dir, on_progress=on_progress
             )
             video_path, video_format_selector = self._run_single(
                 youtube.youtube_url,
@@ -102,6 +123,8 @@ class YoutubeDlpDownloadClient:
                 prefix="video",
                 format_selector=cfg.youtube_download_video_format,
                 merge=False,
+                stage="video",
+                on_progress=on_progress,
             )
             return YoutubeDownloadClientResult(
                 audio_path=audio_path,
@@ -113,7 +136,13 @@ class YoutubeDlpDownloadClient:
             )
         raise ValueError(f"Unsupported YouTube download mode: {mode}")
 
-    def _run_audio(self, youtube_url: str, *, temp_dir: Path) -> tuple[Path, str]:
+    def _run_audio(
+        self,
+        youtube_url: str,
+        *,
+        temp_dir: Path,
+        on_progress: Callable[[float, str], None] | None = None,
+    ) -> tuple[Path, str]:
         cfg = fast_domain_config.assets
         return self._run_with_fallback(
             youtube_url,
@@ -123,6 +152,8 @@ class YoutubeDlpDownloadClient:
             fallback_format=cfg.youtube_download_fallback_format,
             output_template=str(temp_dir / "audio.%(ext)s"),
             extra_args=["-x", "--audio-format", cfg.youtube_download_audio_ext],
+            stage="audio",
+            on_progress=on_progress,
         )
 
     def _run_single(
@@ -134,6 +165,8 @@ class YoutubeDlpDownloadClient:
         format_selector: str,
         merge: bool,
         fallback_format: str | None = None,
+        stage: str = "media",
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[Path, str]:
         cfg = fast_domain_config.assets
         extra_args: list[str] = []
@@ -147,6 +180,8 @@ class YoutubeDlpDownloadClient:
             fallback_format=fallback_format,
             output_template=str(temp_dir / f"{prefix}.%(ext)s"),
             extra_args=extra_args,
+            stage=stage,
+            on_progress=on_progress,
         )
 
     def _run_with_fallback(
@@ -159,6 +194,8 @@ class YoutubeDlpDownloadClient:
         fallback_format: str | None = None,
         output_template: str,
         extra_args: list[str],
+        stage: str = "media",
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[Path, str]:
         def run(selector: str) -> Path:
             command = self._build_ytdlp_command(
@@ -167,7 +204,13 @@ class YoutubeDlpDownloadClient:
                 output_template=output_template,
                 extra_args=extra_args,
             )
-            return self._run_and_find_output(command, temp_dir=temp_dir, prefix=prefix)
+            return self._run_and_find_output(
+                command,
+                temp_dir=temp_dir,
+                prefix=prefix,
+                stage=stage,
+                on_progress=on_progress,
+            )
 
         try:
             return run(format_selector), format_selector
@@ -206,6 +249,10 @@ class YoutubeDlpDownloadClient:
             format_selector,
             "-o",
             output_template,
+            "--newline",
+            "--progress",
+            "--progress-template",
+            PROGRESS_TEMPLATE_ARG,
         ]
         command.extend(["--js-runtimes", cfg.youtube_download_js_runtime])
         if cfg.youtube_download_po_token_provider_enabled:
@@ -232,33 +279,90 @@ class YoutubeDlpDownloadClient:
         *,
         temp_dir: Path,
         prefix: str,
+        stage: str = "media",
+        on_progress: Callable[[float, str], None] | None = None,
     ) -> Path:
         cfg = fast_domain_config.assets
         try:
-            subprocess.run(
+            process = subprocess.Popen(
                 command,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=cfg.youtube_download_timeout_seconds,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
                 env=build_subprocess_egress_env(EGRESS_PROFILE_ASSETS),
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
                 f"yt-dlp binary not found: {cfg.youtube_download_ytdlp_binary}"
             ) from exc
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("yt-dlp download timed out") from exc
-        except subprocess.CalledProcessError as exc:
-            error_text = sanitize_download_error(exc.stderr) or "yt-dlp download failed"
+
+        stdout_lines: list[str] = []
+        stderr_lines: list[str] = []
+        stdout_queue: queue.Queue[str | None] = queue.Queue()
+        stdout_thread = threading.Thread(
+            target=_drain_to_queue, args=(process.stdout, stdout_queue), daemon=True
+        )
+        stderr_thread = threading.Thread(
+            target=_drain_to_list, args=(process.stderr, stderr_lines), daemon=True
+        )
+        stdout_thread.start()
+        stderr_thread.start()
+
+        deadline = monotonic() + cfg.youtube_download_timeout_seconds
+        timed_out = False
+        while True:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            try:
+                line = stdout_queue.get(timeout=remaining)
+            except queue.Empty:
+                timed_out = True
+                break
+            if line is None:
+                break
+            percent = _parse_progress_percent(line)
+            if percent is None:
+                stdout_lines.append(line.rstrip("\n"))
+            elif on_progress is not None:
+                on_progress(percent, stage)
+
+        returncode: int | None = None
+        if not timed_out:
+            try:
+                returncode = process.wait(timeout=max(0.0, deadline - monotonic()))
+            except subprocess.TimeoutExpired:
+                timed_out = True
+
+        if timed_out:
+            process.kill()
+            process.wait()
+            stdout_thread.join(timeout=1)
+            stderr_thread.join(timeout=1)
+            process.stdout.close()
+            process.stderr.close()
+            raise RuntimeError("yt-dlp download timed out")
+
+        stdout_thread.join(timeout=1)
+        stderr_thread.join(timeout=1)
+        process.stdout.close()
+        process.stderr.close()
+
+        if returncode != 0:
+            stderr_output = "".join(stderr_lines)
+            combined_stdout = "\n".join(stdout_lines)
+            error_text = sanitize_download_error(stderr_output) or "yt-dlp download failed"
             classified_output = sanitize_download_error(
-                "\n".join(part for part in (exc.stderr, exc.stdout) if part),
+                "\n".join(part for part in (stderr_output, combined_stdout) if part),
                 max_length=None,
             )
             raise YoutubeDownloadError(
                 error_text,
                 kind=classify_youtube_download_failure(classified_output),
-            ) from exc
+            )
 
         candidates = [
             path
@@ -270,6 +374,50 @@ class YoutubeDlpDownloadClient:
         if not candidates:
             raise RuntimeError("yt-dlp did not produce an output file")
         return max(candidates, key=lambda path: path.stat().st_size)
+
+
+def _drain_to_queue(stream, output_queue: "queue.Queue[str | None]") -> None:
+    """Forward each line from `stream` to `output_queue`, then a `None` sentinel."""
+    try:
+        for line in stream:
+            output_queue.put(line)
+    finally:
+        output_queue.put(None)
+
+
+def _drain_to_list(stream, sink: list[str]) -> None:
+    """Collect every line from `stream` into `sink`, in order."""
+    try:
+        for line in stream:
+            sink.append(line)
+    except Exception:
+        logger.warning("Failed to read yt-dlp stderr", exc_info=True)
+
+
+def _parse_progress_percent(line: str) -> float | None:
+    """Parse a percent out of a `PROGRESS_TEMPLATE_ARG` line, or None if `line` isn't one."""
+    if not line.startswith(PROGRESS_LINE_PREFIX):
+        return None
+    fields = line[len(PROGRESS_LINE_PREFIX) :].split()
+    if not fields:
+        return None
+    try:
+        return _clamp_percent(float(fields[0].rstrip("%")))
+    except ValueError:
+        pass
+    if len(fields) >= 3:
+        try:
+            downloaded = float(fields[1])
+            total = float(fields[2])
+        except ValueError:
+            return None
+        if total > 0:
+            return _clamp_percent(downloaded / total * 100)
+    return None
+
+
+def _clamp_percent(value: float) -> float:
+    return max(0.0, min(100.0, value))
 
 
 def classify_youtube_download_failure(value: str) -> YoutubeDownloadFailureKind:

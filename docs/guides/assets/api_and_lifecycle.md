@@ -114,6 +114,37 @@ it begins the item. It then sets `download_status="downloaded"` with
 
 New clients should use `download_finished_at` for lifecycle state.
 
+### Download Progress
+
+While a download is `processing`, the worker best-effort persists three
+additional fields so clients can render a progress indicator:
+
+- `download_progress_percent`: `0`-`100`, parsed from yt-dlp's own progress
+  reporting.
+- `download_progress_stage`: `audio` then `video` for `split_av` (the two
+  sequential yt-dlp runs); `audio` for `audio_only`; `video` for
+  `video_only`; `media` for `normal`.
+- `download_progress_updated_at`: timestamp of the last recorded progress
+  update.
+
+Writes are throttled: at most one write every 2 seconds, and only once the
+percent has moved by at least `1.0` since the last write, or the stage has
+changed. A format-selector fallback retry (see
+`youtube_download_fallback_format`) restarts the percent from the beginning
+within the same stage. For `audio_only` and `split_av` downloads, the `-x`
+audio-extraction post-processing step does not report progress, so the
+percent can sit at `100` for a period before the run actually finishes.
+
+Progress is best-effort: a failed progress write is logged and does not fail
+the download, and a client must still key completion on
+`download_finished_at` / `download_status`, never on
+`download_progress_percent` reaching `100`.
+
+All three fields are reset to `null` whenever the other download bookkeeping
+(`download_started_at`, `download_error`, etc.) is reset: at the start of a
+new run, on success, on failure, and when downloaded media or a queued
+request is cleared.
+
 `PATCH /assets/youtubes/{item_id}/download` updates stored settings. When
 `download_requested=false` is sent for a `queued` asset, the endpoint attempts to
 abort the stored ARQ job id. If abort succeeds, or if the queued asset has no
@@ -137,6 +168,7 @@ The delete endpoint resets download state to a non-requested state:
 - TaskLog / ARQ job ids cleared
 - started / finished / downloaded timestamps cleared
 - `download_error=""`
+- progress percent / stage / updated-at cleared
 
 `download_mode` is preserved. The endpoint returns `409` for `queued`,
 `processing`, and `manual` states so queued/running/operator-managed work is not

@@ -130,6 +130,7 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
     requested_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
     started_at = datetime(2026, 4, 30, 1, 3, 3, tzinfo=timezone.utc)
     finished_at = datetime(2026, 4, 30, 1, 4, 3, tzinfo=timezone.utc)
+    progress_updated_at = datetime(2026, 4, 30, 1, 3, 30, tzinfo=timezone.utc)
     asset = make_test_asset_item(
         id=20,
         title="YT video",
@@ -159,6 +160,9 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
         download_requested_at=requested_at,
         download_started_at=started_at,
         download_finished_at=finished_at,
+        download_progress_percent=42.5,
+        download_progress_stage="audio",
+        download_progress_updated_at=progress_updated_at,
     )
 
     data = serialize_asset_item(asset)
@@ -177,6 +181,9 @@ def test_serialize_youtube_asset_includes_thumbnail_content_url():
     assert data["download_started_at"] == started_at.isoformat()
     assert data["download_finished_at"] == finished_at.isoformat()
     assert data["download_error"] == ""
+    assert data["download_progress_percent"] == 42.5
+    assert data["download_progress_stage"] == "audio"
+    assert data["download_progress_updated_at"] == progress_updated_at.isoformat()
     assert data["video_id"] == "abc123"
     assert data["type_id"] == 30
 
@@ -207,6 +214,9 @@ def test_serialize_youtube_asset_thumbnail_content_url_none_when_no_path():
 
     assert data["thumbnail_content_url"] is None
     assert data["thumbnail_sync_status"] == "none"
+    assert data["download_progress_percent"] is None
+    assert data["download_progress_stage"] is None
+    assert data["download_progress_updated_at"] is None
 
 
 def test_serialize_asset_item_includes_source_field():

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 
 from sqlalchemy.orm import Session
 
@@ -38,6 +40,10 @@ from fast_domain.assets.services.youtube_download_client import (
     YoutubeDownloadError,
     YoutubeDownloadFailureKind,
     sanitize_download_error,
+)
+from fast_domain.assets.services.youtube_download_progress import (
+    YoutubeDownloadProgressThrottle,
+    reset_youtube_download_progress,
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import ProxyRequiredError
@@ -85,6 +91,7 @@ class YoutubeDownloadService:
         *,
         download_client: YoutubeDlpDownloadClient | None = None,
         upload_root: Path | None = None,
+        progress_clock: Callable[[], float] | None = None,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -99,6 +106,7 @@ class YoutubeDownloadService:
                 or "."
             )
         )
+        self._progress_clock = progress_clock or monotonic
 
     def download_asset(
         self,
@@ -175,6 +183,7 @@ class YoutubeDownloadService:
                     youtube,
                     mode=mode,
                     output_dir=Path(temp_dir_name),
+                    on_progress=self._make_progress_writer(youtube),
                 )
                 fallback_format = fast_domain_config.assets.youtube_download_fallback_format
                 if (
@@ -199,6 +208,7 @@ class YoutubeDownloadService:
             finished_at = datetime.now(timezone.utc)
             youtube.download_finished_at = finished_at
             youtube.download_error = ""
+            reset_youtube_download_progress(youtube)
             mark_retry_success(
                 youtube,
                 attempted_at_attr="download_attempted_at",
@@ -273,13 +283,39 @@ class YoutubeDownloadService:
         youtube.download_started_at = datetime.now(timezone.utc)
         youtube.download_finished_at = None
         youtube.download_error = ""
+        reset_youtube_download_progress(youtube)
         self.session.commit()
+
+    def _make_progress_writer(
+        self, youtube: AssetItemYoutubeModel
+    ) -> Callable[[float, str], None]:
+        throttle = YoutubeDownloadProgressThrottle(clock=self._progress_clock)
+
+        def on_progress(percent: float, stage: str) -> None:
+            if not throttle.should_write(percent, stage):
+                return
+            try:
+                youtube.download_progress_percent = percent
+                youtube.download_progress_stage = stage
+                youtube.download_progress_updated_at = datetime.now(timezone.utc)
+                self.session.commit()
+            except Exception:
+                self.session.rollback()
+                logger.warning(
+                    "Failed to persist YouTube download progress for asset %d",
+                    youtube.asset_item_id,
+                )
+                return
+            throttle.record_write(percent, stage)
+
+        return on_progress
 
     @staticmethod
     def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
         youtube.download_status = YoutubeDownloadStatus.FAILED
         youtube.download_error = sanitize_download_error(str(exc))
         youtube.download_finished_at = datetime.now(timezone.utc)
+        reset_youtube_download_progress(youtube)
         if (
             isinstance(exc, YoutubeDownloadError)
             and exc.kind == YoutubeDownloadFailureKind.PERMANENT

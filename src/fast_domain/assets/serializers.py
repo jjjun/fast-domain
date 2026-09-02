@@ -119,6 +119,13 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
             else None
         )
         data["download_error"] = asset.youtube.download_error or ""
+        data["download_progress_percent"] = asset.youtube.download_progress_percent
+        data["download_progress_stage"] = asset.youtube.download_progress_stage
+        data["download_progress_updated_at"] = (
+            asset.youtube.download_progress_updated_at.isoformat()
+            if asset.youtube.download_progress_updated_at
+            else None
+        )
         data["type_id"] = asset.youtube.id
     elif asset.type == AssetType.LINK and asset.link:
         data["url"] = asset.link.url

@@ -64,6 +64,8 @@ def test_apply_youtube_download_request_sets_requested_state():
         download_error="previous failure",
         download_task_log_id=123,
         download_arq_job_id="job-old",
+        download_progress_percent=55.0,
+        download_progress_stage="video",
     )
 
     apply_youtube_download_request(youtube, download_mode=YoutubeDownloadMode.AUDIO_ONLY)
@@ -77,6 +79,9 @@ def test_apply_youtube_download_request_sets_requested_state():
     assert youtube.download_error == ""
     assert youtube.download_task_log_id is None
     assert youtube.download_arq_job_id is None
+    assert youtube.download_progress_percent is None
+    assert youtube.download_progress_stage is None
+    assert youtube.download_progress_updated_at is None
 
 
 def test_apply_youtube_download_request_keeps_existing_mode_when_not_given():
@@ -110,6 +115,8 @@ def test_clear_youtube_download_queue_state_resets_job_bookkeeping():
         download_task_log_id=123,
         download_arq_job_id="job-1",
         download_error="stale",
+        download_progress_percent=10.0,
+        download_progress_stage="audio",
     )
 
     clear_youtube_download_queue_state(youtube)
@@ -120,6 +127,9 @@ def test_clear_youtube_download_queue_state_resets_job_bookkeeping():
     assert youtube.download_started_at is None
     assert youtube.download_finished_at is None
     assert youtube.download_error == ""
+    assert youtube.download_progress_percent is None
+    assert youtube.download_progress_stage is None
+    assert youtube.download_progress_updated_at is None
 
 
 @pytest.mark.parametrize(

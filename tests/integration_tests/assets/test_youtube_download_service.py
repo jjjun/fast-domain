@@ -24,7 +24,7 @@ class FakeDownloadClient:
         self.fail = fail
         self.calls = []
 
-    def download(self, youtube, *, mode, output_dir: Path):
+    def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
         self.calls.append(
             (
                 youtube.asset_item_id,
@@ -114,6 +114,102 @@ def test_youtube_download_service_stores_audio_file(
     stored = config.files.resolve_storage_path(config.data_path, youtube.download_audio_storage_path)
     assert stored.exists()
     assert stored.read_bytes() == b"audio bytes"
+
+
+def test_youtube_download_service_throttles_progress_writes_and_clears_on_success(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+
+    clock_state = {"now": 0.0}
+
+    def fake_clock() -> float:
+        return clock_state["now"]
+
+    class ProgressEmittingDownloadClient:
+        def __init__(self):
+            self.observed_percent_after_first_event = None
+            self.observed_status_after_first_event = None
+
+        def download(self, youtube, *, mode, output_dir, on_progress=None):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            for i in range(5):
+                if on_progress is not None:
+                    on_progress(10.0, "audio")
+                if i == 0:
+                    self.observed_percent_after_first_event = (
+                        youtube.download_progress_percent
+                    )
+                    self.observed_status_after_first_event = youtube.download_status
+                clock_state["now"] += 0.1
+            path = output_dir / "audio.m4a"
+            path.write_bytes(b"audio bytes")
+            return YoutubeDownloadClientResult(audio_path=path)
+
+    client = ProgressEmittingDownloadClient()
+    commit_calls = {"count": 0}
+    original_commit = db_test.commit
+
+    def counting_commit():
+        commit_calls["count"] += 1
+        original_commit()
+
+    monkeypatch.setattr(db_test, "commit", counting_commit)
+
+    service = YoutubeDownloadService(
+        session=db_test,
+        download_client=client,
+        progress_clock=fake_clock,
+    )
+    result = service.download_asset(youtube.asset_item_id)
+
+    assert result.status == "downloaded"
+    assert client.observed_percent_after_first_event == 10.0
+    assert client.observed_status_after_first_event == YoutubeDownloadStatus.PROCESSING
+    # processing-start commit, exactly one throttled progress write (5 events
+    # within 0.4s produce 1 write), and the final success commit.
+    assert commit_calls["count"] == 3
+
+    db_test.refresh(youtube)
+    assert youtube.download_status == YoutubeDownloadStatus.DOWNLOADED
+    assert youtube.download_progress_percent is None
+    assert youtube.download_progress_stage is None
+    assert youtube.download_progress_updated_at is None
+
+
+def test_youtube_download_service_clears_progress_after_failure(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+
+    class FailingAfterProgressDownloadClient:
+        def download(self, youtube, *, mode, output_dir, on_progress=None):
+            if on_progress is not None:
+                on_progress(42.0, "audio")
+            raise RuntimeError("download failed")
+
+    service = YoutubeDownloadService(
+        session=db_test,
+        download_client=FailingAfterProgressDownloadClient(),
+    )
+    result = service.download_asset(youtube.asset_item_id)
+
+    assert result.status == "failed"
+    db_test.refresh(youtube)
+    assert youtube.download_status == YoutubeDownloadStatus.FAILED
+    assert youtube.download_progress_percent is None
+    assert youtube.download_progress_stage is None
+    assert youtube.download_progress_updated_at is None
 
 
 def test_youtube_dlp_command_terminates_options_and_applies_max_filesize(monkeypatch):
@@ -215,7 +311,7 @@ def test_youtube_download_service_disables_permanent_failure(
     from fast_domain.config import config
 
     class PermanentFailureDownloadClient:
-        def download(self, youtube, *, mode, output_dir):
+        def download(self, youtube, *, mode, output_dir, on_progress=None):
             raise YoutubeDownloadError(
                 "ERROR: Private video",
                 kind=YoutubeDownloadFailureKind.PERMANENT,
@@ -293,6 +389,9 @@ def test_youtube_download_service_deletes_downloaded_media(
     youtube.download_finished_at = datetime.now(timezone.utc)
     youtube.download_task_log_id = 123
     youtube.download_arq_job_id = "job-123"
+    youtube.download_progress_percent = 100.0
+    youtube.download_progress_stage = "video"
+    youtube.download_progress_updated_at = datetime.now(timezone.utc)
     db_test.commit()
 
     service = YoutubeDownloadService(session=db_test)
@@ -309,6 +408,9 @@ def test_youtube_download_service_deletes_downloaded_media(
     assert youtube.download_video_storage_path is None
     assert youtube.download_audio_size_bytes == 0
     assert youtube.download_video_size_bytes == 0
+    assert youtube.download_progress_percent is None
+    assert youtube.download_progress_stage is None
+    assert youtube.download_progress_updated_at is None
     assert youtube.download_started_at is None
     assert youtube.download_finished_at is None
     assert youtube.download_task_log_id is None

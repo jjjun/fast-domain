@@ -13,6 +13,9 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
+from fast_domain.assets.services.youtube_download_progress import (
+    reset_youtube_download_progress,
+)
 from fast_domain.exceptions import ConflictError
 
 
@@ -45,6 +48,7 @@ def apply_youtube_download_request(
     youtube.download_error = ""
     youtube.download_task_log_id = None
     youtube.download_arq_job_id = None
+    reset_youtube_download_progress(youtube)
 
 
 def ensure_youtube_download_cancellable(youtube: AssetItemYoutubeModel) -> None:
@@ -63,6 +67,7 @@ def clear_youtube_download_queue_state(youtube: AssetItemYoutubeModel) -> None:
     youtube.download_started_at = None
     youtube.download_finished_at = None
     youtube.download_error = ""
+    reset_youtube_download_progress(youtube)
 
 
 def ensure_youtube_download_deletable(youtube: AssetItemYoutubeModel) -> None:

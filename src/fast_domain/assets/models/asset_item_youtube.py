@@ -7,6 +7,7 @@ from repom.utility import get_plural_tablename
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -260,6 +261,24 @@ class AssetItemYoutubeModel(BaseModelAuto):
         nullable=False,
         default=0,
         info={'description': 'Video-only downloaded file size in bytes'}
+    )
+    download_progress_percent: Mapped[Optional[float]] = mapped_column(
+        Float,
+        nullable=True,
+        default=None,
+        info={'description': 'Latest yt-dlp download progress percent (0-100), best-effort'}
+    )
+    download_progress_stage: Mapped[Optional[str]] = mapped_column(
+        String(16),
+        nullable=True,
+        default=None,
+        info={'description': 'Latest yt-dlp download progress stage (audio/video/media)'}
+    )
+    download_progress_updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        info={'description': 'Timestamp when download progress was last recorded'}
     )
 
     # Relationship

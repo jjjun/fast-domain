@@ -327,6 +327,9 @@ class AssetItemYoutubeResponse(AssetItemBaseResponse):
     download_started_at: str | None = None
     download_finished_at: str | None = None
     download_error: str = ""
+    download_progress_percent: float | None = None
+    download_progress_stage: str | None = None
+    download_progress_updated_at: str | None = None
     type_id: int | None = None
     tags: List["AssetItemTagResponse"] = ASSET_TAGS_RESPONSE_FIELD
 

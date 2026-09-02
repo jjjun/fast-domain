@@ -182,6 +182,8 @@ YouTube download lifecycle fields in the asset response:
 - `download_started_at`
 - `download_finished_at`
 - `download_error`
+- `download_progress_percent`, `download_progress_stage`, `download_progress_updated_at`
+  (best-effort, see `docs/guides/assets/api_and_lifecycle.md`)
 
 ## Delivery Endpoint
 

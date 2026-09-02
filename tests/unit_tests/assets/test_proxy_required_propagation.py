@@ -97,6 +97,7 @@ def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch):
     service = YoutubeDownloadService.__new__(YoutubeDownloadService)
     service.session = Mock()
     service.download_client = Mock()
+    service._progress_clock = lambda: 0.0
     service.download_client.download.side_effect = ProxyRequiredError("proxy required")
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(service, "_mark_download_processing", lambda model: None)
