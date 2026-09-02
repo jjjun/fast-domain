@@ -51,6 +51,10 @@ router = APIRouter(
 
 
 def asset_filter_params(
+    ids: Optional[list[int]] = Query(
+        None,
+        description="Repeated asset item ids to read in one request. Repeat to match multiple ids with OR semantics, combined with every other filter by AND. At most 100 values. Duplicates are de-duplicated before querying. Ids that do not exist are silently absent from the response.",
+    ),
     q: Optional[str] = Query(None, description="Filter by title or note"),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
     license_status: Optional[AssetLicenseStatus] = Query(
@@ -78,6 +82,9 @@ def asset_filter_params(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     filtered_sources = [value for value in source or [] if value and value.strip()]
+    deduplicated_ids = list(dict.fromkeys(ids)) if ids else []
+    if len(deduplicated_ids) > 100:
+        raise HTTPException(status_code=422, detail="ids accepts at most 100 values")
     return AssetItemFilterParams(
         q=q,
         type=type,
@@ -86,6 +93,7 @@ def asset_filter_params(
         source=filtered_sources or None,
         exclude_source=exclude_source,
         tags=normalized_tags or None,
+        ids=deduplicated_ids or None,
     )
 
 

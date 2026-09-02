@@ -24,6 +24,7 @@ class AssetItemFilterParams(FilterParams):
     tags: Optional[list[str]] = None
     license_status: Optional[AssetLicenseStatus] = None
     visibility: Optional[AssetVisibility] = None
+    ids: Optional[list[int]] = None
 
 
 def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> list:
@@ -31,6 +32,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
     if params is None:
         return filters
 
+    if params.ids:
+        filters.append(repo.model.id.in_(params.ids))
     if params.q is not None:
         filters.append(
             or_(

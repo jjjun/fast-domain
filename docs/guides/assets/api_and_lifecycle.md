@@ -398,6 +398,7 @@ that do not yet have rows.
 
 `GET /assets/items` supports these asset-specific filters:
 
+- `ids`: repeated asset item ids, matched by OR, at most 100 values
 - `q`: title or note contains the value
 - `type`: exact asset type
 - `license_status`: exact license review status
@@ -427,6 +428,13 @@ matches a single column directly, with no join, so there are no duplicate rows t
 collapse. `source` is combined with `exclude_source` by AND, and exclusion wins: an
 origin present in both filters excludes the asset. Blank `source` query values are
 ignored the same way blank tag values are.
+
+`ids` values are de-duplicated before the 100-value limit is checked and before
+querying; more than 100 unique values returns a 422. `ids` is combined with every
+other filter by AND, so `ids` plus `type=youtube` narrows to the ids that are also
+youtube assets. An id that does not exist (or that `deleted_only` excludes) is
+silently absent from the response rather than causing an error, so one missing
+asset does not fail a batch read.
 
 ## Tag Mutation Contract
 

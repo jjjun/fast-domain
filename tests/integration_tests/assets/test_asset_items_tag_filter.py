@@ -499,6 +499,135 @@ async def test_assets_items_visibility_query_combines_with_type_and_source(
     assert [item["id"] for item in response.json()["items"]] == [assets[0].id]
 
 
+@pytest.mark.asyncio
+async def test_assets_items_ids_query_returns_matching_items(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {"title": "First", "identity_key": "api-ids-first"},
+            {"title": "Second", "identity_key": "api-ids-second"},
+            {"title": "Third", "identity_key": "api-ids-third"},
+            {"title": "Fourth", "identity_key": "api-ids-fourth"},
+        ],
+    )
+    wanted = [assets[0].id, assets[1].id, assets[2].id]
+
+    response = assets_api_client.get(
+        "/assets/items",
+        params=[("ids", asset_id) for asset_id in wanted] + [("order_by", "id:asc")],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert [item["id"] for item in body["items"]] == wanted
+
+
+@pytest.mark.asyncio
+async def test_assets_items_ids_query_combines_with_type_filter(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [
+            {
+                "title": "YouTube Asset",
+                "identity_key": "api-ids-youtube",
+                "asset_type": AssetType.YOUTUBE,
+            },
+            {
+                "title": "Link Asset",
+                "identity_key": "api-ids-link",
+                "asset_type": AssetType.LINK,
+            },
+        ],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items",
+        params=[
+            ("ids", assets[0].id),
+            ("ids", assets[1].id),
+            ("type", "youtube"),
+            ("order_by", "id:asc"),
+        ],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+
+
+@pytest.mark.asyncio
+async def test_assets_items_ids_query_ignores_missing_id(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [{"title": "Only Asset", "identity_key": "api-ids-missing"}],
+    )
+    missing_id = assets[0].id + 1_000_000
+
+    response = assets_api_client.get(
+        "/assets/items",
+        params=[("ids", assets[0].id), ("ids", missing_id), ("order_by", "id:asc")],
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+
+
+async def test_assets_items_ids_query_rejects_more_than_100_values(
+    assets_api_client,
+) -> None:
+    response = assets_api_client.get(
+        "/assets/items", params=[("ids", index + 1) for index in range(101)]
+    )
+
+    assert response.status_code == 422
+    assert "100" in response.text
+
+
+@pytest.mark.asyncio
+async def test_assets_items_ids_query_deduplicates_before_counting(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [{"title": "Repeated Asset", "identity_key": "api-ids-duplicate"}],
+    )
+
+    response = assets_api_client.get(
+        "/assets/items", params=[("ids", assets[0].id)] * 150
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert [item["id"] for item in body["items"]] == [assets[0].id]
+
+
+def test_assets_items_openapi_exposes_repeatable_ids_filter(assets_api_client) -> None:
+    response = assets_api_client.get("/openapi.json")
+
+    assert response.status_code == 200
+    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    ids_param = next(param for param in parameters if param["name"] == "ids")
+
+    assert "at most 100" in ids_param["description"].lower()
+    assert ids_param["schema"]["anyOf"][0]["type"] == "array"
+    assert ids_param["schema"]["anyOf"][0]["items"]["type"] == "integer"
+
+
 def test_assets_items_openapi_exposes_visibility_filter(assets_api_client) -> None:
     response = assets_api_client.get("/openapi.json")
 
