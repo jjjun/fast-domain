@@ -5,6 +5,7 @@
 - [Production Guide](./production.md)
 - [Dependency Audit Guide](./dependency_audit.md)
 - [Installation Extras](./installation.md)
+- [Migrations Guide](./migrations.md)
 
 `docs/guides/` は fast-domain の実装事実と推奨運用を確認するための入口です。
 設定名、読み順、feature 構成、テスト方針を判断するときは、まず該当 guide を確認してください。

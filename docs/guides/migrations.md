@@ -1,0 +1,61 @@
+# Migrations Guide
+
+This guide covers how fast-domain ships alembic revisions and how the
+consuming server project (mine-py) applies them. Read it before adding a
+migration or before writing a cross-project proposal about one.
+
+## fast-domain Side
+
+- Revisions live in `alembic/versions/`. The chain is linear; keep it that
+  way (`uv run alembic heads` must print one head).
+- Revision ids follow the existing pattern (a leading letter that advances
+  alphabetically, then 11 hex characters, for example `u5a7c9e1b3d6` then
+  `v6b8d0f2a4c7`). Match the import order of the previous file so
+  `uv run ruff check` stays clean.
+- Additive changes prefer nullable columns without server defaults. When a
+  NOT NULL column needs a backfill, add it with a `server_default`, then
+  drop the default in the same revision (see `u5a7c9e1b3d6`).
+- pytest creates schema from SQLAlchemy metadata, not from alembic, so a
+  missing or wrong migration is invisible to the unit and integration suites.
+  The runtime E2E (`uv run e2e ...`) does hit the real database; run
+  `uv run alembic upgrade head` on the local dev database first, otherwise
+  inserts fail with `UndefinedColumnError`.
+- State the new revision id in the issue completion summary. The consumer
+  needs it to confirm the migration was picked up.
+
+## Consumer Side (mine-py)
+
+mine-py vendors this repository as `submod/fast-domain` and applies
+fast-domain revisions **directly from the submodule checkout**. It does not
+mirror them by hand.
+
+- mine-py runs two alembic namespaces. `alembic.ini` covers mine-py's own
+  `alembic/versions`. `alembic_fast_domain.ini` sets
+  `version_locations = submod/fast-domain/alembic/versions` and
+  `version_table = alembic_version_fast_domain`.
+- The deploy path upgrades both namespaces:
+  `uv run python -m mine_py.runtime_setup.cli db-migrate --execute`.
+- Fresh mine-py databases replay mine-py's squashed baseline and then stamp
+  the fast-domain namespace at the squash point
+  (`FAST_DOMAIN_SQUASH_REVISION`, currently `s3f5a7c9e1b4`) without running
+  it. Revisions after the squash point run normally. The single copy of
+  `s3f5a7c9e1b4` that exists in mine-py's own `alembic/versions`
+  (`d3f5a7c9e1b4_cleanup_asset_contracts`) is that stamp, not a mirroring
+  precedent.
+- `mine_py.scripts.check_migration_integrity` verifies that every
+  fast-domain head is reachable from the stamp.
+- Details: mine-py `docs/guides/development/alembic_guide.md`, section
+  "Fast-Domain Migration Namespace".
+
+## What a Proposal to mine-py Should Say
+
+When a fast-domain change adds a revision, the mine-py proposal needs only:
+
+1. bump `submod/fast-domain` to `<sha>`;
+2. run `db-migrate --execute` on each host.
+
+Do **not** ask mine-py for mirror migrations in its `alembic/versions`. A
+mirror would apply the same DDL twice through the two namespaces and break
+`alembic check`.
+
+Source: mine-py proposal#790 (2026-09-02), adopted as fast-domain#343.
