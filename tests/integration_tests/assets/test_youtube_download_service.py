@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -274,6 +274,120 @@ def test_youtube_download_service_skips_processing_without_force(
 
     assert result.status == "skipped_processing"
     assert client.calls == []
+
+
+def test_youtube_download_service_skips_fresh_processing_even_with_force(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube.download_started_at = datetime.now(timezone.utc)
+    db_test.commit()
+    client = FakeDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    result = service.download_asset(youtube.asset_item_id, force=True)
+
+    assert result.status == "skipped_processing"
+    assert client.calls == []
+
+
+def test_youtube_download_service_claims_stale_processing_with_force(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 60)
+    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    # Stale lease bound is youtube_download_timeout_seconds * 4; go well past it.
+    youtube.download_started_at = datetime.now(timezone.utc) - timedelta(seconds=60 * 5)
+    db_test.commit()
+    client = FakeDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    result = service.download_asset(youtube.asset_item_id, force=True)
+
+    assert result.status == "downloaded"
+    assert len(client.calls) == 1
+
+
+def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    # A row whose status flips to processing between candidate selection and
+    # claim must produce exactly one download and one skipped_processing,
+    # never two downloads of the same asset (fast-domain#346).
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+    youtube_id = youtube.asset_item_id
+
+    concurrent_results = []
+
+    class RacingDownloadClient(FakeDownloadClient):
+        def download(self, youtube, *, mode, output_dir, on_progress=None):
+            # Simulate a second worker claiming the same row while this
+            # download is already in flight, using the same session to
+            # observe the first claim's committed state.
+            racer = YoutubeDownloadService(session=db_test, download_client=FakeDownloadClient())
+            concurrent_results.append(racer.download_asset(youtube_id))
+            return super().download(
+                youtube, mode=mode, output_dir=output_dir, on_progress=on_progress
+            )
+
+    client = RacingDownloadClient()
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    result = service.download_asset(youtube_id)
+
+    assert result.status == "downloaded"
+    assert [r.status for r in concurrent_results] == ["skipped_processing"]
+
+
+def test_youtube_download_service_orders_candidates_by_requested_at_then_asset_id(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    shared_time = datetime.now(timezone.utc) - timedelta(minutes=10)
+
+    no_requested_at = _make_youtube_asset(db_test, video_id="norequestat")
+    no_requested_at.download_requested_at = None
+
+    tie_a = _make_youtube_asset(db_test, video_id="tievideoaaa")
+    tie_a.download_requested_at = shared_time
+
+    tie_b = _make_youtube_asset(db_test, video_id="tievideobbb")
+    tie_b.download_requested_at = shared_time
+
+    earliest = _make_youtube_asset(db_test, video_id="earliestreq")
+    earliest.download_requested_at = shared_time - timedelta(minutes=5)
+
+    db_test.commit()
+
+    first_tie, second_tie = sorted([tie_a, tie_b], key=lambda item: item.asset_item_id)
+
+    service = YoutubeDownloadService(session=db_test)
+    candidates = service._query_download_candidates(mode="new")
+
+    assert [c.asset_item_id for c in candidates] == [
+        earliest.asset_item_id,
+        first_tie.asset_item_id,
+        second_tie.asset_item_id,
+        no_requested_at.asset_item_id,
+    ]
 
 
 def test_youtube_download_service_records_failure(

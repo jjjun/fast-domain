@@ -6,10 +6,11 @@ import logging
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
 
+from sqlalchemy import and_, or_, update
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -49,6 +50,25 @@ from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import ProxyRequiredError
 
 logger = logging.getLogger(__name__)
+
+# A `force=True` claim may steal a `processing` row once its lease looks
+# abandoned, but only once. `split_av` runs two sequential yt-dlp subprocesses
+# (audio then video), and each one may retry once with a fallback format
+# selector, so a single legitimate `_download_model` call can take up to 4x
+# `youtube_download_timeout_seconds` before yt-dlp itself gives up. Using that
+# multiplier as the stale-lease bound keeps a forced retry from racing a
+# worker that is still genuinely running (fast-domain#346).
+_STALE_PROCESSING_TIMEOUT_MULTIPLIER = 4
+
+# Statuses a claim may transition out of even without `force=True`. PROCESSING
+# and MANUAL are deliberately excluded: PROCESSING because another worker may
+# already be running it, MANUAL because it is operator-managed.
+_CLAIMABLE_DOWNLOAD_STATUSES = (
+    YoutubeDownloadStatus.NONE,
+    YoutubeDownloadStatus.QUEUED,
+    YoutubeDownloadStatus.DOWNLOADED,
+    YoutubeDownloadStatus.FAILED,
+)
 
 
 @dataclass
@@ -170,13 +190,16 @@ class YoutubeDownloadService:
             return YoutubeDownloadResult(asset_id, "skipped_not_requested")
         if youtube.download_status == YoutubeDownloadStatus.MANUAL and not force:
             return YoutubeDownloadResult(asset_id, "skipped_manual")
-        if youtube.download_status == YoutubeDownloadStatus.PROCESSING and not force:
-            return YoutubeDownloadResult(asset_id, "skipped_processing")
         if not fast_domain_config.assets.youtube_download_enabled:
             return YoutubeDownloadResult(asset_id, "skipped_disabled")
 
+        if not self._claim_for_processing(youtube, force=force):
+            self.session.refresh(youtube)
+            if youtube.download_status == YoutubeDownloadStatus.MANUAL:
+                return YoutubeDownloadResult(asset_id, "skipped_manual")
+            return YoutubeDownloadResult(asset_id, "skipped_processing")
+
         try:
-            self._mark_download_processing(youtube)
             mode = self._normalize_mode(youtube.download_mode)
             with tempfile.TemporaryDirectory(prefix="fast_domain_ytdlp_") as temp_dir_name:
                 client_result = self.download_client.download(
@@ -278,13 +301,67 @@ class YoutubeDownloadService:
             .all()
         )
 
-    def _mark_download_processing(self, youtube: AssetItemYoutubeModel) -> None:
-        youtube.download_status = YoutubeDownloadStatus.PROCESSING
-        youtube.download_started_at = datetime.now(timezone.utc)
-        youtube.download_finished_at = None
-        youtube.download_error = ""
-        reset_youtube_download_progress(youtube)
+    def _claim_for_processing(
+        self,
+        youtube: AssetItemYoutubeModel,
+        *,
+        force: bool = False,
+    ) -> bool:
+        """Atomically transition a candidate row to `processing`.
+
+        Uses a single `UPDATE ... WHERE` statement instead of a read-then-write
+        status check so two workers racing on the same row cannot both pass the
+        check and both start yt-dlp on it (fast-domain#346). Returns whether this
+        call won the claim; the caller must not touch yt-dlp when it did not.
+        """
+        status_condition = AssetItemYoutubeModel.download_status.in_(
+            _CLAIMABLE_DOWNLOAD_STATUSES
+        )
+        if force:
+            stale_cutoff = datetime.now(timezone.utc) - timedelta(
+                seconds=fast_domain_config.assets.youtube_download_timeout_seconds
+                * _STALE_PROCESSING_TIMEOUT_MULTIPLIER
+            )
+            status_condition = or_(
+                status_condition,
+                AssetItemYoutubeModel.download_status == YoutubeDownloadStatus.MANUAL,
+                and_(
+                    AssetItemYoutubeModel.download_status
+                    == YoutubeDownloadStatus.PROCESSING,
+                    AssetItemYoutubeModel.download_started_at < stale_cutoff,
+                ),
+            )
+
+        result = self.session.execute(
+            update(AssetItemYoutubeModel)
+            .where(
+                AssetItemYoutubeModel.id == youtube.id,
+                status_condition,
+            )
+            .values(
+                download_status=YoutubeDownloadStatus.PROCESSING,
+                download_started_at=datetime.now(timezone.utc),
+                download_finished_at=None,
+                download_error="",
+                download_progress_percent=None,
+                download_progress_stage=None,
+                download_progress_updated_at=None,
+            )
+            # The WHERE clause is evaluated in the DB. Session-side
+            # synchronization would instead re-evaluate it in Python against
+            # already-loaded objects, which breaks here because SQLite reads
+            # `download_started_at` back as a naive datetime while
+            # `stale_cutoff` is timezone-aware. `refresh()` below already
+            # reloads `youtube` from the DB when the claim succeeds, and
+            # `commit()` expires every other session-tracked object, so no
+            # in-session sync is needed.
+            .execution_options(synchronize_session=False)
+        )
         self.session.commit()
+        claimed = result.rowcount == 1
+        if claimed:
+            self.session.refresh(youtube)
+        return claimed
 
     def _make_progress_writer(
         self, youtube: AssetItemYoutubeModel
@@ -350,6 +427,10 @@ class YoutubeDownloadService:
                     ]
                 )
             )
+            query = query.order_by(
+                AssetItemYoutubeModel.download_requested_at.asc().nullslast(),
+                AssetItemYoutubeModel.asset_item_id.asc(),
+            )
             if limit is not None:
                 query = query.limit(limit)
             return query.all()
@@ -370,6 +451,10 @@ class YoutubeDownloadService:
             valid_modes={"new", "failed", "all"},
         )
 
+        query = query.order_by(
+            AssetItemYoutubeModel.download_requested_at.asc().nullslast(),
+            AssetItemYoutubeModel.asset_item_id.asc(),
+        )
         if limit is not None:
             query = query.limit(limit)
         return query.all()

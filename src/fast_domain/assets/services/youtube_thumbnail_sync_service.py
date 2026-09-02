@@ -397,6 +397,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             all_excluded_statuses={ThumbnailSyncStatus.MANUAL},
         )
 
+        query = query.order_by(AssetItemYoutubeModel.asset_item_id.asc())
+
         if limit is not None:
             query = query.limit(limit)
 

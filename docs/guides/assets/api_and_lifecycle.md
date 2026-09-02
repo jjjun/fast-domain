@@ -114,6 +114,36 @@ it begins the item. It then sets `download_status="downloaded"` with
 
 New clients should use `download_finished_at` for lifecycle state.
 
+### Atomic Claim And Stale-Lease Retry
+
+Transitioning a candidate row to `processing` is a single `UPDATE ... WHERE
+id=:id AND download_status IN (...)` statement, checked against its affected
+row count, not a read-then-write. This closes a race where two workers (or the
+cron task and an admin-triggered `force=True` retry) both read a
+not-yet-`processing` row, both pass the status check, and both start yt-dlp on
+the same video. Only the caller whose `UPDATE` actually matches a row (rowcount
+`1`) proceeds to download; every other concurrent caller sees rowcount `0` and
+returns `skipped_processing` (or `skipped_manual` if the row is actually
+`manual`) without touching yt-dlp.
+
+`force=True` still bypasses `download_requested`, the failed-retry budget, and
+`manual`, but it does not bypass a `processing` row that is still within its
+lease: a `processing` row is only claimable under `force=True` once
+`download_started_at` is older than
+`youtube_download_timeout_seconds * 4`. The `4x` multiplier accounts for the
+worst case of a single `_download_model` call: `split_av` mode runs two
+sequential yt-dlp subprocesses (audio then video), and each one may retry once
+with `youtube_download_fallback_format`, so a still-legitimate run can take up
+to four subprocess timeouts before yt-dlp itself would give up. A forced retry
+of a row that is not yet past that bound still returns `skipped_processing`.
+
+`_query_download_candidates` (and the equivalent thumbnail candidate query)
+order results deterministically: `download_requested_at` ascending with nulls
+last, then `asset_item_id` ascending (thumbnail candidates, which have no
+request timestamp, order by `asset_item_id` alone). This keeps a `LIMIT` on
+the candidate query stable across calls so a consistently-failing subset of
+rows cannot starve the rest of the queue.
+
 ### Download Progress
 
 While a download is `processing`, the worker best-effort persists three
