@@ -365,6 +365,68 @@ def test_list_link_assets_deleted_only_returns_soft_deleted_items(assets_api_cli
     assert deleted_item["deleted_at"] is not None
 
 
+def test_list_assets_include_count_false_returns_null_total_and_same_items(
+    assets_api_client,
+):
+    first = _create_link_asset(
+        assets_api_client,
+        title="Count Link A",
+        url="https://example.com/count-link-a",
+    )
+    second = _create_link_asset(
+        assets_api_client,
+        title="Count Link B",
+        url="https://example.com/count-link-b",
+    )
+
+    default_response = assets_api_client.get("/assets/items?type=link")
+    no_count_response = assets_api_client.get("/assets/items?type=link&include_count=false")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert default_response.status_code == 200
+    assert no_count_response.status_code == 200
+
+    default_data = default_response.json()
+    no_count_data = no_count_response.json()
+    assert isinstance(default_data["total"], int)
+    assert default_data["total"] >= 2
+    assert no_count_data["total"] is None
+    assert no_count_data["items"] == default_data["items"]
+
+
+def test_list_assets_include_count_false_with_deleted_only_returns_soft_deleted(
+    assets_api_client,
+):
+    active = _create_link_asset(
+        assets_api_client,
+        title="Active No Count",
+        url="https://example.com/active-no-count",
+    )
+    deleted = _create_link_asset(
+        assets_api_client,
+        title="Deleted No Count",
+        url="https://example.com/deleted-no-count",
+    )
+    deleted_id = deleted.json()["item"]["id"]
+
+    delete_response = assets_api_client.delete(f"/assets/items/{deleted_id}")
+    response = assets_api_client.get(
+        "/assets/items?type=link&deleted_only=true&include_count=false"
+    )
+
+    assert active.status_code == 200
+    assert delete_response.status_code == 200
+    assert response.status_code == 200
+
+    data = response.json()
+    returned_ids = [item["id"] for item in data["items"]]
+    assert data["total"] is None
+    assert deleted_id in returned_ids
+    assert active.json()["item"]["id"] not in returned_ids
+    assert all(item["deleted_at"] is not None for item in data["items"])
+
+
 def test_delete_link_asset_response_includes_deleted_at(assets_api_client):
     create_response = _create_link_asset(
         assets_api_client,
@@ -417,6 +479,7 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     q_param = next(param for param in parameters if param["name"] == "q")
     type_param = next(param for param in parameters if param["name"] == "type")
     deleted_only_param = next(param for param in parameters if param["name"] == "deleted_only")
+    include_count_param = next(param for param in parameters if param["name"] == "include_count")
 
     assert order_by_param["schema"]["anyOf"][0]["$ref"] == "#/components/schemas/AssetItemRepositoryOrderBy"
     assert order_by_param["schema"]["anyOf"][1]["type"] == "null"
@@ -428,6 +491,8 @@ def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
     assert schema["anyOf"][0]["$ref"] == "#/components/schemas/AssetType"
     assert schema["anyOf"][1]["type"] == "null"
     assert deleted_only_param["schema"]["type"] == "boolean"
+    assert include_count_param["schema"]["type"] == "boolean"
+    assert include_count_param["schema"]["default"] is True
     assert data["components"]["schemas"]["AssetType"]["enum"] == [
         "audio",
         "video",

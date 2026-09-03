@@ -103,6 +103,10 @@ async def read_asset_items(
     order_params: dict = Depends(build_order_by_query_depends(AssetItemRepository)),
     filter_params: AssetItemFilterParams = Depends(asset_filter_params),
     deleted_only: bool = Query(False, description="Return only soft-deleted assets"),
+    include_count: bool = Query(
+        True,
+        description="When false, skip total count query for faster list retrieval.",
+    ),
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """List asset items."""
@@ -111,6 +115,7 @@ async def read_asset_items(
         pagination=pagination,
         order=order_params,
         deleted_only=deleted_only,
+        include_count=include_count,
     )
     return list_response(serialize_asset_items(records), total=total)
 

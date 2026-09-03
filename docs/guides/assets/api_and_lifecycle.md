@@ -25,6 +25,13 @@ Asset item endpoints:
 - `POST /assets/items/{item_id}/restore`
 - `GET /assets/sources`
 
+`GET /assets/items` accepts `include_count` (default `true`). When `false`, the
+route skips the total count query for faster list retrieval and returns
+`total: null`; `items` is unchanged. Pollers that only read per-item fields
+(for example `download_progress_percent` via `?ids=`) should pass
+`include_count=false`. This mirrors the same parameter on
+`GET /assets/job-logs` and `GET /tasks/logs`.
+
 Create endpoints:
 
 - `POST /assets/audios`

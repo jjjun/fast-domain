@@ -62,16 +62,19 @@ class AssetItemService:
         pagination: dict,
         order: dict,
         deleted_only: bool = False,
-    ) -> tuple[list[AssetItemModel], int]:
+        include_count: bool = True,
+    ) -> tuple[list[AssetItemModel], int | None]:
         filters = self.asset_repo._build_filters(filter_params)
         find_options = {**pagination, **order}
         if deleted_only:
             filters.append(self.asset_repo.model.deleted_at.is_not(None))
             find_options["include_deleted"] = True
-        total = await self.asset_repo.count(
-            filters=filters or None,
-            include_deleted=find_options.get("include_deleted", False),
-        )
+        total: int | None = None
+        if include_count:
+            total = await self.asset_repo.count(
+                filters=filters or None,
+                include_deleted=find_options.get("include_deleted", False),
+            )
         records = await self.asset_repo.find(
             filters=filters or None,
             options=AssetItemRepository.detail_load_options(),

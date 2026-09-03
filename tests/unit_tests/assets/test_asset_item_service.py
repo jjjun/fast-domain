@@ -109,6 +109,47 @@ async def test_list_assets_passes_filters_pagination_and_order_to_repo():
     )
 
 
+async def test_list_assets_include_count_false_skips_count_and_returns_none_total():
+    service, asset_repo, session = _build_service()
+    asset_repo._build_filters = Mock(return_value=[])
+    asset_repo.count = AsyncMock(return_value=99)
+    records = [make_test_asset_item(id=1, storage_path="", size_bytes=0)]
+    asset_repo.find = AsyncMock(return_value=records)
+
+    result_records, total = await service.list_assets(
+        None,
+        pagination={"offset": 0, "limit": 10},
+        order={},
+        include_count=False,
+    )
+
+    assert result_records == records
+    assert total is None
+    asset_repo.count.assert_not_awaited()
+    asset_repo.find.assert_awaited_once()
+
+
+async def test_list_assets_include_count_false_with_deleted_only_still_includes_deleted():
+    service, asset_repo, session = _build_service()
+    asset_repo._build_filters = Mock(return_value=[])
+    asset_repo.count = AsyncMock(return_value=1)
+    asset_repo.find = AsyncMock(return_value=[])
+
+    _records, total = await service.list_assets(
+        None,
+        pagination={"offset": 0, "limit": 10},
+        order={},
+        deleted_only=True,
+        include_count=False,
+    )
+
+    assert total is None
+    asset_repo.count.assert_not_awaited()
+    find_call = asset_repo.find.await_args
+    assert find_call.kwargs["include_deleted"] is True
+    assert len(find_call.kwargs["filters"]) == 1
+
+
 async def test_list_assets_deleted_only_appends_filter_and_includes_deleted():
     service, asset_repo, session = _build_service()
     asset_repo._build_filters = Mock(return_value=[])
