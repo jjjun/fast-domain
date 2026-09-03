@@ -383,6 +383,31 @@ So when a poll observes `download_status` leaving `processing`, the matching
 for as the signal to refresh the history: no second poll loop, and no window
 where the two disagree.
 
+Which store is authoritative depends on the question, not on which one is
+fresher. The terminal fields on the asset row (`download_status` of
+`downloaded` or `failed`, `download_finished_at`, `download_error`, the stored
+sizes and content URLs) are the current-state copy: they describe the asset as
+it stands now, and they are what the candidate queries, the atomic claim, and
+list rendering read. The job log is the record of attempts. For the most recent
+attempt the two agree by construction, because they are written in the same
+transaction. For any earlier attempt only the job log has it, because the asset
+row was overwritten. So a client asking "is this asset downloaded, and where is
+the file" reads the asset row, and a client asking "what happened, and when"
+reads the job log. Neither is a fallback for the other.
+
+Only YouTube download has an in-flight state to poll. `YoutubeDownloadStatus`
+carries `queued` and `processing` alongside the progress columns, because a
+download is the one per-asset job a client can request individually and that
+then runs for minutes under a worker. `ThumbnailSyncStatus` and
+`ScreenshotSyncStatus` are `none` / `synced` / `failed` / `manual`, and
+`SiteCheckStatus` is `unknown` / `ok` / `redirect` / `error` / `timeout`: those
+three kinds run synchronously inside their batch task and never publish a
+running state at all. The per-kind shape of live state therefore is not an
+inconsistency to unify; three of the four kinds have no live state to unify.
+What those kinds do share is the retry bookkeeping in `retry_policy.py`
+(`attempted_at`, `retry_count`, `disabled_at`), which is candidate selection,
+not progress.
+
 Two cases end a request without producing a job log row, both deliberate:
 
 - **Skips are not attempts.** `skipped_manual`, `skipped_disabled`,
