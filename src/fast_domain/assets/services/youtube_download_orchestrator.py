@@ -29,7 +29,7 @@ from fast_domain.assets.services.youtube_download_cleanup import (
     delete_youtube_download_files,
     reset_youtube_download_state,
 )
-from fast_domain.assets.services.youtube_download_client import sanitize_download_error
+from fast_domain.assets.services.youtube_download_errors import sanitize_download_error
 from fast_domain.assets.services.youtube_download_request import (
     apply_youtube_download_request,
     clear_youtube_download_queue_state,

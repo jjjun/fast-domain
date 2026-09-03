@@ -46,13 +46,13 @@ async def test_youtube_strategy_does_not_return_fallback_metadata(proxy_required
 
 
 def test_thumbnail_download_does_not_report_a_normal_failure(proxy_required_but_missing):
-    from fast_domain.assets.services.youtube_thumbnail_sync_service import (
-        YoutubeThumbnailSyncService,
+    from fast_domain.assets.services.thumbnail_fetch_client import (
+        YoutubeThumbnailFetchClient,
     )
 
-    service = YoutubeThumbnailSyncService.__new__(YoutubeThumbnailSyncService)
+    client = YoutubeThumbnailFetchClient()
     with pytest.raises(ProxyRequiredError):
-        service._try_download(
+        client.fetch_one(
             "https://i.ytimg.com/vi/abc/hqdefault.jpg",
             allowed_hosts=["i.ytimg.com"],
             max_size=1024,

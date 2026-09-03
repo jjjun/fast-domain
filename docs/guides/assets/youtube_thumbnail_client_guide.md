@@ -41,6 +41,9 @@ OpenAPI スキーマに `ThumbnailSyncStatus` として出力されます（`enu
 3. `https://img.youtube.com/vi/{video_id}/hqdefault.jpg`
 4. `https://img.youtube.com/vi/{video_id}/mqdefault.jpg`
 
+サーバー側の実装は `src/fast_domain/assets/services/thumbnail_fetch_client.py` の
+`YoutubeThumbnailFetchClient.fetch`（フォールバック順は `YOUTUBE_THUMBNAIL_FALLBACKS`）を参照してください。
+
 ---
 
 ## 推奨されるクライアント実装

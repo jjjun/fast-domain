@@ -36,6 +36,8 @@ from fast_domain.assets.services.youtube_download_cleanup import (
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
+)
+from fast_domain.assets.services.youtube_download_errors import (
     YoutubeDownloadError,
     YoutubeDownloadFailureKind,
     sanitize_download_error,

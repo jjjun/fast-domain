@@ -14,6 +14,8 @@ from fast_domain.assets.models.asset_item_youtube import (
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
+)
+from fast_domain.assets.services.youtube_download_errors import (
     YoutubeDownloadError,
     YoutubeDownloadFailureKind,
     sanitize_download_error,

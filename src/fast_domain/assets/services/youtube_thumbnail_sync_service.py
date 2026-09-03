@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
-from urllib.parse import urlparse
+from typing import Optional
 
 from sqlalchemy.orm import Session, lazyload
 
@@ -37,23 +35,13 @@ from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
     rollback_mark_failure_and_return,
 )
-from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
-from fast_domain.egress.httpx_client import build_guarded_httpx_client
-from fast_domain.egress.proxy import ProxyRequiredError
-from fast_domain.egress.url_guard import (
-    validate_external_fetch_url,
-    validate_external_redirect_url,
+from fast_domain.assets.services.thumbnail_fetch_client import (
+    ThumbnailFetchInput,
+    YoutubeThumbnailFetchClient,
 )
+from fast_domain.config import config as fast_domain_config
 
 logger = logging.getLogger(__name__)
-
-# Fallback thumbnail resolution order
-YOUTUBE_THUMBNAIL_FALLBACKS = [
-    "maxresdefault",
-    "hqdefault",
-    "mqdefault",
-]
 
 
 class ThumbnailSyncResult:
@@ -65,12 +53,6 @@ class ThumbnailSyncResult:
         self.message = message
 
 
-@dataclass(frozen=True)
-class _ThumbnailDownloadInput:
-    video_id: str
-    thumbnail_url: str
-
-
 class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
     """Download and store YouTube thumbnails as local files."""
 
@@ -79,6 +61,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         session: Session,
         *,
         upload_root: Optional[Path] = None,
+        fetch_client: YoutubeThumbnailFetchClient | None = None,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
@@ -92,6 +75,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
                 or "."
             )
         )
+        self.fetch_client = fetch_client or YoutubeThumbnailFetchClient()
 
     def _sync_thumbnail_model(
         self,
@@ -104,7 +88,12 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             return self._finalize_thumbnail(youtube, None, None, force=force)
 
         try:
-            image_bytes = self._download_thumbnail(youtube)
+            image_bytes = self.fetch_client.fetch(
+                ThumbnailFetchInput(
+                    video_id=youtube.video_id,
+                    thumbnail_url=youtube.thumbnail_url,
+                )
+            )
         except Exception as exc:
             return self._finalize_thumbnail(youtube, None, exc, force=force)
         return self._finalize_thumbnail(youtube, image_bytes, None, force=force)
@@ -221,7 +210,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         for chunk_start in range(0, len(download_targets), chunk_size):
             chunk = download_targets[chunk_start : chunk_start + chunk_size]
             chunk_inputs = [
-                _ThumbnailDownloadInput(
+                ThumbnailFetchInput(
                     video_id=youtube.video_id,
                     thumbnail_url=youtube.thumbnail_url,
                 )
@@ -229,7 +218,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             ]
             chunk_outcomes = run_bounded_in_order(
                 chunk_inputs,
-                self._download_thumbnail,
+                self.fetch_client.fetch,
                 max_workers=parallelism,
             )
             for youtube, outcome in zip(chunk, chunk_outcomes):
@@ -390,115 +379,6 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             query = query.limit(limit)
 
         return [row.asset_item_id for row in query.all()]
-
-    def _download_thumbnail(
-        self,
-        youtube: Any,
-    ) -> bytes | None:
-        """Download thumbnail image bytes. Returns None if all attempts fail."""
-        allowed_hosts = fast_domain_config.assets.thumbnail_allowed_hosts
-        max_size = fast_domain_config.assets.thumbnail_max_size_bytes
-
-        # Try the stored thumbnail_url first
-        urls_to_try = [youtube.thumbnail_url]
-
-        # If it's a standard YouTube thumbnail URL, also try fallback resolutions
-        for resolution in YOUTUBE_THUMBNAIL_FALLBACKS:
-            fallback_url = (
-                f"https://img.youtube.com/vi/{youtube.video_id}/{resolution}.jpg"
-            )
-            if fallback_url not in urls_to_try:
-                urls_to_try.append(fallback_url)
-
-        for url in urls_to_try:
-            result = self._try_download(url, allowed_hosts=allowed_hosts, max_size=max_size)
-            if result is not None:
-                return result
-
-        return None
-
-    def _try_download(
-        self,
-        url: str,
-        *,
-        allowed_hosts: list[str],
-        max_size: int,
-    ) -> bytes | None:
-        """Try to download an image from a URL with security checks."""
-        try:
-            current_url = validate_external_fetch_url(
-                url,
-                allowed_hosts=allowed_hosts,
-                allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
-            )
-        except ValueError as exc:
-            parsed = urlparse(url)
-            logger.warning("Thumbnail download blocked for host %s: %s", parsed.hostname, exc)
-            return None
-
-        try:
-            with build_guarded_httpx_client(
-                profile=EGRESS_PROFILE_ASSETS,
-                timeout=15,
-                follow_redirects=False,
-                allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
-            ) as client:
-                for _ in range(fast_domain_config.assets.external_fetch_max_redirects + 1):
-                    with client.stream("GET", current_url) as response:
-                        if 300 <= response.status_code < 400:
-                            current_url = validate_external_redirect_url(
-                                base_url=current_url,
-                                location=response.headers.get("location") or "",
-                                allowed_hosts=allowed_hosts,
-                                allow_private_networks=(
-                                    fast_domain_config.assets.external_fetch_allow_private_networks
-                                ),
-                            )
-                            continue
-
-                        if response.status_code != 200:
-                            return None
-
-                        content_type = response.headers.get("content-type", "")
-                        if not content_type.startswith("image/"):
-                            logger.warning("Thumbnail rejected: content-type %s", content_type)
-                            return None
-
-                        chunks = []
-                        total = 0
-                        for chunk in response.iter_bytes(chunk_size=8192):
-                            total += len(chunk)
-                            if total > max_size:
-                                logger.warning(
-                                    "Thumbnail rejected: size exceeds %d bytes", max_size
-                                )
-                                return None
-                            chunks.append(chunk)
-                        break
-                else:
-                    logger.warning("Thumbnail rejected: too many redirects")
-                    return None
-
-            image_bytes = b"".join(chunks)
-
-            try:
-                validate_image_bytes(
-                    image_bytes,
-                    allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
-                )
-            except Exception as exc:
-                logger.warning("Thumbnail rejected: %s", exc)
-                return None
-
-            return image_bytes
-        except ProxyRequiredError:
-            # An operator misconfiguration. Swallowing it here would retry the
-            # fallback resolutions and burn the asset's retry budget as if
-            # YouTube had 404'd.
-            raise
-        except Exception as exc:
-            logger.debug("Thumbnail download failed for %s: %s", url, exc)
-            return None
 
     def _save_thumbnail(
         self,

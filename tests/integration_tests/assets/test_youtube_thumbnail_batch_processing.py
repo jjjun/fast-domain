@@ -52,7 +52,7 @@ def test_youtube_thumbnail_sync_service_syncs_a_mode_based_candidate_batch(
     ]
 
     service = YoutubeThumbnailSyncService(session=db_test)
-    monkeypatch.setattr(service, "_download_thumbnail", lambda youtube: b"fake image bytes")
+    monkeypatch.setattr(service.fetch_client, "fetch", lambda item: b"fake image bytes")
     monkeypatch.setattr(
         service,
         "_save_thumbnail",
@@ -81,7 +81,7 @@ def test_youtube_thumbnail_sync_service_batch_statement_count_is_bounded(
         _make_youtube_asset(db_test, video_id=f"batchvid{i:03d}")
 
     service = YoutubeThumbnailSyncService(session=db_test)
-    monkeypatch.setattr(service, "_download_thumbnail", lambda youtube: b"fake image bytes")
+    monkeypatch.setattr(service.fetch_client, "fetch", lambda item: b"fake image bytes")
     monkeypatch.setattr(
         service,
         "_save_thumbnail",

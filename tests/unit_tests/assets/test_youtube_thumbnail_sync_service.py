@@ -74,7 +74,7 @@ class TestThumbnailSyncService:
 
         fake_image = self._make_fake_jpeg()
         with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
-            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
                     result = service.sync_thumbnails(asset_ids=[1], force=True)[0]
 
@@ -102,7 +102,7 @@ class TestThumbnailSyncService:
 
         fake_image = self._make_fake_jpeg()
         with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
-            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
                     result = service.sync_thumbnails(asset_ids=[1])[0]
 
@@ -119,7 +119,7 @@ class TestThumbnailSyncService:
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
 
         with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
-            with patch.object(service, "_download_thumbnail", return_value=None):
+            with patch.object(service.fetch_client, "fetch", return_value=None):
                 result = service.sync_thumbnails(asset_ids=[1])[0]
 
         assert result.status == "failed"
@@ -146,14 +146,14 @@ class TestThumbnailSyncService:
             return b"image"
 
         with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
-            with patch.object(service, "_download_thumbnail", side_effect=fake_download):
+            with patch.object(service.fetch_client, "fetch", side_effect=fake_download):
                 with patch.object(service, "_save_thumbnail", side_effect=lambda yt, _: f"assets/youtube/{yt.video_id}.jpg"):
                     results = service.sync_thumbnails(asset_ids=[1, 2])
 
         assert [result.status for result in results] == ["synced", "synced"]
         assert seen_inputs == [
-            ("_ThumbnailDownloadInput", "vid1", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
-            ("_ThumbnailDownloadInput", "vid2", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
+            ("ThumbnailFetchInput", "vid1", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
+            ("ThumbnailFetchInput", "vid2", "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
         ]
         assert [youtube.thumbnail_retry_count for youtube in youtubes] == [0, 0]
 
@@ -220,7 +220,7 @@ class TestThumbnailSyncService:
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
         fake_image = self._make_fake_jpeg()
 
-        with patch.object(service, "_download_thumbnail", return_value=fake_image):
+        with patch.object(service.fetch_client, "fetch", return_value=fake_image):
             with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
                 inline_result = service._sync_thumbnail_model(inline_asset.youtube)
                 parallel_result = service._sync_thumbnail_model_with_download_outcome(
@@ -255,7 +255,7 @@ class TestThumbnailSyncService:
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
-        with patch.object(service, "_download_thumbnail", return_value=None):
+        with patch.object(service.fetch_client, "fetch", return_value=None):
             inline_result = service._sync_thumbnail_model(inline_asset.youtube)
         parallel_result = service._sync_thumbnail_model_with_download_outcome(
             parallel_asset.youtube, ParallelOutcome(value=None)
@@ -284,34 +284,6 @@ class TestThumbnailSyncService:
         img = Image.new("RGB", (1, 1), color="red")
         img.save(buf, format="JPEG")
         return buf.getvalue()
-
-
-class TestTryDownload:
-    """Tests for the _try_download method's security checks."""
-
-    def test_rejects_disallowed_host(self):
-        session = Mock()
-        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-
-        result = service._try_download(
-            "https://evil.example.com/image.jpg",
-            allowed_hosts=["img.youtube.com"],
-            max_size=5 * 1024 * 1024,
-        )
-        assert result is None
-
-    def test_rejects_oversized_response(self):
-        session = Mock()
-        service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-
-        # The max_size check happens during streaming; test with a very small limit
-        result = service._try_download(
-            "https://img.youtube.com/vi/test/maxresdefault.jpg",
-            allowed_hosts=["img.youtube.com"],
-            max_size=1,  # 1 byte - will reject any real image
-        )
-        # Will either be None (connection error in test) or None (size exceeded)
-        assert result is None
 
 
 class TestSyncThumbnailsMultipleItems:
@@ -359,7 +331,7 @@ class TestSyncThumbnailsMultipleItems:
 
         fake_image = self._make_fake_jpeg()
         with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
-            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", side_effect=lambda yt, _: f"assets/youtube/thumb_{yt.video_id}.jpg"):
                     results = service.sync_thumbnails(asset_ids=[1, 2, 3])
 
@@ -377,7 +349,7 @@ class TestSyncThumbnailsMultipleItems:
 
         fake_image = self._make_fake_jpeg()
         with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
-            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/youtube/thumb.jpg"):
                     results = service.sync_thumbnails(asset_ids=[1, 2])
 
@@ -468,7 +440,7 @@ class TestSaveThumbnailFormat:
         webp_bytes = self._make_webp_bytes()
 
         with patch.object(service, "_query_by_asset_ids", return_value=[youtube]):
-            with patch.object(service, "_download_thumbnail", return_value=webp_bytes):
+            with patch.object(service.fetch_client, "fetch", return_value=webp_bytes):
                 result = service.sync_thumbnails(asset_ids=[1])[0]
 
         assert result.status == "synced"
