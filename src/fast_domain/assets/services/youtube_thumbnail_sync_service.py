@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.models.asset_item_youtube import (
@@ -71,7 +71,7 @@ class _ThumbnailDownloadInput:
     thumbnail_url: str
 
 
-class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, ThumbnailSyncResult]):
+class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
     """Download and store YouTube thumbnails as local files."""
 
     def __init__(
@@ -172,20 +172,41 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             youtube_models = self._query_by_asset_ids(asset_ids)
             return self._sync_thumbnail_models(youtube_models, force=force)
 
-        youtube_models = self._query_sync_candidates(
+        candidate_ids = self._query_sync_candidates(
             mode=mode,
             limit=limit,
             force=force,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
         )
+        if normalize_parallelism(fast_domain_config.assets.thumbnail_sync_parallelism) <= 1:
+            return [self._process_one(asset_id, force=force) for asset_id in candidate_ids]
+
+        youtube_models = self._query_by_asset_ids(candidate_ids)
         return self._sync_thumbnail_models(youtube_models, force=force)
 
-    def _list_candidates(self, mode: str, limit: int) -> list[AssetItemYoutubeModel]:
+    def _list_candidates(self, mode: str, limit: int) -> list[int]:
         return self._query_sync_candidates(mode=mode, limit=limit)
 
-    def _process_one(self, item: AssetItemYoutubeModel, *, force: bool = False) -> ThumbnailSyncResult:
-        return self._sync_thumbnail_model(item, force=force)
+    def _load_sync_candidate(self, asset_id: int) -> AssetItemYoutubeModel | None:
+        """Load one candidate row fresh, skipping the unused `asset_item` eager load.
+
+        Candidate ids are gathered up front and each row is (re)loaded here,
+        right before it is processed, so a prior item's commit expiring the
+        session cannot leave this item's ORM instance stale (fast-domain#354).
+        """
+        return (
+            self.session.query(AssetItemYoutubeModel)
+            .options(lazyload(AssetItemYoutubeModel.asset_item))
+            .filter(AssetItemYoutubeModel.asset_item_id == asset_id)
+            .one_or_none()
+        )
+
+    def _process_one(self, item: int, *, force: bool = False) -> ThumbnailSyncResult:
+        youtube = self._load_sync_candidate(item)
+        if youtube is None:
+            return ThumbnailSyncResult(item, "not_found")
+        return self._sync_thumbnail_model(youtube, force=force)
 
     def sync_thumbnails_balanced(self, *, limit: int, force: bool = False) -> list[ThumbnailSyncResult]:
         """Sync thumbnails using a balanced mix of new and stale candidates."""
@@ -193,12 +214,13 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             return self.process_balanced(limit=limit, force=force)
         from fast_domain.utils.fetch import fetch_balanced
 
-        candidates = fetch_balanced(
+        candidate_ids = fetch_balanced(
             new_fn=lambda n: self._list_candidates("new", n),
             stale_fn=lambda n: self._list_candidates("stale", n),
             limit=limit,
         )
-        return self._sync_thumbnail_models(candidates, force=force)
+        youtube_models = self._query_by_asset_ids(candidate_ids)
+        return self._sync_thumbnail_models(youtube_models, force=force)
 
     def _query_by_asset_ids(
         self,
@@ -367,9 +389,18 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         force: bool = False,
         retry_after_days: int | None = None,
         max_retries: int | None = None,
-    ) -> list[AssetItemYoutubeModel]:
-        """Query youtube models that need thumbnail sync based on mode."""
-        query = self.session.query(AssetItemYoutubeModel)
+    ) -> list[int]:
+        """Query candidate `asset_item_id`s that need thumbnail sync based on mode.
+
+        Loading full models for the whole batch up front would leave them
+        sitting in the session's identity map across every later item's
+        commits; with `expire_on_commit=True` each of those commits expires
+        the rest of the batch too, forcing a re-SELECT (plus the `asset_item`
+        `selectin` load) the next time an already-expired item is touched.
+        Returning bare ids and loading each row in `_load_sync_candidate`
+        right before it is processed avoids that (fast-domain#354).
+        """
+        query = self.session.query(AssetItemYoutubeModel.asset_item_id)
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
@@ -393,7 +424,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         if limit is not None:
             query = query.limit(limit)
 
-        return query.all()
+        return [row.asset_item_id for row in query.all()]
 
     def _download_thumbnail(
         self,

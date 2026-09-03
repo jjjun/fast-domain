@@ -101,7 +101,8 @@ def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch, tmp_p
     service._progress_clock = lambda: 0.0
     service.download_client.download.side_effect = ProxyRequiredError("proxy required")
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
+    monkeypatch.setattr(service, "_load_download_candidate", lambda asset_id: youtube)
     monkeypatch.setattr(service, "_claim_for_processing", lambda model, *, force=False: True)
 
     with pytest.raises(ProxyRequiredError):
-        service._download_model(youtube)
+        service._download_model(youtube.asset_item_id)

@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import event
+
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -245,9 +247,12 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
 
         def download(self, youtube, *, mode, output_dir, on_progress=None):
             output_dir.mkdir(parents=True, exist_ok=True)
-            for i in range(5):
+            # Percent moves on every event so only the interval floor (not
+            # the percent-delta threshold) suppresses events 2-5: all five
+            # land within 0.4s, well under the 5s floor.
+            for i, percent in enumerate((10.0, 12.0, 14.0, 16.0, 18.0)):
                 if on_progress is not None:
-                    on_progress(10.0, "audio")
+                    on_progress(percent, "audio")
                 if i == 0:
                     self.observed_percent_after_first_event = (
                         youtube.download_progress_percent
@@ -278,8 +283,10 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
     assert result.status == "downloaded"
     assert client.observed_percent_after_first_event == 10.0
     assert client.observed_status_after_first_event == YoutubeDownloadStatus.PROCESSING
-    # processing-start commit, exactly one throttled progress write (5 events
-    # within 0.4s produce 1 write), and the final success commit.
+    # processing-start commit, exactly one throttled progress write (5
+    # moving-percent events within 0.4s, under the 5s floor, produce 1
+    # write via a raw UPDATE rather than an ORM attribute set), and the
+    # final success commit.
     assert commit_calls["count"] == 3
 
     db_test.refresh(youtube)
@@ -489,7 +496,7 @@ def test_youtube_download_service_orders_candidates_by_requested_at_then_asset_i
     service = YoutubeDownloadService(session=db_test)
     candidates = service._query_download_candidates(mode="new")
 
-    assert [c.asset_item_id for c in candidates] == [
+    assert candidates == [
         earliest.asset_item_id,
         first_tie.asset_item_id,
         second_tie.asset_item_id,
@@ -775,3 +782,72 @@ def test_youtube_download_service_refuses_active_lifecycle_states(
     assert service.delete_download(queued.asset_item_id).status == "skipped_queued"
     assert service.delete_download(processing.asset_item_id).status == "skipped_processing"
     assert service.delete_download(manual.asset_item_id).status == "skipped_manual"
+
+
+def test_youtube_download_service_batch_statement_count_is_bounded(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    """A multi-item batch must not re-SELECT (plus the `asset_item` `selectin`
+    load) on every later item's commit, and per-item progress writes must not
+    multiply that cost further (fast-domain#354).
+    """
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    items = 5
+    for i in range(items):
+        _make_youtube_asset(db_test, video_id=f"batchvid{i:03d}")
+
+    clock_state = {"now": 0.0}
+
+    def fake_clock() -> float:
+        return clock_state["now"]
+
+    writes_per_item = 5
+
+    class ProgressEmittingDownloadClient:
+        def download(self, youtube, *, mode, output_dir, on_progress=None):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            # Several progress events per item, each crossing both the
+            # interval floor and the percent-delta threshold, so every one
+            # is actually written.
+            for percent in (10.0, 30.0, 50.0, 70.0, 90.0):
+                if on_progress is not None:
+                    on_progress(percent, "audio")
+                clock_state["now"] += 5.1
+            path = output_dir / "audio.m4a"
+            path.write_bytes(b"audio bytes")
+            return YoutubeDownloadClientResult(audio_path=path)
+
+    service = YoutubeDownloadService(
+        session=db_test,
+        download_client=ProgressEmittingDownloadClient(),
+        progress_clock=fake_clock,
+    )
+
+    query_count = 0
+
+    def count_queries(*_args) -> None:
+        nonlocal query_count
+        query_count += 1
+
+    engine = db_test.bind
+    event.listen(engine, "before_cursor_execute", count_queries)
+    try:
+        results = service.download_assets(mode="new", limit=items)
+    finally:
+        event.remove(engine, "before_cursor_execute", count_queries)
+
+    assert len(results) == items
+    assert all(result.status == "downloaded" for result in results)
+    # Bounded and linear in `items`: a batch's per-item processing (and its
+    # progress writes) must not re-SELECT the rest of the still-pending
+    # batch, and progress writes are plain UPDATEs that touch no ORM
+    # attribute, so they add exactly one statement per write instead of
+    # reloading the row (plus its `selectin` relationship) beforehand. A
+    # reload-on-every-write regression would add roughly 2 extra statements
+    # per write (and, pre-fix, per later item in the batch too), which this
+    # bound has no room for.
+    assert query_count <= 3 + 7 * items + writes_per_item * items

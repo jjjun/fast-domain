@@ -11,7 +11,7 @@ from pathlib import Path
 from time import monotonic
 
 from sqlalchemy import and_, or_, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, lazyload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_youtube import (
@@ -153,24 +153,45 @@ class YoutubeDownloadService:
         max_retries: int | None = None,
     ) -> list[YoutubeDownloadResult]:
         if asset_ids:
-            youtube_models = self._query_by_asset_ids(asset_ids)
+            candidate_ids = list(asset_ids)
         else:
-            youtube_models = self._query_download_candidates(
+            candidate_ids = self._query_download_candidates(
                 mode=mode,
                 limit=limit,
                 force=force,
                 retry_after_days=retry_after_days,
                 max_retries=max_retries,
             )
-        return [self._download_model(youtube, force=force) for youtube in youtube_models]
+        results = []
+        for asset_id in candidate_ids:
+            result = self._download_model(asset_id, force=force)
+            if result is not None:
+                results.append(result)
+        return results
+
+    def _load_download_candidate(self, asset_id: int) -> AssetItemYoutubeModel | None:
+        """Load one candidate row fresh, skipping the unused `asset_item` eager load.
+
+        Candidate ids are gathered up front and each row is (re)loaded here,
+        right before it is processed, so a prior item's commit expiring the
+        session cannot leave this item's ORM instance stale (fast-domain#354).
+        """
+        return (
+            self.session.query(AssetItemYoutubeModel)
+            .options(lazyload(AssetItemYoutubeModel.asset_item))
+            .filter(AssetItemYoutubeModel.asset_item_id == asset_id)
+            .one_or_none()
+        )
 
     def _download_model(
         self,
-        youtube: AssetItemYoutubeModel,
+        asset_id: int,
         *,
         force: bool = False,
-    ) -> YoutubeDownloadResult:
-        asset_id = youtube.asset_item_id
+    ) -> YoutubeDownloadResult | None:
+        youtube = self._load_download_candidate(asset_id)
+        if youtube is None:
+            return None
 
         if not youtube.download_requested and not force:
             return YoutubeDownloadResult(asset_id, "skipped_not_requested")
@@ -294,13 +315,6 @@ class YoutubeDownloadService:
             file_deleted=file_deleted,
         )
 
-    def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemYoutubeModel]:
-        return (
-            self.session.query(AssetItemYoutubeModel)
-            .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
-            .all()
-        )
-
     def _claim_for_processing(
         self,
         youtube: AssetItemYoutubeModel,
@@ -367,20 +381,34 @@ class YoutubeDownloadService:
         self, youtube: AssetItemYoutubeModel
     ) -> Callable[[float, str], None]:
         throttle = YoutubeDownloadProgressThrottle(clock=self._progress_clock)
+        # Captured while `youtube` is still fresh (it was just claimed/refreshed)
+        # so a write never has to read the ORM instance itself: any commit,
+        # including a prior progress write's, expires it session-wide, and
+        # touching an expired attribute would re-SELECT the row plus its
+        # `selectin` relationship on every single write (fast-domain#354).
+        youtube_id = youtube.id
+        asset_id = youtube.asset_item_id
 
         def on_progress(percent: float, stage: str) -> None:
             if not throttle.should_write(percent, stage):
                 return
             try:
-                youtube.download_progress_percent = percent
-                youtube.download_progress_stage = stage
-                youtube.download_progress_updated_at = datetime.now(timezone.utc)
+                self.session.execute(
+                    update(AssetItemYoutubeModel)
+                    .where(AssetItemYoutubeModel.id == youtube_id)
+                    .values(
+                        download_progress_percent=percent,
+                        download_progress_stage=stage,
+                        download_progress_updated_at=datetime.now(timezone.utc),
+                    )
+                    .execution_options(synchronize_session=False)
+                )
                 self.session.commit()
             except Exception:
                 self.session.rollback()
                 logger.warning(
                     "Failed to persist YouTube download progress for asset %d",
-                    youtube.asset_item_id,
+                    asset_id,
                 )
                 return
             throttle.record_write(percent, stage)
@@ -414,8 +442,18 @@ class YoutubeDownloadService:
         force: bool = False,
         retry_after_days: int | None = None,
         max_retries: int | None = None,
-    ) -> list[AssetItemYoutubeModel]:
-        query = self.session.query(AssetItemYoutubeModel).filter(
+    ) -> list[int]:
+        """Return candidate `asset_item_id`s only.
+
+        Loading full models for the whole batch up front would leave them
+        sitting in the session's identity map across every later item's
+        commits; with `expire_on_commit=True` each of those commits expires
+        the rest of the batch too, forcing a re-SELECT (plus the `asset_item`
+        `selectin` load) the next time an already-expired item is touched.
+        Returning bare ids and loading each row in `_load_download_candidate`
+        right before it is processed avoids that (fast-domain#354).
+        """
+        query = self.session.query(AssetItemYoutubeModel.asset_item_id).filter(
             AssetItemYoutubeModel.download_requested.is_(True)
         )
         if mode == "new":
@@ -433,7 +471,7 @@ class YoutubeDownloadService:
             )
             if limit is not None:
                 query = query.limit(limit)
-            return query.all()
+            return [row.asset_item_id for row in query.all()]
 
         query = apply_retryable_mode_filters(
             query,
@@ -457,7 +495,7 @@ class YoutubeDownloadService:
         )
         if limit is not None:
             query = query.limit(limit)
-        return query.all()
+        return [row.asset_item_id for row in query.all()]
 
     def _store_outputs(
         self,

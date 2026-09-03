@@ -353,23 +353,17 @@ def test_youtube_thumbnail_failed_candidates_respect_retry_policy(db_test):
 
     service = YoutubeThumbnailSyncService(session=db_test)
 
-    ids = [
-        item.asset_item_id
-        for item in service._query_sync_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-        )
-    ]
-    forced_ids = [
-        item.asset_item_id
-        for item in service._query_sync_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-            force=True,
-        )
-    ]
+    ids = service._query_sync_candidates(
+        mode="failed",
+        retry_after_days=7,
+        max_retries=5,
+    )
+    forced_ids = service._query_sync_candidates(
+        mode="failed",
+        retry_after_days=7,
+        max_retries=5,
+        force=True,
+    )
 
     assert ids == [eligible.asset_item_id]
     assert {
@@ -419,23 +413,17 @@ def test_youtube_download_failed_candidates_respect_retry_policy(db_test):
 
     service = YoutubeDownloadService(session=db_test)
 
-    ids = [
-        item.asset_item_id
-        for item in service._query_download_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-        )
-    ]
-    forced_ids = [
-        item.asset_item_id
-        for item in service._query_download_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-            force=True,
-        )
-    ]
+    ids = service._query_download_candidates(
+        mode="failed",
+        retry_after_days=7,
+        max_retries=5,
+    )
+    forced_ids = service._query_download_candidates(
+        mode="failed",
+        retry_after_days=7,
+        max_retries=5,
+        force=True,
+    )
 
     assert ids == [eligible.asset_item_id]
     assert {
@@ -513,12 +501,9 @@ def test_stale_candidates_respect_service_specific_timestamps(db_test, monkeypat
             mode="stale",
         )
     ]
-    thumbnail_ids = [
-        item.asset_item_id
-        for item in YoutubeThumbnailSyncService(session=db_test)._query_sync_candidates(
-            mode="stale",
-        )
-    ]
+    thumbnail_ids = YoutubeThumbnailSyncService(session=db_test)._query_sync_candidates(
+        mode="stale",
+    )
 
     assert stale_site.asset_item_id in site_ids
     assert recent_site.asset_item_id not in site_ids

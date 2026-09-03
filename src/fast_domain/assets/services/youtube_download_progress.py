@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
-DEFAULT_MIN_INTERVAL_SECONDS = 2.0
+DEFAULT_MIN_INTERVAL_SECONDS = 5.0
 DEFAULT_MIN_PERCENT_DELTA = 1.0
 
 

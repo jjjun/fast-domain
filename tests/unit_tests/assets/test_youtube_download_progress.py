@@ -23,7 +23,7 @@ def test_throttle_writes_first_event_immediately():
     assert throttle.should_write(10.0, "audio") is True
 
 
-def test_throttle_suppresses_five_events_within_two_seconds_to_one_write():
+def test_throttle_suppresses_five_events_within_half_a_second_to_one_write():
     clock = _FakeClock()
     throttle = YoutubeDownloadProgressThrottle(clock=clock)
     writes = 0
@@ -43,9 +43,20 @@ def test_throttle_writes_after_interval_elapses_with_percent_movement():
     throttle.should_write(10.0, "audio")
     throttle.record_write(10.0, "audio")
 
-    clock.advance(2.0)
+    clock.advance(5.0)
 
     assert throttle.should_write(11.0, "audio") is True
+
+
+def test_throttle_withholds_write_before_the_five_second_floor_elapses():
+    clock = _FakeClock()
+    throttle = YoutubeDownloadProgressThrottle(clock=clock)
+    throttle.should_write(10.0, "audio")
+    throttle.record_write(10.0, "audio")
+
+    clock.advance(4.9)
+
+    assert throttle.should_write(15.0, "audio") is False
 
 
 def test_throttle_withholds_write_when_percent_has_not_moved_enough():
@@ -54,7 +65,7 @@ def test_throttle_withholds_write_when_percent_has_not_moved_enough():
     throttle.should_write(10.0, "audio")
     throttle.record_write(10.0, "audio")
 
-    clock.advance(2.0)
+    clock.advance(5.0)
 
     assert throttle.should_write(10.5, "audio") is False
 

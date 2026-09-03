@@ -157,7 +157,7 @@ additional fields so clients can render a progress indicator:
 - `download_progress_updated_at`: timestamp of the last recorded progress
   update.
 
-Writes are throttled: at most one write every 2 seconds, and only once the
+Writes are throttled: at most one write every 5 seconds, and only once the
 percent has moved by at least `1.0` since the last write, or the stage has
 changed. A format-selector fallback retry (see
 `youtube_download_fallback_format`) restarts the percent from the beginning
