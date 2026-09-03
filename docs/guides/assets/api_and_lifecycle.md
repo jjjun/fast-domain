@@ -568,6 +568,15 @@ Internal DB `storage_path` examples:
 
 This internal path is no longer part of the API contract.
 
+`YoutubeDownloadService` stages each `yt-dlp` download under
+`<upload_root>/.tmp/` (created on demand) instead of the system temp
+directory, so the final move into `<upload_root>/assets/youtube/` is a
+same-filesystem rename rather than a cross-filesystem copy. `.tmp` is a
+sibling of `assets/`, not nested under it, so it is not walked by asset
+filesystem stats or purge, both of which only ever touch DB-known
+`storage_path` values. Each download's temporary subdirectory is removed
+after the attempt, whether it succeeds or fails.
+
 ## Removed Endpoint
 
 The legacy direct file delivery endpoint has been removed:

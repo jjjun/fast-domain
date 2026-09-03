@@ -281,6 +281,14 @@ class YoutubeDlpDownloadClient:
         max_size = cfg.youtube_download_max_file_size_bytes
         if max_size is not None:
             command.extend(["--max-filesize", str(max_size)])
+        max_duration = cfg.youtube_download_max_duration_seconds
+        if max_duration is not None:
+            # `--break-match-filters` (rather than the non-breaking
+            # `--match-filter`) is required here: a plain match-filter skip is
+            # not an error, so yt-dlp would exit 0 with no output file and
+            # `classify_youtube_download_failure` would never run, leaving the
+            # row to retry forever instead of being disabled (fast-domain#349).
+            command.extend(["--break-match-filters", f"duration < {max_duration}"])
         command.extend(extra_args or [])
         command.extend(["--", youtube_url])
         return command
@@ -378,7 +386,13 @@ class YoutubeDlpDownloadClient:
         if returncode != 0:
             stderr_output = "".join(stderr_lines)
             combined_stdout = "\n".join(stdout_lines)
-            error_text = sanitize_download_error(stderr_output) or "yt-dlp download failed"
+            # `--break-match-filters` rejections are reported by yt-dlp on
+            # stdout only (no stderr output), so fall back to stdout here too
+            # or the stored error would just read "yt-dlp download failed".
+            error_text = (
+                sanitize_download_error(stderr_output or combined_stdout)
+                or "yt-dlp download failed"
+            )
             classified_output = sanitize_download_error(
                 "\n".join(part for part in (stderr_output, combined_stdout) if part),
                 max_length=None,
@@ -475,6 +489,7 @@ def classify_youtube_download_failure(value: str) -> YoutubeDownloadFailureKind:
             "video unavailable",
             "this video has been removed",
             "members-only",
+            "does not pass filter",
         )
     ):
         return YoutubeDownloadFailureKind.PERMANENT

@@ -30,6 +30,7 @@ Current fields:
 - `youtube_download_ffprobe_binary`
 - `youtube_download_timeout_seconds`
 - `youtube_download_max_file_size_bytes`
+- `youtube_download_max_duration_seconds`
 - `youtube_download_normal_format`
 - `youtube_download_audio_format`
 - `youtube_download_video_format`
@@ -91,7 +92,8 @@ AssetConfig(
     youtube_download_ffmpeg_binary="ffmpeg",
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
-    youtube_download_max_file_size_bytes=None,
+    youtube_download_max_file_size_bytes=4 * 1024**3,
+    youtube_download_max_duration_seconds=None,
     youtube_download_normal_format="bv*+ba/b",
     youtube_download_audio_format="bestaudio/best",
     youtube_download_video_format="bestvideo/best",
@@ -201,7 +203,23 @@ AssetConfig(
 `youtube_download_max_file_size_bytes`
 : Optional maximum size for each produced download file. When set, fast-domain
   passes the value to `yt-dlp --max-filesize` and also validates produced files
-  before storing them. `None` disables the size cap.
+  before storing them. `None` disables the size cap. The default is `4 * 1024**3`
+  (4 GiB); with no cap, an unexpectedly large source (for example a long live
+  stream) can otherwise fill the disk before the post-download size check runs,
+  since `yt-dlp` writes into `<upload_root>/.tmp` on the same volume as the
+  final asset storage (see [Storage Layout](./api_and_lifecycle.md#storage-layout)).
+  Set this to `None` explicitly to opt back into unlimited downloads.
+
+`youtube_download_max_duration_seconds`
+: Optional maximum source duration in seconds. When set, fast-domain passes
+  `yt-dlp --break-match-filters "duration < N"` so an oversize video is
+  rejected before any bytes are downloaded, instead of relying on
+  `youtube_download_max_file_size_bytes` after the fact. A rejection is
+  classified as a `permanent` failure (see
+  [Failed Task Retry Policy](#failed-task-retry-policy)), so the row is
+  disabled (`download_disabled_at`/`download_disabled_reason`) rather than
+  retried on the next `assets.youtube.download-failed` run. `None` (the
+  default) disables the duration check.
 
 `youtube_download_normal_format`
 : `yt-dlp` format selector for normal audio+video downloads.

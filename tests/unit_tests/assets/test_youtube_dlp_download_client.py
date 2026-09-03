@@ -97,6 +97,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
     monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
     monkeypatch.setattr(config.assets, "youtube_download_audio_ext", "m4a")
     monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
+    monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", None)
     output = tmp_path / "audio.m4a"
 
     def fake_popen(command, **kwargs):
@@ -138,6 +139,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-test")
     monkeypatch.setattr(config.assets, "youtube_download_container", "mp4")
     monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node-test")
+    monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", None)
     output = tmp_path / "download.mp4"
 
     def fake_popen(command, **kwargs):
@@ -198,6 +200,10 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
         ("ERROR: Video unavailable", YoutubeDownloadFailureKind.PERMANENT),
         ("ERROR: This video has been removed", YoutubeDownloadFailureKind.PERMANENT),
         ("ERROR: This is a members-only video", YoutubeDownloadFailureKind.PERMANENT),
+        (
+            "[info] some title does not pass filter (duration < 600), skipping ..",
+            YoutubeDownloadFailureKind.PERMANENT,
+        ),
         (
             "ERROR: Sign in to confirm you're not a bot\nERROR: Video unavailable",
             YoutubeDownloadFailureKind.BOT_CHECK,
@@ -423,6 +429,28 @@ def test_run_and_find_output_excludes_progress_lines_from_failure_classification
     assert error.value.kind == YoutubeDownloadFailureKind.GVS_FORBIDDEN
 
 
+def test_run_and_find_output_classifies_match_filter_rejection_as_permanent(tmp_path):
+    # `--break-match-filters` rejections are reported by yt-dlp only on
+    # stdout, with an empty stderr and a non-zero exit code.
+    stdout_lines = [
+        "[info] Some Title does not pass filter (duration < 600), skipping ..",
+        "Aborting remaining downloads",
+    ]
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(stdout_lines=stdout_lines, returncode=101),
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert error.value.kind == YoutubeDownloadFailureKind.PERMANENT
+    assert "does not pass filter" in str(error.value)
+
+
 def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
     monkeypatch.setattr(
         config.assets, "youtube_download_js_runtime", "node:/opt/node/bin/node"
@@ -435,6 +463,50 @@ def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
     )
 
     assert command[command.index("--js-runtimes") + 1] == "node:/opt/node/bin/node"
+
+
+def test_build_ytdlp_command_applies_default_max_filesize():
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "https://example.com/watch?v=1",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert command[command.index("--max-filesize") + 1] == "4294967296"
+
+
+def test_build_ytdlp_command_omits_max_filesize_when_explicitly_none(monkeypatch):
+    monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", None)
+
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "https://example.com/watch?v=1",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert "--max-filesize" not in command
+
+
+def test_build_ytdlp_command_adds_break_match_filters_for_max_duration(monkeypatch):
+    monkeypatch.setattr(config.assets, "youtube_download_max_duration_seconds", 600)
+
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "https://example.com/watch?v=1",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert command[command.index("--break-match-filters") + 1] == "duration < 600"
+
+
+def test_build_ytdlp_command_omits_break_match_filters_by_default():
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "https://example.com/watch?v=1",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert "--break-match-filters" not in command
 
 
 def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):

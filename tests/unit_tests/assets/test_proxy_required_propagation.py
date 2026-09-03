@@ -81,7 +81,7 @@ def test_screenshot_capture_does_not_swallow_it(proxy_required_but_missing):
         client.capture("https://example.com/")
 
 
-def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch):
+def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch, tmp_path):
     from unittest.mock import Mock
 
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadMode
@@ -97,6 +97,7 @@ def test_ytdlp_download_service_does_not_mark_a_proxy_failure(monkeypatch):
     service = YoutubeDownloadService.__new__(YoutubeDownloadService)
     service.session = Mock()
     service.download_client = Mock()
+    service.upload_root = tmp_path
     service._progress_clock = lambda: 0.0
     service.download_client.download.side_effect = ProxyRequiredError("proxy required")
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)

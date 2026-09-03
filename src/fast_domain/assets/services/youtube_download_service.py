@@ -187,8 +187,14 @@ class YoutubeDownloadService:
 
         try:
             mode = self._normalize_mode(youtube.download_mode)
+            # yt-dlp writes into `<upload_root>/.tmp` instead of the system
+            # temp directory so `_store_one`'s `shutil.move` into
+            # `<upload_root>/assets/...` is a same-filesystem rename rather
+            # than a copy across volumes (fast-domain#349).
+            tmp_root = self.upload_root / ".tmp"
+            tmp_root.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(
-                prefix="fast_domain_ytdlp_", ignore_cleanup_errors=True
+                dir=tmp_root, prefix="fast_domain_ytdlp_", ignore_cleanup_errors=True
             ) as temp_dir_name:
                 client_result = self.download_client.download(
                     youtube,

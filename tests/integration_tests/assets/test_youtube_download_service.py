@@ -116,6 +116,63 @@ def test_youtube_download_service_stores_audio_file(
     assert stored.read_bytes() == b"audio bytes"
 
 
+def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_cleans_up(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+
+    captured_output_dirs: list[Path] = []
+
+    class RecordingDownloadClient(FakeDownloadClient):
+        def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+            captured_output_dirs.append(output_dir)
+            assert output_dir.exists()
+            return super().download(
+                youtube, mode=mode, output_dir=output_dir, on_progress=on_progress
+            )
+
+    service = YoutubeDownloadService(session=db_test, download_client=RecordingDownloadClient())
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    assert result.status == "downloaded"
+    assert len(captured_output_dirs) == 1
+    assert captured_output_dirs[0].parent == configure_upload_dirs / ".tmp"
+    assert captured_output_dirs[0].exists() is False
+
+
+def test_youtube_download_service_removes_tmp_dir_after_failure(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+
+    captured_output_dirs: list[Path] = []
+
+    class RecordingFailingDownloadClient:
+        def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+            captured_output_dirs.append(output_dir)
+            raise RuntimeError("download failed")
+
+    service = YoutubeDownloadService(
+        session=db_test, download_client=RecordingFailingDownloadClient()
+    )
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    assert result.status == "failed"
+    assert len(captured_output_dirs) == 1
+    assert captured_output_dirs[0].parent == configure_upload_dirs / ".tmp"
+    assert captured_output_dirs[0].exists() is False
+
+
 def test_youtube_download_service_throttles_progress_writes_and_clears_on_success(
     db_test,
     configure_upload_dirs,
