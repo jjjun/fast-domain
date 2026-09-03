@@ -328,8 +328,8 @@ selections into multiple requests.
 `asset_item_job_logs` (`AssetItemJobLogModel`) is a per-asset audit log for the
 unstable background jobs that act on one asset at a time: YouTube downloads,
 YouTube thumbnail syncs, link screenshot syncs, and link site checks. It
-records terminal outcomes only — `succeeded`, `failed`, `skipped`, or
-`cancelled` — one row per attempt, written once the attempt finishes. Queued
+records terminal outcomes only — `succeeded`, `failed`, or `cancelled` — one
+row per attempt, written once the attempt finishes. Queued
 and processing transitions still live on the existing per-kind asset columns
 (`download_status`, `thumbnail_sync_status`, etc.); this table does not
 duplicate that in-flight state.
@@ -413,8 +413,8 @@ Two cases end a request without producing a job log row, both deliberate:
 - **Skips are not attempts.** `skipped_manual`, `skipped_disabled`,
   `skipped_not_requested`, `skipped_processing`, and `not_found` return
   without the caller touching the asset's download state, and write nothing.
-  The `skipped` status value is reserved on the model; no writer emits it
-  today.
+  A skip is not an attempt, so there is no `skipped` job log status: the
+  advertised values are `succeeded`, `failed`, and `cancelled` only.
 - **Enqueue failures never reach a worker.**
   `POST /assets/youtubes/{item_id}/download-request` marks the asset `failed`
   and returns `503` when the ARQ enqueue itself fails. No attempt ran, so no

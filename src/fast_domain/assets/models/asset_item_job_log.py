@@ -43,7 +43,7 @@ class AssetItemJobLogModel(BaseModelAuto, use_created_at=True):
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        info={"description": "Terminal outcome: succeeded, failed, skipped, cancelled"},
+        info={"description": "Terminal outcome: succeeded, failed, cancelled"},
     )
     source: Mapped[str] = mapped_column(
         String(32),
