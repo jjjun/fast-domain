@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,17 +10,20 @@ import pytest
 from fast_domain.auth.config import AuthConfig, GoogleSignupProfile
 from fast_domain.auth.ops import (
     KeyPairResult,
+    apply_rs256_key_files,
     build_auth_status,
     default_auth_audience,
     default_auth_issuer,
     default_auth_key_dir,
     default_auth_key_id,
     default_auth_package_name,
+    default_key_paths,
     format_diagnostics,
     format_hook_config_call_snippet,
     format_hook_config_snippet,
     format_status_lines,
     generate_rs256_keypair,
+    resolve_or_create_token_secret,
     run_auth_doctor,
 )
 
@@ -286,18 +290,18 @@ def test_format_hook_config_snippet_uses_path_references_not_key_material(tmp_pa
         )
     )
 
+    assert "from fast_domain.auth.ops import apply_rs256_key_files" in snippet
     assert "def apply_auth_rs256_config(config):" in snippet
     assert 'if config.package_name != "fast_domain":' not in snippet
     assert "from pathlib import Path" not in snippet
-    assert 'key_id = "test-key"' in snippet
-    assert 'private_key_path = key_dir / f"{key_id}-private.pem"' in snippet
-    assert 'public_key_path = key_dir / f"{key_id}-public.pem"' in snippet
-    assert "if not private_key_path.exists() or not public_key_path.exists():" in snippet
+    assert 'apply_rs256_key_files(config, key_id="test-key")' in snippet
     assert 'config.auth.access_token_issuer = "fast-domain-api"' in snippet
     assert 'config.auth.access_token_audience = "fast-domain-client"' in snippet
-    assert 'Path(config.data_path) / "secrets" / "auth"' in snippet
-    assert "config.auth.private_key" in snippet
-    assert "config.auth.public_key" in snippet
+    assert "-private.pem" not in snippet
+    assert "-public.pem" not in snippet
+    assert "Path(config.data_path)" not in snippet
+    assert "config.auth.private_key" not in snippet
+    assert "config.auth.public_key" not in snippet
     assert "BEGIN PRIVATE KEY" not in snippet
 
 
@@ -333,3 +337,115 @@ def test_default_auth_key_dir_uses_data_path():
     config = SimpleNamespace(data_path="C:/tmp/data")
 
     assert default_auth_key_dir(config) == Path("C:/tmp/data") / "secrets" / "auth"
+
+
+def test_default_key_paths_matches_default_auth_key_dir():
+    private_key_path, public_key_path = default_key_paths("C:/tmp/data", "test-key")
+
+    key_dir = default_auth_key_dir(SimpleNamespace(data_path="C:/tmp/data"))
+    assert private_key_path == key_dir / "test-key-private.pem"
+    assert public_key_path == key_dir / "test-key-public.pem"
+
+
+def test_format_hook_config_snippet_with_custom_key_dir_passes_key_dir_arg(tmp_path):
+    result = KeyPairResult(
+        private_key_path=tmp_path / "test-key-private.pem",
+        public_key_path=tmp_path / "test-key-public.pem",
+        key_id="test-key",
+    )
+
+    snippet = "\n".join(
+        format_hook_config_snippet(
+            result,
+            issuer="fast-domain-api",
+            audience="fast-domain-client",
+            use_default_key_dir=False,
+        )
+    )
+
+    assert f'key_dir="{tmp_path.as_posix()}"' in snippet
+    assert "-private.pem" not in snippet
+    assert "-public.pem" not in snippet
+
+
+def test_apply_rs256_key_files_sets_config_fields_and_returns_true(tmp_path):
+    generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+    config = _config(algorithm="HS256", private_key=None, public_key=None, key_id=None)
+
+    found = apply_rs256_key_files(config, key_id="test-key", key_dir=tmp_path)
+
+    assert found is True
+    assert config.auth.algorithm == "RS256"
+    assert config.auth.key_id == "test-key"
+    assert config.auth.private_key.startswith("-----BEGIN PRIVATE KEY-----")
+    assert config.auth.public_key.startswith("-----BEGIN PUBLIC KEY-----")
+
+
+def test_apply_rs256_key_files_is_noop_when_keys_are_missing(tmp_path):
+    config = _config(algorithm="HS256", private_key=None, public_key=None, key_id=None)
+
+    found = apply_rs256_key_files(config, key_id="missing-key", key_dir=tmp_path)
+
+    assert found is False
+    assert config.auth.algorithm == "HS256"
+    assert config.auth.private_key is None
+    assert config.auth.public_key is None
+    assert config.auth.key_id is None
+
+
+def test_apply_rs256_key_files_defaults_key_id_and_key_dir(tmp_path):
+    config = SimpleNamespace(
+        auth=AuthConfig(enable=True),
+        project_name="Fast Domain!",
+        exec_env="dev",
+        data_path=str(tmp_path),
+    )
+    now = datetime(2026, 5, 6, tzinfo=timezone.utc)
+    resolved_key_id = default_auth_key_id(config, now=now)
+    generate_rs256_keypair(out_dir=default_auth_key_dir(config), key_id=resolved_key_id)
+
+    found = apply_rs256_key_files(config, key_id=resolved_key_id)
+
+    assert found is True
+    assert config.auth.key_id == resolved_key_id
+
+
+def test_resolve_or_create_token_secret_prefers_env_var(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_TOKEN_SECRET", "from-env")
+
+    secret = resolve_or_create_token_secret(tmp_path, env_var="TEST_TOKEN_SECRET")
+
+    assert secret == "from-env"
+    assert not (tmp_path / "secrets" / "auth" / "token-secret.key").exists()
+
+
+def test_resolve_or_create_token_secret_creates_and_persists_file(tmp_path):
+    first = resolve_or_create_token_secret(tmp_path)
+    second = resolve_or_create_token_secret(tmp_path)
+
+    secret_path = tmp_path / "secrets" / "auth" / "token-secret.key"
+    assert first == second
+    assert secret_path.read_text(encoding="utf-8").strip() == first
+
+
+def test_resolve_or_create_token_secret_does_not_overwrite_existing_file(tmp_path):
+    secret_dir = tmp_path / "secrets" / "auth"
+    secret_dir.mkdir(parents=True)
+    secret_path = secret_dir / "token-secret.key"
+    secret_path.write_text("existing-secret", encoding="utf-8")
+
+    secret = resolve_or_create_token_secret(tmp_path)
+
+    assert secret == "existing-secret"
+    assert secret_path.read_text(encoding="utf-8") == "existing-secret"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_resolve_or_create_token_secret_creates_file_with_mode_0600(tmp_path):
+    import stat
+
+    resolve_or_create_token_secret(tmp_path)
+
+    secret_path = tmp_path / "secrets" / "auth" / "token-secret.key"
+    mode = stat.S_IMODE(secret_path.stat().st_mode)
+    assert mode == stat.S_IRUSR | stat.S_IWUSR

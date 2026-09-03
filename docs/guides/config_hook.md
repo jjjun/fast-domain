@@ -420,7 +420,7 @@ src/fast_domain/
 
 | ファイル | 関数 | 概要 |
 |---|---|---|
-| `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | RS256 鍵ファイルが存在すれば auth 設定を適用する |
+| `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | `fast_domain.auth.ops.apply_rs256_key_files()` で RS256 鍵ファイルを読み込み、存在すれば auth 設定を適用する |
 | `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
 | `config_hooks/docker_autostart.py` | `apply_docker_autostart_env_overrides(config)` | Docker auto-start と timeout を環境変数から上書きする |
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |

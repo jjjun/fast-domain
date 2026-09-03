@@ -140,16 +140,15 @@ def test_generate_rs256_keypair_task_prints_paths_not_key_material(monkeypatch, 
     assert "```:config_hook.py" in output
     assert output.rstrip().endswith("```")
     assert "from pathlib import Path" not in output
+    assert "from fast_domain.auth.ops import apply_rs256_key_files" in output
     assert "def apply_auth_rs256_config(config):" in output
-    assert 'private_key_path = key_dir / f"{key_id}-private.pem"' in output
-    assert 'public_key_path = key_dir / f"{key_id}-public.pem"' in output
+    assert 'apply_rs256_key_files(config, key_id="test-key")' in output
     assert 'if config.package_name == "auth":' in output
     assert "apply_auth_rs256_config(config)" in output
-    assert 'key_id = "test-key"' in output
     assert 'config.auth.access_token_issuer = "auth-api"' in output
     assert 'config.auth.access_token_audience = "auth-client"' in output
-    assert "config.auth.private_key" in output
-    assert "config.auth.public_key" in output
+    assert "-private.pem" not in output
+    assert "-public.pem" not in output
     assert "BEGIN PRIVATE KEY" not in output
 
 
@@ -234,8 +233,7 @@ def test_generate_rs256_keypair_task_reprints_template_for_existing_key_pair(
     assert "Add this to config_hook.py:" in output
     assert "```:config_hook.py" in output
     assert 'if config.package_name == "fast_domain":' in output
-    assert 'key_id = "test-key"' in output
-    assert 'private_key_path = key_dir / f"{key_id}-private.pem"' in output
+    assert 'apply_rs256_key_files(config, key_id="test-key")' in output
 
 
 def test_generate_rs256_keypair_task_exits_for_partial_existing_key_pair(

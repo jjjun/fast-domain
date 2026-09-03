@@ -24,6 +24,7 @@ from fast_domain.security_check import (
 from fast_domain.security_check.checks.ai import check_ai_mcp
 from fast_domain.security_check.checks.auth import (
     check_auth_flags,
+    check_auth_key_files,
     check_auth_production_safety,
 )
 from fast_domain.security_check.checks.cors import check_cors
@@ -166,6 +167,174 @@ def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
     assert "product-user" in profile_result.detail
 
 
+def test_auth_key_files_check_skips_when_algorithm_is_not_asymmetric(monkeypatch):
+    auth = AuthConfig(enable=True, algorithm="HS256")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path="C:/tmp/does-not-matter"),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert _statuses(results) == {"auth key files": "PASS"}
+    assert "skipped" in results[0].detail
+
+
+def test_auth_key_files_check_skips_when_auth_is_disabled(monkeypatch):
+    auth = AuthConfig(enable=False, algorithm="RS256")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path="C:/tmp/does-not-matter"),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert _statuses(results) == {"auth key files": "PASS"}
+    assert "skipped" in results[0].detail
+
+
+def test_auth_key_files_check_fails_on_missing_files(monkeypatch, tmp_path):
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "FAIL"
+    assert "missing key file" in results[0].detail
+
+
+def test_auth_key_files_check_warns_when_keys_are_inline_and_files_are_missing(
+    monkeypatch, tmp_path
+):
+    auth = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        key_id="test-key",
+        private_key="-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
+        public_key="-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n",
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "WARN"
+    assert "inline" in results[0].detail
+    assert "file permission checks skipped" in results[0].detail
+
+
+def _write_key_pair(tmp_path):
+    key_dir = tmp_path / "secrets" / "auth"
+    key_dir.mkdir(parents=True)
+    private_path = key_dir / "test-key-private.pem"
+    public_path = key_dir / "test-key-public.pem"
+    private_path.write_text("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n")
+    public_path.write_text("-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n")
+    return private_path, public_path
+
+
+def test_auth_key_files_check_fails_on_bad_pem_header(monkeypatch, tmp_path):
+    key_dir = tmp_path / "secrets" / "auth"
+    key_dir.mkdir(parents=True)
+    (key_dir / "test-key-private.pem").write_text("not a pem file")
+    (key_dir / "test-key-public.pem").write_text("-----BEGIN PUBLIC KEY-----\n")
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "FAIL"
+    assert "does not look like a PEM private key" in results[0].detail
+
+
+def test_auth_key_files_check_passes_with_correct_permissions(monkeypatch, tmp_path):
+    private_path, _public_path = _write_key_pair(tmp_path)
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+    monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth._posix_mode",
+        lambda path: 0o600 if path == private_path else 0o644,
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results == [pass_result("auth key files")]
+
+
+def test_auth_key_files_check_fails_on_world_readable_private_key(monkeypatch, tmp_path):
+    _write_key_pair(tmp_path)
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+    monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth._posix_mode",
+        lambda path: 0o644,
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "FAIL"
+    assert "group or other" in results[0].detail
+
+
+def test_auth_key_files_check_fails_on_group_writable_public_key(monkeypatch, tmp_path):
+    private_path, _public_path = _write_key_pair(tmp_path)
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+    monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth._posix_mode",
+        lambda path: 0o600 if path == private_path else 0o664,
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "FAIL"
+    assert "must not be writable by group" in results[0].detail
+
+
+def test_auth_key_files_check_skips_permission_checks_on_non_posix(monkeypatch, tmp_path):
+    _write_key_pair(tmp_path)
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+    monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", False)
+
+    results = check_auth_key_files(_context())
+
+    assert results == [
+        pass_result(
+            "auth key files",
+            "file permission checks are skipped on non-POSIX platforms",
+        )
+    ]
+
+
 def test_cors_reports_wildcard_failure_and_localhost_warning(monkeypatch):
     monkeypatch.setattr(
         "fast_domain.security_check.checks.cors.fast_domain_config",
@@ -266,4 +435,4 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
     }
 
     assert get_builtin_security_checks()
-    assert labels == {"auth production safety"}
+    assert labels == {"auth production safety", "auth key files"}

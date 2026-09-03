@@ -587,20 +587,13 @@ uv run invoke auth.generate-rs256-keypair \
 Example:
 
 ```python
-def apply_auth_rs256_config(config):
-    key_id = "fast_domain-dev-rs256-2026-05"
-    key_dir = Path(config.data_path) / "secrets" / "auth"
-    private_key_path = key_dir / f"{key_id}-private.pem"
-    public_key_path = key_dir / f"{key_id}-public.pem"
+from fast_domain.auth.ops import apply_rs256_key_files
 
-    if not private_key_path.exists() or not public_key_path.exists():
+def apply_auth_rs256_config(config):
+    if not apply_rs256_key_files(config, key_id="fast_domain-dev-rs256-2026-05"):
         return
 
     config.auth.enable = True
-    config.auth.algorithm = "RS256"
-    config.auth.private_key = private_key_path.read_text(encoding="utf-8")
-    config.auth.public_key = public_key_path.read_text(encoding="utf-8")
-    config.auth.key_id = key_id
     config.auth.access_token_issuer = "fast_domain-api"
     config.auth.access_token_audience = "fast_domain-client"
     config.auth.jwks_enabled = True
@@ -612,6 +605,22 @@ def hook_config(config):
         apply_auth_rs256_config(config)
     return config
 ```
+
+`apply_rs256_key_files(config, key_id=..., key_dir=...)` owns the exists-check,
+PEM read, and assignment of `config.auth.private_key` / `public_key` / `key_id`
+/ `algorithm`; it returns `False` (and leaves `config` untouched) when either
+key file is missing. `key_id` defaults to `default_auth_key_id(config)` and
+`key_dir` defaults to `default_auth_key_dir(config)`
+(`<config.data_path>/secrets/auth`). Project-specific policy such as issuer,
+audience, expiry, and JWKS path/cache-control stays in the project's hook, as
+shown above.
+
+The stable HMAC secret used for password-reset and verification tokens (see
+`config.auth.secret_key` above) can be produced the same way with
+`fast_domain.auth.ops.resolve_or_create_token_secret(data_path, env_var=...)`:
+it prefers the given environment variable when set, then an existing
+`<data_path>/secrets/auth/token-secret.key`, then generates and persists a new
+one with mode `0600` on POSIX.
 
 `auth.status` also displays the recommended algorithm for new integrations,
 recommended key directory, default `key_id`, and recommended issuer / audience.

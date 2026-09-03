@@ -1,7 +1,12 @@
+import os
+import stat
 from dataclasses import replace
+from pathlib import Path
 
 from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
+from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 from fast_domain.auth.normalization import normalize_role
+from fast_domain.auth.ops import default_auth_key_id, default_key_paths
 from fast_domain.config import config as fast_domain_config
 from fast_domain.security_check.context import (
     SecurityCheckContext,
@@ -12,6 +17,7 @@ from fast_domain.security_check.context import (
 )
 
 AUTH_ENABLED_LABEL = "auth is enabled in production"
+AUTH_KEY_FILES_LABEL = "auth key files"
 
 
 def _production_safety_error(
@@ -109,3 +115,94 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
     return results
+
+
+_IS_POSIX = os.name == "posix"
+
+
+def _posix_mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def check_auth_key_files(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    del ctx
+    auth = fast_domain_config.auth
+    algorithm = (auth.algorithm or "").upper()
+
+    if not auth.enable or not is_asymmetric_jwt_algorithm(algorithm):
+        return [
+            pass_result(
+                AUTH_KEY_FILES_LABEL,
+                "skipped: auth.enable is False or algorithm is not RS*",
+            )
+        ]
+
+    try:
+        key_id = auth.key_id or default_auth_key_id(fast_domain_config)
+        private_key_path, public_key_path = default_key_paths(
+            fast_domain_config.data_path, key_id
+        )
+    except ValueError as exc:
+        return [fail_result(AUTH_KEY_FILES_LABEL, str(exc))]
+
+    missing = [path.name for path in (private_key_path, public_key_path) if not path.exists()]
+    if missing:
+        if auth.private_key and auth.public_key:
+            return [
+                warn_result(
+                    AUTH_KEY_FILES_LABEL,
+                    "key material is set inline on config.auth, not loaded from "
+                    f"{', '.join(missing)}; file permission checks skipped",
+                )
+            ]
+        return [
+            fail_result(
+                AUTH_KEY_FILES_LABEL,
+                f"missing key file(s): {', '.join(missing)}",
+            )
+        ]
+
+    if "PRIVATE KEY-----" not in private_key_path.read_text(encoding="utf-8"):
+        return [
+            fail_result(
+                AUTH_KEY_FILES_LABEL,
+                f"{private_key_path.name} does not look like a PEM private key",
+            )
+        ]
+    if "PUBLIC KEY-----" not in public_key_path.read_text(encoding="utf-8"):
+        return [
+            fail_result(
+                AUTH_KEY_FILES_LABEL,
+                f"{public_key_path.name} does not look like a PEM public key",
+            )
+        ]
+
+    if not _IS_POSIX:
+        return [
+            pass_result(
+                AUTH_KEY_FILES_LABEL,
+                "file permission checks are skipped on non-POSIX platforms",
+            )
+        ]
+
+    private_mode = _posix_mode(private_key_path)
+    if private_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        return [
+            fail_result(
+                AUTH_KEY_FILES_LABEL,
+                f"{private_key_path.name} must not be readable or writable by "
+                f"group or other (mode {oct(private_mode)})",
+            )
+        ]
+
+    public_mode = _posix_mode(public_key_path)
+    if public_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        return [
+            fail_result(
+                AUTH_KEY_FILES_LABEL,
+                f"{public_key_path.name} must not be writable by group or "
+                f"other (mode {oct(public_mode)})",
+            )
+        ]
+
+    return [pass_result(AUTH_KEY_FILES_LABEL)]
