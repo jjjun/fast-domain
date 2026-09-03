@@ -37,7 +37,7 @@ def _is_in_project_env(resolved_path: str) -> bool:
     return True
 
 
-def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
+def yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
     try:
         version_date = datetime.strptime(version, "%Y.%m.%d").date()
     except ValueError:
@@ -130,7 +130,7 @@ def _collect_runtime_tool_info(
     )
     normalized_version = _normalized_version_text(output, name=name)
     detected_version = _version_from_output(output, name=name)
-    age = _yt_dlp_version_age_days(output) if name == "yt-dlp" else None
+    age = yt_dlp_version_age_days(output) if name == "yt-dlp" else None
     if completed.returncode != 0:
         return RuntimeToolInfo(
             name,

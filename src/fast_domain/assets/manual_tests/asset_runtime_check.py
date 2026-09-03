@@ -26,7 +26,6 @@ DEFAULT_PROJECT_CONFIG_HOOKS = {
 }
 FILE_BACKED_TYPES = {"audio", "image", "video"}
 VERIFY_SUPPORTED_TYPES = {"audio", "video"}
-YT_DLP_STALE_VERSION_DAYS = 90
 
 
 @dataclass(frozen=True)
@@ -48,6 +47,7 @@ class RuntimeContext:
     execute_verify_assets: Callable[..., dict[str, Any]]
     collect_verification_ffprobe_info: Callable[[], Any]
     collect_youtube_download_info: Callable[[], Any]
+    yt_dlp_stale_version_days: int
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,7 @@ def _get_runtime_context() -> RuntimeContext:
         execute_verify_assets=task_module._execute_verify_assets,
         collect_verification_ffprobe_info=runtime_info_module.collect_verification_ffprobe_info,
         collect_youtube_download_info=runtime_info_module.collect_youtube_download_info,
+        yt_dlp_stale_version_days=runtime_info_module.YT_DLP_STALE_VERSION_DAYS,
     )
     return _RUNTIME_CONTEXT
 
@@ -245,7 +246,7 @@ def print_runtime_info(*, json_output: bool = False) -> None:
         )
     if (
         yt_dlp.version_age_days is not None
-        and yt_dlp.version_age_days > YT_DLP_STALE_VERSION_DAYS
+        and yt_dlp.version_age_days > runtime.yt_dlp_stale_version_days
     ):
         print(
             "  WARNING             : yt-dlp is "

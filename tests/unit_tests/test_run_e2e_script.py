@@ -124,7 +124,7 @@ def test_run_e2e_cases_starts_worker_only_around_the_youtube_case(monkeypatch) -
 
     monkeypatch.setattr(run_e2e, "start_worker", fake_start_worker)
     monkeypatch.setattr(run_e2e, "wait_for_worker_startup", lambda *args, **kwargs: None)
-    monkeypatch.setattr(run_e2e, "stop_worker", lambda _worker: events.append("stop_worker"))
+    monkeypatch.setattr(run_e2e, "stop_process", lambda _worker: events.append("stop_worker"))
 
     def fake_main(module_name):
         def _main(_args):
@@ -178,6 +178,7 @@ def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys
         process=Process(),
         log_path="server.log",
         log_file=SimpleNamespace(close=lambda: None),
+        label="server",
     )
 
     def fail_e2e_cases(_cases, **_kwargs):

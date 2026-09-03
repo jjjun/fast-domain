@@ -5,6 +5,7 @@ from datetime import date
 
 import pytest
 
+from fast_domain.scripts import _asset_e2e_client
 from fast_domain.scripts import youtube_asset_download_e2e as script
 from fast_domain.scripts._asset_e2e_client import CheckFailure as ClientCheckFailure
 from fast_domain.scripts._asset_e2e_client import (
@@ -67,7 +68,7 @@ def test_config_from_args_prefers_explicit_youtube_url() -> None:
 
 
 def test_ytdlp_version_age_days_parses_release_date() -> None:
-    assert script._yt_dlp_version_age_days(
+    assert script.yt_dlp_version_age_days(
         "2026.01.01", today=date(2026, 4, 2)
     ) == 91
 
@@ -112,7 +113,7 @@ def test_ensure_youtube_download_ready_rejects_stale_ytdlp(monkeypatch) -> None:
             "get": lambda self, *_args, **_kwargs: response,
         },
     )()
-    monkeypatch.setattr(script, "_yt_dlp_version_age_days", lambda _version: 91)
+    monkeypatch.setattr(script, "yt_dlp_version_age_days", lambda _version: 91)
 
     with pytest.raises(script.CheckFailure, match="update yt-dlp"):
         script.ensure_youtube_download_ready(client)
@@ -529,14 +530,21 @@ def test_cleanup_asset_after_failure_soft_deletes_and_purges(monkeypatch: pytest
     calls: list[tuple[str, int]] = []
 
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "soft_delete_asset",
         lambda client, *, asset_id: calls.append(("soft_delete", asset_id)),
     )
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "purge_asset",
-        lambda client, *, asset_id: calls.append(("purge", asset_id)),
+        lambda client, *, asset_id: {"retention_days": 0, "results": []},
+    )
+    monkeypatch.setattr(
+        _asset_e2e_client,
+        "verify_purge_result",
+        lambda result, *, asset_id, require_file_deleted=True: calls.append(
+            ("purge", asset_id)
+        ),
     )
 
     script.cleanup_asset_after_failure(
@@ -549,16 +557,68 @@ def test_cleanup_asset_after_failure_soft_deletes_and_purges(monkeypatch: pytest
     assert calls == [("soft_delete", 10), ("purge", 10)]
 
 
+def test_cleanup_asset_after_failure_does_not_require_file_deleted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        _asset_e2e_client, "soft_delete_asset", lambda client, *, asset_id: None
+    )
+    monkeypatch.setattr(
+        _asset_e2e_client,
+        "purge_asset",
+        lambda client, *, asset_id: {
+            "retention_days": 0,
+            "results": [
+                {"asset_id": asset_id, "status": "purged", "file_deleted": False}
+            ],
+        },
+    )
+
+    script.cleanup_asset_after_failure(
+        object(),
+        _check_config(),
+        asset_id=10,
+        soft_deleted=False,
+    )
+
+
+def test_cleanup_asset_still_requires_file_deleted_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        _asset_e2e_client, "soft_delete_asset", lambda client, *, asset_id: None
+    )
+    monkeypatch.setattr(
+        _asset_e2e_client,
+        "purge_asset",
+        lambda client, *, asset_id: {
+            "retention_days": 0,
+            "results": [
+                {"asset_id": asset_id, "status": "purged", "file_deleted": False}
+            ],
+        },
+    )
+
+    with pytest.raises(ClientCheckFailure, match="file_deleted=true"):
+        _asset_e2e_client.cleanup_asset(
+            object(),
+            asset_id=10,
+            soft_deleted=False,
+            purge=True,
+            keep_on_failure=False,
+        )
+
+
 def test_cleanup_asset_after_failure_respects_keep_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, int]] = []
 
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "soft_delete_asset",
         lambda client, *, asset_id: calls.append(("soft_delete", asset_id)),
     )
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "purge_asset",
         lambda client, *, asset_id: calls.append(("purge", asset_id)),
     )

@@ -435,6 +435,7 @@ def test_print_runtime_info_reports_verification_and_youtube_ffprobe(monkeypatch
                 ),
             ],
         ),
+        yt_dlp_stale_version_days=90,
     )
     monkeypatch.setattr(asset_runtime_check, "_get_runtime_context", lambda: runtime)
 

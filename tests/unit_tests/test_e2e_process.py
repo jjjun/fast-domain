@@ -76,7 +76,7 @@ def test_wait_for_worker_startup_raises_on_early_exit(tmp_path) -> None:
         _e2e_process.wait_for_worker_startup(Process(), log_path=log_path, grace_seconds=1.0)
 
 
-def test_stop_worker_tree_kills_on_windows(monkeypatch) -> None:
+def test_stop_process_tree_kills_on_windows_for_worker(monkeypatch) -> None:
     calls = []
 
     class Process:
@@ -95,8 +95,10 @@ def test_stop_worker_tree_kills_on_windows(monkeypatch) -> None:
         lambda command, **_kwargs: calls.append(("run", command)),
     )
 
-    _e2e_process.stop_worker(
-        SimpleNamespace(process=Process(), log_file=SimpleNamespace(close=lambda: None))
+    _e2e_process.stop_process(
+        SimpleNamespace(
+            process=Process(), log_file=SimpleNamespace(close=lambda: None), label="arq worker"
+        )
     )
 
     assert calls[0] == ("run", ["taskkill", "/PID", "456", "/T", "/F"])
@@ -126,7 +128,7 @@ def test_start_server_disables_reload_and_uses_base_url_port(monkeypatch, tmp_pa
     assert captured["env"]["FAST_DOMAIN_SERVER_PORT"] == "8111"
 
 
-def test_stop_server_tree_kills_on_windows(monkeypatch) -> None:
+def test_stop_process_tree_kills_on_windows_for_server(monkeypatch) -> None:
     calls = []
 
     class Process:
@@ -145,8 +147,10 @@ def test_stop_server_tree_kills_on_windows(monkeypatch) -> None:
         lambda command, **_kwargs: calls.append(("run", command)),
     )
 
-    _e2e_process.stop_server(
-        SimpleNamespace(process=Process(), log_file=SimpleNamespace(close=lambda: None))
+    _e2e_process.stop_process(
+        SimpleNamespace(
+            process=Process(), log_file=SimpleNamespace(close=lambda: None), label="server"
+        )
     )
 
     assert calls[0] == ("run", ["taskkill", "/PID", "123", "/T", "/F"])

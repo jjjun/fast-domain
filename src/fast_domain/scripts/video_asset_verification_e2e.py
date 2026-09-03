@@ -22,13 +22,14 @@ import httpx
 from fast_domain.config import config as fast_domain_config
 from fast_domain.scripts._asset_e2e_client import (
     CheckFailure,
+    fetch_runtime_info,
     get_asset_item,
     login,
     probe_media_url,
-    purge_asset,
     run_task_sync,
-    soft_delete_asset,
-    verify_purge_result,
+)
+from fast_domain.scripts._asset_e2e_client import (
+    cleanup_asset as _cleanup_asset,
 )
 from fast_domain.scripts._asset_e2e_client import (
     item as _item,
@@ -38,6 +39,11 @@ from fast_domain.scripts._asset_e2e_client import (
 )
 from fast_domain.scripts._asset_e2e_client import (
     require_status as _require_status,
+)
+from fast_domain.scripts._e2e_cli import (
+    add_common_e2e_arguments,
+    parse_choice_list,
+    run_e2e_main,
 )
 
 CASE_NAMES = (
@@ -95,45 +101,20 @@ def fixture_paths(root: Path) -> FixturePaths:
 
 
 def parse_cases(raw_cases: str) -> list[str]:
-    normalized = [case.strip() for case in raw_cases.split(",") if case.strip()]
-    if not normalized:
-        raise argparse.ArgumentTypeError("at least one case is required")
-    expanded: list[str] = []
-    for case in normalized:
-        values = CASE_NAMES if case == "all" else (case,)
-        for value in values:
-            if value not in CASE_NAMES:
-                choices = ", ".join((*CASE_NAMES, "all"))
-                raise argparse.ArgumentTypeError(
-                    f"invalid case: {value}; choices: {choices}"
-                )
-            if value not in expanded:
-                expanded.append(value)
-    return expanded
+    return parse_choice_list(raw_cases, choices=CASE_NAMES, label="case")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    default_port = fast_domain_config.server_port or "8110"
     parser = argparse.ArgumentParser(
         description=(
             "Run a manual API E2E check for video asset metadata verification. "
             "Start the fast-domain API server before running this script."
         )
     )
-    parser.add_argument(
-        "--base-url",
-        default=f"http://localhost:{default_port}",
-        help="fast-domain API base URL",
-    )
-    parser.add_argument(
-        "--email",
-        default=fast_domain_config.auth.default_admin_email,
-        help="admin email for /auth/login",
-    )
-    parser.add_argument(
-        "--password",
-        default=fast_domain_config.auth.default_admin_password,
-        help="admin password for /auth/login",
+    add_common_e2e_arguments(
+        parser,
+        title_prefix="fast-domain video verification e2e",
+        timeout_seconds=60 * 10,
     )
     parser.add_argument(
         "--fixture-dir",
@@ -149,33 +130,6 @@ def build_parser() -> argparse.ArgumentParser:
             "comma-separated cases: omitted-video,wrong-video,mixed-video,"
             "audio-image,unsupported-video,all"
         ),
-    )
-    parser.add_argument(
-        "--title-prefix",
-        default="fast-domain video verification e2e",
-        help="title prefix for temporary assets",
-    )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=60 * 10,
-        help="HTTP timeout in seconds",
-    )
-    parser.add_argument(
-        "--media-probe-bytes",
-        type=int,
-        default=4096,
-        help="maximum bytes to read from each media endpoint",
-    )
-    parser.add_argument(
-        "--skip-purge",
-        action="store_true",
-        help="stop after soft delete without running assets.purge",
-    )
-    parser.add_argument(
-        "--keep-on-failure",
-        action="store_true",
-        help="leave created assets untouched when a check fails",
     )
     parser.add_argument(
         "--no-generate-fixtures",
@@ -346,16 +300,12 @@ def ensure_fixtures(paths: FixturePaths, *, generate: bool, ffmpeg_binary: str) 
 
 
 def ensure_assets_ready(client: httpx.Client) -> None:
-    response = client.get("/info", params={"include_assets_fs": "false"})
-    _require_status(response, 200, label="runtime info")
-    data = _json(response, label="runtime info")
-    app_info = data.get("app", {}) if isinstance(data.get("app"), dict) else {}
-    assets_info = data.get("assets", {}) if isinstance(data.get("assets"), dict) else {}
+    assets_info, root_path = fetch_runtime_info(client)
     if assets_info.get("enabled") is not True or assets_info.get("status") != "ok":
         raise CheckFailure(
             "Assets runtime is not ready: "
             f"enabled={assets_info.get('enabled')} status={assets_info.get('status')} "
-            f"base_url={client.base_url} app.root_path={app_info.get('root_path', '')}"
+            f"base_url={client.base_url} app.root_path={root_path}"
         )
 
 
@@ -496,17 +446,13 @@ def cleanup_asset(
     asset_id: int,
     soft_deleted: bool,
 ) -> bool:
-    if config.keep_on_failure:
-        return soft_deleted
-    if not soft_deleted:
-        soft_delete_asset(client, asset_id=asset_id)
-        soft_deleted = True
-        print(f"      soft-deleted asset_id={asset_id}")
-    if config.purge:
-        purge_result = purge_asset(client, asset_id=asset_id)
-        verify_purge_result(purge_result, asset_id=asset_id)
-        print(f"      purged asset_id={asset_id}")
-    return soft_deleted
+    return _cleanup_asset(
+        client,
+        asset_id=asset_id,
+        soft_deleted=soft_deleted,
+        purge=config.purge,
+        keep_on_failure=config.keep_on_failure,
+    )
 
 
 def register_asset(asset_ids: list[int], asset_id: int) -> int:
@@ -721,29 +667,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     config = config_from_args(args)
-
-    try:
-        run_check(config)
-    except CheckFailure as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        if config.keep_on_failure:
-            print("Created assets were kept for debugging.", file=sys.stderr)
-        return 1
-    except httpx.ConnectError as exc:
-        print(
-            f"ERROR: could not connect to {config.base_url}. "
-            "Start the fast-domain API server first, or pass --base-url for the running server.",
-            file=sys.stderr,
-        )
-        print(f"DETAIL: {exc}", file=sys.stderr)
-        return 1
-    except httpx.RequestError as exc:
-        print(f"ERROR: HTTP request failed for {config.base_url}: {exc}", file=sys.stderr)
-        return 1
-    except KeyboardInterrupt:
-        print("Interrupted.", file=sys.stderr)
-        return 130
-    return 0
+    return run_e2e_main(
+        run_check, config, kept_message="Created assets were kept for debugging."
+    )
 
 
 if __name__ == "__main__":

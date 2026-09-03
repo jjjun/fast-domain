@@ -62,16 +62,30 @@ def item(data: dict[str, Any], *, label: str) -> dict[str, Any]:
     return result
 
 
-def login(client: httpx.Client, *, email: str, password: str) -> None:
-    response = client.post(
+def post_login(client: httpx.Client, *, email: str, password: str) -> httpx.Response:
+    return client.post(
         "/auth/login",
         data={"username": email, "password": password},
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
+
+
+def login(client: httpx.Client, *, email: str, password: str) -> None:
+    response = post_login(client, email=email, password=password)
     require_status(response, 200, label="login")
     access_token = json_object(response, label="login").get("access_token")
     if isinstance(access_token, str) and access_token:
         client.headers["Authorization"] = f"Bearer {access_token}"
+
+
+def fetch_runtime_info(client: httpx.Client) -> tuple[dict[str, Any], str]:
+    """Fetch `/info` and return (assets_info, app.root_path)."""
+    response = client.get("/info", params={"include_assets_fs": "false"})
+    require_status(response, 200, label="runtime info")
+    data = json_object(response, label="runtime info")
+    app_info = data.get("app", {}) if isinstance(data.get("app"), dict) else {}
+    assets_info = data.get("assets", {}) if isinstance(data.get("assets"), dict) else {}
+    return assets_info, app_info.get("root_path", "")
 
 
 def run_task_sync(
@@ -156,7 +170,9 @@ def purge_asset(client: httpx.Client, *, asset_id: int) -> dict[str, Any]:
     return parse_json_stdout(str(data.get("stdout", "")))
 
 
-def verify_purge_result(result: dict[str, Any], *, asset_id: int) -> None:
+def verify_purge_result(
+    result: dict[str, Any], *, asset_id: int, require_file_deleted: bool = True
+) -> None:
     if result.get("retention_days") != 0:
         raise CheckFailure(f"purge did not use retention_days=0: {result}")
     matching = [
@@ -168,5 +184,29 @@ def verify_purge_result(result: dict[str, Any], *, asset_id: int) -> None:
         raise CheckFailure(f"purge result did not include asset_id={asset_id}: {result}")
     if matching[0].get("status") != "purged":
         raise CheckFailure(f"asset_id={asset_id} was not purged: {matching[0]}")
-    if matching[0].get("file_deleted") is not True:
+    if require_file_deleted and matching[0].get("file_deleted") is not True:
         raise CheckFailure(f"asset_id={asset_id} did not report file_deleted=true")
+
+
+def cleanup_asset(
+    client: httpx.Client,
+    *,
+    asset_id: int,
+    soft_deleted: bool,
+    purge: bool,
+    keep_on_failure: bool,
+    require_file_deleted: bool = True,
+) -> bool:
+    if keep_on_failure:
+        return soft_deleted
+    if not soft_deleted:
+        soft_delete_asset(client, asset_id=asset_id)
+        soft_deleted = True
+        print(f"      soft-deleted asset_id={asset_id}")
+    if purge:
+        purge_result = purge_asset(client, asset_id=asset_id)
+        verify_purge_result(
+            purge_result, asset_id=asset_id, require_file_deleted=require_file_deleted
+        )
+        print(f"      purged asset_id={asset_id}")
+    return soft_deleted

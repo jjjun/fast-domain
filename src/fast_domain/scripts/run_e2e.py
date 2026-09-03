@@ -11,17 +11,16 @@ from typing import Callable, Sequence
 import httpx
 
 from fast_domain.config import config as fast_domain_config
+from fast_domain.scripts._asset_e2e_client import post_login
 from fast_domain.scripts._e2e_process import (
-    ManagedServer,
-    ManagedWorker,
+    ManagedProcess,
     OrchestrationFailure,
-    _listening_process_id,
-    _parse_host_port,
     is_server_reachable,
+    listening_process_id,
+    parse_host_port,
     start_server,
     start_worker,
-    stop_server,
-    stop_worker,
+    stop_process,
     wait_for_port_release,
     wait_for_server,
     wait_for_worker_startup,
@@ -195,11 +194,7 @@ def login_succeeds(
             timeout=timeout_seconds,
             follow_redirects=True,
         ) as client:
-            response = client.post(
-                "/auth/login",
-                data={"username": email, "password": password},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
+            response = post_login(client, email=email, password=password)
     except httpx.RequestError as exc:
         raise OrchestrationFailure(f"admin login request failed: {exc}") from exc
     if response.status_code == 200:
@@ -271,7 +266,7 @@ def run_e2e_cases(
 ) -> None:
     for index, case in enumerate(cases, start=1):
         print(f"[{index}/{len(cases)}] running {case.name} E2E")
-        managed_worker: ManagedWorker | None = None
+        managed_worker: ManagedProcess | None = None
         if manage_worker and case_needs_arq_worker(case):
             print(f"starting arq worker: {fast_domain_config.arq.worker_module}")
             managed_worker = start_worker(config)
@@ -290,7 +285,7 @@ def run_e2e_cases(
             print(f"[{index}/{len(cases)}] completed {case.name} E2E")
         finally:
             if managed_worker is not None:
-                stop_worker(managed_worker)
+                stop_process(managed_worker)
                 print("arq worker stopped")
 
 
@@ -301,7 +296,7 @@ def run(config: RunConfig) -> None:
         run_e2e_cases(cases, config=config)
         return
 
-    managed_server: ManagedServer | None = None
+    managed_server: ManagedProcess | None = None
     started_server = False
 
     print(f"base_url={config.base_url}")
@@ -317,7 +312,7 @@ def run(config: RunConfig) -> None:
                 file=sys.stderr,
             )
         else:
-            host, port = _parse_host_port(config.base_url)
+            host, port = parse_host_port(config.base_url)
             print(f"starting API server for {host}:{port}")
             managed_server = start_server(config)
             started_server = True
@@ -347,11 +342,11 @@ def run(config: RunConfig) -> None:
         raise
     finally:
         if managed_server is not None and started_server:
-            stop_server(managed_server)
+            stop_process(managed_server)
             print("server stopped")
             if not wait_for_port_release(config.base_url):
-                _, port = _parse_host_port(config.base_url)
-                pid = _listening_process_id(port)
+                _, port = parse_host_port(config.base_url)
+                pid = listening_process_id(port)
                 pid_detail = f" pid={pid}" if pid is not None else ""
                 print(
                     f"WARNING: server teardown left port {port} listening{pid_detail}",

@@ -4,6 +4,7 @@ import argparse
 
 import pytest
 
+from fast_domain.scripts import _asset_e2e_client
 from fast_domain.scripts import video_asset_verification_e2e as script
 from fast_domain.scripts._asset_e2e_client import parse_json_stdout
 
@@ -108,19 +109,21 @@ def test_cleanup_asset_soft_deletes_and_purges(monkeypatch: pytest.MonkeyPatch) 
     calls: list[tuple[str, int]] = []
 
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "soft_delete_asset",
         lambda client, *, asset_id: calls.append(("soft_delete", asset_id)),
     )
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "purge_asset",
         lambda client, *, asset_id: {"retention_days": 0, "results": []},
     )
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "verify_purge_result",
-        lambda result, *, asset_id: calls.append(("purge", asset_id)),
+        lambda result, *, asset_id, require_file_deleted=True: calls.append(
+            ("purge", asset_id)
+        ),
     )
 
     soft_deleted = script.cleanup_asset(
@@ -138,12 +141,12 @@ def test_cleanup_asset_respects_keep_on_failure(monkeypatch: pytest.MonkeyPatch)
     calls: list[tuple[str, int]] = []
 
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "soft_delete_asset",
         lambda client, *, asset_id: calls.append(("soft_delete", asset_id)),
     )
     monkeypatch.setattr(
-        script,
+        _asset_e2e_client,
         "purge_asset",
         lambda client, *, asset_id: calls.append(("purge", asset_id)),
     )

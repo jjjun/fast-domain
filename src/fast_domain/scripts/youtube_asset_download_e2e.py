@@ -9,14 +9,17 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import dataclass, replace
-from datetime import date, datetime
 from typing import Any, Sequence
 
 import httpx
 
-from fast_domain.config import config as fast_domain_config
+from fast_domain.info.runtime_tools import (
+    YT_DLP_STALE_VERSION_DAYS,
+    yt_dlp_version_age_days,
+)
 from fast_domain.scripts._asset_e2e_client import (
     CheckFailure,
+    fetch_runtime_info,
     get_asset_item,
     login,
     probe_media_url,
@@ -26,10 +29,15 @@ from fast_domain.scripts._asset_e2e_client import (
     wait_for_download_status,
 )
 from fast_domain.scripts._asset_e2e_client import (
-    json_object as _json,
+    cleanup_asset as _cleanup_asset,
 )
 from fast_domain.scripts._asset_e2e_client import (
     require_status as _require_status,
+)
+from fast_domain.scripts._e2e_cli import (
+    add_common_e2e_arguments,
+    parse_choice_list,
+    run_e2e_main,
 )
 from fast_domain.scripts._youtube_asset_e2e_client import (
     cancel_youtube_download_request,
@@ -54,7 +62,6 @@ SAMPLE_YOUTUBE_URLS = (
     "https://www.youtube.com/watch?v=Qj1HMkqLK1Q",
     "https://www.youtube.com/watch?v=jNQXAC9IVRw",
 )
-YT_DLP_STALE_VERSION_DAYS = 90
 
 
 @dataclass
@@ -72,22 +79,7 @@ class CheckConfig:
 
 
 def parse_modes(raw_modes: str) -> list[str]:
-    raw_values = [mode.strip() for mode in raw_modes.split(",") if mode.strip()]
-    if not raw_values:
-        raise argparse.ArgumentTypeError("at least one download mode is required")
-
-    deduplicated: list[str] = []
-    for raw_value in raw_values:
-        modes = DOWNLOAD_MODE_URL_FIELDS if raw_value == "all" else (raw_value,)
-        for mode in modes:
-            if mode not in DOWNLOAD_MODE_URL_FIELDS:
-                choices = ", ".join((*DOWNLOAD_MODE_URL_FIELDS, "all"))
-                raise argparse.ArgumentTypeError(
-                    f"invalid download mode: {mode}; choices: {choices}"
-                )
-            if mode not in deduplicated:
-                deduplicated.append(mode)
-    return deduplicated
+    return parse_choice_list(raw_modes, choices=DOWNLOAD_MODE_URL_FIELDS, label="download mode")
 
 
 def expected_url_fields_for_mode(mode: str) -> tuple[str, ...]:
@@ -98,27 +90,16 @@ def expected_url_fields_for_mode(mode: str) -> tuple[str, ...]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    default_port = fast_domain_config.server_port or "8110"
     parser = argparse.ArgumentParser(
         description=(
             "Run a manual API E2E check for YouTube asset download modes. "
             "Start the fast-domain API server before running this script."
         )
     )
-    parser.add_argument(
-        "--base-url",
-        default=f"http://localhost:{default_port}",
-        help="fast-domain API base URL",
-    )
-    parser.add_argument(
-        "--email",
-        default=fast_domain_config.auth.default_admin_email,
-        help="admin email for /auth/login",
-    )
-    parser.add_argument(
-        "--password",
-        default=fast_domain_config.auth.default_admin_password,
-        help="admin password for /auth/login",
+    add_common_e2e_arguments(
+        parser,
+        title_prefix="fast-domain youtube download e2e",
+        timeout_seconds=60 * 30,
     )
     parser.add_argument(
         "--youtube-url",
@@ -139,55 +120,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=list(DOWNLOAD_MODE_URL_FIELDS),
         help="comma-separated modes: normal,audio_only,video_only,split_av,all",
     )
-    parser.add_argument(
-        "--title-prefix",
-        default="fast-domain youtube download e2e",
-        help="title prefix for the temporary YouTube asset",
-    )
-    parser.add_argument(
-        "--timeout",
-        type=float,
-        default=60 * 30,
-        help="HTTP timeout in seconds; downloads may take several minutes",
-    )
-    parser.add_argument(
-        "--media-probe-bytes",
-        type=int,
-        default=4096,
-        help="maximum bytes to read from each media endpoint",
-    )
-    parser.add_argument(
-        "--skip-purge",
-        action="store_true",
-        help="stop after soft delete without running assets.purge",
-    )
-    parser.add_argument(
-        "--keep-on-failure",
-        action="store_true",
-        help="leave created asset untouched when a check fails",
-    )
     return parser
 
 
-def _yt_dlp_version_age_days(version: str, *, today: date | None = None) -> int | None:
-    try:
-        version_date = datetime.strptime(version, "%Y.%m.%d").date()
-    except ValueError:
-        return None
-    return ((today or date.today()) - version_date).days
-
-
 def ensure_youtube_download_ready(client: httpx.Client) -> None:
-    response = client.get("/info", params={"include_assets_fs": "false"})
-    _require_status(response, 200, label="runtime info")
-    data = _json(response, label="runtime info")
-    app_info = data.get("app", {}) if isinstance(data.get("app"), dict) else {}
-    root_path = app_info.get("root_path", "")
-    youtube_download = (
-        data.get("assets", {})
-        if isinstance(data.get("assets"), dict)
-        else {}
-    ).get("youtube_download", {})
+    assets_info, root_path = fetch_runtime_info(client)
+    youtube_download = assets_info.get("youtube_download", {})
     if not isinstance(youtube_download, dict):
         raise CheckFailure(
             "/info response did not include assets.youtube_download. "
@@ -245,7 +183,7 @@ def ensure_youtube_download_ready(client: httpx.Client) -> None:
             f"version={tool.get('version') or 'UNKNOWN'}"
         )
     if isinstance(version, str):
-        version_age_days = _yt_dlp_version_age_days(version)
+        version_age_days = yt_dlp_version_age_days(version)
         if version_age_days is not None and version_age_days > YT_DLP_STALE_VERSION_DAYS:
             raise CheckFailure(
                 f"yt-dlp version {version} at {resolved_path or 'unknown path'} is "
@@ -343,17 +281,14 @@ def cleanup_asset_after_failure(
     asset_id: int,
     soft_deleted: bool,
 ) -> None:
-    if config.keep_on_failure:
-        return
-
-    if not soft_deleted:
-        soft_delete_asset(client, asset_id=asset_id)
-        soft_deleted = True
-        print(f"Cleaned up asset_id={asset_id} with soft delete after failure.")
-
-    if config.purge and soft_deleted:
-        purge_asset(client, asset_id=asset_id)
-        print(f"Purged asset_id={asset_id} after failure.")
+    _cleanup_asset(
+        client,
+        asset_id=asset_id,
+        soft_deleted=soft_deleted,
+        purge=config.purge,
+        keep_on_failure=config.keep_on_failure,
+        require_file_deleted=False,
+    )
 
 
 def _pick_alternate_youtube_url(config: CheckConfig) -> str:
@@ -543,29 +478,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     config = config_from_args(args)
-
-    try:
-        run_check(config)
-    except CheckFailure as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        if config.keep_on_failure:
-            print("Created asset was kept for debugging.", file=sys.stderr)
-        return 1
-    except httpx.ConnectError as exc:
-        print(
-            f"ERROR: could not connect to {config.base_url}. "
-            "Start the fast-domain API server first, or pass --base-url for the running server.",
-            file=sys.stderr,
-        )
-        print(f"DETAIL: {exc}", file=sys.stderr)
-        return 1
-    except httpx.RequestError as exc:
-        print(f"ERROR: HTTP request failed for {config.base_url}: {exc}", file=sys.stderr)
-        return 1
-    except KeyboardInterrupt:
-        print("Interrupted.", file=sys.stderr)
-        return 130
-    return 0
+    return run_e2e_main(
+        run_check, config, kept_message="Created asset was kept for debugging."
+    )
 
 
 if __name__ == "__main__":

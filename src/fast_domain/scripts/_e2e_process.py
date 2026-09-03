@@ -37,20 +37,14 @@ class OrchestrationFailure(RuntimeError):
 
 
 @dataclass
-class ManagedServer:
+class ManagedProcess:
     process: subprocess.Popen
     log_path: Path
     log_file: object
+    label: str
 
 
-@dataclass
-class ManagedWorker:
-    process: subprocess.Popen
-    log_path: Path
-    log_file: object
-
-
-def _parse_host_port(base_url: str) -> tuple[str, int]:
+def parse_host_port(base_url: str) -> tuple[str, int]:
     parsed = urlparse(base_url)
     if parsed.scheme not in {"http", "https"}:
         raise OrchestrationFailure(f"base URL must be http or https: {base_url}")
@@ -124,10 +118,10 @@ def wait_for_worker_startup(
         time.sleep(0.2)
 
 
-def start_server(config: RunConfig) -> ManagedServer:
+def start_server(config: RunConfig) -> ManagedProcess:
     env = os.environ.copy()
     env["FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS"] = "0"
-    _, port = _parse_host_port(config.base_url)
+    _, port = parse_host_port(config.base_url)
     env["FAST_DOMAIN_DISABLE_RELOAD"] = "1"
     env["FAST_DOMAIN_SERVER_PORT"] = str(port)
     log_file = tempfile.NamedTemporaryFile(
@@ -145,14 +139,15 @@ def start_server(config: RunConfig) -> ManagedServer:
         env=env,
         text=True,
     )
-    return ManagedServer(
+    return ManagedProcess(
         process=process,
         log_path=Path(log_file.name),
         log_file=log_file,
+        label="server",
     )
 
 
-def start_worker(config: RunConfig) -> ManagedWorker:
+def start_worker(config: RunConfig) -> ManagedProcess:
     env = os.environ.copy()
     # Cron jobs (e.g. periodic assets.verify) would run against whatever this E2E
     # process creates, racing the video E2E's deliberately-crafted asset states.
@@ -174,10 +169,11 @@ def start_worker(config: RunConfig) -> ManagedWorker:
         env=env,
         text=True,
     )
-    return ManagedWorker(
+    return ManagedProcess(
         process=process,
         log_path=Path(log_file.name),
         log_file=log_file,
+        label="arq worker",
     )
 
 
@@ -194,8 +190,8 @@ def tail_file(path: Path | None, *, lines: int = SERVER_LOG_TAIL_LINES) -> str:
     return f"server log tail ({path}):\n{tail}"
 
 
-def stop_server(server: ManagedServer) -> None:
-    process = server.process
+def stop_process(managed: ManagedProcess) -> None:
+    process = managed.process
     if process.poll() is None:
         if os.name == "nt":
             subprocess.run(
@@ -221,47 +217,11 @@ def stop_server(server: ManagedServer) -> None:
             process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
     if process.poll() is None:
         print(
-            f"WARNING: server process did not stop: pid={process.pid}",
+            f"WARNING: {managed.label} process did not stop: pid={process.pid}",
             file=sys.stderr,
         )
     try:
-        server.log_file.close()
-    except Exception:
-        pass
-
-
-def stop_worker(worker: ManagedWorker) -> None:
-    process = worker.process
-    if process.poll() is None:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        else:
-            process.terminate()
-        try:
-            process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                    check=False,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            else:
-                process.kill()
-            process.wait(timeout=DEFAULT_TERMINATE_TIMEOUT_SECONDS)
-    if process.poll() is None:
-        print(
-            f"WARNING: arq worker process did not stop: pid={process.pid}",
-            file=sys.stderr,
-        )
-    try:
-        worker.log_file.close()
+        managed.log_file.close()
     except Exception:
         pass
 
@@ -274,7 +234,7 @@ def _is_port_listening(host: str, port: int) -> bool:
         return False
 
 
-def _listening_process_id(port: int) -> int | None:
+def listening_process_id(port: int) -> int | None:
     if os.name != "nt":
         return None
     try:
@@ -302,7 +262,7 @@ def _listening_process_id(port: int) -> int | None:
 
 
 def wait_for_port_release(base_url: str) -> bool:
-    host, port = _parse_host_port(base_url)
+    host, port = parse_host_port(base_url)
     deadline = time.monotonic() + DEFAULT_PORT_RELEASE_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if not _is_port_listening(host, port):
