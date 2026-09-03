@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,7 @@ from fast_domain.assets.schemas.asset_item import (
     AssetItemYoutubeDownloadUpdate,
 )
 from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.assets.services.asset_job_log_service import record_asset_job_outcome
 from fast_domain.assets.services.youtube_download_cleanup import (
     delete_youtube_download_files,
     reset_youtube_download_state,
@@ -141,7 +143,7 @@ async def update_download_settings(
     _, youtube = await _get_youtube_asset(session, item_id)
     if payload.download_requested is not None:
         if payload.download_requested is False:
-            await _cancel_youtube_download_request_if_queued(youtube)
+            await _cancel_youtube_download_request_if_queued(session, youtube)
         youtube.download_requested = payload.download_requested
     if payload.download_mode is not None:
         youtube.download_mode = payload.download_mode
@@ -199,6 +201,7 @@ async def _mark_youtube_download_enqueue_failed(
 
 
 async def _cancel_youtube_download_request_if_queued(
+    session: AsyncSession,
     youtube: AssetItemYoutubeModel,
 ) -> None:
     ensure_youtube_download_cancellable(youtube)
@@ -213,7 +216,19 @@ async def _cancel_youtube_download_request_if_queued(
             ) from exc
         if not aborted:
             raise ConflictError("Queued YouTube download job could not be cancelled")
+    task_log_id = youtube.download_task_log_id
+    download_mode = youtube.download_mode
     clear_youtube_download_queue_state(youtube)
+    record_asset_job_outcome(
+        session,
+        asset_item_id=youtube.asset_item_id,
+        kind="youtube_download",
+        status="cancelled",
+        source="api",
+        detail={"download_mode": download_mode.value if download_mode else None},
+        task_log_id=task_log_id,
+        finished_at=datetime.now(timezone.utc),
+    )
 
 
 async def _abort_arq_job(arq_job_id: str) -> bool:

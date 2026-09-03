@@ -143,6 +143,49 @@ Cover each failed maintenance family separately:
 
 Tests should assert that old failed records are selected, recent/maxed/disabled records are skipped, and `force=True` includes otherwise skipped failed records. Also assert that reaching `max_retries` does not set a disabled timestamp.
 
+### Testing `passive_deletes=True` Cascades
+
+`asset_item_verification_logs` and `asset_item_job_logs` use
+`cascade="all, delete-orphan"` with `passive_deletes=True`: the ORM never
+loads or deletes the child rows itself, it trusts the DB's `ON DELETE
+CASCADE`. This differs from relations like `AssetItemModel.link`, which
+cascade without `passive_deletes` and so work under `db_test` with no extra
+setup.
+
+`db_test` runs against SQLite, and a stock SQLite connection does not enforce
+foreign keys (including `ON DELETE CASCADE`) unless `PRAGMA foreign_keys=ON`
+is set on that connection. Do not set that pragma on `db_test` itself: the
+fixture's shared `:memory:` connection lives for the whole test session
+(`StaticPool`), the pragma is connection-level, not transaction-level, so it
+survives `db_test`'s rollback-based isolation and leaks into every later test
+that shares the connection — including unrelated tests, breaking them with
+`FOREIGN KEY constraint failed` on inserts that used to succeed.
+
+Test a `passive_deletes=True` cascade with a throwaway engine instead, scoped
+to the one test:
+
+```python
+import sqlalchemy as sa
+from sqlalchemy.orm import Session
+from repom.database import Base
+
+engine = sa.create_engine("sqlite:///:memory:")
+
+@sa.event.listens_for(engine, "connect")
+def _enable_foreign_keys(dbapi_connection, _record):
+    dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+try:
+    Base.metadata.create_all(bind=engine)
+    with Session(engine) as session:
+        ...  # create rows, delete the parent, assert the child is gone
+finally:
+    engine.dispose()
+```
+
+See `tests/integration_tests/assets/test_asset_item_job_log.py` for a full
+example.
+
 ### Avoid These Anti-Patterns
 
 - repeating the same validation rule in unit, service, and API tests without different coverage value

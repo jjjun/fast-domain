@@ -148,8 +148,17 @@ def test_download_with_asset_ids_bypasses_mode(monkeypatch):
         force=False,
         retry_after_days=None,
         max_retries=None,
+        source="cron",
     ):
-        captured.update({"mode": mode, "asset_ids": asset_ids, "limit": limit, "force": force})
+        captured.update(
+            {
+                "mode": mode,
+                "asset_ids": asset_ids,
+                "limit": limit,
+                "force": force,
+                "source": source,
+            }
+        )
         return {
             "mode": mode,
             "downloaded_count": 0,
@@ -165,7 +174,13 @@ def test_download_with_asset_ids_bypasses_mode(monkeypatch):
 
     download.body(None, asset_ids="1,2", mode="failed", force=True)
 
-    assert captured == {"mode": "all", "asset_ids": [1, 2], "limit": None, "force": True}
+    assert captured == {
+        "mode": "all",
+        "asset_ids": [1, 2],
+        "limit": None,
+        "force": True,
+        "source": "api",
+    }
 
 
 def test_download_rejects_invalid_mode():

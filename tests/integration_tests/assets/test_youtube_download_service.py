@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import event
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
@@ -535,6 +536,65 @@ def test_youtube_download_service_records_failure(
     assert stored.download_retry_count == 1
     assert stored.download_attempted_at is not None
     assert stored.download_error == "download failed"
+
+
+def test_youtube_download_service_writes_job_log_on_success(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test, download_mode=YoutubeDownloadMode.AUDIO_ONLY)
+
+    service = YoutubeDownloadService(session=db_test, download_client=FakeDownloadClient())
+    result = service.download_assets(asset_ids=[youtube.asset_item_id], source="api")[0]
+
+    assert result.status == "downloaded"
+    job_log = (
+        db_test.query(AssetItemJobLogModel)
+        .filter_by(asset_item_id=youtube.asset_item_id)
+        .one()
+    )
+    assert job_log.kind == "youtube_download"
+    assert job_log.status == "succeeded"
+    assert job_log.source == "api"
+    assert job_log.detail["download_mode"] == "audio_only"
+    assert job_log.detail["download_audio_size_bytes"] == len(b"audio bytes")
+    assert job_log.started_at is not None
+    assert job_log.finished_at is not None
+
+
+def test_youtube_download_service_writes_job_log_on_failure_with_sanitized_error(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test)
+    secret_message = "redis://user:hunter2@redis.internal:6379 failed po_token=abc123"
+
+    service = YoutubeDownloadService(
+        session=db_test,
+        download_client=FakeDownloadClient(raise_exc=RuntimeError(secret_message)),
+    )
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    assert result.status == "failed"
+    job_log = (
+        db_test.query(AssetItemJobLogModel)
+        .filter_by(asset_item_id=youtube.asset_item_id)
+        .one()
+    )
+    assert job_log.kind == "youtube_download"
+    assert job_log.status == "failed"
+    assert job_log.source == "manual"
+    assert "hunter2" not in job_log.detail["error"]
+    assert "abc123" not in job_log.detail["error"]
+    assert job_log.detail["retry_count"] == 1
 
 
 def test_youtube_download_service_disables_permanent_failure(

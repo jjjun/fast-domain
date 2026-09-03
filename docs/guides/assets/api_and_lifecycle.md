@@ -2,8 +2,8 @@
 
 This page describes the current API surface implemented in `src/fast_domain/assets/api/`.
 The router is split by domain: `items.py`, `youtube.py`, `links.py`, `tags.py`,
-and `media.py`, with shared helpers in `common.py`. `src/fast_domain/assets/api/__init__.py`
-exposes them as `ROUTERS`.
+`media.py`, and `job_logs.py`, with shared helpers in `common.py`.
+`src/fast_domain/assets/api/__init__.py` exposes them as `ROUTERS`.
 
 ## API Surface
 
@@ -50,6 +50,10 @@ Tag endpoints:
 - `POST /assets/tags/bulk-remove`
 - `POST /assets/items/{item_id}/tags`
 - `DELETE /assets/items/{item_id}/tags/{tag_id}`
+
+Per-asset job history:
+
+- `GET /assets/job-logs`
 
 ### Media API
 
@@ -113,6 +117,15 @@ it begins the item. It then sets `download_status="downloaded"` with
 `download_error` and `download_finished_at` on failure.
 
 New clients should use `download_finished_at` for lifecycle state.
+
+On success or failure, the worker also writes one `asset_item_job_logs` row
+(`kind="youtube_download"`) recording the outcome, the download mode, and
+(on success) the stored file sizes; see [Per-Asset Job
+History](./README.md#per-asset-job-history). Cancelling a queued download
+through `PATCH /assets/youtubes/{item_id}/download` writes a
+`status="cancelled"` row instead. `GET /assets/job-logs?asset_item_id=...`
+answers "did I already download this one, and in which mode" without polling
+the asset's single latest-download columns.
 
 ### Atomic Claim And Stale-Lease Retry
 

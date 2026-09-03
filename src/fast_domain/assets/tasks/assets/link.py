@@ -28,6 +28,7 @@ def _execute_check_link_sites(
     force: bool = False,
     retry_after_days: int | None = None,
     max_retries: int | None = None,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
@@ -40,6 +41,7 @@ def _execute_check_link_sites(
             force=force,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
+            source=source,
         )
 
     return _build_task_result(
@@ -59,12 +61,13 @@ def _execute_check_link_sites_balanced(
     *,
     limit: int,
     force: bool = False,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
     with _db_manager.get_sync_session() as session:
         service = LinkSiteCheckService(session=session)
-        results = service.check_sites_balanced(limit=limit, force=force)
+        results = service.check_sites_balanced(limit=limit, force=force, source=source)
 
     return _build_task_result(
         mode="balanced",
@@ -89,7 +92,9 @@ def check_sites(
     parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
-        return _execute_check_link_sites(asset_ids=parsed_ids, mode="all", force=force)
+        return _execute_check_link_sites(
+            asset_ids=parsed_ids, mode="all", force=force, source="api"
+        )
 
     if parsed_mode == "balanced":
         return _execute_check_link_sites_balanced(limit=limit, force=force)
@@ -104,6 +109,7 @@ def _execute_sync_link_screenshots(
     force: bool = False,
     retry_after_days: int | None = None,
     max_retries: int | None = None,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.link_screenshot_sync_service import (
         LinkScreenshotSyncService,
@@ -118,6 +124,7 @@ def _execute_sync_link_screenshots(
             force=force,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
+            source=source,
         )
 
     return _build_task_result(
@@ -136,6 +143,7 @@ def _execute_sync_link_screenshots_balanced(
     *,
     limit: int,
     force: bool = False,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.link_screenshot_sync_service import (
         LinkScreenshotSyncService,
@@ -143,7 +151,7 @@ def _execute_sync_link_screenshots_balanced(
 
     with _db_manager.get_sync_session() as session:
         service = LinkScreenshotSyncService(session=session)
-        results = service.sync_screenshots_balanced(limit=limit, force=force)
+        results = service.sync_screenshots_balanced(limit=limit, force=force, source=source)
 
     return _build_task_result(
         mode="balanced",
@@ -166,7 +174,9 @@ def sync_screenshots(
     parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
-        return _execute_sync_link_screenshots(asset_ids=parsed_ids, mode="all", force=force)
+        return _execute_sync_link_screenshots(
+            asset_ids=parsed_ids, mode="all", force=force, source="api"
+        )
 
     if parsed_mode == "balanced":
         return _execute_sync_link_screenshots_balanced(limit=limit, force=force)

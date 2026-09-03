@@ -18,6 +18,7 @@ from fast_domain.assets.models.asset_item_link import (
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.asset_job_log_service import record_asset_job_outcome
 from fast_domain.assets.services.bounded_parallel import (
     ParallelOutcome,
     normalize_parallelism,
@@ -106,6 +107,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         link_asset_id: int,
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> ScreenshotSyncResult:
         """Sync screenshot for a single link asset."""
         asset = self.asset_repo.get_by_id(
@@ -117,13 +119,14 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         link = asset.link
         if link is None:
             return ScreenshotSyncResult(link_asset_id, "not_found")
-        return self._sync_screenshot_model(link, force=force)
+        return self._sync_screenshot_model(link, force=force, source=source)
 
     def _sync_screenshot_model(
         self,
         link: AssetItemLinkModel,
         *,
         force: bool = False,
+        source: str = "manual",
         browser=None,
     ) -> ScreenshotSyncResult:
         """Sync screenshot using an already-loaded AssetItemLinkModel."""
@@ -136,7 +139,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
 
         if not link.url:
-            self._mark_screenshot_failed(link)
+            self._mark_screenshot_failed(link, message="No URL", source=source)
             return commit_and_return(
                 self.session,
                 ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
@@ -145,7 +148,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         try:
             image_bytes = self._capture_screenshot(link.url, browser=browser)
             if image_bytes is None:
-                self._mark_screenshot_failed(link)
+                self._mark_screenshot_failed(
+                    link, message="Screenshot capture failed", source=source
+                )
                 return commit_and_return(
                     self.session,
                     ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
@@ -159,6 +164,15 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 link,
                 attempted_at_attr="screenshot_attempted_at",
                 retry_count_attr="screenshot_retry_count",
+            )
+            record_asset_job_outcome(
+                self.session,
+                asset_item_id=link_asset_id,
+                kind="link_screenshot_sync",
+                status="succeeded",
+                source=source,
+                started_at=link.screenshot_attempted_at,
+                finished_at=link.screenshot_synced_at,
             )
             return commit_and_return(
                 self.session,
@@ -176,7 +190,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 logger=logger,
                 log_message="Screenshot sync failed for asset %d: %s",
                 log_args=(link_asset_id, exc),
-                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                mark_failure=lambda err: self._mark_screenshot_failed(
+                    link, message=str(err), source=source
+                ),
                 result_factory=lambda error: ScreenshotSyncResult(
                     link_asset_id,
                     "failed",
@@ -193,11 +209,12 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         force: bool = False,
         retry_after_days: int | None = None,
         max_retries: int | None = None,
+        source: str = "manual",
     ) -> list[ScreenshotSyncResult]:
         """Sync screenshots for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
-            return self._sync_screenshot_models(link_models, force=force)
+            return self._sync_screenshot_models(link_models, force=force, source=source)
 
         link_models = self._query_sync_candidates(
             mode=mode,
@@ -206,17 +223,21 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             retry_after_days=retry_after_days,
             max_retries=max_retries,
         )
-        return self._sync_screenshot_models(link_models, force=force)
+        return self._sync_screenshot_models(link_models, force=force, source=source)
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
         return self._query_sync_candidates(mode=mode, limit=limit)
 
-    def _process_one(self, item: AssetItemLinkModel, *, force: bool = False) -> ScreenshotSyncResult:
-        return self._sync_screenshot_model(item, force=force)
+    def _process_one(
+        self, item: AssetItemLinkModel, *, force: bool = False, source: str = "manual"
+    ) -> ScreenshotSyncResult:
+        return self._sync_screenshot_model(item, force=force, source=source)
 
-    def sync_screenshots_balanced(self, *, limit: int, force: bool = False) -> list[ScreenshotSyncResult]:
+    def sync_screenshots_balanced(
+        self, *, limit: int, force: bool = False, source: str = "manual"
+    ) -> list[ScreenshotSyncResult]:
         """Sync screenshots using a balanced mix of new and stale candidates."""
-        return self.process_balanced(limit=limit, force=force)
+        return self.process_balanced(limit=limit, force=force, source=source)
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (
@@ -263,9 +284,13 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         link_models: list[AssetItemLinkModel],
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> list[ScreenshotSyncResult]:
         if not any(self._needs_screenshot_capture(link, force=force) for link in link_models):
-            return [self._sync_screenshot_model(link, force=force) for link in link_models]
+            return [
+                self._sync_screenshot_model(link, force=force, source=source)
+                for link in link_models
+            ]
 
         parallelism = normalize_parallelism(fast_domain_config.assets.screenshot_parallelism)
         if parallelism > 1:
@@ -273,6 +298,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 link_models,
                 force=force,
                 parallelism=parallelism,
+                source=source,
             )
 
         with ExitStack() as stack:
@@ -287,7 +313,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 logger.warning("Shared screenshot browser launch failed: %s", exc)
 
             return [
-                self._sync_screenshot_model(link, force=force, browser=browser)
+                self._sync_screenshot_model(link, force=force, source=source, browser=browser)
                 for link in link_models
             ]
 
@@ -297,6 +323,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         *,
         force: bool,
         parallelism: int,
+        source: str = "manual",
     ) -> list[ScreenshotSyncResult]:
         capture_targets = [
             link
@@ -320,13 +347,14 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         for link in link_models:
             outcome = outcomes_by_asset_id.get(link.asset_item_id)
             if outcome is None:
-                results.append(self._sync_screenshot_model(link, force=force))
+                results.append(self._sync_screenshot_model(link, force=force, source=source))
                 continue
             results.append(
                 self._sync_screenshot_model_with_capture_outcome(
                     link,
                     outcome,
                     force=force,
+                    source=source,
                 )
             )
         return results
@@ -343,13 +371,31 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             return False
         return bool(link.url)
 
-    @staticmethod
-    def _mark_screenshot_failed(link: AssetItemLinkModel) -> None:
+    def _mark_screenshot_failed(
+        self,
+        link: AssetItemLinkModel,
+        *,
+        message: str,
+        source: str = "manual",
+    ) -> None:
         link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
         mark_retry_failure(
             link,
             attempted_at_attr="screenshot_attempted_at",
             retry_count_attr="screenshot_retry_count",
+        )
+        record_asset_job_outcome(
+            self.session,
+            asset_item_id=link.asset_item_id,
+            kind="link_screenshot_sync",
+            status="failed",
+            source=source,
+            detail={
+                "error": message,
+                "retry_count": link.screenshot_retry_count,
+            },
+            started_at=link.screenshot_attempted_at,
+            finished_at=link.screenshot_attempted_at,
         )
 
     def _sync_screenshot_model_with_capture_outcome(
@@ -358,6 +404,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         outcome: ParallelOutcome[bytes | None],
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> ScreenshotSyncResult:
         link_asset_id = link.asset_item_id
 
@@ -368,7 +415,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
 
         if not link.url:
-            self._mark_screenshot_failed(link)
+            self._mark_screenshot_failed(link, message="No URL", source=source)
             return commit_and_return(
                 self.session,
                 ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
@@ -381,7 +428,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 logger=logger,
                 log_message="Screenshot sync failed for asset %d: %s",
                 log_args=(link_asset_id, outcome.error),
-                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                mark_failure=lambda err: self._mark_screenshot_failed(
+                    link, message=str(err), source=source
+                ),
                 result_factory=lambda error: ScreenshotSyncResult(
                     link_asset_id,
                     "failed",
@@ -391,7 +440,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         image_bytes = outcome.value
         if image_bytes is None:
-            self._mark_screenshot_failed(link)
+            self._mark_screenshot_failed(
+                link, message="Screenshot capture failed", source=source
+            )
             return commit_and_return(
                 self.session,
                 ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
@@ -406,6 +457,15 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 link,
                 attempted_at_attr="screenshot_attempted_at",
                 retry_count_attr="screenshot_retry_count",
+            )
+            record_asset_job_outcome(
+                self.session,
+                asset_item_id=link_asset_id,
+                kind="link_screenshot_sync",
+                status="succeeded",
+                source=source,
+                started_at=link.screenshot_attempted_at,
+                finished_at=link.screenshot_synced_at,
             )
             return commit_and_return(
                 self.session,
@@ -423,7 +483,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 logger=logger,
                 log_message="Screenshot sync failed for asset %d: %s",
                 log_args=(link_asset_id, exc),
-                mark_failure=lambda _: self._mark_screenshot_failed(link),
+                mark_failure=lambda err: self._mark_screenshot_failed(
+                    link, message=str(err), source=source
+                ),
                 result_factory=lambda error: ScreenshotSyncResult(
                     link_asset_id,
                     "failed",

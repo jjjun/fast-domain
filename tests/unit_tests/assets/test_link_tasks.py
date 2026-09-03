@@ -159,8 +159,11 @@ def test_check_sites_with_asset_ids_uses_explicit_id_execution(monkeypatch):
         force=False,
         retry_after_days=None,
         max_retries=None,
+        source="cron",
     ):
-        captured.update({"mode": mode, "asset_ids": asset_ids, "force": force})
+        captured.update(
+            {"mode": mode, "asset_ids": asset_ids, "force": force, "source": source}
+        )
         return {
             "mode": mode,
             "ok_count": 0,
@@ -177,7 +180,12 @@ def test_check_sites_with_asset_ids_uses_explicit_id_execution(monkeypatch):
 
     check_sites.body(None, asset_ids="7,8", mode="new", force=True)
 
-    assert captured == {"mode": "all", "asset_ids": [7, 8], "force": True}
+    assert captured == {
+        "mode": "all",
+        "asset_ids": [7, 8],
+        "force": True,
+        "source": "api",
+    }
 
 
 def test_check_sites_rejects_invalid_mode():

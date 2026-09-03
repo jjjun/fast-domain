@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Dict, List, Literal, Optional,
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fast_domain.assets.models.asset_item import AssetLicenseStatus, AssetVisibility
+from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_link import (
     ScreenshotSyncStatus,
     SiteCheckStatus,
@@ -527,3 +528,21 @@ class AssetItemTagDeleteResponse(BaseModel):
 
     message: str
     item: "AssetItemTagResponse"
+
+
+# =============================================================================
+# AssetItemJobLog Schemas
+# =============================================================================
+
+
+if TYPE_CHECKING:
+    AssetItemJobLogResponse = BaseModel
+else:
+    AssetItemJobLogResponse = AssetItemJobLogModel.get_response_schema()
+
+
+class AssetItemJobLogListResponse(BaseModel):
+    """Asset job log list response."""
+
+    items: List["AssetItemJobLogResponse"]
+    total: int | None = None

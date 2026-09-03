@@ -13,6 +13,7 @@ from fast_domain.repom import BaseModelAuto
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
     from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+    from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
     from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
     from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
     from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
@@ -236,6 +237,12 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         overlaps="tag_links",
     )
     verification_logs: Mapped[List["AssetItemVerificationLogModel"]] = relationship(
+        back_populates="asset_item",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="noload",
+    )
+    job_logs: Mapped[List["AssetItemJobLogModel"]] = relationship(
         back_populates="asset_item",
         cascade="all, delete-orphan",
         passive_deletes=True,

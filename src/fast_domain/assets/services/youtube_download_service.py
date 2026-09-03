@@ -20,6 +20,7 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.services.asset_job_log_service import record_asset_job_outcome
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
 from fast_domain.assets.services.retry_policy import mark_retry_success
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
@@ -155,6 +156,7 @@ class YoutubeDownloadService:
         force: bool = False,
         retry_after_days: int | None = None,
         max_retries: int | None = None,
+        source: str = "manual",
     ) -> list[YoutubeDownloadResult]:
         if asset_ids:
             candidate_ids = list(asset_ids)
@@ -168,7 +170,7 @@ class YoutubeDownloadService:
             )
         results = []
         for asset_id in candidate_ids:
-            result = self._download_model(asset_id, force=force)
+            result = self._download_model(asset_id, force=force, source=source)
             if result is not None:
                 results.append(result)
         return results
@@ -192,6 +194,7 @@ class YoutubeDownloadService:
         asset_id: int,
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> YoutubeDownloadResult | None:
         youtube = self._load_download_candidate(asset_id)
         if youtube is None:
@@ -262,6 +265,22 @@ class YoutubeDownloadService:
                 attempted_at_attr="download_attempted_at",
                 retry_count_attr="download_retry_count",
             )
+            record_asset_job_outcome(
+                self.session,
+                asset_item_id=asset_id,
+                kind="youtube_download",
+                status="succeeded",
+                source=source,
+                detail={
+                    "download_mode": mode.value,
+                    "download_size_bytes": stored.download_size_bytes,
+                    "download_audio_size_bytes": stored.download_audio_size_bytes,
+                    "download_video_size_bytes": stored.download_video_size_bytes,
+                },
+                task_log_id=youtube.download_task_log_id,
+                started_at=youtube.download_started_at,
+                finished_at=finished_at,
+            )
             return commit_and_return(
                 self.session,
                 YoutubeDownloadResult(asset_id, "downloaded"),
@@ -279,7 +298,9 @@ class YoutubeDownloadService:
                 logger=logger,
                 log_message="YouTube download failed for asset %d: %s",
                 log_args=(asset_id, exc),
-                mark_failure=lambda error: self._mark_download_failed(youtube, error),
+                mark_failure=lambda error: self._mark_download_failed(
+                    youtube, error, source=source
+                ),
                 result_factory=lambda error: YoutubeDownloadResult(
                     asset_id,
                     "failed",
@@ -416,17 +437,38 @@ class YoutubeDownloadService:
 
         return on_progress
 
-    @staticmethod
-    def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
+    def _mark_download_failed(
+        self,
+        youtube: AssetItemYoutubeModel,
+        exc: Exception,
+        *,
+        source: str = "manual",
+    ) -> None:
         permanent = (
             isinstance(exc, YoutubeDownloadError)
             and exc.kind == YoutubeDownloadFailureKind.PERMANENT
         )
+        sanitized_error = sanitize_download_error(str(exc))
         mark_youtube_download_failed(
             youtube,
-            sanitize_download_error(str(exc)),
+            sanitized_error,
             count_retry=True,
             permanent=permanent,
+        )
+        record_asset_job_outcome(
+            self.session,
+            asset_item_id=youtube.asset_item_id,
+            kind="youtube_download",
+            status="failed",
+            source=source,
+            detail={
+                "download_mode": youtube.download_mode.value,
+                "error": sanitized_error,
+                "retry_count": youtube.download_retry_count,
+            },
+            task_log_id=youtube.download_task_log_id,
+            started_at=youtube.download_started_at,
+            finished_at=youtube.download_finished_at,
         )
 
     def _query_download_candidates(

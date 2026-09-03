@@ -17,6 +17,7 @@ from fast_domain.assets.models.asset_item_link import (
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services._balanced_batch_mixin import BalancedBatchMixin
+from fast_domain.assets.services.asset_job_log_service import record_asset_job_outcome
 from fast_domain.assets.services.bounded_parallel import (
     normalize_parallelism,
     run_bounded_in_order,
@@ -66,6 +67,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         link_asset_id: int,
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> SiteCheckResult:
         """Check site health for a single link asset."""
         asset = self.asset_repo.get_by_id(
@@ -77,19 +79,20 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         link = asset.link
         if link is None:
             return SiteCheckResult(link_asset_id, "not_found")
-        return self._check_link_model(link, force=force)
+        return self._check_link_model(link, force=force, source=source)
 
     def _check_link_model(
         self,
         link: AssetItemLinkModel,
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> SiteCheckResult:
         """Run health check using an already-loaded AssetItemLinkModel."""
         link_asset_id = link.asset_item_id
 
         if not link.url:
-            self._mark_site_check_error(link)
+            self._mark_site_check_error(link, message="No URL", source=source)
             return commit_and_return(
                 self.session,
                 SiteCheckResult(link_asset_id, "error", message="No URL"),
@@ -101,13 +104,14 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 link,
                 http_status=http_status,
                 check_status=check_status,
+                source=source,
             )
         except ProxyRequiredError:
             # Not a per-link failure: recording it as one would bump every
             # link's retry counter and eventually disable them all.
             raise
         except Exception as exc:
-            return self._apply_site_check_error(link, exc)
+            return self._apply_site_check_error(link, exc, source=source)
 
     @staticmethod
     def _sanitize_site_check_exception(exc: Exception) -> str:
@@ -119,11 +123,13 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             return "connection_error"
         return "site_check_error"
 
-    @staticmethod
     def _mark_site_check_error(
+        self,
         link: AssetItemLinkModel,
         *,
+        message: str,
         checked_at: bool = False,
+        source: str = "manual",
     ) -> None:
         link.site_check_status = SiteCheckStatus.ERROR
         if checked_at:
@@ -132,6 +138,20 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             link,
             attempted_at_attr="site_check_attempted_at",
             retry_count_attr="site_check_retry_count",
+        )
+        record_asset_job_outcome(
+            self.session,
+            asset_item_id=link.asset_item_id,
+            kind="link_site_check",
+            status="failed",
+            source=source,
+            detail={
+                "http_status": link.site_check_http_status,
+                "error": message,
+                "retry_count": link.site_check_retry_count,
+            },
+            started_at=link.site_check_attempted_at,
+            finished_at=link.site_check_attempted_at,
         )
 
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
@@ -171,11 +191,12 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         force: bool = False,
         retry_after_days: int | None = None,
         max_retries: int | None = None,
+        source: str = "manual",
     ) -> list[SiteCheckResult]:
         """Check site health for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
-            return self._check_link_models(link_models, force=force)
+            return self._check_link_models(link_models, force=force, source=source)
 
         link_models = self._query_check_candidates(
             mode=mode,
@@ -184,18 +205,22 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             retry_after_days=retry_after_days,
             max_retries=max_retries,
         )
-        return self._check_link_models(link_models, force=force)
+        return self._check_link_models(link_models, force=force, source=source)
 
     def _list_candidates(self, mode: str, limit: int) -> list[AssetItemLinkModel]:
         return self._query_check_candidates(mode=mode, limit=limit)
 
-    def _process_one(self, item: AssetItemLinkModel, *, force: bool = False) -> SiteCheckResult:
-        return self._check_link_model(item, force=force)
+    def _process_one(
+        self, item: AssetItemLinkModel, *, force: bool = False, source: str = "manual"
+    ) -> SiteCheckResult:
+        return self._check_link_model(item, force=force, source=source)
 
-    def check_sites_balanced(self, *, limit: int, force: bool = False) -> list[SiteCheckResult]:
+    def check_sites_balanced(
+        self, *, limit: int, force: bool = False, source: str = "manual"
+    ) -> list[SiteCheckResult]:
         """Check site health using a balanced mix of new and stale candidates."""
         if normalize_parallelism(fast_domain_config.assets.site_check_parallelism) <= 1:
-            return self.process_balanced(limit=limit, force=force)
+            return self.process_balanced(limit=limit, force=force, source=source)
         from fast_domain.utils.fetch import fetch_balanced
 
         candidates = fetch_balanced(
@@ -203,17 +228,21 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             stale_fn=lambda n: self._list_candidates("stale", n),
             limit=limit,
         )
-        return self._check_link_models(candidates, force=force)
+        return self._check_link_models(candidates, force=force, source=source)
 
     def _check_link_models(
         self,
         link_models: list[AssetItemLinkModel],
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> list[SiteCheckResult]:
         parallelism = normalize_parallelism(fast_domain_config.assets.site_check_parallelism)
         if parallelism <= 1:
-            return [self._check_link_model(link, force=force) for link in link_models]
+            return [
+                self._check_link_model(link, force=force, source=source)
+                for link in link_models
+            ]
 
         fetch_items = [
             _SiteCheckInput(url=link.url)
@@ -229,11 +258,13 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         results: list[SiteCheckResult] = []
         for link in link_models:
             if not link.url:
-                results.append(self._check_link_model(link, force=force))
+                results.append(self._check_link_model(link, force=force, source=source))
                 continue
             outcome = next(outcome_iter)
             if outcome.error is not None:
-                results.append(self._apply_site_check_error(link, outcome.error))
+                results.append(
+                    self._apply_site_check_error(link, outcome.error, source=source)
+                )
                 continue
             http_status, check_status = outcome.value or (None, SiteCheckStatus.ERROR)
             results.append(
@@ -241,6 +272,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                     link,
                     http_status=http_status,
                     check_status=check_status,
+                    source=source,
                 )
             )
         return results
@@ -251,6 +283,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         *,
         http_status: int | None,
         check_status: SiteCheckStatus,
+        source: str = "manual",
     ) -> SiteCheckResult:
         link_asset_id = link.asset_item_id
         link.site_check_status = check_status
@@ -268,6 +301,20 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 attempted_at_attr="site_check_attempted_at",
                 retry_count_attr="site_check_retry_count",
             )
+        record_asset_job_outcome(
+            self.session,
+            asset_item_id=link_asset_id,
+            kind="link_site_check",
+            status=(
+                "succeeded"
+                if check_status in {SiteCheckStatus.OK, SiteCheckStatus.REDIRECT}
+                else "failed"
+            ),
+            source=source,
+            detail={"http_status": http_status},
+            started_at=link.site_checked_at,
+            finished_at=link.site_checked_at,
+        )
         return commit_and_return(
             self.session,
             SiteCheckResult(link_asset_id, check_status.value, http_status),
@@ -277,6 +324,8 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         self,
         link: AssetItemLinkModel,
         exc: Exception,
+        *,
+        source: str = "manual",
     ) -> SiteCheckResult:
         link_asset_id = link.asset_item_id
         return rollback_mark_failure_and_return(
@@ -285,7 +334,12 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             logger=logger,
             log_message="Site check failed for asset %d: %s",
             log_args=(link_asset_id, exc),
-            mark_failure=lambda _: self._mark_site_check_error(link, checked_at=True),
+            mark_failure=lambda err: self._mark_site_check_error(
+                link,
+                message=self._sanitize_site_check_exception(err),
+                checked_at=True,
+                source=source,
+            ),
             result_factory=lambda error: SiteCheckResult(
                 link_asset_id,
                 "error",

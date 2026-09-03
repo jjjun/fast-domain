@@ -6,6 +6,10 @@ from fast_domain.assets.repositories.asset_item import (
     SyncAssetItemRepository,
 )
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
+from fast_domain.assets.repositories.asset_item_job_log import (
+    AssetItemJobLogFilterParams,
+    AssetItemJobLogRepository,
+)
 from fast_domain.assets.repositories.asset_item_tag import (
     AssetItemTagFilterParams,
     AssetItemTagRepository,
@@ -24,6 +28,8 @@ __all__ = [
     "AssetItemRepository",
     "SyncAssetItemRepository",
     "AssetItemAudioRepository",
+    "AssetItemJobLogFilterParams",
+    "AssetItemJobLogRepository",
     "AssetItemTagFilterParams",
     "AssetItemTagRepository",
     "AssetItemVideoRepository",

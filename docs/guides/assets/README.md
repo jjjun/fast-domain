@@ -323,14 +323,78 @@ tags, or missing associations are reported in `failed_pairs`.
 Bulk removal accepts at most 100 pairs per request. Split larger dashboard
 selections into multiple requests.
 
+## Per-Asset Job History
+
+`asset_item_job_logs` (`AssetItemJobLogModel`) is a per-asset audit log for the
+unstable background jobs that act on one asset at a time: YouTube downloads,
+YouTube thumbnail syncs, link screenshot syncs, and link site checks. It
+records terminal outcomes only — `succeeded`, `failed`, `skipped`, or
+`cancelled` — one row per attempt, written once the attempt finishes. Queued
+and processing transitions still live on the existing per-kind asset columns
+(`download_status`, `thumbnail_sync_status`, etc.); this table does not
+duplicate that in-flight state.
+
+This generalizes the pattern `asset_item_verification_logs` already
+established for `assets.verify`: a domain-owned outcome log that coexists
+with TaskLog rather than replacing it.
+
+### Why this is not TaskLog
+
+TaskLog (`invoke`) records that a task *ran* — one row per invocation,
+including batched cron runs that sweep many assets under a single row, and it
+is purged after `tasks.task_log_retention_days` (default 30 days). It cannot
+answer "what happened to asset N" per attempt, and it is not the right place
+for a history meant to support future per-asset features (such as download
+completion notifications). `asset_item_job_logs` answers a different
+question: what happened to this asset. `task_log_id` on a job log row is a
+best-effort deep link back to the TaskLog row that produced the attempt, not
+a foreign key — TaskLog rows are purged, so the link is nullable and
+unenforced.
+
+The job log never stores stdout, traceback, or `TaskLog.message`. Those stay
+in TaskLog, reachable through `task_log_id` -> `GET /tasks/logs/{log_id}`
+(admin-only). The job log's `detail` JSON column stores only what happened to
+the asset: kind-specific fields such as `download_mode`, download sizes, or
+`http_status`, plus a sanitized error string and the retry count at the time
+of the attempt.
+
+### Writer
+
+`fast_domain.assets.services.asset_job_log_service.record_asset_job_outcome()`
+is a small, session-only helper: it adds the row without committing, so
+callers write it inside the same transaction as the asset-state change it
+describes. It is called from the success/failure branches of
+`YoutubeDownloadService`, `YoutubeThumbnailSyncService`,
+`LinkScreenshotSyncService`, and `LinkSiteCheckService`, and from the queued
+download cancel path in `youtube_download_orchestrator.py`.
+
+`source` records what triggered the attempt: `api` for an explicit
+asset-id-scoped request (a manual `POST /tasks/{task}/run` with `asset_ids`,
+or the download-request flow), `cron` for a mode-driven sweep, `manual` as
+the default for direct service calls (matching
+`asset_item_verification_logs.source`).
+
+### Read API
+
+```
+GET /assets/job-logs
+```
+
+Admin-only, filtered by `asset_item_id`, `kind`, `status`, `source`, and a
+`created_at_from` / `created_at_to` range; ordered newest first (`id desc`)
+by default. The same route serves both "attempts for one asset" (filter by
+`asset_item_id`) and "recent activity across assets" (no filter, or filter by
+`kind`), matching `GET /tasks/logs`'s pagination and `include_count`
+behavior.
+
 ## Main Components
 
 - Config: `src/fast_domain/assets/config.py`
-- API: `src/fast_domain/assets/api/` (split by domain: `items.py`, `youtube.py`, `links.py`, `tags.py`, `media.py`)
+- API: `src/fast_domain/assets/api/` (split by domain: `items.py`, `youtube.py`, `links.py`, `tags.py`, `media.py`, `job_logs.py`)
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
-- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `youtube_download_errors.py` for yt-dlp failure classification and error sanitization, and `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch)
+- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `youtube_download_errors.py` for yt-dlp failure classification and error sanitization, `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch, and `asset_job_log_service.py` for the per-asset job history writer)
 - Cleanup registry: `src/fast_domain/assets/cleanup.py`
 
 ## YouTube Downloads

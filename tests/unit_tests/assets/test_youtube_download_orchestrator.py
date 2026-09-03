@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
@@ -246,6 +247,19 @@ async def test_update_download_settings_cancels_queued_download(monkeypatch):
     assert youtube.download_status == YoutubeDownloadStatus.NONE
     assert youtube.download_task_log_id is None
     assert youtube.download_arq_job_id is None
+
+    job_logs = [
+        call.args[0]
+        for call in session.add.call_args_list
+        if isinstance(call.args[0], AssetItemJobLogModel)
+    ]
+    assert len(job_logs) == 1
+    job_log = job_logs[0]
+    assert job_log.status == "cancelled"
+    assert job_log.kind == "youtube_download"
+    assert job_log.source == "api"
+    assert job_log.task_log_id == 1
+    assert job_log.asset_item_id == youtube.asset_item_id
 
 
 async def test_update_download_settings_cancel_raises_conflict_when_abort_returns_false(

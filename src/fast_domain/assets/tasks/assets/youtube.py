@@ -21,6 +21,7 @@ def _execute_sync_youtube_thumbnails(
     force: bool = False,
     retry_after_days: int | None = None,
     max_retries: int | None = None,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.youtube_thumbnail_sync_service import (
         YoutubeThumbnailSyncService,
@@ -35,6 +36,7 @@ def _execute_sync_youtube_thumbnails(
             force=force,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
+            source=source,
         )
 
     return _build_task_result(
@@ -53,6 +55,7 @@ def _execute_sync_youtube_thumbnails_balanced(
     *,
     limit: int,
     force: bool = False,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.youtube_thumbnail_sync_service import (
         YoutubeThumbnailSyncService,
@@ -60,7 +63,7 @@ def _execute_sync_youtube_thumbnails_balanced(
 
     with _db_manager.get_sync_session() as session:
         service = YoutubeThumbnailSyncService(session=session)
-        results = service.sync_thumbnails_balanced(limit=limit, force=force)
+        results = service.sync_thumbnails_balanced(limit=limit, force=force, source=source)
 
     return _build_task_result(
         mode="balanced",
@@ -82,6 +85,7 @@ def _execute_download_youtube_assets(
     force: bool = False,
     retry_after_days: int | None = None,
     max_retries: int | None = None,
+    source: str = "cron",
 ) -> dict:
     from fast_domain.assets.services.youtube_download_service import (
         YoutubeDownloadService,
@@ -96,6 +100,7 @@ def _execute_download_youtube_assets(
             force=force,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
+            source=source,
         )
 
     return _build_task_result(
@@ -167,6 +172,7 @@ def sync_thumbnails(
             asset_ids=parsed_ids,
             mode="all",
             force=force,
+            source="api",
         )
 
     if parsed_mode == "balanced":
@@ -209,6 +215,7 @@ def download(
             asset_ids=parsed_ids,
             mode="all",
             force=force,
+            source="api",
         )
     return _execute_download_youtube_assets(
         mode=parsed_mode,
