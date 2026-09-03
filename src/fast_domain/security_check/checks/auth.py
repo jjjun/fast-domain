@@ -125,7 +125,6 @@ def _posix_mode(path: Path) -> int:
 
 
 def check_auth_key_files(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
-    del ctx
     auth = fast_domain_config.auth
     algorithm = (auth.algorithm or "").upper()
 
@@ -155,10 +154,14 @@ def check_auth_key_files(ctx: SecurityCheckContext) -> list[SecurityCheckResult]
                     f"{', '.join(missing)}; file permission checks skipped",
                 )
             ]
+        missing_detail = f"missing key file(s): {', '.join(missing)}"
+        if ctx.is_prod:
+            return [fail_result(AUTH_KEY_FILES_LABEL, missing_detail)]
         return [
-            fail_result(
+            warn_result(
                 AUTH_KEY_FILES_LABEL,
-                f"missing key file(s): {', '.join(missing)}",
+                f"{missing_detail}; run auth.generate-rs256-keypair "
+                "(FAIL in production)",
             )
         ]
 

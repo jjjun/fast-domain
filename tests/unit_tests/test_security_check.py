@@ -193,17 +193,52 @@ def test_auth_key_files_check_skips_when_auth_is_disabled(monkeypatch):
     assert "skipped" in results[0].detail
 
 
-def test_auth_key_files_check_fails_on_missing_files(monkeypatch, tmp_path):
+def test_auth_key_files_check_fails_on_missing_files_in_production(monkeypatch, tmp_path):
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth.fast_domain_config",
         SimpleNamespace(auth=auth, data_path=str(tmp_path)),
     )
 
-    results = check_auth_key_files(_context())
+    results = check_auth_key_files(_context(is_prod=True))
 
     assert results[0].status == "FAIL"
     assert "missing key file" in results[0].detail
+
+
+def test_auth_key_files_check_warns_on_missing_files_outside_production(
+    monkeypatch, tmp_path
+):
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context(is_prod=False))
+
+    assert results[0].status == "WARN"
+    assert "missing key file" in results[0].detail
+    assert "generate-rs256-keypair" in results[0].detail
+
+
+def test_auth_key_files_check_fails_on_bad_pem_header_outside_production(
+    monkeypatch, tmp_path
+):
+    key_dir = tmp_path / "secrets" / "auth"
+    key_dir.mkdir(parents=True)
+    (key_dir / "test-key-private.pem").write_text("not a pem file")
+    (key_dir / "test-key-public.pem").write_text("-----BEGIN PUBLIC KEY-----\n")
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context(is_prod=False))
+
+    assert results[0].status == "FAIL"
 
 
 def test_auth_key_files_check_warns_when_keys_are_inline_and_files_are_missing(

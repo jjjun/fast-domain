@@ -615,12 +615,41 @@ key file is missing. `key_id` defaults to `default_auth_key_id(config)` and
 audience, expiry, and JWKS path/cache-control stays in the project's hook, as
 shown above.
 
+The boolean is for the caller to interpret, not a drop-in early return. The
+`return` in the example is right for a freshly generated key pair, where
+nothing else in the hook makes sense without the keys. When migrating an
+existing hook that applies its policy (issuer, audience, expiry, JWKS, cookie
+mode) unconditionally and gates only the key material on the files, keep that
+structure: ignore the return value and keep setting `config.auth.algorithm`
+yourself, because `apply_rs256_key_files` sets `algorithm` only on the path
+where both files were found.
+
 The stable HMAC secret used for password-reset and verification tokens (see
 `config.auth.secret_key` above) can be produced the same way with
 `fast_domain.auth.ops.resolve_or_create_token_secret(data_path, env_var=...)`:
 it prefers the given environment variable when set, then an existing
 `<data_path>/secrets/auth/token-secret.key`, then generates and persists a new
-one with mode `0600` on POSIX.
+one with mode `0600` on POSIX. The helper strips the stored value when it reads
+the file. If you are replacing a hand-rolled implementation, confirm the
+existing `token-secret.key` has no trailing newline or whitespace first;
+otherwise the resolved secret silently changes and every outstanding
+password-reset and verification token becomes invalid.
+
+The builtin security check `auth key files`
+(`fast_domain.security_check.checks.auth.check_auth_key_files`, included in
+`get_builtin_security_checks()`) validates the layout these helpers assume:
+
+- Skipped with `PASS` when `config.auth.enable` is `False` or the algorithm is
+  not asymmetric (HS256 deployments have no key files).
+- `WARN` when both files are missing but `config.auth.private_key` and
+  `public_key` are set inline (env or secret manager); permission checks are
+  skipped.
+- Missing key files are `FAIL` in production and `WARN` elsewhere, so a fresh
+  development checkout that enables RS256 before running
+  `auth.generate-rs256-keypair` is reported without failing the check.
+- A file without a PEM header, a private key readable or writable by group or
+  other, or a public key writable by group or other is `FAIL` in every
+  environment. Mode checks are skipped with a `PASS` note on non-POSIX hosts.
 
 `auth.status` also displays the recommended algorithm for new integrations,
 recommended key directory, default `key_id`, and recommended issuer / audience.
