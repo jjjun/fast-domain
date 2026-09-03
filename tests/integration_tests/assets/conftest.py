@@ -115,6 +115,27 @@ def stub_task_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         pass
 
 
+@pytest.fixture
+def youtube_metadata_stub(monkeypatch: pytest.MonkeyPatch) -> dict:
+    from unittest.mock import AsyncMock
+
+    from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
+
+    mock_metadata = {
+        "video_id": "dQw4w9WgXcQ",
+        "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "channel_name": "Test Channel",
+        "duration_ms": 212000,
+        "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+    }
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+    return mock_metadata
+
+
 @pytest.fixture(autouse=True)
 def _pin_youtube_po_token_provider_disabled(monkeypatch):
     """Pin the PO Token provider setting so integration tests do not inherit it
