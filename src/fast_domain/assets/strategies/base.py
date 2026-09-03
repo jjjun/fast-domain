@@ -72,16 +72,12 @@ class AssetTypeStrategy(ABC):
         """Build the type-specific detail model for persistence."""
         raise NotImplementedError("This strategy does not use file-backed detail model construction")
 
-    def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        """Fetch metadata synchronously when the strategy supports it."""
-        return None
-
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
-        """Async wrapper for metadata fetching.
+        """Fetch metadata asynchronously when the strategy supports it.
 
         Strategies can override this when they have a dedicated async path.
         """
-        return self.fetch_metadata(**kwargs)
+        return None
 
     async def _persist_asset_with_detail(
         self,

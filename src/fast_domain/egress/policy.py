@@ -19,7 +19,7 @@ def resolve_profile(name: str) -> EgressProfile:
     profile = config.egress.profiles.get(name, EgressProfile())
     if name == "assets":
         return EgressProfile(
-            proxy_url=config.assets.external_fetch_proxy_url or profile.proxy_url,
+            proxy_url=profile.proxy_url,
             proxy_required=(
                 config.assets.external_fetch_proxy_required or profile.proxy_required
             ),

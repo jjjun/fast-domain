@@ -18,7 +18,7 @@ from fast_domain.egress.httpx_client import build_routed_httpx_client
 from fast_domain.egress.subprocess_env import build_subprocess_egress_env
 
 
-def test_init_merges_legacy_assets_fields_per_field_and_mirrors_them() -> None:
+def test_init_merges_legacy_assets_required_field_and_mirrors_it() -> None:
     config = FastDomainConfig(auto_create_dirs=False)
     config.assets.external_fetch_proxy_required = True
     config.egress.profiles["assets"] = EgressProfile(
@@ -30,7 +30,6 @@ def test_init_merges_legacy_assets_fields_per_field_and_mirrors_them() -> None:
     profile = config.egress.profiles["assets"]
     assert profile.proxy_url == "http://127.0.0.1:8888"
     assert profile.proxy_required is True
-    assert config.assets.external_fetch_proxy_url == profile.proxy_url
     assert config.assets.external_fetch_proxy_required is True
 
 

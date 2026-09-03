@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import pytest
 
-from fast_domain.assets.services.guarded_httpx import ProxyRequiredError
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
+from fast_domain.egress.proxy import ProxyRequiredError
 
 
 @pytest.fixture

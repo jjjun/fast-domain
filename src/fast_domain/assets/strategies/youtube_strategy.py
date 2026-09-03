@@ -15,17 +15,15 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
 )
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.services.guarded_httpx import (
-    ProxyRequiredError,
-    build_guarded_async_httpx_client,
-)
-from fast_domain.assets.services.url_fetch_guard import (
-    validate_external_fetch_url,
-    validate_external_redirect_url,
-)
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.httpx_client import build_guarded_async_httpx_client
+from fast_domain.egress.proxy import ProxyRequiredError
+from fast_domain.egress.url_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 
@@ -138,10 +136,6 @@ class YoutubeStrategy(AssetTypeStrategy):
         if "duration_ms" in data and data["duration_ms"] < 0:
             raise ValueError("duration_ms must be non-negative")
 
-    def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        import asyncio
-        return asyncio.run(self.fetch_metadata_async(**kwargs))
-
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
         youtube_url = kwargs.get("youtube_url")
         video_id = kwargs.get("video_id")
@@ -198,13 +192,6 @@ class YoutubeStrategy(AssetTypeStrategy):
     @staticmethod
     def is_valid_video_id(video_id: str) -> bool:
         return bool(re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id or ""))
-
-    def _extract_video_id(self, url: str) -> Optional[str]:
-        return self.extract_video_id(url)
-
-    @staticmethod
-    def _is_valid_video_id(video_id: str) -> bool:
-        return YoutubeStrategy.is_valid_video_id(video_id)
 
     @staticmethod
     def _canonical_youtube_url(video_id: str) -> str:

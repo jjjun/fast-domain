@@ -5,19 +5,26 @@ import json
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
-from fast_domain.assets.repositories.asset_item_youtube import (
-    AssetItemYoutubeRepository,
-)
 from fast_domain.assets.strategies import StrategyFactory
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
 MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00audio data"
 MP4_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00video data"
 WEBM_BYTES = b"\x1a\x45\xdf\xa3webm data"
+
+
+async def _get_youtube_records_by_asset_item_id(session, asset_item_id: int):
+    stmt = select(AssetItemYoutubeModel).where(
+        AssetItemYoutubeModel.asset_item_id == asset_item_id
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
 
 
 def _post_audio_asset(
@@ -95,7 +102,7 @@ async def test_create_audio_asset_upload(
     assert item["visibility"] == "authenticated"
 
     repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("Sample Audio")
+    stored_item = await repo.get_by("title", "Sample Audio", single=True)
     assert stored_item is not None
     assert stored_item.storage_path.startswith("assets/general/")
 
@@ -128,7 +135,7 @@ async def test_create_video_asset_upload(
     assert item["visibility"] == "authenticated"
 
     repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("Sample Video")
+    stored_item = await repo.get_by("title", "Sample Video", single=True)
     assert stored_item is not None
 
     video_repo = AssetItemVideoRepository(session=async_db_test)
@@ -323,10 +330,6 @@ async def test_create_youtube_asset(
         "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
     }
 
-    def mock_fetch_metadata(*args, **kwargs):
-        return mock_metadata
-
-    monkeypatch.setattr(YoutubeStrategy, "fetch_metadata", mock_fetch_metadata)
     monkeypatch.setattr(
         YoutubeStrategy,
         "fetch_metadata_async",
@@ -360,12 +363,13 @@ async def test_create_youtube_asset(
     assert item["download_content_url"] is None
 
     repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("My YouTube Video")
+    stored_item = await repo.get_by("title", "My YouTube Video", single=True)
     assert stored_item is not None
     assert stored_item.type.value == "youtube"
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", stored_item.id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, stored_item.id
+    )
     assert stored_youtube_records
     assert stored_youtube_records[0].video_id == "dQw4w9WgXcQ"
 
@@ -401,11 +405,12 @@ async def test_create_youtube_asset_accepts_short_url_with_share_query(
     assert item["identity_key"] == "Tvx-jhw2WJY"
 
     repo = AssetItemRepository(session=async_db_test)
-    stored_item = await repo.get_by_title("Short YouTube Video")
+    stored_item = await repo.get_by("title", "Short YouTube Video", single=True)
     assert stored_item is not None
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", stored_item.id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, stored_item.id
+    )
     assert stored_youtube_records
     assert stored_youtube_records[0].video_id == "Tvx-jhw2WJY"
     assert (
@@ -458,8 +463,9 @@ async def test_update_youtube_download_settings(
     assert item["download_requested"] is True
     assert item["download_mode"] == "audio_only"
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, item_id
+    )
     assert stored_youtube_records[0].download_requested is True
     assert stored_youtube_records[0].download_mode.value == "audio_only"
 
@@ -534,8 +540,9 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
     assert item["download_finished_at"] is None
     assert item["download_error"] == ""
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, item_id
+    )
     stored = stored_youtube_records[0]
     assert stored.download_requested is True
     assert stored.download_mode.value == "video_only"
@@ -601,8 +608,9 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
     )
 
     assert response.status_code == 503
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     assert stored.download_requested is True
     assert stored.download_status.value == "failed"
     assert stored.download_task_log_id is None
@@ -650,8 +658,9 @@ async def test_update_youtube_download_settings_cancels_queued_job(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.QUEUED
     stored.download_task_log_id = 123
@@ -671,7 +680,9 @@ async def test_update_youtube_download_settings_cancels_queued_job(
     assert item["download_arq_job_id"] is None
     abort_job.assert_awaited_once_with("job-cancel")
 
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     assert stored.download_requested is False
     assert stored.download_status.value == "none"
     assert stored.download_task_log_id is None
@@ -711,8 +722,9 @@ async def test_update_youtube_download_settings_rejects_processing_cancel(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.PROCESSING
     stored.download_task_log_id = 456
@@ -766,8 +778,9 @@ async def test_delete_youtube_download_media_resets_download_state(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.DOWNLOADED
     stored.download_storage_path = "assets/youtube/download.mp4"
@@ -792,7 +805,9 @@ async def test_delete_youtube_download_media_resets_download_state(
     assert item["download_video_content_url"] is None
     assert download_path.exists() is False
 
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     assert stored.download_requested is False
     assert stored.download_status.value == "none"
     assert stored.download_storage_path is None
@@ -832,8 +847,9 @@ async def test_delete_youtube_download_media_rejects_processing(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     stored.download_status = YoutubeDownloadStatus.PROCESSING
     await async_db_test.commit()
 
@@ -879,8 +895,9 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.DOWNLOADED
     stored.download_storage_path = "assets/youtube/locked.mp4"
@@ -902,7 +919,9 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
 
     assert response.status_code == 409
     assert "could not be deleted" in response.json()["detail"]
-    stored = (await youtube_repo.get_by("asset_item_id", item_id))[0]
+    stored = (
+        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+    )[0]
     assert stored.download_requested is True
     assert stored.download_status == YoutubeDownloadStatus.DOWNLOADED
     assert stored.download_storage_path == "assets/youtube/locked.mp4"
@@ -945,8 +964,9 @@ async def test_request_youtube_download_rejects_manual_status(
     assert create_response.status_code == 200
     item_id = create_response.json()["item"]["id"]
 
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, item_id
+    )
     stored_youtube_records[0].download_status = YoutubeDownloadStatus.MANUAL
     await async_db_test.commit()
 
@@ -999,8 +1019,9 @@ async def test_request_youtube_download_rejects_when_disabled(
     )
 
     assert response.status_code == 409
-    youtube_repo = AssetItemYoutubeRepository(session=async_db_test)
-    stored_youtube_records = await youtube_repo.get_by("asset_item_id", item_id)
+    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+        async_db_test, item_id
+    )
     assert stored_youtube_records[0].download_status.value == "none"
 
 

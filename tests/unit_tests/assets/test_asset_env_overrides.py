@@ -15,13 +15,6 @@ class _Root:
     assets: AssetConfig = field(default_factory=AssetConfig)
 
 
-def test_proxy_url_is_applied(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL", "http://127.0.0.1:8888")
-    root = _Root()
-    apply_asset_env_overrides(root)
-    assert root.assets.external_fetch_proxy_url == "http://127.0.0.1:8888"
-
-
 def test_po_token_provider_overrides_are_applied(monkeypatch):
     monkeypatch.setenv("FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED", "true")
     monkeypatch.setenv(
@@ -33,13 +26,6 @@ def test_po_token_provider_overrides_are_applied(monkeypatch):
 
     assert root.assets.youtube_download_po_token_provider_enabled is True
     assert root.assets.youtube_download_po_token_provider_base_url == "http://127.0.0.1:5516"
-
-
-def test_blank_proxy_url_does_not_clobber_a_hook_value(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL", "   ")
-    root = _Root(assets=AssetConfig(external_fetch_proxy_url="http://hook:3128"))
-    apply_asset_env_overrides(root)
-    assert root.assets.external_fetch_proxy_url == "http://hook:3128"
 
 
 @pytest.mark.parametrize("value", ["1", "true", "TRUE", "yes", "on"])
@@ -81,7 +67,7 @@ def test_proxy_overrides_still_apply_when_retention_is_unset(monkeypatch):
     # apply_asset_env_overrides returns early when the retention var is absent,
     # so the proxy overrides have to be read before that point.
     monkeypatch.delenv("FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS", raising=False)
-    monkeypatch.setenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL", "http://127.0.0.1:8888")
+    monkeypatch.setenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED", "true")
     root = _Root()
     apply_asset_env_overrides(root)
-    assert root.assets.external_fetch_proxy_url == "http://127.0.0.1:8888"
+    assert root.assets.external_fetch_proxy_required is True

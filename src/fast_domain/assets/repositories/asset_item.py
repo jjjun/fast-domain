@@ -95,10 +95,6 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         return options
 
     @staticmethod
-    def tag_load_options() -> list:
-        return [selectinload(AssetItemModel.tags)]
-
-    @staticmethod
     def bulk_detail_load_options() -> list:
         """Load bulk-mutation response data without per-relationship queries."""
         return [
@@ -115,12 +111,6 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
 
     def _base_select(self):
         return super()._base_select().execution_options(populate_existing=True)
-
-    async def get_by_title(self, title: str) -> Optional[AssetItemModel]:
-        if title is None:
-            return None
-
-        return await self.get_by("title", title, single=True)
 
     async def get_by_ids(
         self,
@@ -194,7 +184,6 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
     default_order_by = "id:asc"
     detail_load_options = staticmethod(AssetItemRepository.detail_load_options)
     type_detail_load_options = staticmethod(AssetItemRepository.type_detail_load_options)
-    tag_load_options = staticmethod(AssetItemRepository.tag_load_options)
 
     def _build_filters(self, params: Optional[AssetItemFilterParams]) -> list:
         return _build_asset_item_filters(self, params)

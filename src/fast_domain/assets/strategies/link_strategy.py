@@ -16,17 +16,15 @@ from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
 )
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
-from fast_domain.assets.services.guarded_httpx import (
-    ProxyRequiredError,
-    build_guarded_async_httpx_client,
-)
-from fast_domain.assets.services.url_fetch_guard import (
-    UnsafeExternalUrlError,
-    validate_external_fetch_url_async,
-)
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.httpx_client import build_guarded_async_httpx_client
+from fast_domain.egress.proxy import ProxyRequiredError
+from fast_domain.egress.url_guard import (
+    UnsafeExternalUrlError,
+    validate_external_fetch_url_async,
+)
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 
 _USER_AGENT = (
@@ -144,10 +142,6 @@ class LinkStrategy(AssetTypeStrategy):
             raise ValueError(
                 f"link_type must be one of {VALID_LINK_TYPES}, got '{link_type}'"
             )
-
-    def fetch_metadata(self, **kwargs) -> Optional[Dict[str, Any]]:
-        import asyncio
-        return asyncio.run(self.fetch_metadata_async(**kwargs))
 
     async def fetch_metadata_async(self, **kwargs) -> Optional[Dict[str, Any]]:
         url = kwargs.get("url")

@@ -22,18 +22,18 @@ from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_source import normalize_asset_source
 from fast_domain.assets.services.asset_title_service import AssetTitleService
-from fast_domain.assets.services.guarded_httpx import build_guarded_httpx_client
 from fast_domain.assets.services.image_validation import (
     canonical_image_file_metadata,
     validate_image_bytes,
 )
-from fast_domain.assets.services.url_fetch_guard import (
-    validate_external_fetch_url,
-    validate_external_redirect_url,
-)
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.httpx_client import build_guarded_httpx_client
+from fast_domain.egress.url_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 from fast_domain.files import file_upload_service
 

@@ -33,7 +33,7 @@ def mock_html():
 
 
 class TestLinkStrategyMetadata:
-    def test_fetch_metadata_success(self, link_strategy, mock_html):
+    async def test_fetch_metadata_success(self, link_strategy, mock_html):
         with patch.object(
             link_strategy,
             "_fetch_from_url_async",
@@ -45,20 +45,20 @@ class TestLinkStrategyMetadata:
                 }
             ),
         ):
-            result = link_strategy.fetch_metadata(url="https://example.com")
+            result = await link_strategy.fetch_metadata_async(url="https://example.com")
 
             assert result is not None
             assert result["title"] == "OG Title"
             assert result["site_name"] == "Example Site"
             assert result["description"] == "This is a test page"
 
-    def test_fetch_metadata_fallback_on_error(self, link_strategy):
+    async def test_fetch_metadata_fallback_on_error(self, link_strategy):
         with patch.object(
             link_strategy,
             "_fetch_from_url_async",
             new=AsyncMock(side_effect=Exception("Connection error")),
         ):
-            result = link_strategy.fetch_metadata(url="https://example.com")
+            result = await link_strategy.fetch_metadata_async(url="https://example.com")
 
             assert result is not None
             assert result["title"] == ""

@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from fast_domain.assets.services.url_fetch_guard import (
+from fast_domain.egress.url_guard import (
     UnsafeExternalUrlError,
     resolve_external_fetch_ip,
     validate_external_fetch_url,

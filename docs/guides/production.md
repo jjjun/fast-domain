@@ -164,7 +164,7 @@ For production:
   private control-plane, UDP, and WebSocket destinations
 
 For asset fetches, fast-domain uses a guarded transport that, unless
-`config.assets.external_fetch_proxy_url` is set, resolves and validates the
+`config.egress.profiles["assets"].proxy_url` is set, resolves and validates the
 target host at TCP connect time, then connects to the validated IP while
 preserving the original hostname for HTTP `Host`, TLS SNI, and certificate
 verification. This covers link metadata, link site checks, YouTube metadata,
@@ -176,8 +176,9 @@ Guarded asset fetches egress **directly** by default. Ambient `HTTP_PROXY` /
 explicit transport and httpx skips environment proxies in that case. To route
 asset egress through a VPN or filtering proxy, set
 `config.egress.profiles["assets"]` to an `EgressProfile` with `proxy_url` and
-`proxy_required=True`. The legacy AssetConfig fields remain supported during the
-migration. `yt-dlp` receives this proxy in its child environment; do not set
+`proxy_required=True`. The legacy `AssetConfig.external_fetch_proxy_required`
+field remains supported during the migration. `yt-dlp` receives this proxy in
+its child environment; do not set
 process-wide proxy variables for fast-domain.
 
 Proxy mode moves connect-time IP pinning and DNS-rebinding containment to the

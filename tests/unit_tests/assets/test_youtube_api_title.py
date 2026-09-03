@@ -22,10 +22,13 @@ def test_is_valid_video_id():
     assert YoutubeStrategy.is_valid_video_id("too-short") is False
 
 
-def test_fetch_metadata_without_api_key():
+@pytest.mark.asyncio
+async def test_fetch_metadata_without_api_key():
     strategy = YoutubeStrategy(api_key=None)
 
-    metadata = strategy.fetch_metadata(youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    metadata = await strategy.fetch_metadata_async(
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    )
 
     assert metadata is not None
     assert metadata["video_id"] == "dQw4w9WgXcQ"
@@ -34,10 +37,11 @@ def test_fetch_metadata_without_api_key():
     assert metadata["title"] == ""
 
 
-def test_fetch_metadata_canonicalizes_short_url_without_api_key():
+@pytest.mark.asyncio
+async def test_fetch_metadata_canonicalizes_short_url_without_api_key():
     strategy = YoutubeStrategy(api_key=None)
 
-    metadata = strategy.fetch_metadata(
+    metadata = await strategy.fetch_metadata_async(
         youtube_url="https://youtu.be/Tvx-jhw2WJY?si=YF0_QCp59raNv_5b"
     )
 
@@ -46,15 +50,18 @@ def test_fetch_metadata_canonicalizes_short_url_without_api_key():
     assert metadata["youtube_url"] == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
 
 
+@pytest.mark.asyncio
 @pytest.mark.skip(reason="Requires a real YouTube API key and network access")
-def test_fetch_metadata_with_api_key():
+async def test_fetch_metadata_with_api_key():
     from fast_domain.config import config
 
     if not config.assets.youtube_api_key:
         pytest.skip("YouTube API key not configured")
 
     strategy = YoutubeStrategy(api_key=config.assets.youtube_api_key)
-    metadata = strategy.fetch_metadata(youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    metadata = await strategy.fetch_metadata_async(
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    )
 
     assert metadata is not None
     assert metadata["video_id"] == "dQw4w9WgXcQ"

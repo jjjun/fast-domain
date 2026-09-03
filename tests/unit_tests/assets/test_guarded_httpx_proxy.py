@@ -14,17 +14,20 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from fast_domain.assets.services.guarded_httpx import (
-    ProxyRequiredError,
+from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
+from fast_domain.egress.httpx_client import (
     _GuardedAsyncBackend,
     _GuardedSyncBackend,
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
 )
-from fast_domain.assets.services.url_fetch_guard import UnsafeExternalUrlError
-from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
-from fast_domain.egress.proxy import redact_proxy_url, resolve_egress_proxy
+from fast_domain.egress.proxy import (
+    ProxyRequiredError,
+    redact_proxy_url,
+    resolve_egress_proxy,
+)
+from fast_domain.egress.url_guard import UnsafeExternalUrlError
 
 # --------------------------------------------------------------------------
 # resolve_egress_proxy
@@ -306,27 +309,14 @@ def no_target_dns(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", guarded)
 
 
-@pytest.fixture(params=("egress_profile", "legacy_assets"))
-def proxy_config(monkeypatch, request):
+@pytest.fixture
+def proxy_config(monkeypatch):
     def apply(url: str | None, *, required: bool = False):
-        if request.param == "egress_profile":
-            monkeypatch.setitem(
-                fast_domain_config.egress.profiles,
-                EGRESS_PROFILE_ASSETS,
-                EgressProfile(proxy_url=url, proxy_required=required),
-            )
-        else:
-            monkeypatch.delitem(
-                fast_domain_config.egress.profiles,
-                EGRESS_PROFILE_ASSETS,
-                raising=False,
-            )
-            monkeypatch.setattr(fast_domain_config.assets, "external_fetch_proxy_url", url)
-            monkeypatch.setattr(
-                fast_domain_config.assets,
-                "external_fetch_proxy_required",
-                required,
-            )
+        monkeypatch.setitem(
+            fast_domain_config.egress.profiles,
+            EGRESS_PROFILE_ASSETS,
+            EgressProfile(proxy_url=url, proxy_required=required),
+        )
 
     return apply
 

@@ -12,16 +12,15 @@ from typing import Any, Iterator, Mapping, Protocol
 import httpx
 
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
-from fast_domain.assets.services.guarded_httpx import (
-    ProxyRequiredError,
+from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.httpx_client import (
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
 )
-from fast_domain.assets.services.url_fetch_guard import validate_external_fetch_url
-from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 from fast_domain.egress.policy import resolve_profile
-from fast_domain.egress.proxy import resolve_egress_proxy
+from fast_domain.egress.proxy import ProxyRequiredError, resolve_egress_proxy
+from fast_domain.egress.url_guard import validate_external_fetch_url
 
 logger = logging.getLogger(__name__)
 

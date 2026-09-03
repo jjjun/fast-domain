@@ -254,7 +254,6 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` | `config.assets.youtube_download_po_token_provider_enabled` | Enable the optional bgutil HTTP PO Token provider |
 | `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` | `config.assets.youtube_download_po_token_provider_base_url` | Set the provider's local HTTP base URL |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
-| `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL` | `config.assets.external_fetch_proxy_url` | Point guarded asset egress at a deployment-local forward proxy, e.g. a VPN sidecar. Blank or whitespace is ignored so it cannot clobber a hook-set value |
 | `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` | `config.assets.external_fetch_proxy_required` | Fail closed when no proxy is configured. Truthy values are `1`, `true`, `yes`, `on`; unset leaves the hook-set value alone |
 | `FAST_DOMAIN_EGRESS_ASSETS_PROXY_URL` | `config.egress.profiles["assets"].proxy_url` | Configure the assets egress profile without ambient proxy variables |
 | `FAST_DOMAIN_EGRESS_ASSETS_PROXY_REQUIRED` | `config.egress.profiles["assets"].proxy_required` | Require the configured assets proxy |

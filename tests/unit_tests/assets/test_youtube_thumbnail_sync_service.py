@@ -49,12 +49,10 @@ class TestThumbnailSyncService:
     def test_sync_thumbnail_not_found(self):
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = None
-        service.asset_repo = repo_mock
 
-        result = service.sync_thumbnail(999)
-        assert result.status == "not_found"
+        with patch.object(service, "_query_by_asset_ids", return_value=[]):
+            results = service.sync_thumbnails(asset_ids=[999])
+        assert results == []
 
     def test_sync_thumbnail_skips_manual(self):
         asset = self._make_asset_with_youtube(
@@ -62,11 +60,9 @@ class TestThumbnailSyncService:
         )
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = asset
-        service.asset_repo = repo_mock
 
-        result = service.sync_thumbnail(1)
+        with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
+            result = service.sync_thumbnails(asset_ids=[1])[0]
         assert result.status == "skipped_manual"
 
     def test_sync_thumbnail_manual_with_force(self, tmp_path):
@@ -75,14 +71,12 @@ class TestThumbnailSyncService:
         )
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = asset
-        service.asset_repo = repo_mock
 
         fake_image = self._make_fake_jpeg()
-        with patch.object(service, "_download_thumbnail", return_value=fake_image):
-            with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
-                result = service.sync_thumbnail(1, force=True)
+        with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
+            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+                with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
+                    result = service.sync_thumbnails(asset_ids=[1], force=True)[0]
 
         assert result.status == "synced"
         assert asset.youtube.thumbnail_sync_status == "synced"
@@ -93,11 +87,9 @@ class TestThumbnailSyncService:
         )
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = asset
-        service.asset_repo = repo_mock
 
-        result = service.sync_thumbnail(1)
+        with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
+            result = service.sync_thumbnails(asset_ids=[1])[0]
         assert result.status == "failed"
         assert asset.youtube.thumbnail_sync_status == "failed"
         assert asset.youtube.thumbnail_attempted_at is not None
@@ -107,14 +99,12 @@ class TestThumbnailSyncService:
         asset = self._make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = asset
-        service.asset_repo = repo_mock
 
         fake_image = self._make_fake_jpeg()
-        with patch.object(service, "_download_thumbnail", return_value=fake_image):
-            with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
-                result = service.sync_thumbnail(1)
+        with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
+            with patch.object(service, "_download_thumbnail", return_value=fake_image):
+                with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
+                    result = service.sync_thumbnails(asset_ids=[1])[0]
 
         assert result.status == "synced"
         assert asset.youtube.thumbnail_storage_path == "assets/general/thumb.jpg"
@@ -127,12 +117,10 @@ class TestThumbnailSyncService:
         asset = self._make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
-        repo_mock = Mock()
-        repo_mock.get_by_id.return_value = asset
-        service.asset_repo = repo_mock
 
-        with patch.object(service, "_download_thumbnail", return_value=None):
-            result = service.sync_thumbnail(1)
+        with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
+            with patch.object(service, "_download_thumbnail", return_value=None):
+                result = service.sync_thumbnails(asset_ids=[1])[0]
 
         assert result.status == "failed"
         assert asset.youtube.thumbnail_sync_status == "failed"

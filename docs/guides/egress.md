@@ -25,9 +25,9 @@ config.egress.profiles["assets"] = EgressProfile(
 )
 ```
 
-The legacy `AssetConfig.external_fetch_proxy_url` and
-`external_fetch_proxy_required` fields remain supported for assets only. Their
-effective values are mirrored to the assets egress profile at initialization.
+The legacy `AssetConfig.external_fetch_proxy_required` field remains
+supported for assets only. Its effective value is mirrored to the assets
+egress profile at initialization.
 
 ## Coverage
 

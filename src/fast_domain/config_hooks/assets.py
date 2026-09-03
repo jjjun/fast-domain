@@ -30,10 +30,6 @@ def apply_asset_env_overrides(config: dataclass) -> None:
             po_token_provider_base_url.strip()
         )
 
-    proxy_url = os.getenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_URL")
-    if proxy_url and proxy_url.strip():
-        config.assets.external_fetch_proxy_url = proxy_url.strip()
-
     raw_proxy_required = os.getenv("FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED")
     if raw_proxy_required is not None and raw_proxy_required.strip():
         value = raw_proxy_required.strip().lower()

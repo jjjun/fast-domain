@@ -94,7 +94,7 @@ def test_youtube_download_service_stores_audio_file(
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     db_test.refresh(youtube)
     assert result.status == "downloaded"
@@ -166,7 +166,7 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
         download_client=client,
         progress_clock=fake_clock,
     )
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     assert result.status == "downloaded"
     assert client.observed_percent_after_first_event == 10.0
@@ -202,7 +202,7 @@ def test_youtube_download_service_clears_progress_after_failure(
         session=db_test,
         download_client=FailingAfterProgressDownloadClient(),
     )
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     assert result.status == "failed"
     db_test.refresh(youtube)
@@ -252,7 +252,7 @@ def test_youtube_download_service_skips_when_not_requested(
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     assert result.status == "skipped_not_requested"
     assert client.calls == []
@@ -270,7 +270,7 @@ def test_youtube_download_service_skips_processing_without_force(
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     assert result.status == "skipped_processing"
     assert client.calls == []
@@ -290,7 +290,7 @@ def test_youtube_download_service_skips_fresh_processing_even_with_force(
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube.asset_item_id, force=True)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id], force=True)[0]
 
     assert result.status == "skipped_processing"
     assert client.calls == []
@@ -312,7 +312,7 @@ def test_youtube_download_service_claims_stale_processing_with_force(
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube.asset_item_id, force=True)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id], force=True)[0]
 
     assert result.status == "downloaded"
     assert len(client.calls) == 1
@@ -340,14 +340,14 @@ def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
             # download is already in flight, using the same session to
             # observe the first claim's committed state.
             racer = YoutubeDownloadService(session=db_test, download_client=FakeDownloadClient())
-            concurrent_results.append(racer.download_asset(youtube_id))
+            concurrent_results.append(racer.download_assets(asset_ids=[youtube_id])[0])
             return super().download(
                 youtube, mode=mode, output_dir=output_dir, on_progress=on_progress
             )
 
     client = RacingDownloadClient()
     service = YoutubeDownloadService(session=db_test, download_client=client)
-    result = service.download_asset(youtube_id)
+    result = service.download_assets(asset_ids=[youtube_id])[0]
 
     assert result.status == "downloaded"
     assert [r.status for r in concurrent_results] == ["skipped_processing"]
@@ -405,7 +405,7 @@ def test_youtube_download_service_records_failure(
         session=db_test,
         download_client=FakeDownloadClient(fail=True),
     )
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     stored = db_test.get(AssetItemYoutubeModel, youtube_id)
     assert result.status == "failed"
@@ -438,7 +438,7 @@ def test_youtube_download_service_disables_permanent_failure(
         session=db_test,
         download_client=PermanentFailureDownloadClient(),
     )
-    result = service.download_asset(youtube.asset_item_id)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     db_test.refresh(youtube)
     assert result.status == "failed"

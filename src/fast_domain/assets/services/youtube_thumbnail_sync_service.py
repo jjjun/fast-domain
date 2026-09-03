@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     ThumbnailSyncStatus,
@@ -24,10 +24,6 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.guarded_httpx import (
-    ProxyRequiredError,
-    build_guarded_httpx_client,
-)
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
@@ -38,12 +34,14 @@ from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
     rollback_mark_failure_and_return,
 )
-from fast_domain.assets.services.url_fetch_guard import (
+from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.httpx_client import build_guarded_httpx_client
+from fast_domain.egress.proxy import ProxyRequiredError
+from fast_domain.egress.url_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
-from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 
 logger = logging.getLogger(__name__)
 
@@ -91,24 +89,6 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
                 or "."
             )
         )
-
-    def sync_thumbnail(
-        self,
-        youtube_asset_id: int,
-        *,
-        force: bool = False,
-    ) -> ThumbnailSyncResult:
-        """Sync thumbnail for a single youtube asset."""
-        asset = self.asset_repo.get_by_id(
-            youtube_asset_id,
-            options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
-        )
-        if asset is None or asset.type != AssetType.YOUTUBE:
-            return ThumbnailSyncResult(youtube_asset_id, "not_found")
-        youtube = asset.youtube
-        if youtube is None:
-            return ThumbnailSyncResult(youtube_asset_id, "not_found")
-        return self._sync_thumbnail_model(youtube, force=force)
 
     def _sync_thumbnail_model(
         self,

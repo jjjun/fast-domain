@@ -16,7 +16,7 @@ This guide is the entry point for the current implementation.
 - Optional project-side cleanup hooks for delete and purge
 - Optional YouTube media download task using `yt-dlp`
 - Egress policy for server-side asset fetches: direct by default, optionally
-  through a forward proxy via `external_fetch_proxy_url`. Ambient
+  through a forward proxy via `config.egress.profiles["assets"]`. Ambient
   `HTTP_PROXY` / `HTTPS_PROXY` do not apply to guarded fetches. See
   [configuration.md](configuration.md#outbound-proxy)
 

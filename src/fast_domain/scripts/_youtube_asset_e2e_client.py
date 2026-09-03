@@ -73,7 +73,7 @@ def delete_youtube_download(client: httpx.Client, *, asset_id: int) -> dict[str,
     a real regression still fails the step. See fast-domain#329.
     """
     response = client.delete(f"/assets/youtubes/{asset_id}/download")
-    for attempt in range(2, DOWNLOAD_DELETE_RETRY_ATTEMPTS + 1):
+    for _ in range(2, DOWNLOAD_DELETE_RETRY_ATTEMPTS + 1):
         if response.status_code != 409:
             break
         time.sleep(DOWNLOAD_DELETE_RETRY_DELAY_SECONDS)

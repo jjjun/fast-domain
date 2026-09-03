@@ -53,7 +53,6 @@ Current fields:
 - `external_fetch_allowed_hosts`
 - `external_fetch_max_redirects`
 - `external_fetch_max_response_bytes`
-- `external_fetch_proxy_url`
 - `external_fetch_proxy_required`
 - `screenshot_enabled`
 - `screenshot_max_size_bytes`
@@ -116,7 +115,6 @@ AssetConfig(
     external_fetch_allowed_hosts=None,
     external_fetch_max_redirects=5,
     external_fetch_max_response_bytes=2 * 1024 * 1024,
-    external_fetch_proxy_url=None,
     external_fetch_proxy_required=False,
     screenshot_enabled=False,
     screenshot_max_size_bytes=10 * 1024 * 1024,
@@ -334,9 +332,6 @@ filtering.
 `external_fetch_max_response_bytes`
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
-`external_fetch_proxy_url`
-: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_url` instead. It remains supported for one release. Only `http` and `https` are accepted; `socks5` is rejected at configuration time.
-
 `external_fetch_proxy_required`
 : Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable.
 
@@ -425,9 +420,8 @@ By default, these fetches:
 This protection is intended to prevent SSRF through asset URLs. Consumer projects that need to fetch private URLs must explicitly opt in with `external_fetch_allow_private_networks=True` and should combine that with a narrow `external_fetch_allowed_hosts` list.
 
 Asset fetches use the guarded transport in
-`assets.services.guarded_httpx`. Unless a proxy is configured for
-the `assets` egress profile, either directly or through the deprecated
-`external_fetch_proxy_url`, the transport resolves and validates the target
+`fast_domain.egress.httpx_client`. Unless a proxy is configured for
+the `assets` egress profile, the transport resolves and validates the target
 host at TCP connect time, then
 connects to that validated IP while preserving the original hostname for HTTP
 `Host`, TLS SNI, and certificate verification. This reduces the DNS rebinding
@@ -448,7 +442,7 @@ Ambient `HTTP_PROXY` / `HTTPS_PROXY` variables do **not** apply to them: the
 guarded client supplies an explicit transport, and httpx skips environment
 proxies whenever a custom transport is given. Routing asset egress through a
 proxy is done with `config.egress.profiles["assets"]`; the deprecated
-`external_fetch_proxy_*` settings still work for one release.
+`external_fetch_proxy_required` setting still works for one release.
 
 When it is set, the proxy carries:
 

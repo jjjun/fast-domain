@@ -3,11 +3,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from fast_domain.assets.services.guarded_httpx import (
-    _GuardedAsyncBackend,
-    _GuardedSyncBackend,
-)
-from fast_domain.assets.services.url_fetch_guard import UnsafeExternalUrlError
+from fast_domain.egress.httpx_client import _GuardedAsyncBackend, _GuardedSyncBackend
+from fast_domain.egress.url_guard import UnsafeExternalUrlError
 
 
 def _fake_addrinfo(ip: str):
