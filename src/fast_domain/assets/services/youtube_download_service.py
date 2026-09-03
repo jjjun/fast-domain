@@ -21,10 +21,7 @@ from fast_domain.assets.models.asset_item_youtube import (
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.retry_policy import (
-    mark_retry_failure,
-    mark_retry_success,
-)
+from fast_domain.assets.services.retry_policy import mark_retry_success
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
@@ -34,6 +31,7 @@ from fast_domain.assets.services.youtube_download_cleanup import (
     YoutubeDownloadFileDeletionError,
     delete_youtube_download_files,
     reset_youtube_download_state,
+    youtube_download_storage_paths,
 )
 from fast_domain.assets.services.youtube_download_client import (
     YoutubeDlpDownloadClient,
@@ -45,6 +43,10 @@ from fast_domain.assets.services.youtube_download_client import (
 from fast_domain.assets.services.youtube_download_progress import (
     YoutubeDownloadProgressThrottle,
     reset_youtube_download_progress,
+)
+from fast_domain.assets.services.youtube_download_request import (
+    mark_youtube_download_failed,
+    youtube_download_blocking_state,
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import ProxyRequiredError
@@ -289,12 +291,9 @@ class YoutubeDownloadService:
         youtube: AssetItemYoutubeModel,
     ) -> YoutubeDownloadDeleteResult:
         asset_id = youtube.asset_item_id
-        if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
-            return YoutubeDownloadDeleteResult(asset_id, "skipped_processing")
-        if youtube.download_status == YoutubeDownloadStatus.QUEUED:
-            return YoutubeDownloadDeleteResult(asset_id, "skipped_queued")
-        if youtube.download_status == YoutubeDownloadStatus.MANUAL:
-            return YoutubeDownloadDeleteResult(asset_id, "skipped_manual")
+        blocking_state = youtube_download_blocking_state(youtube)
+        if blocking_state is not None:
+            return YoutubeDownloadDeleteResult(asset_id, f"skipped_{blocking_state}")
 
         try:
             file_deleted = delete_youtube_download_files(
@@ -417,21 +416,15 @@ class YoutubeDownloadService:
 
     @staticmethod
     def _mark_download_failed(youtube: AssetItemYoutubeModel, exc: Exception) -> None:
-        youtube.download_status = YoutubeDownloadStatus.FAILED
-        youtube.download_error = sanitize_download_error(str(exc))
-        youtube.download_finished_at = datetime.now(timezone.utc)
-        reset_youtube_download_progress(youtube)
-        if (
+        permanent = (
             isinstance(exc, YoutubeDownloadError)
             and exc.kind == YoutubeDownloadFailureKind.PERMANENT
-        ):
-            youtube.download_disabled_at = youtube.download_finished_at
-            youtube.download_disabled_reason = exc.kind.value
-            return
-        mark_retry_failure(
+        )
+        mark_youtube_download_failed(
             youtube,
-            attempted_at_attr="download_attempted_at",
-            retry_count_attr="download_retry_count",
+            sanitize_download_error(str(exc)),
+            count_retry=True,
+            permanent=permanent,
         )
 
     def _query_download_candidates(
@@ -569,15 +562,7 @@ class YoutubeDownloadService:
 
     @staticmethod
     def _current_paths(youtube: AssetItemYoutubeModel) -> set[str]:
-        return {
-            path
-            for path in [
-                youtube.download_storage_path,
-                youtube.download_audio_storage_path,
-                youtube.download_video_storage_path,
-            ]
-            if path
-        }
+        return youtube_download_storage_paths(youtube)
 
     @staticmethod
     def _normalize_mode(mode: YoutubeDownloadMode | str) -> YoutubeDownloadMode:

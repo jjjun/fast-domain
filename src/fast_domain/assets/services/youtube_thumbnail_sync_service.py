@@ -100,62 +100,14 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         force: bool = False,
     ) -> ThumbnailSyncResult:
         """Sync thumbnail using an already-loaded AssetItemYoutubeModel."""
-        youtube_asset_id = youtube.asset_item_id
-
-        if youtube.thumbnail_sync_status == ThumbnailSyncStatus.MANUAL and not force:
-            return ThumbnailSyncResult(youtube_asset_id, "skipped_manual")
-
-        if not youtube.thumbnail_url:
-            self._mark_thumbnail_failed(youtube)
-            return commit_and_return(
-                self.session,
-                ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url"),
-            )
+        if not self._needs_thumbnail_download(youtube, force=force):
+            return self._finalize_thumbnail(youtube, None, None, force=force)
 
         try:
             image_bytes = self._download_thumbnail(youtube)
-            if image_bytes is None:
-                self._mark_thumbnail_failed(youtube)
-                return commit_and_return(
-                    self.session,
-                    ThumbnailSyncResult(
-                        youtube_asset_id,
-                        "failed",
-                        "Download failed for all URLs",
-                    ),
-                )
-
-            old_thumbnail_path = youtube.thumbnail_storage_path
-            storage_path = self._save_thumbnail(youtube, image_bytes)
-            youtube.thumbnail_storage_path = storage_path
-            youtube.thumbnail_synced_at = datetime.now(timezone.utc)
-            youtube.thumbnail_sync_status = ThumbnailSyncStatus.SYNCED
-            mark_retry_success(
-                youtube,
-                attempted_at_attr="thumbnail_attempted_at",
-                retry_count_attr="thumbnail_retry_count",
-            )
-            return commit_and_return(
-                self.session,
-                ThumbnailSyncResult(youtube_asset_id, "synced"),
-                after_commit=lambda: self._delete_replaced_thumbnail(
-                    old_thumbnail_path, storage_path
-                ),
-            )
         except Exception as exc:
-            return rollback_mark_failure_and_return(
-                self.session,
-                exc,
-                logger=logger,
-                log_message="Thumbnail sync failed for asset %d: %s",
-                log_args=(youtube_asset_id, exc),
-                mark_failure=lambda _: self._mark_thumbnail_failed(youtube),
-                result_factory=lambda error: ThumbnailSyncResult(
-                    youtube_asset_id,
-                    "failed",
-                    str(error),
-                ),
-            )
+            return self._finalize_thumbnail(youtube, None, exc, force=force)
+        return self._finalize_thumbnail(youtube, image_bytes, None, force=force)
 
     def sync_thumbnails(
         self,
@@ -309,6 +261,17 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         *,
         force: bool = False,
     ) -> ThumbnailSyncResult:
+        return self._finalize_thumbnail(youtube, outcome.value, outcome.error, force=force)
+
+    def _finalize_thumbnail(
+        self,
+        youtube: AssetItemYoutubeModel,
+        image_bytes: bytes | None,
+        error: Exception | None,
+        *,
+        force: bool = False,
+    ) -> ThumbnailSyncResult:
+        """Persist a thumbnail download outcome, shared by the inline and parallel paths."""
         youtube_asset_id = youtube.asset_item_id
 
         if youtube.thumbnail_sync_status == ThumbnailSyncStatus.MANUAL and not force:
@@ -321,22 +284,21 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
                 ThumbnailSyncResult(youtube_asset_id, "failed", "No thumbnail_url"),
             )
 
-        if outcome.error is not None:
+        if error is not None:
             return rollback_mark_failure_and_return(
                 self.session,
-                outcome.error,
+                error,
                 logger=logger,
                 log_message="Thumbnail sync failed for asset %d: %s",
-                log_args=(youtube_asset_id, outcome.error),
+                log_args=(youtube_asset_id, error),
                 mark_failure=lambda _: self._mark_thumbnail_failed(youtube),
-                result_factory=lambda error: ThumbnailSyncResult(
+                result_factory=lambda err: ThumbnailSyncResult(
                     youtube_asset_id,
                     "failed",
-                    str(error),
+                    str(err),
                 ),
             )
 
-        image_bytes = outcome.value
         if image_bytes is None:
             self._mark_thumbnail_failed(youtube)
             return commit_and_return(

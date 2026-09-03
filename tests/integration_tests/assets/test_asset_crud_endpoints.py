@@ -618,6 +618,11 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
     assert stored.download_error == (
         "Failed to enqueue YouTube download: redis unavailable with control chars"
     )
+    # Every FAILED transition resets the best-effort progress columns
+    # (fast-domain#355), including this enqueue-failure path.
+    assert stored.download_progress_percent is None
+    assert stored.download_progress_stage is None
+    assert stored.download_progress_updated_at is None
 
 
 @pytest.mark.asyncio

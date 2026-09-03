@@ -22,8 +22,20 @@ from fast_domain.assets.services.youtube_download_service import YoutubeDownload
 
 
 class FakeDownloadClient:
-    def __init__(self, *, fail: bool = False):
+    """Download client fake shared by the service's happy-path and failure tests."""
+
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        raise_exc: Exception | None = None,
+        progress_events: list[tuple[float, str]] | None = None,
+        on_progress_emitted=None,
+    ):
         self.fail = fail
+        self.raise_exc = raise_exc
+        self.progress_events = progress_events or []
+        self.on_progress_emitted = on_progress_emitted
         self.calls = []
 
     def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
@@ -35,6 +47,13 @@ class FakeDownloadClient:
                 youtube.download_started_at is not None,
             )
         )
+        for index, (percent, stage) in enumerate(self.progress_events):
+            if on_progress is not None:
+                on_progress(percent, stage)
+            if self.on_progress_emitted is not None:
+                self.on_progress_emitted(index, youtube)
+        if self.raise_exc is not None:
+            raise self.raise_exc
         if self.fail:
             raise RuntimeError("download failed")
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -240,30 +259,21 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
     def fake_clock() -> float:
         return clock_state["now"]
 
-    class ProgressEmittingDownloadClient:
-        def __init__(self):
-            self.observed_percent_after_first_event = None
-            self.observed_status_after_first_event = None
+    observed = {"percent_after_first_event": None, "status_after_first_event": None}
 
-        def download(self, youtube, *, mode, output_dir, on_progress=None):
-            output_dir.mkdir(parents=True, exist_ok=True)
-            # Percent moves on every event so only the interval floor (not
-            # the percent-delta threshold) suppresses events 2-5: all five
-            # land within 0.4s, well under the 5s floor.
-            for i, percent in enumerate((10.0, 12.0, 14.0, 16.0, 18.0)):
-                if on_progress is not None:
-                    on_progress(percent, "audio")
-                if i == 0:
-                    self.observed_percent_after_first_event = (
-                        youtube.download_progress_percent
-                    )
-                    self.observed_status_after_first_event = youtube.download_status
-                clock_state["now"] += 0.1
-            path = output_dir / "audio.m4a"
-            path.write_bytes(b"audio bytes")
-            return YoutubeDownloadClientResult(audio_path=path)
+    def record_and_tick(index, youtube):
+        # Percent moves on every event so only the interval floor (not the
+        # percent-delta threshold) suppresses events 2-5: all five land
+        # within 0.4s, well under the 5s floor.
+        if index == 0:
+            observed["percent_after_first_event"] = youtube.download_progress_percent
+            observed["status_after_first_event"] = youtube.download_status
+        clock_state["now"] += 0.1
 
-    client = ProgressEmittingDownloadClient()
+    client = FakeDownloadClient(
+        progress_events=[(p, "audio") for p in (10.0, 12.0, 14.0, 16.0, 18.0)],
+        on_progress_emitted=record_and_tick,
+    )
     commit_calls = {"count": 0}
     original_commit = db_test.commit
 
@@ -281,8 +291,8 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
     result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     assert result.status == "downloaded"
-    assert client.observed_percent_after_first_event == 10.0
-    assert client.observed_status_after_first_event == YoutubeDownloadStatus.PROCESSING
+    assert observed["percent_after_first_event"] == 10.0
+    assert observed["status_after_first_event"] == YoutubeDownloadStatus.PROCESSING
     # processing-start commit, exactly one throttled progress write (5
     # moving-percent events within 0.4s, under the 5s floor, produce 1
     # write via a raw UPDATE rather than an ORM attribute set), and the
@@ -306,15 +316,9 @@ def test_youtube_download_service_clears_progress_after_failure(
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     youtube = _make_youtube_asset(db_test)
 
-    class FailingAfterProgressDownloadClient:
-        def download(self, youtube, *, mode, output_dir, on_progress=None):
-            if on_progress is not None:
-                on_progress(42.0, "audio")
-            raise RuntimeError("download failed")
-
     service = YoutubeDownloadService(
         session=db_test,
-        download_client=FailingAfterProgressDownloadClient(),
+        download_client=FakeDownloadClient(progress_events=[(42.0, "audio")], fail=True),
     )
     result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
@@ -538,19 +542,17 @@ def test_youtube_download_service_disables_permanent_failure(
 ):
     from fast_domain.config import config
 
-    class PermanentFailureDownloadClient:
-        def download(self, youtube, *, mode, output_dir, on_progress=None):
-            raise YoutubeDownloadError(
-                "ERROR: Private video",
-                kind=YoutubeDownloadFailureKind.PERMANENT,
-            )
-
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     youtube = _make_youtube_asset(db_test)
 
     service = YoutubeDownloadService(
         session=db_test,
-        download_client=PermanentFailureDownloadClient(),
+        download_client=FakeDownloadClient(
+            raise_exc=YoutubeDownloadError(
+                "ERROR: Private video",
+                kind=YoutubeDownloadFailureKind.PERMANENT,
+            )
+        ),
     )
     result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 

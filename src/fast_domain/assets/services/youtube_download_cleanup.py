@@ -38,6 +38,19 @@ def reset_youtube_download_state(youtube: AssetItemYoutubeModel) -> None:
     youtube.download_requested_at = None
 
 
+def youtube_download_storage_paths(youtube: AssetItemYoutubeModel) -> set[str]:
+    """Return the non-empty storage paths owned by a YouTube download."""
+    return {
+        path
+        for path in [
+            youtube.download_storage_path,
+            youtube.download_audio_storage_path,
+            youtube.download_video_storage_path,
+        ]
+        if path
+    }
+
+
 def delete_youtube_download_files(
     youtube: AssetItemYoutubeModel,
     *,
@@ -50,15 +63,7 @@ def delete_youtube_download_files(
         fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path) or "."
     )
     file_deleted = False
-    for storage_path in {
-        path
-        for path in [
-            youtube.download_storage_path,
-            youtube.download_audio_storage_path,
-            youtube.download_video_storage_path,
-        ]
-        if path
-    }:
+    for storage_path in youtube_download_storage_paths(youtube):
         if _delete_download_file(
             storage_path,
             upload_root=root,

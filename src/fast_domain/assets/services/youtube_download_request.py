@@ -7,12 +7,14 @@ Session-free, pure mutation over `AssetItemYoutubeModel`, following the
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
+from fast_domain.assets.services.retry_policy import mark_retry_failure
 from fast_domain.assets.services.youtube_download_progress import (
     reset_youtube_download_progress,
 )
@@ -70,15 +72,53 @@ def clear_youtube_download_queue_state(youtube: AssetItemYoutubeModel) -> None:
     reset_youtube_download_progress(youtube)
 
 
+_DOWNLOAD_DELETE_CONFLICT_MESSAGES = {
+    "processing": "YouTube download is already processing and cannot be deleted",
+    "queued": "Queued YouTube download must be cancelled before deletion",
+    "manual": "Manual YouTube download state cannot be deleted through this endpoint",
+}
+
+
+def youtube_download_blocking_state(
+    youtube: AssetItemYoutubeModel,
+) -> Literal["processing", "queued", "manual"] | None:
+    """Return the download status that blocks deletion, or None if deletable."""
+    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
+        return "processing"
+    if youtube.download_status == YoutubeDownloadStatus.QUEUED:
+        return "queued"
+    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
+        return "manual"
+    return None
+
+
 def ensure_youtube_download_deletable(youtube: AssetItemYoutubeModel) -> None:
     """Raise ConflictError if downloaded media cannot be deleted in the current state."""
-    if youtube.download_status == YoutubeDownloadStatus.PROCESSING:
-        raise ConflictError(
-            "YouTube download is already processing and cannot be deleted"
-        )
-    if youtube.download_status == YoutubeDownloadStatus.QUEUED:
-        raise ConflictError("Queued YouTube download must be cancelled before deletion")
-    if youtube.download_status == YoutubeDownloadStatus.MANUAL:
-        raise ConflictError(
-            "Manual YouTube download state cannot be deleted through this endpoint"
-        )
+    state = youtube_download_blocking_state(youtube)
+    if state is not None:
+        raise ConflictError(_DOWNLOAD_DELETE_CONFLICT_MESSAGES[state])
+
+
+def mark_youtube_download_failed(
+    youtube: AssetItemYoutubeModel,
+    error_text: str,
+    *,
+    count_retry: bool,
+    permanent: bool = False,
+) -> None:
+    """Mark a download FAILED, resetting progress and (optionally) retry bookkeeping."""
+    youtube.download_status = YoutubeDownloadStatus.FAILED
+    youtube.download_error = error_text
+    youtube.download_finished_at = datetime.now(timezone.utc)
+    reset_youtube_download_progress(youtube)
+    if not count_retry:
+        return
+    if permanent:
+        youtube.download_disabled_at = youtube.download_finished_at
+        youtube.download_disabled_reason = "permanent"
+        return
+    mark_retry_failure(
+        youtube,
+        attempted_at_attr="download_attempted_at",
+        retry_count_attr="download_retry_count",
+    )

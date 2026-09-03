@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +36,7 @@ from fast_domain.assets.services.youtube_download_request import (
     ensure_youtube_download_cancellable,
     ensure_youtube_download_deletable,
     ensure_youtube_download_requestable,
+    mark_youtube_download_failed,
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import (
@@ -190,11 +190,11 @@ async def _mark_youtube_download_enqueue_failed(
         _, youtube = await _get_youtube_asset(session, item_id)
     except ResourceNotFoundError:
         return
-    youtube.download_status = YoutubeDownloadStatus.FAILED
-    youtube.download_error = sanitize_download_error(
-        f"Failed to enqueue YouTube download: {exc}"
+    mark_youtube_download_failed(
+        youtube,
+        sanitize_download_error(f"Failed to enqueue YouTube download: {exc}"),
+        count_retry=False,
     )
-    youtube.download_finished_at = datetime.now(timezone.utc)
     await session.commit()
 
 

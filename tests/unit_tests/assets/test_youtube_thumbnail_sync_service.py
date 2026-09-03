@@ -157,6 +157,73 @@ class TestThumbnailSyncService:
         ]
         assert [youtube.thumbnail_retry_count for youtube in youtubes] == [0, 0]
 
+    def test_inline_and_parallel_paths_persist_identical_state_for_synced_outcome(
+        self, tmp_path
+    ):
+        """Both call paths route through `_finalize_thumbnail`, so a successful
+        download must leave identical persisted state either way."""
+        from fast_domain.assets.services.bounded_parallel import ParallelOutcome
+
+        inline_asset = self._make_asset_with_youtube()
+        parallel_asset = self._make_asset_with_youtube()
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        fake_image = self._make_fake_jpeg()
+
+        with patch.object(service, "_download_thumbnail", return_value=fake_image):
+            with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
+                inline_result = service._sync_thumbnail_model(inline_asset.youtube)
+                parallel_result = service._sync_thumbnail_model_with_download_outcome(
+                    parallel_asset.youtube, ParallelOutcome(value=fake_image)
+                )
+
+        assert inline_result.status == parallel_result.status == "synced"
+        assert (
+            inline_asset.youtube.thumbnail_storage_path
+            == parallel_asset.youtube.thumbnail_storage_path
+        )
+        assert (
+            inline_asset.youtube.thumbnail_sync_status
+            == parallel_asset.youtube.thumbnail_sync_status
+        )
+        assert inline_asset.youtube.thumbnail_synced_at is not None
+        assert parallel_asset.youtube.thumbnail_synced_at is not None
+        assert (
+            inline_asset.youtube.thumbnail_retry_count
+            == parallel_asset.youtube.thumbnail_retry_count
+            == 0
+        )
+
+    def test_inline_and_parallel_paths_persist_identical_state_for_failed_outcome(
+        self, tmp_path
+    ):
+        """A download that yields no image must fail the same way on both paths."""
+        from fast_domain.assets.services.bounded_parallel import ParallelOutcome
+
+        inline_asset = self._make_asset_with_youtube()
+        parallel_asset = self._make_asset_with_youtube()
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+
+        with patch.object(service, "_download_thumbnail", return_value=None):
+            inline_result = service._sync_thumbnail_model(inline_asset.youtube)
+        parallel_result = service._sync_thumbnail_model_with_download_outcome(
+            parallel_asset.youtube, ParallelOutcome(value=None)
+        )
+
+        assert inline_result.status == parallel_result.status == "failed"
+        assert inline_result.message == parallel_result.message == "Download failed for all URLs"
+        assert (
+            inline_asset.youtube.thumbnail_sync_status
+            == parallel_asset.youtube.thumbnail_sync_status
+            == "failed"
+        )
+        assert (
+            inline_asset.youtube.thumbnail_retry_count
+            == parallel_asset.youtube.thumbnail_retry_count
+            == 1
+        )
+
     def _make_fake_jpeg(self) -> bytes:
         """Create minimal valid JPEG bytes for testing."""
         from io import BytesIO
