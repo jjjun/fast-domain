@@ -185,7 +185,7 @@ def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
 
 def test_print_runtime_info_as_json(monkeypatch, capsys):
     from fast_domain.assets.manual_tests import asset_runtime_check
-    from fast_domain.info.service import RuntimeToolInfo, YoutubeDownloadInfo
+    from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
     runtime = SimpleNamespace(
         config=SimpleNamespace(assets=SimpleNamespace()),

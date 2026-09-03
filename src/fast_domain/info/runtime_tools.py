@@ -389,25 +389,17 @@ def collect_po_token_provider_info(*, bypass_cache: bool = False) -> list[Runtim
     return tools
 
 
-def collect_youtube_download_info(*, bypass_cache: bool = False) -> YoutubeDownloadInfo:
-    if not bypass_cache:
-        cached = cache.get_cached_youtube_download_info()
-        if cached is not None:
-            return cached
-    tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
-    tools.append(_collect_python_package_info(name="yt-dlp-ejs"))
-    provider_enabled = bool(
+def _youtube_download_po_token_provider_enabled() -> bool:
+    return bool(
         getattr(
             fast_domain_config.assets, "youtube_download_po_token_provider_enabled", False
         )
     )
-    if provider_enabled:
-        plugin = _collect_bgutil_provider_plugin_info()
-        tools.extend([plugin, _collect_bgutil_provider_info()])
-    enabled = bool(
-        getattr(fast_domain_config.assets, "youtube_download_enabled", False)
-    )
-    info = YoutubeDownloadInfo(
+
+
+def _build_youtube_download_info(tools: list[RuntimeToolInfo]) -> YoutubeDownloadInfo:
+    enabled = bool(getattr(fast_domain_config.assets, "youtube_download_enabled", False))
+    return YoutubeDownloadInfo(
         enabled,
         "disabled"
         if not enabled
@@ -416,18 +408,39 @@ def collect_youtube_download_info(*, bypass_cache: bool = False) -> YoutubeDownl
         else "unavailable",
         tools,
     )
+
+
+def _cached_youtube_download_info(*, bypass_cache: bool) -> YoutubeDownloadInfo | None:
+    return None if bypass_cache else cache.get_cached_youtube_download_info()
+
+
+def _finalize_youtube_download_info(
+    tools: list[RuntimeToolInfo], *, bypass_cache: bool
+) -> YoutubeDownloadInfo:
+    info = _build_youtube_download_info(tools)
     if not bypass_cache:
         cache.set_cached_youtube_download_info(info)
     return info
 
 
+def collect_youtube_download_info(*, bypass_cache: bool = False) -> YoutubeDownloadInfo:
+    cached = _cached_youtube_download_info(bypass_cache=bypass_cache)
+    if cached is not None:
+        return cached
+    tools = [_collect_runtime_tool_info(**spec) for spec in _youtube_tool_specs()]
+    tools.append(_collect_python_package_info(name="yt-dlp-ejs"))
+    if _youtube_download_po_token_provider_enabled():
+        tools.append(_collect_bgutil_provider_plugin_info())
+        tools.append(_collect_bgutil_provider_info())
+    return _finalize_youtube_download_info(tools, bypass_cache=bypass_cache)
+
+
 async def collect_youtube_download_info_async(
     *, bypass_cache: bool = False
 ) -> YoutubeDownloadInfo:
-    if not bypass_cache:
-        cached = cache.get_cached_youtube_download_info()
-        if cached is not None:
-            return cached
+    cached = _cached_youtube_download_info(bypass_cache=bypass_cache)
+    if cached is not None:
+        return cached
     tools = await asyncio.gather(
         *(
             asyncio.to_thread(_collect_runtime_tool_info, **spec)
@@ -436,29 +449,10 @@ async def collect_youtube_download_info_async(
     )
     ejs = await asyncio.to_thread(_collect_python_package_info, name="yt-dlp-ejs")
     tools = [*tools, ejs]
-    provider_enabled = bool(
-        getattr(
-            fast_domain_config.assets, "youtube_download_po_token_provider_enabled", False
-        )
-    )
-    if provider_enabled:
+    if _youtube_download_po_token_provider_enabled():
         plugin, provider = await asyncio.gather(
             asyncio.to_thread(_collect_bgutil_provider_plugin_info),
             asyncio.to_thread(_collect_bgutil_provider_info),
         )
         tools.extend([plugin, provider])
-    enabled = bool(
-        getattr(fast_domain_config.assets, "youtube_download_enabled", False)
-    )
-    info = YoutubeDownloadInfo(
-        enabled,
-        "disabled"
-        if not enabled
-        else "ok"
-        if all(tool.status == "ok" for tool in tools)
-        else "unavailable",
-        tools,
-    )
-    if not bypass_cache:
-        cache.set_cached_youtube_download_info(info)
-    return info
+    return _finalize_youtube_download_info(tools, bypass_cache=bypass_cache)

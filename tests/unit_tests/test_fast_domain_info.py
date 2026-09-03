@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
-from fast_domain.info.service import (
+from fast_domain.info.models import (
     AppInfo,
     AssetInfo,
     DatabaseInfo,
@@ -233,7 +233,7 @@ def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkey
         config.assets.youtube_download_ffmpeg_binary = "missing-ffmpeg"
         config.assets.youtube_download_ffprobe_binary = "missing-ffprobe"
 
-        monkeypatch.setattr(service.shutil, "which", lambda _binary: None)
+        monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: None)
         monkeypatch.setattr(
             runtime_tools,
             "version",
@@ -259,7 +259,7 @@ def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkey
 
 def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools, service
 
     snapshot = _snapshot_youtube_download_config()
     try:
@@ -290,10 +290,8 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
                 stderr="",
             )
 
-        monkeypatch.setattr(service.shutil, "which", fake_which)
-        monkeypatch.setattr(service.subprocess, "run", fake_run)
-        from fast_domain.info import runtime_tools
-
+        monkeypatch.setattr(runtime_tools.shutil, "which", fake_which)
+        monkeypatch.setattr(runtime_tools.subprocess, "run", fake_run)
         monkeypatch.setattr(runtime_tools, "version", lambda name: "2026.07.04")
 
         info = service.collect_youtube_download_info()
@@ -333,9 +331,11 @@ def test_collect_youtube_download_info_reports_missing_ejs_solver(monkeypatch):
     try:
         config.assets.youtube_download_enabled = True
 
-        monkeypatch.setattr(service.shutil, "which", lambda binary: f"/usr/bin/{binary}")
         monkeypatch.setattr(
-            service.subprocess,
+            runtime_tools.shutil, "which", lambda binary: f"/usr/bin/{binary}"
+        )
+        monkeypatch.setattr(
+            runtime_tools.subprocess,
             "run",
             lambda command, **_kwargs: SimpleNamespace(
                 returncode=0,
@@ -379,9 +379,9 @@ def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
             resolved_binaries.append(binary)
             return binary
 
-        monkeypatch.setattr(service.shutil, "which", fake_which)
+        monkeypatch.setattr(runtime_tools.shutil, "which", fake_which)
         monkeypatch.setattr(
-            service.subprocess,
+            runtime_tools.subprocess,
             "run",
             lambda command, **_kwargs: SimpleNamespace(
                 returncode=0,
@@ -508,31 +508,31 @@ async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(mo
 
 
 def test_collect_runtime_tool_info_reports_project_environment(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
     monkeypatch.setattr(
-        service.shutil,
+        runtime_tools.shutil,
         "which",
         lambda _binary: "C:/project/.venv/Scripts/tool.exe",
     )
-    monkeypatch.setattr(service.sys, "prefix", "C:/project/.venv")
+    monkeypatch.setattr(runtime_tools.sys, "prefix", "C:/project/.venv")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="1.0", stderr=""),
     )
 
-    info = service._collect_runtime_tool_info(name="tool", configured_binary="tool")
+    info = runtime_tools._collect_runtime_tool_info(name="tool", configured_binary="tool")
 
     assert info.in_project_env is True
 
 
 def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -541,7 +541,7 @@ def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeyp
         ),
     )
 
-    info = service._collect_runtime_tool_info(
+    info = runtime_tools._collect_runtime_tool_info(
         name="ffmpeg",
         configured_binary="ffmpeg",
         minimum_version=(6, 1, 1),
@@ -566,11 +566,11 @@ def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeyp
 def test_collect_runtime_tool_info_enforces_declared_ffmpeg_floor(
     monkeypatch, output, expected_status
 ):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -579,13 +579,13 @@ def test_collect_runtime_tool_info_enforces_declared_ffmpeg_floor(
         ),
     )
 
-    info = service._collect_runtime_tool_info(
+    info = runtime_tools._collect_runtime_tool_info(
         name="ffmpeg",
         configured_binary="ffmpeg",
-        minimum_version=service.FFMPEG_MINIMUM_VERSION,
+        minimum_version=runtime_tools.FFMPEG_MINIMUM_VERSION,
     )
 
-    assert service.FFMPEG_MINIMUM_VERSION == (6, 1, 1)
+    assert runtime_tools.FFMPEG_MINIMUM_VERSION == (6, 1, 1)
     assert info.status == expected_status
     assert info.minimum_version == "6.1.1"
 
@@ -600,17 +600,17 @@ def test_collect_runtime_tool_info_enforces_declared_ffmpeg_floor(
     ],
 )
 def test_version_from_output_parses_ffmpeg_version_formats(output, expected):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    assert service._version_from_output(output, name="ffmpeg") == expected
+    assert runtime_tools._version_from_output(output, name="ffmpeg") == expected
 
 
 def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -619,7 +619,7 @@ def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
         ),
     )
 
-    info = service._collect_runtime_tool_info(
+    info = runtime_tools._collect_runtime_tool_info(
         name="ffmpeg",
         configured_binary="ffmpeg",
         minimum_version=(6, 1, 1),
@@ -647,11 +647,11 @@ def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
 def test_collect_runtime_tool_info_normalizes_supported_versions(
     monkeypatch, output, expected
 ):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/tool")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/tool")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -661,18 +661,18 @@ def test_collect_runtime_tool_info_normalizes_supported_versions(
     )
 
     name = output.split()[0]
-    info = service._collect_runtime_tool_info(name=name, configured_binary=name)
+    info = runtime_tools._collect_runtime_tool_info(name=name, configured_binary=name)
 
     assert info.version == output
     assert info.normalized_version == expected
 
 
 def test_collect_runtime_tool_info_preserves_zero_padded_ytdlp_version(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -681,7 +681,7 @@ def test_collect_runtime_tool_info_preserves_zero_padded_ytdlp_version(monkeypat
         ),
     )
 
-    info = service._collect_runtime_tool_info(
+    info = runtime_tools._collect_runtime_tool_info(
         name="yt-dlp", configured_binary="yt-dlp"
     )
 
@@ -690,12 +690,12 @@ def test_collect_runtime_tool_info_preserves_zero_padded_ytdlp_version(monkeypat
 
 
 def test_collect_runtime_tool_info_normalizes_anchored_ytdlp_version(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import runtime_tools
 
     output = "yt-dlp version 2026.07.04"
-    monkeypatch.setattr(service.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
     monkeypatch.setattr(
-        service.subprocess,
+        runtime_tools.subprocess,
         "run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -704,7 +704,7 @@ def test_collect_runtime_tool_info_normalizes_anchored_ytdlp_version(monkeypatch
         ),
     )
 
-    info = service._collect_runtime_tool_info(
+    info = runtime_tools._collect_runtime_tool_info(
         name="yt-dlp", configured_binary="yt-dlp"
     )
 
@@ -713,7 +713,7 @@ def test_collect_runtime_tool_info_normalizes_anchored_ytdlp_version(monkeypatch
 
 
 def test_collect_file_descriptor_info_counts_connections(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import file_descriptors, service
 
     class FakeProcess:
         pid = 4321
@@ -747,8 +747,8 @@ def test_collect_file_descriptor_info_counts_connections(monkeypatch):
                 ),
             ]
 
-    monkeypatch.setattr(service.psutil, "Process", lambda: FakeProcess())
-    monkeypatch.setattr(service.psutil, "RLIMIT_NOFILE", object(), raising=False)
+    monkeypatch.setattr(file_descriptors.psutil, "Process", lambda: FakeProcess())
+    monkeypatch.setattr(file_descriptors.psutil, "RLIMIT_NOFILE", object(), raising=False)
 
     info = service.collect_file_descriptor_info()
 
@@ -838,7 +838,7 @@ async def test_collect_task_log_count_async_refreshes_after_cache_expiry():
     session.execute.return_value = second_result
 
     expired_now = (
-        service.time.monotonic() - service._TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
+        service.time.monotonic() - cache.TASK_LOG_COUNT_CACHE_TTL_SECONDS - 1.0
     )
     cache.task_log_count_cache = (expired_now, 7)
 
@@ -978,7 +978,7 @@ def test_collect_runtime_info_sync_task_log_count_respects_tasks_setting(
 async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cached_value(
     monkeypatch,
 ):
-    from fast_domain.info import service
+    from fast_domain.info import cache, collectors, service
 
     monotonic_now = 1000.0
     wall_clock_now = 1_700_000_000.0
@@ -1005,7 +1005,7 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
         first_count,
         first_refresh_at,
         _,
-    ) = await service._collect_directory_stats_async(
+    ) = await collectors._collect_directory_stats_async(
         "/tmp/assets",
         include_assets_fs=True,
     )
@@ -1016,7 +1016,7 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
         second_count,
         second_refresh_at,
         _,
-    ) = await service._collect_directory_stats_async(
+    ) = await collectors._collect_directory_stats_async(
         "/tmp/assets",
         include_assets_fs=True,
     )
@@ -1024,7 +1024,7 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
     assert first_size == 300
     assert first_count == 2
     assert (
-        first_refresh_at == wall_clock_now - 60.0 + service._FS_STATS_CACHE_TTL_SECONDS
+        first_refresh_at == wall_clock_now - 60.0 + cache.FS_STATS_CACHE_TTL_SECONDS
     )
     assert second_size == 300
     assert second_count == 2
@@ -1034,14 +1034,14 @@ async def test_collect_directory_stats_async_returns_refresh_time_and_reuses_cac
 
 @pytest.mark.asyncio
 async def test_collect_directory_stats_async_skips_scan_when_disabled(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import collectors
 
     def _raise_if_called(_: str):
         raise AssertionError("filesystem scan must not run")
 
-    monkeypatch.setattr(service, "_collect_directory_stats", _raise_if_called)
+    monkeypatch.setattr(collectors, "_collect_directory_stats", _raise_if_called)
 
-    size, count, refresh_at, _ = await service._collect_directory_stats_async(
+    size, count, refresh_at, _ = await collectors._collect_directory_stats_async(
         "/tmp/assets",
         include_assets_fs=False,
     )
@@ -1181,7 +1181,7 @@ async def test_collect_runtime_info_separates_response_cache_by_query(monkeypatc
 
 @pytest.mark.asyncio
 async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypatch):
-    from fast_domain.info import service
+    from fast_domain.info import cache, service
 
     monkeypatch.setattr(service.fast_domain_config.tasks, "enable", True)
     monotonic_now = 1000.0
@@ -1236,8 +1236,8 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
         include_assets_fs=True,
         include_database_size=False,
     )
-    monotonic_now += service._RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
-    wall_clock_now += service._RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
+    monotonic_now += cache.RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
+    wall_clock_now += cache.RUNTIME_INFO_CACHE_TTL_SECONDS + 1.0
     second = await service.collect_runtime_info(
         session=None,
         include_assets_fs=True,

@@ -1,13 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-import shutil  # noqa: F401
-import subprocess  # noqa: F401
-import sys  # noqa: F401
 import time
 
-import psutil  # noqa: F401
-from repom.diagnostics.database_info import DatabaseInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain import get_fast_domain_logger
@@ -18,50 +13,22 @@ from fast_domain.info.collectors import (
     _collect_database_info_async,
     _collect_database_info_sync,
     _collect_directory_stats,
-    _collect_directory_stats_async,
     _collect_task_log_count_async,
     _collect_task_log_count_sync,
     collect_asset_info_sync,
 )
 from fast_domain.info.file_descriptors import collect_file_descriptor_info
-from fast_domain.info.models import (
-    AppInfo,
-    AssetInfo,
-    FileDescriptorInfo,
-    RuntimeInfo,
-    RuntimeToolInfo,
-    YoutubeDownloadInfo,
-)
+from fast_domain.info.models import AppInfo, FileDescriptorInfo, RuntimeInfo
 from fast_domain.info.runtime_tools import (
-    FFMPEG_MINIMUM_VERSION,
     YT_DLP_STALE_VERSION_DAYS,
-    _collect_runtime_tool_info,
-    _normalized_version_text,
-    _version_from_output,
     collect_verification_ffprobe_info,
     collect_youtube_download_info,
 )
 
 __all__ = [
-    "AppInfo",
-    "AssetInfo",
-    "DatabaseInfo",
-    "FFMPEG_MINIMUM_VERSION",
     "FileDescriptorInfo",
-    "RuntimeInfo",
-    "RuntimeToolInfo",
     "YT_DLP_STALE_VERSION_DAYS",
-    "YoutubeDownloadInfo",
-    "_collect_database_info_async",
-    "_collect_database_info_sync",
     "_collect_directory_stats",
-    "_collect_directory_stats_async",
-    "_collect_runtime_tool_info",
-    "_collect_task_log_count_async",
-    "_collect_task_log_count_sync",
-    "_collect_asset_info_with_phase_async",
-    "_normalized_version_text",
-    "_version_from_output",
     "collect_file_descriptor_info",
     "collect_runtime_info",
     "collect_runtime_info_sync",
@@ -70,44 +37,6 @@ __all__ = [
 ]
 
 logger = get_fast_domain_logger(__name__)
-
-# Compatibility exports for callers that previously imported these service helpers.
-_FS_STATS_CACHE_TTL_SECONDS = cache.FS_STATS_CACHE_TTL_SECONDS
-_TASK_LOG_COUNT_CACHE_TTL_SECONDS = cache.TASK_LOG_COUNT_CACHE_TTL_SECONDS
-_RUNTIME_INFO_CACHE_TTL_SECONDS = cache.RUNTIME_INFO_CACHE_TTL_SECONDS
-
-
-def _make_runtime_info_cache_key(
-    *, include_assets_fs: bool, include_database_size: bool
-) -> tuple[bool, bool]:
-    return cache.make_runtime_info_cache_key(
-        include_assets_fs=include_assets_fs, include_database_size=include_database_size
-    )
-
-
-def _get_cached_runtime_info(
-    *, include_assets_fs: bool, include_database_size: bool, now: float | None = None
-) -> RuntimeInfo | None:
-    return cache.get_cached_runtime_info(
-        include_assets_fs=include_assets_fs,
-        include_database_size=include_database_size,
-        now=now,
-    )
-
-
-def _set_cached_runtime_info(
-    value: RuntimeInfo,
-    *,
-    include_assets_fs: bool,
-    include_database_size: bool,
-    now: float | None = None,
-) -> None:
-    cache.set_cached_runtime_info(
-        value,
-        include_assets_fs=include_assets_fs,
-        include_database_size=include_database_size,
-        now=now,
-    )
 
 
 def _app_info(task_log_count: int | None) -> AppInfo:
@@ -160,7 +89,7 @@ async def collect_runtime_info(
     include_assets_fs: bool = True,
     include_database_size: bool = False,
 ) -> RuntimeInfo:
-    cached = _get_cached_runtime_info(
+    cached = cache.get_cached_runtime_info(
         include_assets_fs=include_assets_fs, include_database_size=include_database_size
     )
     if cached is not None:
@@ -170,7 +99,7 @@ async def collect_runtime_info(
             include_database_size,
         )
         return cached
-    key = _make_runtime_info_cache_key(
+    key = cache.make_runtime_info_cache_key(
         include_assets_fs=include_assets_fs, include_database_size=include_database_size
     )
     refresh = cache.runtime_info_refreshes.get(key)
@@ -188,12 +117,12 @@ async def collect_runtime_info(
     finally:
         if cache.runtime_info_refreshes.get(key) is refresh and refresh.done():
             cache.runtime_info_refreshes.pop(key, None)
-    cached = _get_cached_runtime_info(
+    cached = cache.get_cached_runtime_info(
         include_assets_fs=include_assets_fs, include_database_size=include_database_size
     )
     if cached is not None:
         return cached
-    _set_cached_runtime_info(
+    cache.set_cached_runtime_info(
         runtime_info,
         include_assets_fs=include_assets_fs,
         include_database_size=include_database_size,
