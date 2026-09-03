@@ -9,6 +9,7 @@ callers map the raised exceptions to HTTP responses.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -156,7 +157,7 @@ async def delete_download(
     """Delete downloaded media files owned by a YouTube asset."""
     _, youtube = await _get_youtube_asset(session, item_id)
     ensure_youtube_download_deletable(youtube)
-    file_deleted = delete_youtube_download_files(youtube)
+    file_deleted = await asyncio.to_thread(delete_youtube_download_files, youtube)
     reset_youtube_download_state(youtube)
     await session.commit()
     asset = await _reload_asset(session, item_id)

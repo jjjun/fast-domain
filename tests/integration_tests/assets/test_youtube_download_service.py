@@ -116,6 +116,56 @@ def test_youtube_download_service_stores_audio_file(
     assert stored.read_bytes() == b"audio bytes"
 
 
+class SuffixChangingDownloadClient:
+    """Returns a different container on each call to simulate a format change."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+        self.calls += 1
+        output_dir.mkdir(parents=True, exist_ok=True)
+        suffix = "mp4" if self.calls == 1 else "webm"
+        path = output_dir / f"download.{suffix}"
+        path.write_bytes(f"video bytes {self.calls}".encode())
+        return YoutubeDownloadClientResult(download_path=path)
+
+
+def test_youtube_download_service_creates_new_file_when_container_changes_on_redownload(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+    youtube = _make_youtube_asset(db_test, download_mode=YoutubeDownloadMode.NORMAL)
+    client = SuffixChangingDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    first_result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+    assert first_result.status == "downloaded"
+    db_test.refresh(youtube)
+    first_path = config.files.resolve_storage_path(
+        config.data_path, youtube.download_storage_path
+    )
+    assert first_path.suffix == ".mp4"
+    assert first_path.exists()
+
+    second_result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+    assert second_result.status == "downloaded"
+    db_test.refresh(youtube)
+    second_path = config.files.resolve_storage_path(
+        config.data_path, youtube.download_storage_path
+    )
+
+    assert second_path.suffix == ".webm"
+    assert second_path != first_path
+    assert second_path.exists()
+    assert second_path.read_bytes() == b"video bytes 2"
+    assert first_path.exists() is False
+
+
 def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_cleans_up(
     db_test,
     configure_upload_dirs,

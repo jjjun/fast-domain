@@ -268,6 +268,100 @@ class TestSyncThumbnailsMultipleItems:
         assert results[1].status == "synced"
 
 
+class TestSaveThumbnailFormat:
+    """Extension derivation must match the downloaded image's real format (fast-domain#350)."""
+
+    def _make_youtube_asset(self, video_id: str) -> AssetItemYoutubeModel:
+        return AssetItemYoutubeModel(
+            id=1,
+            video_id=video_id,
+            youtube_url=f"https://www.youtube.com/watch?v={video_id}",
+            thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+            thumbnail_storage_path=None,
+            asset_item_id=1,
+        )
+
+    def _make_webp_bytes(self) -> bytes:
+        from io import BytesIO
+
+        from PIL import Image
+
+        buf = BytesIO()
+        img = Image.new("RGB", (1, 1), color="blue")
+        img.save(buf, format="WEBP")
+        return buf.getvalue()
+
+    def _make_jpeg_bytes(self) -> bytes:
+        from io import BytesIO
+
+        from PIL import Image
+
+        buf = BytesIO()
+        img = Image.new("RGB", (1, 1), color="red")
+        img.save(buf, format="JPEG")
+        return buf.getvalue()
+
+    def test_save_thumbnail_uses_webp_extension_for_webp_bytes(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.files.upload_path",
+            str(tmp_path),
+        )
+        youtube = self._make_youtube_asset("webpvideoid")
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        webp_bytes = self._make_webp_bytes()
+
+        storage_path = service._save_thumbnail(youtube, webp_bytes)
+
+        assert storage_path.endswith(".webp")
+        assert (tmp_path / storage_path).read_bytes() == webp_bytes
+
+    def test_save_thumbnail_rejects_format_outside_allowed_list(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.files.upload_path",
+            str(tmp_path),
+        )
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.assets.thumbnail_allowed_formats",
+            ["JPEG"],
+        )
+        youtube = self._make_youtube_asset("webprejectedid")
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+
+        from fast_domain.exceptions import ValidationError
+
+        with pytest.raises(ValidationError):
+            service._save_thumbnail(youtube, self._make_webp_bytes())
+
+    def test_sync_replaces_stale_extension_file_on_format_change(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.files.upload_path",
+            str(tmp_path),
+        )
+        youtube = self._make_youtube_asset("formatchangeid")
+        old_relative_path = "assets/youtube/yt_thumb_formatchangeid.jpg"
+        old_full_path = tmp_path / old_relative_path
+        old_full_path.parent.mkdir(parents=True, exist_ok=True)
+        old_full_path.write_bytes(self._make_jpeg_bytes())
+        youtube.thumbnail_storage_path = old_relative_path
+
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+        webp_bytes = self._make_webp_bytes()
+
+        with patch.object(service, "_query_by_asset_ids", return_value=[youtube]):
+            with patch.object(service, "_download_thumbnail", return_value=webp_bytes):
+                result = service.sync_thumbnails(asset_ids=[1])[0]
+
+        assert result.status == "synced"
+        new_path = youtube.thumbnail_storage_path
+        assert new_path.endswith(".webp")
+        assert new_path != old_relative_path
+        assert (tmp_path / new_path).read_bytes() == webp_bytes
+        assert not old_full_path.exists()
+
+
 class TestQuerySyncCandidates:
     """Tests for thumbnail sync candidate query modes."""
 

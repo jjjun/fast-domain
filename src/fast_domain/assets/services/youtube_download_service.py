@@ -508,8 +508,14 @@ class YoutubeDownloadService:
             "yt_audio": youtube.download_audio_storage_path,
             "yt_video": youtube.download_video_storage_path,
         }
+        existing_path = existing_paths.get(prefix)
+        if existing_path is not None and Path(existing_path).suffix != path.suffix:
+            # A container/selector change (e.g. mp4 -> webm) must not overwrite
+            # the old file in place with the wrong suffix; force a new file so
+            # `_delete_replaced_files` reaps the stale one after commit.
+            existing_path = None
         storage_path, _ = save_or_overwrite_asset_file(
-            existing_path=existing_paths.get(prefix),
+            existing_path=existing_path,
             upload_root=self.upload_root,
             group="youtube",
             filename=f"{prefix}_{youtube.video_id}{path.suffix}",

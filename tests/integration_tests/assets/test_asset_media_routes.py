@@ -472,3 +472,33 @@ async def test_youtube_download_media_public_allows_file_download(
     assert response.headers["cache-control"] == "public, max-age=3600"
     assert response.headers["content-type"] == "video/mp4"
     assert "content-disposition" not in response.headers
+
+
+async def test_youtube_download_media_out_of_root_storage_path_returns_403(
+    auth_client_factory,
+    configure_upload_dirs,
+    async_db_test,
+):
+    from fast_domain.assets.api import ROUTERS
+    from fast_domain.auth.api.routes import create_auth_router
+
+    outside_path = configure_upload_dirs.parent / "outside.mp4"
+    outside_path.write_bytes(b"video")
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    for router in ROUTERS:
+        app.include_router(router)
+    client = auth_client_factory(app)
+
+    item_id = await _create_youtube_download_asset(
+        async_db_test,
+        title="yt-download-escape",
+        visibility=AssetVisibility.PUBLIC,
+        storage_path="../outside.mp4",
+    )
+
+    client.cookies.clear()
+    response = client.get(f"/media/assets/{item_id}/download")
+
+    assert response.status_code == 403

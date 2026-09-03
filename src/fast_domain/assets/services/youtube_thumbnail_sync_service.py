@@ -24,7 +24,10 @@ from fast_domain.assets.services.bounded_parallel import (
     run_bounded_in_order,
 )
 from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
-from fast_domain.assets.services.image_validation import validate_image_bytes
+from fast_domain.assets.services.image_validation import (
+    canonical_image_file_metadata,
+    validate_image_bytes,
+)
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -122,6 +125,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
                     ),
                 )
 
+            old_thumbnail_path = youtube.thumbnail_storage_path
             storage_path = self._save_thumbnail(youtube, image_bytes)
             youtube.thumbnail_storage_path = storage_path
             youtube.thumbnail_synced_at = datetime.now(timezone.utc)
@@ -134,6 +138,9 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             return commit_and_return(
                 self.session,
                 ThumbnailSyncResult(youtube_asset_id, "synced"),
+                after_commit=lambda: self._delete_replaced_thumbnail(
+                    old_thumbnail_path, storage_path
+                ),
             )
         except Exception as exc:
             return rollback_mark_failure_and_return(
@@ -320,6 +327,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             )
 
         try:
+            old_thumbnail_path = youtube.thumbnail_storage_path
             storage_path = self._save_thumbnail(youtube, image_bytes)
             youtube.thumbnail_storage_path = storage_path
             youtube.thumbnail_synced_at = datetime.now(timezone.utc)
@@ -332,6 +340,9 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             return commit_and_return(
                 self.session,
                 ThumbnailSyncResult(youtube_asset_id, "synced"),
+                after_commit=lambda: self._delete_replaced_thumbnail(
+                    old_thumbnail_path, storage_path
+                ),
             )
         except Exception as exc:
             return rollback_mark_failure_and_return(
@@ -475,7 +486,10 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
             image_bytes = b"".join(chunks)
 
             try:
-                validate_image_bytes(image_bytes)
+                validate_image_bytes(
+                    image_bytes,
+                    allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
+                )
             except Exception as exc:
                 logger.warning("Thumbnail rejected: %s", exc)
                 return None
@@ -496,11 +510,33 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[AssetItemYoutubeModel, Thum
         image_bytes: bytes,
     ) -> str:
         """Save thumbnail bytes to disk. Returns the relative storage path."""
+        image_format, _ = validate_image_bytes(
+            image_bytes,
+            allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
+        )
+        ext, _ = canonical_image_file_metadata(image_format)
+        existing_path = youtube.thumbnail_storage_path
+        if existing_path and Path(existing_path).suffix != ext:
+            # A format change (e.g. JPEG -> WebP) must not overwrite the old
+            # file in place with the wrong suffix; force a new file so the
+            # caller can reap the stale one after commit.
+            existing_path = None
         storage_path, _ = save_or_overwrite_asset_file(
-            existing_path=youtube.thumbnail_storage_path,
+            existing_path=existing_path,
             upload_root=self.upload_root,
             group="youtube",
-            filename=f"yt_thumb_{youtube.video_id}.jpg",
+            filename=f"yt_thumb_{youtube.video_id}{ext}",
             content=image_bytes,
         )
         return storage_path
+
+    @staticmethod
+    def _delete_replaced_thumbnail(old_path: str | None, new_path: str) -> None:
+        if not old_path or old_path == new_path:
+            return
+        from fast_domain.files import file_upload_service
+
+        try:
+            file_upload_service.delete_file(old_path)
+        except Exception:
+            logger.warning("Failed to delete replaced thumbnail file: %s", old_path)

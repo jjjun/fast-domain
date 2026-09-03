@@ -407,6 +407,10 @@ Current update contract:
 5. validate the resolved path stays under the upload root
 6. return `FileResponse`
 
+A `storage_path` that resolves outside the upload root (for example via `..`
+segments) is rejected with `403 Access denied` rather than a raw resolution
+error.
+
 Current access behavior:
 
 - `public`
@@ -576,6 +580,18 @@ sibling of `assets/`, not nested under it, so it is not walked by asset
 filesystem stats or purge, both of which only ever touch DB-known
 `storage_path` values. Each download's temporary subdirectory is removed
 after the attempt, whether it succeeds or fails.
+
+A re-download whose container differs from the previously stored file (for
+example `youtube_download_container` changing from `mp4` to `webm`, or a
+fallback format selector) always creates a new file with the new suffix
+instead of overwriting the old one in place; the old file is deleted once the
+new `storage_path` is committed.
+
+Likewise, `YoutubeThumbnailSyncService` re-syncing a thumbnail whose detected
+image format differs from the previously stored file's extension (for example
+JPEG to WebP) creates a new file with the new suffix instead of overwriting
+the old one in place; the old file is deleted once the new
+`thumbnail_storage_path` is committed.
 
 ## Removed Endpoint
 

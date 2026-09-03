@@ -1,3 +1,4 @@
+import threading
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -320,6 +321,42 @@ async def test_delete_download_propagates_file_deletion_failure_as_conflict(monk
 
     with pytest.raises(ConflictError, match="could not be deleted"):
         await delete_download(session, 1)
+
+
+async def test_delete_download_runs_file_deletion_off_the_event_loop(
+    monkeypatch, tmp_path
+):
+    upload_root = tmp_path / "uploads"
+    download_path = upload_root / "youtube" / "download.mp4"
+    download_path.parent.mkdir(parents=True)
+    download_path.write_bytes(b"video")
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", str(upload_root))
+
+    youtube = _make_youtube(
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+        download_storage_path="youtube/download.mp4",
+    )
+    asset = _make_asset(youtube)
+    _patch_asset_item_service(monkeypatch, asset)
+    session = _make_session()
+
+    event_loop_thread = threading.current_thread()
+    call_threads: list[threading.Thread] = []
+
+    def fake_unlink_with_retry(path, **kwargs):
+        call_threads.append(threading.current_thread())
+        return True
+
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_cleanup.unlink_with_retry",
+        fake_unlink_with_retry,
+    )
+
+    result = await delete_download(session, 1)
+
+    assert result.file_deleted is True
+    assert len(call_threads) == 1
+    assert call_threads[0] is not event_loop_thread
 
 
 async def test_delete_download_success_resets_state_and_returns_result(monkeypatch):

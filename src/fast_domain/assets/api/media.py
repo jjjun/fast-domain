@@ -108,10 +108,10 @@ def _resolve_and_validate_file_path(storage_path: str) -> Path:
     if upload_root_str is None:
         raise HTTPException(status_code=500, detail="Upload path is not configured")
     upload_root = Path(upload_root_str)
-    full_path = fast_domain_config.files.resolve_storage_path(
-        fast_domain_config.data_path, storage_path
-    )
     try:
+        full_path = fast_domain_config.files.resolve_storage_path(
+            fast_domain_config.data_path, storage_path
+        )
         full_path.resolve().relative_to(upload_root.resolve())
     except ValueError as exc:
         raise HTTPException(status_code=403, detail="Access denied") from exc
