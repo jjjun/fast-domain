@@ -24,6 +24,7 @@ from fast_domain.invoke.registry import (
     refresh_task_registry,
 )
 from fast_domain.invoke.repository import TaskLogRepository
+from fast_domain.invoke.stale_detection import is_stale_error_type
 
 DEFAULT_HEALTH_WINDOW_HOURS = 24.0
 DEFAULT_HEALTH_WINDOW_COUNT = 50
@@ -31,6 +32,7 @@ MAX_HEALTH_WINDOW_COUNT = 500
 _NEAR_TIMEOUT_RATIO = 0.9
 _TIMEOUT_ERROR_TYPES = {"CancelledError", "TimeoutError", "TimeoutException"}
 DEFAULT_STUCK_THRESHOLD_MINUTES = 60.0
+DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN = timedelta(minutes=15)
 MESSAGE_HEAD_CHARS = 240
 _TRIAGE_LOG_ID_LIMIT = 5
 
@@ -143,6 +145,7 @@ def get_task_log_triage_payload(
     *,
     window_hours: float = DEFAULT_HEALTH_WINDOW_HOURS,
     stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
+    overdue_margin: timedelta = DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN,
 ) -> dict[str, Any]:
     """Return full-window task log triage for API-enabled tasks."""
 
@@ -156,6 +159,7 @@ def get_task_log_triage_payload(
             task_payloads=snapshot.api_metadata_payload,
             window_hours=window_hours,
             stuck_threshold_minutes=stuck_threshold_minutes,
+            overdue_margin=overdue_margin,
         )
     return {"total": len(items), "window_hours": window_hours, "items": items}
 
@@ -166,6 +170,7 @@ def build_task_log_triage(
     task_payloads: Iterable[dict[str, Any]],
     window_hours: float = DEFAULT_HEALTH_WINDOW_HOURS,
     stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
+    overdue_margin: timedelta = DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Build full-window task log triage rows without per-task count limits."""
@@ -197,6 +202,7 @@ def build_task_log_triage(
             window_start=window_start,
             window_end=window_end,
             stuck_threshold=timedelta(minutes=threshold_minutes),
+            overdue_margin=overdue_margin,
         )
         error_logs = [
             log
@@ -247,7 +253,8 @@ def expected_cron_firings(
     return count
 
 
-def _cron_values(value: Any, *, minimum: int, maximum: int) -> set[int] | None:
+def cron_minute_slots(value: Any, *, minimum: int, maximum: int) -> set[int] | None:
+    """Return the set of configured cron slot values, or None if unparseable."""
     if value is None:
         return set(range(minimum, maximum + 1))
     values = value if isinstance(value, (list, set, tuple)) else [value]
@@ -265,6 +272,30 @@ def _cron_values(value: Any, *, minimum: int, maximum: int) -> set[int] | None:
     return normalized
 
 
+_cron_values = cron_minute_slots
+
+
+def min_cron_interval(arq_cron: dict[str, Any] | None) -> timedelta | None:
+    """Return the minimum gap between configured `arq_cron` firings, if any."""
+
+    if not arq_cron:
+        return None
+    hours = cron_minute_slots(arq_cron.get("hour"), minimum=0, maximum=23)
+    minutes = cron_minute_slots(arq_cron.get("minute"), minimum=0, maximum=59)
+    if hours is None or minutes is None:
+        return None
+
+    slots = sorted({hour * 60 + minute for hour in hours for minute in minutes})
+    if not slots:
+        return None
+    if len(slots) == 1:
+        return timedelta(days=1)
+
+    gaps = [second - first for first, second in zip(slots, slots[1:])]
+    gaps.append(slots[0] + 24 * 60 - slots[-1])
+    return timedelta(minutes=min(gaps))
+
+
 def _find_triage_warnings(
     logs: list[TaskLog],
     *,
@@ -272,6 +303,7 @@ def _find_triage_warnings(
     window_start: datetime,
     window_end: datetime,
     stuck_threshold: timedelta,
+    overdue_margin: timedelta = DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN,
 ) -> list[dict[str, Any]]:
     warnings: list[dict[str, Any]] = []
     stuck_logs = [
@@ -290,6 +322,15 @@ def _find_triage_warnings(
     ]
     if empty_diagnostic_logs:
         warnings.append(_triage_warning("empty_error_diagnostics", empty_diagnostic_logs))
+
+    stale_logs_by_type: dict[str, list[TaskLog]] = {}
+    for log in logs:
+        if is_stale_error_type(log.error_type):
+            stale_logs_by_type.setdefault(log.error_type, []).append(log)
+    for error_type in sorted(stale_logs_by_type):
+        stale_warning = _triage_warning("stale_finalization", stale_logs_by_type[error_type])
+        stale_warning["error_type"] = error_type
+        warnings.append(stale_warning)
 
     expected = expected_cron_firings(
         arq_cron,
@@ -314,6 +355,12 @@ def _find_triage_warnings(
                     count=abs(expected - len(successes)),
                 )
             )
+
+    interval = min_cron_interval(arq_cron)
+    if interval is not None and logs:
+        newest_log = logs[0]
+        if _log_age_exceeds(newest_log, window_end, interval + overdue_margin):
+            warnings.append(_triage_warning("scheduled_run_overdue", [newest_log]))
 
     return warnings
 
@@ -466,10 +513,14 @@ def _duration_seconds(log: TaskLog | None) -> float | None:
     return round(seconds, 3)
 
 
-def _normalize_datetime(value: datetime) -> datetime:
+def normalize_datetime(value: datetime) -> datetime:
+    """Return value as timezone-aware UTC, assuming naive values are already UTC."""
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value
+
+
+_normalize_datetime = normalize_datetime
 
 
 def _last_run_at(log: TaskLog) -> datetime | None:

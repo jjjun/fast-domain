@@ -226,6 +226,46 @@ uv run invoke tasks.refresh-registry
 
 この task は API が参照する registry を再構築します。開発環境と本番環境で挙動は分岐しません。
 
+## Task Log Triage
+
+`fast_domain.invoke.health.get_task_log_triage_payload` (and the underlying
+`build_task_log_triage`) is the generic owner of full-window TaskLog triage
+rules. Downstream projects should treat it as the source of truth for these
+checks instead of re-deriving them from `arq_cron` or `TaskLog.error_type`.
+
+Each task's triage row carries a `warnings` list of `{type, count, log_ids}`
+entries (some warning types add further fields):
+
+- `stuck_task_log`: a `queued`/`running` log older than `stuck_threshold_minutes`.
+- `empty_error_diagnostics`: an `error` log with no `error_type`, message head,
+  or traceback.
+- `stale_finalization`: one entry per stale `error_type` present (see
+  [Periodic stale TaskLog reconciliation](./tracked_task.md#periodic-stale-tasklog-reconciliation)),
+  carrying `error_type` alongside `type`/`count`/`log_ids`.
+- `missing_cron_runs` / `cron_success_count_mismatch`: derived from
+  `arq_cron` via `expected_cron_firings`.
+- `scheduled_run_overdue`: the newest log for a task with `arq_cron` is older
+  than `min_cron_interval(arq_cron)` plus `overdue_margin` (default 15
+  minutes). Not raised when `arq_cron` is absent or there are no logs in the
+  window.
+
+`get_task_log_triage_payload` / `build_task_log_triage` accept an
+`overdue_margin: timedelta` parameter to tune that margin.
+
+### Public cron helpers
+
+To reason about `arq_cron` cadence without copying private helpers, use:
+
+- `cron_minute_slots(value, *, minimum, maximum)`: parse an `arq_cron["hour"]`
+  or `arq_cron["minute"]` value into the set of configured slots (`None` when
+  unparseable).
+- `min_cron_interval(arq_cron) -> timedelta | None`: the minimum gap between
+  configured firings, or `None` when `arq_cron` is absent or unparseable.
+- `normalize_datetime(value) -> datetime`: coerce a naive `datetime` to UTC,
+  leaving timezone-aware values unchanged.
+
+All three are exported from `fast_domain.invoke.health`.
+
 ## 関連ガイド
 
 - [API ガイド](./api.md)

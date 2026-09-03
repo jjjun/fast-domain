@@ -212,6 +212,19 @@ declared ARQ timeout, a running log older than that timeout plus
 probing, which also covers hosts without `psutil` and scheduled logs without an
 ARQ job id.
 
+Finalization sets one of three `error_type` values, defined in
+`fast_domain.invoke.stale_detection`:
+
+- `mark_stale_arq_log` -> `STALE_ARQ_JOB_ERROR_TYPE` (`"StaleArqJob"`)
+- `mark_stale_process_log` -> `STALE_TASK_PROCESS_ERROR_TYPE` (`"StaleTaskProcess"`)
+- `mark_stale_timeout_log` -> `STALE_TASK_TIMEOUT_ERROR_TYPE` (`"StaleTaskTimeout"`)
+
+`STALE_ERROR_TYPES` (a `frozenset[str]` of all three) and `is_stale_error_type(error_type)`
+are importable so other consumers can recognize a stale-finalized TaskLog without
+hardcoding one of the three strings. The task log triage payload (see the
+[Invoke Guide](./README.md#task-log-triage)) uses these to raise a
+`stale_finalization` warning for every stale error type present.
+
 ## message 保存設定
 
 `config.tasks.enable_message_logging` で stdout/stderr を `TaskLog.message` に保存するかを切り替えます。

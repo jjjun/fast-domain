@@ -10,7 +10,9 @@ from repom.database import DatabaseManager
 from fast_domain.invoke.health import (
     build_task_health_rollups,
     build_task_log_triage,
+    cron_minute_slots,
     get_task_health_payload,
+    min_cron_interval,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
@@ -490,6 +492,169 @@ def test_task_log_triage_reports_missing_cron_runs_and_success_mismatch(
         "count": 3,
         "log_ids": [failed_id],
     }
+
+
+def test_task_log_triage_reports_stale_finalization_for_all_three_error_types(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        arq_log = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=30),
+            duration_sec=1,
+            error_type="StaleArqJob",
+        )
+        process_log = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=20),
+            duration_sec=1,
+            error_type="StaleTaskProcess",
+        )
+        timeout_log = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=10),
+            duration_sec=1,
+            error_type="StaleTaskTimeout",
+        )
+        arq_log_id = arq_log.id
+        process_log_id = process_log.id
+        timeout_log_id = timeout_log.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24,
+            now=now,
+        )
+
+    stale_warnings = [
+        warning for warning in items[0]["warnings"] if warning["type"] == "stale_finalization"
+    ]
+    by_error_type = {warning["error_type"]: warning for warning in stale_warnings}
+    assert set(by_error_type) == {"StaleArqJob", "StaleTaskProcess", "StaleTaskTimeout"}
+    assert by_error_type["StaleArqJob"]["log_ids"] == [arq_log_id]
+    assert by_error_type["StaleTaskProcess"]["log_ids"] == [process_log_id]
+    assert by_error_type["StaleTaskTimeout"]["log_ids"] == [timeout_log_id]
+
+
+def test_task_log_triage_reports_scheduled_run_overdue_past_margin(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        stale_run = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now - timedelta(minutes=76),
+            duration_sec=1,
+        )
+        stale_run_id = stale_run.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    assert warnings["scheduled_run_overdue"] == {
+        "type": "scheduled_run_overdue",
+        "count": 1,
+        "log_ids": [stale_run_id],
+    }
+
+
+def test_task_log_triage_does_not_report_scheduled_run_overdue_inside_margin(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now - timedelta(minutes=70),
+            duration_sec=1,
+        )
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            now=now,
+        )
+
+    warning_types = {warning["type"] for warning in items[0]["warnings"]}
+    assert "scheduled_run_overdue" not in warning_types
+
+
+def test_task_log_triage_never_reports_scheduled_run_overdue_without_arq_cron(
+    db_manager,
+    task_logs_table,
+):
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now - timedelta(days=10),
+            duration_sec=1,
+        )
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24 * 30,
+            now=now,
+        )
+
+    warning_types = {warning["type"] for warning in items[0]["warnings"]}
+    assert "scheduled_run_overdue" not in warning_types
+
+
+def test_cron_minute_slots_returns_full_range_when_value_is_none():
+    assert cron_minute_slots(None, minimum=0, maximum=3) == {0, 1, 2, 3}
+
+
+def test_cron_minute_slots_normalizes_single_and_collection_values():
+    assert cron_minute_slots(5, minimum=0, maximum=59) == {5}
+    assert cron_minute_slots({9, 10, 11}, minimum=0, maximum=23) == {9, 10, 11}
+
+
+def test_cron_minute_slots_rejects_out_of_range_or_non_numeric_values():
+    assert cron_minute_slots(60, minimum=0, maximum=59) is None
+    assert cron_minute_slots(True, minimum=0, maximum=59) is None
+    assert cron_minute_slots("not-a-number", minimum=0, maximum=59) is None
+
+
+def test_min_cron_interval_returns_none_without_arq_cron():
+    assert min_cron_interval(None) is None
+    assert min_cron_interval({}) is None
+
+
+def test_min_cron_interval_returns_a_day_for_a_single_daily_slot():
+    assert min_cron_interval({"hour": 3, "minute": 15}) == timedelta(days=1)
+
+
+def test_min_cron_interval_returns_the_smallest_gap_between_firings():
+    assert min_cron_interval({"hour": {9, 10, 11}, "minute": 0}) == timedelta(hours=1)
+
+
+def test_min_cron_interval_returns_none_for_unparseable_cron_values():
+    assert min_cron_interval({"hour": "not-a-number", "minute": 0}) is None
 
 
 def test_task_health_only_anomalies_filter(db_manager, task_logs_table):

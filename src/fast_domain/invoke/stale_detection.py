@@ -11,6 +11,23 @@ logger = logging.getLogger(__name__)
 ACTIVE_ARQ_JOB_STATUSES = frozenset({"deferred", "queued", "in_progress"})
 STALE_ARQ_JOB_STATUSES = frozenset({"complete", "not_found"})
 
+STALE_ARQ_JOB_ERROR_TYPE = "StaleArqJob"
+STALE_TASK_PROCESS_ERROR_TYPE = "StaleTaskProcess"
+STALE_TASK_TIMEOUT_ERROR_TYPE = "StaleTaskTimeout"
+
+STALE_ERROR_TYPES: frozenset[str] = frozenset(
+    {
+        STALE_ARQ_JOB_ERROR_TYPE,
+        STALE_TASK_PROCESS_ERROR_TYPE,
+        STALE_TASK_TIMEOUT_ERROR_TYPE,
+    }
+)
+
+
+def is_stale_error_type(error_type: str | None) -> bool:
+    """Return True if error_type is one of the stale-finalization error types."""
+    return error_type in STALE_ERROR_TYPES
+
 
 def get_arq_job_statuses(arq_job_ids: Iterable[str]) -> dict[str, str | None]:
     """Return ARQ statuses using one Redis client and one pipeline."""
@@ -66,7 +83,7 @@ def mark_stale_arq_log(log: TaskLog, *, now: datetime, arq_status: str) -> None:
     """Finalize a TaskLog whose ARQ job no longer exists or is complete."""
     log.status = TaskStatus.error.value
     log.finished_at = now
-    log.error_type = "StaleArqJob"
+    log.error_type = STALE_ARQ_JOB_ERROR_TYPE
     log.message = (
         f"Arq job '{log.arq_job_id}' is no longer active "
         f"(status: {arq_status}); finalized stale TaskLog."
@@ -77,7 +94,7 @@ def mark_stale_process_log(log: TaskLog, *, now: datetime) -> None:
     """Finalize a TaskLog whose recorded process no longer runs."""
     log.status = TaskStatus.error.value
     log.finished_at = now
-    log.error_type = "StaleTaskProcess"
+    log.error_type = STALE_TASK_PROCESS_ERROR_TYPE
     log.message = (
         f"Task '{log.task_name}' process with PID {log.pid} is no longer running; "
         "finalized stale TaskLog."
@@ -94,7 +111,7 @@ def mark_stale_timeout_log(
     """Finalize a TaskLog that exceeded its declared execution timeout."""
     log.status = TaskStatus.error.value
     log.finished_at = now
-    log.error_type = "StaleTaskTimeout"
+    log.error_type = STALE_TASK_TIMEOUT_ERROR_TYPE
     log.message = (
         f"Task '{log.task_name}' exceeded its declared timeout of "
         f"{timeout_seconds:g} seconds plus {grace_seconds:g} seconds grace; "
