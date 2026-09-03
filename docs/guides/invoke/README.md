@@ -266,6 +266,49 @@ To reason about `arq_cron` cadence without copying private helpers, use:
 
 All three are exported from `fast_domain.invoke.health`.
 
+## Task Result Diagnostics
+
+`fast_domain.invoke.diagnostics.TaskSummary` is the supported way to build the
+structured result a tracked task returns. Its `to_dict()` output is the
+contract `fast_domain.invoke.health` reads: `has_anomaly` drives the opt-in
+`expected_outcome.flag_result_anomaly` health check (reported as
+`result_has_anomaly`, see [Task Log Triage](#task-log-triage) above), and
+`mismatches` / `processed` / `created` counts feed the other `expected_outcome`
+checks when present.
+
+```python
+from fast_domain.invoke import task
+from fast_domain.invoke.diagnostics import TaskSummary
+
+
+@task(track=True, api_enabled=True)
+def sync_items(c):
+    summary = TaskSummary("sync.items")
+    summary.add_count("processed", 120)
+    summary.add_count("mismatches", 2, note="stale rows")
+    summary.add_detail("item 42 missing checksum", anomaly=True)
+    return summary.emit()
+```
+
+- `add_count(key, value, *, note=None)` records a count; `has_anomaly` flips
+  to `True` when `key` is in `anomaly_count_keys` and `value` is a positive
+  `int`/`float` (a `bool` value never counts as positive, even `True`).
+- `anomaly_count_keys` defaults to `DEFAULT_ANOMALY_COUNT_KEYS`
+  (`error`, `errors`, `failed`, `failures`, `unresolved`, `mismatches`).
+  Extend it instead of replacing it: `TaskSummary("name",
+  anomaly_count_keys=DEFAULT_ANOMALY_COUNT_KEYS | {"quarantined"})`.
+- `add_detail(detail, *, anomaly=False)` appends a console-safe detail line
+  (re-encoded through the console's actual `sys.__stdout__.encoding`, so a
+  non-encodable character is replaced instead of raising
+  `UnicodeEncodeError` on a Windows console) and can flip `has_anomaly`
+  directly. Details beyond `detail_limit` are counted, not stored.
+- `emit()` prints `format()` for CLI/log readability and returns `to_dict()`
+  for the tracked task's return value.
+
+A task can also `return summary` directly: `sanitize_task_result` (used when
+persisting the task result) accepts any object with a `to_dict()` method, not
+just a `dict`.
+
 ## 関連ガイド
 
 - [API ガイド](./api.md)

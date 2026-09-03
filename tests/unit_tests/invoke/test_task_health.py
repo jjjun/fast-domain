@@ -7,6 +7,7 @@ import pytest
 from invoke import task as invoke_task
 from repom.database import DatabaseManager
 
+from fast_domain.invoke.diagnostics import TaskSummary
 from fast_domain.invoke.health import (
     build_task_health_rollups,
     build_task_log_triage,
@@ -216,6 +217,37 @@ def test_task_health_flags_opt_in_result_anomaly(db_manager, task_logs_table):
             started_at=datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc),
             duration_sec=2,
             result={"has_anomaly": True},
+        )
+        anomalous_id = anomalous.id
+
+        rows = build_task_health_rollups(
+            session,
+            task_payloads=[
+                {
+                    "name": "sync.items",
+                    "expected_outcome": {"flag_result_anomaly": True},
+                }
+            ],
+            window_hours=0,
+        )
+
+    assert rows[0]["has_anomaly"] is True
+    assert rows[0]["reason"] == "result_has_anomaly"
+    assert rows[0]["worst_log_id"] == anomalous_id
+
+
+def test_task_health_flags_task_summary_result_anomaly(db_manager, task_logs_table):
+    summary = TaskSummary("sync.items")
+    summary.add_count("errors", 3)
+
+    with db_manager.get_sync_transaction() as session:
+        anomalous = _add_log(
+            session,
+            "sync.items",
+            status=TaskStatus.success.value,
+            started_at=datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc),
+            duration_sec=2,
+            result=summary.to_dict(),
         )
         anomalous_id = anomalous.id
 
