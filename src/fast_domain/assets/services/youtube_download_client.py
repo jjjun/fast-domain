@@ -27,7 +27,7 @@ from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
 from fast_domain.egress.proxy import redact_proxy_url
 from fast_domain.egress.subprocess_env import build_subprocess_egress_env
-from fast_domain.info.runtime_tools import collect_youtube_download_info
+from fast_domain.info.runtime_tools import collect_po_token_provider_info
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,8 @@ class YoutubeDlpDownloadClient:
     ) -> YoutubeDownloadClientResult:
         output_dir.mkdir(parents=True, exist_ok=True)
         cfg = fast_domain_config.assets
+        if cfg.youtube_download_po_token_provider_enabled:
+            _require_po_token_provider_ready()
         if mode == YoutubeDownloadMode.NORMAL:
             download_path, format_selector = self._run_single(
                 youtube.youtube_url,
@@ -268,7 +270,6 @@ class YoutubeDlpDownloadClient:
         ]
         command.extend(["--js-runtimes", cfg.youtube_download_js_runtime])
         if cfg.youtube_download_po_token_provider_enabled:
-            _require_po_token_provider_ready()
             command.extend(
                 [
                     "--extractor-args",
@@ -550,10 +551,10 @@ def _redact_download_secrets(value: str) -> str:
 
 
 def _require_po_token_provider_ready() -> None:
-    info = collect_youtube_download_info()
+    tools = collect_po_token_provider_info()
     unavailable = [
         tool.name
-        for tool in info.tools
+        for tool in tools
         if tool.name.startswith("bgutil-ytdlp-pot-provider") and tool.status != "ok"
     ]
     if unavailable:

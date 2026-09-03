@@ -493,6 +493,13 @@ Upgrade the Python plugin and provider container together. A deployment that
 updates only one side from `1.3.1` reports `version_mismatch`; provider-mode
 downloads then fail before yt-dlp runs until both sides use `1.3.2`.
 
+The readiness gate runs once per asset download, immediately before any
+yt-dlp invocation, rather than once per yt-dlp invocation; a `split_av`
+download's audio and video stages therefore share a single probe. This check
+is cached separately from the full `youtube_download_info` runtime probe
+(yt-dlp/node/ffmpeg/ffprobe versions), so it stays cheap even when that
+broader cache has expired mid-download.
+
 Downloaded files are stored as files owned by the YouTube asset, not as separate
 generic `audio` or `video` assets. API responses expose download URLs, not internal
 storage paths. Media delivery follows the parent asset's `visibility`.

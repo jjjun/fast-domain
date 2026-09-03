@@ -157,6 +157,56 @@ class TestThumbnailSyncService:
         ]
         assert [youtube.thumbnail_retry_count for youtube in youtubes] == [0, 0]
 
+    def test_sync_thumbnails_persists_each_chunk_before_fetching_the_next(
+        self, monkeypatch, tmp_path
+    ):
+        """Downloaded bytes for a chunk must be persisted before the next
+        chunk starts fetching, so peak memory stays bounded by chunk size
+        rather than the whole batch (fast-domain#356)."""
+        import fast_domain.assets.services.youtube_thumbnail_sync_service as thumbnail_sync_module
+
+        youtubes = [
+            self._make_youtube_asset(asset_item_id=i, video_id=f"vid{i}")
+            for i in range(1, 11)
+        ]
+        session = Mock()
+        service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.assets.thumbnail_sync_parallelism",
+            2,
+        )
+
+        saved: list[str] = []
+        chunk_sizes: list[int] = []
+        saved_before_each_chunk_fetch: list[int] = []
+
+        def fake_run_bounded_in_order(items, worker, *, max_workers):
+            chunk_sizes.append(len(items))
+            saved_before_each_chunk_fetch.append(len(saved))
+            return [
+                thumbnail_sync_module.ParallelOutcome(value=b"image") for _ in items
+            ]
+
+        def fake_save_thumbnail(youtube, image_bytes):
+            saved.append(youtube.video_id)
+            return f"assets/youtube/{youtube.video_id}.jpg"
+
+        monkeypatch.setattr(
+            thumbnail_sync_module, "run_bounded_in_order", fake_run_bounded_in_order
+        )
+
+        with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
+            with patch.object(service, "_save_thumbnail", side_effect=fake_save_thumbnail):
+                results = service.sync_thumbnails(asset_ids=list(range(1, 11)))
+
+        # parallelism=2 -> chunk size = max(2 * 4, 1) = 8, so 10 targets split
+        # into chunks of 8 and 2.
+        assert chunk_sizes == [8, 2]
+        assert saved_before_each_chunk_fetch == [0, 8]
+        assert saved == [f"vid{i}" for i in range(1, 11)]
+        assert [result.status for result in results] == ["synced"] * 10
+
     def test_inline_and_parallel_paths_persist_identical_state_for_synced_outcome(
         self, tmp_path
     ):

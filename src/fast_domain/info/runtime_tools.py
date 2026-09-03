@@ -372,6 +372,23 @@ def _youtube_tool_specs() -> list[dict[str, object]]:
     ]
 
 
+def collect_po_token_provider_info(*, bypass_cache: bool = False) -> list[RuntimeToolInfo]:
+    """Probe PO Token provider readiness only (plugin discovery + `/ping`).
+
+    Cached separately from `collect_youtube_download_info`, which also probes
+    yt-dlp/node/ffmpeg/ffprobe versions the download client's per-download
+    readiness gate does not need (fast-domain#356).
+    """
+    if not bypass_cache:
+        cached = cache.get_cached_po_token_provider_info()
+        if cached is not None:
+            return cached
+    tools = [_collect_bgutil_provider_plugin_info(), _collect_bgutil_provider_info()]
+    if not bypass_cache:
+        cache.set_cached_po_token_provider_info(tools)
+    return tools
+
+
 def collect_youtube_download_info(*, bypass_cache: bool = False) -> YoutubeDownloadInfo:
     if not bypass_cache:
         cached = cache.get_cached_youtube_download_info()

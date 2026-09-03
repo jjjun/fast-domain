@@ -212,36 +212,39 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             for youtube in youtube_models
             if self._needs_thumbnail_download(youtube, force=force)
         ]
-        download_inputs = [
-            _ThumbnailDownloadInput(
-                video_id=youtube.video_id,
-                thumbnail_url=youtube.thumbnail_url,
+
+        # Persist each chunk's downloaded bytes before fetching the next
+        # chunk, so peak memory stays bounded by chunk size rather than the
+        # whole batch (fast-domain#356).
+        chunk_size = max(parallelism * 4, 1)
+        results_by_asset_id: dict[int, ThumbnailSyncResult] = {}
+        for chunk_start in range(0, len(download_targets), chunk_size):
+            chunk = download_targets[chunk_start : chunk_start + chunk_size]
+            chunk_inputs = [
+                _ThumbnailDownloadInput(
+                    video_id=youtube.video_id,
+                    thumbnail_url=youtube.thumbnail_url,
+                )
+                for youtube in chunk
+            ]
+            chunk_outcomes = run_bounded_in_order(
+                chunk_inputs,
+                self._download_thumbnail,
+                max_workers=parallelism,
             )
-            for youtube in download_targets
-        ]
-        outcomes = run_bounded_in_order(
-            download_inputs,
-            self._download_thumbnail,
-            max_workers=parallelism,
-        )
-        outcomes_by_asset_id = {
-            youtube.asset_item_id: outcome
-            for youtube, outcome in zip(download_targets, outcomes)
-        }
+            for youtube, outcome in zip(chunk, chunk_outcomes):
+                results_by_asset_id[youtube.asset_item_id] = (
+                    self._sync_thumbnail_model_with_download_outcome(
+                        youtube, outcome, force=force
+                    )
+                )
 
         results: list[ThumbnailSyncResult] = []
         for youtube in youtube_models:
-            outcome = outcomes_by_asset_id.get(youtube.asset_item_id)
-            if outcome is None:
-                results.append(self._sync_thumbnail_model(youtube, force=force))
-                continue
-            results.append(
-                self._sync_thumbnail_model_with_download_outcome(
-                    youtube,
-                    outcome,
-                    force=force,
-                )
-            )
+            result = results_by_asset_id.get(youtube.asset_item_id)
+            if result is None:
+                result = self._sync_thumbnail_model(youtube, force=force)
+            results.append(result)
         return results
 
     @staticmethod

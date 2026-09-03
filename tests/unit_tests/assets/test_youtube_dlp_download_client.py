@@ -516,10 +516,6 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):
         "youtube_download_po_token_provider_base_url",
         "http://127.0.0.1:5516",
     )
-    monkeypatch.setattr(
-        "fast_domain.assets.services.youtube_download_client._require_po_token_provider_ready",
-        lambda: None,
-    )
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
         "https://example.com/watch?v=1",
@@ -560,30 +556,28 @@ def test_run_audio_passes_assets_proxy_in_environment_without_command_credential
     assert result == (output, "bestaudio/best")
 
 
-def test_build_ytdlp_command_fails_closed_when_po_token_provider_is_unavailable(
-    monkeypatch,
+def test_download_fails_closed_when_po_token_provider_is_unavailable(
+    monkeypatch, tmp_path
 ):
     monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
     monkeypatch.setattr(
-        "fast_domain.assets.services.youtube_download_client.collect_youtube_download_info",
-        lambda: SimpleNamespace(
-            tools=[
-                SimpleNamespace(
-                    name="bgutil-ytdlp-pot-provider",
-                    status="unavailable",
-                )
-            ]
-        ),
+        "fast_domain.assets.services.youtube_download_client.collect_po_token_provider_info",
+        lambda: [
+            SimpleNamespace(
+                name="bgutil-ytdlp-pot-provider",
+                status="unavailable",
+            )
+        ],
     )
 
     with pytest.raises(
         RuntimeError,
         match="PO Token support is enabled but unavailable: bgutil-ytdlp-pot-provider",
     ):
-        YoutubeDlpDownloadClient._build_ytdlp_command(
-            "https://example.com/watch?v=1",
-            format_selector="best",
-            output_template="download.%(ext)s",
+        YoutubeDlpDownloadClient().download(
+            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            mode=YoutubeDownloadMode.AUDIO_ONLY,
+            output_dir=tmp_path,
         )
 
 
@@ -595,16 +589,6 @@ def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tm
     monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
     monkeypatch.setattr(config.assets, "youtube_download_fallback_format", "worst")
     monkeypatch.setattr(config.assets, "youtube_download_video_format", "bestvideo")
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_runtime_tool_info",
-        lambda **kwargs: SimpleNamespace(name=kwargs["name"], status="ok"),
-    )
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_python_package_info",
-        lambda *, name: SimpleNamespace(name=name, status="ok"),
-    )
     monkeypatch.setattr(
         runtime_tools,
         "_collect_bgutil_provider_plugin_info",
@@ -621,12 +605,20 @@ def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tm
         runtime_tools, "_collect_bgutil_provider_info", fake_provider_info
     )
 
+    # Simulate the provider info cache going stale partway through the
+    # download (fast-domain#356): the audio stage's fallback retry pushes
+    # the cache clock past its TTL before the video stage starts. Since the
+    # readiness gate now runs once at the top of `download()` rather than
+    # once per yt-dlp invocation, this must not trigger a second probe.
+    monotonic_now = 0.0
+    monkeypatch.setattr(cache.time, "monotonic", lambda: monotonic_now)
+
     audio_output = tmp_path / "audio.m4a"
     video_output = tmp_path / "video.mp4"
     audio_attempts = 0
 
     def fake_popen(command, **kwargs):
-        nonlocal audio_attempts
+        nonlocal audio_attempts, monotonic_now
         output_template = command[command.index("-o") + 1]
         if "audio" in output_template:
             audio_attempts += 1
@@ -639,6 +631,7 @@ def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tm
                 )
             audio_output.write_bytes(b"audio")
         else:
+            monotonic_now += cache.PO_TOKEN_PROVIDER_INFO_CACHE_TTL_SECONDS + 1.0
             video_output.write_bytes(b"video")
         return FakePopen()
 

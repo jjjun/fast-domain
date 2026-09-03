@@ -183,7 +183,7 @@ AssetConfig(
 : Node runtime specification passed to `yt-dlp --js-runtimes`. The default `node` requires Node.js 22.0.0 or newer in the worker environment. Set `node:/absolute/path/to/node` when the worker does not resolve Node as `node`.
 
 `youtube_download_po_token_provider_enabled`
-: Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`.
+: Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`. Readiness (plugin discovery plus provider `/ping`) is probed once per asset download rather than once per yt-dlp invocation, and cached separately from `youtube_download_info` under its own short TTL, so a `split_av` download's audio and video stages share one probe (fast-domain#356).
 
 `youtube_download_po_token_provider_base_url`
 : Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests. The provider currently writes generated tokens to standard output, so deploy its Docker container with `--log-driver none` to prevent Docker from persisting them.
