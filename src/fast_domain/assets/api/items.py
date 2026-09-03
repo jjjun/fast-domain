@@ -106,20 +106,11 @@ async def read_asset_items(
     session: AsyncSession = Depends(get_async_db_session),
 ):
     """List asset items."""
-    repo = AssetItemRepository(session=session)
-    filters = repo._build_filters(filter_params)
-    find_options = {**pagination, **order_params}
-    if deleted_only:
-        filters.append(repo.model.deleted_at.is_not(None))
-        find_options["include_deleted"] = True
-    total = await repo.count(
-        filters=filters or None,
-        include_deleted=find_options.get("include_deleted", False),
-    )
-    records = await repo.find(
-        filters=filters or None,
-        options=AssetItemRepository.detail_load_options(),
-        **find_options,
+    records, total = await AssetItemService(session=session).list_assets(
+        filter_params,
+        pagination=pagination,
+        order=order_params,
+        deleted_only=deleted_only,
     )
     return list_response(serialize_asset_items(records), total=total)
 

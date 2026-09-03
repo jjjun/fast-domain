@@ -1,5 +1,3 @@
-import asyncio
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import HTTPException, UploadFile
@@ -8,18 +6,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
-from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_create_service import AssetCreateService
+from fast_domain.assets.services.asset_image_subresource_service import (
+    AssetImageSubresourceService,
+)
 from fast_domain.assets.services.asset_item_service import AssetItemService
-from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.exception_handlers import merge_exception_status_codes
 from fast_domain.exceptions import (
+    AuthenticationRequiredError,
     DuplicateResourceError,
     FileServiceError,
     ServiceError,
     ValidationError,
 )
-from fast_domain.files import file_upload_service
 
 # Overrides on top of `exception_handlers.DEFAULT_EXCEPTION_STATUS_CODES`: this
 # API kept 400 for `DuplicateResourceError`, `FileServiceError`, and bare
@@ -33,6 +32,7 @@ _ASSETS_EXCEPTION_STATUS_CODES = merge_exception_status_codes(
         DuplicateResourceError: 400,
         FileServiceError: 400,
         ValueError: 400,
+        AuthenticationRequiredError: 401,
     }
 )
 
@@ -77,10 +77,6 @@ async def create_asset_response(
         raise_http_from_service_exception(exc)
 
 
-def _image_extension_for_format(img_format: str, *, default: str) -> str:
-    return {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, default)
-
-
 async def get_typed_asset_or_404(
     *,
     item_id: int,
@@ -118,62 +114,28 @@ async def upload_image_subresource(
     filename_factory: Callable[[Any, str], str],
     default_ext: str,
 ) -> dict:
-    asset, detail = await get_typed_asset_or_404(
-        item_id=item_id,
-        session=session,
-        expected_type=expected_type,
-        detail_attr=detail_attr,
-        not_found_detail=not_found_detail,
-    )
-    service = AssetItemService(session=session)
-    staged = None
-    file_info = None
     try:
-        try:
-            staged = await file_upload_service.stage_upload(
-                file,
-                upload_kind="asset",
-                group=group,
-                max_size=max_size,
-            )
-            img_format, _ = await asyncio.to_thread(
-                validate_image_path, staged.path, allowed_formats=allowed_formats
-            )
-        except ValidationError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:
-            raise_http_from_service_exception(exc)
-        ext = _image_extension_for_format(img_format, default=default_ext)
-        file_info = await file_upload_service.commit_staged_upload(
-            staged,
-            upload_kind="asset",
+        item = await AssetImageSubresourceService(session=session).upload_image_subresource(
+            item_id=item_id,
+            file=file,
+            expected_type=expected_type,
+            detail_attr=detail_attr,
+            not_found_detail=not_found_detail,
+            storage_path_attr=storage_path_attr,
+            status_attr=status_attr,
+            synced_at_attr=synced_at_attr,
+            manual_status_value=manual_status_value,
+            allowed_formats=allowed_formats,
+            max_size=max_size,
             group=group,
-            filename=filename_factory(detail, ext),
+            filename_factory=filename_factory,
+            default_ext=default_ext,
         )
-        existing_path = getattr(detail, storage_path_attr)
-        setattr(detail, storage_path_attr, file_info["relative_path"])
-        setattr(detail, status_attr, manual_status_value)
-        setattr(detail, synced_at_attr, datetime.now(timezone.utc))
-        await session.commit()
-    except Exception:
-        if file_info is not None:
-            try:
-                file_upload_service.delete_file(file_info["file_path"])
-            except Exception:
-                pass
-        raise
-    finally:
-        if staged is not None:
-            await file_upload_service.discard_staged_upload(staged)
-    if existing_path:
-        try:
-            file_upload_service.delete_file(existing_path)
-        except Exception:
-            pass
-    asset = await service.get_asset_by_id(
-        item_id, options=AssetItemRepository.detail_load_options()
-    )
-    return item_response(serialize_asset_item(asset))
+    except ValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
+    return item_response(item)
 
 
 async def delete_image_subresource(
@@ -188,25 +150,17 @@ async def delete_image_subresource(
     synced_at_attr: str,
     none_status_value: Any,
 ) -> dict:
-    asset, detail = await get_typed_asset_or_404(
-        item_id=item_id,
-        session=session,
-        expected_type=expected_type,
-        detail_attr=detail_attr,
-        not_found_detail=not_found_detail,
-    )
-    service = AssetItemService(session=session)
-    existing_path = getattr(detail, storage_path_attr)
-    if existing_path:
-        try:
-            file_upload_service.delete_file(existing_path)
-        except Exception:
-            pass
-    setattr(detail, storage_path_attr, None)
-    setattr(detail, status_attr, none_status_value)
-    setattr(detail, synced_at_attr, None)
-    await session.commit()
-    asset = await service.get_asset_by_id(
-        item_id, options=AssetItemRepository.detail_load_options()
-    )
-    return item_response(serialize_asset_item(asset))
+    try:
+        item = await AssetImageSubresourceService(session=session).delete_image_subresource(
+            item_id=item_id,
+            expected_type=expected_type,
+            detail_attr=detail_attr,
+            not_found_detail=not_found_detail,
+            storage_path_attr=storage_path_attr,
+            status_attr=status_attr,
+            synced_at_attr=synced_at_attr,
+            none_status_value=none_status_value,
+        )
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
+    return item_response(item)

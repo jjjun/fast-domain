@@ -7,9 +7,17 @@ from fastapi.responses import FileResponse, Response
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.assets.api.common import get_typed_asset_or_404
+from fast_domain.assets.api.common import (
+    get_typed_asset_or_404,
+    raise_http_from_service_exception,
+)
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
 from fast_domain.assets.services.asset_item_service import AssetItemService
+from fast_domain.assets.services.asset_media_access import ensure_asset_media_access
+from fast_domain.assets.services.youtube_download_cleanup import (
+    YoutubeDownloadVariant,
+    storage_path_for,
+)
 from fast_domain.auth.dependencies import get_optional_user
 from fast_domain.auth.models import User
 from fast_domain.config import config as fast_domain_config
@@ -18,15 +26,10 @@ router = APIRouter(prefix="/media", tags=["media"])
 
 
 def _ensure_asset_media_access(asset, current_user: User | None) -> None:
-    if asset.visibility == AssetVisibility.PUBLIC:
-        return
-    if current_user is None or not current_user.is_active:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    if asset.visibility == AssetVisibility.AUTHENTICATED:
-        return
-    if asset.visibility == AssetVisibility.ADMIN and current_user.has_role("admin"):
-        return
-    raise HTTPException(status_code=403, detail="Insufficient permissions")
+    try:
+        ensure_asset_media_access(asset, current_user)
+    except Exception as exc:
+        raise_http_from_service_exception(exc)
 
 
 def _asset_media_headers(
@@ -174,7 +177,7 @@ async def _serve_youtube_download_file(
     *,
     item_id: int,
     request: Request,
-    storage_path_attr: str,
+    variant: YoutubeDownloadVariant,
     current_user: User | None,
     session: AsyncSession,
 ) -> Response:
@@ -185,7 +188,7 @@ async def _serve_youtube_download_file(
         detail_attr="youtube",
         not_found_detail="Asset not found",
     )
-    storage_path = getattr(youtube, storage_path_attr)
+    storage_path = storage_path_for(youtube, variant)
     if not storage_path:
         raise HTTPException(status_code=404, detail="Download not found")
     _ensure_asset_media_access(asset, current_user)
@@ -211,7 +214,7 @@ async def serve_youtube_download(
     return await _serve_youtube_download_file(
         item_id=item_id,
         request=request,
-        storage_path_attr="download_storage_path",
+        variant=YoutubeDownloadVariant.DOWNLOAD,
         current_user=current_user,
         session=session,
     )
@@ -228,7 +231,7 @@ async def serve_youtube_download_audio(
     return await _serve_youtube_download_file(
         item_id=item_id,
         request=request,
-        storage_path_attr="download_audio_storage_path",
+        variant=YoutubeDownloadVariant.AUDIO,
         current_user=current_user,
         session=session,
     )
@@ -245,7 +248,7 @@ async def serve_youtube_download_video(
     return await _serve_youtube_download_file(
         item_id=item_id,
         request=request,
-        storage_path_attr="download_video_storage_path",
+        variant=YoutubeDownloadVariant.VIDEO,
         current_user=current_user,
         session=session,
     )

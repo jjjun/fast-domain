@@ -3,7 +3,10 @@ from typing import Any, Dict, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetItemModel
-from fast_domain.assets.repositories.asset_item import AssetItemRepository
+from fast_domain.assets.repositories.asset_item import (
+    AssetItemFilterParams,
+    AssetItemRepository,
+)
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.exceptions import (
@@ -51,6 +54,30 @@ class AssetItemService:
         if not asset:
             raise ResourceNotFoundError(f"Asset item {asset_id} not found")
         return serialize_asset_item(asset)
+
+    async def list_assets(
+        self,
+        filter_params: Optional[AssetItemFilterParams],
+        *,
+        pagination: dict,
+        order: dict,
+        deleted_only: bool = False,
+    ) -> tuple[list[AssetItemModel], int]:
+        filters = self.asset_repo._build_filters(filter_params)
+        find_options = {**pagination, **order}
+        if deleted_only:
+            filters.append(self.asset_repo.model.deleted_at.is_not(None))
+            find_options["include_deleted"] = True
+        total = await self.asset_repo.count(
+            filters=filters or None,
+            include_deleted=find_options.get("include_deleted", False),
+        )
+        records = await self.asset_repo.find(
+            filters=filters or None,
+            options=AssetItemRepository.detail_load_options(),
+            **find_options,
+        )
+        return records, total
 
     async def update_asset(self, asset_id: int, update_model: Any) -> AssetItemModel:
         if self.session is None:

@@ -70,6 +70,10 @@ class ExternalAPIPaymentRequiredError(ExternalAPIError):
     """Raised when an upstream API requires a paid plan or quota upgrade."""
 
 
+class AuthenticationRequiredError(ServiceError):
+    """Raised when an operation requires an authenticated user."""
+
+
 class PermissionDeniedError(ServiceError):
     """Raised when an operation is not permitted."""
 

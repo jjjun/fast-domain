@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 from pathlib import Path
 
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
@@ -23,6 +24,28 @@ class YoutubeDownloadFileDeletionError(ConflictError):
     def __init__(self, storage_path: str, message: str):
         self.storage_path = storage_path
         super().__init__(message)
+
+
+class YoutubeDownloadVariant(str, Enum):
+    """Which downloaded media file to resolve for a YouTube asset."""
+
+    DOWNLOAD = "download"
+    AUDIO = "audio"
+    VIDEO = "video"
+
+
+_STORAGE_PATH_ATTR_BY_VARIANT = {
+    YoutubeDownloadVariant.DOWNLOAD: "download_storage_path",
+    YoutubeDownloadVariant.AUDIO: "download_audio_storage_path",
+    YoutubeDownloadVariant.VIDEO: "download_video_storage_path",
+}
+
+
+def storage_path_for(
+    youtube: AssetItemYoutubeModel, variant: YoutubeDownloadVariant
+) -> str | None:
+    """Return the stored file path for the requested download variant."""
+    return getattr(youtube, _STORAGE_PATH_ATTR_BY_VARIANT[variant])
 
 
 def reset_youtube_download_state(youtube: AssetItemYoutubeModel) -> None:

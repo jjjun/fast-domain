@@ -9,6 +9,10 @@ from fast_domain.assets.models.asset_item import (
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.repositories.asset_item import (
+    AssetItemFilterParams,
+    AssetItemRepository,
+)
 from fast_domain.assets.schemas.asset_item import AssetItemUpdate
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError
@@ -69,6 +73,62 @@ async def test_get_asset_detail_raises_when_asset_missing():
 
     with pytest.raises(ResourceNotFoundError):
         await service.get_asset_detail(999)
+
+
+async def test_list_assets_passes_filters_pagination_and_order_to_repo():
+    service, asset_repo, session = _build_service()
+    filter_params = AssetItemFilterParams(q="foo")
+    sentinel_filter = object()
+    asset_repo._build_filters = Mock(return_value=[sentinel_filter])
+    asset_repo.count = AsyncMock(return_value=3)
+    records = [
+        make_test_asset_item(id=1, storage_path="", size_bytes=0),
+        make_test_asset_item(id=2, storage_path="", size_bytes=0),
+    ]
+    asset_repo.find = AsyncMock(return_value=records)
+
+    result_records, total = await service.list_assets(
+        filter_params,
+        pagination={"offset": 0, "limit": 10},
+        order={"order_by": "id:asc"},
+    )
+
+    assert result_records == records
+    assert total == 3
+    asset_repo._build_filters.assert_called_once_with(filter_params)
+    asset_repo.count.assert_awaited_once_with(
+        filters=[sentinel_filter], include_deleted=False
+    )
+    find_call = asset_repo.find.await_args
+    assert find_call.kwargs["filters"] == [sentinel_filter]
+    assert find_call.kwargs["offset"] == 0
+    assert find_call.kwargs["limit"] == 10
+    assert find_call.kwargs["order_by"] == "id:asc"
+    assert len(find_call.kwargs["options"]) == len(
+        AssetItemRepository.detail_load_options()
+    )
+
+
+async def test_list_assets_deleted_only_appends_filter_and_includes_deleted():
+    service, asset_repo, session = _build_service()
+    asset_repo._build_filters = Mock(return_value=[])
+    asset_repo.count = AsyncMock(return_value=1)
+    asset_repo.find = AsyncMock(return_value=[])
+
+    await service.list_assets(
+        None,
+        pagination={"offset": 0, "limit": 10},
+        order={},
+        deleted_only=True,
+    )
+
+    count_call = asset_repo.count.await_args
+    assert count_call.kwargs["include_deleted"] is True
+    assert len(count_call.kwargs["filters"]) == 1
+
+    find_call = asset_repo.find.await_args
+    assert find_call.kwargs["include_deleted"] is True
+    assert len(find_call.kwargs["filters"]) == 1
 
 
 async def test_update_asset_updates_only_title_and_note_then_commits():

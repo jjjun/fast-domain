@@ -330,7 +330,7 @@ selections into multiple requests.
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
-- Services: `src/fast_domain/assets/services/`
+- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, and `asset_media_access.py` for media visibility policy)
 - Cleanup registry: `src/fast_domain/assets/cleanup.py`
 
 ## YouTube Downloads
