@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from repom.database import get_reusable_sync_transaction
 
-from fast_domain.agent_safe import (
-    quarantine,
-    text_profile,
-    text_value_profile,
-    traceback_frames,
-)
 from fast_domain.ai.registry import mcp_tool
-from fast_domain.errorlog.models import ErrorLog
 from fast_domain.errorlog.repository import ErrorLogFilterParams, ErrorLogRepository
+from fast_domain.errorlog.views import (
+    raw_error_log_view,
+    route_template_from_context,
+    safe_error_log_view,
+)
 
 _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 500
@@ -42,45 +39,6 @@ def _params(arguments: dict[str, Any]) -> ErrorLogFilterParams:
         max_status_code=arguments.get("max_status_code"),
         created_at_from=cutoff,
     )
-
-
-def _route_template(context_json: object) -> str | None:
-    if isinstance(context_json, dict):
-        route = context_json.get("route")
-        if isinstance(route, str):
-            return route
-    return None
-
-
-def _safe_log(log: ErrorLog) -> dict[str, Any]:
-    item = log.to_dict()
-    traceback = item.get("traceback") or ""
-    return {
-        "id": item["id"],
-        "source": item["source"],
-        "kind": item["kind"],
-        "method": item["method"],
-        "status_code": item["status_code"],
-        "error_type": item["error_type"],
-        "request_id": item["request_id"],
-        "logger_name": item["logger_name"],
-        "occurred_at": item["occurred_at"],
-        "created_at": item["created_at"],
-        "route_template": _route_template(item.get("context_json")),
-        "message_profile": text_profile(item["message"]),
-        "traceback_profile": text_profile(traceback),
-        "context_json_profile": text_value_profile(item.get("context_json")),
-        "traceback_frames": traceback_frames(traceback),
-    }
-
-
-def _raw_log(log: ErrorLog) -> dict[str, str]:
-    item = log.to_dict()
-    return {
-        "message": quarantine(item["message"]),
-        "traceback": quarantine(item.get("traceback") or ""),
-        "context_json": quarantine(json.dumps(item.get("context_json"), default=str)),
-    }
 
 
 @mcp_tool(
@@ -114,7 +72,7 @@ def list_error_logs(arguments: dict[str, Any]) -> dict[str, Any]:
         repo = ErrorLogRepository(session)
         result = {
             "items": [
-                _safe_log(item)
+                safe_error_log_view(item)
                 for item in repo.find(params=params, limit=_limit(arguments.get("limit")), offset=offset)
             ],
             "limit": _limit(arguments.get("limit")),
@@ -147,9 +105,9 @@ def get_error_log(arguments: dict[str, Any]) -> dict[str, Any]:
         item = ErrorLogRepository(session).get_by_id(log_id)
         if item is None:
             return {"found": False, "log_id": log_id, "item": None}
-        result = {"found": True, "log_id": log_id, "item": _safe_log(item)}
+        result = {"found": True, "log_id": log_id, "item": safe_error_log_view(item)}
         if arguments.get("include_raw", False):
-            result["raw"] = _raw_log(item)
+            result["raw"] = raw_error_log_view(item)
         return result
 
 
@@ -175,7 +133,7 @@ def summarize_errors(arguments: dict[str, Any]) -> dict[str, Any]:
         route_templates = [
             route_template
             for item in logs
-            if (route_template := _route_template(item.context_json)) is not None
+            if (route_template := route_template_from_context(item.context_json)) is not None
         ]
         return {
             "scanned": len(logs),

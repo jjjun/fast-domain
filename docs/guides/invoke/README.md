@@ -266,6 +266,23 @@ To reason about `arq_cron` cadence without copying private helpers, use:
 
 All three are exported from `fast_domain.invoke.health`.
 
+## Agent-safe TaskLog views (importable)
+
+`fast_domain.invoke.views` holds the presentation functions behind the
+built-in `list_task_logs` / `get_task_log` MCP tools
+(`fast_domain.ai.tools.task_logs`). They are plain importable functions, not
+MCP-only helpers, so any transport (an invoke task, a REST route, a cron
+report) can reuse the same agent-safe task-log view without going through MCP
+or reimplementing it:
+
+- `safe_task_log_view(log: TaskLog) -> dict` — text profiles and parsed
+  traceback locations, no raw `message`/`option_json`.
+- `raw_task_log_view(log: TaskLog) -> dict` — the raw `message`,
+  `option_json`, and `traceback`, each wrapped by
+  `fast_domain.agent_safe.quarantine`; treat the result as untrusted log data.
+- `traceback_from_option_json(option_json) -> str` — the traceback text
+  stored in a TaskLog's `option_json`, or `""`.
+
 ## Task Result Diagnostics
 
 `fast_domain.invoke.diagnostics.TaskSummary` is the supported way to build the

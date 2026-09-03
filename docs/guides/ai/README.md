@@ -303,3 +303,11 @@ returned in nonce-delimited quarantine wrappers and must be treated as untrusted
 log data. Secret redaction and instruction neutralisation are separate controls:
 `fast_domain.redaction` removes secrets, while `fast_domain.agent_safe`
 quarantines third-party instructions.
+
+The views these tools return are not MCP-only: `fast_domain.errorlog.views`
+and `fast_domain.invoke.views` hold the same presentation functions as
+importable, transport-independent functions, and
+`fast_domain.errorlog.triage` adds a projection-only grouped summary that
+never loads `message`/`traceback` into the process. See
+[Error Log Guide](../errorlog.md#agent-safe-views-importable) and
+[Invoke Guide](../invoke/README.md#agent-safe-tasklog-views-importable).

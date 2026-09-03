@@ -8,19 +8,12 @@ filtering stays identical to the REST API under ``fast_domain.invoke.api``.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 from repom.database import get_reusable_sync_transaction
 
-from fast_domain.agent_safe import (
-    quarantine,
-    text_profile,
-    text_value_profile,
-    traceback_frames,
-)
 from fast_domain.ai.registry import mcp_tool
 from fast_domain.invoke.health import (
     DEFAULT_HEALTH_WINDOW_COUNT,
@@ -30,6 +23,7 @@ from fast_domain.invoke.health import (
 )
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
+from fast_domain.invoke.views import raw_task_log_view, safe_task_log_view
 
 _DEFAULT_LIST_LIMIT = 50
 _MAX_LIST_LIMIT = 500
@@ -62,45 +56,6 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
         exclude_task_names=arguments.get("exclude_task_names") or [],
         exclude_task_name_patterns=arguments.get("exclude_task_name_patterns") or [],
     )
-
-
-def _traceback_from_options(option_json: object) -> str:
-    if isinstance(option_json, dict):
-        traceback = option_json.get("traceback")
-        if isinstance(traceback, str):
-            return traceback
-    return ""
-
-
-def _safe_log(log: TaskLog) -> dict[str, Any]:
-    item = log.to_dict()
-    traceback = _traceback_from_options(item.get("option_json"))
-    return {
-        "id": item["id"],
-        "task_name": item["task_name"],
-        "status": item["status"],
-        "error_type": item["error_type"],
-        "pid": item["pid"],
-        "arq_job_id": item["arq_job_id"],
-        "started_at": item["started_at"],
-        "finished_at": item["finished_at"],
-        "created_at": item["created_at"],
-        "has_error": item["has_error"],
-        "message_profile": text_profile(item["message"]),
-        "option_json_profile": text_value_profile(item.get("option_json")),
-        "traceback_profile": text_profile(traceback),
-        "traceback_frames": traceback_frames(traceback),
-    }
-
-
-def _raw_log(log: TaskLog) -> dict[str, Any]:
-    item = log.to_dict()
-    traceback = _traceback_from_options(item.get("option_json"))
-    return {
-        "message": quarantine(item["message"]),
-        "option_json": quarantine(json.dumps(item.get("option_json"), default=str)),
-        "traceback": quarantine(traceback),
-    }
 
 
 @mcp_tool(
@@ -192,7 +147,7 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
         logs = repo.find(params=params, limit=limit, offset=offset)
         result: Dict[str, Any] = {
             "items": [
-                _safe_log(log) for log in logs
+                safe_task_log_view(log) for log in logs
             ],
             "limit": limit,
             "offset": offset,
@@ -231,9 +186,9 @@ def get_task_log(arguments: Dict[str, Any]) -> Dict[str, Any]:
         log = repo.get_by_id(log_id)
         if log is None:
             return {"found": False, "log_id": log_id, "item": None}
-        result = {"found": True, "log_id": log_id, "item": _safe_log(log)}
+        result = {"found": True, "log_id": log_id, "item": safe_task_log_view(log)}
         if arguments.get("include_raw", False):
-            result["raw"] = _raw_log(log)
+            result["raw"] = raw_task_log_view(log)
         return result
 
 

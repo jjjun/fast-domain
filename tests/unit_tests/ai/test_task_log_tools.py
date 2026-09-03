@@ -229,6 +229,60 @@ def test_get_task_log_missing_returns_not_found(task_logs_table):
     assert result == {"found": False, "log_id": 999999, "item": None}
 
 
+def test_get_task_log_output_shape_is_unchanged(task_logs_table):
+    """Regression guard for the ai/tools/task_logs.py -> invoke/views.py extraction.
+
+    Locks the exact key sets returned by get_task_log so a future change to
+    invoke.views cannot silently change the MCP tool's output shape.
+    """
+    ids = _seed_logs()
+
+    result = get_task_log({"log_id": ids["failed"], "include_raw": True})
+
+    assert set(result.keys()) == {"found", "log_id", "item", "raw"}
+    assert set(result["item"].keys()) == {
+        "id",
+        "task_name",
+        "status",
+        "error_type",
+        "pid",
+        "arq_job_id",
+        "started_at",
+        "finished_at",
+        "created_at",
+        "has_error",
+        "message_profile",
+        "option_json_profile",
+        "traceback_profile",
+        "traceback_frames",
+    }
+    assert set(result["raw"].keys()) == {"message", "option_json", "traceback"}
+
+
+def test_list_task_logs_output_shape_is_unchanged(task_logs_table):
+    _seed_logs()
+
+    result = list_task_logs({})
+
+    assert set(result.keys()) == {"items", "limit", "offset", "total"}
+    assert set(result["items"][0].keys()) == {
+        "id",
+        "task_name",
+        "status",
+        "error_type",
+        "pid",
+        "arq_job_id",
+        "started_at",
+        "finished_at",
+        "created_at",
+        "has_error",
+        "message_profile",
+        "option_json_profile",
+        "traceback_profile",
+        "traceback_frames",
+    }
+
+
 def test_summarize_groups_by_status_and_error_type(task_logs_table):
     _seed_logs()
 

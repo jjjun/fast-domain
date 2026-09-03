@@ -48,3 +48,31 @@ holder drains capture on shutdown before it exits.
 On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.
+
+## Agent-safe views (importable)
+
+`fast_domain.errorlog.views` holds the presentation functions behind the
+built-in `list_error_logs` / `get_error_log` MCP tools
+(`fast_domain.ai.tools.error_logs`). They are plain importable functions, not
+MCP-only helpers, so any transport (an invoke task, a REST route, a cron
+report) can reuse the same agent-safe error-log view without going through
+MCP or reimplementing it:
+
+- `safe_error_log_view(log: ErrorLog) -> dict` — text profiles and parsed
+  traceback locations, no raw `message`/`traceback`/`context_json`.
+- `raw_error_log_view(log: ErrorLog) -> dict` — the raw `message`,
+  `traceback`, and `context_json`, each wrapped by
+  `fast_domain.agent_safe.quarantine`; treat the result as untrusted log data.
+- `route_template_from_context(context_json) -> str | None` — the trusted
+  route template stored in a captured error's context, or `None`.
+
+`fast_domain.errorlog.triage.summarize_error_log_groups(*, window_hours,
+session=None, id_limit=5)` returns a projection-only, grouped summary: it
+selects only structured `ErrorLog` columns (never `message` or `traceback`)
+and groups rows by `(source, kind, error_type, logger_name, status_code,
+route_template)`, returning `{"window_hours": ..., "groups": [...]}` where
+each group carries the composite key, a `count`, up to `id_limit`
+representative `ids`, and an aggregated `context_profile`. This is a coarser
+alternative to `summarize_errors` (which loads whole `ErrorLog` rows through
+`ErrorLogRepository.find()` and discards the text afterward) for callers that
+want to avoid loading log text into the process at all.

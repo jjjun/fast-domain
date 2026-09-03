@@ -109,3 +109,59 @@ def test_summarize_errors_groups_by_route_template(error_logs_table):
 
     assert summary["by_route_template"] == {"/api/a/{id}": 2}
     assert "/api/a/1" not in str(summary)
+
+
+def test_get_error_log_output_shape_is_unchanged(error_logs_table):
+    """Regression guard for the ai/tools/error_logs.py -> errorlog/views.py extraction.
+
+    Locks the exact key sets returned by get_error_log so a future change to
+    errorlog.views cannot silently change the MCP tool's output shape.
+    """
+    log_id = _seed_error_log(message="boom", path="/api/a/1", route="/api/a/{id}")
+
+    result = get_error_log({"log_id": log_id, "include_raw": True})
+
+    assert set(result.keys()) == {"found", "log_id", "item", "raw"}
+    assert set(result["item"].keys()) == {
+        "id",
+        "source",
+        "kind",
+        "method",
+        "status_code",
+        "error_type",
+        "request_id",
+        "logger_name",
+        "occurred_at",
+        "created_at",
+        "route_template",
+        "message_profile",
+        "traceback_profile",
+        "context_json_profile",
+        "traceback_frames",
+    }
+    assert set(result["raw"].keys()) == {"message", "traceback", "context_json"}
+
+
+def test_list_error_logs_output_shape_is_unchanged(error_logs_table):
+    _seed_error_log(message="boom", path="/api/a/1", route="/api/a/{id}")
+
+    result = list_error_logs({})
+
+    assert set(result.keys()) == {"items", "limit", "offset", "total"}
+    assert set(result["items"][0].keys()) == {
+        "id",
+        "source",
+        "kind",
+        "method",
+        "status_code",
+        "error_type",
+        "request_id",
+        "logger_name",
+        "occurred_at",
+        "created_at",
+        "route_template",
+        "message_profile",
+        "traceback_profile",
+        "context_json_profile",
+        "traceback_frames",
+    }
