@@ -183,6 +183,14 @@ the download, and a client must still key completion on
 `download_finished_at` / `download_status`, never on
 `download_progress_percent` reaching `100`.
 
+Progress and history are separate contracts. The `download_*` fields on the
+asset row describe the attempt running now; `asset_item_job_logs` describes
+attempts that have finished. A client polling `GET /assets/items?ids=` can
+refresh `GET /assets/job-logs?asset_item_id=...` once `download_status` leaves
+`processing`: that attempt's job log row is committed in the same transaction
+as the status change, so it is already visible. See [Live State vs Completed
+Attempts](./README.md#live-state-vs-completed-attempts).
+
 All three fields are reset to `null` whenever the other download bookkeeping
 (`download_started_at`, `download_error`, etc.) is reset: at the start of a
 new run, on success, on failure, and when downloaded media or a queued

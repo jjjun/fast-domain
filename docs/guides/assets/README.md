@@ -358,6 +358,55 @@ the asset: kind-specific fields such as `download_mode`, download sizes, or
 `http_status`, plus a sanitized error string and the retry count at the time
 of the attempt.
 
+### Live State vs Completed Attempts
+
+Three stores describe one download, and each answers a different question:
+
+| Store | Question | Lifetime |
+| --- | --- | --- |
+| asset row (`download_status`, `download_progress_*`, `download_error`) | what is the attempt doing right now | latest-only, overwritten by the next attempt |
+| `asset_item_job_logs` | what happened on each finished attempt | append-only, kept until the asset is deleted |
+| `task_logs` (invoke) | what did the task run print | purged after `tasks.task_log_retention_days` |
+
+Clients poll the asset row for the in-flight attempt; `GET /assets/items?ids=`
+already returns every `download_*` field including progress. The job log is not
+a progress feed and is never written mid-attempt, so polling it to watch a
+running download returns nothing until that attempt ends.
+
+The two are joined by a commit-ordering guarantee: a background attempt writes
+its job log row **in the same transaction** as the asset-state change that ends
+it. `record_asset_job_outcome` only adds the row; the caller's existing
+`commit_and_return` or `rollback_mark_failure_and_return` commits both together.
+So when a poll observes `download_status` leaving `processing`, the matching
+`asset_item_job_logs` row is already committed and visible to the next
+`GET /assets/job-logs` request. A client can treat the settle it already polls
+for as the signal to refresh the history: no second poll loop, and no window
+where the two disagree.
+
+Two cases end a request without producing a job log row, both deliberate:
+
+- **Skips are not attempts.** `skipped_manual`, `skipped_disabled`,
+  `skipped_not_requested`, `skipped_processing`, and `not_found` return
+  without the caller touching the asset's download state, and write nothing.
+  The `skipped` status value is reserved on the model; no writer emits it
+  today.
+- **Enqueue failures never reach a worker.**
+  `POST /assets/youtubes/{item_id}/download-request` marks the asset `failed`
+  and returns `503` when the ARQ enqueue itself fails. No attempt ran, so no
+  row is written, and the caller already has the failure in the HTTP response.
+  This is the one path where the asset row is `failed` with no matching job
+  log row.
+
+Folding the two together, by inserting the job log row at claim time, updating
+it at the terminal state, and letting clients poll that row instead of the
+asset, was considered and deferred. The asset row's atomic claim
+(`UPDATE ... WHERE download_status IN (...)`) is the concurrency control and
+cannot move, so every transition would have to write both places, and a row
+left `processing` by a killed worker would need its own stale-lease
+reconciliation. The time to revisit it is when download completion
+notifications are built, since those want a durable per-attempt id to fire
+from.
+
 ### Writer
 
 `fast_domain.assets.services.asset_job_log_service.record_asset_job_outcome()`
