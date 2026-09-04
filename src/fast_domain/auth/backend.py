@@ -127,18 +127,14 @@ def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
 
     algorithm = auth_config.algorithm
     lifetime_seconds = auth_config.access_token_expire_minutes * 60
-    if is_asymmetric_jwt_algorithm(algorithm):
-        auth_config.validate_production_safety(exec_env=runtime.exec_env)
-        secret = auth_config.private_key or ""
-        public_key = auth_config.public_key
-    else:
-        secret = auth_config.get_runtime_secret_key(exec_env=runtime.exec_env)
-        public_key = None
     token_audience = mount.audience
     issuer = auth_config.access_token_issuer
     include_iat = auth_config.access_token_include_iat
     include_role = auth_config.access_token_include_role
     key_id = auth_config.key_id
+    asymmetric = is_asymmetric_jwt_algorithm(algorithm)
+    secret = auth_config.private_key if asymmetric else auth_config.secret_key
+    public_key = auth_config.public_key if asymmetric else None
 
     audience_key = (
         ("str", token_audience)
@@ -160,6 +156,16 @@ def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
     cached = _jwt_strategy_cache.get(cache_key)
     if cached is not None:
         return cached
+
+    if asymmetric:
+        if not secret or not public_key:
+            raise RuntimeError(
+                "config.auth.private_key and config.auth.public_key must be set "
+                "for RS* JWT algorithms; configure_auth() should already have "
+                "raised AuthProductionConfigError if they were missing"
+            )
+    else:
+        secret = auth_config.get_runtime_secret_key(exec_env=runtime.exec_env)
 
     strategy = FastDomainJWTStrategy(
         secret=secret,
@@ -388,6 +394,23 @@ def get_auth_mount(tenant: str | None = None) -> AuthMount:
     if mount is None:
         raise RuntimeError(f"Unknown auth tenant mount: {tenant!r}")
     return mount
+
+
+def iter_auth_mounts() -> list[AuthMount]:
+    """Return the configured auth mounts in resolution order (default mount first)."""
+    if not _mount_registry:
+        configure_auth()
+    return list(_mount_registry.values())
+
+
+def find_auth_mount_for_path(path: str) -> AuthMount | None:
+    """Return the registered mount whose base_path is a path-segment prefix of ``path``, if any."""
+    best: AuthMount | None = None
+    for mount in iter_auth_mounts():
+        if path == mount.base_path or path.startswith(f"{mount.base_path}/"):
+            if best is None or len(mount.base_path) > len(best.base_path):
+                best = mount
+    return best
 
 
 def get_current_active_user_for(tenant: str) -> Callable:

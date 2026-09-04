@@ -111,6 +111,48 @@ def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch):
     assert statuses["google_allow_signup_in_production is disabled"] == "PASS"
 
 
+def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch):
+    """A tenant_mounts-only registration issue must not fail the global label (#369)."""
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_secure=True,
+        allow_user_registration=False,
+        tenant_mounts=[
+            TenantMount(tenant="a", base_path="/a/auth", allow_user_registration=True),
+        ],
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    statuses = _statuses(check_auth_flags(_context()))
+
+    assert statuses["allow_user_registration is False"] == "PASS"
+
+
+def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch):
+    """A samesite=none-only cookie issue must not fail the production-secure label (#369)."""
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        enable_cookie=True,
+        cookie_samesite="none",
+        cookie_secure=False,
+        allow_user_registration=False,
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+    ctx = SecurityCheckContext(exec_env=None, is_prod=True, root_path=Path.cwd())
+
+    statuses = _statuses(check_auth_flags(ctx))
+
+    assert statuses["auth.cookie_secure is True"] == "PASS"
+
+
 def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
     auth = AuthConfig(
         enable=True,

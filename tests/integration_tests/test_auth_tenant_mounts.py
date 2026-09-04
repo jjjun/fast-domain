@@ -232,6 +232,33 @@ def test_csrf_on_application_route_uses_carried_mount_cookie_names(
     assert ok.status_code == 200
 
 
+def test_csrf_middleware_resolves_mounts_from_registry_not_config(
+    auth_client_factory, test_config, monkeypatch
+):
+    """CookieCSRFMiddleware must use the backend mount registry (#369), not
+    ``config.auth.resolve_mount_for_path`` / ``resolve_all_mounts``, which
+    rebuild a ``ResolvedAuthMount`` per mount on every request."""
+    from fast_domain.auth.config import AuthConfig
+    from fast_domain.auth.csrf import CSRF_HEADER_NAME
+
+    client = _csrf_client_for_tenant_a(auth_client_factory, test_config, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-a-registry@example.com", tenant="a")
+
+    def _fail(*_args, **_kwargs):
+        raise AssertionError(
+            "CookieCSRFMiddleware must resolve mounts from the backend registry"
+        )
+
+    monkeypatch.setattr(AuthConfig, "resolve_mount_for_path", _fail)
+    monkeypatch.setattr(AuthConfig, "resolve_all_mounts", _fail)
+
+    ok = client.post(
+        "/a/auth/logout",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: auth_data["csrf_token"]},
+    )
+    assert ok.status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_google_signup_profile_provisions_and_links_per_tenant(
     auth_client_factory, test_config, async_db_test, monkeypatch

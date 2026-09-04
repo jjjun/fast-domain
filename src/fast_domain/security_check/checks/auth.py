@@ -7,6 +7,7 @@ from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 from fast_domain.auth.normalization import normalize_role
 from fast_domain.auth.ops import default_auth_key_id, default_key_paths
+from fast_domain.auth.validation import collect_auth_config_issues
 from fast_domain.config import config as fast_domain_config
 from fast_domain.security_check.context import (
     SecurityCheckContext,
@@ -19,13 +20,6 @@ from fast_domain.security_check.context import (
 AUTH_ENABLED_LABEL = "auth is enabled in production"
 AUTH_KEY_FILES_LABEL = "auth key files"
 AUTH_TENANT_MOUNTS_LABEL = "auth tenant mount isolation"
-_TENANT_MOUNT_ERROR_MARKERS = (
-    "tenant names must be unique",
-    "base_path values must be unique",
-    "effective audiences must be pairwise disjoint",
-    "effective cookie_name values must be unique",
-    "effective csrf_cookie_name values must be unique",
-)
 
 
 def _production_safety_error(
@@ -53,7 +47,11 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
 
     auth = fast_domain_config.auth
     safety_auth = auth if auth.enable else replace(auth, enable=True)
-    error = _production_safety_error(ctx.exec_env, safety_auth) or ""
+    codes = {
+        issue.code
+        for issue in collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
+        if issue.code is not None
+    }
     results: list[SecurityCheckResult] = []
     if auth.enable:
         results.append(pass_result(AUTH_ENABLED_LABEL))
@@ -65,14 +63,12 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
 
-    cookie_error = "config.auth.cookie_secure must be True in production"
-    if cookie_error not in error:
+    if "cookie_secure_in_production" not in codes:
         results.append(pass_result("auth.cookie_secure is True"))
     else:
         results.append(fail_result("auth.cookie_secure is True"))
 
-    registration_error = "config.auth.allow_user_registration=True requires"
-    if registration_error not in error:
+    if "allow_user_registration_in_production" not in codes:
         results.append(pass_result("allow_user_registration is False"))
     else:
         results.append(
@@ -131,10 +127,12 @@ def check_auth_tenant_mounts(ctx: SecurityCheckContext) -> list[SecurityCheckRes
         return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
 
     safety_auth = auth if auth.enable else replace(auth, enable=True)
-    error = _production_safety_error(ctx.exec_env, safety_auth) or ""
+    issues = collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
+    tenant_issues = [issue for issue in issues if issue.category in {"tenant", "tenant_mounts"}]
 
-    if not any(marker in error for marker in _TENANT_MOUNT_ERROR_MARKERS):
+    if not tenant_issues:
         return [pass_result(AUTH_TENANT_MOUNTS_LABEL)]
+    error = "; ".join(issue.message for issue in tenant_issues)
     if ctx.is_prod:
         return [fail_result(AUTH_TENANT_MOUNTS_LABEL, error)]
     return [warn_result(AUTH_TENANT_MOUNTS_LABEL, error)]

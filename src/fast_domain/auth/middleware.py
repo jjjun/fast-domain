@@ -8,6 +8,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth.backend import find_auth_mount_for_path, iter_auth_mounts
 from fast_domain.auth.csrf import (
     CSRF_HEADER_NAME,
     issue_csrf_token,
@@ -25,12 +26,12 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         auth_config = load_auth_config_or_default().auth
-        mount = auth_config.resolve_mount_for_path(request.url.path)
+        mount = find_auth_mount_for_path(request.url.path)
         if mount is not None:
             cookie_token = request.cookies.get(mount.cookie_name)
         else:
             cookie_token = None
-            for candidate_mount in auth_config.resolve_all_mounts():
+            for candidate_mount in iter_auth_mounts():
                 candidate_token = request.cookies.get(candidate_mount.cookie_name)
                 if candidate_token is not None:
                     mount = candidate_mount

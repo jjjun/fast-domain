@@ -1,9 +1,9 @@
 """認証機能の設定"""
 
 from dataclasses import dataclass, field
-from urllib.parse import urlparse
 
-from fast_domain.auth.normalization import normalize_role, normalize_tenant
+from fast_domain.auth.normalization import normalize_tenant
+from fast_domain.auth.validation import ConfigIssue, collect_auth_config_issues
 
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
@@ -12,6 +12,10 @@ PRODUCTION_EXEC_ENVS = {"prod", "production"}
 
 class AuthProductionConfigError(RuntimeError):
     """Raised when auth settings are unsafe for production."""
+
+    def __init__(self, message: str, *, issues: list[ConfigIssue] | None = None) -> None:
+        super().__init__(message)
+        self.issues: list[ConfigIssue] = issues if issues is not None else []
 
 
 @dataclass
@@ -121,18 +125,6 @@ class ResolvedAuthMount:
     def token_url(self) -> str:
         """BearerTransport用の相対パス（先頭の / を除く）"""
         return f"{self.base_path.lstrip('/')}/login"
-
-
-def _audience_set(audience: str | list[str]) -> frozenset[str]:
-    return frozenset([audience] if isinstance(audience, str) else audience)
-
-
-def _base_path_overlaps(a: str, b: str) -> bool:
-    """Return True when ``a`` and ``b`` are equal or one is a path-segment prefix of the other."""
-    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
-    if not longer.startswith(shorter):
-        return False
-    return len(longer) == len(shorter) or longer[len(shorter)] == "/"
 
 
 @dataclass
@@ -328,317 +320,24 @@ class AuthConfig:
         return (exec_env or "").strip().lower() in PRODUCTION_EXEC_ENVS
 
     def validate_production_safety(self, *, exec_env: str | None) -> None:
-        """Fail fast when production auth settings are unsafe."""
-        google_errors: list[str] = []
-        profile_paths: set[str] = set()
-        legacy_google_path = f"{self.base_path}/google/id-token"
-        known_tenant_names: set[str] = set()
-        try:
-            known_tenant_names.add(normalize_tenant(self.tenant or ""))
-        except ValueError:
-            pass
-        for mount in self.tenant_mounts:
-            try:
-                known_tenant_names.add(normalize_tenant(mount.tenant))
-            except ValueError:
-                pass
-        for profile in self.google_signup_profiles:
-            normalized_sign_in_roles = (
-                frozenset(normalize_role(role) for role in profile.sign_in_roles)
-                if profile.sign_in_roles is not None
-                else None
+        """Fail fast when production auth settings are unsafe.
+
+        Thin wrapper around ``collect_auth_config_issues()``: see
+        ``fast_domain.auth.validation`` for the per-category checks.
+        """
+        issues = collect_auth_config_issues(self, exec_env=exec_env)
+        if issues:
+            raise AuthProductionConfigError(
+                "; ".join(issue.message for issue in issues), issues=issues
             )
-            if not profile.path or not profile.path.startswith("/"):
-                google_errors.append(
-                    "config.auth.google_signup_profiles paths must be non-empty "
-                    "absolute paths"
-                )
-            elif profile.path in profile_paths:
-                google_errors.append(
-                    "config.auth.google_signup_profiles paths must be unique: "
-                    f"{profile.path}"
-                )
-            else:
-                profile_paths.add(profile.path)
-            if profile.tenant is not None:
-                try:
-                    profile_tenant_name = normalize_tenant(profile.tenant)
-                except ValueError:
-                    google_errors.append(
-                        "config.auth.google_signup_profiles tenant must not be "
-                        f"blank: {profile.path}"
-                    )
-                else:
-                    if profile_tenant_name not in known_tenant_names:
-                        google_errors.append(
-                            "config.auth.google_signup_profiles tenant must be "
-                            "the default tenant or a tenant_mounts entry: "
-                            f"{profile.path} (tenant={profile.tenant!r})"
-                        )
-            if self.google_enable and profile.path == legacy_google_path:
-                google_errors.append(
-                    "Google signup profile path collides with the legacy Google route: "
-                    f"{profile.path}"
-                )
-            if not self.enable:
-                google_errors.append(
-                    "config.auth.enable must be True when Google signup profiles "
-                    "are configured"
-                )
-            effective_client_id = profile.effective_client_id(self)
-            effective_client_secret = profile.effective_client_secret(self)
-            effective_redirect_uris = profile.effective_allowed_redirect_uris(self)
-            if not effective_client_id or not effective_client_id.strip():
-                google_errors.append(
-                    "Each Google signup profile requires a usable effective client_id"
-                )
-            if effective_client_secret and self.is_production_env(exec_env):
-                if not effective_redirect_uris:
-                    google_errors.append(
-                        "Each Google code sign-in mount requires allowed_redirect_uris in production"
-                    )
-            if profile.allow_signup:
-                from fast_domain.auth.manager import requires_admin_password_guard
-
-                signup_role = profile.effective_signup_role(self)
-                if requires_admin_password_guard(
-                    signup_role,
-                    self.default_admin_role,
-                ):
-                    google_errors.append(
-                        "The effective Google signup profile role must not be "
-                        "admin-equivalent"
-                    )
-                if (
-                    normalized_sign_in_roles is not None
-                    and normalize_role(signup_role) not in normalized_sign_in_roles
-                ):
-                    google_errors.append(
-                        "The effective Google signup profile role must be included "
-                        "in sign_in_roles"
-                    )
-        if self.google_allow_signup and not self.google_enable:
-            google_errors.append(
-                "config.auth.google_enable must be True when "
-                "config.auth.google_allow_signup=True"
-            )
-        if self.google_allow_signup:
-            from fast_domain.auth.manager import requires_admin_password_guard
-
-            signup_role = (
-                self.google_signup_role
-                if self.google_signup_role is not None
-                else self.default_user_role
-            )
-            if requires_admin_password_guard(signup_role, self.default_admin_role):
-                google_errors.append(
-                    "The effective Google signup role must not be admin-equivalent"
-                )
-        has_code_mount_secret = bool(self.google_client_secret) or any(
-            profile.effective_client_secret(self)
-            for profile in self.google_signup_profiles
-        )
-        if self.google_enable:
-            if not self.enable:
-                google_errors.append(
-                    "config.auth.enable must be True when config.auth.google_enable=True"
-                )
-            if not self.google_client_id or not self.google_client_id.strip():
-                google_errors.append(
-                    "config.auth.google_client_id must be set when "
-                    "config.auth.google_enable=True"
-                )
-            if urlparse(self.google_jwks_url).scheme.lower() != "https":
-                google_errors.append("config.auth.google_jwks_url must use https")
-            if self.google_client_secret and self.is_production_env(exec_env):
-                if not self.google_allowed_redirect_uris:
-                    google_errors.append(
-                        "config.auth.google_allowed_redirect_uris must be set for Google code sign-in in production"
-                    )
-            if has_code_mount_secret and self.is_production_env(exec_env):
-                if urlparse(self.google_token_endpoint).scheme.lower() != "https":
-                    google_errors.append("config.auth.google_token_endpoint must use https")
-        elif self.google_signup_profiles:
-            if urlparse(self.google_jwks_url).scheme.lower() != "https":
-                google_errors.append("config.auth.google_jwks_url must use https")
-            if has_code_mount_secret and (
-                self.is_production_env(exec_env)
-                and urlparse(self.google_token_endpoint).scheme.lower() != "https"
-            ):
-                google_errors.append("config.auth.google_token_endpoint must use https")
-
-        if not self.enable:
-            if google_errors:
-                raise AuthProductionConfigError("; ".join(google_errors))
-            return
-
-        errors = google_errors
-
-        mount_descriptors: list[tuple[str, str, str, frozenset[str], str, str]] = []
-        try:
-            default_tenant_name = normalize_tenant(self.tenant or "")
-        except ValueError:
-            default_tenant_name = None
-            errors.append("config.auth.tenant must not be blank")
-        if default_tenant_name is not None:
-            mount_descriptors.append(
-                (
-                    "the default mount",
-                    default_tenant_name,
-                    self.base_path,
-                    _audience_set(self.access_token_audience),
-                    self.cookie_name,
-                    self.csrf_cookie_name,
-                )
-            )
-        for mount in self.tenant_mounts:
-            label = f"tenant_mounts[tenant={mount.tenant!r}]"
-            try:
-                mount_tenant_name = normalize_tenant(mount.tenant)
-            except ValueError:
-                errors.append(f"{label} tenant must not be blank")
-                continue
-            mount_descriptors.append(
-                (
-                    label,
-                    mount_tenant_name,
-                    mount.base_path,
-                    _audience_set(mount.effective_audience()),
-                    mount.effective_cookie_name(),
-                    mount.effective_csrf_cookie_name(),
-                )
-            )
-
-        seen_tenant_names: dict[str, str] = {}
-        seen_base_paths: list[tuple[str, str]] = []
-        seen_audiences: list[tuple[str, frozenset[str]]] = []
-        seen_cookie_names: dict[str, str] = {}
-        seen_csrf_cookie_names: dict[str, str] = {}
-        for label, tenant_name, base_path, audience_set, cookie_name, csrf_cookie_name in mount_descriptors:
-            if tenant_name in seen_tenant_names:
-                errors.append(
-                    "config.auth tenant names must be unique across the default "
-                    f"mount and tenant_mounts: {tenant_name!r} is used by both "
-                    f"{seen_tenant_names[tenant_name]} and {label}"
-                )
-            else:
-                seen_tenant_names[tenant_name] = label
-
-            if not base_path:
-                errors.append(f"{label} base_path must not be blank")
-            else:
-                for other_label, other_base_path in seen_base_paths:
-                    if _base_path_overlaps(base_path, other_base_path):
-                        errors.append(
-                            "config.auth base_path values must be unique and none "
-                            f"a prefix of another: {label} ({base_path!r}) overlaps "
-                            f"{other_label} ({other_base_path!r})"
-                        )
-                seen_base_paths.append((label, base_path))
-
-            for other_label, other_audience_set in seen_audiences:
-                shared = audience_set & other_audience_set
-                if shared:
-                    errors.append(
-                        "config.auth effective audiences must be pairwise disjoint: "
-                        f"{label} and {other_label} share {sorted(shared)}"
-                    )
-            seen_audiences.append((label, audience_set))
-
-            if cookie_name in seen_cookie_names:
-                errors.append(
-                    "config.auth effective cookie_name values must be unique: "
-                    f"{cookie_name!r} is used by both {seen_cookie_names[cookie_name]} "
-                    f"and {label}"
-                )
-            else:
-                seen_cookie_names[cookie_name] = label
-
-            if csrf_cookie_name in seen_csrf_cookie_names:
-                errors.append(
-                    "config.auth effective csrf_cookie_name values must be unique: "
-                    f"{csrf_cookie_name!r} is used by both "
-                    f"{seen_csrf_cookie_names[csrf_cookie_name]} and {label}"
-                )
-            else:
-                seen_csrf_cookie_names[csrf_cookie_name] = label
-
-        if self.csrf_token_ttl_seconds <= 0:
-            errors.append("config.auth.csrf_token_ttl_seconds must be greater than zero")
-
-        if not self.enable_bearer and not self.enable_cookie:
-            errors.append(
-                "At least one authentication transport must be enabled: "
-                "config.auth.enable_bearer or config.auth.enable_cookie"
-            )
-
-        asymmetric_algorithm = self.algorithm.upper().startswith("RS")
-        if asymmetric_algorithm:
-            if not self.private_key:
-                errors.append("config.auth.private_key must be set for RS* JWT algorithms")
-            if not self.public_key:
-                errors.append("config.auth.public_key must be set for RS* JWT algorithms")
-            if not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
-                errors.append(
-                    "RS* JWT signing uses config.auth.private_key/public_key, but "
-                    "config.auth.secret_key is still required as the HMAC secret "
-                    "for password-reset and verification tokens; set it to a "
-                    "project-specific value (not CHANGE_THIS_SECRET_KEY)"
-                )
-        elif not self.secret_key or self.secret_key == DEFAULT_AUTH_SECRET_KEY:
-            errors.append(
-                "config.auth.secret_key must be set and must not use "
-                "CHANGE_THIS_SECRET_KEY"
-            )
-
-        if (
-            self.enable_cookie
-            and self.cookie_samesite.strip().lower() == "none"
-            and not self.cookie_secure
-        ):
-            errors.append(
-                "config.auth.cookie_secure must be True when "
-                "config.auth.cookie_samesite='none'"
-            )
-
-        if not self.is_production_env(exec_env):
-            if errors:
-                raise AuthProductionConfigError("; ".join(errors))
-            return
-
-        if self.enable_cookie and not self.cookie_secure:
-            errors.append("config.auth.cookie_secure must be True in production")
-
-        if self.allow_user_registration and not self.allow_user_registration_in_production:
-            errors.append(
-                "config.auth.allow_user_registration=True requires "
-                "config.auth.allow_user_registration_in_production=True in production"
-            )
-
-        if self.google_allow_signup and not self.google_allow_signup_in_production:
-            errors.append(
-                "config.auth.google_allow_signup=True requires "
-                "config.auth.google_allow_signup_in_production=True in production"
-            )
-        for profile in self.google_signup_profiles:
-            if profile.allow_signup and not profile.allow_signup_in_production:
-                errors.append(
-                    "Google signup profile "
-                    f"{profile.path} requires allow_signup_in_production=True "
-                    "in production"
-                )
-        for mount in self.tenant_mounts:
-            if mount.allow_user_registration and not mount.allow_user_registration_in_production:
-                errors.append(
-                    f"tenant_mounts entry {mount.tenant!r} requires "
-                    "allow_user_registration_in_production=True in production"
-                )
-
-        if errors:
-            raise AuthProductionConfigError("; ".join(errors))
 
     def get_runtime_secret_key(self, *, exec_env: str | None) -> str:
-        self.validate_production_safety(exec_env=exec_env)
+        """Return ``secret_key`` without re-running production validation.
+
+        ``configure_auth()`` is the single runtime validation point; this is
+        called per request (e.g. from ``get_user_manager``), so it only
+        checks that a secret key is present.
+        """
         if not self.secret_key:
             raise AuthProductionConfigError("config.auth.secret_key must be set")
         return self.secret_key

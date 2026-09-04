@@ -16,6 +16,19 @@ Last updated: 2026-05-07
     `current_active_user` / `current_user_optional` module functions)
   - `get_jwt_strategy(tenant=None)` is cached per tenant; `apply_login_cookie(...,
     mount)` / `clear_auth_cookie(..., mount)` take the mount and use its cookie name
+  - `iter_auth_mounts()` / `find_auth_mount_for_path(path)` read the mount
+    registry built by `configure_auth()`; `CookieCSRFMiddleware` uses these
+    instead of re-resolving `config.auth` on every request
+- config: `src/fast_domain/auth/config.py`
+  - `AuthConfig.validate_production_safety()` is a thin wrapper over
+    `fast_domain.auth.validation.collect_auth_config_issues()`
+- validation: `src/fast_domain/auth/validation.py`
+  - splits the production-safety checks into one function per category
+    (`secret`, `keys`, `transport`, `cookie`, `csrf`, `registration`, `google`,
+    `google_profiles`, `tenant`, `tenant_mounts`), each returning a list of
+    `ConfigIssue` instead of appending to a free-text message list
+  - `configure_auth()` is the single runtime validation point; per-request
+    code paths (`get_jwt_strategy()`, `CookieCSRFMiddleware`) do not re-validate
 - manager: `src/fast_domain/auth/manager.py`
   - `TenantScopedUserDatabase` — `SQLAlchemyUserDatabase` subclass scoping
     `get` / `get_by_email` / `get_by_oauth_account` / `create` to one tenant

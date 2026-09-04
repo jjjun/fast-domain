@@ -775,7 +775,8 @@ production safety checks, and deployment guidance.
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
-fast-domain now fails fast for unsafe auth defaults.
+fast-domain now fails fast for unsafe auth defaults. Validation runs once, at
+startup in `configure_auth()`; it does not re-run on every request.
 
 Required production settings:
 

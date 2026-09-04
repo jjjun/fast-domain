@@ -88,6 +88,88 @@ async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypat
     assert result == "token"
 
 
+@pytest.mark.asyncio
+async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
+    test_config, monkeypatch, async_db_test
+):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import Request
+    from repom.database import get_async_db_session
+
+    from fast_domain.auth.config import AuthConfig
+    from fast_domain.auth.manager import UserManager, get_user_manager_for
+    from fast_domain.auth.streaming import resolve_stream_auth_user_optional
+    from tests.factories import UserFactory
+
+    _clear_jwt_strategy_cache()
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    test_config.auth.algorithm = "RS256"
+    test_config.auth.private_key = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    test_config.auth.public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    test_config.auth.secret_key = "jwt-cache-test-secret"
+
+    calls = []
+    original_validate = AuthConfig.validate_production_safety
+
+    def _counting_validate(self, *, exec_env):
+        calls.append(exec_env)
+        return original_validate(self, exec_env=exec_env)
+
+    monkeypatch.setattr(AuthConfig, "validate_production_safety", _counting_validate)
+
+    first = get_jwt_strategy()
+    second = get_jwt_strategy()
+    third = get_jwt_strategy()
+
+    assert calls == []
+    assert first is second
+    assert second is third
+
+    # get_runtime_secret_key() is reachable per-request from get_user_manager_for()
+    # and resolve_stream_auth_user_optional() (not just from get_jwt_strategy()); neither
+    # must revalidate either (#369 review).
+    user_manager = await get_user_manager_for("default")(session=async_db_test)
+    assert isinstance(user_manager, UserManager)
+    assert calls == []
+
+    user = UserFactory.with_password(
+        "testpass123", email="rs256-stream-user@example.com", role="user"
+    )
+    async_db_test.add(user)
+    await async_db_test.commit()
+    await async_db_test.refresh(user)
+
+    token = await get_jwt_strategy().write_token(user)
+
+    async def override_get_async_db_session():
+        yield async_db_test
+
+    class _AppStub:
+        dependency_overrides = {get_async_db_session: override_get_async_db_session}
+
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"authorization", f"Bearer {token}".encode())],
+            "app": _AppStub(),
+        }
+    )
+
+    resolved_user = await resolve_stream_auth_user_optional(request)
+
+    assert resolved_user is not None
+    assert resolved_user.email == "rs256-stream-user@example.com"
+    assert calls == []
+
+
 def test_get_jwt_strategy_caches_per_tenant(test_config):
     _clear_jwt_strategy_cache()
     test_config.auth.secret_key = "jwt-cache-test-secret"
