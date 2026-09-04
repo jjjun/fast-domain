@@ -116,6 +116,52 @@ tenant as an explicit request parameter (`POST /auth/admin/users` requires
 query filter) rather than being mounted per tenant. JWKS is mounted once,
 independent of any tenant mount.
 
+## Admin Scope
+
+Decision (2026-09-04): tenants have no admins. `admin` is a platform role held
+only by accounts in the default tenant, the admin API exists only on the
+default mount, and it takes the target tenant as an explicit parameter.
+fast-domain#370 enforces the rule at create and update time.
+
+Why: every product surface is administered from the operator dashboard, and
+consumer surfaces expose no admin pages. With one kind of admin there is no
+per-query "my tenant, unless platform admin" branch to get wrong: tenant-scoped
+routes are unconditional, and the only cross-tenant surface is the small,
+explicit `/auth/admin/*` set.
+
+What the audience wall already guarantees: an account with `role="admin"` in
+tenant X can authenticate only at X's mount, so its token carries X's audience
+and every default-mount route, including `/auth/admin/*`, rejects it with 401.
+Such an account has no more reach than a regular X user. The enforcement in
+fast-domain#370 keeps the documented invariant true in the database; it does
+not close an escalation path, because none exists.
+
+### Deferred: a two-tier admin model
+
+A tenant may one day need its own administrators (for example when a consumer
+product is handed to a separate operator). The audience wall makes that cheap,
+and the design was settled at the same time as the decision above so it is not
+re-derived later:
+
+- keep the meaning of `admin` as "admin of my tenant". The default tenant's
+  admin is the platform admin only because `/auth/admin/*` is mounted there.
+- `TenantMount.enable_admin_api: bool = False`, opt-in per mount, so consumer
+  hosts keep exposing no admin surface unless a deployment turns it on.
+- a tenant admin router at `{base_path}/admin/users*` built from the same
+  handlers as the platform router, with the tenant fixed to the mount: no
+  `tenant` field in request bodies, the list filter forced to the mount's
+  tenant, and the routes guarded by `require_tenant(tenant)` plus an admin role
+  check.
+- `require_tenant_role(..., include_admin=True)` becomes the default so tenant
+  admins pass tenant role gates.
+- Google `signup_role` stays non-admin-equivalent, so self-registration can
+  never mint an admin, and a tenant admin can create accounts only inside its
+  own tenant, so no path creates a platform admin.
+- fast-domain#370's "admin only in the default tenant" rule is replaced by
+  "admin is scoped to the account's tenant" when this lands.
+
+Record any change to this decision here.
+
 ## `require_tenant` And `require_tenant_role`
 
 Application routers that belong to a specific tenant surface should declare
