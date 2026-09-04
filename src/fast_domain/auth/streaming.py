@@ -16,7 +16,9 @@ from typing import Any
 
 from fastapi import HTTPException, Request, status
 
+from fast_domain.auth.config import ResolvedAuthMount
 from fast_domain.auth.models import UserRole
+from fast_domain.auth.normalization import normalize_tenant
 
 
 @dataclass(frozen=True)
@@ -48,8 +50,8 @@ class StreamAuthUser:
         return user_level >= required_level
 
 
-def extract_stream_auth_token(request: Request) -> str | None:
-    """Extract a bearer or cookie token honoring ``config.auth`` transports."""
+def extract_stream_auth_token(request: Request, mount: ResolvedAuthMount) -> str | None:
+    """Extract a bearer or cookie token for ``mount``, honoring configured transports."""
     from fast_domain.auth._config import load_auth_config_or_default
 
     auth_config = load_auth_config_or_default().auth
@@ -60,7 +62,7 @@ def extract_stream_auth_token(request: Request) -> str | None:
             return header[len("bearer ") :].strip()
 
     if auth_config.enable_cookie:
-        cookie_token = request.cookies.get(auth_config.cookie_name)
+        cookie_token = request.cookies.get(mount.cookie_name)
         if cookie_token:
             return cookie_token
 
@@ -119,25 +121,29 @@ async def stream_auth_session_for_request(request: Request) -> AsyncIterator[Any
 
 async def resolve_stream_auth_user_optional(
     request: Request,
+    tenant: str | None = None,
 ) -> StreamAuthUser | None:
-    """Resolve the request user, returning detached data or ``None``."""
-    from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
-
+    """Resolve the request user for ``tenant``'s mount, returning detached data or ``None``."""
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.backend import get_jwt_strategy
-    from fast_domain.auth.manager import UserManager, get_password_helper
+    from fast_domain.auth.manager import (
+        TenantScopedUserDatabase,
+        UserManager,
+        get_password_helper,
+    )
     from fast_domain.auth.models import User
 
-    token = extract_stream_auth_token(request)
+    runtime = load_auth_config_or_default()
+    mount = runtime.auth.resolve_mount(tenant)
+    token = extract_stream_auth_token(request, mount)
     if not token:
         return None
 
-    strategy = get_jwt_strategy()
-    runtime = load_auth_config_or_default()
+    strategy = get_jwt_strategy(mount.tenant)
     secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
 
     async with stream_auth_session_for_request(request) as session:
-        user_db = SQLAlchemyUserDatabase(session, User)
+        user_db = TenantScopedUserDatabase(session, User, mount.tenant)
         user_manager = UserManager(
             user_db,
             reset_password_token_secret=secret,
@@ -154,6 +160,7 @@ async def resolve_stream_auth_user(
     request: Request,
     *,
     required_role: str | UserRole | None = None,
+    tenant: str | None = None,
 ) -> StreamAuthUser:
     """Resolve and authorize a user before starting a streaming response.
 
@@ -161,11 +168,17 @@ async def resolve_stream_auth_user(
     returned value is detached from SQLAlchemy, so keeping it for the lifetime of
     the stream does not keep an auth database session open.
     """
-    user = await resolve_stream_auth_user_optional(request)
+    user = await resolve_stream_auth_user_optional(request, tenant)
     if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
+        )
+
+    if tenant is not None and normalize_tenant(user.tenant) != normalize_tenant(tenant):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="TENANT_MISMATCH",
         )
 
     if required_role is not None and not user.has_role(required_role):

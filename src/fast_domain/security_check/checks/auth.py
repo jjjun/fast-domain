@@ -18,6 +18,14 @@ from fast_domain.security_check.context import (
 
 AUTH_ENABLED_LABEL = "auth is enabled in production"
 AUTH_KEY_FILES_LABEL = "auth key files"
+AUTH_TENANT_MOUNTS_LABEL = "auth tenant mount isolation"
+_TENANT_MOUNT_ERROR_MARKERS = (
+    "tenant names must be unique",
+    "base_path values must be unique",
+    "effective audiences must be pairwise disjoint",
+    "effective cookie_name values must be unique",
+    "effective csrf_cookie_name values must be unique",
+)
 
 
 def _production_safety_error(
@@ -115,6 +123,21 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
     return results
+
+
+def check_auth_tenant_mounts(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    auth = fast_domain_config.auth
+    if not auth.tenant_mounts:
+        return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
+
+    safety_auth = auth if auth.enable else replace(auth, enable=True)
+    error = _production_safety_error(ctx.exec_env, safety_auth) or ""
+
+    if not any(marker in error for marker in _TENANT_MOUNT_ERROR_MARKERS):
+        return [pass_result(AUTH_TENANT_MOUNTS_LABEL)]
+    if ctx.is_prod:
+        return [fail_result(AUTH_TENANT_MOUNTS_LABEL, error)]
+    return [warn_result(AUTH_TENANT_MOUNTS_LABEL, error)]
 
 
 _IS_POSIX = os.name == "posix"

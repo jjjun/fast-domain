@@ -16,6 +16,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_auth_flags,
         check_auth_key_files,
         check_auth_production_safety,
+        check_auth_tenant_mounts,
     )
     from fast_domain.security_check.checks.cors import check_cors
     from fast_domain.security_check.checks.infrastructure import (
@@ -37,6 +38,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_ai_mcp,
         check_auth_production_safety,
         check_auth_key_files,
+        check_auth_tenant_mounts,
         check_cors,
         check_sql_echo,
         check_docker_auto_start_flags,

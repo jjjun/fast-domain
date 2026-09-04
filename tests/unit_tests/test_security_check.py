@@ -9,7 +9,7 @@ from repom.redis.config import RedisConfig
 from fast_domain.ai.config import AiConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
-from fast_domain.auth.config import AuthConfig, GoogleSignupProfile
+from fast_domain.auth.config import AuthConfig, GoogleSignupProfile, TenantMount
 from fast_domain.config import FastDomainConfig
 from fast_domain.db.config import DatabaseConfig
 from fast_domain.security_check import (
@@ -23,9 +23,11 @@ from fast_domain.security_check import (
 )
 from fast_domain.security_check.checks.ai import check_ai_mcp
 from fast_domain.security_check.checks.auth import (
+    AUTH_TENANT_MOUNTS_LABEL,
     check_auth_flags,
     check_auth_key_files,
     check_auth_production_safety,
+    check_auth_tenant_mounts,
 )
 from fast_domain.security_check.checks.cors import check_cors
 from fast_domain.security_check.checks.infrastructure import (
@@ -165,6 +167,74 @@ def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
     assert "Signup: True" in profile_result.detail
     assert "production opt-in: True" in profile_result.detail
     assert "product-user" in profile_result.detail
+
+
+def test_auth_tenant_mounts_check_passes_with_no_mounts_configured(monkeypatch):
+    auth = AuthConfig(enable=True, secret_key="prod-secret")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_tenant_mounts(_context())
+
+    assert results == [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
+
+
+def test_auth_tenant_mounts_check_passes_when_mounts_are_isolated(monkeypatch):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        tenant_mounts=[TenantMount(tenant="a", base_path="/a/auth")],
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_tenant_mounts(_context())
+
+    assert results == [pass_result(AUTH_TENANT_MOUNTS_LABEL)]
+
+
+def test_auth_tenant_mounts_check_warns_outside_production_on_duplicate_audience(monkeypatch):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        access_token_audience="shared-audience",
+        tenant_mounts=[
+            TenantMount(tenant="a", base_path="/a/auth", audience="shared-audience"),
+        ],
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_tenant_mounts(_context(is_prod=False))
+
+    assert results[0].status == "WARN"
+    assert "pairwise disjoint" in results[0].detail
+
+
+def test_auth_tenant_mounts_check_fails_in_production_on_duplicate_cookie_name(monkeypatch):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_name="shared_cookie",
+        tenant_mounts=[
+            TenantMount(tenant="a", base_path="/a/auth", cookie_name="shared_cookie"),
+        ],
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_tenant_mounts(_context(is_prod=True))
+
+    assert results[0].status == "FAIL"
+    assert "cookie_name values must be unique" in results[0].detail
 
 
 def test_auth_key_files_check_skips_when_algorithm_is_not_asymmetric(monkeypatch):
@@ -470,4 +540,4 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
     }
 
     assert get_builtin_security_checks()
-    assert labels == {"auth production safety", "auth key files"}
+    assert labels == {"auth production safety", "auth key files", "auth tenant mount isolation"}

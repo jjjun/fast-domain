@@ -71,10 +71,15 @@ tenants.
 existing global auth mount at `auth.base_path`. Public register, login,
 `/auth/me`, the legacy and per-path Google routes, and the default
 `get_user_manager` / `get_user_db` dependencies all resolve users inside
-`config.auth.tenant`. Per-tenant auth mounts, JWT audience binding,
-per-tenant cookies, and a `require_tenant` dependency belong to per-tenant
-auth mounts (fast-domain#368); a running app does not yet serve more than
-one tenant's login traffic at once.
+`config.auth.tenant`.
+
+Additional tenants are served by their own auth mounts, configured with
+`config.auth.tenant_mounts`: each mount validates only its own JWT audience,
+uses its own cookie names, and can coexist with other mounts on one host. See
+the [Tenants guide](./tenants.md) for `TenantMount` configuration, the
+`require_tenant` / `require_tenant_role` dependencies, host versus
+path-prefix deployment, Google sign-in per tenant, and a two-mount testing
+recipe.
 
 The admin API is a platform API rather than a tenant API:
 
@@ -468,6 +473,16 @@ surrounding whitespace does not matter; role casing remains significant. When
 This sign-in gate does not replace runtime role gates: a token minted before a
 role change remains valid until it expires.
 
+`GoogleSignupProfile.tenant` (default `None`, meaning the default tenant)
+selects which mount the profile provisions and links accounts in; it must be
+the default tenant or a configured `TenantMount`, or startup validation
+raises. `sign_in_roles` is now deprecated in favor of `tenant`: with
+tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
+belong to at all, which is what `sign_in_roles` was originally added to
+prevent within a single shared mount. See the
+[Tenants guide](./tenants.md#google-sign-in-per-tenant) for a two-tenant
+example.
+
 Google sign-in uses the shared client-IP failure counter, while successful
 sign-in does not clear that broad counter. When a browser-facing BFF calls this
 endpoint, it must forward a sanitized client address from a trusted proxy or
@@ -737,6 +752,26 @@ the application contract.
 password to `create_admin_user()` or configure a project-specific value before
 using the non-interactive create-admin command.
 
+A deployment serving more than one tenant configures `tenant_mounts` alongside
+the default mount:
+
+```python
+from fast_domain.auth.config import TenantMount
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
+    config.auth.tenant_mounts = [
+        TenantMount(tenant="tokinuri", base_path="/api/tokinuri/auth"),
+        TenantMount(tenant="animatome", base_path="/api/animatome/auth"),
+    ]
+    return config
+```
+
+See the [Tenants guide](./tenants.md) for `TenantMount` field defaults,
+production safety checks, and deployment guidance.
+
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
@@ -823,6 +858,14 @@ requires an active user, optionally enforces a role, respects
 data. If stream work needs database reads, open short-lived sessions inside the
 stream loop instead of keeping the auth session.
 
+Both `resolve_stream_auth_user()` and `resolve_stream_auth_user_optional()`
+accept an optional `tenant` (default: the default tenant). When set, they
+select that tenant's JWT strategy and cookie name, scope the user lookup to
+the tenant, and reject a resolved user whose tenant does not match with `403
+TENANT_MISMATCH`. `required_role` is still evaluated with the built-in role
+hierarchy (`admin` > `user`), checked after the tenant check. See the
+[Tenants guide](./tenants.md#stream-safe-auth-with-tenants) for an example.
+
 ## Dependencies
 
 Main dependencies:
@@ -832,6 +875,22 @@ Main dependencies:
 - `require_any_role(...)` — 明示的なロール許可リストのいずれかを要求する
 - `require_admin()` — admin ロール専用エンドポイントに使用
 - `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
+
+`get_current_active_user`, `get_current_user_with_role(...)`,
+`require_any_role(...)`, `require_admin()`, `require_user()`, and
+`get_optional_user` are platform-mount dependencies: they are always bound to
+the default tenant, regardless of any configured `config.auth.tenant_mounts`.
+
+- `require_tenant(tenant)` — requires an active user authenticated through
+  `tenant`'s auth mount; asserts the resolved user's tenant matches and
+  returns `403 TENANT_MISMATCH` on a mismatch
+- `require_tenant_role(tenant, *roles, include_admin=False)` — composes
+  `require_tenant(tenant)` with the allowlist semantics of
+  `require_any_role(...)`; `include_admin` defaults to `False` here because
+  tenant surfaces have no admins
+
+See the [Tenants guide](./tenants.md#require_tenant-and-require_tenant_role)
+for usage on application routers.
 
 `require_any_role(*roles, include_admin=True)` normalizes both the configured
 roles and the active user's role with `normalize_role()`, then compares them
@@ -885,6 +944,7 @@ The login helper leaves the auth cookie on the test client, which matches browse
 
 ## Related Guides
 
+- [Tenants](./tenants.md)
 - [Authentication Migration](./migration.md)
 - [Assets Guide](../assets/README.md)
 - [Files Guide](../files/README.md)

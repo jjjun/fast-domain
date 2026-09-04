@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from fastapi import Response
@@ -16,20 +18,54 @@ from fastapi_users.authentication import (
 )
 
 from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth.config import AuthConfig, ResolvedAuthMount
 from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
-from fast_domain.auth.manager import get_user_manager
+from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
+from fast_domain.auth.normalization import normalize_tenant
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AuthMount:
+    """Runtime bindings for one auth mount, rebuilt by ``configure_auth()``."""
+
+    tenant: str
+    base_path: str
+    cookie_name: str
+    csrf_cookie_name: str
+    allow_user_registration: bool
+    default_user_role: str
+    get_user_manager: Callable
+    current_user: Callable
+    current_active_user: Callable
+    current_user_optional: Callable
+
+    @property
+    def login_endpoint(self) -> str:
+        return f"{self.base_path}/login"
+
+    @property
+    def logout_endpoint(self) -> str:
+        return f"{self.base_path}/logout"
+
+    @property
+    def token_url(self) -> str:
+        return f"{self.base_path.lstrip('/')}/login"
+
 
 _auth_backends: list[AuthenticationBackend] = []
 _fastapi_users: FastAPIUsers[User, int] | None = None
 _current_user_dependency: Callable | None = None
 _current_active_user_dependency: Callable | None = None
 _current_optional_user_dependency: Callable | None = None
-_jwt_strategy_cache_key: tuple[Any, ...] | None = None
-_jwt_strategy_cache: JWTStrategy | None = None
+_jwt_strategy_cache: dict[tuple[Any, ...], JWTStrategy] = {}
 _dependency_parameter_cache: dict[int, tuple[Callable, frozenset[str]]] = {}
+_mount_registry: dict[str, AuthMount] = {}
+_default_tenant_name: str | None = None
+_stable_tenant_active_user: dict[str, Callable] = {}
+_stable_tenant_optional_user: dict[str, Callable] = {}
 
 
 def _sync_dependency_signature(target: Callable, dependency: Callable | None) -> None:
@@ -83,13 +119,11 @@ async def current_user_optional(*args: Any, **kwargs: Any):
     return await _call_dependency(get_current_optional_user_dependency(), *args, **kwargs)
 
 
-def get_jwt_strategy() -> JWTStrategy:
-    """Return the current JWT strategy."""
-    global _jwt_strategy_cache_key
-    global _jwt_strategy_cache
-
+def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
+    """Return the current JWT strategy for a tenant mount (default: the default tenant)."""
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
+    mount = auth_config.resolve_mount(tenant)
 
     algorithm = auth_config.algorithm
     lifetime_seconds = auth_config.access_token_expire_minutes * 60
@@ -100,7 +134,7 @@ def get_jwt_strategy() -> JWTStrategy:
     else:
         secret = auth_config.get_runtime_secret_key(exec_env=runtime.exec_env)
         public_key = None
-    token_audience = auth_config.access_token_audience
+    token_audience = mount.audience
     issuer = auth_config.access_token_issuer
     include_iat = auth_config.access_token_include_iat
     include_role = auth_config.access_token_include_role
@@ -112,6 +146,7 @@ def get_jwt_strategy() -> JWTStrategy:
         else ("list", tuple(token_audience))
     )
     cache_key = (
+        mount.tenant,
         secret,
         public_key,
         algorithm,
@@ -122,8 +157,9 @@ def get_jwt_strategy() -> JWTStrategy:
         include_iat,
         include_role,
     )
-    if _jwt_strategy_cache_key == cache_key and _jwt_strategy_cache is not None:
-        return _jwt_strategy_cache
+    cached = _jwt_strategy_cache.get(cache_key)
+    if cached is not None:
+        return cached
 
     strategy = FastDomainJWTStrategy(
         secret=secret,
@@ -136,8 +172,7 @@ def get_jwt_strategy() -> JWTStrategy:
         include_role=include_role,
         key_id=key_id,
     )
-    _jwt_strategy_cache_key = cache_key
-    _jwt_strategy_cache = strategy
+    _jwt_strategy_cache[cache_key] = strategy
     return strategy
 
 
@@ -160,7 +195,7 @@ def get_cookie_transport() -> CookieTransport:
     )
 
 
-def apply_login_cookie(response: Response, token: str) -> None:
+def apply_login_cookie(response: Response, token: str, mount: AuthMount) -> None:
     """Set the auth cookie on a login response when cookie auth is enabled."""
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
@@ -168,7 +203,7 @@ def apply_login_cookie(response: Response, token: str) -> None:
         return
 
     response.set_cookie(
-        key=auth_config.cookie_name,
+        key=mount.cookie_name,
         value=token,
         max_age=auth_config.access_token_expire_minutes * 60,
         httponly=auth_config.cookie_httponly,
@@ -177,7 +212,7 @@ def apply_login_cookie(response: Response, token: str) -> None:
     )
 
 
-def clear_auth_cookie(response: Response) -> None:
+def clear_auth_cookie(response: Response, mount: AuthMount) -> None:
     """Clear the auth cookie on a logout response when cookie auth is enabled."""
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
@@ -185,7 +220,7 @@ def clear_auth_cookie(response: Response) -> None:
         return
 
     response.delete_cookie(
-        key=auth_config.cookie_name,
+        key=mount.cookie_name,
         httponly=auth_config.cookie_httponly,
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
@@ -232,6 +267,45 @@ def get_auth_backends() -> list[AuthenticationBackend]:
     return backends
 
 
+def _build_mount_backends(
+    auth_config: AuthConfig,
+    resolved: ResolvedAuthMount,
+) -> list[AuthenticationBackend]:
+    """Build authentication backends bound to one resolved auth mount."""
+    backends: list[AuthenticationBackend] = []
+    # fastapi_users wraps get_strategy in Depends(...), so it must not expose an
+    # introspectable "tenant" parameter (FastAPI would treat it as an injectable
+    # query/path param and override the bound value from the request).
+    # functools.partial hides the bound positional argument from inspect.signature.
+    bound_get_jwt_strategy = functools.partial(get_jwt_strategy, resolved.tenant)
+
+    if auth_config.enable_bearer:
+        backends.append(
+            AuthenticationBackend(
+                name="jwt-bearer",
+                transport=BearerTransport(tokenUrl=resolved.token_url),
+                get_strategy=bound_get_jwt_strategy,
+            )
+        )
+
+    if auth_config.enable_cookie:
+        backends.append(
+            AuthenticationBackend(
+                name="jwt-cookie",
+                transport=CookieTransport(
+                    cookie_name=resolved.cookie_name,
+                    cookie_max_age=auth_config.access_token_expire_minutes * 60,
+                    cookie_secure=auth_config.cookie_secure,
+                    cookie_httponly=auth_config.cookie_httponly,
+                    cookie_samesite=auth_config.cookie_samesite,
+                ),
+                get_strategy=bound_get_jwt_strategy,
+            )
+        )
+
+    return backends
+
+
 def configure_auth() -> FastAPIUsers[User, int]:
     """Rebuild auth backends and dependency callables from current config."""
     global _auth_backends
@@ -239,16 +313,58 @@ def configure_auth() -> FastAPIUsers[User, int]:
     global _current_user_dependency
     global _current_active_user_dependency
     global _current_optional_user_dependency
+    global _jwt_strategy_cache
+    global _mount_registry
+    global _default_tenant_name
 
-    _auth_backends = get_auth_backends()
-    _fastapi_users = FastAPIUsers[User, int](get_user_manager, _auth_backends)
-    _current_user_dependency = _fastapi_users.current_user()
-    _current_active_user_dependency = _fastapi_users.current_user(active=True)
-    _current_optional_user_dependency = _fastapi_users.current_user(optional=True, active=True)
+    runtime = load_auth_config_or_default()
+    auth_config = runtime.auth
+    auth_config.validate_production_safety(exec_env=runtime.exec_env)
+
+    _jwt_strategy_cache = {}
+    mount_registry: dict[str, AuthMount] = {}
+    mount_backends: dict[str, list[AuthenticationBackend]] = {}
+    mount_fastapi_users: dict[str, FastAPIUsers[User, int]] = {}
+    for resolved in auth_config.resolve_all_mounts():
+        backends = _build_mount_backends(auth_config, resolved)
+        fastapi_users = FastAPIUsers[User, int](get_user_manager_for(resolved.tenant), backends)
+        mount_backends[resolved.tenant] = backends
+        mount_fastapi_users[resolved.tenant] = fastapi_users
+        mount_registry[resolved.tenant] = AuthMount(
+            tenant=resolved.tenant,
+            base_path=resolved.base_path,
+            cookie_name=resolved.cookie_name,
+            csrf_cookie_name=resolved.csrf_cookie_name,
+            allow_user_registration=resolved.allow_user_registration,
+            default_user_role=resolved.default_user_role,
+            get_user_manager=get_user_manager_for(resolved.tenant),
+            current_user=fastapi_users.current_user(),
+            current_active_user=fastapi_users.current_user(active=True),
+            current_user_optional=fastapi_users.current_user(optional=True, active=True),
+        )
+
+    _mount_registry = mount_registry
+    _default_tenant_name = normalize_tenant(auth_config.tenant)
+    default_mount = mount_registry[_default_tenant_name]
+
+    _auth_backends = mount_backends[_default_tenant_name]
+    _fastapi_users = mount_fastapi_users[_default_tenant_name]
+    _current_user_dependency = default_mount.current_user
+    _current_active_user_dependency = default_mount.current_active_user
+    _current_optional_user_dependency = default_mount.current_user_optional
 
     _sync_dependency_signature(current_user, _current_user_dependency)
     _sync_dependency_signature(current_active_user, _current_active_user_dependency)
     _sync_dependency_signature(current_user_optional, _current_optional_user_dependency)
+
+    for tenant, dependency in _stable_tenant_active_user.items():
+        mount = mount_registry.get(tenant)
+        if mount is not None:
+            _sync_dependency_signature(dependency, mount.current_active_user)
+    for tenant, dependency in _stable_tenant_optional_user.items():
+        mount = mount_registry.get(tenant)
+        if mount is not None:
+            _sync_dependency_signature(dependency, mount.current_user_optional)
 
     return _fastapi_users
 
@@ -256,6 +372,64 @@ def configure_auth() -> FastAPIUsers[User, int]:
 def get_fastapi_users() -> FastAPIUsers[User, int]:
     """Return the configured FastAPI Users instance."""
     return _fastapi_users or configure_auth()
+
+
+def get_auth_mount(tenant: str | None = None) -> AuthMount:
+    """Return the runtime bindings for a configured auth mount.
+
+    ``tenant=None`` returns the default tenant mount.
+    """
+    if not _mount_registry:
+        configure_auth()
+    if tenant is None:
+        return _mount_registry[_default_tenant_name]
+    normalized = normalize_tenant(tenant)
+    mount = _mount_registry.get(normalized)
+    if mount is None:
+        raise RuntimeError(f"Unknown auth tenant mount: {tenant!r}")
+    return mount
+
+
+def get_current_active_user_for(tenant: str) -> Callable:
+    """Return a stable dependency requiring an active user on ``tenant``'s mount.
+
+    The returned callable stays valid across a later ``configure_auth()``
+    rebuild, mirroring the default-tenant ``current_active_user`` dependency.
+    """
+    normalized = normalize_tenant(tenant)
+    cached = _stable_tenant_active_user.get(normalized)
+    if cached is not None:
+        return cached
+
+    async def _current_active_user_for_tenant(*args: Any, **kwargs: Any):
+        return await _call_dependency(get_auth_mount(normalized).current_active_user, *args, **kwargs)
+
+    _stable_tenant_active_user[normalized] = _current_active_user_for_tenant
+    existing_mount = _mount_registry.get(normalized)
+    if existing_mount is not None:
+        _sync_dependency_signature(_current_active_user_for_tenant, existing_mount.current_active_user)
+    return _current_active_user_for_tenant
+
+
+def get_current_optional_user_for(tenant: str) -> Callable:
+    """Return a stable dependency resolving ``tenant``'s current active user, or None.
+
+    The returned callable stays valid across a later ``configure_auth()``
+    rebuild, mirroring the default-tenant ``current_user_optional`` dependency.
+    """
+    normalized = normalize_tenant(tenant)
+    cached = _stable_tenant_optional_user.get(normalized)
+    if cached is not None:
+        return cached
+
+    async def _current_optional_user_for_tenant(*args: Any, **kwargs: Any):
+        return await _call_dependency(get_auth_mount(normalized).current_user_optional, *args, **kwargs)
+
+    _stable_tenant_optional_user[normalized] = _current_optional_user_for_tenant
+    existing_mount = _mount_registry.get(normalized)
+    if existing_mount is not None:
+        _sync_dependency_signature(_current_optional_user_for_tenant, existing_mount.current_user_optional)
+    return _current_optional_user_for_tenant
 
 
 def get_current_user_dependency() -> Callable:

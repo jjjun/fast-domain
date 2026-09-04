@@ -3,7 +3,11 @@
 import pytest
 from fastapi import HTTPException
 
-from fast_domain.auth.dependencies import require_any_role
+from fast_domain.auth.dependencies import (
+    require_any_role,
+    require_tenant,
+    require_tenant_role,
+)
 from fast_domain.auth.models import User, UserRole
 
 
@@ -13,6 +17,17 @@ def _user(role: str) -> User:
         email="test@example.com",
         hashed_password="hashed",
         role=role,
+        display_name="Test User",
+    )
+
+
+def _tenant_user(tenant: str, role: str = "user") -> User:
+    return User(
+        id=1,
+        email="test@example.com",
+        hashed_password="hashed",
+        role=role,
+        tenant=tenant,
         display_name="Test User",
     )
 
@@ -82,3 +97,90 @@ async def test_require_any_role_allows_explicit_admin_in_strict_mode():
 def test_require_any_role_rejects_empty_effective_allowlist():
     with pytest.raises(ValueError, match="At least one role is required"):
         require_any_role(include_admin=False)
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_allows_matching_tenant_user():
+    dependency = require_tenant("a")
+    user = _tenant_user("a")
+
+    result = await dependency(user=user)
+
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_rejects_foreign_tenant_user():
+    """The tenant check is a redundant safety net independent of audience validation.
+
+    Calling the returned dependency directly with an explicit `user=` bypasses
+    the `Depends(...)` default (and therefore the audience-bound lookup), so
+    this exercises only the tenant-equality check -- the same code path that
+    stays load-bearing if two mounts are ever misconfigured with a shared
+    audience.
+    """
+    dependency = require_tenant("b")
+    foreign_user = _tenant_user("a")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await dependency(user=foreign_user)
+
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail == "TENANT_MISMATCH"
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_normalizes_tenant_name():
+    dependency = require_tenant(" a ")
+    user = _tenant_user("a")
+
+    result = await dependency(user=user)
+
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_role_allows_listed_role():
+    dependency = require_tenant_role("a", "editor")
+    user = _tenant_user("a", role="editor")
+
+    result = await dependency(user=user)
+
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_role_denies_unlisted_role():
+    dependency = require_tenant_role("a", "editor")
+    user = _tenant_user("a", role="user")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await dependency(user=user)
+
+    assert exc_info.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_role_does_not_allow_admin_by_default():
+    dependency = require_tenant_role("a", "editor")
+    user = _tenant_user("a", role="admin")
+
+    with pytest.raises(HTTPException) as exc_info:
+        await dependency(user=user)
+
+    assert exc_info.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_require_tenant_role_can_include_admin():
+    dependency = require_tenant_role("a", "editor", include_admin=True)
+    user = _tenant_user("a", role="admin")
+
+    result = await dependency(user=user)
+
+    assert result is user
+
+
+def test_require_tenant_role_rejects_empty_effective_allowlist():
+    with pytest.raises(ValueError, match="At least one role is required"):
+        require_tenant_role("a", include_admin=False)

@@ -73,6 +73,7 @@ def create_test_user_with_role(
     avatar_url: Optional[str] = None,
     bio: Optional[str] = None,
     tenant: Optional[str] = None,
+    base_path: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a test user and return login credentials with token.
 
@@ -86,11 +87,16 @@ def create_test_user_with_role(
         password: User password.
         role: User role (e.g., "admin", "user"). If None, uses default role.
         tenant: Tenant the account belongs to. If None, uses the client's
-            configured ``config.auth.tenant``. A non-default tenant always
-            uses the direct-insert path, since the public register endpoint
-            only ever creates accounts in ``config.auth.tenant``. Per-tenant
-            login mounts do not exist yet, so a non-default tenant also skips
-            the login step below and returns ``access_token=None``.
+            configured ``config.auth.tenant`` (the default mount). A
+            non-default tenant logs in through the ``config.auth.tenant_mounts``
+            entry named by ``tenant`` when one is configured (or ``base_path``
+            is given explicitly). When no mount serves this tenant, the
+            account is created through the direct-insert path and
+            ``access_token=None`` is returned, since there is no mount to log
+            in through.
+        base_path: Base path of the auth mount to register/login through.
+            Defaults to the mount named by ``tenant`` (or ``config.auth.tenant``
+            when ``tenant`` is None).
 
     Returns:
         Dictionary containing:
@@ -127,16 +133,29 @@ def create_test_user_with_role(
         from fast_domain.config import config
         default_tenant = config.auth.tenant
     except ImportError:
+        config = None
         default_tenant = "default"
 
     from fast_domain.auth.normalization import normalize_tenant
 
     resolved_tenant = normalize_tenant(tenant) if tenant else default_tenant
-    use_register_path = normalized_role in (None, "", "user") and resolved_tenant == default_tenant
+
+    resolved_base_path: Optional[str]
+    if base_path is not None:
+        resolved_base_path = base_path
+    elif config is None or resolved_tenant == normalize_tenant(default_tenant):
+        resolved_base_path = config.auth.base_path if config is not None else "/auth"
+    else:
+        mount = config.auth.find_tenant_mount(resolved_tenant)
+        # No mount serves this tenant: fall through to the direct-insert path
+        # below and skip login, since there is no mount to log in through.
+        resolved_base_path = mount.base_path if mount is not None else None
+
+    use_register_path = resolved_base_path is not None and normalized_role in (None, "", "user")
 
     if use_register_path:
         register_response = client.post(
-            "/auth/register",
+            f"{resolved_base_path}/register",
             json={
                 "email": email,
                 "password": password,
@@ -201,9 +220,8 @@ def create_test_user_with_role(
 
         user_data = run_async(_create_custom_role_user)
 
-    if resolved_tenant != default_tenant:
-        # No login mount currently serves a non-default tenant (that is a
-        # follow-up issue), so there is no token to obtain here.
+    if resolved_base_path is None:
+        # No mount serves this tenant, so there is no login endpoint to call.
         return {
             "user": user_data,
             "access_token": None,
@@ -211,16 +229,8 @@ def create_test_user_with_role(
             "csrf_token": None,
         }
 
-    # Login to get token
-    try:
-        from fast_domain.config import config
-        login_endpoint = config.auth.login_endpoint
-    except ImportError:
-        # config が使えない場合はデフォルト値を使用
-        login_endpoint = "/auth/login"
-
     login_response = client.post(
-        login_endpoint,
+        f"{resolved_base_path}/login",
         data={  # Note: OAuth2 expects form data, not JSON
             "username": email,
             "password": password,

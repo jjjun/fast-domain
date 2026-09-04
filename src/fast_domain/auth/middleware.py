@@ -25,7 +25,18 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         auth_config = load_auth_config_or_default().auth
-        cookie_token = request.cookies.get(auth_config.cookie_name)
+        mount = auth_config.resolve_mount_for_path(request.url.path)
+        if mount is not None:
+            cookie_token = request.cookies.get(mount.cookie_name)
+        else:
+            cookie_token = None
+            for candidate_mount in auth_config.resolve_all_mounts():
+                candidate_token = request.cookies.get(candidate_mount.cookie_name)
+                if candidate_token is not None:
+                    mount = candidate_mount
+                    cookie_token = candidate_token
+                    break
+
         bearer_token = request.headers.get("authorization", "").lower().startswith("bearer ")
         protected_request = (
             auth_config.enable
@@ -43,16 +54,16 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
         if not validate_csrf_token(
             request.headers.get(CSRF_HEADER_NAME),
             cookie_token,
-            request.cookies.get(auth_config.csrf_cookie_name),
+            request.cookies.get(mount.csrf_cookie_name),
         ):
             return JSONResponse(status_code=403, content={"detail": "CSRF token validation failed"})
 
         response = await call_next(request)
-        if request.url.path != auth_config.logout_endpoint:
+        if request.url.path != mount.logout_endpoint:
             csrf_token = issue_csrf_token(cookie_token)
             response.headers[CSRF_HEADER_NAME] = csrf_token
             response.set_cookie(
-                key=auth_config.csrf_cookie_name,
+                key=mount.csrf_cookie_name,
                 value=csrf_token,
                 max_age=auth_config.csrf_token_ttl_seconds,
                 httponly=False,

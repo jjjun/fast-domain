@@ -75,6 +75,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 ### auth を触るとき
 
 - [Auth Guide](./auth/README.md)
+- [Tenants](./auth/tenants.md)
 - [Client Guide](./auth/client_guide.md)
 - [Default User Creation](./auth/default_user_creation.md)
 - [Implementation Check](./auth/implementation_check.md)

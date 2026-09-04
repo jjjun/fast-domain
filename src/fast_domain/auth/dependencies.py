@@ -13,9 +13,10 @@ from fast_domain.auth.backend import (
     current_active_user,
     current_user,
     current_user_optional,
+    get_current_active_user_for,
 )
 from fast_domain.auth.models import User, UserRole
-from fast_domain.auth.normalization import normalize_role
+from fast_domain.auth.normalization import normalize_role, normalize_tenant
 
 # Re-export common dependencies
 get_current_user = current_user
@@ -73,6 +74,63 @@ def require_any_role(
     async def _get_user(
         user: User = Depends(get_current_active_user),
     ) -> User:
+        if normalize_role(user.role) not in allowed_role_set:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Insufficient permissions. Required roles: "
+                    f"{', '.join(allowed_roles)}"
+                ),
+            )
+        return user
+
+    return _get_user
+
+
+def require_tenant(tenant: str):
+    """Require an active user authenticated through ``tenant``'s auth mount.
+
+    Resolving the user through that tenant's ``current_active_user`` dependency
+    already requires the presented token's audience to match the tenant. The
+    tenant equality check below is intentionally redundant with that audience
+    check, so a misconfigured shared audience still fails closed.
+    """
+    normalized_tenant = normalize_tenant(tenant)
+    tenant_dependency = get_current_active_user_for(normalized_tenant)
+
+    async def _get_user(user: User = Depends(tenant_dependency)) -> User:
+        if normalize_tenant(user.tenant) != normalized_tenant:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="TENANT_MISMATCH",
+            )
+        return user
+
+    return _get_user
+
+
+def require_tenant_role(
+    tenant: str,
+    *roles: str | UserRole,
+    include_admin: bool = False,
+):
+    """Require ``tenant``'s current active user to hold one of an allowlist of roles.
+
+    Composes ``require_tenant(tenant)`` with the allowlist semantics of
+    ``require_any_role``. Unlike ``require_any_role``, ``include_admin``
+    defaults to False here because tenant surfaces have no admins.
+    """
+    allowed_roles = list(dict.fromkeys(normalize_role(role) for role in roles))
+    admin_role = normalize_role(UserRole.ADMIN)
+    if include_admin and admin_role not in allowed_roles:
+        allowed_roles.append(admin_role)
+    if not allowed_roles:
+        raise ValueError("At least one role is required")
+
+    allowed_role_set = set(allowed_roles)
+    tenant_dependency = require_tenant(tenant)
+
+    async def _get_user(user: User = Depends(tenant_dependency)) -> User:
         if normalize_role(user.role) not in allowed_role_set:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

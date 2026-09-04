@@ -1,0 +1,313 @@
+# Tenant Mounts
+
+This guide covers per-tenant auth mounts: audience-bound tokens, per-mount
+cookies, `require_tenant` / `require_tenant_role`, and deployment guidance.
+For the `(tenant, email)` identity rule and the platform admin API, see the
+[Authentication Guide](./README.md#tenants).
+
+## What A Tenant Is
+
+A tenant is a fixed identity boundary configured at mount time. Every user row
+belongs to exactly one tenant (`(tenant, email)` is the unique identity), and
+every auth mount is bound to exactly one tenant for its lifetime — a
+deployment does not switch a mount's tenant at runtime.
+
+Two facts make tenant isolation something to build, not a property that falls
+out of the data model alone:
+
+- every mount shares the JWT secret and the user table (per-tenant signing
+  keys are out of scope). A token minted for tenant A carries a valid user id, so a tenant B
+  route that only checks "is this user active" would accept it unless
+  something also checks the tenant.
+- cookies are per-host, not per-tenant, by default. Two tenants on one host
+  need distinct cookie names or they overwrite each other's session cookie.
+
+fast-domain addresses both: each mount validates only its own JWT audience,
+and each mount uses its own cookie names.
+
+## The Default Mount And `TenantMount`
+
+The existing global settings describe one mount — the default (operator)
+mount, named by `config.auth.tenant` (default `"default"`) at
+`config.auth.base_path` (default `/auth`):
+
+- `config.auth.access_token_audience`
+- `config.auth.cookie_name`
+- `config.auth.csrf_cookie_name`
+- `config.auth.default_user_role`
+- `config.auth.allow_user_registration` / `allow_user_registration_in_production`
+
+Additional mounts are configured with `config.auth.tenant_mounts`:
+
+```python
+from fast_domain.auth.config import TenantMount
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.tenant_mounts = [
+        TenantMount(tenant="tokinuri", base_path="/api/tokinuri/auth"),
+        TenantMount(tenant="animatome", base_path="/api/animatome/auth"),
+    ]
+    return config
+```
+
+`TenantMount` fields:
+
+- `tenant`: the tenant name for this mount.
+- `base_path`: the exact absolute path prefix for this mount's routes, e.g.
+  `/api/tokinuri/auth`. Must be non-empty, unique across the default mount and
+  every other `TenantMount`, and none may be a path-segment prefix of another
+  (`/a/auth` and `/a/auth/sub` collide; `/a/auth` and `/ab/auth` do not).
+- `audience`: JWT audience for this mount's tokens. Defaults to
+  `f"fast-domain:{tenant}"`. Effective audiences must be pairwise disjoint
+  across the default mount and every `TenantMount` — a token minted for one
+  tenant must never validate for another.
+- `cookie_name`: defaults to `f"{tenant}_access_token"`.
+- `csrf_cookie_name`: defaults to `f"{tenant}_csrf_token"`.
+- `default_user_role`: defaults to `config.auth.default_user_role`.
+- `allow_user_registration` / `allow_user_registration_in_production`: same
+  semantics as the global settings, evaluated per mount. Registration in
+  production requires the mount's own `_in_production` opt-in.
+
+Settings that stay global and shared across every mount: secret and key
+material, algorithm, expiry, issuer, `include_iat`, `include_role`, transport
+enable flags, cookie secure/httponly/samesite, CSRF trusted origins and TTL,
+rate-limit settings, and JWKS. A per-tenant signing key is out of scope —
+audience separation is the isolation mechanism, and keys stay shared.
+
+`config.auth.validate_production_safety()` checks, in every environment when
+`config.auth.enable=True`:
+
+- tenant names are unique across the default mount and every `TenantMount`
+- `base_path` values are non-empty, unique, and none is a prefix of another
+- effective audiences are pairwise disjoint
+- effective `cookie_name` and `csrf_cookie_name` values are unique
+
+A misconfigured deployment fails startup with a clear error rather than
+silently sharing a cookie or audience between tenants.
+
+## Routes Mounted Per Tenant
+
+For the default mount, nothing changes: `POST /auth/login`, `POST
+/auth/logout`, `GET /auth/csrf`, `POST /auth/register` (when allowed), `GET
+/auth/me`, `PATCH /auth/profile`, the admin API, and the legacy Google route
+all work exactly as documented in the [Authentication Guide](./README.md).
+
+For each `TenantMount`, fast-domain mounts the same login/logout, CSRF,
+profile, and (when `allow_user_registration=True`) register routes under that
+mount's `base_path`:
+
+```text
+POST   {base_path}/login
+POST   {base_path}/logout
+GET    {base_path}/csrf
+POST   {base_path}/register   (only when the mount allows registration)
+GET    {base_path}/me
+PATCH  {base_path}/profile
+```
+
+The admin API is intentionally asymmetric: `POST|GET|PATCH|DELETE
+/auth/admin/users*` exists only on the default mount, never under a
+`TenantMount.base_path`. Admin is a platform role held only by accounts in the
+default tenant; tenant surfaces have no admins. The admin API takes the target
+tenant as an explicit request parameter (`POST /auth/admin/users` requires
+`tenant` in the body; `GET /auth/admin/users` accepts an optional `tenant`
+query filter) rather than being mounted per tenant. JWKS is mounted once,
+independent of any tenant mount.
+
+## `require_tenant` And `require_tenant_role`
+
+Application routers that belong to a specific tenant surface should declare
+that tenant explicitly, rather than relying on `get_current_active_user`
+(which is bound to the default tenant):
+
+```python
+from fastapi import APIRouter, Depends
+
+from fast_domain.auth.dependencies import require_tenant
+from fast_domain.auth.models import User
+
+router = APIRouter()
+
+
+@router.get("/tokinuri/dashboard")
+async def dashboard(user: User = Depends(require_tenant("tokinuri"))):
+    return {"user_id": user.id}
+```
+
+`require_tenant(tenant)` resolves the user through that tenant's
+`current_active_user` dependency — so the presented token's audience must
+already match the tenant's audience — and then asserts
+`normalize_tenant(user.tenant) == tenant`. A mismatch is `403` with the stable
+detail `TENANT_MISMATCH`. The second check is intentionally redundant with the
+audience check: keep both, because it means a misconfigured shared audience
+(two mounts sharing an audience by mistake) still fails closed instead of
+letting a foreign-tenant user through.
+
+`require_tenant_role(tenant, *roles, include_admin=False)` composes
+`require_tenant(tenant)` with the allowlist semantics of `require_any_role`:
+
+```python
+from fast_domain.auth.dependencies import require_tenant_role
+
+editor_only = require_tenant_role("tokinuri", "editor")
+```
+
+Unlike `require_any_role`, `include_admin` defaults to `False` here, because
+tenant surfaces have no admins — admin is a default-mount-only role.
+
+`require_admin`, `require_user`, `get_current_user_with_role(...)`,
+`require_any_role(...)`, and `get_optional_user` remain bound to the default
+tenant; they are platform-mount dependencies, documented in the
+[Authentication Guide's Dependencies section](./README.md#dependencies).
+
+## Host Versus Path-Prefix Deployment
+
+A `TenantMount` may be reached either by placing it on its own host (via a
+reverse proxy that routes by hostname to the same fast-domain process) or by
+giving it a distinct `base_path` prefix on a shared host. Both are valid;
+the choice does not affect isolation, since isolation comes from the audience
+and cookie separation, not from the transport topology.
+
+The cookie collision this design solves specifically concerns the
+shared-host, shared-path case: before per-mount cookie names, two tenants on
+one host with the same cookie name would overwrite each other's session
+cookie on every login, because `apply_login_cookie` set no `path` or `domain`
+and `cookie_name` was one process-wide value. With per-mount cookie names
+(`{tenant}_access_token` by default), two mounts' cookies coexist on one host
+without needing a `path`/`domain` split, and logging out of one mount clears
+only its own cookie.
+
+## Google Sign-In Per Tenant
+
+`GoogleSignupProfile.tenant` selects which mount a Google sign-in profile
+provisions and links accounts in. `None` (the default) means the default
+tenant. A profile's tenant must be the default tenant or a configured
+`TenantMount` entry, or `validate_production_safety()` raises at startup.
+
+```python
+from fast_domain.auth.config import GoogleSignupProfile, TenantMount
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
+    config.auth.tenant_mounts = [
+        TenantMount(tenant="tokinuri", base_path="/api/tokinuri/auth"),
+    ]
+    config.auth.google_signup_profiles = [
+        GoogleSignupProfile(
+            path="/api/tokinuri/auth/google",
+            allow_signup=True,
+            tenant="tokinuri",
+            allow_signup_in_production=True,
+        ),
+    ]
+    return config
+```
+
+All lookups, provisioning, link creation, and cookie emission for that profile
+use the profile's tenant. The same Google `sub` (subject) can link to a
+different fast-domain user in each tenant it is linked to, because
+`OAuthAccount` uniqueness is scoped to `(tenant, provider, subject)`.
+
+`sign_in_roles` keeps its existing behavior and is now deprecated: with
+tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
+belong to at all, which is what `sign_in_roles` was originally added to
+prevent within a single shared mount.
+
+## Stream-Safe Auth With Tenants
+
+`resolve_stream_auth_user_optional(request, tenant=None)` and
+`resolve_stream_auth_user(request, *, required_role=None, tenant=None)` accept
+an explicit `tenant`. When set, they select that tenant's JWT strategy and
+cookie name, scope the user lookup to the tenant, and reject a resolved user
+whose `tenant` does not match with `403 TENANT_MISMATCH`:
+
+```python
+from fast_domain.auth.streaming import resolve_stream_auth_user
+
+
+@router.get("/tokinuri/events")
+async def events(request: Request):
+    user = await resolve_stream_auth_user(request, tenant="tokinuri")
+    ...
+```
+
+`required_role` is still checked with the built-in role hierarchy
+(`admin` > `user`), evaluated after the tenant check.
+
+## Testing Two Mounts
+
+```python
+from fast_domain.auth.config import TenantMount
+from fast_domain.testing import create_test_user_with_role
+
+
+def test_two_tenant_mounts_are_isolated(test_config, async_db_test, db_test):
+    test_config.auth.tenant_mounts = [
+        TenantMount(
+            tenant="a",
+            base_path="/a/auth",
+            allow_user_registration=True,
+            allow_user_registration_in_production=True,
+        ),
+        TenantMount(
+            tenant="b",
+            base_path="/b/auth",
+            allow_user_registration=True,
+            allow_user_registration_in_production=True,
+        ),
+    ]
+
+    from fastapi import FastAPI
+
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.testing import create_auth_test_client
+
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    client = create_auth_test_client(
+        app,
+        async_db_test,
+        sync_db_session=db_test,
+        tenant_mounts=test_config.auth.tenant_mounts,
+    )
+
+    a_user = create_test_user_with_role(client, email="same@example.com", tenant="a")
+    b_user = create_test_user_with_role(client, email="same@example.com", tenant="b")
+
+    assert a_user["access_token"] != b_user["access_token"]
+```
+
+Apply `tenant_mounts` to `config.auth.tenant_mounts` (directly, or through
+`test_config`) **before** building the app's auth router with
+`create_auth_router()` — that is the point at which fast-domain decides which
+mount routers exist on the app. `create_auth_test_client(...,
+tenant_mounts=...)` re-applies the same list before rebuilding the mount
+registry that backs `require_tenant`, `resolve_stream_auth_user`, and the
+other tenant-scoped dependencies, so passing the same list to both keeps them
+in sync. `create_test_user_with_role(client, ..., tenant=..., base_path=...)`
+logs in through the mount whose tenant matches (default: the default mount);
+pass `base_path` explicitly when the mount is not registered on
+`config.auth.tenant_mounts`. When neither a registered mount nor an explicit
+`base_path` is available for a non-default tenant, it falls back to creating
+the account directly (bypassing the API) and returns `access_token=None`,
+since there is no mount to log in through.
+
+## Renaming The Default Tenant
+
+Renaming `config.auth.tenant` after a deployment has already run with the
+literal `"default"` value requires a manual data update
+(`UPDATE auth_users/auth_oauth_accounts SET tenant = ...`) after upgrading —
+see the [Authentication Guide](./README.md#tenants) for the full note. The
+same applies to renaming a `TenantMount.tenant` value once it has real rows:
+the mount's identity is the tenant name, and existing rows do not follow a
+rename automatically.
+
+## Related Guides
+
+- [Authentication Guide](./README.md)
+- [Client Guide](./client_guide.md)
+- [Testing Guide](../testing/README.md)

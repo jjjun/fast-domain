@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.backend import configure_auth
+from fast_domain.auth.backend import AuthMount, configure_auth, get_auth_mount
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 
 from .admin import create_admin_router
@@ -17,19 +17,30 @@ from .profile import create_profile_router
 from .register import create_register_router
 
 
+def _build_mount_router(mount: AuthMount) -> APIRouter:
+    """Build login/logout, CSRF, profile, and (when allowed) register routes."""
+    mount_router = APIRouter(prefix=mount.base_path, tags=["Authentication"])
+    mount_router.include_router(create_login_router(mount))
+    mount_router.include_router(create_csrf_router(mount))
+    if mount.allow_user_registration:
+        mount_router.include_router(create_register_router(mount))
+    mount_router.include_router(create_profile_router(mount.current_active_user))
+    return mount_router
+
+
 def create_auth_router() -> APIRouter:
     """Create the authentication router."""
     configure_auth()
 
     auth_config = load_auth_config_or_default().auth
     root_router = APIRouter()
-    auth_router = APIRouter(prefix=auth_config.base_path, tags=["Authentication"])
 
-    auth_router.include_router(create_login_router())
-    auth_router.include_router(create_csrf_router())
+    default_mount = get_auth_mount()
+    auth_router = _build_mount_router(default_mount)
     if auth_config.google_enable:
         auth_router.include_router(
             create_google_router(
+                default_mount,
                 path="/google/id-token",
                 allow_signup=auth_config.google_allow_signup,
                 signup_role=(
@@ -42,15 +53,17 @@ def create_auth_router() -> APIRouter:
                 allowed_redirect_uris=auth_config.google_allowed_redirect_uris,
             )
         )
-    if auth_config.allow_user_registration:
-        auth_router.include_router(create_register_router())
     auth_router.include_router(create_admin_router())
-    auth_router.include_router(create_profile_router())
-
     root_router.include_router(auth_router)
+
+    for tenant_mount in auth_config.tenant_mounts:
+        root_router.include_router(_build_mount_router(get_auth_mount(tenant_mount.tenant)))
+
     for profile in auth_config.google_signup_profiles:
+        profile_mount = get_auth_mount(profile.effective_tenant(auth_config))
         root_router.include_router(
             create_google_router(
+                profile_mount,
                 path=profile.path,
                 allow_signup=profile.allow_signup,
                 signup_role=profile.effective_signup_role(auth_config),

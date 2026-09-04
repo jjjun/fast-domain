@@ -56,6 +56,16 @@ admin 用:
 - `GET /auth/admin/users` は任意の `tenant` クエリパラメータでフィルタできます。
   省略時は全テナントを返します
 
+## テナント別マウント
+
+複数テナントを配信する場合、既定マウント (`/auth`, cookie 名 `access_token`)
+に加えて `config.auth.tenant_mounts` で追加マウントを構成できます。各マウント
+は独自の login/logout/csrf/register/me/profile パスと cookie 名を持ちます
+（既定は `{base_path}/login` などと `{tenant}_access_token` /
+`{tenant}_csrf_token`）。client 側は接続先テナントのマウントに応じて
+login エンドポイントと cookie 名を切り替える必要があります。詳細は
+[Tenants guide](./tenants.md) を参照してください。
+
 ## Next.js 連携例
 
 ### Cookie 連携の選択肢
@@ -296,6 +306,7 @@ export interface AdminUserUpdateRequest {
 ## 関連ドキュメント
 
 - [Authentication Guide](./README.md)
+- [Tenants](./tenants.md)
 - [Default User Creation](./default_user_creation.md)
 - [Testing Guide](../testing/README.md)
 

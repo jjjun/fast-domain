@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth.backend import current_active_user
 from fast_domain.auth.models import User
 from fast_domain.auth.normalization import (
     normalize_avatar_url,
@@ -21,8 +22,8 @@ from fast_domain.auth.schemas import (
 )
 
 
-def create_profile_router() -> APIRouter:
-    """Create current user and profile routes."""
+def create_profile_router(current_user_dependency: Callable) -> APIRouter:
+    """Create current user and profile routes bound to one mount's current user."""
     router = APIRouter()
 
     @router.get(
@@ -33,7 +34,7 @@ def create_profile_router() -> APIRouter:
         summary="Current user",
         description="Returns the current authenticated user.",
     )
-    async def me(user: User = Depends(current_active_user)) -> MeResponse:
+    async def me(user: User = Depends(current_user_dependency)) -> MeResponse:
         return MeResponse.model_validate(user)
 
     @router.patch(
@@ -49,7 +50,7 @@ def create_profile_router() -> APIRouter:
     )
     async def update_profile(
         payload: ProfileUpdateRequest,
-        user: User = Depends(current_active_user),
+        user: User = Depends(current_user_dependency),
         session: AsyncSession = Depends(get_async_db_session),
     ) -> ProfileResponse:
         updates = payload.model_dump(exclude_unset=True)

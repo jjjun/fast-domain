@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.backend import apply_login_cookie, get_jwt_strategy
+from fast_domain.auth.backend import AuthMount, apply_login_cookie, get_jwt_strategy
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
 from fast_domain.auth.google import (
@@ -121,6 +121,7 @@ async def _complete_google_login(
     response: Response,
     session: AsyncSession,
     auth_config: AuthConfig,
+    mount: AuthMount,
     rate_limit_subject: LoginRateLimitSubject,
     allow_signup: bool,
     signup_role: str,
@@ -134,7 +135,7 @@ async def _complete_google_login(
                 session,
                 subject=identity.subject,
                 email=normalized_email,
-                tenant=auth_config.tenant,
+                tenant=mount.tenant,
             )
             created = False
             if user is None:
@@ -152,13 +153,13 @@ async def _complete_google_login(
                     is_verified=True,
                     role=normalize_role(signup_role),
                     display_name=derive_display_name(normalized_email, identity.name),
-                    tenant=auth_config.tenant,
+                    tenant=mount.tenant,
                 )
                 session.add(user)
                 await session.flush()
                 link = OAuthAccount(
                     user_id=user.id,
-                    tenant=auth_config.tenant,
+                    tenant=mount.tenant,
                     provider="google",
                     subject=identity.subject,
                     email=normalized_email,
@@ -200,18 +201,18 @@ async def _complete_google_login(
             extra={"user_id": user.id, "role": user.role},
         )
     await record_login_success(rate_limit_subject, auth_config)
-    strategy = get_jwt_strategy()
+    strategy = get_jwt_strategy(mount.tenant)
     if isinstance(strategy, FastDomainJWTStrategy):
         token, expiration_metadata = await strategy.write_token_with_metadata(user)
     else:
         token = await strategy.write_token(user)
         expiration_metadata = get_token_expiration_metadata(token)
-    apply_login_cookie(response, token)
+    apply_login_cookie(response, token, mount)
     csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
     if csrf_token:
         response.headers[CSRF_HEADER_NAME] = csrf_token
         response.set_cookie(
-            key=auth_config.csrf_cookie_name,
+            key=mount.csrf_cookie_name,
             value=csrf_token,
             max_age=auth_config.csrf_token_ttl_seconds,
             httponly=False,
@@ -246,6 +247,7 @@ async def _raise_google_identity_error(
 
 
 def create_google_router(
+    mount: AuthMount,
     *,
     path: str,
     allow_signup: bool,
@@ -313,6 +315,7 @@ def create_google_router(
             response=response,
             session=session,
             auth_config=auth_config,
+            mount=mount,
             rate_limit_subject=rate_limit_subject,
             allow_signup=allow_signup,
             signup_role=signup_role,
@@ -433,6 +436,7 @@ def create_google_router(
                 response=response,
                 session=session,
                 auth_config=auth_config,
+                mount=mount,
                 rate_limit_subject=rate_limit_subject,
                 allow_signup=allow_signup,
                 signup_role=signup_role,

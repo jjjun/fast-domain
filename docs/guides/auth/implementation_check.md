@@ -8,6 +8,14 @@ Last updated: 2026-05-07
 - User model: `src/fast_domain/auth/models.py`
 - schemas: `src/fast_domain/auth/schemas.py`
 - backend: `src/fast_domain/auth/backend.py`
+  - `configure_auth()` rebuilds a per-mount registry (default tenant plus every
+    `config.auth.tenant_mounts` entry) into `AuthMount` runtime bindings
+  - `get_auth_mount(tenant=None)` returns one mount's runtime bindings
+  - `get_current_active_user_for(tenant)` / `get_current_optional_user_for(tenant)`
+    return stable, tenant-bound dependencies (mirrors the default-tenant
+    `current_active_user` / `current_user_optional` module functions)
+  - `get_jwt_strategy(tenant=None)` is cached per tenant; `apply_login_cookie(...,
+    mount)` / `clear_auth_cookie(..., mount)` take the mount and use its cookie name
 - manager: `src/fast_domain/auth/manager.py`
   - `TenantScopedUserDatabase` — `SQLAlchemyUserDatabase` subclass scoping
     `get` / `get_by_email` / `get_by_oauth_account` / `create` to one tenant
@@ -58,7 +66,9 @@ Last updated: 2026-05-07
 Authorization is now centered on fast-domain's `role` field.
 
 - `User.role` is the primary authorization source
-- `require_role(...)` and `require_admin()` are the main enforcement helpers
+- the built-in routers use `get_current_user_with_role("admin")` and
+  `require_admin()` as the main enforcement helpers; `require_tenant(...)` /
+  `require_tenant_role(...)` enforce on a specific tenant mount
 - `is_superuser` remains on the model for DB / FastAPI Users compatibility
 - new fast-domain authorization logic must not depend on `is_superuser`
 
@@ -120,6 +130,7 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.default_admin_role`
 - `auth.base_path`
 - `auth.tenant`
+- `auth.tenant_mounts` — list of `TenantMount`; see [Tenants guide](./tenants.md)
 
 Removed fields (no longer in `AuthConfig`):
 
@@ -142,11 +153,24 @@ Removed fields (no longer in `AuthConfig`):
   - active チェックなし。FastAPI Users 内部統合用途のみ。通常は `get_current_active_user` を使うこと
 - `require_user`
   - `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う
+- `require_tenant(tenant)`
+  - `tenant` の auth mount 経由で認証された active ユーザーを要求する。tenant 不一致は `403 TENANT_MISMATCH`
+- `require_tenant_role(tenant, *roles, include_admin=False)`
+  - `require_tenant(tenant)` に `require_any_role` 相当のロール許可リストを合成する。tenant surface には admin がいないため `include_admin` は既定で `False`
 
 ## Router Notes
 
 - `create_auth_router()` calls `configure_auth()` during router creation
 - `create_auth_test_client()` also refreshes auth configuration for test-specific config
+- route factories (`create_login_router`, `create_csrf_router`,
+  `create_register_router`, `create_google_router`) take an `AuthMount` and
+  read mount-specific settings (tenant, cookie names, user manager) from it
+  instead of reading global config inside handlers; `create_profile_router`
+  takes the mount's `current_active_user` dependency directly
+- `create_auth_router()` builds the default mount at `auth.base_path`, then
+  builds login/logout/CSRF/profile/register (when allowed) for each
+  `config.auth.tenant_mounts` entry under its own `base_path`; `create_admin_router()`
+  is included only on the default mount
 - Bearer and Cookie backends are both supported
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000), `offset` (default 0), and an optional `tenant` filter (omitted returns every tenant)

@@ -6,11 +6,11 @@ import pytest
 
 from fast_domain.auth import backend
 from fast_domain.auth.backend import get_jwt_strategy
+from fast_domain.auth.config import TenantMount
 
 
 def _clear_jwt_strategy_cache() -> None:
-    backend._jwt_strategy_cache_key = None
-    backend._jwt_strategy_cache = None
+    backend._jwt_strategy_cache = {}
 
 
 def test_get_jwt_strategy_reuses_instance_for_same_config(test_config):
@@ -86,3 +86,72 @@ async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypat
     result = await backend.current_user(jwtbearer="token", jwtcookie="stale")
 
     assert result == "token"
+
+
+def test_get_jwt_strategy_caches_per_tenant(test_config):
+    _clear_jwt_strategy_cache()
+    test_config.auth.secret_key = "jwt-cache-test-secret"
+    test_config.auth.algorithm = "HS256"
+    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+
+    default_strategy = get_jwt_strategy()
+    tenant_a_strategy = get_jwt_strategy("a")
+
+    assert default_strategy is not tenant_a_strategy
+    assert get_jwt_strategy() is default_strategy
+    assert get_jwt_strategy("a") is tenant_a_strategy
+    assert default_strategy.token_audience != tenant_a_strategy.token_audience
+
+
+def test_configure_auth_builds_mount_registry_for_tenant_mounts(test_config):
+    test_config.auth.secret_key = "mount-registry-test-secret"
+    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+
+    backend.configure_auth()
+
+    default_mount = backend.get_auth_mount()
+    tenant_mount = backend.get_auth_mount("a")
+
+    assert default_mount.tenant == "default"
+    assert default_mount.base_path == "/auth"
+    assert tenant_mount.tenant == "a"
+    assert tenant_mount.base_path == "/a/auth"
+    assert tenant_mount.cookie_name == "a_access_token"
+    assert tenant_mount.csrf_cookie_name == "a_csrf_token"
+    assert tenant_mount.login_endpoint == "/a/auth/login"
+    assert tenant_mount.logout_endpoint == "/a/auth/logout"
+    assert tenant_mount.token_url == "a/auth/login"
+
+
+def test_get_auth_mount_rejects_unknown_tenant(test_config):
+    test_config.auth.secret_key = "mount-registry-test-secret"
+    backend.configure_auth()
+
+    with pytest.raises(RuntimeError, match="Unknown auth tenant mount"):
+        backend.get_auth_mount("does-not-exist")
+
+
+def test_get_current_active_user_for_returns_stable_dependency(test_config):
+    test_config.auth.secret_key = "stable-dependency-test-secret"
+    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+    backend.configure_auth()
+
+    first = backend.get_current_active_user_for("a")
+    second = backend.get_current_active_user_for("a")
+
+    assert first is second
+    assert backend.get_current_optional_user_for("a") is backend.get_current_optional_user_for("a")
+
+
+def test_get_current_active_user_for_signature_resyncs_after_reconfigure(test_config):
+    test_config.auth.secret_key = "reconfigure-test-secret"
+    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+    backend.configure_auth()
+
+    dependency = backend.get_current_active_user_for("a")
+
+    backend.configure_auth()
+
+    assert inspect.signature(dependency) == inspect.signature(
+        backend.get_auth_mount("a").current_active_user
+    )

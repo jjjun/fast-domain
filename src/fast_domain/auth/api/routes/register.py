@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from repom import NulByteError
 
+from fast_domain.auth.backend import AuthMount
 from fast_domain.auth.config import AuthProductionConfigError
-from fast_domain.auth.manager import get_user_manager
 from fast_domain.auth.schemas import (
     ErrorResponse,
     ManagedUserRead,
@@ -18,8 +18,8 @@ from fast_domain.auth.schemas import (
 from ._shared import raise_invalid_password, to_managed_user_read
 
 
-def create_register_router() -> APIRouter:
-    """Create the public registration route."""
+def create_register_router(mount: AuthMount) -> APIRouter:
+    """Create the public registration route for one auth mount."""
     router = APIRouter()
 
     @router.post(
@@ -32,7 +32,7 @@ def create_register_router() -> APIRouter:
     )
     async def register(
         payload: PublicUserCreate,
-        user_manager=Depends(get_user_manager),
+        user_manager=Depends(mount.get_user_manager),
     ) -> ManagedUserRead:
         create_payload = UserCreate(
             email=payload.email,
@@ -40,7 +40,8 @@ def create_register_router() -> APIRouter:
             display_name=payload.display_name,
             avatar_url=payload.avatar_url,
             bio=payload.bio,
-            role=None,
+            role=mount.default_user_role,
+            tenant=mount.tenant,
         )
         try:
             user = await user_manager.create(create_payload, safe=True)

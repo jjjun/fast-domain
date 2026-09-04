@@ -45,7 +45,7 @@ Examples:
 
 from __future__ import annotations
 
-from typing import Any, Callable, Generator, Optional
+from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
 import httpx
 import pytest
@@ -59,6 +59,9 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "sqlalchemy[asyncio] is required for authenticated testing"
     ) from exc
+
+if TYPE_CHECKING:
+    from fast_domain.auth.config import TenantMount
 
 
 SessionDependency = Callable[[], Generator[Session, None, None]]
@@ -100,6 +103,7 @@ def create_auth_test_client(
     auth_config: Optional[dict[str, Any]] = None,
     sync_db_session: Optional[Any] = None,
     transaction_dependency: Optional[GenericDependency] = None,
+    tenant_mounts: Optional[list["TenantMount"]] = None,
 ) -> TestClient:
     """Create a ``TestClient`` with authentication enabled.
 
@@ -134,6 +138,13 @@ def create_auth_test_client(
             ``sync_db_session``. Use this when consumer project write endpoints
             depend on a transaction dependency such as
             ``repom.database.get_db_transaction``.
+        tenant_mounts: Optional ``TenantMount`` list applied to
+            ``config.auth.tenant_mounts``. For the HTTP routes of these mounts
+            (e.g. ``POST /a/auth/login``) to exist on ``app``, apply the same
+            list to ``config.auth.tenant_mounts`` before building ``app``'s
+            auth router with ``create_auth_router()``; passing it here also
+            keeps tenant-scoped dependencies (``require_tenant``,
+            ``resolve_stream_auth_user``, ...) in sync with the mounts.
 
     Returns:
         Configured ``TestClient`` instance with authentication enabled.
@@ -191,6 +202,15 @@ def create_auth_test_client(
     config.auth.secret_key = "test-secret-key-for-testing-only"
     config.auth.algorithm = "HS256"
     config.auth.access_token_expire_minutes = 30
+
+    # Apply tenant mounts before configure_auth() rebuilds the mount registry.
+    # Routes for these mounts only exist on `app` when `tenant_mounts` was
+    # already applied to config.auth before the caller built `app`'s auth
+    # router; this also makes the mounts usable by tenant-scoped dependencies
+    # (require_tenant, resolve_stream_auth_user, ...) regardless of `app`'s
+    # existing routes.
+    if tenant_mounts is not None:
+        config.auth.tenant_mounts = tenant_mounts
 
     # Apply custom auth config if provided
     if auth_config:
@@ -357,6 +377,7 @@ def auth_client_factory(
         auth_config: Optional[dict[str, Any]] = None,
         sync_db_session: Optional[Any] = None,
         transaction_dependency: Optional[GenericDependency] = None,
+        tenant_mounts: Optional[list["TenantMount"]] = None,
     ) -> TestClient:
         # Use provided sync_db_session, or fall back to db_test from fixture
         session_to_use = sync_db_session if sync_db_session is not None else db_test
@@ -366,6 +387,7 @@ def auth_client_factory(
             auth_config,
             sync_db_session=session_to_use,
             transaction_dependency=transaction_dependency,
+            tenant_mounts=tenant_mounts,
         )
         created_apps.append((app, transaction_dependency))
         return client
