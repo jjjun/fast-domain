@@ -72,6 +72,7 @@ def create_test_user_with_role(
     display_name: str = "Test User",
     avatar_url: Optional[str] = None,
     bio: Optional[str] = None,
+    tenant: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a test user and return login credentials with token.
 
@@ -84,6 +85,12 @@ def create_test_user_with_role(
         email: User email address.
         password: User password.
         role: User role (e.g., "admin", "user"). If None, uses default role.
+        tenant: Tenant the account belongs to. If None, uses the client's
+            configured ``config.auth.tenant``. A non-default tenant always
+            uses the direct-insert path, since the public register endpoint
+            only ever creates accounts in ``config.auth.tenant``. Per-tenant
+            login mounts do not exist yet, so a non-default tenant also skips
+            the login step below and returns ``access_token=None``.
 
     Returns:
         Dictionary containing:
@@ -116,7 +123,18 @@ def create_test_user_with_role(
     """
     normalized_role = role.strip() if isinstance(role, str) else role
 
-    if normalized_role in (None, "", "user"):
+    try:
+        from fast_domain.config import config
+        default_tenant = config.auth.tenant
+    except ImportError:
+        default_tenant = "default"
+
+    from fast_domain.auth.normalization import normalize_tenant
+
+    resolved_tenant = normalize_tenant(tenant) if tenant else default_tenant
+    use_register_path = normalized_role in (None, "", "user") and resolved_tenant == default_tenant
+
+    if use_register_path:
         register_response = client.post(
             "/auth/register",
             json={
@@ -151,7 +169,8 @@ def create_test_user_with_role(
                 user = User(
                     email=email,
                     hashed_password=password_helper.hash(password),
-                    role=normalized_role,
+                    role=normalized_role or "user",
+                    tenant=resolved_tenant,
                     display_name=display_name.strip(),
                     avatar_url=avatar_url,
                     bio=bio.strip() if isinstance(bio, str) and bio.strip() else None,
@@ -166,6 +185,7 @@ def create_test_user_with_role(
                     "id": user.id,
                     "email": user.email,
                     "role": user.role,
+                    "tenant": user.tenant,
                     "display_name": user.display_name,
                     "avatar_url": user.avatar_url,
                     "bio": user.bio,
@@ -180,6 +200,16 @@ def create_test_user_with_role(
                     pass
 
         user_data = run_async(_create_custom_role_user)
+
+    if resolved_tenant != default_tenant:
+        # No login mount currently serves a non-default tenant (that is a
+        # follow-up issue), so there is no token to obtain here.
+        return {
+            "user": user_data,
+            "access_token": None,
+            "token_type": None,
+            "csrf_token": None,
+        }
 
     # Login to get token
     try:

@@ -35,6 +35,7 @@ Profile fields currently exposed by user responses:
 - `display_name`: required public display name
 - `avatar_url`: optional profile image URL
 - `bio`: optional public self-introduction, max 1000 characters
+- `tenant`: the tenant the account belongs to
 
 ## Authorization Policy
 
@@ -58,6 +59,48 @@ role absent from that hierarchy satisfies none of `require_user()`,
 request for the same arbitrary role. Use `require_any_role(...)` to make a narrow
 role useful on explicitly selected endpoints without changing threshold
 semantics.
+
+### Tenants
+
+Identity is `(tenant, email)`, not email alone. The same email may exist once
+per tenant as fully independent accounts with independent passwords and
+lifecycle. An account belongs to exactly one tenant and never moves between
+tenants.
+
+`config.auth.tenant` (default `"default"`) names the tenant served by the
+existing global auth mount at `auth.base_path`. Public register, login,
+`/auth/me`, the legacy and per-path Google routes, and the default
+`get_user_manager` / `get_user_db` dependencies all resolve users inside
+`config.auth.tenant`. Per-tenant auth mounts, JWT audience binding,
+per-tenant cookies, and a `require_tenant` dependency belong to per-tenant
+auth mounts (fast-domain#368); a running app does not yet serve more than
+one tenant's login traffic at once.
+
+The admin API is a platform API rather than a tenant API:
+
+- `POST /auth/admin/users` requires `tenant` (no default; omitting it is a
+  `422`) and creates the account in that tenant, resolving a user manager
+  bound to it via `get_user_manager_for(tenant)` so the `(tenant, email)`
+  uniqueness check and the admin-password guard apply inside that tenant. A
+  duplicate `(tenant, email)` returns `400 USER_ALREADY_EXISTS`.
+- `PATCH /auth/admin/users/{user_id}` does not accept `tenant`; sending it is
+  a `422`. Tenant is immutable on an account — moving an account between
+  tenants means creating a new account in the target tenant.
+- `GET /auth/admin/users` accepts an optional `tenant` query filter; omitted
+  returns users from every tenant.
+- `role` remains privilege *within* a tenant. `admin` is a platform-level role
+  held only by accounts in the default (operator) tenant; tenants do not have
+  their own admins.
+
+`fast_domain.auth.manager.get_user_db_for(tenant)` /
+`get_user_manager_for(tenant)` return FastAPI dependencies bound to an
+explicit tenant; `get_user_db` / `get_user_manager` remain the default-tenant
+instances used by every existing `Depends(get_user_manager)` call site.
+
+A deployment that renames its default tenant through `config.auth.tenant`
+after already running with the literal `"default"` value must run its own
+data update (`UPDATE auth_users/auth_oauth_accounts SET tenant = ...`) after
+upgrading; the migration only ever backfills the literal string `"default"`.
 
 ## Public Register And Admin Create
 

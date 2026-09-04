@@ -14,6 +14,7 @@ def create_admin_user(
     display_name: Optional[str] = None,
     avatar_url: Optional[str] = None,
     bio: Optional[str] = None,
+    tenant: str | None = None,
     session=None,
 ) -> None:
     """Create an admin user."""
@@ -21,6 +22,7 @@ def create_admin_user(
 
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.manager import get_password_helper
+    from fast_domain.auth.normalization import normalize_tenant
 
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
@@ -42,6 +44,8 @@ def create_admin_user(
         exec_env=runtime.exec_env,
     )
 
+    resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)
+
     hashed_password = get_password_helper().hash(password)
 
     if session is None:
@@ -54,6 +58,7 @@ def create_admin_user(
                 display_name=display_name,
                 avatar_url=avatar_url,
                 bio=bio,
+                tenant=resolved_tenant,
             )
             session.commit()
         return
@@ -66,6 +71,7 @@ def create_admin_user(
         display_name=display_name,
         avatar_url=avatar_url,
         bio=bio,
+        tenant=resolved_tenant,
     )
 
 
@@ -77,6 +83,7 @@ def _create_user_in_session(
     display_name: Optional[str],
     avatar_url: Optional[str],
     bio: Optional[str],
+    tenant: str,
 ):
     """Create a user in the given session."""
     from fast_domain.auth.models import User
@@ -87,14 +94,17 @@ def _create_user_in_session(
         normalize_role,
     )
 
-    existing_user = session.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    existing_user = session.execute(
+        select(User).where(User.email == email, User.tenant == tenant)
+    ).scalar_one_or_none()
     if existing_user:
-        raise ValueError(f"User with email '{email}' already exists.")
+        raise ValueError(f"User with email '{email}' already exists in tenant '{tenant}'.")
 
     new_user = User(
         email=email,
         hashed_password=hashed_password,
         role=normalize_role(role),
+        tenant=tenant,
         display_name=derive_display_name(email, display_name),
         avatar_url=normalize_avatar_url(avatar_url),
         bio=normalize_bio(bio),
@@ -110,11 +120,12 @@ def _create_user_in_session(
 
     print("Admin user created successfully!")
     print(f"  Email: {email}")
+    print(f"  Tenant: {tenant}")
     print(f"  Role: {role}")
     print("  Superuser: False")
 
 
-def create_admin_user_sync() -> None:
+def create_admin_user_sync(tenant: str | None = None) -> None:
     """CLI entrypoint for creating the default admin user."""
     try:
         from repom.utility import load_models
@@ -138,6 +149,7 @@ def create_admin_user_sync() -> None:
             email=email,
             password=password,
             role=role,
+            tenant=tenant,
         )
     except ValueError as exc:
         print(f"Error: {exc}")

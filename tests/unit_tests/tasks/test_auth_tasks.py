@@ -12,8 +12,9 @@ from fast_domain.auth.tasks.auth import (
 def test_create_admin_task_delegates_to_script(monkeypatch):
     called = {}
 
-    def fake_create_admin_user_sync():
+    def fake_create_admin_user_sync(tenant=None):
         called["ok"] = True
+        called["tenant"] = tenant
 
     monkeypatch.setattr(
         "fast_domain.auth.tasks.auth.create_admin_user_sync",
@@ -22,7 +23,23 @@ def test_create_admin_task_delegates_to_script(monkeypatch):
 
     create_admin.body(object())
 
-    assert called == {"ok": True}
+    assert called == {"ok": True, "tenant": None}
+
+
+def test_create_admin_task_forwards_explicit_tenant(monkeypatch):
+    called = {}
+
+    def fake_create_admin_user_sync(tenant=None):
+        called["tenant"] = tenant
+
+    monkeypatch.setattr(
+        "fast_domain.auth.tasks.auth.create_admin_user_sync",
+        fake_create_admin_user_sync,
+    )
+
+    create_admin.body(object(), tenant="acme")
+
+    assert called == {"tenant": "acme"}
 
 
 def test_status_task_prints_safe_status(monkeypatch, capsys):

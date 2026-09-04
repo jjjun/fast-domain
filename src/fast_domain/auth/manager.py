@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import AsyncGenerator, Optional
+from typing import Any, AsyncGenerator, Optional
 
 from fastapi import Depends, Request
 from fastapi_users import BaseUserManager, IntegerIDMixin
@@ -14,6 +14,7 @@ from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from repom.database import get_async_db_session
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
@@ -23,6 +24,7 @@ from fast_domain.auth.normalization import (
     normalize_bio,
     normalize_display_name,
     normalize_role,
+    normalize_tenant,
 )
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,50 @@ def requires_admin_password_guard(role: str, default_admin_role: str | None) -> 
         display_name="Role Check",
     )
     return probe_user.has_role(UserRole.ADMIN)
+
+
+class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
+    """SQLAlchemy user database scoped to a single tenant."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        user_table: type[User],
+        tenant: str,
+    ):
+        super().__init__(session, user_table)
+        self.tenant = tenant
+
+    async def get(self, id: int) -> Optional[User]:
+        statement = select(self.user_table).where(
+            self.user_table.id == id,
+            self.user_table.tenant == self.tenant,
+        )
+        return await self._get_user(statement)
+
+    async def get_by_email(self, email: str) -> Optional[User]:
+        statement = select(self.user_table).where(
+            func.lower(self.user_table.email) == func.lower(email),
+            self.user_table.tenant == self.tenant,
+        )
+        return await self._get_user(statement)
+
+    async def get_by_oauth_account(self, oauth: str, account_id: str) -> Optional[User]:
+        if self.oauth_account_table is None:
+            raise NotImplementedError()
+
+        statement = (
+            select(self.user_table)
+            .join(self.oauth_account_table)
+            .where(self.oauth_account_table.oauth_name == oauth)  # type: ignore
+            .where(self.oauth_account_table.account_id == account_id)  # type: ignore
+            .where(self.user_table.tenant == self.tenant)
+        )
+        return await self._get_user(statement)
+
+    async def create(self, create_dict: dict[str, Any]) -> User:
+        create_dict.setdefault("tenant", self.tenant)
+        return await super().create(create_dict)
 
 
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
@@ -122,6 +168,12 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             user_create.role = auth_config.default_user_role or UserRole.USER.value
 
         user_create.role = normalize_role(user_create.role)
+
+        if hasattr(user_create, "tenant"):
+            if not getattr(user_create, "tenant", None):
+                user_create.tenant = auth_config.tenant
+            user_create.tenant = normalize_tenant(user_create.tenant)
+
         if requires_admin_password_guard(
             user_create.role,
             auth_config.default_admin_role,
@@ -142,13 +194,14 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
 async def get_user_db(
     session: AsyncSession = Depends(get_async_db_session),
-) -> AsyncGenerator[SQLAlchemyUserDatabase, None]:
-    """Yield the SQLAlchemy user database."""
-    yield SQLAlchemyUserDatabase(session, User)
+) -> AsyncGenerator[TenantScopedUserDatabase, None]:
+    """Yield the SQLAlchemy user database scoped to the default tenant."""
+    runtime = load_auth_config_or_default()
+    yield TenantScopedUserDatabase(session, User, normalize_tenant(runtime.auth.tenant))
 
 
-async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db)):
-    """Yield the configured user manager."""
+async def get_user_manager(user_db: TenantScopedUserDatabase = Depends(get_user_db)):
+    """Yield the configured user manager for the default tenant."""
     runtime = load_auth_config_or_default()
     secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
 
@@ -160,3 +213,36 @@ async def get_user_manager(user_db: SQLAlchemyUserDatabase = Depends(get_user_db
         verification_token_secret=secret,
         password_helper=password_helper,
     )
+
+
+def get_user_db_for(tenant: str):
+    """Return a FastAPI dependency yielding a user database scoped to ``tenant``."""
+    normalized_tenant = normalize_tenant(tenant)
+
+    async def _get_user_db(
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> TenantScopedUserDatabase:
+        return TenantScopedUserDatabase(session, User, normalized_tenant)
+
+    return _get_user_db
+
+
+def get_user_manager_for(tenant: str):
+    """Return a FastAPI dependency yielding a user manager scoped to ``tenant``."""
+    user_db_dependency = get_user_db_for(tenant)
+
+    async def _get_user_manager(
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> UserManager:
+        user_db = await user_db_dependency(session=session)
+        runtime = load_auth_config_or_default()
+        secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
+
+        return UserManager(
+            user_db,
+            reset_password_token_secret=secret,
+            verification_token_secret=secret,
+            password_helper=get_password_helper(),
+        )
+
+    return _get_user_manager

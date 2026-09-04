@@ -61,6 +61,19 @@ def test_auth_requires_secret_key_in_every_environment():
         config.validate_production_safety(exec_env="test")
 
 
+def test_auth_rejects_blank_tenant_in_every_environment():
+    config = AuthConfig(enable=True, secret_key="test-secret", tenant="   ")
+
+    with pytest.raises(AuthProductionConfigError, match="tenant"):
+        config.validate_production_safety(exec_env="test")
+
+
+def test_auth_default_tenant_is_default():
+    config = AuthConfig()
+
+    assert config.tenant == "default"
+
+
 def test_login_rate_limit_is_enabled_by_default():
     config = AuthConfig(enable=True)
 

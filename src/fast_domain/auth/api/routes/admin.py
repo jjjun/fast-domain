@@ -11,13 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.dependencies import require_admin
-from fast_domain.auth.manager import get_user_manager
+from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
 from fast_domain.auth.normalization import (
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
     normalize_role,
+    normalize_tenant,
 )
 from fast_domain.auth.schemas import (
     AdminUserCreate,
@@ -49,8 +50,10 @@ def create_admin_router() -> APIRouter:
     async def admin_create_user(
         payload: AdminUserCreate,
         _: User = Depends(require_admin),
-        user_manager=Depends(get_user_manager),
+        session: AsyncSession = Depends(get_async_db_session),
     ) -> ManagedUserRead:
+        tenant = normalize_tenant(payload.tenant)
+        user_manager = await get_user_manager_for(tenant)(session=session)
         create_payload = UserCreate(
             email=payload.email,
             password=payload.password,
@@ -61,6 +64,7 @@ def create_admin_router() -> APIRouter:
             avatar_url=payload.avatar_url,
             bio=payload.bio,
             role=normalize_role(payload.role),
+            tenant=tenant,
         )
         try:
             user = await user_manager.create(create_payload, safe=False)
@@ -86,17 +90,28 @@ def create_admin_router() -> APIRouter:
             403: {"model": ErrorResponse, "description": "Admin role required"},
         },
         summary="List users as admin",
-        description="Returns users ordered by id. Admin only. Use limit/offset for pagination.",
+        description=(
+            "Returns users ordered by id. Admin only. Use limit/offset for pagination. "
+            "Optional tenant filter; omitted returns users from every tenant."
+        ),
     )
     async def admin_list_users(
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
         limit: int = Query(default=100, ge=1, le=1000, description="Maximum number of users to return."),
         offset: int = Query(default=0, ge=0, description="Number of users to skip."),
+        tenant: str | None = Query(
+            default=None,
+            min_length=1,
+            max_length=50,
+            description="Filter by tenant. Omitted returns users from every tenant.",
+        ),
     ) -> list[ManagedUserRead]:
-        result = await session.execute(
-            select(User).order_by(User.id.asc()).limit(limit).offset(offset)
-        )
+        statement = select(User)
+        if tenant is not None:
+            statement = statement.where(User.tenant == normalize_tenant(tenant))
+        statement = statement.order_by(User.id.asc()).limit(limit).offset(offset)
+        result = await session.execute(statement)
         users = result.scalars().all()
         return [to_managed_user_read(user) for user in users]
 

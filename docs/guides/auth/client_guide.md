@@ -42,6 +42,7 @@ admin 用:
 - `password`
 - `display_name`
 - `role`
+- `tenant`（必須。省略すると 422）
 - `avatar_url` optional
 - `bio` optional
 - `is_active` optional
@@ -50,6 +51,10 @@ admin 用:
 
 - `is_superuser` は入力しません
 - `email` と `password` の更新は初期スコープ外です
+- `tenant` はアカウント作成後に変更できません。`PATCH /auth/admin/users/{user_id}` に
+  `tenant` を含めると 422 になります
+- `GET /auth/admin/users` は任意の `tenant` クエリパラメータでフィルタできます。
+  省略時は全テナントを返します
 
 ## Next.js 連携例
 
@@ -242,6 +247,7 @@ export async function POST(request: NextRequest) {
 ```typescript
 export interface AuthUser {
   id: number;
+  tenant: string;
   email: string;
   role: string;
   display_name: string;
@@ -265,6 +271,7 @@ export interface AdminUserCreateRequest {
   password: string;
   display_name: string;
   role: string;
+  tenant: string;
   avatar_url?: string | null;
   bio?: string | null;
   is_active?: boolean;

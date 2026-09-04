@@ -49,3 +49,11 @@ def normalize_role(role: str) -> str:
     if not normalized:
         raise ValueError("role must not be blank")
     return normalized[:50]
+
+
+def normalize_tenant(tenant: str) -> str:
+    """Normalize a tenant string before persistence."""
+    normalized = tenant.strip()
+    if not normalized:
+        raise ValueError("tenant must not be blank")
+    return normalized[:50]

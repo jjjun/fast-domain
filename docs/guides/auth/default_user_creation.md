@@ -15,6 +15,16 @@ The task reads these settings:
 - `config.auth.default_admin_password`
 - `config.auth.default_admin_role`
 
+The task creates the admin in `config.auth.tenant` (default `"default"`).
+Pass `--tenant` to create the admin in a different tenant instead:
+
+```bash
+uv run invoke auth.create-admin --tenant acme
+```
+
+The duplicate-email check only looks inside that tenant, so the same email
+can hold a separate admin account in another tenant.
+
 ## Required Auth Settings
 
 `config.auth.enable` must be `True`.
@@ -65,6 +75,7 @@ create_admin_user(
     email="admin@example.com",
     password="strong-password",
     role="admin",
+    tenant="acme",  # optional; defaults to config.auth.tenant
 )
 ```
 

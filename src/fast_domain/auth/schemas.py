@@ -99,6 +99,7 @@ class UserIdentityProfile(UserProfileFields):
 class RoleManagedUserResponse(UserIdentityProfile):
     """Shared fields for auth responses that expose role and active state."""
 
+    tenant: str = Field(..., description="Tenant the account belongs to.", examples=["default"])
     role: str = Field(..., description="User role.", examples=["user"])
     is_active: bool = Field(..., description="Whether the user is active.", examples=[True])
 
@@ -113,6 +114,7 @@ class MeResponse(RoleManagedUserResponse):
         json_schema_extra={
             "example": {
                 "id": 1,
+                "tenant": "default",
                 "email": "user@example.com",
                 "role": "user",
                 "display_name": "John Doe",
@@ -176,6 +178,7 @@ class ManagedUserRead(RoleManagedUserResponse):
         json_schema_extra={
             "example": {
                 "id": 1,
+                "tenant": "default",
                 "email": "user@example.com",
                 "role": "user",
                 "display_name": "John Doe",
@@ -196,6 +199,10 @@ class UserCreate(schemas.BaseUserCreate):
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
     bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     role: Optional[str] = Field(default=None, description="User role.")
+    tenant: Optional[str] = Field(
+        default=None,
+        description="Tenant. Defaults to config.auth.tenant when omitted.",
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -206,6 +213,7 @@ class UserCreate(schemas.BaseUserCreate):
                 "avatar_url": "https://example.com/avatar.png",
                 "bio": "I build useful web applications.",
                 "role": "user",
+                "tenant": "default",
             }
         }
     )
@@ -240,6 +248,7 @@ class AdminUserCreate(BaseModel):
     password: str = Field(min_length=8, description="Plain text password.")
     display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
     role: str = Field(..., min_length=1, max_length=50, description="User role.")
+    tenant: str = Field(..., min_length=1, max_length=50, description="Tenant the account belongs to.")
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
     bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
     is_active: bool = Field(default=True, description="Whether the user is active.")
@@ -252,6 +261,7 @@ class AdminUserCreate(BaseModel):
                 "password": "strongpassword123",
                 "display_name": "Editor User",
                 "role": "editor",
+                "tenant": "default",
                 "avatar_url": "https://example.com/avatar.png",
                 "bio": "I help manage editorial workflows.",
                 "is_active": True,

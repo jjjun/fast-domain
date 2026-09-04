@@ -51,6 +51,7 @@ class TestMeResponse:
     def test_valid_me_response(self):
         response = MeResponse(
             id=1,
+            tenant="default",
             email="user@example.com",
             role="user",
             display_name="Test User",
@@ -69,6 +70,7 @@ class TestMeResponse:
 
         user = User(
             id=1,
+            tenant="default",
             email="user@example.com",
             hashed_password="hashed",
             role="user",
@@ -82,6 +84,7 @@ class TestMeResponse:
 
         response = MeResponse(
             id=user.id,
+            tenant=user.tenant,
             email=user.email,
             role=user.role,
             display_name=user.display_name,
@@ -96,6 +99,7 @@ class TestMeResponse:
     def test_accepts_legacy_localhost_email(self):
         response = MeResponse(
             id=1,
+            tenant="default",
             email="admin@localhost",
             role="admin",
             display_name="Local Admin",
@@ -139,6 +143,7 @@ class TestManagedUserRead:
     def test_accepts_legacy_localhost_email(self):
         response = ManagedUserRead(
             id=1,
+            tenant="default",
             email="admin@localhost",
             role="admin",
             display_name="Local Admin",
@@ -160,9 +165,19 @@ class TestUserSchemas:
             password="password123",
             display_name="Admin User",
             role="admin",
+            tenant="default",
         )
         assert payload.role == "admin"
         assert payload.is_active is True
+
+    def test_admin_user_create_requires_tenant(self):
+        with pytest.raises(ValidationError):
+            AdminUserCreate(
+                email="admin@example.com",
+                password="password123",
+                display_name="Admin User",
+                role="admin",
+            )
 
     def test_admin_user_update_includes_role_and_is_active(self):
         schema = AdminUserUpdate.model_json_schema()

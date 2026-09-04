@@ -82,9 +82,11 @@ async def _resolve_google_user(
     *,
     subject: str,
     email: str,
+    tenant: str,
 ) -> tuple[User | None, OAuthAccount | None]:
     link = await session.scalar(
         select(OAuthAccount).where(
+            OAuthAccount.tenant == tenant,
             OAuthAccount.provider == "google",
             OAuthAccount.subject == subject,
         )
@@ -94,13 +96,17 @@ async def _resolve_google_user(
 
     normalized_email = email.strip().lower()
     user = await session.scalar(
-        select(User).where(func.lower(User.email) == normalized_email)
+        select(User).where(
+            User.tenant == tenant,
+            func.lower(User.email) == normalized_email,
+        )
     )
     if user is None:
         return None, None
 
     link = OAuthAccount(
         user_id=user.id,
+        tenant=tenant,
         provider="google",
         subject=subject,
         email=normalized_email,
@@ -128,6 +134,7 @@ async def _complete_google_login(
                 session,
                 subject=identity.subject,
                 email=normalized_email,
+                tenant=auth_config.tenant,
             )
             created = False
             if user is None:
@@ -145,11 +152,13 @@ async def _complete_google_login(
                     is_verified=True,
                     role=normalize_role(signup_role),
                     display_name=derive_display_name(normalized_email, identity.name),
+                    tenant=auth_config.tenant,
                 )
                 session.add(user)
                 await session.flush()
                 link = OAuthAccount(
                     user_id=user.id,
+                    tenant=auth_config.tenant,
                     provider="google",
                     subject=identity.subject,
                     email=normalized_email,

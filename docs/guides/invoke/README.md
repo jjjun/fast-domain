@@ -117,7 +117,8 @@ uv run invoke user-passwd --email user@example.com
 - `create-admin` delegates to `fast_domain.auth.scripts.create_admin.main`.
   Omit `--email` or `--password` to use the interactive prompts.
 - `user-passwd` delegates to `fast_domain.auth.scripts.user_passwd.main` and
-  prompts for the new password.
+  prompts for the new password. Invoked directly, the script also accepts
+  `--tenant`; omitted, the account is looked up in `config.auth.tenant`.
 
 ## `track` と `api_enabled` の違い
 

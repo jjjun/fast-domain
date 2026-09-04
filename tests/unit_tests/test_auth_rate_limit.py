@@ -223,6 +223,43 @@ async def test_redis_store_increment_sets_ttl_atomically():
     assert fake_redis.calls[0][1:] == (1, "login-key", 60)
 
 
+def test_tenant_changes_email_hash():
+    config = _config()
+
+    default_tenant_subject = build_login_rate_limit_subject(
+        _request(),
+        "user@example.com",
+        config,
+        "default",
+    )
+    other_tenant_subject = build_login_rate_limit_subject(
+        _request(),
+        "user@example.com",
+        config,
+        "acme",
+    )
+
+    assert default_tenant_subject.email_hash != other_tenant_subject.email_hash
+
+
+def test_tenant_defaults_to_default_string():
+    config = _config()
+
+    explicit_default_subject = build_login_rate_limit_subject(
+        _request(),
+        "user@example.com",
+        config,
+        "default",
+    )
+    implicit_default_subject = build_login_rate_limit_subject(
+        _request(),
+        "user@example.com",
+        config,
+    )
+
+    assert explicit_default_subject.email_hash == implicit_default_subject.email_hash
+
+
 def test_missing_client_host_skips_ip_buckets():
     config = _config(
         login_rate_limit_max_failed_by_email=2,

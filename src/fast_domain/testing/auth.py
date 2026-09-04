@@ -203,13 +203,13 @@ def create_auth_test_client(
     configure_auth()
 
     # Override get_user_db dependency to provide async_db_test
-    from fast_domain.auth.manager import get_user_db
+    from fast_domain.auth.manager import TenantScopedUserDatabase, get_user_db
 
     async def override_get_user_db():
-        from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
-
         from fast_domain.auth.models import User
-        yield SQLAlchemyUserDatabase(async_db_session, User)
+        from fast_domain.auth.normalization import normalize_tenant
+
+        yield TenantScopedUserDatabase(async_db_session, User, normalize_tenant(config.auth.tenant))
 
     app.dependency_overrides[get_user_db] = override_get_user_db
 

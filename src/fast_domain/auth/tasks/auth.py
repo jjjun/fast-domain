@@ -26,10 +26,10 @@ from fast_domain.invoke import task
 
 
 @task
-def create_admin(c):
+def create_admin(c, tenant=None):
     """Create the initial admin user from auth config defaults."""
     del c
-    create_admin_user_sync()
+    create_admin_user_sync(tenant=tenant)
 
 
 @task

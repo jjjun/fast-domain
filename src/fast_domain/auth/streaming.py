@@ -24,6 +24,7 @@ class StreamAuthUser:
     """Detached authenticated user data safe to keep during a stream."""
 
     id: int
+    tenant: str
     email: str
     role: str
     is_active: bool
@@ -74,6 +75,7 @@ def detach_stream_auth_user(user: Any) -> StreamAuthUser:
 
     return StreamAuthUser(
         id=getattr(user, "id"),
+        tenant=getattr(user, "tenant"),
         email=getattr(user, "email"),
         role=role,
         is_active=getattr(user, "is_active", False),

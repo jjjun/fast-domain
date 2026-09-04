@@ -8,7 +8,9 @@ from fast_domain.auth.manager import get_password_helper
 from fast_domain.auth.models import User
 
 
-def _create_user(db_test, *, email: str, password: str, role: str = "user") -> User:
+def _create_user(
+    db_test, *, email: str, password: str, role: str = "user", tenant: str | None = None
+) -> User:
     user = User(
         email=email,
         hashed_password=get_password_helper().hash(password),
@@ -17,6 +19,7 @@ def _create_user(db_test, *, email: str, password: str, role: str = "user") -> U
         is_active=True,
         is_verified=True,
         is_superuser=False,
+        **({"tenant": tenant} if tenant is not None else {}),
     )
     db_test.add(user)
     db_test.flush()
@@ -106,6 +109,97 @@ def test_reset_user_password_allows_non_admin_user(db_test, auth_enabled):
     )
     assert user.role == "user"
     assert valid is True
+
+
+def test_reset_user_password_uses_config_tenant_by_default(db_test, auth_enabled):
+    from fast_domain.auth.scripts.user_passwd import reset_user_password
+
+    user = _create_user(
+        db_test,
+        email="default-tenant@example.com",
+        password="old-password",
+        tenant="default",
+    )
+
+    reset_user_password(
+        email="default-tenant@example.com",
+        password="new-password",
+        session=db_test,
+    )
+
+    db_test.refresh(user)
+    assert user.tenant == "default"
+    valid, _ = get_password_helper().verify_and_update(
+        "new-password",
+        user.hashed_password,
+    )
+    assert valid is True
+
+
+def test_reset_user_password_accepts_explicit_tenant(db_test, auth_enabled):
+    from fast_domain.auth.scripts.user_passwd import reset_user_password
+
+    user = _create_user(
+        db_test,
+        email="acme-user@example.com",
+        password="old-password",
+        tenant="acme",
+    )
+
+    reset_user_password(
+        email="acme-user@example.com",
+        password="new-password",
+        tenant="acme",
+        session=db_test,
+    )
+
+    db_test.refresh(user)
+    assert user.tenant == "acme"
+    valid, _ = get_password_helper().verify_and_update(
+        "new-password",
+        user.hashed_password,
+    )
+    assert valid is True
+
+
+def test_reset_user_password_same_email_in_two_tenants_resets_only_targeted_account(
+    db_test, auth_enabled
+):
+    from fast_domain.auth.scripts.user_passwd import reset_user_password
+
+    default_user = _create_user(
+        db_test,
+        email="shared@example.com",
+        password="old-password",
+        tenant="default",
+    )
+    acme_user = _create_user(
+        db_test,
+        email="shared@example.com",
+        password="old-password",
+        tenant="acme",
+    )
+
+    reset_user_password(
+        email="shared@example.com",
+        password="new-password",
+        tenant="acme",
+        session=db_test,
+    )
+
+    db_test.refresh(default_user)
+    db_test.refresh(acme_user)
+
+    default_valid, _ = get_password_helper().verify_and_update(
+        "new-password",
+        default_user.hashed_password,
+    )
+    acme_valid, _ = get_password_helper().verify_and_update(
+        "new-password",
+        acme_user.hashed_password,
+    )
+    assert default_valid is False
+    assert acme_valid is True
 
 
 def test_create_admin_cli_happy_path(

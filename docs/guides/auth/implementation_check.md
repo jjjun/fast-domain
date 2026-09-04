@@ -9,6 +9,13 @@ Last updated: 2026-05-07
 - schemas: `src/fast_domain/auth/schemas.py`
 - backend: `src/fast_domain/auth/backend.py`
 - manager: `src/fast_domain/auth/manager.py`
+  - `TenantScopedUserDatabase` — `SQLAlchemyUserDatabase` subclass scoping
+    `get` / `get_by_email` / `get_by_oauth_account` / `create` to one tenant
+  - `get_user_db_for(tenant)` / `get_user_manager_for(tenant)` — factories
+    returning FastAPI dependencies bound to an explicit tenant
+  - `get_user_db` / `get_user_manager` — the default-tenant instances
+    (`config.auth.tenant`) used by every existing `Depends(get_user_manager)`
+    call site
 - rate limit: `src/fast_domain/auth/rate_limit.py`
 - API package: `src/fast_domain/auth/api/routes/`
   - router assembly: `src/fast_domain/auth/api/routes/__init__.py`
@@ -112,6 +119,7 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.default_admin_password`
 - `auth.default_admin_role`
 - `auth.base_path`
+- `auth.tenant`
 
 Removed fields (no longer in `AuthConfig`):
 
@@ -132,8 +140,6 @@ Removed fields (no longer in `AuthConfig`):
   - returns `None` for anonymous, invalid-token, and inactive-user requests
 - `get_current_user`
   - active チェックなし。FastAPI Users 内部統合用途のみ。通常は `get_current_active_user` を使うこと
-- `get_current_verified_user`
-  - メール検証済みユーザーを要求する。現在メール検証機能は未実装のため本番コードで使用不可
 - `require_user`
   - `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う
 
@@ -143,7 +149,9 @@ Removed fields (no longer in `AuthConfig`):
 - `create_auth_test_client()` also refreshes auth configuration for test-specific config
 - Bearer and Cookie backends are both supported
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
-- `GET /auth/admin/users` supports `limit` (default 100, max 1000) and `offset` (default 0) query parameters
+- `GET /auth/admin/users` supports `limit` (default 100, max 1000), `offset` (default 0), and an optional `tenant` filter (omitted returns every tenant)
+- `POST /auth/admin/users` requires `tenant` (422 if omitted) and resolves a user manager bound to that tenant via `get_user_manager_for(tenant)`
+- `PATCH /auth/admin/users/{user_id}` does not accept `tenant` (`AdminUserUpdate` uses `extra="forbid"`); sending it is a 422
 - `GET /.well-known/jwks.json` is registered only when auth uses an RS* algorithm and `auth.public_key` is configured
 - Login rate limiting is enforced in `POST /auth/login` when `auth.login_rate_limit_enabled=True`.
 - Login rate limit block checks run before password verification.
@@ -177,6 +185,7 @@ Removed fields (no longer in `AuthConfig`):
 ## Schema Notes
 
 - `UserProfileFields`, `UserIdentityProfile`, and `RoleManagedUserResponse` are internal base schemas used to keep public response fields consistent.
+- `RoleManagedUserResponse` carries `tenant`, so `MeResponse` and `ManagedUserRead` both expose it.
 - `MeResponse` and `ManagedUserRead` share the same role-managed public fields.
 - `ProfileResponse` uses the identity/profile subset and intentionally omits `role` and `is_active`.
 - `UserRead` / `UserCreate` / `UserUpdate` remain for FastAPI Users compatibility. The primary fast-domain admin/profile APIs use managed/public schemas instead.

@@ -59,6 +59,7 @@ def create_login_router() -> APIRouter:
             request,
             form_data.username,
             auth_config,
+            auth_config.tenant,
         )
         rate_limit_decision = await check_login_rate_limit(
             rate_limit_subject,

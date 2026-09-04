@@ -18,6 +18,7 @@ class TestUserModel:
     def test_user_repr(self):
         user = User(
             id=1,
+            tenant="default",
             email="test@example.com",
             hashed_password="hashed",
             role="user",
@@ -25,7 +26,8 @@ class TestUserModel:
         )
         assert (
             repr(user)
-            == "<User(id=1, email='test@example.com', role='user', display_name='Test User')>"
+            == "<User(id=1, tenant='default', email='test@example.com', "
+            "role='user', display_name='Test User')>"
         )
 
     def test_has_role_with_matching_role(self):

@@ -8,6 +8,7 @@ from fast_domain.auth.normalization import (
     normalize_bio,
     normalize_display_name,
     normalize_role,
+    normalize_tenant,
 )
 
 
@@ -35,3 +36,9 @@ def test_normalize_role_trims_and_rejects_blank():
     assert normalize_role(" admin ") == "admin"
     with pytest.raises(ValueError):
         normalize_role("  ")
+
+
+def test_normalize_tenant_trims_and_rejects_blank():
+    assert normalize_tenant(" acme ") == "acme"
+    with pytest.raises(ValueError):
+        normalize_tenant("  ")

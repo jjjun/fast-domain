@@ -232,6 +232,45 @@ async def test_unknown_google_email_is_rejected_without_link(
 
 
 @pytest.mark.asyncio
+async def test_google_sign_in_ignores_matching_link_in_another_tenant(
+    auth_client_factory,
+    test_config,
+    async_db_test,
+    monkeypatch,
+):
+    other_tenant_user = User(
+        email="cross-tenant@example.com",
+        hashed_password="unused",
+        display_name="Other Tenant User",
+        role="user",
+        tenant="acme",
+    )
+    async_db_test.add(other_tenant_user)
+    await async_db_test.flush()
+    async_db_test.add(
+        OAuthAccount(
+            user_id=other_tenant_user.id,
+            tenant="acme",
+            provider="google",
+            subject="google-subject",
+            email="cross-tenant@example.com",
+        )
+    )
+    await async_db_test.commit()
+
+    async def verify(*_args, **_kwargs):
+        return _google_identity(email="cross-tenant@example.com")
+
+    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    client = _configured_google_client(auth_client_factory, test_config)
+
+    response = client.post("/auth/google/id-token", json={"id_token": "credential"})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "GOOGLE_ACCOUNT_NOT_REGISTERED"}
+
+
+@pytest.mark.asyncio
 async def test_google_signup_creates_verified_user_and_link(
     auth_client_factory,
     test_config,

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from fast_domain.auth.normalization import normalize_role
+from fast_domain.auth.normalization import normalize_role, normalize_tenant
 
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
@@ -66,6 +66,7 @@ class AuthConfig:
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
         default_admin_role: 初期管理者のロール（create-admin コマンド用）
         base_path: 認証エンドポイントのベースパス（例: "/auth"）
+        tenant: 既存のグローバル認証マウント（base_path）が扱うテナント名
     """
 
     # 基本設定
@@ -144,6 +145,9 @@ class AuthConfig:
 
     # エンドポイントパス設定
     base_path: str = field(default="/auth")
+
+    # テナント設定
+    tenant: str = field(default="default")
 
     @property
     def register_endpoint(self) -> str:
@@ -295,6 +299,11 @@ class AuthConfig:
             return
 
         errors = google_errors
+
+        try:
+            normalize_tenant(self.tenant or "")
+        except ValueError:
+            errors.append("config.auth.tenant must not be blank")
 
         if self.csrf_token_ttl_seconds <= 0:
             errors.append("config.auth.csrf_token_ttl_seconds must be greater than zero")

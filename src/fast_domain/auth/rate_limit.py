@@ -248,12 +248,18 @@ def build_login_rate_limit_subject(
     request: Request,
     username: str,
     config: AuthConfig,
+    tenant: str = "default",
 ) -> LoginRateLimitSubject:
-    """Build non-secret, hashed identifiers for a login attempt."""
+    """Build non-secret, hashed identifiers for a login attempt.
+
+    ``tenant`` is folded into the email-based hash so two independent
+    accounts with the same email in different tenants do not share a
+    failure counter.
+    """
 
     email = (username or "").strip().lower()
     client_ip = _get_client_ip(request, config)
-    email_hash = _hash_identifier(email or "unknown")
+    email_hash = _hash_identifier(f"{tenant}:{email}" if email else f"{tenant}:unknown")
     ip_hash = _hash_identifier(client_ip) if client_ip else None
     email_ip_hash = _hash_identifier(f"{email_hash}:{ip_hash}") if ip_hash else None
 

@@ -23,10 +23,14 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     """Default authentication user model."""
 
     __tablename__ = "auth_users"
-    __table_args__ = {"extend_existing": True}
+    __table_args__ = (
+        UniqueConstraint("tenant", "email", name="uq_auth_users_tenant_email"),
+        {"extend_existing": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    email: Mapped[str] = mapped_column(String(length=320), unique=True, index=True, nullable=False)
+    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False, default="default")
+    email: Mapped[str] = mapped_column(String(length=320), index=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(length=1024), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -45,8 +49,8 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
 
     def __repr__(self) -> str:
         return (
-            f"<User(id={self.id}, email='{self.email}', role='{self.role}', "
-            f"display_name='{self.display_name}')>"
+            f"<User(id={self.id}, tenant='{self.tenant}', email='{self.email}', "
+            f"role='{self.role}', display_name='{self.display_name}')>"
         )
 
     def has_role(self, required_role: str | UserRole) -> bool:
@@ -70,9 +74,10 @@ class OAuthAccount(RepomBase):
     __tablename__ = "auth_oauth_accounts"
     __table_args__ = (
         UniqueConstraint(
+            "tenant",
             "provider",
             "subject",
-            name="uq_auth_oauth_accounts_provider_subject",
+            name="uq_auth_oauth_accounts_tenant_provider_subject",
         ),
     )
 
@@ -82,6 +87,7 @@ class OAuthAccount(RepomBase):
         nullable=False,
         index=True,
     )
+    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False, default="default")
     provider: Mapped[str] = mapped_column(String(length=32), nullable=False)
     subject: Mapped[str] = mapped_column(String(length=255), nullable=False)
     email: Mapped[Optional[str]] = mapped_column(String(length=320), nullable=True)

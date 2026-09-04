@@ -113,6 +113,83 @@ class TestCreateAdminUser:
 
         assert "already exists" in str(exc_info.value)
 
+    def test_create_admin_user_uses_config_tenant_by_default(self, db_test, test_config):
+        """tenant を省略すると config.auth.tenant で作成される"""
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        create_admin_user(
+            email="default-tenant-admin@example.com",
+            password="testpass123",
+            role="admin",
+            session=db_test,
+        )
+
+        user = db_test.query(User).filter(
+            User.email == "default-tenant-admin@example.com"
+        ).first()
+        assert user is not None
+        assert user.tenant == "default"
+
+    def test_create_admin_user_accepts_explicit_tenant(self, db_test, test_config):
+        """明示的な tenant でユーザーが作成される"""
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        create_admin_user(
+            email="acme-admin@example.com",
+            password="testpass123",
+            role="admin",
+            tenant="acme",
+            session=db_test,
+        )
+
+        user = db_test.query(User).filter(User.email == "acme-admin@example.com").first()
+        assert user is not None
+        assert user.tenant == "acme"
+
+    def test_create_admin_user_duplicate_check_is_scoped_to_tenant(self, db_test, test_config):
+        """重複チェックは tenant 単位で行われ、別 tenant の同一 email は許容される"""
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        create_admin_user(
+            email="shared@example.com",
+            password="testpass123",
+            role="admin",
+            tenant="default",
+            session=db_test,
+        )
+
+        # 別 tenant であれば同じ email でも作成できる
+        create_admin_user(
+            email="shared@example.com",
+            password="anotherpass123",
+            role="admin",
+            tenant="acme",
+            session=db_test,
+        )
+
+        users = db_test.query(User).filter(User.email == "shared@example.com").all()
+        assert {user.tenant for user in users} == {"default", "acme"}
+
+        # 同一 tenant 内の重複は引き続き拒否される
+        with pytest.raises(ValueError) as exc_info:
+            create_admin_user(
+                email="shared@example.com",
+                password="yetanotherpass123",
+                role="admin",
+                tenant="acme",
+                session=db_test,
+            )
+        assert "already exists" in str(exc_info.value)
+
     def test_create_admin_user_auth_disabled_fails(self, db_test, test_config):
         """認証が無効な場合にエラーが発生する"""
         from fast_domain.auth.scripts.create_admin import create_admin_user

@@ -36,7 +36,11 @@ Use Integration Test for:
 
 Helper functions:
 
-- `create_test_user_with_role(...)`
+- `create_test_user_with_role(..., tenant=...)` — optional `tenant` (default:
+  the client's configured `config.auth.tenant`). A non-default tenant always
+  uses the direct-insert path and skips the login step, returning
+  `access_token=None`, since no login mount currently serves a non-default
+  tenant (per-tenant mounts are a follow-up issue).
 - `authenticated_request(...)`
 
 ## Auth Testing Patterns
