@@ -942,6 +942,41 @@ For cookie-based endpoint tests, use:
 
 The login helper leaves the auth cookie on the test client, which matches browser behavior.
 
+## Open Decisions
+
+Gaps found during the 2026-09 review of the user management code. They are
+product decisions rather than defects, so they are recorded here until each
+one is decided and turned into an issue. Remove an item when it lands.
+
+1. **No password recovery or email verification.** No forgot-password,
+   reset-password, or verify route is mounted. Google-provisioned accounts
+   hold a random password, and the only way to set one is the operator
+   `user-passwd` CLI. Password registration never sets `is_verified`, so an
+   account can be registered with someone else's address. fast-domain has no
+   mail-sending facility; deciding where mail is sent from comes first.
+2. **No self-service account deletion, and no deletion policy.** Only
+   `DELETE /auth/admin/users/{id}` exists and it is a hard delete. Downstream
+   tables reference `auth_users.id` with a mix of `ondelete="CASCADE"` and no
+   cascade, so a platform delete either removes application data or fails
+   with a foreign-key error depending on the domain. Mobile app store
+   policies require in-app account deletion. A deactivate-then-purge policy
+   with a domain hook is the likely shape.
+3. **No session revocation.** Access tokens are plain JWTs (7 days in the
+   main deployment). `is_active=False` takes effect on the next request, but a
+   password change does not invalidate issued tokens. Options: short access
+   tokens with a refresh token, or a `password_changed_at` claim check.
+4. **Registration is unprotected.** Login rate limiting does not cover
+   `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals whether
+   an email is registered. Consumer mounts that allow registration need a
+   registration rate limit and a non-enumerating response.
+5. **No audit trail for platform admin actions.** `/auth/admin/users*` does
+   not log role changes, deactivation, or deletion. The error log feature is a
+   possible sink.
+
+Minor: the password policy is `min_length=8` only (`validate_password` is not
+overridden); a blank `display_name` is derived from the email local part, which
+leaks part of the address wherever display names are public.
+
 ## Related Guides
 
 - [Tenants](./tenants.md)
