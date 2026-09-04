@@ -14,15 +14,17 @@ from pwdlib import PasswordHash
 from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from repom.database import get_async_db_session
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_config_or_default
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import (
+    is_admin_equivalent_role,
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
+    normalize_email,
     normalize_role,
     normalize_tenant,
 )
@@ -55,22 +57,7 @@ def get_password_helper() -> PasswordHelper:
 
 def requires_admin_password_guard(role: str, default_admin_role: str | None) -> bool:
     """Return whether creating this role should reject default admin passwords."""
-    normalized_role = normalize_role(role)
-    normalized_default_admin_role = (
-        normalize_role(default_admin_role)
-        if default_admin_role
-        else UserRole.ADMIN.value
-    )
-    if normalized_role == normalized_default_admin_role:
-        return True
-
-    probe_user = User(
-        email="role-check@example.invalid",
-        hashed_password="unused",
-        role=normalized_role,
-        display_name="Role Check",
-    )
-    return probe_user.has_role(UserRole.ADMIN)
+    return is_admin_equivalent_role(role, default_admin_role)
 
 
 class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
@@ -94,7 +81,7 @@ class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
 
     async def get_by_email(self, email: str) -> Optional[User]:
         statement = select(self.user_table).where(
-            func.lower(self.user_table.email) == func.lower(email),
+            self.user_table.email == normalize_email(email),
             self.user_table.tenant == self.tenant,
         )
         return await self._get_user(statement)
@@ -164,6 +151,8 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         runtime = load_auth_config_or_default()
         auth_config = runtime.auth
 
+        user_create.email = normalize_email(user_create.email)
+
         if not getattr(user_create, "role", None):
             user_create.role = auth_config.default_user_role or UserRole.USER.value
 
@@ -173,6 +162,14 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             if not getattr(user_create, "tenant", None):
                 user_create.tenant = auth_config.tenant
             user_create.tenant = normalize_tenant(user_create.tenant)
+            resolved_tenant = user_create.tenant
+        else:
+            resolved_tenant = normalize_tenant(self.user_db.tenant)
+
+        if is_admin_equivalent_role(
+            user_create.role, auth_config.default_admin_role
+        ) and resolved_tenant != normalize_tenant(auth_config.tenant):
+            raise ValueError("ADMIN_ROLE_REQUIRES_DEFAULT_TENANT")
 
         if requires_admin_password_guard(
             user_create.role,

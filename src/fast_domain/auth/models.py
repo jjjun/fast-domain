@@ -29,7 +29,7 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False, default="default")
+    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False)
     email: Mapped[str] = mapped_column(String(length=320), index=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(length=1024), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -87,7 +87,7 @@ class OAuthAccount(RepomBase):
         nullable=False,
         index=True,
     )
-    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False, default="default")
+    tenant: Mapped[str] = mapped_column(String(length=50), nullable=False)
     provider: Mapped[str] = mapped_column(String(length=32), nullable=False)
     subject: Mapped[str] = mapped_column(String(length=255), nullable=False)
     email: Mapped[Optional[str]] = mapped_column(String(length=320), nullable=True)

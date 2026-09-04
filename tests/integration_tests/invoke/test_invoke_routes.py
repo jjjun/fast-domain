@@ -74,6 +74,7 @@ def app():
             email="admin@example.com",
             hashed_password="hashed",
             role="admin",
+            tenant="default",
             display_name="Admin User",
             is_active=True,
             is_verified=True,

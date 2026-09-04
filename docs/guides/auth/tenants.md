@@ -284,6 +284,10 @@ async def events(request: Request):
 `required_role` is still checked with the built-in role hierarchy
 (`admin` > `user`), evaluated after the tenant check.
 
+`resolve_stream_auth_user_optional` returns `None` for an inactive account,
+matching `get_optional_user`; `resolve_stream_auth_user` keeps raising `401`
+for that case.
+
 ## Testing Two Mounts
 
 ```python

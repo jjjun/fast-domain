@@ -22,7 +22,11 @@ def create_admin_user(
 
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.manager import get_password_helper
-    from fast_domain.auth.normalization import normalize_tenant
+    from fast_domain.auth.normalization import (
+        is_admin_equivalent_role,
+        normalize_email,
+        normalize_tenant,
+    )
 
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
@@ -45,14 +49,19 @@ def create_admin_user(
     )
 
     resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)
+    if is_admin_equivalent_role(
+        role, auth_config.default_admin_role
+    ) and resolved_tenant != normalize_tenant(auth_config.tenant):
+        raise ValueError("ADMIN_ROLE_REQUIRES_DEFAULT_TENANT")
 
+    normalized_email = normalize_email(email)
     hashed_password = get_password_helper().hash(password)
 
     if session is None:
         with _db_manager.get_sync_session() as session:
             _create_user_in_session(
                 session=session,
-                email=email,
+                email=normalized_email,
                 hashed_password=hashed_password,
                 role=role,
                 display_name=display_name,
@@ -65,7 +74,7 @@ def create_admin_user(
 
     _create_user_in_session(
         session=session,
-        email=email,
+        email=normalized_email,
         hashed_password=hashed_password,
         role=role,
         display_name=display_name,

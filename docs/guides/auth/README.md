@@ -96,6 +96,12 @@ The admin API is a platform API rather than a tenant API:
 - `role` remains privilege *within* a tenant. `admin` is a platform-level role
   held only by accounts in the default (operator) tenant; tenants do not have
   their own admins.
+- Admin-equivalent roles (`role` equal to `config.auth.default_admin_role`, or
+  the literal `"admin"` role) are rejected outside `config.auth.tenant`:
+  `POST /auth/admin/users`, `PATCH /auth/admin/users/{user_id}` changing
+  `role`, public registration, and `create_admin_user()` /
+  `auth.create-admin --tenant ...` all raise or return `400
+  ADMIN_ROLE_REQUIRES_DEFAULT_TENANT` for a non-default tenant.
 
 `fast_domain.auth.manager.get_user_db_for(tenant)` /
 `get_user_manager_for(tenant)` return FastAPI dependencies bound to an
@@ -106,6 +112,13 @@ A deployment that renames its default tenant through `config.auth.tenant`
 after already running with the literal `"default"` value must run its own
 data update (`UPDATE auth_users/auth_oauth_accounts SET tenant = ...`) after
 upgrading; the migration only ever backfills the literal string `"default"`.
+
+Email is stored and compared lowercased. `normalize_email()` strips and
+lowercases on every write path (registration, admin create, Google
+provisioning, `create_admin_user()`, `reset_user_password()`), and
+`(tenant, email)` uniqueness applies to that stored, lowercased value:
+registering `Foo@Example.com` stores `foo@example.com`, and either spelling
+logs in to the same account.
 
 ## Public Register And Admin Create
 

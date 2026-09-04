@@ -145,6 +145,7 @@ class TestOptionalAuthentication:
             email="inactive-optional@example.com",
             hashed_password="not-used",
             role="user",
+            tenant="default",
             display_name="Inactive Optional",
             is_active=False,
             is_verified=True,

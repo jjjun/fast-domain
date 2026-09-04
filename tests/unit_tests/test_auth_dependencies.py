@@ -17,6 +17,7 @@ def _user(role: str) -> User:
         email="test@example.com",
         hashed_password="hashed",
         role=role,
+        tenant="default",
         display_name="Test User",
     )
 

@@ -4,9 +4,11 @@ import pytest
 
 from fast_domain.auth.normalization import (
     derive_display_name,
+    is_admin_equivalent_role,
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
+    normalize_email,
     normalize_role,
     normalize_tenant,
 )
@@ -42,3 +44,24 @@ def test_normalize_tenant_trims_and_rejects_blank():
     assert normalize_tenant(" acme ") == "acme"
     with pytest.raises(ValueError):
         normalize_tenant("  ")
+
+
+def test_normalize_email_trims_and_lowercases():
+    assert normalize_email("  Foo@Example.com  ") == "foo@example.com"
+
+
+def test_normalize_email_rejects_blank():
+    with pytest.raises(ValueError):
+        normalize_email("   ")
+
+
+def test_is_admin_equivalent_role_matches_default_admin_role():
+    assert is_admin_equivalent_role("super-admin", "super-admin") is True
+
+
+def test_is_admin_equivalent_role_matches_builtin_admin_even_with_custom_default():
+    assert is_admin_equivalent_role("admin", "super-admin") is True
+
+
+def test_is_admin_equivalent_role_rejects_regular_role():
+    assert is_admin_equivalent_role("user", "super-admin") is False

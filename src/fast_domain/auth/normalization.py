@@ -57,3 +57,32 @@ def normalize_tenant(tenant: str) -> str:
     if not normalized:
         raise ValueError("tenant must not be blank")
     return normalized[:50]
+
+
+def normalize_email(email: str) -> str:
+    """Normalize an email address before persistence or lookup."""
+    normalized = email.strip().lower()
+    if not normalized:
+        raise ValueError("email must not be blank")
+    return normalized
+
+
+_PLATFORM_ADMIN_ROLE = "admin"
+
+
+def is_admin_equivalent_role(role: str, default_admin_role: str | None) -> bool:
+    """Return whether ``role`` is the platform admin role.
+
+    Mirrors ``User.has_role(UserRole.ADMIN)`` without constructing a probe
+    ``User``: a role is admin-equivalent when it matches the configured
+    ``default_admin_role`` or the literal "admin" role value, which
+    ``User.has_role``'s role hierarchy always ranks at the top regardless of
+    ``default_admin_role``.
+    """
+    normalized_role = normalize_role(role)
+    normalized_default_admin_role = (
+        normalize_role(default_admin_role) if default_admin_role else _PLATFORM_ADMIN_ROLE
+    )
+    if normalized_role == normalized_default_admin_role:
+        return True
+    return normalized_role == _PLATFORM_ADMIN_ROLE

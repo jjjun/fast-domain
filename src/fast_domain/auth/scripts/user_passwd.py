@@ -16,10 +16,11 @@ def reset_user_password(
 
     from fast_domain.auth._config import load_auth_config_or_default
     from fast_domain.auth.manager import get_password_helper
-    from fast_domain.auth.normalization import normalize_tenant
+    from fast_domain.auth.normalization import normalize_email, normalize_tenant
 
     auth_config = load_auth_config_or_default().auth
     resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)
+    normalized_email = normalize_email(email)
 
     hashed_password = get_password_helper().hash(password)
 
@@ -27,7 +28,7 @@ def reset_user_password(
         with _db_manager.get_sync_session() as session:
             _set_password_in_session(
                 session=session,
-                email=email,
+                email=normalized_email,
                 hashed_password=hashed_password,
                 tenant=resolved_tenant,
             )
@@ -36,7 +37,7 @@ def reset_user_password(
 
     _set_password_in_session(
         session=session,
-        email=email,
+        email=normalized_email,
         hashed_password=hashed_password,
         tenant=resolved_tenant,
     )

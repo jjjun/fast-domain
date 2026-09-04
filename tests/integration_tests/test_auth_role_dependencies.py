@@ -27,6 +27,7 @@ async def test_require_any_role_rejects_inactive_allowed_user(
         email="inactive-visitor@example.com",
         hashed_password="not-used",
         role="visitor",
+        tenant="default",
         display_name="Inactive Visitor",
         is_active=False,
         is_verified=True,

@@ -258,6 +258,7 @@ async def create_db_test_users(
     password: str = "password123",
     email_prefix: str = "user",
     email_domain: str = "test.com",
+    tenant: Optional[str] = None,
 ) -> list:
     """Repository から参照可能なテストユーザーを作成
 
@@ -275,6 +276,7 @@ async def create_db_test_users(
         password: パスワード（デフォルト: "password123"）
         email_prefix: メールアドレスのプレフィックス（デフォルト: "user"）
         email_domain: メールアドレスのドメイン（デフォルト: "test.com"）
+        tenant: 所属テナント（デフォルト: None、config.auth.tenant を使用）
 
     Returns:
         作成されたユーザーのリスト（User モデルのインスタンス）
@@ -342,6 +344,15 @@ async def create_db_test_users(
             "Make sure authentication is enabled in your project."
         ) from exc
 
+    from fast_domain.auth.normalization import normalize_tenant
+
+    if tenant is None:
+        from fast_domain.config import config
+
+        resolved_tenant = normalize_tenant(config.auth.tenant)
+    else:
+        resolved_tenant = normalize_tenant(tenant)
+
     password_helper = get_password_helper()
     users = []
 
@@ -353,6 +364,7 @@ async def create_db_test_users(
             is_superuser=False,
             is_verified=True,
             role=role,
+            tenant=resolved_tenant,
             display_name=f"{email_prefix}{i}",
             avatar_url=None,
             bio=None,
@@ -377,6 +389,7 @@ def create_db_test_users_sync(
     password: str = "password123",
     email_prefix: str = "user",
     email_domain: str = "test.com",
+    tenant: Optional[str] = None,
 ) -> list:
     """Repository から参照可能なテストユーザーを作成（同期版）
 
@@ -391,6 +404,7 @@ def create_db_test_users_sync(
         password: パスワード（デフォルト: "password123"）
         email_prefix: メールアドレスのプレフィックス（デフォルト: "user"）
         email_domain: メールアドレスのドメイン（デフォルト: "test.com"）
+        tenant: 所属テナント（デフォルト: None、config.auth.tenant を使用）
 
     Returns:
         作成されたユーザーのリスト（User モデルのインスタンス）
@@ -452,6 +466,15 @@ def create_db_test_users_sync(
             "Make sure authentication is enabled in your project."
         ) from exc
 
+    from fast_domain.auth.normalization import normalize_tenant
+
+    if tenant is None:
+        from fast_domain.config import config
+
+        resolved_tenant = normalize_tenant(config.auth.tenant)
+    else:
+        resolved_tenant = normalize_tenant(tenant)
+
     password_helper = get_password_helper()
     users = []
 
@@ -463,6 +486,7 @@ def create_db_test_users_sync(
             is_superuser=False,
             is_verified=True,
             role=role,
+            tenant=resolved_tenant,
             display_name=f"{email_prefix}{i}",
             avatar_url=None,
             bio=None,

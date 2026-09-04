@@ -24,6 +24,7 @@ def _build_user(
         email=email,
         hashed_password="hashed",
         role=role,
+        tenant="default",
         display_name="Test User",
         is_active=True,
         is_verified=True,

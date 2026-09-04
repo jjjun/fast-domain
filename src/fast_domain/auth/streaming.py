@@ -153,7 +153,10 @@ async def resolve_stream_auth_user_optional(
         user = await strategy.read_token(token, user_manager)
         if user is None:
             return None
-        return detach_stream_auth_user(user)
+        detached = detach_stream_auth_user(user)
+        if not detached.is_active:
+            return None
+        return detached
 
 
 async def resolve_stream_auth_user(

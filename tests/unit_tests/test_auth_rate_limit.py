@@ -64,6 +64,7 @@ async def test_failed_attempts_block_after_threshold():
         _request(),
         "USER@example.com",
         config,
+        "default",
     )
 
     assert await check_login_rate_limit(subject, config) is None
@@ -86,6 +87,7 @@ async def test_success_clears_email_ip_counter():
         _request(),
         "clear-counter@example.com",
         config,
+        "default",
     )
 
     await record_login_failure(subject, config)
@@ -108,6 +110,7 @@ async def test_google_success_does_not_clear_password_login_ip_counter():
         request,
         "user@example.com",
         config,
+        "default",
     )
     google_subject = build_ip_login_rate_limit_subject(request, config)
 
@@ -126,11 +129,13 @@ def test_forwarded_for_header_is_not_trusted_by_default():
         _request(client_host="10.0.0.1", forwarded_for="203.0.113.10"),
         "user@example.com",
         config,
+        "default",
     )
     direct_subject = build_login_rate_limit_subject(
         _request(client_host="10.0.0.1"),
         "user@example.com",
         config,
+        "default",
     )
 
     assert subject.ip_hash == direct_subject.ip_hash
@@ -144,6 +149,7 @@ def test_forwarded_for_header_can_be_trusted_explicitly():
         _request(client_host="10.0.0.1", forwarded_for="203.0.113.10, 10.0.0.2"),
         "user@example.com",
         config,
+        "default",
     )
 
     assert subject.client_ip == "203.0.113.10"
@@ -242,24 +248,6 @@ def test_tenant_changes_email_hash():
     assert default_tenant_subject.email_hash != other_tenant_subject.email_hash
 
 
-def test_tenant_defaults_to_default_string():
-    config = _config()
-
-    explicit_default_subject = build_login_rate_limit_subject(
-        _request(),
-        "user@example.com",
-        config,
-        "default",
-    )
-    implicit_default_subject = build_login_rate_limit_subject(
-        _request(),
-        "user@example.com",
-        config,
-    )
-
-    assert explicit_default_subject.email_hash == implicit_default_subject.email_hash
-
-
 def test_missing_client_host_skips_ip_buckets():
     config = _config(
         login_rate_limit_max_failed_by_email=2,
@@ -275,7 +263,7 @@ def test_missing_client_host_skips_ip_buckets():
         }
     )
 
-    subject = build_login_rate_limit_subject(request, "user@example.com", config)
+    subject = build_login_rate_limit_subject(request, "user@example.com", config, "default")
 
     assert subject.client_ip is None
     assert subject.ip_hash is None

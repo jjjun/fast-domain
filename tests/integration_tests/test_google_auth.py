@@ -142,6 +142,7 @@ async def test_existing_google_link_is_reused_without_duplicate(
 ):
     link = OAuthAccount(
         user_id=test_user.id,
+        tenant="default",
         provider="google",
         subject="google-subject",
         email="old@example.com",
@@ -180,12 +181,14 @@ async def test_linked_subject_wins_when_google_email_changes(
         hashed_password="unused",
         display_name="Other User",
         role="user",
+        tenant="default",
     )
     async_db_test.add(other_user)
     await async_db_test.flush()
     async_db_test.add(
         OAuthAccount(
             user_id=test_user.id,
+            tenant="default",
             provider="google",
             subject="google-subject",
             email=test_user.email,
@@ -590,12 +593,14 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
         hashed_password="unused",
         display_name="Race Winner",
         role="user",
+        tenant="default",
     )
     async_db_test.add(winner)
     await async_db_test.flush()
     async_db_test.add(
         OAuthAccount(
             user_id=winner.id,
+            tenant="default",
             provider="google",
             subject="google-subject",
             email=winner.email,

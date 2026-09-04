@@ -36,6 +36,7 @@ class TestUserModel:
             email="test@example.com",
             hashed_password="hashed",
             role="user",
+            tenant="default",
             display_name="Test User",
         )
         assert user.has_role("user") is True
@@ -47,6 +48,7 @@ class TestUserModel:
             email="admin@example.com",
             hashed_password="hashed",
             role="admin",
+            tenant="default",
             display_name="Admin",
         )
         assert admin.has_role("user") is True
@@ -57,6 +59,7 @@ class TestUserModel:
             email="user@example.com",
             hashed_password="hashed",
             role="user",
+            tenant="default",
             display_name="User",
         )
         assert user.has_role("admin") is False
@@ -67,6 +70,7 @@ class TestUserModel:
             email="super@example.com",
             hashed_password="hashed",
             role="user",
+            tenant="default",
             display_name="Super User",
             is_superuser=True,
         )
@@ -74,8 +78,8 @@ class TestUserModel:
         assert superuser.has_role("user") is True
 
     def test_has_role_role_hierarchy(self):
-        admin = User(id=1, email="admin@example.com", hashed_password="hashed", role="admin", display_name="Admin")
-        user = User(id=2, email="user@example.com", hashed_password="hashed", role="user", display_name="User")
+        admin = User(id=1, email="admin@example.com", hashed_password="hashed", role="admin", tenant="default", display_name="Admin")
+        user = User(id=2, email="user@example.com", hashed_password="hashed", role="user", tenant="default", display_name="User")
 
         assert admin.has_role("admin") is True
         assert admin.has_role("user") is True
@@ -89,6 +93,7 @@ class TestUserModel:
             email="test@example.com",
             hashed_password="hashed",
             role="user",
+            tenant="default",
             display_name="Test User",
         )
         assert user.has_role("unknown") is False
@@ -99,6 +104,7 @@ class TestUserModel:
             email="visitor@example.com",
             hashed_password="hashed",
             role="visitor",
+            tenant="default",
             display_name="Visitor",
         )
         assert user.has_role(UserRole.USER) is False

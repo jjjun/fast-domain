@@ -9,11 +9,13 @@ from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth._config import load_auth_config_or_default
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
 from fast_domain.auth.normalization import (
+    is_admin_equivalent_role,
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
@@ -146,7 +148,15 @@ def create_admin_router() -> APIRouter:
         if "display_name" in updates:
             user.display_name = normalize_display_name(updates["display_name"])
         if "role" in updates:
-            user.role = normalize_role(updates["role"])
+            new_role = normalize_role(updates["role"])
+            auth_config = load_auth_config_or_default().auth
+            if is_admin_equivalent_role(
+                new_role, auth_config.default_admin_role
+            ) and normalize_tenant(user.tenant) != normalize_tenant(auth_config.tenant):
+                raise HTTPException(
+                    status_code=400, detail="ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
+                )
+            user.role = new_role
         if "is_active" in updates:
             user.is_active = updates["is_active"]
         if "avatar_url" in updates:

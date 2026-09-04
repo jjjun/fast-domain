@@ -248,7 +248,7 @@ def build_login_rate_limit_subject(
     request: Request,
     username: str,
     config: AuthConfig,
-    tenant: str = "default",
+    tenant: str,
 ) -> LoginRateLimitSubject:
     """Build non-secret, hashed identifiers for a login attempt.
 

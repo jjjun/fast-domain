@@ -36,6 +36,7 @@ def info_api_client(db_test, async_db_test) -> TestClient:
             email="admin@example.com",
             hashed_password="hashed",
             role="admin",
+            tenant="default",
             display_name="Admin User",
             is_active=True,
             is_verified=True,

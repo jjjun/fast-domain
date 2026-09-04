@@ -128,6 +128,7 @@ class UserFactory(BaseFactory):
             'email': kwargs.get('email', fake.email()),
             'hashed_password': password_helper.hash(password),
             'role': kwargs.get('role', 'user'),
+            'tenant': kwargs.get('tenant', 'default'),
             'display_name': kwargs.get('display_name', fake.name()),
             'avatar_url': kwargs.get('avatar_url', None),
             'bio': kwargs.get('bio', None),

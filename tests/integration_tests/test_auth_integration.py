@@ -83,6 +83,53 @@ class TestAuthenticationEndpoints:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_register_lowercases_email_and_allows_login_with_either_case(self, auth_api_client):
+        register_response = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "Foo@Example.com",
+                "password": "SecurePassword123!",
+                "display_name": "Foo User",
+            },
+        )
+        assert register_response.status_code == 201
+        assert register_response.json()["email"] == "foo@example.com"
+
+        mixed_case_login = auth_api_client.post(
+            "/auth/login",
+            data={"username": "Foo@Example.com", "password": "SecurePassword123!"},
+        )
+        assert mixed_case_login.status_code == 200
+
+        lower_case_login = auth_api_client.post(
+            "/auth/login",
+            data={"username": "foo@example.com", "password": "SecurePassword123!"},
+        )
+        assert lower_case_login.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_register_duplicate_email_fails_case_insensitively(self, auth_api_client):
+        first = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "Case@Example.com",
+                "password": "SecurePassword123!",
+                "display_name": "Case User",
+            },
+        )
+        assert first.status_code == 201
+
+        second = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "case@example.com",
+                "password": "AnotherPassword123!",
+                "display_name": "Duplicate Case User",
+            },
+        )
+        assert second.status_code == 400
+
+    @pytest.mark.asyncio
     async def test_register_ignores_admin_role_input(self, auth_api_client):
         response = auth_api_client.post(
             "/auth/register",
@@ -690,6 +737,41 @@ class TestAdminUserManagement:
         assert login_response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_admin_create_rejects_admin_role_outside_default_tenant(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        rejected = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "acme-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Acme Admin",
+                "role": "admin",
+                "tenant": "acme",
+            },
+        )
+        assert rejected.status_code == 400
+        assert rejected.json()["detail"] == "ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
+
+        allowed = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "default-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Default Admin",
+                "role": "admin",
+                "tenant": "default",
+            },
+        )
+        assert allowed.status_code == 201
+
+    @pytest.mark.asyncio
     async def test_admin_create_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):
         admin_token = self._login_as_admin(auth_api_client, admin_user)
 
@@ -782,6 +864,36 @@ class TestAdminUserManagement:
             },
         )
         assert login_response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_admin_update_rejects_admin_role_outside_default_tenant(self, auth_api_client, admin_user):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        created = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "acme-user-for-role-update@example.com",
+                "password": "password123",
+                "display_name": "Acme User",
+                "role": "user",
+                "tenant": "acme",
+            },
+        )
+        assert created.status_code == 201
+        user_id = created.json()["id"]
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            f"/auth/admin/users/{user_id}",
+            admin_token,
+            json={"role": "admin"},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
 
     @pytest.mark.asyncio
     async def test_admin_update_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):

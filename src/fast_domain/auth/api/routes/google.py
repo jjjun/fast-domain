@@ -11,7 +11,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from repom.database import get_async_db_session
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +31,11 @@ from fast_domain.auth.google import (
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.manager import get_password_helper
 from fast_domain.auth.models import OAuthAccount, User
-from fast_domain.auth.normalization import derive_display_name, normalize_role
+from fast_domain.auth.normalization import (
+    derive_display_name,
+    normalize_email,
+    normalize_role,
+)
 from fast_domain.auth.rate_limit import (
     LoginRateLimitSubject,
     build_ip_login_rate_limit_subject,
@@ -94,11 +98,11 @@ async def _resolve_google_user(
     if link is not None:
         return await session.get(User, link.user_id), link
 
-    normalized_email = email.strip().lower()
+    normalized_email = normalize_email(email)
     user = await session.scalar(
         select(User).where(
             User.tenant == tenant,
-            func.lower(User.email) == normalized_email,
+            User.email == normalized_email,
         )
     )
     if user is None:
@@ -128,7 +132,7 @@ async def _complete_google_login(
     normalized_sign_in_roles: frozenset[str] | None,
 ) -> TokenResponse:
     provisioned = False
-    normalized_email = identity.email.strip().lower()
+    normalized_email = normalize_email(identity.email)
     for attempt in range(3):
         try:
             user, link = await _resolve_google_user(

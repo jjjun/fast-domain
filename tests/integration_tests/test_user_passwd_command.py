@@ -9,17 +9,17 @@ from fast_domain.auth.models import User
 
 
 def _create_user(
-    db_test, *, email: str, password: str, role: str = "user", tenant: str | None = None
+    db_test, *, email: str, password: str, role: str = "user", tenant: str = "default"
 ) -> User:
     user = User(
         email=email,
         hashed_password=get_password_helper().hash(password),
         role=role,
+        tenant=tenant,
         display_name=email.split("@")[0],
         is_active=True,
         is_verified=True,
         is_superuser=False,
-        **({"tenant": tenant} if tenant is not None else {}),
     )
     db_test.add(user)
     db_test.flush()

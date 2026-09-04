@@ -24,6 +24,12 @@ admin 用:
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
 
+## メールアドレス
+
+`email` は大文字小文字を区別しません。server は登録・ログイン時に小文字化
+して保存・比較するため、`Foo@Example.com` で登録しても `foo@example.com`
+としてログインできます。
+
 ## 公開 register
 
 `POST /auth/register` は一般ユーザ用です。

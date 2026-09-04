@@ -94,6 +94,7 @@ class TestCreateAdminUser:
             email="duplicate@example.com",
             hashed_password=password_helper.hash("password"),
             role="user",
+            tenant="default",
             display_name="duplicate",
             is_active=True,
             is_verified=True,
@@ -112,6 +113,32 @@ class TestCreateAdminUser:
             )
 
         assert "already exists" in str(exc_info.value)
+
+    def test_create_admin_user_duplicate_email_fails_case_insensitively(self, db_test, test_config):
+        """既存メールと大文字小文字違いでも重複として検出される"""
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        create_admin_user(
+            email="foo@example.com",
+            password="password123",
+            role="user",
+            session=db_test,
+        )
+
+        with pytest.raises(ValueError) as exc_info:
+            create_admin_user(
+                email="FOO@example.com",
+                password="newpassword",
+                role="user",
+                session=db_test,
+            )
+
+        assert "already exists" in str(exc_info.value)
+        users = db_test.query(User).filter(User.email == "foo@example.com").all()
+        assert len(users) == 1
 
     def test_create_admin_user_uses_config_tenant_by_default(self, db_test, test_config):
         """tenant を省略すると config.auth.tenant で作成される"""
@@ -133,24 +160,25 @@ class TestCreateAdminUser:
         assert user is not None
         assert user.tenant == "default"
 
-    def test_create_admin_user_accepts_explicit_tenant(self, db_test, test_config):
-        """明示的な tenant でユーザーが作成される"""
+    def test_create_admin_user_rejects_non_default_tenant(self, db_test, test_config):
+        """admin ロールは既定テナント以外では作成できない"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
         test_config.auth.enable = True
         test_config.auth.secret_key = "test-secret-key"
 
-        create_admin_user(
-            email="acme-admin@example.com",
-            password="testpass123",
-            role="admin",
-            tenant="acme",
-            session=db_test,
-        )
+        with pytest.raises(ValueError) as exc_info:
+            create_admin_user(
+                email="acme-admin@example.com",
+                password="testpass123",
+                role="admin",
+                tenant="acme",
+                session=db_test,
+            )
 
+        assert "ADMIN_ROLE_REQUIRES_DEFAULT_TENANT" in str(exc_info.value)
         user = db_test.query(User).filter(User.email == "acme-admin@example.com").first()
-        assert user is not None
-        assert user.tenant == "acme"
+        assert user is None
 
     def test_create_admin_user_duplicate_check_is_scoped_to_tenant(self, db_test, test_config):
         """重複チェックは tenant 単位で行われ、別 tenant の同一 email は許容される"""
@@ -162,7 +190,7 @@ class TestCreateAdminUser:
         create_admin_user(
             email="shared@example.com",
             password="testpass123",
-            role="admin",
+            role="user",
             tenant="default",
             session=db_test,
         )
@@ -171,7 +199,7 @@ class TestCreateAdminUser:
         create_admin_user(
             email="shared@example.com",
             password="anotherpass123",
-            role="admin",
+            role="user",
             tenant="acme",
             session=db_test,
         )
@@ -184,7 +212,7 @@ class TestCreateAdminUser:
             create_admin_user(
                 email="shared@example.com",
                 password="yetanotherpass123",
-                role="admin",
+                role="user",
                 tenant="acme",
                 session=db_test,
             )
@@ -372,6 +400,7 @@ class TestCreateAdminUserSync:
             email="admin@localhost",
             hashed_password=password_helper.hash("password"),
             role="admin",
+            tenant="default",
             display_name="admin",
             is_active=True,
             is_verified=True,

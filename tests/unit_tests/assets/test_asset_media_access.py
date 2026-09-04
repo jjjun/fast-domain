@@ -13,6 +13,7 @@ def _user(*, role: str = "user", is_active: bool = True) -> User:
         email="test@example.com",
         hashed_password="hashed",
         role=role,
+        tenant="default",
         display_name="Test User",
         is_active=is_active,
     )
