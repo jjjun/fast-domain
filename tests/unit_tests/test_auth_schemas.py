@@ -16,8 +16,6 @@ from fast_domain.auth.schemas import (
     RateLimitErrorResponse,
     TokenResponse,
     UserCreate,
-    UserRead,
-    UserUpdate,
 )
 
 
@@ -203,18 +201,6 @@ class TestUserSchemas:
     def test_profile_bio_has_max_length(self):
         with pytest.raises(ValidationError):
             ProfileUpdateRequest(bio="x" * 1001)
-
-    def test_user_read_includes_profile_fields(self):
-        schema = UserRead.model_json_schema()
-        assert "display_name" in schema["properties"]
-        assert "avatar_url" in schema["properties"]
-        assert "bio" in schema["properties"]
-
-    def test_user_update_includes_profile_fields(self):
-        schema = UserUpdate.model_json_schema()
-        assert "display_name" in schema["properties"]
-        assert "avatar_url" in schema["properties"]
-        assert "bio" in schema["properties"]
 
 
 class TestErrorResponse:

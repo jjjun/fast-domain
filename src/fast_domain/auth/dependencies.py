@@ -11,7 +11,6 @@ from fastapi import Depends, HTTPException, status
 
 from fast_domain.auth.backend import (
     current_active_user,
-    current_user,
     current_user_optional,
     get_current_active_user_for,
 )
@@ -19,20 +18,8 @@ from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import normalize_role, normalize_tenant
 
 # Re-export common dependencies
-get_current_user = current_user
 get_current_active_user = current_active_user
 
-
-def get_auth_unavailable_dependency(detail: str):
-    """Return a dependency that prevents protected routes from becoming public."""
-
-    async def _raise_auth_unavailable() -> None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Authentication is unavailable: {detail}",
-        )
-
-    return _raise_auth_unavailable
 
 def get_current_user_with_role(required_role: str | UserRole):
     """指定されたロールを持つユーザを要求する依存関数ファクトリ
@@ -160,26 +147,6 @@ def require_admin(user: User = Depends(get_current_active_user)) -> User:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin role required",
-        )
-    return user
-
-
-def require_user(user: User = Depends(get_current_active_user)) -> User:
-    """ユーザ権限以上を要求する依存関数
-
-    Args:
-        user: 現在のユーザ
-
-    Returns:
-        ユーザ以上の権限を持つユーザ
-
-    Raises:
-        HTTPException: 403 ユーザ権限がない場合
-    """
-    if not user.has_role(UserRole.USER):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User role or higher required",
         )
     return user
 

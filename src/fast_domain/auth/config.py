@@ -29,7 +29,6 @@ class GoogleSignupProfile:
     client_secret: str | None = None
     allowed_redirect_uris: list[str] | None = None
     allow_signup_in_production: bool = False
-    sign_in_roles: frozenset[str] | None = None
     tenant: str | None = None
 
     def effective_client_id(self, auth: "AuthConfig") -> str | None:
@@ -228,31 +227,6 @@ class AuthConfig:
     # テナント設定
     tenant: str = field(default="default")
     tenant_mounts: list[TenantMount] = field(default_factory=list)
-
-    @property
-    def register_endpoint(self) -> str:
-        """ユーザー登録エンドポイント"""
-        return f"{self.base_path}/register"
-
-    @property
-    def login_endpoint(self) -> str:
-        """ログインエンドポイント"""
-        return f"{self.base_path}/login"
-
-    @property
-    def logout_endpoint(self) -> str:
-        """ログアウトエンドポイント"""
-        return f"{self.base_path}/logout"
-
-    @property
-    def me_endpoint(self) -> str:
-        """現在のユーザー情報エンドポイント"""
-        return f"{self.base_path}/me"
-
-    @property
-    def token_url(self) -> str:
-        """BearerTransport用の相対パス（先頭の / を除く）"""
-        return f"{self.base_path.lstrip('/')}/login"
 
     def resolve_default_mount(self) -> ResolvedAuthMount:
         """Return the effective settings for the default tenant mount."""

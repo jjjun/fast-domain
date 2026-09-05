@@ -86,19 +86,6 @@ class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
         )
         return await self._get_user(statement)
 
-    async def get_by_oauth_account(self, oauth: str, account_id: str) -> Optional[User]:
-        if self.oauth_account_table is None:
-            raise NotImplementedError()
-
-        statement = (
-            select(self.user_table)
-            .join(self.oauth_account_table)
-            .where(self.oauth_account_table.oauth_name == oauth)  # type: ignore
-            .where(self.oauth_account_table.account_id == account_id)  # type: ignore
-            .where(self.user_table.tenant == self.tenant)
-        )
-        return await self._get_user(statement)
-
     async def create(self, create_dict: dict[str, Any]) -> User:
         create_dict.setdefault("tenant", self.tenant)
         return await super().create(create_dict)
@@ -107,6 +94,8 @@ class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
 class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
     """FastAPI Users manager."""
 
+    # Required by BaseUserManager even though fast-domain mounts no
+    # reset-password or verification routes.
     reset_password_token_secret: str
     verification_token_secret: str
 
@@ -130,16 +119,6 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
     async def on_after_register(self, user: User, request: Optional[Request] = None):
         logger.info("User %s (%s) registered with role '%s'", user.id, user.email, user.role)
-
-    async def on_after_forgot_password(
-        self, user: User, token: str, request: Optional[Request] = None
-    ):
-        logger.info("User %s requested password reset", user.id)
-
-    async def on_after_request_verify(
-        self, user: User, token: str, request: Optional[Request] = None
-    ):
-        logger.info("User %s requested email verification", user.id)
 
     async def create(
         self,

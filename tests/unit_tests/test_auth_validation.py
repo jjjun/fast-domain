@@ -506,44 +506,6 @@ def test_google_signup_profile_rejects_admin_equivalent_role():
     assert any("admin-equivalent" in message for message in _messages(issues, "google_profiles"))
 
 
-def test_google_signup_profile_rejects_signup_role_outside_sign_in_roles():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_client_id="client-id",
-        google_signup_profiles=[
-            GoogleSignupProfile(
-                path="/product/auth/google",
-                allow_signup=True,
-                signup_role="product-user",
-                sign_in_roles=frozenset({"admin"}),
-            ),
-        ],
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="test")
-
-    assert any("sign_in_roles" in message for message in _messages(issues, "google_profiles"))
-
-
-def test_google_signup_profile_accepts_normalized_signup_role_in_sign_in_roles():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_client_id="client-id",
-        google_signup_profiles=[
-            GoogleSignupProfile(
-                path="/product/auth/google",
-                allow_signup=True,
-                signup_role=" product-user ",
-                sign_in_roles=frozenset({" product-user ", "admin"}),
-            ),
-        ],
-    )
-
-    assert collect_auth_config_issues(config, exec_env="test") == []
-
-
 def test_google_signup_profile_requires_explicit_production_opt_in():
     config = AuthConfig(
         enable=True,

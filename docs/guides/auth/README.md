@@ -54,11 +54,10 @@ whitespace, truncates roles to 50 characters, and does not validate them against
 `UserRole`. Role comparison remains case-sensitive.
 
 Threshold dependencies only recognize roles in the built-in role hierarchy. A
-role absent from that hierarchy satisfies none of `require_user()`,
-`require_admin()`, or `get_current_user_with_role(...)`, including a threshold
-request for the same arbitrary role. Use `require_any_role(...)` to make a narrow
-role useful on explicitly selected endpoints without changing threshold
-semantics.
+role absent from that hierarchy satisfies neither `require_admin()` nor
+`get_current_user_with_role(...)`, including a threshold request for the same
+arbitrary role. Use `require_any_role(...)` to make a narrow role useful on
+explicitly selected endpoints without changing threshold semantics.
 
 ### Tenants
 
@@ -349,7 +348,8 @@ Google-provisioned users:
 - use the verified, lower-cased Google email and set `is_verified=True`
 - derive `display_name` from the Google `name` claim, then the email local part
 - receive an Argon2id hash of a random, unreturned password
-- can use the existing password-reset flow to add password login later
+- an operator can set a password with the `user-passwd` CLI to add password
+  login later
 - do not copy the Google profile picture into `avatar_url`
 
 Provisioning logs the new database user ID and role at INFO without logging the
@@ -366,12 +366,10 @@ Stable error details are:
 - `403 GOOGLE_DOMAIN_NOT_ALLOWED`
 - `403 GOOGLE_ACCOUNT_NOT_REGISTERED`
 - `403 GOOGLE_ACCOUNT_INACTIVE`
-- `403 GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED`
 - `503 GOOGLE_JWKS_UNAVAILABLE`
 - `429` with the same rate-limit body and `Retry-After` header as password login
 
-These detail strings are stable constants that consumers may branch on, including
-`GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED` when showing a distinct sign-in message.
+These detail strings are stable constants that consumers may branch on.
 
 Google sign-in failures increment the shared client-IP counter. A successful
 Google sign-in does not clear that broad counter; successful password login
@@ -452,7 +450,6 @@ def hook_config(config):
             path="/api/product/auth/google",
             allow_signup=True,
             signup_role="product-user",
-            sign_in_roles=frozenset({"product-user", "admin"}),
             allow_signup_in_production=True,
         ),
     ]
@@ -476,23 +473,11 @@ The signup role is used only when the mount provisions a new user. A user
 resolved through an existing Google link or matching verified email keeps the
 role already stored on the account, including an admin role.
 
-`sign_in_roles=None` is the default and preserves unrestricted sign-in for
-existing accounts. When set, it gates existing accounts at sign-in. Configured
-roles and the stored user role are compared after `normalize_role()`, so
-surrounding whitespace does not matter; role casing remains significant. When
-`allow_signup=True`, the normalized effective `signup_role` must be included in
-`sign_in_roles`, or `validate_production_safety()` raises during startup.
-
-This sign-in gate does not replace runtime role gates: a token minted before a
-role change remains valid until it expires.
-
 `GoogleSignupProfile.tenant` (default `None`, meaning the default tenant)
 selects which mount the profile provisions and links accounts in; it must be
 the default tenant or a configured `TenantMount`, or startup validation
-raises. `sign_in_roles` is now deprecated in favor of `tenant`: with
-tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
-belong to at all, which is what `sign_in_roles` was originally added to
-prevent within a single shared mount. See the
+raises. Tenant-scoped rows mean a foreign-surface account cannot reach a mount
+it does not belong to at all. See the
 [Tenants guide](./tenants.md#google-sign-in-per-tenant) for a two-tenant
 example.
 
@@ -535,8 +520,9 @@ def hook_config(config):
     config.auth.algorithm = "RS256"
     config.auth.private_key = os.environ["FAST_DOMAIN_AUTH_PRIVATE_KEY"]
     config.auth.public_key = os.environ["FAST_DOMAIN_AUTH_PUBLIC_KEY"]
-    # Still required with RS256: HMAC secret for password-reset and
-    # verification tokens (never used for JWT signing in this mode).
+    # Still required with RS256: the FastAPI Users manager base class requires
+    # it (never used for JWT signing in this mode; fast-domain mounts no
+    # reset or verification routes).
     config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
     config.auth.key_id = "mine-api-2026-05"
     config.auth.access_token_issuer = "mine-api"
@@ -549,9 +535,10 @@ With RS256:
 - access tokens are signed with `private_key`
 - fast-domain validates incoming tokens with `public_key`
 - `key_id` is emitted as JWT header `kid` when set
-- `secret_key` is still required: fastapi-users signs password-reset and
-  email-verification tokens with an HMAC secret, which stays server-side and is
-  independent of the RS256 signing keys
+- `secret_key` is still required: the FastAPI Users manager base class
+  requires it as an HMAC secret, independent of the RS256 signing keys;
+  fast-domain mounts no password-reset or email-verification routes, so it is
+  never used to sign a token
 - production safety checks require the private key, the public key, and
   `secret_key`, in every environment
 
@@ -695,16 +682,16 @@ structure: ignore the return value and keep setting `config.auth.algorithm`
 yourself, because `apply_rs256_key_files` sets `algorithm` only on the path
 where both files were found.
 
-The stable HMAC secret used for password-reset and verification tokens (see
+The stable HMAC secret required by the FastAPI Users manager base class (see
 `config.auth.secret_key` above) can be produced the same way with
 `fast_domain.auth.ops.resolve_or_create_token_secret(data_path, env_var=...)`:
 it prefers the given environment variable when set, then an existing
 `<data_path>/secrets/auth/token-secret.key`, then generates and persists a new
 one with mode `0600` on POSIX. The helper strips the stored value when it reads
 the file. If you are replacing a hand-rolled implementation, confirm the
-existing `token-secret.key` has no trailing newline or whitespace first;
-otherwise the resolved secret silently changes and every outstanding
-password-reset and verification token becomes invalid.
+existing `token-secret.key` has no trailing newline or whitespace first,
+since fast-domain mounts no reset or verification routes that would surface a
+silently changed secret through a rejected token.
 
 The builtin security check `auth key files`
 (`fast_domain.security_check.checks.auth.check_auth_key_files`, included in
@@ -751,9 +738,9 @@ def hook_config(config):
 
 Fast-domain rejects startup in every environment when an enabled HS* algorithm
 has no secret or uses `CHANGE_THIS_SECRET_KEY`, an enabled RS* algorithm lacks
-either key or a `secret_key` for password-reset/verification tokens, or both
-Bearer and Cookie transports are disabled. It also rejects `admin123` as an
-admin password in every environment.
+either key or the `secret_key` required by the FastAPI Users manager base
+class, or both Bearer and Cookie transports are disabled. It also rejects
+`admin123` as an admin password in every environment.
 
 Public registration is disabled by default, cookies are secure by default, and
 login rate limiting is enabled by default. For local HTTP development, set
@@ -797,8 +784,8 @@ Required production settings:
   `CHANGE_THIS_SECRET_KEY`
 - for RS* algorithms, `config.auth.private_key` and `config.auth.public_key`
   must be set, and `config.auth.secret_key` is still required (and must not be
-  `CHANGE_THIS_SECRET_KEY`) as the HMAC secret for password-reset and
-  verification tokens
+  `CHANGE_THIS_SECRET_KEY`) as the HMAC secret required by the FastAPI Users
+  manager base class
 - if cookie auth is enabled, `config.auth.cookie_secure` must be `True`
 - regardless of environment, `config.auth.cookie_samesite="none"` requires
   `config.auth.cookie_secure=True`
@@ -891,9 +878,9 @@ Main dependencies:
 - `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
 
 `get_current_active_user`, `get_current_user_with_role(...)`,
-`require_any_role(...)`, `require_admin()`, `require_user()`, and
-`get_optional_user` are platform-mount dependencies: they are always bound to
-the default tenant, regardless of any configured `config.auth.tenant_mounts`.
+`require_any_role(...)`, `require_admin()`, and `get_optional_user` are
+platform-mount dependencies: they are always bound to the default tenant,
+regardless of any configured `config.auth.tenant_mounts`.
 
 - `require_tenant(tenant)` — requires an active user authenticated through
   `tenant`'s auth mount; asserts the resolved user's tenant matches and
@@ -912,11 +899,6 @@ directly. Admin is allowed implicitly by default. Pass `include_admin=False` for
 strict isolation; explicitly listing `admin` still allows it. An empty effective
 allowlist is rejected when the dependency is constructed.
 
-Additional dependencies:
-
-- `get_current_user` — active チェックなしのユーザー取得。通常は `get_current_active_user` を使うこと。FastAPI Users 内部との統合用途に限定すること。
-- `require_user()` — `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う。
-
 Legacy `get_current_superuser` is removed.
 
 - fast-domain authorization should use `role` based dependencies only
@@ -933,15 +915,10 @@ from fast_domain.auth.dependencies import get_optional_user, require_admin
 The `fast_domain.auth` package root intentionally avoids re-exporting runtime
 dependencies to reduce circular import risk.
 
-Compatibility schemas:
-
-- `UserRead`
-- `UserCreate`
-- `UserUpdate`
-
-These remain available for FastAPI Users compatibility. The main fast-domain
-admin and profile APIs use `ManagedUserRead`, `PublicUserCreate`,
-`AdminUserCreate`, `AdminUserUpdate`, and `ProfileUpdateRequest`.
+`UserCreate` is the FastAPI Users manager input schema, used by the register
+and admin routes. The main fast-domain admin and profile APIs use
+`ManagedUserRead`, `PublicUserCreate`, `AdminUserCreate`, `AdminUserUpdate`,
+and `ProfileUpdateRequest`.
 
 ## Testing Notes
 

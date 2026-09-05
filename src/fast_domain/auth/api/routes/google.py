@@ -58,7 +58,6 @@ logger = logging.getLogger(__name__)
 
 GOOGLE_ACCOUNT_NOT_REGISTERED = "GOOGLE_ACCOUNT_NOT_REGISTERED"
 GOOGLE_ACCOUNT_INACTIVE = "GOOGLE_ACCOUNT_INACTIVE"
-GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED = "GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED"
 GOOGLE_CODE_INVALID = "GOOGLE_CODE_INVALID"
 GOOGLE_REDIRECT_URI_NOT_ALLOWED = "GOOGLE_REDIRECT_URI_NOT_ALLOWED"
 GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE = "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE"
@@ -129,7 +128,6 @@ async def _complete_google_login(
     rate_limit_subject: LoginRateLimitSubject,
     allow_signup: bool,
     signup_role: str,
-    normalized_sign_in_roles: frozenset[str] | None,
 ) -> TokenResponse:
     provisioned = False
     normalized_email = normalize_email(identity.email)
@@ -176,15 +174,6 @@ async def _complete_google_login(
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=GOOGLE_ACCOUNT_INACTIVE,
-                )
-            if (
-                normalized_sign_in_roles is not None
-                and normalize_role(user.role) not in normalized_sign_in_roles
-            ):
-                await session.rollback()
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=GOOGLE_ACCOUNT_ROLE_NOT_ALLOWED,
                 )
             now = datetime.now(timezone.utc)
             if link is not None:
@@ -257,17 +246,11 @@ def create_google_router(
     allow_signup: bool,
     signup_role: str,
     client_id: str,
-    sign_in_roles: frozenset[str] | None = None,
     client_secret: str | None = None,
     allowed_redirect_uris: list[str] | None = None,
 ) -> APIRouter:
     """Create Google ID token and optional authorization-code sign-in routes."""
     router = APIRouter()
-    normalized_sign_in_roles = (
-        frozenset(normalize_role(role) for role in sign_in_roles)
-        if sign_in_roles is not None
-        else None
-    )
 
     @router.post(
         path,
@@ -323,7 +306,6 @@ def create_google_router(
             rate_limit_subject=rate_limit_subject,
             allow_signup=allow_signup,
             signup_role=signup_role,
-            normalized_sign_in_roles=normalized_sign_in_roles,
         )
 
     if client_secret:
@@ -444,7 +426,6 @@ def create_google_router(
                 rate_limit_subject=rate_limit_subject,
                 allow_signup=allow_signup,
                 signup_role=signup_role,
-                normalized_sign_in_roles=normalized_sign_in_roles,
             )
 
     return router

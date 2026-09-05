@@ -13,7 +13,6 @@ Common imports:
         ProfileUpdateRequest,
         PublicUserCreate,
     )
-    from fast_domain.auth.decorators import require_role
     from fast_domain.auth.dependencies import (
         get_current_active_user,
         get_current_user_with_role,

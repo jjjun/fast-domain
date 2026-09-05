@@ -7,8 +7,6 @@ from typing import Optional
 from fastapi_users import schemas
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from fast_domain.auth.models import UserRole
-
 
 class TokenResponse(BaseModel):
     """Token response returned by login."""
@@ -159,17 +157,6 @@ class RateLimitErrorResponse(ErrorResponse):
     )
 
 
-class UserRead(schemas.BaseUser[int]):
-    """User read schema for FastAPI Users."""
-
-    role: str = Field(default=UserRole.USER.value, description="User role.")
-    display_name: str = Field(..., min_length=1, max_length=100, description="Public display name.")
-    avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
-    bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class ManagedUserRead(RoleManagedUserResponse):
     """Read schema for managed user APIs without FastAPI Users internals."""
 
@@ -265,35 +252,6 @@ class AdminUserCreate(BaseModel):
                 "avatar_url": "https://example.com/avatar.png",
                 "bio": "I help manage editorial workflows.",
                 "is_active": True,
-            }
-        }
-    )
-
-
-class UserUpdate(schemas.BaseUserUpdate):
-    """User update schema for FastAPI Users."""
-
-    password: Optional[str] = Field(default=None, min_length=8, description="New password.")
-    email: Optional[EmailStr] = Field(default=None, description="New email.")
-    role: Optional[str] = Field(default=None, description="New role.")
-    display_name: Optional[str] = Field(
-        default=None,
-        min_length=1,
-        max_length=100,
-        description="New public display name.",
-    )
-    avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
-    bio: Optional[str] = Field(default=None, max_length=1000, description="New public profile bio.")
-
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "email": "newemail@example.com",
-                "password": "newpassword123",
-                "role": "admin",
-                "display_name": "Updated Name",
-                "avatar_url": "https://example.com/new-avatar.png",
-                "bio": "Updated profile bio.",
             }
         }
     )

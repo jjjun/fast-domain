@@ -182,25 +182,6 @@ def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
     return strategy
 
 
-def get_bearer_transport() -> BearerTransport:
-    """Return the current bearer transport."""
-    runtime = load_auth_config_or_default()
-    return BearerTransport(tokenUrl=runtime.auth.token_url)
-
-
-def get_cookie_transport() -> CookieTransport:
-    """Return the current cookie transport."""
-    runtime = load_auth_config_or_default()
-    auth_config = runtime.auth
-    return CookieTransport(
-        cookie_name=auth_config.cookie_name,
-        cookie_max_age=auth_config.access_token_expire_minutes * 60,
-        cookie_secure=auth_config.cookie_secure,
-        cookie_httponly=auth_config.cookie_httponly,
-        cookie_samesite=auth_config.cookie_samesite,
-    )
-
-
 def apply_login_cookie(response: Response, token: str, mount: AuthMount) -> None:
     """Set the auth cookie on a login response when cookie auth is enabled."""
     runtime = load_auth_config_or_default()
@@ -231,46 +212,6 @@ def clear_auth_cookie(response: Response, mount: AuthMount) -> None:
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
     )
-
-
-def get_auth_backends() -> list[AuthenticationBackend]:
-    """Build authentication backends from current config."""
-    backends: list[AuthenticationBackend] = []
-
-    runtime = load_auth_config_or_default()
-    auth_config = runtime.auth
-    auth_config.validate_production_safety(exec_env=runtime.exec_env)
-    if (
-        auth_config.login_rate_limit_enabled
-        and auth_config.login_rate_limit_store.strip().lower() == "memory"
-        and auth_config.is_production_env(runtime.exec_env)
-    ):
-        logger.warning(
-            "config.auth.login_rate_limit_store='memory' is process-local; "
-            "use 'redis' for production login rate limiting."
-        )
-    enable_bearer = auth_config.enable_bearer
-    enable_cookie = auth_config.enable_cookie
-
-    if enable_bearer:
-        backends.append(
-            AuthenticationBackend(
-                name="jwt-bearer",
-                transport=get_bearer_transport(),
-                get_strategy=get_jwt_strategy,
-            )
-        )
-
-    if enable_cookie:
-        backends.append(
-            AuthenticationBackend(
-                name="jwt-cookie",
-                transport=get_cookie_transport(),
-                get_strategy=get_jwt_strategy,
-            )
-        )
-
-    return backends
 
 
 def _build_mount_backends(
@@ -326,6 +267,15 @@ def configure_auth() -> FastAPIUsers[User, int]:
     runtime = load_auth_config_or_default()
     auth_config = runtime.auth
     auth_config.validate_production_safety(exec_env=runtime.exec_env)
+    if (
+        auth_config.login_rate_limit_enabled
+        and auth_config.login_rate_limit_store.strip().lower() == "memory"
+        and auth_config.is_production_env(runtime.exec_env)
+    ):
+        logger.warning(
+            "config.auth.login_rate_limit_store='memory' is process-local; "
+            "use 'redis' for production login rate limiting."
+        )
 
     _jwt_strategy_cache = {}
     mount_registry: dict[str, AuthMount] = {}

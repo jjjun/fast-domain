@@ -203,9 +203,9 @@ editor_only = require_tenant_role("tokinuri", "editor")
 Unlike `require_any_role`, `include_admin` defaults to `False` here, because
 tenant surfaces have no admins — admin is a default-mount-only role.
 
-`require_admin`, `require_user`, `get_current_user_with_role(...)`,
-`require_any_role(...)`, and `get_optional_user` remain bound to the default
-tenant; they are platform-mount dependencies, documented in the
+`require_admin`, `get_current_user_with_role(...)`, `require_any_role(...)`,
+and `get_optional_user` remain bound to the default tenant; they are
+platform-mount dependencies, documented in the
 [Authentication Guide's Dependencies section](./README.md#dependencies).
 
 ## Host Versus Path-Prefix Deployment
@@ -256,12 +256,9 @@ def hook_config(config):
 All lookups, provisioning, link creation, and cookie emission for that profile
 use the profile's tenant. The same Google `sub` (subject) can link to a
 different fast-domain user in each tenant it is linked to, because
-`OAuthAccount` uniqueness is scoped to `(tenant, provider, subject)`.
-
-`sign_in_roles` keeps its existing behavior and is now deprecated: with
+`OAuthAccount` uniqueness is scoped to `(tenant, provider, subject)`. With
 tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
-belong to at all, which is what `sign_in_roles` was originally added to
-prevent within a single shared mount.
+belong to at all.
 
 ## Stream-Safe Auth With Tenants
 

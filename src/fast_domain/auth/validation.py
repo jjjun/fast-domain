@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from fast_domain.auth.normalization import normalize_role, normalize_tenant
+from fast_domain.auth.normalization import normalize_tenant
 
 if TYPE_CHECKING:
     from fast_domain.auth.config import AuthConfig
@@ -62,11 +62,6 @@ def _collect_google_profile_issues(
             pass
 
     for profile in auth.google_signup_profiles:
-        normalized_sign_in_roles = (
-            frozenset(normalize_role(role) for role in profile.sign_in_roles)
-            if profile.sign_in_roles is not None
-            else None
-        )
         if not profile.path or not profile.path.startswith("/"):
             issues.append(
                 ConfigIssue(
@@ -150,17 +145,6 @@ def _collect_google_profile_issues(
                         "google_profiles",
                         "The effective Google signup profile role must not be "
                         "admin-equivalent",
-                    )
-                )
-            if (
-                normalized_sign_in_roles is not None
-                and normalize_role(signup_role) not in normalized_sign_in_roles
-            ):
-                issues.append(
-                    ConfigIssue(
-                        "google_profiles",
-                        "The effective Google signup profile role must be included "
-                        "in sign_in_roles",
                     )
                 )
         if auth.enable and auth.is_production_env(exec_env):

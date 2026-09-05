@@ -68,7 +68,6 @@ def create_auth_router() -> APIRouter:
                 allow_signup=profile.allow_signup,
                 signup_role=profile.effective_signup_role(auth_config),
                 client_id=profile.effective_client_id(auth_config),
-                sign_in_roles=profile.sign_in_roles,
                 client_secret=profile.effective_client_secret(auth_config),
                 allowed_redirect_uris=profile.effective_allowed_redirect_uris(auth_config),
             ),

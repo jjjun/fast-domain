@@ -31,7 +31,7 @@ Last updated: 2026-05-07
     code paths (`get_jwt_strategy()`, `CookieCSRFMiddleware`) do not re-validate
 - manager: `src/fast_domain/auth/manager.py`
   - `TenantScopedUserDatabase` — `SQLAlchemyUserDatabase` subclass scoping
-    `get` / `get_by_email` / `get_by_oauth_account` / `create` to one tenant
+    `get` / `get_by_email` / `create` to one tenant
   - `get_user_db_for(tenant)` / `get_user_manager_for(tenant)` — factories
     returning FastAPI dependencies bound to an explicit tenant
   - `get_user_db` / `get_user_manager` — the default-tenant instances
@@ -46,7 +46,6 @@ Last updated: 2026-05-07
   - profile: `src/fast_domain/auth/api/routes/profile.py`
   - JWKS: `src/fast_domain/auth/api/routes/jwks.py`
   - shared helpers: `src/fast_domain/auth/api/routes/_shared.py`
-- decorators: `src/fast_domain/auth/decorators.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 
 ### Default admin creation
@@ -162,10 +161,6 @@ Removed fields (no longer in `AuthConfig`):
 - `get_optional_user`
   - optional auth flows such as media delivery
   - returns `None` for anonymous, invalid-token, and inactive-user requests
-- `get_current_user`
-  - active チェックなし。FastAPI Users 内部統合用途のみ。通常は `get_current_active_user` を使うこと
-- `require_user`
-  - `UserRole.USER` 以上を要求する convenience dependency。現行の組み込み API では主に `require_admin()` / `get_current_user_with_role(...)` を使う
 - `require_tenant(tenant)`
   - `tenant` の auth mount 経由で認証された active ユーザーを要求する。tenant 不一致は `403 TENANT_MISMATCH`
 - `require_tenant_role(tenant, *roles, include_admin=False)`
@@ -225,7 +220,7 @@ Removed fields (no longer in `AuthConfig`):
 - `RoleManagedUserResponse` carries `tenant`, so `MeResponse` and `ManagedUserRead` both expose it.
 - `MeResponse` and `ManagedUserRead` share the same role-managed public fields.
 - `ProfileResponse` uses the identity/profile subset and intentionally omits `role` and `is_active`.
-- `UserRead` / `UserCreate` / `UserUpdate` remain for FastAPI Users compatibility. The primary fast-domain admin/profile APIs use managed/public schemas instead.
+- `UserCreate` is the FastAPI Users manager input schema, used by the register and admin routes. The primary fast-domain admin/profile APIs use managed/public schemas instead.
 - `RateLimitErrorResponse` documents the login `429` body with `detail` and `retry_after`.
 
 ## Tests That Cover Current Auth Behavior
@@ -234,7 +229,6 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/unit_tests/test_auth_normalization.py`
 - `tests/unit_tests/test_auth_schemas.py`
 - `tests/unit_tests/test_auth_rate_limit.py`
-- `tests/unit_tests/test_auth_decorators.py`
 - `tests/unit_tests/test_auth_backend.py`
 - `tests/integration_tests/test_auth_integration.py`
 - `tests/integration_tests/test_cookie_auth.py`
