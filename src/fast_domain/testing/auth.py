@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
 
 import httpx
@@ -353,6 +354,7 @@ def auth_client_factory(
 
     created_apps: list[tuple[FastAPI, Optional[GenericDependency]]] = []
     auth_enabled = config.auth.enable
+    original_auth_config = deepcopy(config.auth)
 
     def _factory(
         app: FastAPI,
@@ -384,6 +386,7 @@ def auth_client_factory(
                 extra_dependencies=extra_dependencies,
                 auth_enabled=auth_enabled,
             )
+        config.auth = original_auth_config
 
     try:
         yield _factory

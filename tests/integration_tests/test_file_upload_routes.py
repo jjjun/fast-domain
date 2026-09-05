@@ -16,6 +16,7 @@ def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestC
     from fast_domain.config import config
     from fast_domain.files.api.routes import router as files_router
 
+    monkeypatch.setattr(config.auth, "allow_user_registration", True)
     uploads_root = tmp_path / "uploads"
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
     monkeypatch.setattr(config.files, "upload_file_path", None)

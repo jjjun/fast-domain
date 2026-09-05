@@ -20,9 +20,11 @@ from tests.factories import UserFactory
 
 
 @pytest.fixture
-def stream_auth_app():
+def stream_auth_app(monkeypatch):
     from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.config import config
 
+    monkeypatch.setattr(config.auth, "allow_user_registration", True)
     app = FastAPI()
     app.include_router(create_auth_router())
 

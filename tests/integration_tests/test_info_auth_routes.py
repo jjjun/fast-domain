@@ -8,12 +8,14 @@ from fast_domain.testing import authenticated_request, create_test_user_with_rol
 
 
 @pytest.fixture
-def info_auth_client(auth_client_factory, async_db_test) -> TestClient:
+def info_auth_client(auth_client_factory, async_db_test, monkeypatch) -> TestClient:
     from repom.database import get_async_db_session
 
     from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.config import config
     from fast_domain.info.api.routes import router as info_router
 
+    monkeypatch.setattr(config.auth, "allow_user_registration", True)
     app = FastAPI()
     app.include_router(create_auth_router())
     app.include_router(info_router)

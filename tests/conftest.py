@@ -302,7 +302,7 @@ async def admin_user(async_db_test):
 
 
 @pytest.fixture
-def auth_api_client(auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
+def auth_api_client(test_config, auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
     """認証付きデフォルトアプリクライアント
 
     fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
@@ -434,7 +434,7 @@ def auth_client_factory_async(async_db_test):
 
 
 @pytest.fixture
-def auth_api_client_async(auth_client_factory_async):
+def auth_api_client_async(test_config, auth_client_factory_async):
     """認証付きデフォルトアプリクライアント（Async専用）
 
     create_db_test_users() と組み合わせて使用するための async 専用クライアント。
