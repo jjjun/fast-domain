@@ -43,6 +43,10 @@ Helper functions:
   serves the tenant, it falls back to the direct-insert path and skips login,
   returning `access_token=None`. See the
   [Tenants guide](../auth/tenants.md#testing-two-mounts) for a two-mount recipe.
+  Emails are stored lowercased through `normalize_email()`, the same as the
+  real write paths, so a mixed-case `email` is written and returned in its
+  normalized form. `create_db_test_users()` and `create_db_test_users_sync()`
+  normalize the address built from `email_prefix`/`email_domain` the same way.
 - `authenticated_request(...)`
 
 ## Auth Testing Patterns

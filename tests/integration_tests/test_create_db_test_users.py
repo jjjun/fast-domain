@@ -69,6 +69,21 @@ class TestCreateDbTestUsers:
             assert user.email.endswith("@example.com")
 
     @pytest.mark.asyncio
+    async def test_create_lowercases_mixed_case_email(self, async_db_test):
+        """mixed-case の prefix / domain でも小文字で保存される"""
+        users = await create_db_test_users(
+            async_db_test,
+            count=2,
+            email_prefix="Mixed_User",
+            email_domain="Example.COM",
+        )
+
+        assert [user.email for user in users] == [
+            "mixed_user1@example.com",
+            "mixed_user2@example.com",
+        ]
+
+    @pytest.mark.asyncio
     async def test_password_is_hashed(self, async_db_test):
         """パスワードがハッシュ化されている"""
         users = await create_db_test_users(
@@ -276,6 +291,20 @@ class TestCreateDbTestUsersSync:
         assert len(users) == 2
         for user in users:
             assert user.email.endswith("@example.com")
+
+    def test_create_lowercases_mixed_case_email(self, db_test):
+        """mixed-case の prefix / domain でも小文字で保存される（sync）"""
+        users = create_db_test_users_sync(
+            db_test,
+            count=2,
+            email_prefix="Mixed_User",
+            email_domain="Example.COM",
+        )
+
+        assert [user.email for user in users] == [
+            "mixed_user1@example.com",
+            "mixed_user2@example.com",
+        ]
 
     def test_password_is_hashed(self, db_test):
         """パスワードがハッシュ化されている（sync）"""

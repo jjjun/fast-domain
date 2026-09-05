@@ -129,6 +129,28 @@ class TestAuthenticationEndpoints:
         )
         assert second.status_code == 400
 
+    def test_create_test_user_with_role_lowercases_email_for_direct_insert(
+        self, auth_api_client
+    ):
+        # A non-default role takes the direct-insert path, which bypasses the
+        # manager. create_test_user_with_role logs in with the raw address, so a
+        # row stored unnormalized fails here with LOGIN_BAD_CREDENTIALS.
+        auth_data = create_test_user_with_role(
+            auth_api_client,
+            email="Direct@Example.com",
+            password="SecurePassword123!",
+            role="admin",
+        )
+
+        assert auth_data["user"]["email"] == "direct@example.com"
+        assert auth_data["access_token"] is not None
+
+        lower_case_login = auth_api_client.post(
+            "/auth/login",
+            data={"username": "direct@example.com", "password": "SecurePassword123!"},
+        )
+        assert lower_case_login.status_code == 200
+
     @pytest.mark.asyncio
     async def test_register_ignores_admin_role_input(self, auth_api_client):
         response = auth_api_client.post(

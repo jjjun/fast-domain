@@ -207,6 +207,7 @@ def _insert_user_directly(
 
     from fast_domain.auth.manager import get_password_helper
     from fast_domain.auth.models import User
+    from fast_domain.auth.normalization import normalize_email
 
     async_override = client.app.dependency_overrides.get(get_async_db_session)
     if async_override is None:
@@ -218,7 +219,7 @@ def _insert_user_directly(
         try:
             password_helper = get_password_helper()
             user = User(
-                email=email,
+                email=normalize_email(email),
                 hashed_password=password_helper.hash(password),
                 role=role or "user",
                 tenant=tenant,
@@ -369,7 +370,7 @@ async def create_db_test_users(
             "Make sure authentication is enabled in your project."
         ) from exc
 
-    from fast_domain.auth.normalization import normalize_tenant
+    from fast_domain.auth.normalization import normalize_email, normalize_tenant
 
     if tenant is None:
         from fast_domain.config import config
@@ -383,7 +384,7 @@ async def create_db_test_users(
 
     for i in range(1, count + 1):
         user = User(
-            email=f"{email_prefix}{i}@{email_domain}",
+            email=normalize_email(f"{email_prefix}{i}@{email_domain}"),
             hashed_password=password_helper.hash(password),
             is_active=True,
             is_superuser=False,
@@ -491,7 +492,7 @@ def create_db_test_users_sync(
             "Make sure authentication is enabled in your project."
         ) from exc
 
-    from fast_domain.auth.normalization import normalize_tenant
+    from fast_domain.auth.normalization import normalize_email, normalize_tenant
 
     if tenant is None:
         from fast_domain.config import config
@@ -505,7 +506,7 @@ def create_db_test_users_sync(
 
     for i in range(1, count + 1):
         user = User(
-            email=f"{email_prefix}{i}@{email_domain}",
+            email=normalize_email(f"{email_prefix}{i}@{email_domain}"),
             hashed_password=password_helper.hash(password),
             is_active=True,
             is_superuser=False,
