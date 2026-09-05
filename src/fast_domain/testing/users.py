@@ -87,7 +87,61 @@ def create_test_user_with_role(
             assert response.status_code == 200
     """
     normalized_role = role.strip() if isinstance(role, str) else role
+    resolved_tenant, resolved_base_path = _resolve_login_base_path(tenant, base_path)
 
+    use_register_path = resolved_base_path is not None and normalized_role in (None, "", "user")
+
+    if use_register_path:
+        user_data = _register_through_mount(
+            client,
+            resolved_base_path,
+            email=email,
+            password=password,
+            display_name=display_name,
+            avatar_url=avatar_url,
+            bio=bio,
+        )
+    else:
+        user_data = _insert_user_directly(
+            client,
+            email=email,
+            password=password,
+            role=normalized_role,
+            tenant=resolved_tenant,
+            display_name=display_name,
+            avatar_url=avatar_url,
+            bio=bio,
+        )
+
+    if resolved_base_path is None:
+        # No mount serves this tenant, so there is no login endpoint to call.
+        return {
+            "user": user_data,
+            "access_token": None,
+            "token_type": None,
+            "csrf_token": None,
+        }
+
+    token_data = _login_through_mount(client, resolved_base_path, email=email, password=password)
+
+    return {
+        "user": user_data,
+        "access_token": token_data["access_token"],
+        "token_type": token_data["token_type"],
+        "csrf_token": token_data.get("csrf_token"),
+    }
+
+
+def _resolve_login_base_path(
+    tenant: Optional[str],
+    base_path: Optional[str],
+) -> tuple[str, Optional[str]]:
+    """Resolve the tenant and the base path to register/login through.
+
+    Returns ``(resolved_tenant, resolved_base_path)``. ``resolved_base_path``
+    is ``None`` when no mount serves ``resolved_tenant``, so the caller falls
+    through to the direct-insert path and skips login.
+    """
     try:
         from fast_domain.config import config
         default_tenant = config.auth.tenant
@@ -99,97 +153,116 @@ def create_test_user_with_role(
 
     resolved_tenant = normalize_tenant(tenant) if tenant else default_tenant
 
-    resolved_base_path: Optional[str]
     if base_path is not None:
-        resolved_base_path = base_path
-    elif config is None or resolved_tenant == normalize_tenant(default_tenant):
-        resolved_base_path = config.auth.base_path if config is not None else "/auth"
-    else:
-        mount = config.auth.find_tenant_mount(resolved_tenant)
-        # No mount serves this tenant: fall through to the direct-insert path
-        # below and skip login, since there is no mount to log in through.
-        resolved_base_path = mount.base_path if mount is not None else None
+        return resolved_tenant, base_path
+    if config is None or resolved_tenant == normalize_tenant(default_tenant):
+        return resolved_tenant, (config.auth.base_path if config is not None else "/auth")
 
-    use_register_path = resolved_base_path is not None and normalized_role in (None, "", "user")
+    mount = config.auth.find_tenant_mount(resolved_tenant)
+    return resolved_tenant, (mount.base_path if mount is not None else None)
 
-    if use_register_path:
-        register_response = client.post(
-            f"{resolved_base_path}/register",
-            json={
-                "email": email,
-                "password": password,
-                "display_name": display_name,
-                "avatar_url": avatar_url,
-                "bio": bio,
-            }
-        )
 
-        assert register_response.status_code == 201, \
-            f"Registration failed: {register_response.json()}"
-
-        user_data = register_response.json()
-    else:
-        from anyio import run as run_async
-        from repom.database import get_async_db_session
-
-        from fast_domain.auth.manager import get_password_helper
-        from fast_domain.auth.models import User
-
-        async_override = client.app.dependency_overrides.get(get_async_db_session)
-        if async_override is None:
-            raise AssertionError("create_test_user_with_role requires get_async_db_session override for custom roles")
-
-        async def _create_custom_role_user() -> dict[str, Any]:
-            session_gen = async_override()
-            session = await anext(session_gen)
-            try:
-                password_helper = get_password_helper()
-                user = User(
-                    email=email,
-                    hashed_password=password_helper.hash(password),
-                    role=normalized_role or "user",
-                    tenant=resolved_tenant,
-                    display_name=display_name.strip(),
-                    avatar_url=avatar_url,
-                    bio=bio.strip() if isinstance(bio, str) and bio.strip() else None,
-                    is_active=True,
-                    is_verified=True,
-                    is_superuser=False,
-                )
-                session.add(user)
-                await session.commit()
-                await session.refresh(user)
-                return {
-                    "id": user.id,
-                    "email": user.email,
-                    "role": user.role,
-                    "tenant": user.tenant,
-                    "display_name": user.display_name,
-                    "avatar_url": user.avatar_url,
-                    "bio": user.bio,
-                    "is_active": user.is_active,
-                    "is_superuser": user.is_superuser,
-                    "is_verified": user.is_verified,
-                }
-            finally:
-                try:
-                    await session_gen.aclose()
-                except Exception:
-                    pass
-
-        user_data = run_async(_create_custom_role_user)
-
-    if resolved_base_path is None:
-        # No mount serves this tenant, so there is no login endpoint to call.
-        return {
-            "user": user_data,
-            "access_token": None,
-            "token_type": None,
-            "csrf_token": None,
+def _register_through_mount(
+    client: TestClient,
+    base_path: str,
+    *,
+    email: str,
+    password: str,
+    display_name: str,
+    avatar_url: Optional[str],
+    bio: Optional[str],
+) -> dict[str, Any]:
+    """Register a user through the auth mount's ``/register`` endpoint."""
+    register_response = client.post(
+        f"{base_path}/register",
+        json={
+            "email": email,
+            "password": password,
+            "display_name": display_name,
+            "avatar_url": avatar_url,
+            "bio": bio,
         }
+    )
 
+    assert register_response.status_code == 201, \
+        f"Registration failed: {register_response.json()}"
+
+    return register_response.json()
+
+
+def _insert_user_directly(
+    client: TestClient,
+    *,
+    email: str,
+    password: str,
+    role: Optional[str],
+    tenant: str,
+    display_name: str,
+    avatar_url: Optional[str],
+    bio: Optional[str],
+) -> dict[str, Any]:
+    """Create a user directly in the DB, bypassing the register endpoint."""
+    from anyio import run as run_async
+    from repom.database import get_async_db_session
+
+    from fast_domain.auth.manager import get_password_helper
+    from fast_domain.auth.models import User
+
+    async_override = client.app.dependency_overrides.get(get_async_db_session)
+    if async_override is None:
+        raise AssertionError("create_test_user_with_role requires get_async_db_session override for custom roles")
+
+    async def _create_custom_role_user() -> dict[str, Any]:
+        session_gen = async_override()
+        session = await anext(session_gen)
+        try:
+            password_helper = get_password_helper()
+            user = User(
+                email=email,
+                hashed_password=password_helper.hash(password),
+                role=role or "user",
+                tenant=tenant,
+                display_name=display_name.strip(),
+                avatar_url=avatar_url,
+                bio=bio.strip() if isinstance(bio, str) and bio.strip() else None,
+                is_active=True,
+                is_verified=True,
+                is_superuser=False,
+            )
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
+            return {
+                "id": user.id,
+                "email": user.email,
+                "role": user.role,
+                "tenant": user.tenant,
+                "display_name": user.display_name,
+                "avatar_url": user.avatar_url,
+                "bio": user.bio,
+                "is_active": user.is_active,
+                "is_superuser": user.is_superuser,
+                "is_verified": user.is_verified,
+            }
+        finally:
+            try:
+                await session_gen.aclose()
+            except Exception:
+                pass
+
+    return run_async(_create_custom_role_user)
+
+
+def _login_through_mount(
+    client: TestClient,
+    base_path: str,
+    *,
+    email: str,
+    password: str,
+) -> dict[str, Any]:
+    """Log in through the auth mount and return the token response body."""
     login_response = client.post(
-        f"{resolved_base_path}/login",
+        f"{base_path}/login",
         data={  # Note: OAuth2 expects form data, not JSON
             "username": email,
             "password": password,
@@ -199,14 +272,7 @@ def create_test_user_with_role(
     assert login_response.status_code == 200, \
         f"Login failed: {login_response.json()}"
 
-    token_data = login_response.json()
-
-    return {
-        "user": user_data,
-        "access_token": token_data["access_token"],
-        "token_type": token_data["token_type"],
-        "csrf_token": token_data.get("csrf_token"),
-    }
+    return login_response.json()
 
 
 

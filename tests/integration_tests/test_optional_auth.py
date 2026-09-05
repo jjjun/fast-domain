@@ -179,14 +179,14 @@ class TestOptionalAuthentication:
         - Required auth (get_current_active_user) would return 401
 
         We only test the optional case here, as the required case
-        is covered in test_auth_integration.py
+        is covered in test_auth_login.py
         """
         # Without token, optional auth succeeds
         response = auth_client_with_optional_endpoint.get("/test/optional-auth")
         assert response.status_code == 200
 
         # If this were a required auth endpoint, it would return 401
-        # (See test_auth_integration.py for required auth behavior)
+        # (See test_auth_login.py for required auth behavior)
 
 
 class TestOptionalAuthenticationEdgeCases:

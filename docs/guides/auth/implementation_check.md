@@ -70,7 +70,16 @@ Last updated: 2026-05-07
     `get_user_manager` still depends on `get_user_db` directly (rather than on
     `get_user_manager_for`) so the test client's `get_user_db` override keeps
     reaching it
-- rate limit: `src/fast_domain/auth/rate_limit.py`
+- rate limit: `src/fast_domain/auth/rate_limit.py` keeps the subject/decision
+  types and the check/record functions; the in-memory and Redis stores
+  (`LoginRateLimitStore`, `InMemoryLoginRateLimitStore`, `RedisLoginRateLimitStore`,
+  `reset_login_rate_limit_store`) live in `src/fast_domain/auth/rate_limit_store.py`
+  and are re-exported from `rate_limit.py`
+- Google sign-in service: `src/fast_domain/auth/google_signin.py` — identity
+  resolution, provisioning, and login completion behind explicit arguments
+  (session, mount, auth config, identity, rate-limit subject, signup
+  settings); `api/routes/google.py` keeps only the two route handlers, which
+  call into this service
 - API package: `src/fast_domain/auth/api/routes/`
   - router assembly: `src/fast_domain/auth/api/routes/__init__.py`
   - login/logout: `src/fast_domain/auth/api/routes/login.py`
@@ -78,6 +87,7 @@ Last updated: 2026-05-07
   - admin user management: `src/fast_domain/auth/api/routes/admin.py`
   - profile: `src/fast_domain/auth/api/routes/profile.py`
   - JWKS: `src/fast_domain/auth/api/routes/jwks.py`
+  - Google ID token / authorization-code sign-in: `src/fast_domain/auth/api/routes/google.py`
   - shared helpers: `src/fast_domain/auth/api/routes/_shared.py`
 - dependencies: `src/fast_domain/auth/dependencies.py`
 
@@ -88,7 +98,17 @@ Last updated: 2026-05-07
 - guide: [default_user_creation.md](./default_user_creation.md)
 
 ### JWT ops
-- service: `src/fast_domain/auth/ops.py`
+- service package: `src/fast_domain/auth/ops/`
+  - `keys.py` — RS256 key generation/application and token secret bootstrap
+  - `status.py` — `build_auth_status` / `format_status_lines` and the
+    `default_auth_issuer` / `default_auth_audience` / `default_auth_package_name`
+    naming helpers
+  - `doctor.py` — `run_auth_doctor` / `format_diagnostics` and their diagnostic helpers
+  - `snippets.py` — `config_hook.py` snippet formatting
+  - `ops/__init__.py` re-exports the full public surface (`default_key_paths`,
+    `apply_rs256_key_files`, `resolve_or_create_token_secret`,
+    `default_auth_key_id`, `build_auth_status`, `run_auth_doctor`, etc.), so
+    `from fast_domain.auth.ops import ...` keeps working unchanged
 - Invoke tasks: `src/fast_domain/auth/tasks/auth.py`
 - Invoke names:
   - `auth.status`
@@ -263,7 +283,12 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/unit_tests/test_auth_schemas.py`
 - `tests/unit_tests/test_auth_rate_limit.py`
 - `tests/unit_tests/test_auth_backend.py`
-- `tests/integration_tests/test_auth_integration.py`
+- `tests/integration_tests/test_auth_login.py`
+- `tests/integration_tests/test_auth_admin_api.py`
+- `tests/integration_tests/test_auth_tenant_isolation.py`
+- `tests/integration_tests/test_google_id_token.py`
+- `tests/integration_tests/test_google_code_exchange.py`
+- `tests/integration_tests/test_google_profiles.py`
 - `tests/integration_tests/test_cookie_auth.py`
 - `tests/integration_tests/test_optional_auth.py`
 - `tests/integration_tests/test_create_admin_command.py`

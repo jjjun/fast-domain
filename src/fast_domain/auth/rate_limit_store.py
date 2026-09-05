@@ -1,0 +1,224 @@
+"""In-memory and Redis fixed-window stores backing login rate limiting."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+from fast_domain.auth.config import AuthConfig
+
+DEFAULT_MEMORY_MAX_ENTRIES = 10_000
+REDIS_INCREMENT_SCRIPT = """
+local count = redis.call("INCR", KEYS[1])
+local ttl = redis.call("TTL", KEYS[1])
+if ttl < 0 then
+  ttl = tonumber(ARGV[1])
+  redis.call("EXPIRE", KEYS[1], ttl)
+end
+return {count, ttl}
+"""
+
+
+@dataclass(frozen=True)
+class LoginRateLimitCounter:
+    """Current fixed-window counter state."""
+
+    count: int
+    retry_after: int
+
+
+class LoginRateLimitStore(Protocol):
+    async def get(self, key: str) -> LoginRateLimitCounter | None:
+        """Return an active counter or None when the key is not currently set."""
+
+    async def increment(self, key: str, window_seconds: int) -> LoginRateLimitCounter:
+        """Increment a fixed-window counter and return its new state."""
+
+    async def clear(self, key: str) -> None:
+        """Clear a fixed-window counter."""
+
+
+class InMemoryLoginRateLimitStore:
+    """Process-local fixed-window store for tests and local development."""
+
+    def __init__(
+        self,
+        *,
+        clock=time.monotonic,
+        max_entries: int = DEFAULT_MEMORY_MAX_ENTRIES,
+    ) -> None:
+        self._clock = clock
+        self._max_entries = max(1, max_entries)
+        self._items: dict[str, tuple[int, float]] = {}
+        self._lock = asyncio.Lock()
+
+    async def get(self, key: str) -> LoginRateLimitCounter | None:
+        async with self._lock:
+            return self._get_unlocked(key)
+
+    async def increment(self, key: str, window_seconds: int) -> LoginRateLimitCounter:
+        async with self._lock:
+            now = self._clock()
+            self._sweep_expired_unlocked(now=now)
+            current = self._get_unlocked(key, now=now)
+            if current is None:
+                expires_at = now + max(1, window_seconds)
+                self._items[key] = (1, expires_at)
+                self._evict_over_limit_unlocked()
+                return LoginRateLimitCounter(count=1, retry_after=max(1, window_seconds))
+
+            count, expires_at = self._items[key]
+            count += 1
+            self._items[key] = (count, expires_at)
+            return LoginRateLimitCounter(
+                count=count,
+                retry_after=max(1, int(expires_at - now)),
+            )
+
+    async def clear(self, key: str) -> None:
+        async with self._lock:
+            self._items.pop(key, None)
+
+    def _get_unlocked(
+        self,
+        key: str,
+        *,
+        now: float | None = None,
+    ) -> LoginRateLimitCounter | None:
+        item = self._items.get(key)
+        if item is None:
+            return None
+
+        current_time = self._clock() if now is None else now
+        count, expires_at = item
+        if expires_at <= current_time:
+            self._items.pop(key, None)
+            return None
+
+        return LoginRateLimitCounter(
+            count=count,
+            retry_after=max(1, int(expires_at - current_time)),
+        )
+
+    def _sweep_expired_unlocked(self, *, now: float) -> None:
+        expired_keys = [
+            key
+            for key, (_count, expires_at) in self._items.items()
+            if expires_at <= now
+        ]
+        for key in expired_keys:
+            self._items.pop(key, None)
+
+    def _evict_over_limit_unlocked(self) -> None:
+        excess = len(self._items) - self._max_entries
+        if excess <= 0:
+            return
+
+        oldest_keys = sorted(
+            self._items,
+            key=lambda key: self._items[key][1],
+        )[:excess]
+        for key in oldest_keys:
+            self._items.pop(key, None)
+
+
+class RedisLoginRateLimitStore:
+    """Redis fixed-window store for multi-process deployments."""
+
+    def __init__(self, redis_url: str) -> None:
+        self._redis_url = redis_url
+        self._redis = None
+
+    async def get(self, key: str) -> LoginRateLimitCounter | None:
+        redis = self._get_redis()
+        count = await redis.get(key)
+        if count is None:
+            return None
+
+        retry_after = await redis.ttl(key)
+        if retry_after is None or retry_after < 0:
+            retry_after = 1
+
+        return LoginRateLimitCounter(
+            count=int(count),
+            retry_after=max(1, int(retry_after)),
+        )
+
+    async def increment(self, key: str, window_seconds: int) -> LoginRateLimitCounter:
+        redis = self._get_redis()
+        count, retry_after = await redis.eval(
+            REDIS_INCREMENT_SCRIPT,
+            1,
+            key,
+            max(1, window_seconds),
+        )
+
+        return LoginRateLimitCounter(
+            count=int(count),
+            retry_after=max(1, int(retry_after)),
+        )
+
+    async def clear(self, key: str) -> None:
+        redis = self._get_redis()
+        await redis.delete(key)
+
+    def _get_redis(self):
+        if self._redis is None:
+            try:
+                from redis.asyncio import from_url
+            except ImportError as exc:  # pragma: no cover - dependency is optional
+                raise RuntimeError(
+                    "config.auth.login_rate_limit_store='redis' requires redis"
+                ) from exc
+
+            self._redis = from_url(self._redis_url, decode_responses=True)
+
+        return self._redis
+
+
+_memory_store = InMemoryLoginRateLimitStore()
+_redis_stores: dict[str, RedisLoginRateLimitStore] = {}
+
+
+def reset_login_rate_limit_store() -> None:
+    """Reset cached in-memory counters.
+
+    Tests use this to prevent process-local counters from leaking between cases.
+    Redis-backed stores are intentionally not flushed here.
+    """
+
+    global _memory_store
+    _memory_store = InMemoryLoginRateLimitStore()
+
+
+def _get_store(config: AuthConfig) -> LoginRateLimitStore:
+    store_name = config.login_rate_limit_store.strip().lower()
+    if store_name == "memory":
+        return _memory_store
+
+    if store_name == "redis":
+        if not config.login_rate_limit_redis_url:
+            raise RuntimeError(
+                "config.auth.login_rate_limit_redis_url must be set when "
+                "config.auth.login_rate_limit_store='redis'"
+            )
+
+        return _redis_stores.setdefault(
+            config.login_rate_limit_redis_url,
+            RedisLoginRateLimitStore(config.login_rate_limit_redis_url),
+        )
+
+    raise RuntimeError(
+        "config.auth.login_rate_limit_store must be either 'memory' or 'redis'"
+    )
+
+
+__all__ = [
+    "InMemoryLoginRateLimitStore",
+    "LoginRateLimitCounter",
+    "LoginRateLimitStore",
+    "RedisLoginRateLimitStore",
+    "reset_login_rate_limit_store",
+]
