@@ -68,7 +68,7 @@ tenants.
 
 `config.auth.tenant` (default `"default"`) names the tenant served by the
 existing global auth mount at `auth.base_path`. Public register, login,
-`/auth/me`, the legacy and per-path Google routes, and the default
+`/auth/me`, Google signup profiles mounted on this tenant, and the default
 `get_user_manager` / `get_user_db` dependencies all resolve users inside
 `config.auth.tenant`.
 
@@ -306,13 +306,65 @@ behind a trusted proxy that sanitizes `X-Forwarded-For`.
 If no client host is available, only the email counter is used for that request;
 IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
-## Google ID Token Sign-In
+## Google Sign-In
 
-Google Identity Services credentials can sign in existing users and, when
-explicitly enabled, create a user on first sign-in:
+Google Identity Services credentials can sign in existing users and, when a
+signup profile allows it, create a user on first sign-in. Every mount is a
+`GoogleSignupProfile` at an exact absolute path; it is not placed under
+`auth.base_path`. Paths must be non-empty and unique.
+
+```python
+from fast_domain.auth.config import GoogleSignupProfile
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
+    config.auth.google_allowed_domains = ["example.com"]
+    config.auth.google_require_nonce = True
+    config.auth.google_jwks_url = "https://www.googleapis.com/oauth2/v3/certs"
+    config.auth.google_jwks_cache_seconds = 3600
+    config.auth.google_signup_profiles = [
+        GoogleSignupProfile(
+            path="/auth/google/id-token",
+            allow_signup=True,
+            signup_role="visitor",
+            allow_signup_in_production=True,
+        ),
+    ]
+    return config
+```
+
+The example above mounts at `auth.base_path + "/google/id-token"`, a common
+choice for a single-tenant deployment's only Google mount; a multi-surface
+deployment declares one profile per mount instead, optionally on different
+tenants (see [Google Sign-In Per Tenant](./tenants.md#google-sign-in-per-tenant)).
+
+The profile `client_id` overrides `google_client_id` for that mount. When it is
+unset, the global client ID is used. Shared domain, nonce, JWKS, cookie, CSRF,
+JWT, and rate-limit settings still come from `auth`. Every signup-enabled
+profile needs its own `allow_signup_in_production=True` in production, and its
+effective signup role must not be admin-equivalent. `signup_role` selects the
+new user's role and falls back to `default_user_role` when unset.
+
+`google_allowed_domains=[]` accepts accounts without an `hd` restriction.
+`google_require_nonce=True` requires the caller to provide the expected nonce
+and requires the token claim to match it. Every profile requires a usable
+effective `client_id`, and Google sign-in requires an HTTPS `google_jwks_url`
+in every environment.
+
+`GoogleSignupProfile.tenant` (default `None`, meaning the default tenant)
+selects which mount the profile provisions and links accounts in; it must be
+the default tenant or a configured `TenantMount`, or startup validation
+raises. Tenant-scoped rows mean a foreign-surface account cannot reach a mount
+it does not belong to at all. See the
+[Tenants guide](./tenants.md#google-sign-in-per-tenant) for a two-tenant
+example.
+
+### ID Token Sign-In
 
 ```text
-POST /auth/google/id-token
+POST {profile.path}
 ```
 
 Request:
@@ -337,12 +389,6 @@ email matches case-insensitively, but only after Google reports
 email is refreshed for operator visibility but is not used to rematch the
 account.
 
-Set `google_allow_signup=True` to create a user and Google link atomically when
-no user matches. `google_signup_role` selects the new user's role and falls back
-to `default_user_role` when unset. The effective signup role must not be
-admin-equivalent. Production also requires
-`google_allow_signup_in_production=True`.
-
 Google-provisioned users:
 
 - use the verified, lower-cased Google email and set `is_verified=True`
@@ -351,6 +397,10 @@ Google-provisioned users:
 - an operator can set a password with the `user-passwd` CLI to add password
   login later
 - do not copy the Google profile picture into `avatar_url`
+
+The signup role is used only when the mount provisions a new user. A user
+resolved through an existing Google link or matching verified email keeps the
+role already stored on the account, including an admin role.
 
 Provisioning logs the new database user ID and role at INFO without logging the
 email or Google subject. Concurrent first sign-ins retry uniqueness conflicts
@@ -373,21 +423,25 @@ These detail strings are stable constants that consumers may branch on.
 
 Google sign-in failures increment the shared client-IP counter. A successful
 Google sign-in does not clear that broad counter; successful password login
-continues to clear only its narrow email+IP counter.
+continues to clear only its narrow email+IP counter. When a browser-facing BFF
+calls this endpoint, it must forward a sanitized client address from a trusted
+proxy or explicitly tune `login_rate_limit_max_failed_by_ip`; otherwise all
+users behind the BFF share one IP bucket. An unregistered account is not
+recorded as a failure when Google signup is enabled because it is provisioned
+instead.
 
 ## Google Authorization Code Sign-In
 
-When `google_client_secret` is configured, fast-domain additionally mounts:
+When a profile has an effective client secret (its own `client_secret`, or the
+shared `google_client_secret` fallback), fast-domain additionally mounts that
+profile's path followed by `/code`:
 
 ```text
-POST /auth/google/id-token/code
+POST {profile.path}/code
 ```
 
-Each Google signup profile with an effective client secret similarly mounts its
-exact profile path followed by `/code`. The legacy ID-token route remains
-available unchanged. Set `google_allowed_redirect_uris` to the exact redirect
-URI allowlist; profiles can override both `client_secret` and
-`allowed_redirect_uris`.
+Set `allowed_redirect_uris` on the profile, or the shared
+`google_allowed_redirect_uris` fallback, to the exact redirect URI allowlist.
 
 The code route exchanges the authorization code server-side at
 `google_token_endpoint` (default `https://oauth2.googleapis.com/token`) with a
@@ -409,84 +463,6 @@ Tests can fake authorization-code exchanges with
 handler receives the token endpoint URL and form data, returns an
 `httpx.Response`, and the helper returns the captured requests. This is the
 supported test seam; do not monkeypatch the route module's `httpx.AsyncClient`.
-
-Enable the endpoint in a project `config_hook.py`:
-
-```python
-import os
-
-
-def hook_config(config):
-    config.auth.enable = True
-    config.auth.google_enable = True
-    config.auth.google_allow_signup = True
-    config.auth.google_signup_role = "visitor"
-    config.auth.google_allow_signup_in_production = True
-    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
-    config.auth.google_allowed_domains = ["example.com"]
-    config.auth.google_require_nonce = True
-    config.auth.google_jwks_url = "https://www.googleapis.com/oauth2/v3/certs"
-    config.auth.google_jwks_cache_seconds = 3600
-    return config
-```
-
-`google_allowed_domains=[]` accepts accounts without an `hd` restriction.
-`google_require_nonce=True` requires the caller to provide the expected nonce
-and requires the token claim to match it. Google sign-in requires
-`auth.enable=True`, a non-empty `google_client_id`, and an HTTPS
-`google_jwks_url` in every environment.
-
-Projects can also declare independent Google sign-in mounts:
-
-```python
-from fast_domain.auth.config import GoogleSignupProfile
-
-
-def hook_config(config):
-    config.auth.enable = True
-    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
-    config.auth.google_signup_profiles = [
-        GoogleSignupProfile(
-            path="/api/product/auth/google",
-            allow_signup=True,
-            signup_role="product-user",
-            allow_signup_in_production=True,
-        ),
-    ]
-    return config
-```
-
-Each profile path is the exact absolute `POST` path; it is not placed under
-`auth.base_path`. Paths must be non-empty and unique. When the legacy
-`google_enable` route is also enabled, a profile must not use
-`auth.base_path + "/google/id-token"`. Profiles are mounted even when
-`google_enable=False`, while the legacy route and its global settings remain
-unchanged.
-
-The profile `client_id` overrides `google_client_id` for that mount. When it is
-unset, the global client ID is used. Shared domain, nonce, JWKS, cookie, CSRF,
-JWT, and rate-limit settings still come from `auth`. Every signup-enabled
-profile needs its own `allow_signup_in_production=True` in production, and its
-effective signup role must not be admin-equivalent.
-
-The signup role is used only when the mount provisions a new user. A user
-resolved through an existing Google link or matching verified email keeps the
-role already stored on the account, including an admin role.
-
-`GoogleSignupProfile.tenant` (default `None`, meaning the default tenant)
-selects which mount the profile provisions and links accounts in; it must be
-the default tenant or a configured `TenantMount`, or startup validation
-raises. Tenant-scoped rows mean a foreign-surface account cannot reach a mount
-it does not belong to at all. See the
-[Tenants guide](./tenants.md#google-sign-in-per-tenant) for a two-tenant
-example.
-
-Google sign-in uses the shared client-IP failure counter, while successful
-sign-in does not clear that broad counter. When a browser-facing BFF calls this
-endpoint, it must forward a sanitized client address from a trusted proxy or
-explicitly tune `login_rate_limit_max_failed_by_ip`; otherwise all users behind
-the BFF share one IP bucket. An unregistered account is not recorded as a
-failure when Google signup is enabled because it is provisioned instead.
 
 The link model intentionally does not inherit from fastapi-users'
 `SQLAlchemyBaseOAuthAccountTable`. That table requires provider access-token
@@ -792,9 +768,8 @@ Required production settings:
 - public registration requires explicit opt-in:
   - `config.auth.allow_user_registration=True`
   - `config.auth.allow_user_registration_in_production=True`
-- Google signup requires explicit opt-in:
-  - `config.auth.google_allow_signup=True`
-  - `config.auth.google_allow_signup_in_production=True`
+- Google signup requires explicit opt-in per profile: each signup-enabled
+  `GoogleSignupProfile` needs its own `allow_signup_in_production=True`
 
 Recommended production baseline:
 

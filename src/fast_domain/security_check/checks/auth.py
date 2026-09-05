@@ -78,37 +78,29 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
 
-    signup_role = (
-        auth.google_signup_role
-        if auth.google_signup_role is not None
-        else auth.default_user_role
-    )
-    if auth.google_allow_signup:
-        results.append(
-            warn_result(
-                "google_allow_signup is enabled",
-                f"Effective Google signup role: {normalize_role(signup_role)}.",
-            )
-        )
-    else:
-        results.append(pass_result("google_allow_signup is disabled"))
-
-    if auth.google_allow_signup_in_production:
-        results.append(warn_result("google_allow_signup_in_production is enabled"))
-    else:
-        results.append(pass_result("google_allow_signup_in_production is disabled"))
-    if auth.google_enable:
-        results.append(
-            warn_result(
-                f"Google sign-in mount {auth.base_path}/google/id-token",
-                "Signup: "
-                f"{auth.google_allow_signup}; production opt-in: "
-                f"{auth.google_allow_signup_in_production}; effective signup role: "
-                f"{normalize_role(signup_role)}.",
-            )
-        )
+    if not auth.google_signup_profiles:
+        results.append(pass_result("google signup profiles", "no Google signup profiles configured"))
     for profile in auth.google_signup_profiles:
         profile_role = profile.effective_signup_role(auth)
+        if profile.allow_signup:
+            results.append(
+                warn_result(
+                    f"Google signup is enabled for {profile.path}",
+                    f"Effective Google signup role: {normalize_role(profile_role)}.",
+                )
+            )
+        else:
+            results.append(pass_result(f"Google signup is disabled for {profile.path}"))
+
+        if profile.allow_signup_in_production:
+            results.append(
+                warn_result(f"Google signup production opt-in is enabled for {profile.path}")
+            )
+        else:
+            results.append(
+                pass_result(f"Google signup production opt-in is disabled for {profile.path}")
+            )
+
         results.append(
             warn_result(
                 f"Google sign-in mount {profile.path}",

@@ -12,7 +12,11 @@ from fast_domain.auth.dependencies import require_admin, require_tenant
 from fast_domain.auth.google import GoogleIdentity
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.streaming import resolve_stream_auth_user
-from fast_domain.testing import authenticated_request, create_test_user_with_role
+from fast_domain.testing import (
+    authenticated_request,
+    create_test_user_with_role,
+    default_google_profile,
+)
 
 
 def _two_mount_app() -> FastAPI:
@@ -278,11 +282,10 @@ async def test_google_signup_profile_provisions_and_links_per_tenant(
     from fast_domain.auth.api.routes import create_auth_router
 
     test_config.auth.enable = True
-    test_config.auth.google_enable = True
-    test_config.auth.google_allow_signup = True
     test_config.auth.google_client_id = "global-client-id"
     test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
     test_config.auth.google_signup_profiles = [
+        default_google_profile(allow_signup=True),
         GoogleSignupProfile(
             path="/a/auth/google",
             allow_signup=True,

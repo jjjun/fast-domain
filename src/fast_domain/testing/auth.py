@@ -21,12 +21,34 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 if TYPE_CHECKING:
-    from fast_domain.auth.config import TenantMount
+    from fast_domain.auth.config import GoogleSignupProfile, TenantMount
 
 
 SessionDependency = Callable[[], Generator[Session, None, None]]
 AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
 GenericDependency = Callable[..., Any]
+
+
+def default_google_profile(**overrides: Any) -> "GoogleSignupProfile":
+    """Return a ``GoogleSignupProfile`` for the default tenant's legacy path.
+
+    The previous single Google ID token sign-in mount lived at
+    ``{base_path}/google/id-token`` on ``config.auth.tenant``, controlled by
+    now-removed ``AuthConfig`` fields. That mount is now just a profile at the
+    same path; tests that used to configure the legacy fields should put this
+    profile in ``config.auth.google_signup_profiles`` instead, passing
+    overrides such as ``allow_signup`` or ``signup_role``.
+    """
+    from fast_domain.auth.mounts import GoogleSignupProfile
+    from fast_domain.config import config
+
+    fields: dict[str, Any] = {
+        "path": f"{config.auth.base_path}/google/id-token",
+        "allow_signup": False,
+        "tenant": config.auth.tenant,
+    }
+    fields.update(overrides)
+    return GoogleSignupProfile(**fields)
 
 
 def mock_google_token_endpoint(

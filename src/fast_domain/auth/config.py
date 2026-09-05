@@ -91,10 +91,6 @@ class AuthConfig:
     allow_user_registration_in_production: bool = field(default=False)
 
     # Google ID token sign-in settings
-    google_enable: bool = field(default=False)
-    google_allow_signup: bool = field(default=False)
-    google_allow_signup_in_production: bool = field(default=False)
-    google_signup_role: str | None = field(default=None)
     google_client_id: str | None = field(default=None)
     google_client_secret: str | None = field(default=None)
     google_token_endpoint: str = field(default="https://oauth2.googleapis.com/token")

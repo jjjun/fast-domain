@@ -38,7 +38,6 @@ def _collect_google_profile_issues(
     """Profile path validity/uniqueness, tenant membership, roles, and opt-in."""
     issues: list[ConfigIssue] = []
     profile_paths: set[str] = set()
-    legacy_google_path = f"{auth.base_path}/google/id-token"
     known_tenant_names: set[str] = set()
     try:
         known_tenant_names.add(normalize_tenant(auth.tenant or ""))
@@ -90,14 +89,6 @@ def _collect_google_profile_issues(
                             f"{profile.path} (tenant={profile.tenant!r})",
                         )
                     )
-        if auth.google_enable and profile.path == legacy_google_path:
-            issues.append(
-                ConfigIssue(
-                    "google_profiles",
-                    "Google signup profile path collides with the legacy Google route: "
-                    f"{profile.path}",
-                )
-            )
         if not auth.enable:
             issues.append(
                 ConfigIssue(
@@ -150,66 +141,14 @@ def _collect_google_profile_issues(
 
 
 def _collect_google_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[ConfigIssue]:
-    """Legacy Google route settings: enable, client id, https endpoints, opt-in."""
+    """Google settings shared by every signup profile: https jwks_url, and an
+    https token_endpoint in production when any profile has an effective
+    client secret."""
     issues: list[ConfigIssue] = []
-    if auth.google_allow_signup and not auth.google_enable:
-        issues.append(
-            ConfigIssue(
-                "google",
-                "config.auth.google_enable must be True when "
-                "config.auth.google_allow_signup=True",
-            )
-        )
-    if auth.google_allow_signup:
-        from fast_domain.auth.manager import requires_admin_password_guard
-
-        signup_role = (
-            auth.google_signup_role
-            if auth.google_signup_role is not None
-            else auth.default_user_role
-        )
-        if requires_admin_password_guard(signup_role, auth.default_admin_role):
-            issues.append(
-                ConfigIssue(
-                    "google",
-                    "The effective Google signup role must not be admin-equivalent",
-                )
-            )
     has_code_mount_secret = bool(auth.google_client_secret) or any(
         profile.effective_client_secret(auth) for profile in auth.google_signup_profiles
     )
-    if auth.google_enable:
-        if not auth.enable:
-            issues.append(
-                ConfigIssue(
-                    "google",
-                    "config.auth.enable must be True when config.auth.google_enable=True",
-                )
-            )
-        if not auth.google_client_id or not auth.google_client_id.strip():
-            issues.append(
-                ConfigIssue(
-                    "google",
-                    "config.auth.google_client_id must be set when "
-                    "config.auth.google_enable=True",
-                )
-            )
-        if urlparse(auth.google_jwks_url).scheme.lower() != "https":
-            issues.append(ConfigIssue("google", "config.auth.google_jwks_url must use https"))
-        if auth.google_client_secret and auth.is_production_env(exec_env):
-            if not auth.google_allowed_redirect_uris:
-                issues.append(
-                    ConfigIssue(
-                        "google",
-                        "config.auth.google_allowed_redirect_uris must be set for Google code sign-in in production",
-                    )
-                )
-        if has_code_mount_secret and auth.is_production_env(exec_env):
-            if urlparse(auth.google_token_endpoint).scheme.lower() != "https":
-                issues.append(
-                    ConfigIssue("google", "config.auth.google_token_endpoint must use https")
-                )
-    elif auth.google_signup_profiles:
+    if auth.google_signup_profiles:
         if urlparse(auth.google_jwks_url).scheme.lower() != "https":
             issues.append(ConfigIssue("google", "config.auth.google_jwks_url must use https"))
         if has_code_mount_secret and (
@@ -217,16 +156,6 @@ def _collect_google_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[
             and urlparse(auth.google_token_endpoint).scheme.lower() != "https"
         ):
             issues.append(ConfigIssue("google", "config.auth.google_token_endpoint must use https"))
-
-    if auth.enable and auth.is_production_env(exec_env):
-        if auth.google_allow_signup and not auth.google_allow_signup_in_production:
-            issues.append(
-                ConfigIssue(
-                    "google",
-                    "config.auth.google_allow_signup=True requires "
-                    "config.auth.google_allow_signup_in_production=True in production",
-                )
-            )
     return issues
 
 

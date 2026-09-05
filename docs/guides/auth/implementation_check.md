@@ -202,6 +202,10 @@ Removed fields (no longer in `AuthConfig`):
 - `auth.backend` — 旧設計の名残。`enable_bearer` / `enable_cookie` に統一済み
 - `auth.enable_rbac` — 未実装のまま削除
 - `auth.require_email_verification` — 未実装のまま削除
+- four legacy Google sign-in toggle fields on `AuthConfig`, superseded by
+  `GoogleSignupProfile` — the single mount they controlled is now exactly a
+  profile at the same path; see the
+  [Authentication Guide](./README.md#google-sign-in)
 
 ## Dependency Usage
 

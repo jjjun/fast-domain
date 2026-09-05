@@ -107,8 +107,7 @@ def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch):
     assert statuses["auth is enabled in production"] == "FAIL"
     assert statuses["auth.cookie_secure is True"] == "FAIL"
     assert statuses["allow_user_registration is False"] == "FAIL"
-    assert statuses["google_allow_signup is disabled"] == "PASS"
-    assert statuses["google_allow_signup_in_production is disabled"] == "PASS"
+    assert statuses["google signup profiles"] == "PASS"
 
 
 def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch):
@@ -154,14 +153,19 @@ def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkey
 
 
 def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
+    path = "/auth/google/id-token"
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
-        google_enable=True,
         google_client_id="client-id",
-        google_allow_signup=True,
-        google_allow_signup_in_production=True,
-        google_signup_role="visitor",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path=path,
+                allow_signup=True,
+                allow_signup_in_production=True,
+                signup_role="visitor",
+            ),
+        ],
     )
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth.fast_domain_config",
@@ -171,11 +175,11 @@ def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
     results = check_auth_flags(_context())
     statuses = _statuses(results)
     signup_result = next(
-        result for result in results if result.label == "google_allow_signup is enabled"
+        result for result in results if result.label == f"Google signup is enabled for {path}"
     )
 
-    assert statuses["google_allow_signup is enabled"] == "WARN"
-    assert statuses["google_allow_signup_in_production is enabled"] == "WARN"
+    assert statuses[f"Google signup is enabled for {path}"] == "WARN"
+    assert statuses[f"Google signup production opt-in is enabled for {path}"] == "WARN"
     assert "visitor" in signup_result.detail
 
 

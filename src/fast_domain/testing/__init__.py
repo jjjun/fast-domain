@@ -48,6 +48,7 @@ from .auth import (
     auth_api_client,
     auth_client_factory,
     create_auth_test_client,
+    default_google_profile,
     mock_google_token_endpoint,
 )
 from .clients import (
@@ -75,6 +76,7 @@ __all__ = [
     "create_db_test_users_sync",
     "create_test_client",
     "create_test_user_with_role",
+    "default_google_profile",
     "get_auth_headers",
     "mock_google_token_endpoint",
     "test_client_factory",

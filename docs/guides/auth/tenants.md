@@ -91,8 +91,9 @@ silently sharing a cookie or audience between tenants.
 
 For the default mount, nothing changes: `POST /auth/login`, `POST
 /auth/logout`, `GET /auth/csrf`, `POST /auth/register` (when allowed), `GET
-/auth/me`, `PATCH /auth/profile`, the admin API, and the legacy Google route
-all work exactly as documented in the [Authentication Guide](./README.md).
+/auth/me`, `PATCH /auth/profile`, the admin API, and any Google signup
+profiles mounted on this tenant all work exactly as documented in the
+[Authentication Guide](./README.md).
 
 For each `TenantMount`, fast-domain mounts the same login/logout, CSRF,
 profile, and (when `allow_user_registration=True`) register routes under that

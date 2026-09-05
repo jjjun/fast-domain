@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from fast_domain.auth.google import GoogleIdentity
 from fast_domain.auth.rate_limit import reset_login_rate_limit_store
+from fast_domain.testing import default_google_profile
 
 
 @pytest.fixture(autouse=True)
@@ -35,16 +36,15 @@ def _configured_google_client(
     test_config,
     *,
     auth_overrides=None,
+    profile_overrides=None,
 ):
     from fast_domain.auth.api.routes import create_auth_router
 
+    profile = default_google_profile(**(profile_overrides or {}))
     auth_config = {
         "secret_key": "google-auth-test-secret-with-32-bytes",
-        "google_enable": True,
-        "google_allow_signup": False,
-        "google_allow_signup_in_production": False,
-        "google_signup_role": None,
         "google_client_id": "google-client-id",
+        "google_signup_profiles": [profile],
         "enable_cookie": False,
         **(auth_overrides or {}),
     }
@@ -68,8 +68,6 @@ def _configured_google_profile_client(
 
     auth_config = {
         "secret_key": "google-auth-test-secret-with-32-bytes",
-        "google_enable": False,
-        "google_allow_signup": False,
         "google_client_id": "global-google-client-id",
         "google_signup_profiles": profiles,
         "enable_cookie": False,

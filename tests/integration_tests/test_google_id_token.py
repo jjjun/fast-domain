@@ -208,9 +208,9 @@ async def test_google_signup_creates_verified_user_and_link(
     client = _configured_google_client(
         auth_client_factory,
         test_config,
-        auth_overrides={
-            "google_allow_signup": True,
-            "google_signup_role": " visitor ",
+        profile_overrides={
+            "allow_signup": True,
+            "signup_role": " visitor ",
         },
     )
 
@@ -262,10 +262,10 @@ async def test_google_signup_uses_role_and_display_name_fallbacks(
     client = _configured_google_client(
         auth_client_factory,
         test_config,
-        auth_overrides={
-            "default_user_role": "member",
-            "google_allow_signup": True,
-            "google_signup_role": signup_role,
+        auth_overrides={"default_user_role": "member"},
+        profile_overrides={
+            "allow_signup": True,
+            "signup_role": signup_role,
         },
     )
 
@@ -294,7 +294,7 @@ async def test_google_signup_repeat_sign_in_does_not_create_duplicates(
     client = _configured_google_client(
         auth_client_factory,
         test_config,
-        auth_overrides={"google_allow_signup": True},
+        profile_overrides={"allow_signup": True},
     )
 
     first = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -357,7 +357,7 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
     client = _configured_google_client(
         auth_client_factory,
         test_config,
-        auth_overrides={"google_allow_signup": True},
+        profile_overrides={"allow_signup": True},
     )
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -392,7 +392,7 @@ async def test_google_verification_failure_never_creates_signup_user(
     client = _configured_google_client(
         auth_client_factory,
         test_config,
-        auth_overrides={"google_allow_signup": True},
+        profile_overrides={"allow_signup": True},
     )
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -520,7 +520,7 @@ async def test_google_sign_in_matches_login_response_and_sets_cookies(
     assert client.cookies.get(test_config.auth.csrf_cookie_name) == data["csrf_token"]
 
 
-def test_google_route_is_absent_when_disabled(
+def test_google_route_is_absent_without_a_configured_profile(
     auth_client_factory,
     test_config,
 ):
@@ -528,7 +528,6 @@ def test_google_route_is_absent_when_disabled(
 
     test_config.auth.enable = True
     test_config.auth.secret_key = "google-auth-test-secret-with-32-bytes"
-    test_config.auth.google_enable = False
     app = FastAPI()
     app.include_router(create_auth_router())
     client = auth_client_factory(app)

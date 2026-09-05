@@ -38,11 +38,6 @@ def run_auth_doctor(
     algorithm = (auth.algorithm or "").upper()
     is_asymmetric = is_asymmetric_jwt_algorithm(algorithm)
     is_production = auth.is_production_env(config.exec_env)
-    google_signup_role = (
-        auth.google_signup_role
-        if auth.google_signup_role is not None
-        else auth.default_user_role
-    )
 
     _add(
         diagnostics,
@@ -51,24 +46,6 @@ def run_auth_doctor(
         "auth is enabled" if auth.enable else "auth is disabled",
     )
     _add(diagnostics, "ok", "algorithm", f"algorithm is {auth.algorithm}")
-    _add(
-        diagnostics,
-        "warn" if auth.google_allow_signup else "ok",
-        "google_allow_signup",
-        (
-            "Google account signup is enabled with effective role "
-            f"{normalize_role(google_signup_role)} at "
-            f"{auth.base_path}/google/id-token; production opt-in is "
-            f"{auth.google_allow_signup_in_production}"
-            if auth.google_allow_signup
-            else (
-                "Google account signup is disabled at "
-                f"{auth.base_path}/google/id-token; effective role is "
-                f"{normalize_role(google_signup_role)}; production opt-in is "
-                f"{auth.google_allow_signup_in_production}"
-            )
-        ),
-    )
     for profile in auth.google_signup_profiles:
         profile_role = profile.effective_signup_role(auth)
         _add(
@@ -192,16 +169,6 @@ def run_auth_doctor(
             "production registration setting is explicit"
             if not auth.allow_user_registration or auth.allow_user_registration_in_production
             else "production public registration requires explicit opt-in",
-        )
-        _add(
-            diagnostics,
-            "ok"
-            if not auth.google_allow_signup or auth.google_allow_signup_in_production
-            else "fail",
-            "google_signup",
-            "production Google signup setting is explicit"
-            if not auth.google_allow_signup or auth.google_allow_signup_in_production
-            else "production Google signup requires explicit opt-in",
         )
         for profile in auth.google_signup_profiles:
             _add(

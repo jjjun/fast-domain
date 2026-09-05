@@ -244,29 +244,18 @@ def test_tenant_mount_registration_production_opt_in_is_accepted():
     assert collect_auth_config_issues(config, exec_env="production") == []
 
 
-# --- google (legacy Google route settings) ---
-
-
-@pytest.mark.parametrize("exec_env", ["test", "development", "production"])
-def test_google_sign_in_requires_client_id_in_every_environment(exec_env):
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_enable=True,
-    )
-
-    issues = collect_auth_config_issues(config, exec_env=exec_env)
-
-    assert any("google_client_id" in message for message in _messages(issues, "google"))
+# --- google (settings shared by every signup profile) ---
 
 
 def test_google_sign_in_requires_https_jwks_url():
     config = AuthConfig(
         enable=True,
         secret_key="test-secret",
-        google_enable=True,
         google_client_id="client-id",
         google_jwks_url="http://example.com/jwks",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
+        ],
     )
 
     issues = collect_auth_config_issues(config, exec_env="test")
@@ -274,91 +263,10 @@ def test_google_sign_in_requires_https_jwks_url():
     assert any("google_jwks_url" in message for message in _messages(issues, "google"))
 
 
-def test_google_sign_in_requires_auth_to_be_enabled():
-    config = AuthConfig(
-        enable=False,
-        google_enable=True,
-        google_client_id="client-id",
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="test")
-
-    assert any("auth.enable" in message for message in _messages(issues, "google"))
-
-
-def test_google_signup_requires_google_sign_in_to_be_enabled():
-    config = AuthConfig(
-        google_allow_signup=True,
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="test")
-
-    assert any("google_enable" in message for message in _messages(issues, "google"))
-
-
-def test_google_signup_rejects_admin_equivalent_role():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_enable=True,
-        google_client_id="client-id",
-        google_allow_signup=True,
-        google_signup_role="admin",
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="test")
-
-    assert any("admin-equivalent" in message for message in _messages(issues, "google"))
-
-
-def test_google_signup_requires_explicit_production_opt_in():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_enable=True,
-        google_client_id="client-id",
-        google_allow_signup=True,
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="production")
-
-    assert any(
-        "google_allow_signup_in_production" in message for message in _messages(issues, "google")
-    )
-
-
-def test_google_signup_production_opt_in_is_accepted():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_enable=True,
-        google_client_id="client-id",
-        google_allow_signup=True,
-        google_allow_signup_in_production=True,
-    )
-
-    assert collect_auth_config_issues(config, exec_env="production") == []
-
-
-def test_google_code_sign_in_requires_redirect_uris_in_production():
-    config = AuthConfig(
-        enable=True,
-        secret_key="test-secret",
-        google_enable=True,
-        google_client_id="client-id",
-        google_client_secret="client-secret",
-    )
-
-    issues = collect_auth_config_issues(config, exec_env="production")
-
-    assert any("allowed_redirect_uris" in message for message in _messages(issues, "google"))
-
-
 def test_google_code_sign_in_requires_https_token_endpoint_in_production():
     config = AuthConfig(
         enable=True,
         secret_key="test-secret",
-        google_enable=True,
         google_client_id="client-id",
         google_token_endpoint="http://oauth.example.com/token",
         google_signup_profiles=[
@@ -471,20 +379,38 @@ def test_google_signup_profile_paths_must_be_unique():
     )
 
 
-def test_google_signup_profile_rejects_legacy_path_collision():
+def test_google_signup_profile_may_use_the_former_legacy_path():
     config = AuthConfig(
         enable=True,
         secret_key="test-secret",
-        google_enable=True,
         google_client_id="client-id",
         google_signup_profiles=[
             GoogleSignupProfile(path="/auth/google/id-token", allow_signup=False),
         ],
     )
 
-    issues = collect_auth_config_issues(config, exec_env="test")
+    assert collect_auth_config_issues(config, exec_env="test") == []
 
-    assert any("collides" in message for message in _messages(issues, "google_profiles"))
+
+def test_google_signup_profile_requires_redirect_uris_in_production():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=False,
+                client_secret="profile-client-secret",
+            ),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    assert any(
+        "allowed_redirect_uris" in message for message in _messages(issues, "google_profiles")
+    )
 
 
 def test_google_signup_profile_rejects_admin_equivalent_role():

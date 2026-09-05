@@ -31,31 +31,16 @@ def build_auth_status(config: Any) -> dict[str, Any]:
     auth = config.auth
     fingerprint = get_public_key_fingerprint(auth.public_key)
     recommended_key_dir = default_auth_key_dir(config) if config.data_path else None
-    google_signup_role = (
-        auth.google_signup_role
-        if auth.google_signup_role is not None
-        else auth.default_user_role
-    )
-    google_signup_mounts = []
-    if auth.google_enable:
-        google_signup_mounts.append(
-            {
-                "path": f"{auth.base_path}/google/id-token",
-                "allow_signup": auth.google_allow_signup,
-                "allow_signup_in_production": auth.google_allow_signup_in_production,
-                "effective_signup_role": normalize_role(google_signup_role),
-            }
-        )
-    for profile in auth.google_signup_profiles:
-        profile_role = profile.effective_signup_role(auth)
-        google_signup_mounts.append(
-            {
-                "path": profile.path,
-                "allow_signup": profile.allow_signup,
-                "allow_signup_in_production": profile.allow_signup_in_production,
-                "effective_signup_role": normalize_role(profile_role),
-            }
-        )
+    google_signup_mounts = [
+        {
+            "path": profile.path,
+            "tenant": profile.effective_tenant(auth),
+            "allow_signup": profile.allow_signup,
+            "allow_signup_in_production": profile.allow_signup_in_production,
+            "effective_signup_role": normalize_role(profile.effective_signup_role(auth)),
+        }
+        for profile in auth.google_signup_profiles
+    ]
 
     return {
         "exec_env": config.exec_env,
@@ -85,9 +70,6 @@ def build_auth_status(config: Any) -> dict[str, Any]:
         "cookie_secure": auth.cookie_secure,
         "allow_user_registration": auth.allow_user_registration,
         "allow_user_registration_in_production": auth.allow_user_registration_in_production,
-        "google_allow_signup": auth.google_allow_signup,
-        "google_allow_signup_in_production": auth.google_allow_signup_in_production,
-        "google_signup_effective_role": normalize_role(google_signup_role),
         "google_signup_mounts": google_signup_mounts,
     }
 

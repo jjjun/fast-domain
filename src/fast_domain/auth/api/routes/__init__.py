@@ -37,22 +37,6 @@ def create_auth_router() -> APIRouter:
 
     default_mount = get_auth_mount()
     auth_router = _build_mount_router(default_mount)
-    if auth_config.google_enable:
-        auth_router.include_router(
-            create_google_router(
-                default_mount,
-                path="/google/id-token",
-                allow_signup=auth_config.google_allow_signup,
-                signup_role=(
-                    auth_config.google_signup_role
-                    if auth_config.google_signup_role is not None
-                    else auth_config.default_user_role
-                ),
-                client_id=auth_config.google_client_id,
-                client_secret=auth_config.google_client_secret,
-                allowed_redirect_uris=auth_config.google_allowed_redirect_uris,
-            )
-        )
     auth_router.include_router(create_admin_router())
     root_router.include_router(auth_router)
 

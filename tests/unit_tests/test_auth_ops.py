@@ -64,28 +64,14 @@ def test_status_does_not_include_secret_material():
     assert "SECRET BODY" not in lines
 
 
-def test_status_reports_google_signup_configuration():
+def test_status_enumerates_google_signup_profile_mounts():
     config = _config(
         default_user_role="member",
-        google_allow_signup=True,
-        google_allow_signup_in_production=True,
-        google_signup_role=None,
-    )
-
-    status = build_auth_status(config)
-
-    assert status["google_allow_signup"] is True
-    assert status["google_allow_signup_in_production"] is True
-    assert status["google_signup_effective_role"] == "member"
-
-
-def test_status_enumerates_legacy_and_profile_google_mounts():
-    config = _config(
-        base_path="/auth",
-        default_user_role="member",
-        google_enable=True,
-        google_allow_signup=False,
         google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/auth/google/id-token",
+                allow_signup=False,
+            ),
             GoogleSignupProfile(
                 path="/product/auth/google",
                 allow_signup=True,
@@ -100,12 +86,14 @@ def test_status_enumerates_legacy_and_profile_google_mounts():
     assert status["google_signup_mounts"] == [
         {
             "path": "/auth/google/id-token",
+            "tenant": "default",
             "allow_signup": False,
             "allow_signup_in_production": False,
             "effective_signup_role": "member",
         },
         {
             "path": "/product/auth/google",
+            "tenant": "default",
             "allow_signup": True,
             "allow_signup_in_production": True,
             "effective_signup_role": "product-user",
@@ -176,22 +164,27 @@ def test_doctor_reports_production_cookie_failure():
     assert "[fail] cookie_secure" in formatted
 
 
-def test_doctor_reports_google_signup_role_and_production_opt_in():
+def test_doctor_reports_google_signup_profile_role_and_production_opt_in():
     config = _config(
         algorithm="HS256",
         secret_key="prod-secret",
-        google_allow_signup=True,
-        google_allow_signup_in_production=False,
-        google_signup_role="visitor",
+        google_signup_profiles=[
+            GoogleSignupProfile(
+                path="/product/auth/google",
+                allow_signup=True,
+                allow_signup_in_production=False,
+                signup_role="visitor",
+            ),
+        ],
     )
     config.exec_env = "production"
 
     diagnostics = run_auth_doctor(config)
     formatted = "\n".join(format_diagnostics(diagnostics))
 
-    assert "[warn] google_allow_signup: Google account signup is enabled" in formatted
+    assert "[warn] google_signup_mount /product/auth/google: Google account signup is enabled" in formatted
     assert "effective role visitor" in formatted
-    assert "[fail] google_signup" in formatted
+    assert "[fail] google_signup /product/auth/google" in formatted
 
 
 def test_doctor_enumerates_google_signup_profiles():
