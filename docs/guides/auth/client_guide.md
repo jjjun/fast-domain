@@ -316,4 +316,4 @@ export interface AdminUserUpdateRequest {
 - [Default User Creation](./default_user_creation.md)
 - [Testing Guide](../testing/README.md)
 
-Last updated: 2026-03-30
+Last updated: 2026-09-05

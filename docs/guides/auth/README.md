@@ -4,11 +4,20 @@
 
 ## Main Components
 
-- config: `src/fast_domain/auth/config.py`
-- backend: `src/fast_domain/auth/backend.py`
-- dependencies: `src/fast_domain/auth/dependencies.py`
-- API: `src/fast_domain/auth/api/routes/`
+- config: `src/fast_domain/auth/config.py` (dataclass), `mounts.py`
+  (`TenantMount`, `GoogleSignupProfile`, mount resolution), `validation.py`
+  (structured production-safety checks)
+- backend: `src/fast_domain/auth/backend.py` (per-mount registry, JWT strategy
+  cache, cookie helpers)
+- dependencies: `src/fast_domain/auth/dependencies.py`; role hierarchy in `roles.py`
+- manager and user database: `src/fast_domain/auth/manager.py`
+- API: `src/fast_domain/auth/api/routes/`; Google identity resolution and
+  provisioning in `google_signin.py`, token verification in `google.py`
 - models: `src/fast_domain/auth/models.py`
+- login rate limiting: `rate_limit.py` and `rate_limit_store.py`
+- CSRF: `csrf.py` and `middleware.py`
+- stream-safe auth: `streaming.py`
+- operator tooling: `ops/` package, `scripts/`, `tasks/auth.py`
 
 ## Core Endpoints
 
@@ -864,6 +873,9 @@ regardless of any configured `config.auth.tenant_mounts`.
   `require_tenant(tenant)` with the allowlist semantics of
   `require_any_role(...)`; `include_admin` defaults to `False` here because
   tenant surfaces have no admins
+- `get_optional_user_for(tenant)` — the tenant-scoped counterpart of
+  `get_optional_user`; returns `None` for anonymous, invalid-token, and
+  inactive requests on that tenant's mount
 
 See the [Tenants guide](./tenants.md#require_tenant-and-require_tenant_role)
 for usage on application routers.

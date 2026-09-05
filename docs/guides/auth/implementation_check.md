@@ -1,6 +1,6 @@
 # Authentication Implementation Check
 
-Last updated: 2026-05-07
+Last updated: 2026-09-05
 
 ## Current Structure
 
@@ -179,8 +179,14 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.cookie_secure`
 - `auth.cookie_httponly`
 - `auth.cookie_samesite`
+- `auth.csrf_enabled`
+- `auth.csrf_cookie_name`
+- `auth.csrf_trusted_origins`
+- `auth.csrf_token_ttl_seconds`
+- `auth.csrf_trust_forwarded_origin`
 - `auth.default_user_role`
 - `auth.allow_user_registration`
+- `auth.allow_user_registration_in_production`
 - `auth.login_rate_limit_enabled`
 - `auth.login_rate_limit_window_seconds`
 - `auth.login_rate_limit_max_failed_by_email`
@@ -196,6 +202,15 @@ These endpoints are protected by `require_admin()` and therefore follow role-bas
 - `auth.base_path`
 - `auth.tenant`
 - `auth.tenant_mounts` — list of `TenantMount`; see [Tenants guide](./tenants.md)
+- `auth.google_client_id`
+- `auth.google_client_secret`
+- `auth.google_token_endpoint`
+- `auth.google_allowed_redirect_uris`
+- `auth.google_allowed_domains`
+- `auth.google_require_nonce`
+- `auth.google_jwks_url`
+- `auth.google_jwks_cache_seconds`
+- `auth.google_signup_profiles` — list of `GoogleSignupProfile`; the only way to mount Google sign-in
 
 Removed fields (no longer in `AuthConfig`):
 
@@ -218,6 +233,10 @@ Removed fields (no longer in `AuthConfig`):
 - `get_optional_user`
   - optional auth flows such as media delivery
   - returns `None` for anonymous, invalid-token, and inactive-user requests
+- `require_any_role(...)`
+  - explicit role allowlist on the default mount; admin allowed implicitly unless `include_admin=False`
+- `get_optional_user_for(tenant)`
+  - tenant-scoped counterpart of `get_optional_user`
 - `require_tenant(tenant)`
   - `tenant` の auth mount 経由で認証された active ユーザーを要求する。tenant 不一致は `403 TENANT_MISMATCH`
 - `require_tenant_role(tenant, *roles, include_admin=False)`
@@ -287,6 +306,12 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/unit_tests/test_auth_schemas.py`
 - `tests/unit_tests/test_auth_rate_limit.py`
 - `tests/unit_tests/test_auth_backend.py`
+- `tests/unit_tests/test_auth_config.py`
+- `tests/unit_tests/test_auth_validation.py`
+- `tests/unit_tests/test_auth_dependencies.py`
+- `tests/unit_tests/test_auth_jwt.py`
+- `tests/unit_tests/test_auth_google.py`
+- `tests/unit_tests/test_auth_ops.py`
 - `tests/integration_tests/test_auth_login.py`
 - `tests/integration_tests/test_auth_admin_api.py`
 - `tests/integration_tests/test_auth_tenant_isolation.py`
@@ -296,6 +321,12 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/integration_tests/test_cookie_auth.py`
 - `tests/integration_tests/test_optional_auth.py`
 - `tests/integration_tests/test_create_admin_command.py`
+- `tests/integration_tests/test_user_passwd_command.py`
+- `tests/integration_tests/test_auth_tenant_mounts.py`
+- `tests/integration_tests/test_auth_role_dependencies.py`
+- `tests/integration_tests/test_cookie_csrf.py`
+- `tests/integration_tests/test_streaming_auth.py`
+- `tests/integration_tests/test_auth_client_factory_async.py`
 
 ## Current Profile Fields
 
