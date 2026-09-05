@@ -94,6 +94,27 @@ def test_create_admin(db_test, test_config):
     )
 ```
 
+## Interactive Script
+
+`python -m fast_domain.auth.scripts.create_admin` runs the same creation path
+interactively, prompting for `--email` / `--password` when they are omitted:
+
+```bash
+uv run python -m fast_domain.auth.scripts.create_admin --tenant acme --role editor
+```
+
+Flags:
+
+- `--email`: prompted when omitted.
+- `--password`: prompted (via `getpass`, with confirmation) when omitted.
+- `--display-name`: optional display name.
+- `--tenant`: defaults to `config.auth.tenant`.
+- `--role`: defaults to `config.auth.default_admin_role`.
+
+This is also reachable through `uv run invoke create-admin`, which forwards
+only `--email` / `--password` / `--display-name` (not `--tenant` / `--role`);
+see [the invoke guide](../invoke/README.md) for the full operator task list.
+
 ## Implementation Locations
 
 - Script: `src/fast_domain/auth/scripts/create_admin.py`

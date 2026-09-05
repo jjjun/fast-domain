@@ -1,46 +1,5 @@
-"""FastAPI testing utilities for sharing a repom test session.
-
-This module provides testing utilities for fast-domain projects:
-
-Basic Testing:
-    - create_test_client: Create TestClient with sync DB session
-    - test_client_factory: Factory fixture for sync clients
-    - api_client: Default app client (sync)
-
-Authenticated Testing:
-    - create_auth_test_client: Create TestClient with auth enabled
-    - auth_client_factory: Factory fixture for auth clients
-    - auth_api_client: Default app client with auth (async)
-
-Helper Functions:
-    - get_auth_headers: Generate auth headers from token
-    - create_test_user_with_role: Create user and get token
-    - authenticated_request: Make authenticated HTTP request
-
-Examples:
-    Basic CRUD testing::
-
-        def test_list_users(api_client):
-            response = api_client.get("/users")
-            assert response.status_code == 200
-
-    Authenticated testing::
-
-        def test_get_current_user(auth_api_client):
-            # Create user and get token
-            auth_data = create_test_user_with_role(
-                auth_api_client,
-                role=UserRole.ADMIN
-            )
-
-            # Make authenticated request
-            response = authenticated_request(
-                auth_api_client,
-                "GET",
-                "/auth/me",
-                auth_data["access_token"]
-            )
-            assert response.status_code == 200
+"""Sync ``TestClient`` helpers: ``create_test_client`` and the
+``test_client_factory`` / ``api_client`` fixtures.
 """
 
 from __future__ import annotations

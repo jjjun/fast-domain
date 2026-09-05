@@ -7,21 +7,48 @@ Last updated: 2026-05-07
 ### Core auth
 - User model: `src/fast_domain/auth/models.py`
 - schemas: `src/fast_domain/auth/schemas.py`
+- role hierarchy: `src/fast_domain/auth/roles.py`
+  - `ROLE_RANK` is the single role-hierarchy definition; `role_satisfies(user_role,
+    required_role)` implements the threshold check
+  - `User.has_role` and `StreamAuthUser.has_role` both delegate to `role_satisfies`
+    after normalizing a `UserRole` argument to its string value
+  - `is_admin_equivalent_role(role, default_admin_role)` lives here; a
+    backward-compatible wrapper remains importable from
+    `fast_domain.auth.normalization`
+- mounts: `src/fast_domain/auth/mounts.py`
+  - `GoogleSignupProfile`, `TenantMount`, `ResolvedAuthMount`, and the
+    `resolve_default_mount` / `resolve_tenant_mount` / `resolve_all_mounts` /
+    `find_tenant_mount` / `resolve_mount_for_path` / `resolve_mount` module
+    functions that take an `AuthConfig`
+  - `AuthConfig`'s same-named methods are one-line delegations to these
+    functions; `GoogleSignupProfile` / `TenantMount` stay importable from
+    `fast_domain.auth.config` through a re-export
 - backend: `src/fast_domain/auth/backend.py`
   - `configure_auth()` rebuilds a per-mount registry (default tenant plus every
     `config.auth.tenant_mounts` entry) into `AuthMount` runtime bindings
+  - `AuthMount` composes a `ResolvedAuthMount` (as `.settings`) with the
+    per-mount callables; its `tenant` / `base_path` / `cookie_name` /
+    `csrf_cookie_name` / `allow_user_registration` / `default_user_role` /
+    `login_endpoint` / `logout_endpoint` / `token_url` are read-only property
+    passthroughs to `.settings` rather than duplicated fields
   - `get_auth_mount(tenant=None)` returns one mount's runtime bindings
   - `get_current_active_user_for(tenant)` / `get_current_optional_user_for(tenant)`
     return stable, tenant-bound dependencies (mirrors the default-tenant
     `current_active_user` / `current_user_optional` module functions)
   - `get_jwt_strategy(tenant=None)` is cached per tenant; `apply_login_cookie(...,
-    mount)` / `clear_auth_cookie(..., mount)` take the mount and use its cookie name
+    mount)` / `clear_auth_cookie(..., mount)` and `apply_csrf_cookie(...,
+    mount)` / `clear_csrf_cookie(..., mount)` take the mount and use its
+    cookie names — the only `set_cookie` / `delete_cookie` call sites in
+    `fast_domain.auth`
   - `iter_auth_mounts()` / `find_auth_mount_for_path(path)` read the mount
     registry built by `configure_auth()`; `CookieCSRFMiddleware` uses these
     instead of re-resolving `config.auth` on every request
 - config: `src/fast_domain/auth/config.py`
   - `AuthConfig.validate_production_safety()` is a thin wrapper over
     `fast_domain.auth.validation.collect_auth_config_issues()`
+- runtime config access: `src/fast_domain/auth/_config.py`
+  - `load_auth_runtime()` returns the global `AuthRuntimeConfig` or raises;
+    every call site treats a missing/broken config as fatal (no silent default)
 - validation: `src/fast_domain/auth/validation.py`
   - splits the production-safety checks into one function per category
     (`secret`, `keys`, `transport`, `cookie`, `csrf`, `registration`, `google`,
@@ -32,11 +59,17 @@ Last updated: 2026-05-07
 - manager: `src/fast_domain/auth/manager.py`
   - `TenantScopedUserDatabase` — `SQLAlchemyUserDatabase` subclass scoping
     `get` / `get_by_email` / `create` to one tenant
+  - `build_user_manager(user_db)` — the single `UserManager(...)` construction
+    site, reading the runtime secret and password helper once
   - `get_user_db_for(tenant)` / `get_user_manager_for(tenant)` — factories
-    returning FastAPI dependencies bound to an explicit tenant
+    returning FastAPI dependencies bound to an explicit tenant, the latter
+    built on `build_user_manager`
   - `get_user_db` / `get_user_manager` — the default-tenant instances
-    (`config.auth.tenant`) used by every existing `Depends(get_user_manager)`
-    call site
+    (`config.auth.tenant`, resolved per call so a reconfigured tenant is
+    honored) used by every existing `Depends(get_user_manager)` call site;
+    `get_user_manager` still depends on `get_user_db` directly (rather than on
+    `get_user_manager_for`) so the test client's `get_user_db` override keeps
+    reaching it
 - rate limit: `src/fast_domain/auth/rate_limit.py`
 - API package: `src/fast_domain/auth/api/routes/`
   - router assembly: `src/fast_domain/auth/api/routes/__init__.py`

@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import (
     AuthMount,
+    apply_csrf_cookie,
     apply_login_cookie,
     clear_auth_cookie,
+    clear_csrf_cookie,
     get_jwt_strategy,
 )
 from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
@@ -54,7 +56,7 @@ def create_login_router(mount: AuthMount) -> APIRouter:
         form_data: OAuth2PasswordRequestForm = Depends(),
         user_manager=Depends(mount.get_user_manager),
     ) -> TokenResponse | JSONResponse:
-        auth_config = load_auth_config_or_default().auth
+        auth_config = load_auth_runtime().auth
         rate_limit_subject = build_login_rate_limit_subject(
             request,
             form_data.username,
@@ -84,14 +86,7 @@ def create_login_router(mount: AuthMount) -> APIRouter:
         csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
         if csrf_token:
             response.headers[CSRF_HEADER_NAME] = csrf_token
-            response.set_cookie(
-                key=mount.csrf_cookie_name,
-                value=csrf_token,
-                max_age=auth_config.csrf_token_ttl_seconds,
-                httponly=False,
-                secure=auth_config.cookie_secure,
-                samesite=auth_config.cookie_samesite,
-            )
+            apply_csrf_cookie(response, csrf_token, mount)
 
         return TokenResponse(
             access_token=token,
@@ -108,14 +103,8 @@ def create_login_router(mount: AuthMount) -> APIRouter:
         description="Clears the auth cookie when cookie auth is enabled.",
     )
     async def logout(response: Response) -> LogoutResponse:
-        auth_config = load_auth_config_or_default().auth
         clear_auth_cookie(response, mount)
-        response.delete_cookie(
-            key=mount.csrf_cookie_name,
-            httponly=False,
-            secure=auth_config.cookie_secure,
-            samesite=auth_config.cookie_samesite,
-        )
+        clear_csrf_cookie(response, mount)
 
         return LogoutResponse(success=True, message="Successfully logged out")
 

@@ -9,7 +9,7 @@ from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.manager import get_user_manager_for
@@ -149,7 +149,7 @@ def create_admin_router() -> APIRouter:
             user.display_name = normalize_display_name(updates["display_name"])
         if "role" in updates:
             new_role = normalize_role(updates["role"])
-            auth_config = load_auth_config_or_default().auth
+            auth_config = load_auth_runtime().auth
             if is_admin_equivalent_role(
                 new_role, auth_config.default_admin_role
             ) and normalize_tenant(user.tenant) != normalize_tenant(auth_config.tenant):

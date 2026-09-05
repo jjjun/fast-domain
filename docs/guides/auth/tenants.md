@@ -203,6 +203,32 @@ editor_only = require_tenant_role("tokinuri", "editor")
 Unlike `require_any_role`, `include_admin` defaults to `False` here, because
 tenant surfaces have no admins — admin is a default-mount-only role.
 
+`get_optional_user_for(tenant)` is the tenant-scoped counterpart of
+`get_optional_user`: it wraps `backend.get_current_optional_user_for(tenant)`
+the same way `require_tenant(tenant)` wraps `get_current_active_user_for(tenant)`,
+so tenant surfaces have an optional-auth dependency, too:
+
+```python
+from fastapi import APIRouter, Depends
+
+from fast_domain.auth.dependencies import get_optional_user_for
+from fast_domain.auth.models import User
+
+router = APIRouter()
+
+get_tokinuri_optional_user = get_optional_user_for("tokinuri")
+
+
+@router.get("/tokinuri/items")
+async def list_items(user: User | None = Depends(get_tokinuri_optional_user)):
+    if user:
+        return get_items_for_user(user.id)
+    return get_public_items()
+```
+
+Like `get_optional_user`, it returns `None` for anonymous, invalid-token, and
+inactive-user requests rather than raising.
+
 `require_admin`, `get_current_user_with_role(...)`, `require_any_role(...)`,
 and `get_optional_user` remain bound to the default tenant; they are
 platform-mount dependencies, documented in the

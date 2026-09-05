@@ -17,7 +17,7 @@ from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import (
     is_admin_equivalent_role,
@@ -127,7 +127,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         request: Optional[Request] = None,
     ) -> User:
         """Create a user while applying fast-domain defaults."""
-        runtime = load_auth_config_or_default()
+        runtime = load_auth_runtime()
         auth_config = runtime.auth
 
         user_create.email = normalize_email(user_create.email)
@@ -168,26 +168,16 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         return await super().create(user_create, safe=safe, request=request)
 
 
-async def get_user_db(
-    session: AsyncSession = Depends(get_async_db_session),
-) -> AsyncGenerator[TenantScopedUserDatabase, None]:
-    """Yield the SQLAlchemy user database scoped to the default tenant."""
-    runtime = load_auth_config_or_default()
-    yield TenantScopedUserDatabase(session, User, normalize_tenant(runtime.auth.tenant))
-
-
-async def get_user_manager(user_db: TenantScopedUserDatabase = Depends(get_user_db)):
-    """Yield the configured user manager for the default tenant."""
-    runtime = load_auth_config_or_default()
+def build_user_manager(user_db: TenantScopedUserDatabase) -> UserManager:
+    """Build a ``UserManager`` bound to ``user_db``, reading the runtime secret and password helper."""
+    runtime = load_auth_runtime()
     secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
 
-    password_helper = get_password_helper()
-
-    yield UserManager(
+    return UserManager(
         user_db,
         reset_password_token_secret=secret,
         verification_token_secret=secret,
-        password_helper=password_helper,
+        password_helper=get_password_helper(),
     )
 
 
@@ -211,14 +201,26 @@ def get_user_manager_for(tenant: str):
         session: AsyncSession = Depends(get_async_db_session),
     ) -> UserManager:
         user_db = await user_db_dependency(session=session)
-        runtime = load_auth_config_or_default()
-        secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
-
-        return UserManager(
-            user_db,
-            reset_password_token_secret=secret,
-            verification_token_secret=secret,
-            password_helper=get_password_helper(),
-        )
+        return build_user_manager(user_db)
 
     return _get_user_manager
+
+
+async def get_user_db(
+    session: AsyncSession = Depends(get_async_db_session),
+) -> AsyncGenerator[TenantScopedUserDatabase, None]:
+    """Yield the SQLAlchemy user database scoped to the default tenant."""
+    runtime = load_auth_runtime()
+    default_user_db = get_user_db_for(runtime.auth.tenant)
+    yield await default_user_db(session=session)
+
+
+async def get_user_manager(user_db: TenantScopedUserDatabase = Depends(get_user_db)):
+    """Yield the configured user manager for the default tenant.
+
+    Kept as its own dependency (rather than delegating to
+    ``get_user_manager_for``) so that overriding ``get_user_db`` -- as the
+    test client does -- still reaches this dependency through the normal
+    FastAPI dependency-override chain.
+    """
+    yield build_user_manager(user_db)

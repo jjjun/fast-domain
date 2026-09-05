@@ -11,6 +11,8 @@ from repom.database import Base as RepomBase
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from fast_domain.auth.roles import role_satisfies
+
 
 class UserRole(str, Enum):
     """Application roles."""
@@ -57,15 +59,7 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         """Check whether the user satisfies the requested role."""
         if isinstance(required_role, UserRole):
             required_role = required_role.value
-
-        role_hierarchy = {
-            UserRole.ADMIN.value: 2,
-            UserRole.USER.value: 1,
-        }
-
-        user_level = role_hierarchy.get(self.role, 0)
-        required_level = role_hierarchy.get(required_role, 999)
-        return user_level >= required_level
+        return role_satisfies(self.role, required_role)
 
 
 class OAuthAccount(RepomBase):

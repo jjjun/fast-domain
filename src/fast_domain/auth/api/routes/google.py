@@ -15,8 +15,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.backend import AuthMount, apply_login_cookie, get_jwt_strategy
+from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth.backend import (
+    AuthMount,
+    apply_csrf_cookie,
+    apply_login_cookie,
+    get_jwt_strategy,
+)
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
 from fast_domain.auth.google import (
@@ -204,14 +209,7 @@ async def _complete_google_login(
     csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
     if csrf_token:
         response.headers[CSRF_HEADER_NAME] = csrf_token
-        response.set_cookie(
-            key=mount.csrf_cookie_name,
-            value=csrf_token,
-            max_age=auth_config.csrf_token_ttl_seconds,
-            httponly=False,
-            secure=auth_config.cookie_secure,
-            samesite=auth_config.cookie_samesite,
-        )
+        apply_csrf_cookie(response, csrf_token, mount)
     logger.debug("Google ID token sign-in succeeded", extra={"sub": identity.subject})
     return TokenResponse(
         access_token=token,
@@ -274,7 +272,7 @@ def create_google_router(
         response: Response,
         session: AsyncSession = Depends(get_async_db_session),
     ) -> TokenResponse | JSONResponse:
-        auth_config = load_auth_config_or_default().auth
+        auth_config = load_auth_runtime().auth
         rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
         rate_limit_decision = await check_login_rate_limit(
             rate_limit_subject,
@@ -337,7 +335,7 @@ def create_google_router(
             response: Response,
             session: AsyncSession = Depends(get_async_db_session),
         ) -> TokenResponse | JSONResponse:
-            auth_config = load_auth_config_or_default().auth
+            auth_config = load_auth_runtime().auth
             rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
             rate_limit_decision = await check_login_rate_limit(
                 rate_limit_subject,

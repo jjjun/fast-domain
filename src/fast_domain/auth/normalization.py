@@ -67,22 +67,15 @@ def normalize_email(email: str) -> str:
     return normalized
 
 
-_PLATFORM_ADMIN_ROLE = "admin"
-
-
 def is_admin_equivalent_role(role: str, default_admin_role: str | None) -> bool:
     """Return whether ``role`` is the platform admin role.
 
-    Mirrors ``User.has_role(UserRole.ADMIN)`` without constructing a probe
-    ``User``: a role is admin-equivalent when it matches the configured
-    ``default_admin_role`` or the literal "admin" role value, which
-    ``User.has_role``'s role hierarchy always ranks at the top regardless of
-    ``default_admin_role``.
+    Moved to ``fast_domain.auth.roles``; re-exported here (as a thin wrapper,
+    not a plain import, to avoid a circular import with ``roles.py`` which
+    itself depends on ``normalize_role`` above) for existing call sites.
     """
-    normalized_role = normalize_role(role)
-    normalized_default_admin_role = (
-        normalize_role(default_admin_role) if default_admin_role else _PLATFORM_ADMIN_ROLE
+    from fast_domain.auth.roles import (
+        is_admin_equivalent_role as _is_admin_equivalent_role,
     )
-    if normalized_role == normalized_default_admin_role:
-        return True
-    return normalized_role == _PLATFORM_ADMIN_ROLE
+
+    return _is_admin_equivalent_role(role, default_admin_role)

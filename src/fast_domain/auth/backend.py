@@ -17,7 +17,7 @@ from fastapi_users.authentication import (
     JWTStrategy,
 )
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.config import AuthConfig, ResolvedAuthMount
 from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
 from fast_domain.auth.manager import get_user_manager_for
@@ -31,28 +31,47 @@ logger = logging.getLogger(__name__)
 class AuthMount:
     """Runtime bindings for one auth mount, rebuilt by ``configure_auth()``."""
 
-    tenant: str
-    base_path: str
-    cookie_name: str
-    csrf_cookie_name: str
-    allow_user_registration: bool
-    default_user_role: str
+    settings: ResolvedAuthMount
     get_user_manager: Callable
     current_user: Callable
     current_active_user: Callable
     current_user_optional: Callable
 
     @property
+    def tenant(self) -> str:
+        return self.settings.tenant
+
+    @property
+    def base_path(self) -> str:
+        return self.settings.base_path
+
+    @property
+    def cookie_name(self) -> str:
+        return self.settings.cookie_name
+
+    @property
+    def csrf_cookie_name(self) -> str:
+        return self.settings.csrf_cookie_name
+
+    @property
+    def allow_user_registration(self) -> bool:
+        return self.settings.allow_user_registration
+
+    @property
+    def default_user_role(self) -> str:
+        return self.settings.default_user_role
+
+    @property
     def login_endpoint(self) -> str:
-        return f"{self.base_path}/login"
+        return self.settings.login_endpoint
 
     @property
     def logout_endpoint(self) -> str:
-        return f"{self.base_path}/logout"
+        return self.settings.logout_endpoint
 
     @property
     def token_url(self) -> str:
-        return f"{self.base_path.lstrip('/')}/login"
+        return self.settings.token_url
 
 
 _auth_backends: list[AuthenticationBackend] = []
@@ -121,7 +140,7 @@ async def current_user_optional(*args: Any, **kwargs: Any):
 
 def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
     """Return the current JWT strategy for a tenant mount (default: the default tenant)."""
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     auth_config = runtime.auth
     mount = auth_config.resolve_mount(tenant)
 
@@ -184,7 +203,7 @@ def get_jwt_strategy(tenant: str | None = None) -> JWTStrategy:
 
 def apply_login_cookie(response: Response, token: str, mount: AuthMount) -> None:
     """Set the auth cookie on a login response when cookie auth is enabled."""
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     auth_config = runtime.auth
     if not auth_config.enable_cookie:
         return
@@ -201,7 +220,7 @@ def apply_login_cookie(response: Response, token: str, mount: AuthMount) -> None
 
 def clear_auth_cookie(response: Response, mount: AuthMount) -> None:
     """Clear the auth cookie on a logout response when cookie auth is enabled."""
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     auth_config = runtime.auth
     if not auth_config.enable_cookie:
         return
@@ -209,6 +228,30 @@ def clear_auth_cookie(response: Response, mount: AuthMount) -> None:
     response.delete_cookie(
         key=mount.cookie_name,
         httponly=auth_config.cookie_httponly,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+    )
+
+
+def apply_csrf_cookie(response: Response, csrf_token: str, mount: AuthMount) -> None:
+    """Set the CSRF cookie for a signed CSRF token value."""
+    auth_config = load_auth_runtime().auth
+    response.set_cookie(
+        key=mount.csrf_cookie_name,
+        value=csrf_token,
+        max_age=auth_config.csrf_token_ttl_seconds,
+        httponly=False,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+    )
+
+
+def clear_csrf_cookie(response: Response, mount: AuthMount) -> None:
+    """Clear the CSRF cookie."""
+    auth_config = load_auth_runtime().auth
+    response.delete_cookie(
+        key=mount.csrf_cookie_name,
+        httponly=False,
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
     )
@@ -264,7 +307,7 @@ def configure_auth() -> FastAPIUsers[User, int]:
     global _mount_registry
     global _default_tenant_name
 
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     auth_config = runtime.auth
     auth_config.validate_production_safety(exec_env=runtime.exec_env)
     if (
@@ -287,12 +330,7 @@ def configure_auth() -> FastAPIUsers[User, int]:
         mount_backends[resolved.tenant] = backends
         mount_fastapi_users[resolved.tenant] = fastapi_users
         mount_registry[resolved.tenant] = AuthMount(
-            tenant=resolved.tenant,
-            base_path=resolved.base_path,
-            cookie_name=resolved.cookie_name,
-            csrf_cookie_name=resolved.csrf_cookie_name,
-            allow_user_registration=resolved.allow_user_registration,
-            default_user_role=resolved.default_user_role,
+            settings=resolved,
             get_user_manager=get_user_manager_for(resolved.tenant),
             current_user=fastapi_users.current_user(),
             current_active_user=fastapi_users.current_user(active=True),

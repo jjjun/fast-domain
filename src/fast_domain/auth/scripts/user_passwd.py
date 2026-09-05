@@ -14,11 +14,11 @@ def reset_user_password(
     """Reset a user's password."""
     from repom.database import _db_manager
 
-    from fast_domain.auth._config import load_auth_config_or_default
+    from fast_domain.auth._config import load_auth_runtime
     from fast_domain.auth.manager import get_password_helper
     from fast_domain.auth.normalization import normalize_email, normalize_tenant
 
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)
     normalized_email = normalize_email(email)
 

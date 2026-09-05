@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from fast_domain.auth.mounts import _audience_set, _base_path_overlaps
 from fast_domain.auth.normalization import normalize_tenant
 
 if TYPE_CHECKING:
@@ -29,18 +30,6 @@ class ConfigIssue:
     category: str
     message: str
     code: str | None = None
-
-
-def _audience_set(audience: str | list[str]) -> frozenset[str]:
-    return frozenset([audience] if isinstance(audience, str) else audience)
-
-
-def _base_path_overlaps(a: str, b: str) -> bool:
-    """Return True when ``a`` and ``b`` are equal or one is a path-segment prefix of the other."""
-    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
-    if not longer.startswith(shorter):
-        return False
-    return len(longer) == len(shorter) or longer[len(shorter)] == "/"
 
 
 def _collect_google_profile_issues(

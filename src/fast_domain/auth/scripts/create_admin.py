@@ -20,7 +20,7 @@ def create_admin_user(
     """Create an admin user."""
     from repom.database import _db_manager
 
-    from fast_domain.auth._config import load_auth_config_or_default
+    from fast_domain.auth._config import load_auth_runtime
     from fast_domain.auth.manager import get_password_helper
     from fast_domain.auth.normalization import (
         is_admin_equivalent_role,
@@ -28,7 +28,7 @@ def create_admin_user(
         normalize_tenant,
     )
 
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     auth_config = runtime.auth
 
     if not auth_config.enable:
@@ -136,40 +136,27 @@ def _create_user_in_session(
 
 def create_admin_user_sync(tenant: str | None = None) -> None:
     """CLI entrypoint for creating the default admin user."""
-    try:
-        from repom.utility import load_models
+    from fast_domain.auth.scripts import _cli
 
-        load_models(context="cli_create_admin")
-        print("Models loaded for create-admin CLI")
-    except ImportError:
-        pass
-    except Exception as exc:
-        print(f"Warning: Failed to load models: {exc}")
+    _cli.load_models_quietly("cli_create_admin")
 
-    from fast_domain.auth._config import load_auth_config_or_default
+    from fast_domain.auth._config import load_auth_runtime
 
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     email = auth_config.default_admin_email
     password = auth_config.default_admin_password
     role = auth_config.default_admin_role
 
-    try:
-        create_admin_user(
-            email=email,
-            password=password,
-            role=role,
-            tenant=tenant,
-        )
-    except ValueError as exc:
-        print(f"Error: {exc}")
-        print(f"  User '{email}' already exists. Skipping creation.")
-        raise SystemExit(1) from exc
-    except RuntimeError as exc:
-        print(f"Error: {exc}")
-        raise SystemExit(1) from exc
-    except Exception as exc:
-        print(f"Unexpected error: {exc}")
-        raise
+    def action() -> None:
+        try:
+            create_admin_user(email=email, password=password, role=role, tenant=tenant)
+        except ValueError:
+            print(f"  User '{email}' already exists. Skipping creation.")
+            raise
+
+    exit_code = _cli.run_cli(action)
+    if exit_code != 0:
+        raise SystemExit(exit_code)
 
 
 def build_parser():
@@ -183,6 +170,8 @@ def build_parser():
         "--password",
         help="Prefer the interactive prompt to avoid shell history.",
     )
+    parser.add_argument("--tenant", help="Defaults to config.auth.tenant.")
+    parser.add_argument("--role", help="Defaults to config.auth.default_admin_role.")
     return parser
 
 
@@ -195,17 +184,21 @@ def main(argv: list[str] | None = None) -> int:
     def action() -> None:
         _cli.load_models_quietly("create_admin_cli")
         _cli.ensure_auth_users_table()
+        from fast_domain.config import config
+
         email = _cli.prompt_email(args.email)
         password = _cli.prompt_password(args.password, label="admin password")
+        role = args.role if args.role else config.auth.default_admin_role
         create_admin_user(
             email=email,
             password=password,
-            role="admin",
+            role=role,
             display_name=args.display_name,
+            tenant=args.tenant,
         )
 
     return _cli.run_cli(action)
 
 
 if __name__ == "__main__":
-    create_admin_user_sync()
+    raise SystemExit(main())

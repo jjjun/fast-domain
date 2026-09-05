@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount, configure_auth, get_auth_mount
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 
@@ -32,7 +32,7 @@ def create_auth_router() -> APIRouter:
     """Create the authentication router."""
     configure_auth()
 
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     root_router = APIRouter()
 
     default_mount = get_auth_mount()

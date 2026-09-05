@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 from fastapi import Request
 
-from fast_domain.auth._config import load_auth_config_or_default
+from fast_domain.auth._config import load_auth_runtime
 
 CSRF_HEADER_NAME = "X-CSRF-Token"
 
@@ -25,7 +25,7 @@ def _urlsafe_decode(value: str) -> bytes:
 
 
 def _csrf_secret() -> bytes:
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     secret = auth_config.secret_key or auth_config.private_key
     if not secret:
         raise RuntimeError("CSRF protection requires configured authentication key material")
@@ -38,7 +38,7 @@ def _cookie_fingerprint(cookie_token: str) -> str:
 
 def issue_csrf_token(cookie_token: str) -> str:
     """Issue a short-lived token bound to the current authentication cookie."""
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     payload = {
         "cookie": _cookie_fingerprint(cookie_token),
         "expires": int(time.time()) + auth_config.csrf_token_ttl_seconds,
@@ -87,7 +87,7 @@ def validate_csrf_token(
 
 def request_origin(request: Request) -> str:
     """Return the request origin, honoring forwarded headers only when enabled."""
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     if auth_config.csrf_trust_forwarded_origin:
         forwarded = request.headers.get("forwarded")
         if forwarded:
@@ -123,7 +123,7 @@ def validate_request_origin(request: Request) -> bool:
     if origin is None:
         return False
 
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
     trusted_origins = {
         normalized
         for candidate in auth_config.csrf_trusted_origins

@@ -13,6 +13,7 @@ from fast_domain.auth.backend import (
     current_active_user,
     current_user_optional,
     get_current_active_user_for,
+    get_current_optional_user_for,
 )
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import normalize_role, normalize_tenant
@@ -131,24 +132,8 @@ def require_tenant_role(
     return _get_user
 
 
-def require_admin(user: User = Depends(get_current_active_user)) -> User:
-    """管理者権限を要求する依存関数
-
-    Args:
-        user: 現在のユーザ
-
-    Returns:
-        管理者ユーザ
-
-    Raises:
-        HTTPException: 403 管理者権限がない場合
-    """
-    if not user.has_role(UserRole.ADMIN):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin role required",
-        )
-    return user
+# require_admin shares get_current_user_with_role's threshold check for UserRole.ADMIN.
+require_admin = get_current_user_with_role(UserRole.ADMIN)
 
 
 async def get_optional_user(
@@ -186,3 +171,20 @@ async def get_optional_user(
           - get_optional_user: 認証任意、未認証・無効 token・inactive user は None
     """
     return user
+
+
+def get_optional_user_for(tenant: str):
+    """Return a dependency resolving ``tenant``'s current active user, or None.
+
+    Tenant-scoped counterpart to ``get_optional_user``, composed from
+    ``backend.get_current_optional_user_for(tenant)`` the same way
+    ``require_tenant(tenant)`` composes ``get_current_active_user_for(tenant)``.
+    """
+    tenant_dependency = get_current_optional_user_for(tenant)
+
+    async def _get_user(
+        user: Optional[User] = Depends(tenant_dependency),
+    ) -> Optional[User]:
+        return user
+
+    return _get_user

@@ -19,6 +19,7 @@ from fastapi import HTTPException, Request, status
 from fast_domain.auth.config import ResolvedAuthMount
 from fast_domain.auth.models import UserRole
 from fast_domain.auth.normalization import normalize_tenant
+from fast_domain.auth.roles import role_satisfies
 
 
 @dataclass(frozen=True)
@@ -40,21 +41,14 @@ class StreamAuthUser:
         """Check whether this detached user satisfies the requested role."""
         if isinstance(required_role, UserRole):
             required_role = required_role.value
-
-        role_hierarchy = {
-            UserRole.ADMIN.value: 2,
-            UserRole.USER.value: 1,
-        }
-        user_level = role_hierarchy.get(self.role, 0)
-        required_level = role_hierarchy.get(required_role, 999)
-        return user_level >= required_level
+        return role_satisfies(self.role, required_role)
 
 
 def extract_stream_auth_token(request: Request, mount: ResolvedAuthMount) -> str | None:
     """Extract a bearer or cookie token for ``mount``, honoring configured transports."""
-    from fast_domain.auth._config import load_auth_config_or_default
+    from fast_domain.auth._config import load_auth_runtime
 
-    auth_config = load_auth_config_or_default().auth
+    auth_config = load_auth_runtime().auth
 
     if auth_config.enable_bearer:
         header = request.headers.get("authorization")
@@ -124,32 +118,22 @@ async def resolve_stream_auth_user_optional(
     tenant: str | None = None,
 ) -> StreamAuthUser | None:
     """Resolve the request user for ``tenant``'s mount, returning detached data or ``None``."""
-    from fast_domain.auth._config import load_auth_config_or_default
+    from fast_domain.auth._config import load_auth_runtime
     from fast_domain.auth.backend import get_jwt_strategy
-    from fast_domain.auth.manager import (
-        TenantScopedUserDatabase,
-        UserManager,
-        get_password_helper,
-    )
+    from fast_domain.auth.manager import TenantScopedUserDatabase, build_user_manager
     from fast_domain.auth.models import User
 
-    runtime = load_auth_config_or_default()
+    runtime = load_auth_runtime()
     mount = runtime.auth.resolve_mount(tenant)
     token = extract_stream_auth_token(request, mount)
     if not token:
         return None
 
     strategy = get_jwt_strategy(mount.tenant)
-    secret = runtime.auth.get_runtime_secret_key(exec_env=runtime.exec_env)
 
     async with stream_auth_session_for_request(request) as session:
         user_db = TenantScopedUserDatabase(session, User, mount.tenant)
-        user_manager = UserManager(
-            user_db,
-            reset_password_token_secret=secret,
-            verification_token_secret=secret,
-            password_helper=get_password_helper(),
-        )
+        user_manager = build_user_manager(user_db)
         user = await strategy.read_token(token, user_manager)
         if user is None:
             return None

@@ -2,7 +2,17 @@
 
 from dataclasses import dataclass, field
 
-from fast_domain.auth.normalization import normalize_tenant
+from fast_domain.auth.mounts import (
+    GoogleSignupProfile,
+    ResolvedAuthMount,
+    TenantMount,
+)
+from fast_domain.auth.mounts import find_tenant_mount as _find_tenant_mount
+from fast_domain.auth.mounts import resolve_all_mounts as _resolve_all_mounts
+from fast_domain.auth.mounts import resolve_default_mount as _resolve_default_mount
+from fast_domain.auth.mounts import resolve_mount as _resolve_mount
+from fast_domain.auth.mounts import resolve_mount_for_path as _resolve_mount_for_path
+from fast_domain.auth.mounts import resolve_tenant_mount as _resolve_tenant_mount
 from fast_domain.auth.validation import ConfigIssue, collect_auth_config_issues
 
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
@@ -16,114 +26,6 @@ class AuthProductionConfigError(RuntimeError):
     def __init__(self, message: str, *, issues: list[ConfigIssue] | None = None) -> None:
         super().__init__(message)
         self.issues: list[ConfigIssue] = issues if issues is not None else []
-
-
-@dataclass
-class GoogleSignupProfile:
-    """Configuration for one exact-path Google ID token sign-in mount."""
-
-    path: str
-    allow_signup: bool
-    signup_role: str | None = None
-    client_id: str | None = None
-    client_secret: str | None = None
-    allowed_redirect_uris: list[str] | None = None
-    allow_signup_in_production: bool = False
-    tenant: str | None = None
-
-    def effective_client_id(self, auth: "AuthConfig") -> str | None:
-        return self.client_id if self.client_id is not None else auth.google_client_id
-
-    def effective_client_secret(self, auth: "AuthConfig") -> str | None:
-        return (
-            self.client_secret
-            if self.client_secret is not None
-            else auth.google_client_secret
-        )
-
-    def effective_allowed_redirect_uris(self, auth: "AuthConfig") -> list[str]:
-        return (
-            self.allowed_redirect_uris
-            if self.allowed_redirect_uris is not None
-            else auth.google_allowed_redirect_uris
-        )
-
-    def effective_signup_role(self, auth: "AuthConfig") -> str:
-        return self.signup_role if self.signup_role is not None else auth.default_user_role
-
-    def effective_tenant(self, auth: "AuthConfig") -> str:
-        return self.tenant if self.tenant is not None else auth.tenant
-
-
-@dataclass
-class TenantMount:
-    """Configuration for one tenant-scoped auth mount.
-
-    The default auth mount is described by the top-level ``AuthConfig`` fields
-    (``base_path``, ``access_token_audience``, ``cookie_name``, etc.) and named
-    by ``AuthConfig.tenant``. Each ``TenantMount`` describes an additional
-    mount, at its own ``base_path``, for another tenant.
-    """
-
-    tenant: str
-    base_path: str
-    audience: str | list[str] | None = None
-    cookie_name: str | None = None
-    csrf_cookie_name: str | None = None
-    default_user_role: str | None = None
-    allow_user_registration: bool = False
-    allow_user_registration_in_production: bool = False
-
-    def effective_audience(self) -> str | list[str]:
-        return self.audience if self.audience is not None else f"fast-domain:{self.tenant}"
-
-    def effective_cookie_name(self) -> str:
-        return self.cookie_name if self.cookie_name is not None else f"{self.tenant}_access_token"
-
-    def effective_csrf_cookie_name(self) -> str:
-        return (
-            self.csrf_cookie_name
-            if self.csrf_cookie_name is not None
-            else f"{self.tenant}_csrf_token"
-        )
-
-    def effective_default_user_role(self, auth: "AuthConfig") -> str:
-        return (
-            self.default_user_role
-            if self.default_user_role is not None
-            else auth.default_user_role
-        )
-
-
-@dataclass(frozen=True)
-class ResolvedAuthMount:
-    """Effective settings for one auth mount (the default tenant or a TenantMount)."""
-
-    tenant: str
-    base_path: str
-    audience: str | list[str]
-    cookie_name: str
-    csrf_cookie_name: str
-    allow_user_registration: bool
-    allow_user_registration_in_production: bool
-    default_user_role: str
-
-    @property
-    def login_endpoint(self) -> str:
-        return f"{self.base_path}/login"
-
-    @property
-    def logout_endpoint(self) -> str:
-        return f"{self.base_path}/logout"
-
-    @property
-    def me_endpoint(self) -> str:
-        return f"{self.base_path}/me"
-
-    @property
-    def token_url(self) -> str:
-        """BearerTransport用の相対パス（先頭の / を除く）"""
-        return f"{self.base_path.lstrip('/')}/login"
 
 
 @dataclass
@@ -230,64 +132,27 @@ class AuthConfig:
 
     def resolve_default_mount(self) -> ResolvedAuthMount:
         """Return the effective settings for the default tenant mount."""
-        return ResolvedAuthMount(
-            tenant=normalize_tenant(self.tenant),
-            base_path=self.base_path,
-            audience=self.access_token_audience,
-            cookie_name=self.cookie_name,
-            csrf_cookie_name=self.csrf_cookie_name,
-            allow_user_registration=self.allow_user_registration,
-            allow_user_registration_in_production=self.allow_user_registration_in_production,
-            default_user_role=self.default_user_role,
-        )
+        return _resolve_default_mount(self)
 
     def resolve_tenant_mount(self, mount: TenantMount) -> ResolvedAuthMount:
         """Return the effective settings for one configured ``TenantMount``."""
-        return ResolvedAuthMount(
-            tenant=normalize_tenant(mount.tenant),
-            base_path=mount.base_path,
-            audience=mount.effective_audience(),
-            cookie_name=mount.effective_cookie_name(),
-            csrf_cookie_name=mount.effective_csrf_cookie_name(),
-            allow_user_registration=mount.allow_user_registration,
-            allow_user_registration_in_production=mount.allow_user_registration_in_production,
-            default_user_role=mount.effective_default_user_role(self),
-        )
+        return _resolve_tenant_mount(self, mount)
 
     def resolve_all_mounts(self) -> list[ResolvedAuthMount]:
         """Return the default mount followed by every configured tenant mount."""
-        return [self.resolve_default_mount()] + [
-            self.resolve_tenant_mount(mount) for mount in self.tenant_mounts
-        ]
+        return _resolve_all_mounts(self)
 
     def find_tenant_mount(self, tenant: str) -> TenantMount | None:
         """Return the configured ``TenantMount`` named ``tenant``, if any."""
-        normalized = normalize_tenant(tenant)
-        for mount in self.tenant_mounts:
-            if normalize_tenant(mount.tenant) == normalized:
-                return mount
-        return None
+        return _find_tenant_mount(self, tenant)
 
     def resolve_mount_for_path(self, path: str) -> ResolvedAuthMount | None:
         """Return the mount whose base_path is a path-segment prefix of ``path``, if any."""
-        best: ResolvedAuthMount | None = None
-        for mount in self.resolve_all_mounts():
-            if path == mount.base_path or path.startswith(f"{mount.base_path}/"):
-                if best is None or len(mount.base_path) > len(best.base_path):
-                    best = mount
-        return best
+        return _resolve_mount_for_path(self, path)
 
     def resolve_mount(self, tenant: str | None = None) -> ResolvedAuthMount:
         """Return the effective mount settings for ``tenant`` (default: the default tenant)."""
-        if tenant is None:
-            return self.resolve_default_mount()
-        normalized = normalize_tenant(tenant)
-        if normalized == normalize_tenant(self.tenant):
-            return self.resolve_default_mount()
-        mount = self.find_tenant_mount(normalized)
-        if mount is None:
-            raise ValueError(f"Unknown auth tenant mount: {tenant!r}")
-        return self.resolve_tenant_mount(mount)
+        return _resolve_mount(self, tenant)
 
     @staticmethod
     def is_production_env(exec_env: str | None) -> bool:

@@ -7,8 +7,12 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
-from fast_domain.auth._config import load_auth_config_or_default
-from fast_domain.auth.backend import find_auth_mount_for_path, iter_auth_mounts
+from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth.backend import (
+    apply_csrf_cookie,
+    find_auth_mount_for_path,
+    iter_auth_mounts,
+)
 from fast_domain.auth.csrf import (
     CSRF_HEADER_NAME,
     issue_csrf_token,
@@ -25,7 +29,7 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
-        auth_config = load_auth_config_or_default().auth
+        auth_config = load_auth_runtime().auth
         mount = find_auth_mount_for_path(request.url.path)
         if mount is not None:
             cookie_token = request.cookies.get(mount.cookie_name)
@@ -63,12 +67,5 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
         if request.url.path != mount.logout_endpoint:
             csrf_token = issue_csrf_token(cookie_token)
             response.headers[CSRF_HEADER_NAME] = csrf_token
-            response.set_cookie(
-                key=mount.csrf_cookie_name,
-                value=csrf_token,
-                max_age=auth_config.csrf_token_ttl_seconds,
-                httponly=False,
-                secure=auth_config.cookie_secure,
-                samesite=auth_config.cookie_samesite,
-            )
+            apply_csrf_cookie(response, csrf_token, mount)
         return response

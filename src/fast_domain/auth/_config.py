@@ -15,7 +15,7 @@ class AuthRuntimeConfig:
     exec_env: str | None
 
 
-def load_auth_config_or_default() -> AuthRuntimeConfig:
+def load_auth_runtime() -> AuthRuntimeConfig:
     """Return the global auth config or fail when it cannot be loaded."""
     try:
         from fast_domain.config import config
