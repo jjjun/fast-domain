@@ -16,6 +16,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
 from fast_domain.auth.mounts import _audience_set, _base_path_overlaps
 from fast_domain.auth.normalization import normalize_tenant
 
@@ -314,6 +318,8 @@ def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
             issues.append(
                 ConfigIssue("keys", "config.auth.public_key must be set for RS* JWT algorithms")
             )
+        if auth.private_key and auth.public_key:
+            issues.extend(_collect_rsa_key_pair_issues(auth.private_key, auth.public_key))
         if not auth.secret_key or auth.secret_key == DEFAULT_AUTH_SECRET_KEY:
             issues.append(
                 ConfigIssue(
@@ -330,6 +336,73 @@ def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                 "secret",
                 "config.auth.secret_key must be set and must not use "
                 "CHANGE_THIS_SECRET_KEY",
+            )
+        )
+    return issues
+
+
+def _collect_rsa_key_pair_issues(private_key: str, public_key: str) -> list[ConfigIssue]:
+    """config.auth.public_key must be an RSA public key matching private_key.
+
+    Catches the case behind issue #381: an operator points ``public_key`` at
+    the same (or a different) private key PEM, e.g. by copy-pasting the wrong
+    one of two similarly named env vars. Without this, the deployment came up
+    and served the private key from the JWKS endpoint instead of failing here.
+    """
+    issues: list[ConfigIssue] = []
+    try:
+        loaded_public_key = serialization.load_pem_public_key(public_key.encode("utf-8"))
+    except (ValueError, UnsupportedAlgorithm):
+        try:
+            serialization.load_pem_private_key(public_key.encode("utf-8"), password=None)
+        except (ValueError, TypeError, UnsupportedAlgorithm):
+            pass
+        else:
+            issues.append(
+                ConfigIssue(
+                    "keys",
+                    "config.auth.public_key contains private key material; "
+                    "check for a config.auth.private_key/public_key mix-up and "
+                    "rotate both keys if this was ever deployed",
+                )
+            )
+            return issues
+        issues.append(
+            ConfigIssue(
+                "keys",
+                "config.auth.public_key must be a valid RSA public key in PEM "
+                "format",
+            )
+        )
+        return issues
+    if not isinstance(loaded_public_key, rsa.RSAPublicKey):
+        issues.append(ConfigIssue("keys", "config.auth.public_key must be an RSA public key"))
+        return issues
+
+    try:
+        loaded_private_key = serialization.load_pem_private_key(
+            private_key.encode("utf-8"), password=None
+        )
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        issues.append(
+            ConfigIssue(
+                "keys",
+                "config.auth.private_key must be a valid RSA private key in "
+                "PEM format",
+            )
+        )
+        return issues
+    if not isinstance(loaded_private_key, rsa.RSAPrivateKey):
+        issues.append(ConfigIssue("keys", "config.auth.private_key must be an RSA private key"))
+        return issues
+
+    if loaded_private_key.public_key().public_numbers() != loaded_public_key.public_numbers():
+        issues.append(
+            ConfigIssue(
+                "keys",
+                "config.auth.public_key does not match config.auth.private_key; "
+                "if this pair was ever deployed, rotate both keys rather than "
+                "just correcting the mismatch",
             )
         )
     return issues

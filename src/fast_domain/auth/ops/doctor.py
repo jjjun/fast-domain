@@ -11,11 +11,13 @@ from typing import Any
 from jwt import PyJWTError
 
 from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
-from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm, public_key_to_jwk
+from fast_domain.auth.jwt import (
+    PRIVATE_MATERIAL_FIELDS,
+    is_asymmetric_jwt_algorithm,
+    public_key_to_jwk,
+)
 from fast_domain.auth.normalization import normalize_role
 from fast_domain.auth.ops.keys import default_auth_key_dir, default_auth_key_id
-
-PRIVATE_MATERIAL_FIELDS = {"d", "p", "q", "dp", "dq", "qi", "oth"}
 
 
 @dataclass(frozen=True)

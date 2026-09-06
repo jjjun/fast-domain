@@ -7,6 +7,8 @@ Grouped by ``ConfigIssue.category``, mirroring the category list in
 """
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from fast_domain.auth.config import (
     AuthConfig,
@@ -15,6 +17,20 @@ from fast_domain.auth.config import (
     TenantMount,
 )
 from fast_domain.auth.validation import collect_auth_config_issues
+
+
+def _generate_rsa_key_pair() -> tuple[str, str]:
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    return private_pem, public_pem
 
 
 def _messages(issues, category):
@@ -106,17 +122,62 @@ def test_production_rs_algorithm_requires_key_pair():
 
 
 def test_production_rs_algorithm_allows_key_pair_with_token_secret():
+    private_key, public_key = _generate_rsa_key_pair()
     config = AuthConfig(
         enable=True,
         algorithm="RS256",
-        private_key="private-key",
-        public_key="public-key",
+        private_key=private_key,
+        public_key=public_key,
         secret_key="reset-token-hmac-secret",
         enable_cookie=False,
         allow_user_registration=False,
     )
 
     assert collect_auth_config_issues(config, exec_env="production") == []
+
+
+def test_rs_algorithm_rejects_public_key_that_is_actually_a_private_key():
+    """Regression test for issue #381: copy-pasting the private key PEM into
+    config.auth.public_key (e.g. mixing up two similarly named env vars) must
+    fail configuration validation instead of coming up and serving the
+    private key from the JWKS endpoint."""
+    private_key, _public_key = _generate_rsa_key_pair()
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        private_key=private_key,
+        public_key=private_key,
+        secret_key="reset-token-hmac-secret",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    messages = _messages(issues, "keys")
+    assert any("public_key contains private key material" in message for message in messages)
+    assert any("rotate both keys" in message for message in messages)
+
+
+def test_rs_algorithm_rejects_mismatched_key_pair():
+    private_key, _public_key = _generate_rsa_key_pair()
+    _other_private_key, other_public_key = _generate_rsa_key_pair()
+    config = AuthConfig(
+        enable=True,
+        algorithm="RS256",
+        private_key=private_key,
+        public_key=other_public_key,
+        secret_key="reset-token-hmac-secret",
+        enable_cookie=False,
+        allow_user_registration=False,
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    assert any(
+        "public_key does not match config.auth.private_key" in message
+        for message in _messages(issues, "keys")
+    )
 
 
 # --- transport ---

@@ -8,6 +8,7 @@ from typing import Any
 
 import jwt
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi_users import exceptions, models
 from fastapi_users.authentication import JWTStrategy
 from fastapi_users.manager import BaseUserManager
@@ -15,6 +16,11 @@ from jwt.algorithms import RSAAlgorithm
 
 DEFAULT_TOKEN_AUDIENCE = ["fastapi-users:auth"]
 ASYMMETRIC_JWT_ALGORITHMS = {"RS256", "RS384", "RS512"}
+
+# Fields RFC 7517/7518 reserve for RSA *private* key material. A JWK built from
+# a genuine public key never has these; their presence means the "public" key
+# fed into public_key_to_jwk() was actually a private key.
+PRIVATE_MATERIAL_FIELDS = {"d", "p", "q", "dp", "dq", "qi", "oth"}
 
 
 def normalize_token_audience(audience: str | list[str] | tuple[str, ...]) -> list[str]:
@@ -209,7 +215,18 @@ def public_key_to_jwk(
 ) -> dict[str, Any]:
     rsa_algorithm = RSAAlgorithm(hashes.SHA256)
     prepared_public_key = rsa_algorithm.prepare_key(public_key)
+    if isinstance(prepared_public_key, rsa.RSAPrivateKey):
+        # RSAAlgorithm.prepare_key() tries load_pem_private_key() first, so a
+        # private PEM pasted into the public_key field parses "successfully"
+        # here. Fail closed instead of publishing it via JWKS (issue #381).
+        raise ValueError(
+            "public_key material is a private key, not a public key; check "
+            "for a config.auth.private_key/public_key mix-up and rotate both "
+            "keys if this was ever deployed"
+        )
     jwk = json.loads(RSAAlgorithm.to_jwk(prepared_public_key))
+    for leaked_field in PRIVATE_MATERIAL_FIELDS:
+        jwk.pop(leaked_field, None)
     jwk["use"] = "sig"
     jwk["alg"] = algorithm
     if key_id:

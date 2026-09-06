@@ -378,6 +378,26 @@ class TestAccessTokenContract:
         assert "config.auth.secret_key" in str(exc_info.value)
         assert "password-reset and verification tokens" in str(exc_info.value)
 
+    def test_rs256_assembly_fails_when_public_key_is_actually_a_private_key(self, test_config):
+        """Regression test for issue #381: pointing config.auth.public_key at
+        the private key PEM (e.g. by mixing up FAST_DOMAIN_AUTH_PRIVATE_KEY /
+        FAST_DOMAIN_AUTH_PUBLIC_KEY) must fail configuration validation
+        instead of coming up and serving the private key from
+        /.well-known/jwks.json."""
+        from fast_domain.auth.config import AuthProductionConfigError
+
+        private_key, _public_key = _generate_rsa_key_pair()
+        test_config.auth.enable = True
+        test_config.auth.algorithm = "RS256"
+        test_config.auth.private_key = private_key
+        test_config.auth.public_key = private_key
+        test_config.auth.secret_key = "rs256-reset-token-hmac-secret"
+
+        with pytest.raises(AuthProductionConfigError) as exc_info:
+            test_config.validate_http_security()
+
+        assert "config.auth.public_key" in str(exc_info.value)
+
     @pytest.mark.asyncio
     async def test_rs256_me_without_credentials_returns_401_not_500(
         self,

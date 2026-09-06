@@ -554,6 +554,11 @@ With RS256:
   never used to sign a token
 - production safety checks require the private key, the public key, and
   `secret_key`, in every environment
+- those checks also parse `public_key` as an RSA public key and confirm it
+  matches `private_key`, so a copy-paste mix-up of the two (e.g. pointing
+  `public_key` at the private key PEM) fails at startup instead of serving
+  the private key from JWKS; if this pair was ever deployed, rotate both
+  keys rather than just correcting the mismatch
 
 Client applications such as browser apps and mobile apps may use token claims
 for UI hints, but final authorization decisions should still happen on trusted
