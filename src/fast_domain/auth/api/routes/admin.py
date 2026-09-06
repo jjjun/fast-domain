@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from repom.database import get_async_db_session
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
@@ -29,7 +30,7 @@ from fast_domain.auth.schemas import (
     UserCreate,
 )
 
-from ._shared import raise_invalid_password, to_managed_user_read
+from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
 
 
 def create_admin_router() -> APIRouter:
@@ -70,6 +71,15 @@ def create_admin_router() -> APIRouter:
             )
             user = await user_manager.create(create_payload, safe=False)
         except UserAlreadyExists as exc:
+            raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
+        except IntegrityError as exc:
+            # Same duplicate-email race as the public register route: treat a
+            # DB-level uniqueness violation the same as UserAlreadyExists.
+            # Anything else (e.g. a NOT NULL or foreign-key violation) is a
+            # genuine server-side fault, not a duplicate user, so let it
+            # propagate.
+            if not is_unique_violation(exc):
+                raise
             raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:
             raise_invalid_password(exc)

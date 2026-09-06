@@ -83,6 +83,57 @@ class TestAuthenticationEndpoints:
         assert response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_register_duplicate_email_race_is_reported_as_already_exists(
+        self, auth_api_client, monkeypatch
+    ):
+        from sqlalchemy.exc import IntegrityError
+
+        from fast_domain.auth.manager import TenantScopedUserDatabase
+
+        async def raise_integrity_error(self, create_dict):
+            raise IntegrityError("INSERT INTO auth_users ...", {}, Exception("UNIQUE constraint failed"))
+
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+
+        response = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "racing-user@example.com",
+                "password": "Password2!",
+                "display_name": "Racing User",
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "REGISTER_USER_ALREADY_EXISTS"
+
+    @pytest.mark.asyncio
+    async def test_register_non_unique_integrity_error_is_not_reported_as_already_exists(
+        self, auth_api_client, monkeypatch
+    ):
+        from sqlalchemy.exc import IntegrityError
+
+        from fast_domain.auth.manager import TenantScopedUserDatabase
+
+        async def raise_integrity_error(self, create_dict):
+            raise IntegrityError(
+                "INSERT INTO auth_users ...",
+                {},
+                Exception("NOT NULL constraint failed: auth_users.token_version"),
+            )
+
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+
+        with pytest.raises(IntegrityError):
+            auth_api_client.post(
+                "/auth/register",
+                json={
+                    "email": "not-null-race@example.com",
+                    "password": "Password2!",
+                    "display_name": "Not Null Race",
+                },
+            )
+
+    @pytest.mark.asyncio
     async def test_register_lowercases_email_and_allows_login_with_either_case(self, auth_api_client):
         register_response = auth_api_client.post(
             "/auth/register",

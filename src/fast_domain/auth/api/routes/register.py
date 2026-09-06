@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
+from sqlalchemy.exc import IntegrityError
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
@@ -16,7 +17,7 @@ from fast_domain.auth.schemas import (
     UserCreate,
 )
 
-from ._shared import raise_invalid_password, to_managed_user_read
+from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
 
 
 def create_register_router(mount: AuthMount) -> APIRouter:
@@ -56,6 +57,15 @@ def create_register_router(mount: AuthMount) -> APIRouter:
         try:
             user = await user_manager.create(create_payload, safe=True)
         except UserAlreadyExists as exc:
+            raise HTTPException(status_code=400, detail="REGISTER_USER_ALREADY_EXISTS") from exc
+        except IntegrityError as exc:
+            # Concurrent registrations for the same email can both pass the
+            # pre-insert existence check and race to the DB uniqueness
+            # constraint; treat that the same as UserAlreadyExists. Anything
+            # else (e.g. a NOT NULL or foreign-key violation) is a genuine
+            # server-side fault, not a duplicate user, so let it propagate.
+            if not is_unique_violation(exc):
+                raise
             raise HTTPException(status_code=400, detail="REGISTER_USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:
             raise_invalid_password(exc)

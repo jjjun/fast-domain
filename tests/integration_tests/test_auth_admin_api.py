@@ -88,6 +88,69 @@ class TestAdminUserManagement:
         assert login_response.status_code == 400
 
     @pytest.mark.asyncio
+    async def test_admin_create_duplicate_email_race_is_reported_as_already_exists(
+        self, auth_api_client, admin_user, monkeypatch
+    ):
+        from sqlalchemy.exc import IntegrityError
+
+        from fast_domain.auth.manager import TenantScopedUserDatabase
+
+        async def raise_integrity_error(self, create_dict):
+            raise IntegrityError("INSERT INTO auth_users ...", {}, Exception("UNIQUE constraint failed"))
+
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "racing-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Racing Created",
+                "role": "editor",
+                "tenant": "default",
+            },
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"] == "USER_ALREADY_EXISTS"
+
+    @pytest.mark.asyncio
+    async def test_admin_create_non_unique_integrity_error_is_not_reported_as_already_exists(
+        self, auth_api_client, admin_user, monkeypatch
+    ):
+        from sqlalchemy.exc import IntegrityError
+
+        from fast_domain.auth.manager import TenantScopedUserDatabase
+
+        async def raise_integrity_error(self, create_dict):
+            raise IntegrityError(
+                "INSERT INTO auth_users ...",
+                {},
+                Exception("NOT NULL constraint failed: auth_users.token_version"),
+            )
+
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        with pytest.raises(IntegrityError):
+            authenticated_request(
+                auth_api_client,
+                "POST",
+                "/auth/admin/users",
+                admin_token,
+                json={
+                    "email": "not-null-admin-created@example.com",
+                    "password": "password123",
+                    "display_name": "Not Null Created",
+                    "role": "editor",
+                    "tenant": "default",
+                },
+            )
+
+    @pytest.mark.asyncio
     async def test_admin_create_rejects_admin_role_outside_default_tenant(self, auth_api_client, admin_user):
         admin_token = self._login_as_admin(auth_api_client, admin_user)
 
