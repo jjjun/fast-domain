@@ -259,7 +259,15 @@ class _ProxyStub:
 
     def __exit__(self, *exc_info) -> None:
         self._stopping = True
+        try:
+            # On Linux, closing a listening socket does not unblock a thread
+            # already parked in accept(); nudge it with a throwaway connection
+            # so the serving loop wakes up, rechecks _stopping, and returns.
+            socket.create_connection(("127.0.0.1", self.port), timeout=1.0).close()
+        except OSError:
+            pass
         self._server.close()
+        self._thread.join(timeout=2.0)
 
     def _serve(self) -> None:
         while not self._stopping:
@@ -369,7 +377,11 @@ def test_dead_proxy_fails_instead_of_egressing_directly(proxy_config, no_target_
 
     with _ProxyStub() as proxy:
         dead_url = proxy.url
-    # The stub is now closed, so the proxy endpoint refuses connections.
+    # The stub is now closed, so the proxy endpoint refuses connections. Prove
+    # that here so a future regression in _ProxyStub teardown fails with a
+    # clear message instead of a silent 200 further down.
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", proxy.port), timeout=1.0)
     proxy_config(dead_url)
 
     with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:
