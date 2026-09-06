@@ -674,3 +674,27 @@ class TestExplicitSchemas:
 
         assert response.status_code == 200
         assert response.json()["bio"] is None
+
+    @pytest.mark.asyncio
+    async def test_profile_endpoint_rejects_display_name_with_nul_byte(self, auth_api_client, test_user):
+        """Regression test for issue #388: normalize_display_name() rejecting a NUL
+        byte must surface as 400, not an unhandled 500, since update_profile() calls
+        it directly on request input outside any prior try/except."""
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            },
+        )
+        token = login_response.json()["access_token"]
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            "/auth/profile",
+            token,
+            json={"display_name": "Nul\x00Name"},
+        )
+
+        assert response.status_code == 400

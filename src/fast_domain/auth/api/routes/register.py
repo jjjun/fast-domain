@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
-from repom import NulByteError
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
@@ -56,8 +55,6 @@ def create_register_router(mount: AuthMount) -> APIRouter:
         )
         try:
             user = await user_manager.create(create_payload, safe=True)
-        except NulByteError:
-            raise
         except UserAlreadyExists as exc:
             raise HTTPException(status_code=400, detail="REGISTER_USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:

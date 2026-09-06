@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
-from repom import NulByteError
 from repom.database import get_async_db_session
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,24 +53,22 @@ def create_admin_router() -> APIRouter:
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
     ) -> ManagedUserRead:
-        tenant = normalize_tenant(payload.tenant)
-        user_manager = await get_user_manager_for(tenant)(session=session)
-        create_payload = UserCreate(
-            email=payload.email,
-            password=payload.password,
-            is_active=payload.is_active,
-            is_superuser=False,
-            is_verified=False,
-            display_name=payload.display_name,
-            avatar_url=payload.avatar_url,
-            bio=payload.bio,
-            role=normalize_role(payload.role),
-            tenant=tenant,
-        )
         try:
+            tenant = normalize_tenant(payload.tenant)
+            user_manager = await get_user_manager_for(tenant)(session=session)
+            create_payload = UserCreate(
+                email=payload.email,
+                password=payload.password,
+                is_active=payload.is_active,
+                is_superuser=False,
+                is_verified=False,
+                display_name=payload.display_name,
+                avatar_url=payload.avatar_url,
+                bio=payload.bio,
+                role=normalize_role(payload.role),
+                tenant=tenant,
+            )
             user = await user_manager.create(create_payload, safe=False)
-        except NulByteError:
-            raise
         except UserAlreadyExists as exc:
             raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
         except InvalidPasswordException as exc:
@@ -88,6 +85,7 @@ def create_admin_router() -> APIRouter:
         response_model=list[ManagedUserRead],
         status_code=status.HTTP_200_OK,
         responses={
+            400: {"model": ErrorResponse, "description": "Invalid tenant filter"},
             401: {"model": ErrorResponse, "description": "Not authenticated"},
             403: {"model": ErrorResponse, "description": "Admin role required"},
         },
@@ -111,7 +109,11 @@ def create_admin_router() -> APIRouter:
     ) -> list[ManagedUserRead]:
         statement = select(User)
         if tenant is not None:
-            statement = statement.where(User.tenant == normalize_tenant(tenant))
+            try:
+                normalized_tenant = normalize_tenant(tenant)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            statement = statement.where(User.tenant == normalized_tenant)
         statement = statement.order_by(User.id.asc()).limit(limit).offset(offset)
         result = await session.execute(statement)
         users = result.scalars().all()
@@ -145,24 +147,27 @@ def create_admin_router() -> APIRouter:
         if not updates:
             raise HTTPException(status_code=400, detail="No admin fields provided")
 
-        if "display_name" in updates:
-            user.display_name = normalize_display_name(updates["display_name"])
-        if "role" in updates:
-            new_role = normalize_role(updates["role"])
-            auth_config = load_auth_runtime().auth
-            if is_admin_equivalent_role(
-                new_role, auth_config.default_admin_role
-            ) and normalize_tenant(user.tenant) != normalize_tenant(auth_config.tenant):
-                raise HTTPException(
-                    status_code=400, detail="ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
-                )
-            user.role = new_role
-        if "is_active" in updates:
-            user.is_active = updates["is_active"]
-        if "avatar_url" in updates:
-            user.avatar_url = normalize_avatar_url(updates["avatar_url"])
-        if "bio" in updates:
-            user.bio = normalize_bio(updates["bio"])
+        try:
+            if "display_name" in updates:
+                user.display_name = normalize_display_name(updates["display_name"])
+            if "role" in updates:
+                new_role = normalize_role(updates["role"])
+                auth_config = load_auth_runtime().auth
+                if is_admin_equivalent_role(
+                    new_role, auth_config.default_admin_role
+                ) and normalize_tenant(user.tenant) != normalize_tenant(auth_config.tenant):
+                    raise HTTPException(
+                        status_code=400, detail="ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
+                    )
+                user.role = new_role
+            if "is_active" in updates:
+                user.is_active = updates["is_active"]
+            if "avatar_url" in updates:
+                user.avatar_url = normalize_avatar_url(updates["avatar_url"])
+            if "bio" in updates:
+                user.bio = normalize_bio(updates["bio"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         session.add(user)
         await session.commit()

@@ -62,6 +62,20 @@ Arbitrary role strings are supported. `normalize_role()` strips surrounding
 whitespace, truncates roles to 50 characters, and does not validate them against
 `UserRole`. Role comparison remains case-sensitive.
 
+`normalize_role()` and `normalize_tenant()` reject a value containing a
+control character or a zero-width/format character (Unicode category `Cc` or
+`Cf`, e.g. a NUL byte or U+200B ZERO WIDTH SPACE) with a `ValueError`
+(surfaced as `400`). These characters survive `str.strip()` and previously
+could reach storage embedded in an otherwise exact-match role or tenant,
+stepping around the admin-equivalence gate below (fast-domain#388).
+
+`normalize_display_name()`, `normalize_bio()`, and `normalize_avatar_url()`
+reject only a control character (`Cc`, e.g. a NUL byte), also as a
+`ValueError` surfaced as `400`. These free-text fields are never compared for
+authorization, so unlike `role`/`tenant` they still accept `Cf` characters
+such as U+200D ZERO WIDTH JOINER, which is used throughout multi-person and
+profession emoji sequences.
+
 Threshold dependencies only recognize roles in the built-in role hierarchy. A
 role absent from that hierarchy satisfies neither `require_admin()` nor
 `get_current_user_with_role(...)`, including a threshold request for the same

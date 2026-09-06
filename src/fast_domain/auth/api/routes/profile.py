@@ -57,13 +57,16 @@ def create_profile_router(current_user_dependency: Callable) -> APIRouter:
         if not updates:
             raise HTTPException(status_code=400, detail="No profile fields provided")
 
-        if "display_name" in updates:
-            user.display_name = normalize_display_name(updates["display_name"])
+        try:
+            if "display_name" in updates:
+                user.display_name = normalize_display_name(updates["display_name"])
 
-        if "avatar_url" in updates:
-            user.avatar_url = normalize_avatar_url(updates["avatar_url"])
-        if "bio" in updates:
-            user.bio = normalize_bio(updates["bio"])
+            if "avatar_url" in updates:
+                user.avatar_url = normalize_avatar_url(updates["avatar_url"])
+            if "bio" in updates:
+                user.bio = normalize_bio(updates["bio"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         session.add(user)
         await session.commit()

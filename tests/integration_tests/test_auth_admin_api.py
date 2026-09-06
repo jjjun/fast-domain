@@ -123,6 +123,32 @@ class TestAdminUserManagement:
         assert allowed.status_code == 201
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("role_suffix", ["\x00", "\u200b"])
+    async def test_admin_create_rejects_admin_role_with_invisible_suffix_outside_default_tenant(
+        self, auth_api_client, admin_user, role_suffix
+    ):
+        """Regression test for issue #388: a control or zero-width character appended
+        to "admin" used to survive normalize_role() unchanged, so it read as a
+        non-"admin" role string and slipped past the ADMIN_ROLE_REQUIRES_DEFAULT_TENANT
+        gate while still ranking as admin everywhere ROLE_RANK is consulted."""
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "acme-invisible-admin@example.com",
+                "password": "password123",
+                "display_name": "Acme Admin",
+                "role": f"admin{role_suffix}",
+                "tenant": "acme",
+            },
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
     async def test_admin_create_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):
         admin_token = self._login_as_admin(auth_api_client, admin_user)
 
@@ -178,6 +204,22 @@ class TestAdminUserManagement:
         emails = {item["email"] for item in allowed.json()}
         assert admin_user.email in emails
         assert "list-user@example.com" in emails
+
+    @pytest.mark.asyncio
+    async def test_admin_list_users_rejects_nul_byte_tenant_filter(self, auth_api_client, admin_user):
+        """Regression test for issue #388: normalize_tenant() rejecting a NUL byte
+        must surface as 400, not an unhandled 500, since admin_list_users() calls it
+        directly on the query param outside any try/except."""
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        response = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/auth/admin/users",
+            admin_token,
+            params={"tenant": "acme\x00"},
+        )
+        assert response.status_code == 400
 
     @pytest.mark.asyncio
     async def test_admin_can_update_user_role_fields(self, auth_api_client, admin_user):
@@ -245,6 +287,41 @@ class TestAdminUserManagement:
         )
         assert response.status_code == 400
         assert response.json()["detail"] == "ADMIN_ROLE_REQUIRES_DEFAULT_TENANT"
+
+    @pytest.mark.asyncio
+    async def test_admin_update_rejects_admin_role_with_nul_byte_outside_default_tenant(
+        self, auth_api_client, admin_user
+    ):
+        """Regression test for issue #388, update path: a NUL-byte-suffixed "admin"
+        role must not slip past the ADMIN_ROLE_REQUIRES_DEFAULT_TENANT gate the way
+        test_admin_create_rejects_admin_role_with_invisible_suffix_outside_default_tenant
+        covers for creation."""
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+
+        created = authenticated_request(
+            auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "acme-user-for-invisible-role-update@example.com",
+                "password": "password123",
+                "display_name": "Acme User",
+                "role": "user",
+                "tenant": "acme",
+            },
+        )
+        assert created.status_code == 201
+        user_id = created.json()["id"]
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            f"/auth/admin/users/{user_id}",
+            admin_token,
+            json={"role": "admin\x00"},
+        )
+        assert response.status_code == 400
 
     @pytest.mark.asyncio
     async def test_admin_update_rejects_superuser_or_verified_fields(self, auth_api_client, admin_user):
