@@ -783,6 +783,45 @@ def test_tenant_mounts_reject_duplicate_csrf_cookie_name():
     )
 
 
+def test_tenant_mounts_reject_cookie_name_colliding_with_other_mount_csrf_cookie_name():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        tenant_mounts=[
+            TenantMount(tenant="b", base_path="/b/auth", csrf_cookie_name="access_token"),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "cookie_name and csrf_cookie_name" in message
+        for message in _messages(issues, "tenant_mounts")
+    )
+
+
+def test_tenant_mounts_reject_same_mount_cookie_name_and_csrf_cookie_name_collision():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        tenant_mounts=[
+            TenantMount(
+                tenant="c",
+                base_path="/c/auth",
+                cookie_name="c_tok",
+                csrf_cookie_name="c_tok",
+            ),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "cookie_name and csrf_cookie_name" in message
+        for message in _messages(issues, "tenant_mounts")
+    )
+
+
 def test_tenant_mounts_isolated_configuration_passes():
     config = AuthConfig(
         enable=True,

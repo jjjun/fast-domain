@@ -214,8 +214,7 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     seen_tenant_names: dict[str, str] = {}
     seen_base_paths: list[tuple[str, str]] = []
     seen_audiences: list[tuple[str, frozenset[str]]] = []
-    seen_cookie_names: dict[str, str] = {}
-    seen_csrf_cookie_names: dict[str, str] = {}
+    seen_cookie_fields: dict[str, tuple[str, str]] = {}
     for label, tenant_name, base_path, audience_set, cookie_name, csrf_cookie_name in mount_descriptors:
         if tenant_name in seen_tenant_names:
             issues.append(
@@ -256,29 +255,35 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                 )
         seen_audiences.append((label, audience_set))
 
-        if cookie_name in seen_cookie_names:
-            issues.append(
-                ConfigIssue(
-                    "tenant_mounts",
-                    "config.auth effective cookie_name values must be unique: "
-                    f"{cookie_name!r} is used by both {seen_cookie_names[cookie_name]} "
-                    f"and {label}",
-                )
-            )
-        else:
-            seen_cookie_names[cookie_name] = label
-
-        if csrf_cookie_name in seen_csrf_cookie_names:
-            issues.append(
-                ConfigIssue(
-                    "tenant_mounts",
-                    "config.auth effective csrf_cookie_name values must be unique: "
-                    f"{csrf_cookie_name!r} is used by both "
-                    f"{seen_csrf_cookie_names[csrf_cookie_name]} and {label}",
-                )
-            )
-        else:
-            seen_csrf_cookie_names[csrf_cookie_name] = label
+        for field_name, cookie_field_value in (
+            ("cookie_name", cookie_name),
+            ("csrf_cookie_name", csrf_cookie_name),
+        ):
+            other = seen_cookie_fields.get(cookie_field_value)
+            if other is not None:
+                other_label, other_field_name = other
+                if other_field_name == field_name:
+                    issues.append(
+                        ConfigIssue(
+                            "tenant_mounts",
+                            f"config.auth effective {field_name} values must be unique: "
+                            f"{cookie_field_value!r} is used by both {other_label} "
+                            f"and {label}",
+                        )
+                    )
+                else:
+                    issues.append(
+                        ConfigIssue(
+                            "tenant_mounts",
+                            "config.auth effective cookie_name and csrf_cookie_name "
+                            "values must not collide, since browsers share one cookie "
+                            f"namespace per host: {cookie_field_value!r} is used by "
+                            f"both {other_label} {other_field_name} and {label} "
+                            f"{field_name}",
+                        )
+                    )
+            else:
+                seen_cookie_fields[cookie_field_value] = (label, field_name)
 
     return issues
 

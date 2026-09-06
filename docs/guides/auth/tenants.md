@@ -82,7 +82,9 @@ audience separation is the isolation mechanism, and keys stay shared.
 - tenant names are unique across the default mount and every `TenantMount`
 - `base_path` values are non-empty, unique, and none is a prefix of another
 - effective audiences are pairwise disjoint
-- effective `cookie_name` and `csrf_cookie_name` values are unique
+- effective `cookie_name` and `csrf_cookie_name` values share one namespace and
+  must all be unique — no effective `cookie_name` may equal any effective
+  `csrf_cookie_name`, including a mount's own pair
 
 A misconfigured deployment fails startup with a clear error rather than
 silently sharing a cookie or audience between tenants.
