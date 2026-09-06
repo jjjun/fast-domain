@@ -94,7 +94,7 @@ def generate_rs256_keypair(
         names = ", ".join(path.name for path in existing)
         raise FileExistsError(f"Refusing to overwrite existing key file(s): {names}")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
+    _ensure_restricted_key_dir(out_dir)
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     private_bytes = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -106,9 +106,16 @@ def generate_rs256_keypair(
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
-    private_key_path.write_bytes(private_bytes)
+    private_open_flags = os.O_CREAT | os.O_WRONLY | (os.O_TRUNC if force else os.O_EXCL)
+    private_fd = os.open(private_key_path, private_open_flags, 0o600)
+    if os.name != "nt":
+        # `mode` above only applies when O_CREAT creates a new file; force=True
+        # overwriting a pre-existing (possibly loosely-permissioned) file would
+        # otherwise keep the old mode bits.
+        os.fchmod(private_fd, 0o600)
+    with os.fdopen(private_fd, "wb") as handle:
+        handle.write(private_bytes)
     public_key_path.write_bytes(public_bytes)
-    _restrict_secret_file_permissions(private_key_path)
 
     return KeyPairResult(
         private_key_path=private_key_path,
@@ -150,9 +157,10 @@ def resolve_or_create_token_secret(data_path: Any, *, env_var: str | None = None
 
     Prefers `env_var` when set and non-empty, then an existing
     `data_path/secrets/auth/token-secret.key`, then generates and persists a
-    new one. The file is created with `open(path, "x")` so a concurrent
-    creator loses the race safely; the loser re-reads the winner's file
-    instead of overwriting it. The file is chmod 0600 on POSIX.
+    new one. The file is created with `os.open(path, os.O_CREAT | os.O_EXCL | ...)`
+    so a concurrent creator loses the race safely; the loser re-reads the
+    winner's file instead of overwriting it. The file is created with mode
+    0600 on POSIX.
     """
     if env_var:
         env_value = os.environ.get(env_var)
@@ -160,26 +168,34 @@ def resolve_or_create_token_secret(data_path: Any, *, env_var: str | None = None
             return env_value
 
     secret_path = _auth_key_dir_from_data_path(data_path) / "token-secret.key"
-    secret_path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_restricted_key_dir(secret_path.parent)
 
     if secret_path.exists():
         return secret_path.read_text(encoding="utf-8").strip()
 
     secret = secrets.token_urlsafe(64)
     try:
-        with open(secret_path, "x", encoding="utf-8") as handle:
-            handle.write(secret)
+        fd = os.open(secret_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
         return secret_path.read_text(encoding="utf-8").strip()
 
-    _restrict_secret_file_permissions(secret_path)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(secret)
     return secret
 
 
-def _restrict_secret_file_permissions(path: Path) -> None:
-    if os.name == "nt":
+def _ensure_restricted_key_dir(path: Path) -> None:
+    """Create `path` (and parents) so it is not group/other-traversable.
+
+    `Path.mkdir(mode=...)` only applies the mode to directories it actually
+    creates, so an already-existing directory is chmod'd explicitly to close
+    the same gap (e.g. a leftover 0755 dir from before this fix).
+    """
+    if path.is_dir():
+        if os.name != "nt":
+            path.chmod(stat.S_IRWXU)
         return
-    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
 
 
 def _key_id_segment(value: Any) -> str:

@@ -486,6 +486,75 @@ def test_auth_key_files_check_skips_permission_checks_on_non_posix(monkeypatch, 
     ]
 
 
+def _write_token_secret(tmp_path, *, mode: int):
+    key_dir = tmp_path / "secrets" / "auth"
+    key_dir.mkdir(parents=True, exist_ok=True)
+    secret_path = key_dir / "token-secret.key"
+    secret_path.write_text("secret")
+    secret_path.chmod(mode)
+    return secret_path
+
+
+def test_auth_key_files_check_fails_on_world_readable_token_secret_with_hs256(
+    monkeypatch, tmp_path
+):
+    _write_token_secret(tmp_path, mode=0o644)
+
+    auth = AuthConfig(enable=True, algorithm="HS256")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "FAIL"
+    assert "token-secret.key" in results[0].detail
+    assert "group or other" in results[0].detail
+    assert results[-1].status == "PASS"
+    assert "skipped" in results[-1].detail
+
+
+def test_auth_key_files_check_ignores_token_secret_with_correct_permissions(
+    monkeypatch, tmp_path
+):
+    _write_token_secret(tmp_path, mode=0o600)
+
+    auth = AuthConfig(enable=True, algorithm="HS256")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results == [
+        pass_result("auth key files", "RS* key file checks skipped: algorithm is not RS*")
+    ]
+
+
+def test_auth_key_files_check_reports_token_secret_finding_alongside_pem_pass(
+    monkeypatch, tmp_path
+):
+    private_path, public_path = _write_key_pair(tmp_path)
+    private_path.chmod(0o600)
+    public_path.chmod(0o644)
+    _write_token_secret(tmp_path, mode=0o644)
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert len(results) == 2
+    assert results[0].status == "FAIL"
+    assert "token-secret.key" in results[0].detail
+    assert results[1] == pass_result("auth key files")
+
+
 def test_cors_reports_wildcard_failure_and_localhost_warning(monkeypatch):
     monkeypatch.setattr(
         "fast_domain.security_check.checks.cors.fast_domain_config",

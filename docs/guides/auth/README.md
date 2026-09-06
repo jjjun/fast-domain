@@ -724,8 +724,15 @@ The builtin security check `auth key files`
 (`fast_domain.security_check.checks.auth.check_auth_key_files`, included in
 `get_builtin_security_checks()`) validates the layout these helpers assume:
 
-- Skipped with `PASS` when `config.auth.enable` is `False` or the algorithm is
-  not asymmetric (HS256 deployments have no key files).
+- Skipped with `PASS` when `config.auth.enable` is `False`.
+- If a `token-secret.key` exists under `default_auth_key_dir(config)`, it is
+  `FAIL` when readable or writable by group or other, regardless of
+  `algorithm`; this check runs even when the RS*-only checks below are
+  skipped, since the file can back `config.auth.secret_key` (the CSRF
+  secret, and under HS* the JWT secret) either way. A missing file is not a
+  finding, since `secret_key` may come from an environment variable instead.
+- The remaining checks are skipped with `PASS` when the algorithm is not
+  asymmetric (HS256 deployments have no RS* key files).
 - `WARN` when both files are missing but `config.auth.private_key` and
   `public_key` are set inline (env or secret manager); permission checks are
   skipped.

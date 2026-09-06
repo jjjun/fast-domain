@@ -326,6 +326,40 @@ def test_generate_rs256_keypair_allows_force(tmp_path):
     assert first_private != second_private
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_generate_rs256_keypair_creates_private_key_with_mode_0600(tmp_path):
+    import stat
+
+    result = generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+
+    mode = stat.S_IMODE(result.private_key_path.stat().st_mode)
+    assert mode == stat.S_IRUSR | stat.S_IWUSR
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_generate_rs256_keypair_creates_key_dir_with_mode_0700(tmp_path):
+    import stat
+
+    out_dir = tmp_path / "secrets" / "auth"
+    generate_rs256_keypair(out_dir=out_dir, key_id="test-key")
+
+    mode = stat.S_IMODE(out_dir.stat().st_mode)
+    assert mode == stat.S_IRWXU
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_generate_rs256_keypair_force_fixes_a_loosely_permissioned_private_key(tmp_path):
+    import stat
+
+    first = generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+    first.private_key_path.chmod(0o644)
+
+    generate_rs256_keypair(out_dir=tmp_path, key_id="test-key", force=True)
+
+    mode = stat.S_IMODE(first.private_key_path.stat().st_mode)
+    assert mode == stat.S_IRUSR | stat.S_IWUSR
+
+
 def test_default_auth_key_dir_uses_data_path():
     config = SimpleNamespace(data_path="C:/tmp/data")
 
@@ -442,3 +476,28 @@ def test_resolve_or_create_token_secret_creates_file_with_mode_0600(tmp_path):
     secret_path = tmp_path / "secrets" / "auth" / "token-secret.key"
     mode = stat.S_IMODE(secret_path.stat().st_mode)
     assert mode == stat.S_IRUSR | stat.S_IWUSR
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_resolve_or_create_token_secret_creates_key_dir_with_mode_0700(tmp_path):
+    import stat
+
+    resolve_or_create_token_secret(tmp_path)
+
+    key_dir = tmp_path / "secrets" / "auth"
+    mode = stat.S_IMODE(key_dir.stat().st_mode)
+    assert mode == stat.S_IRWXU
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_resolve_or_create_token_secret_restricts_a_preexisting_loose_key_dir(tmp_path):
+    import stat
+
+    key_dir = tmp_path / "secrets" / "auth"
+    key_dir.mkdir(parents=True)
+    key_dir.chmod(0o755)
+
+    resolve_or_create_token_secret(tmp_path)
+
+    mode = stat.S_IMODE(key_dir.stat().st_mode)
+    assert mode == stat.S_IRWXU
