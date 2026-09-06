@@ -305,6 +305,33 @@ class TestAdminUserManagement:
         )
         assert login_response.status_code == 400
 
+    @pytest.mark.asyncio
+    async def test_admin_delete_user_revokes_previously_issued_token(self, auth_api_client, admin_user):
+        """Regression test for issue #387: a JWT issued before a deletion must stop
+        working immediately, not just prevent a fresh login with that account's
+        password. Replaying the token was the gap the prior delete test missed."""
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        victim = create_test_user_with_role(
+            auth_api_client,
+            email="victim@example.com",
+            role="user",
+        )
+        victim_token = victim["access_token"]
+
+        stale_check = authenticated_request(auth_api_client, "GET", "/auth/me", victim_token)
+        assert stale_check.status_code == 200
+
+        response = authenticated_request(
+            auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{victim['user']['id']}",
+            admin_token,
+        )
+        assert response.status_code == 204
+
+        stale_response = authenticated_request(auth_api_client, "GET", "/auth/me", victim_token)
+        assert stale_response.status_code == 401
+
 
 class TestAuthOpenAPIContract:
     def test_admin_create_schema_does_not_expose_superuser_or_verified(self, auth_api_client):

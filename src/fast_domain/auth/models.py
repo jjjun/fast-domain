@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
@@ -27,7 +28,10 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     __tablename__ = "auth_users"
     __table_args__ = (
         UniqueConstraint("tenant", "email", name="uq_auth_users_tenant_email"),
-        {"extend_existing": True},
+        # sqlite_autoincrement stops SQLite from reusing a deleted row's rowid for the
+        # next inserted user; without it, a JWT issued to a deleted user can authenticate
+        # as whichever account next receives the same id (see issue #387).
+        {"extend_existing": True, "sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -39,6 +43,13 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     role: Mapped[str] = mapped_column(String(length=50), default=UserRole.USER.value, nullable=False)
+    # Random per-row session generation marker embedded in issued JWTs and checked on
+    # every request. A hard delete removes the row outright, and any account created
+    # afterward -- whether or not it reuses the deleted row's id -- gets a fresh random
+    # value here, so a token minted before the delete can never match again.
+    token_version: Mapped[str] = mapped_column(
+        String(length=64), nullable=False, default=lambda: secrets.token_urlsafe(24)
+    )
     display_name: Mapped[str] = mapped_column(String(length=100), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(length=500), nullable=True, default=None)
     bio: Mapped[Optional[str]] = mapped_column(String(length=1000), nullable=True, default=None)

@@ -130,6 +130,12 @@ class FastDomainJWTStrategy(JWTStrategy):
                 # Display hint only. Authorization must read the current DB role.
                 payload["role"] = role
 
+        token_version = getattr(user, "token_version", None)
+        if token_version is not None:
+            # Security check, not a display hint: read_token() rejects a token whose
+            # token_version no longer matches the current row (see issue #387).
+            payload["token_version"] = token_version
+
         return payload, exp_epoch
 
     async def write_token(self, user: models.UP) -> str:
@@ -182,9 +188,17 @@ class FastDomainJWTStrategy(JWTStrategy):
 
         try:
             parsed_id = user_manager.parse_id(user_id)
-            return await user_manager.get(parsed_id)
+            user = await user_manager.get(parsed_id)
         except (exceptions.UserNotExists, exceptions.InvalidID):
             return None
+
+        expected_token_version = getattr(user, "token_version", None)
+        if expected_token_version is not None and data.get("token_version") != expected_token_version:
+            # The row was deleted and its id reused (or the version was otherwise
+            # invalidated) since this token was issued; fail closed.
+            return None
+
+        return user
 
 
 def public_key_to_jwk(

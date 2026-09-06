@@ -227,6 +227,14 @@ Default token claims:
 - `aud`: token audience, default `["fastapi-users:auth"]`
 - `exp`: expiration time
 - `iat`: issued-at time, enabled by default
+- `token_version`: opaque per-row marker, always included (not configurable).
+  Unlike `role` below, this is a security check, not a display hint: a hard
+  delete removes the `User` row outright, so any account created afterward --
+  whether or not it reuses the deleted row's id -- gets a fresh random value,
+  and `read_token()` rejects a token whose `token_version` no longer matches
+  the current row. Applying migration `z1b3d5f7a9c2` (issue #387), which
+  backfills this column, invalidates every access token issued before the
+  upgrade -- all logged-in users are signed out and must log in again.
 
 Project-level validation claims can be configured:
 
@@ -247,10 +255,14 @@ only. Authorization remains based on the database `User.role`; a role claim can
 stay stale until the token expires.
 
 Local JWT validation can reject malformed, expired, wrong-audience, or
-wrong-issuer tokens without calling the API. It cannot detect logout, token
-revocation, account deletion, inactive users, or role changes after token
-issuance. Use `/auth/me` when the client needs the current server-side auth
-state.
+wrong-issuer tokens without calling the API. It cannot detect logout,
+inactive users, or role changes after token issuance. Use `/auth/me` when the
+client needs the current server-side auth state.
+
+Server-side validation (any request that reaches `read_token()`, including
+`/auth/me`) does detect account deletion: the `token_version` claim check
+above fails closed once the row backing a token is deleted, independent of
+`exp`.
 
 ## Login Rate Limit Contract
 
@@ -941,10 +953,13 @@ one is decided and turned into an issue. Remove an item when it lands.
    with a foreign-key error depending on the domain. Mobile app store
    policies require in-app account deletion. A deactivate-then-purge policy
    with a domain hook is the likely shape.
-3. **No session revocation.** Access tokens are plain JWTs (7 days in the
-   main deployment). `is_active=False` takes effect on the next request, but a
-   password change does not invalidate issued tokens. Options: short access
-   tokens with a refresh token, or a `password_changed_at` claim check.
+3. **No session revocation on password change.** Access tokens are plain
+   JWTs (7 days in the main deployment). `is_active=False` takes effect on
+   the next request, and account deletion is now covered by the
+   `token_version` claim (see "Default token claims" above; issue #387), but
+   a password change does not invalidate previously issued tokens. Options:
+   short access tokens with a refresh token, or bumping `token_version` on
+   password change too.
 4. **Registration is unprotected.** Login rate limiting does not cover
    `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals whether
    an email is registered. Consumer mounts that allow registration need a

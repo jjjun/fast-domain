@@ -29,6 +29,23 @@ class _FakeUserManager:
         return user
 
 
+class _FakeVersionedUser:
+    def __init__(self, id: int, token_version: str):
+        self.id = id
+        self.token_version = token_version
+
+
+class _FakeVersionedUserManager:
+    def __init__(self, user: _FakeVersionedUser):
+        self._user = user
+
+    def parse_id(self, value: str) -> int:
+        return int(value)
+
+    async def get(self, user_id: int) -> _FakeVersionedUser:
+        return self._user
+
+
 @pytest.mark.asyncio
 async def test_jwt_strategy_writes_configured_claims():
     strategy = FastDomainJWTStrategy(
@@ -150,3 +167,79 @@ async def test_jwt_strategy_writes_token_with_matching_expiration_metadata():
     assert metadata["expires_at"] == build_token_expiration_metadata(payload["exp"])["expires_at"]
     assert metadata["expires_in"] <= 1800
     assert metadata["expires_in"] > 0
+
+
+@pytest.mark.asyncio
+async def test_jwt_strategy_writes_token_version_claim():
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="mine-dashboard",
+        algorithm="HS256",
+    )
+    user = _FakeVersionedUser(id=1, token_version="v1")
+
+    token = await strategy.write_token(user)
+
+    payload = jwt.decode(token, TEST_SECRET, algorithms=["HS256"], audience="mine-dashboard")
+    assert payload["token_version"] == "v1"
+
+
+@pytest.mark.asyncio
+async def test_jwt_strategy_accepts_matching_token_version():
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="mine-dashboard",
+        algorithm="HS256",
+    )
+    user = _FakeVersionedUser(id=1, token_version="v1")
+    token = await strategy.write_token(user)
+
+    result = await strategy.read_token(token, _FakeVersionedUserManager(user))
+
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_jwt_strategy_rejects_stale_token_version():
+    """Regression test for issue #387: a token minted for a deleted user must not
+    authenticate as whichever account later reuses the same row/id, because that
+    new account's ``token_version`` no longer matches the old token's claim."""
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="mine-dashboard",
+        algorithm="HS256",
+    )
+    deleted_user = _FakeVersionedUser(id=2, token_version="old-version")
+    token = await strategy.write_token(deleted_user)
+
+    replacement_user = _FakeVersionedUser(id=2, token_version="new-version")
+    result = await strategy.read_token(token, _FakeVersionedUserManager(replacement_user))
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_jwt_strategy_rejects_token_missing_version_claim():
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="expected-audience",
+        algorithm="HS256",
+    )
+    token = jwt.encode(
+        {
+            "sub": "1",
+            "aud": "expected-audience",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+        },
+        TEST_SECRET,
+        algorithm="HS256",
+    )
+    user = _FakeVersionedUser(id=1, token_version="current-version")
+
+    result = await strategy.read_token(token, _FakeVersionedUserManager(user))
+
+    assert result is None
