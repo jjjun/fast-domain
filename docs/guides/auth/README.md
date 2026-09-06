@@ -791,6 +791,10 @@ Required production settings:
 - public registration requires explicit opt-in:
   - `config.auth.allow_user_registration=True`
   - `config.auth.allow_user_registration_in_production=True`
+- regardless of environment, every mount with registration enabled (the
+  default mount and each `tenant_mounts` entry with
+  `allow_user_registration=True`) must resolve a `default_user_role` that is
+  not admin-equivalent
 - Google signup requires explicit opt-in per profile: each signup-enabled
   `GoogleSignupProfile` needs its own `allow_signup_in_production=True`
 

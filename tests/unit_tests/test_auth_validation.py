@@ -244,6 +244,90 @@ def test_tenant_mount_registration_production_opt_in_is_accepted():
     assert collect_auth_config_issues(config, exec_env="production") == []
 
 
+def test_registration_rejects_admin_equivalent_default_user_role():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        default_user_role="admin",
+        allow_user_registration=True,
+        allow_user_registration_in_production=True,
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    assert any("admin-equivalent" in message for message in _messages(issues, "registration"))
+
+
+def test_registration_admin_equivalent_check_is_not_limited_to_production():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        default_user_role="admin",
+        allow_user_registration=True,
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="development")
+
+    assert any("admin-equivalent" in message for message in _messages(issues, "registration"))
+
+
+def test_registration_allows_non_admin_default_user_role():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        default_user_role="user",
+        allow_user_registration=True,
+        allow_user_registration_in_production=True,
+    )
+
+    assert collect_auth_config_issues(config, exec_env="production") == []
+
+
+def test_tenant_mount_registration_rejects_admin_equivalent_default_user_role():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        tenant_mounts=[
+            TenantMount(
+                tenant="a",
+                base_path="/a/auth",
+                default_user_role="admin",
+                allow_user_registration=True,
+                allow_user_registration_in_production=True,
+            ),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    assert any("admin-equivalent" in message for message in _messages(issues, "registration"))
+
+
+def test_registration_admin_equivalent_check_does_not_apply_when_registration_disabled():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        default_user_role="admin",
+        allow_user_registration=False,
+    )
+
+    assert collect_auth_config_issues(config, exec_env="production") == []
+
+
+def test_registration_admin_equivalent_check_survives_a_blank_tenant_mount_name():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        default_user_role="admin",
+        allow_user_registration=True,
+        tenant_mounts=[TenantMount(tenant="   ", base_path="/a/auth")],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="production")
+
+    assert any("admin-equivalent" in message for message in _messages(issues, "registration"))
+
+
 # --- google (settings shared by every signup profile) ---
 
 

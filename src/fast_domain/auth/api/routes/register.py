@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from repom import NulByteError
 
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
 from fast_domain.auth.config import AuthProductionConfigError
+from fast_domain.auth.manager import requires_admin_password_guard
 from fast_domain.auth.schemas import (
     ErrorResponse,
     ManagedUserRead,
@@ -20,6 +22,15 @@ from ._shared import raise_invalid_password, to_managed_user_read
 
 def create_register_router(mount: AuthMount) -> APIRouter:
     """Create the public registration route for one auth mount."""
+    auth_config = load_auth_runtime().auth
+    # Defense in depth for a consumer that imports create_register_router directly and
+    # builds a mount router without going through create_auth_router()/configure_auth().
+    if requires_admin_password_guard(mount.default_user_role, auth_config.default_admin_role):
+        raise AuthProductionConfigError(
+            f"tenant={mount.tenant!r} default_user_role must not be "
+            "admin-equivalent when allow_user_registration=True"
+        )
+
     router = APIRouter()
 
     @router.post(

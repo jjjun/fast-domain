@@ -363,10 +363,42 @@ def _collect_cookie_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[
 
 
 def _collect_registration_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[ConfigIssue]:
-    """allow_user_registration production opt-in (global and per tenant mount)."""
-    if not auth.is_production_env(exec_env):
-        return []
+    """Admin-equivalent default_user_role guard (every mount, every environment,
+    mirroring the Google signup role check) and allow_user_registration
+    production opt-in (global and per tenant mount)."""
+    from fast_domain.auth.manager import requires_admin_password_guard
+
     issues: list[ConfigIssue] = []
+    mount_registration_settings: list[tuple[str, bool, str]] = [
+        (auth.tenant, auth.allow_user_registration, auth.default_user_role)
+    ]
+    for mount in auth.tenant_mounts:
+        mount_registration_settings.append(
+            (
+                mount.tenant,
+                mount.allow_user_registration,
+                mount.effective_default_user_role(auth),
+            )
+        )
+    for tenant, allow_user_registration, default_user_role in mount_registration_settings:
+        if allow_user_registration and requires_admin_password_guard(
+            default_user_role, auth.default_admin_role
+        ):
+            try:
+                tenant_label = normalize_tenant(tenant or "")
+            except ValueError:
+                tenant_label = tenant
+            issues.append(
+                ConfigIssue(
+                    "registration",
+                    "The effective default_user_role for a mount with "
+                    "allow_user_registration=True must not be admin-equivalent: "
+                    f"tenant={tenant_label!r}",
+                )
+            )
+
+    if not auth.is_production_env(exec_env):
+        return issues
     if auth.allow_user_registration and not auth.allow_user_registration_in_production:
         issues.append(
             ConfigIssue(
