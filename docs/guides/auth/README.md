@@ -129,6 +129,15 @@ The admin API is a platform API rather than a tenant API:
 `get_user_manager_for(tenant)` return FastAPI dependencies bound to an
 explicit tenant; `get_user_db` / `get_user_manager` remain the default-tenant
 instances used by every existing `Depends(get_user_manager)` call site.
+`UserManager.create()` resolves the tenant from that binding rather than from
+the `UserCreate` payload: an omitted `UserCreate.tenant` defaults to the bound
+tenant, and a caller-supplied `UserCreate.tenant` that disagrees with the
+binding raises `ValueError("CREATE_TENANT_MISMATCH")` instead of silently
+writing into the wrong tenant. This is a distinct code from the `403
+TENANT_MISMATCH` raised by `require_tenant` / the streaming resolvers for an
+authenticated principal on the wrong mount (see below): `CREATE_TENANT_MISMATCH`
+is a `400` describing a create payload that disagrees with the manager it was
+handed to, not an authorization outcome.
 
 A deployment that renames its default tenant through `config.auth.tenant`
 after already running with the literal `"default"` value must run its own

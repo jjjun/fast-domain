@@ -87,6 +87,8 @@ class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
         return await self._get_user(statement)
 
     async def create(self, create_dict: dict[str, Any]) -> User:
+        if create_dict.get("tenant", self.tenant) != self.tenant:
+            raise ValueError("CREATE_TENANT_MISMATCH")
         create_dict.setdefault("tenant", self.tenant)
         return await super().create(create_dict)
 
@@ -137,17 +139,22 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
 
         user_create.role = normalize_role(user_create.role)
 
+        # Resolve the tenant from the binding (the user_db this manager was built
+        # for), not from the schema: a caller-supplied tenant that disagrees with
+        # the binding must be rejected rather than silently accepted, or the #370
+        # admin guard below would compare the caller's tenant against itself.
+        bound_tenant = normalize_tenant(getattr(self.user_db, "tenant", auth_config.tenant))
+
         if hasattr(user_create, "tenant"):
             if not getattr(user_create, "tenant", None):
-                user_create.tenant = auth_config.tenant
+                user_create.tenant = bound_tenant
             user_create.tenant = normalize_tenant(user_create.tenant)
-            resolved_tenant = user_create.tenant
-        else:
-            resolved_tenant = normalize_tenant(self.user_db.tenant)
+            if user_create.tenant != bound_tenant:
+                raise ValueError("CREATE_TENANT_MISMATCH")
 
         if is_admin_equivalent_role(
             user_create.role, auth_config.default_admin_role
-        ) and resolved_tenant != normalize_tenant(auth_config.tenant):
+        ) and bound_tenant != normalize_tenant(auth_config.tenant):
             raise ValueError("ADMIN_ROLE_REQUIRES_DEFAULT_TENANT")
 
         if requires_admin_password_guard(
