@@ -31,35 +31,48 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         auth_config = load_auth_runtime().auth
         mount = find_auth_mount_for_path(request.url.path)
-        if mount is not None:
-            cookie_token = request.cookies.get(mount.cookie_name)
+        cookie_token = request.cookies.get(mount.cookie_name) if mount is not None else None
+        if cookie_token is not None:
+            candidates = [(mount, cookie_token)]
         else:
-            cookie_token = None
-            for candidate_mount in iter_auth_mounts():
-                candidate_token = request.cookies.get(candidate_mount.cookie_name)
-                if candidate_token is not None:
-                    mount = candidate_mount
-                    cookie_token = candidate_token
-                    break
+            # Path resolution didn't pin a mount with a cookie on the request
+            # (either no mount owns this path, or the resolved mount's own
+            # cookie is absent): fall back to every mount whose cookie is
+            # present, since BaseHTTPMiddleware runs before dependency
+            # resolution and cannot know which mount will actually
+            # authenticate the request.
+            candidates = [
+                (candidate_mount, candidate_token)
+                for candidate_mount in iter_auth_mounts()
+                if (candidate_token := request.cookies.get(candidate_mount.cookie_name)) is not None
+            ]
 
         protected_request = (
             auth_config.enable
             and auth_config.enable_cookie
             and auth_config.csrf_enabled
             and request.method not in _SAFE_METHODS
-            and cookie_token is not None
+            and bool(candidates)
         )
         if not protected_request:
             return await call_next(request)
 
         if not validate_request_origin(request):
             return JSONResponse(status_code=403, content={"detail": "CSRF origin validation failed"})
-        if not validate_csrf_token(
-            request.headers.get(CSRF_HEADER_NAME),
-            cookie_token,
-            request.cookies.get(mount.csrf_cookie_name),
-        ):
+
+        csrf_header = request.headers.get(CSRF_HEADER_NAME)
+        matched = None
+        for candidate_mount, candidate_token in candidates:
+            if validate_csrf_token(
+                csrf_header,
+                candidate_token,
+                request.cookies.get(candidate_mount.csrf_cookie_name),
+            ):
+                matched = (candidate_mount, candidate_token)
+                break
+        if matched is None:
             return JSONResponse(status_code=403, content={"detail": "CSRF token validation failed"})
+        mount, cookie_token = matched
 
         response = await call_next(request)
         if request.url.path != mount.logout_endpoint:

@@ -168,11 +168,20 @@ def test_resolve_stream_auth_user_rejects_default_tenant_token_for_other_mount(
     assert allowed.status_code == 200
 
 
-def _csrf_client_for_tenant_a(auth_client_factory, test_config, monkeypatch, extra_router=None):
+def _csrf_client_for_tenant_a(
+    auth_client_factory,
+    test_config,
+    monkeypatch,
+    extra_router=None,
+    enable_default_registration=False,
+):
     from fast_domain import configure_middleware
     from fast_domain.auth.api.routes import create_auth_router
 
     test_config.auth.enable = True
+    if enable_default_registration:
+        test_config.auth.allow_user_registration = True
+        test_config.auth.allow_user_registration_in_production = True
     test_config.auth.tenant_mounts = [
         TenantMount(
             tenant="a",
@@ -259,6 +268,103 @@ def test_csrf_middleware_resolves_mounts_from_registry_not_config(
     ok = client.post(
         "/a/auth/logout",
         headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: auth_data["csrf_token"]},
+    )
+    assert ok.status_code == 200
+
+
+def test_csrf_on_application_route_matches_correct_session_with_multiple_mounts_logged_in(
+    auth_client_factory, test_config, monkeypatch
+):
+    """A dual-session browser (default mount plus tenant a's mount both
+    logged in) must still be able to act on tenant a's route with tenant a's
+    own CSRF token, even though the default mount is scanned first (#382)."""
+    from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
+
+    router = APIRouter()
+
+    @router.post("/mutate-a")
+    async def mutate_a(_: User = Depends(require_tenant("a"))):
+        return {"ok": True}
+
+    client = _csrf_client_for_tenant_a(
+        auth_client_factory, test_config, monkeypatch, extra_router=router
+    )
+    a_auth = create_test_user_with_role(client, email="csrf-multi-a@example.com", tenant="a")
+
+    # Simulate a dual-session browser that also carries a default-mount
+    # session cookie pair (the default mount is scanned first in mount
+    # registry order); the CSRF middleware never verifies the cookie's JWT,
+    # so a self-consistent (cookie, csrf_cookie) pair is enough to reproduce
+    # the default mount being present alongside tenant a's own session.
+    default_cookie_value = "default-mount-session-token"
+    client.cookies.set("access_token", default_cookie_value)
+    client.cookies.set("csrf_token", issue_csrf_token(default_cookie_value))
+
+    assert client.cookies.get("access_token") is not None
+    assert client.cookies.get("a_access_token") is not None
+
+    ok = client.post(
+        "/mutate-a",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: a_auth["csrf_token"]},
+    )
+    assert ok.status_code == 200
+
+
+def test_csrf_on_mount_own_path_falls_back_to_scan_when_own_cookie_missing(
+    auth_client_factory, test_config, monkeypatch
+):
+    """When the path resolves to mount a but a's own cookie is absent, CSRF
+    must still be enforced via the scan fallback rather than skipped
+    entirely (#382)."""
+    client = _csrf_client_for_tenant_a(
+        auth_client_factory,
+        test_config,
+        monkeypatch,
+        enable_default_registration=True,
+    )
+    create_test_user_with_role(client, email="csrf-fallback-default@example.com")
+
+    assert client.cookies.get("access_token") is not None
+    assert client.cookies.get("a_access_token") is None
+
+    missing_origin = client.post("/a/auth/logout")
+    assert missing_origin.status_code == 403
+
+
+def test_csrf_on_mount_own_path_pins_to_resolved_mount_ignoring_other_mounts_token(
+    auth_client_factory, test_config, monkeypatch
+):
+    """When the path resolves to mount a and a's own cookie is present, the
+    scan short-circuits to that single candidate (middleware.py's
+    ``if cookie_token is not None: candidates = [(mount, cookie_token)]``).
+    A different, currently-logged-in mount's otherwise-valid CSRF token must
+    not satisfy that short circuit, even though it would satisfy the scan
+    fallback used when no mount owns the path (#382)."""
+    from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
+
+    client = _csrf_client_for_tenant_a(auth_client_factory, test_config, monkeypatch)
+    a_auth = create_test_user_with_role(client, email="csrf-pin-a@example.com", tenant="a")
+
+    # Simulate a dual-session browser that also carries a valid default-mount
+    # session cookie pair, as in
+    # test_csrf_on_application_route_matches_correct_session_with_multiple_mounts_logged_in.
+    default_cookie_value = "default-mount-session-token"
+    default_csrf_token = issue_csrf_token(default_cookie_value)
+    client.cookies.set("access_token", default_cookie_value)
+    client.cookies.set("csrf_token", default_csrf_token)
+
+    assert client.cookies.get("access_token") is not None
+    assert client.cookies.get("a_access_token") is not None
+
+    wrong_mount_token = client.post(
+        "/a/auth/logout",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: default_csrf_token},
+    )
+    assert wrong_mount_token.status_code == 403
+
+    ok = client.post(
+        "/a/auth/logout",
+        headers={"Origin": "https://app.example.test", CSRF_HEADER_NAME: a_auth["csrf_token"]},
     )
     assert ok.status_code == 200
 
