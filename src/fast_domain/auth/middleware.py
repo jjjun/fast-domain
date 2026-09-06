@@ -42,14 +42,12 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
                     cookie_token = candidate_token
                     break
 
-        bearer_token = request.headers.get("authorization", "").lower().startswith("bearer ")
         protected_request = (
             auth_config.enable
             and auth_config.enable_cookie
             and auth_config.csrf_enabled
             and request.method not in _SAFE_METHODS
             and cookie_token is not None
-            and not bearer_token
         )
         if not protected_request:
             return await call_next(request)

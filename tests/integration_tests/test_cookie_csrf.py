@@ -115,8 +115,59 @@ def test_bearer_requests_do_not_require_csrf_token(auth_client_factory, monkeypa
     client = _csrf_client(auth_client_factory, monkeypatch)
     auth_data = create_test_user_with_role(client, email="csrf-bearer@example.com", role="admin")
 
+    # A genuine bearer-only client never holds the auth cookie; drop it here
+    # so this exercises the intended exemption instead of the mixed
+    # cookie+bearer case covered below.
+    client.cookies.clear()
     response = authenticated_request(client, "POST", "/mutate", auth_data["access_token"])
     assert response.status_code == 200
+
+
+def test_invalid_bearer_token_does_not_bypass_csrf_when_cookie_present(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    create_test_user_with_role(client, email="csrf-junk-bearer@example.com", role="admin")
+
+    junk_bearer = {"Authorization": "Bearer junk"}
+    with_origin = client.post(
+        "/mutate",
+        headers={**junk_bearer, "Origin": "https://app.example.test"},
+    )
+    assert with_origin.status_code == 403
+
+    without_origin = client.post("/mutate", headers=junk_bearer)
+    assert without_origin.status_code == 403
+
+
+def test_valid_bearer_token_with_cookie_still_requires_csrf_token(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-valid-bearer@example.com", role="admin")
+
+    bearer_headers = {
+        "Authorization": f"Bearer {auth_data['access_token']}",
+        "Origin": "https://app.example.test",
+    }
+    missing_token = client.post("/mutate", headers=bearer_headers)
+    assert missing_token.status_code == 403
+
+    with_token = client.post(
+        "/mutate",
+        headers={**bearer_headers, CSRF_HEADER_NAME: auth_data["csrf_token"]},
+    )
+    assert with_token.status_code == 200
+
+
+def test_csrf_still_enforced_when_bearer_disabled(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    from fast_domain.config import config
+
+    create_test_user_with_role(client, email="csrf-no-bearer@example.com", role="admin")
+    monkeypatch.setattr(config.auth, "enable_bearer", False)
+
+    response = client.post(
+        "/mutate",
+        headers={"Authorization": "Bearer junk", "Origin": "https://app.example.test"},
+    )
+    assert response.status_code == 403
 
 
 def test_safe_requests_do_not_consume_csrf_tokens(auth_client_factory, monkeypatch):

@@ -176,9 +176,11 @@ Relevant settings:
 
 ## CSRF Protection For Cookie Authentication
 
-Unsafe requests authenticated with the auth cookie require a trusted `Origin` or
-`Referer` and a signed double-submit `X-CSRF-Token`. Bearer-authenticated requests are not
-subject to this browser CSRF flow.
+Unsafe requests are subject to this browser CSRF flow whenever the auth cookie is
+present, requiring a trusted `Origin` or `Referer` and a signed double-submit
+`X-CSRF-Token`; requests with no auth cookie are exempt. The `Authorization` header
+has no bearing on this decision, so a client holding both an auth cookie and a
+bearer token must still send the CSRF token.
 
 The login response includes `csrf_token` and the same token in the
 `X-CSRF-Token` response header. Send it in that header for the next unsafe
