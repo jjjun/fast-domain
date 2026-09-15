@@ -47,6 +47,12 @@ env override helpers:
 - `PGADMIN_DEFAULT_EMAIL`
 - `PGADMIN_DEFAULT_PASSWORD`
 
+`POSTGRES_PASSWORD` is mandatory for `repom.postgres.generate` / `repom.postgres.start`,
+and `PGADMIN_DEFAULT_PASSWORD` is mandatory whenever the pgAdmin container is
+enabled: repom fails closed and refuses to generate or start the service when
+the password is unset, empty, or still the literal placeholder `CHANGE_ME`
+(repom#124).
+
 Updating these env values updates newly generated files and fresh volumes. It
 does not rotate credentials inside already initialized PostgreSQL or pgAdmin
 volumes. Use the rotation tasks below for existing volumes.
@@ -58,6 +64,12 @@ Generate compose files:
 ```bash
 uv run invoke repom.postgres.generate
 ```
+
+Generation binds the published PostgreSQL and pgAdmin ports to `127.0.0.1`
+unless `POSTGRES_EXPOSE_TO_LAN` / `PGADMIN_EXPOSE_TO_LAN` is set, and it writes
+`POSTGRES_PASSWORD` (and `PGADMIN_DEFAULT_PASSWORD` when pgAdmin is enabled)
+to a `.env` file next to the generated compose file with mode `0600`, instead
+of inlining them in the compose file.
 
 Start containers:
 

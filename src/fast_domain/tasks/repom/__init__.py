@@ -4,8 +4,9 @@ from typing import Optional, Type
 
 from invoke import Exit
 from repom import BaseRepository
+from repom.alembic.setup import AlembicSetup
+from repom.config import config as repom_config
 from repom.scripts.alembic_init import main as alembic_init_main
-from repom.scripts.alembic_reset import main as alembic_reset_main
 from repom.scripts.db_backup import main as db_backup_main
 from repom.scripts.db_restore import main as db_restore_main
 from repom.scripts.db_sync_master import main as db_sync_master_main
@@ -108,8 +109,13 @@ def _exec_reset_migration(c, message="init", execute=False):
     if not _allow_reset_migration_execution(execute, message):
         return
 
-    # repom の alembic_reset を使用（テーブル削除 + ファイル削除）
-    alembic_reset_main()
+    # repom の AlembicSetup を直接呼び出す（テーブル削除 + ファイル削除）。
+    # alembic_reset.main() は自前で argv を parse するため、invoke の argv が
+    # 渡ると "unrecognized arguments" で失敗する。
+    AlembicSetup(
+        project_root=repom_config.root_path,
+        db_url=repom_config.db_url,
+    ).reset_migrations()
 
     # 初期マイグレーションファイルを作成
     print("\nCreating initial migration file...")

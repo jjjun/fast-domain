@@ -40,6 +40,10 @@ Redis password configuration is applied to repom config through:
 
 - `REDIS_PASSWORD`
 
+`REDIS_PASSWORD` is mandatory for `repom.redis.generate`: repom fails closed
+and refuses to generate the compose/config files when the password is unset,
+empty, or still the literal placeholder `CHANGE_ME` (repom#124).
+
 Updating `REDIS_PASSWORD` updates newly generated files and fresh containers.
 It does not rotate a running Redis instance by itself. Use the rotation task
 below for an existing running instance.
@@ -61,6 +65,11 @@ Generated files:
 
 - `data/redis/docker-compose.generated.yml`
 - `data/redis/redis_init/redis.conf`
+
+Generation binds the published Redis port to `127.0.0.1` unless
+`REDIS_EXPOSE_TO_LAN` is set, and it writes `REDIS_PASSWORD` to a `.env` file
+next to the generated compose file with mode `0600`, instead of inlining it
+in the compose file.
 
 Start Redis:
 

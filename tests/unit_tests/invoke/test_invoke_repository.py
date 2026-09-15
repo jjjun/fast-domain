@@ -140,7 +140,8 @@ def test_find_by_task_name(db_manager, sample_task_logs):
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.task_name == "task_a"],
-            order_by=TaskLog.id.desc()
+            order_by=TaskLog.id.desc(),
+            limit=1000
         )
 
         assert len(logs) >= 2
@@ -168,7 +169,7 @@ def test_find_by_task_name_not_found(db_manager, sample_task_logs):
     """存在しないタスク名で検索 (find() 使用)"""
     with db_manager.get_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        logs = repo.find(filters=[TaskLog.task_name == "nonexistent"])
+        logs = repo.find(filters=[TaskLog.task_name == "nonexistent"], limit=1000)
 
         assert len(logs) == 0
 
@@ -202,7 +203,7 @@ def test_find_running_tasks(db_manager, sample_task_logs):
         repo = TaskLogRepository(session=session)
         logs = repo.find(filters=[
             TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value])
-        ])
+        ], limit=1000)
 
         assert len(logs) == 1
         # セッション内でアクセス
@@ -216,7 +217,8 @@ def test_find_error_logs(db_manager, sample_task_logs):
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.error_type != ""],
-            order_by=TaskLog.id.desc()
+            order_by=TaskLog.id.desc(),
+            limit=1000
         )
 
         assert len(logs) >= 1
@@ -270,7 +272,7 @@ def test_error_only_filter_includes_status_error_without_error_type(
             error_only=True,
         )
 
-        logs = repo.find(params=params)
+        logs = repo.find(params=params, limit=1000)
 
         assert [log.id for log in logs] == [status_only_id]
         assert logs[0].to_dict()["has_error"] is True
@@ -310,7 +312,7 @@ def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_
             exclude_task_name_patterns=["zoo-media.*"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.id.asc())
+        logs = repo.find(params=params, order_by=TaskLog.id.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == [
             "prefix-zoo-media.collect",
@@ -327,7 +329,7 @@ def test_task_name_exact_and_pattern_exclusions_combine(db_manager, pattern_task
             exclude_task_name_patterns=["zoo-media.*"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.id.asc())
+        logs = repo.find(params=params, order_by=TaskLog.id.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == [
             "prefix-zoo-media.collect",
@@ -342,7 +344,7 @@ def test_created_at_from_includes_lower_bound(db_manager, created_at_task_logs):
             created_at_from=created_at_task_logs["start"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == [
             "range.start",
@@ -359,7 +361,7 @@ def test_created_at_to_excludes_upper_bound(db_manager, created_at_task_logs):
             created_at_to=created_at_task_logs["end"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == [
             "range.before",
@@ -376,7 +378,7 @@ def test_created_at_range_is_half_open(db_manager, created_at_task_logs):
             created_at_to=created_at_task_logs["end"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == [
             "range.start",
@@ -396,7 +398,7 @@ def test_created_at_range_combines_with_status_filter(
             created_at_to=created_at_task_logs["end"],
         )
 
-        logs = repo.find(params=params, order_by=TaskLog.created_at.asc())
+        logs = repo.find(params=params, order_by=TaskLog.created_at.asc(), limit=1000)
 
         assert [log.task_name for log in logs] == ["range.middle"]
 
@@ -419,5 +421,5 @@ def test_repository_pattern_a(db_manager, setup_task_logs_table):
         repo = TaskLogRepository(session=session)
 
         # 基本的な find が動作するか確認
-        logs = repo.find()
+        logs = repo.find(limit=1000)
         assert isinstance(logs, list)

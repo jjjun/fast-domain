@@ -615,6 +615,39 @@ def test_repom_checks_preserve_credential_and_infrastructure_outcomes(monkeypatc
     assert statuses["SQLAlchemy echo logging is disabled"] == "WARN"
 
 
+def test_postgres_credentials_check_reports_historical_default_as_weak(monkeypatch):
+    """repom's PostgresConfig default moved to CHANGE_ME; repom_dev must stay flagged (#389)."""
+    repom_config = RepomConfig(postgres=PostgresConfig(password="repom_dev"))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    statuses = _statuses(check_postgres_credentials(_context()))
+
+    assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
+
+
+def test_postgres_credentials_check_reports_change_me_placeholder_as_weak(monkeypatch):
+    repom_config = RepomConfig(postgres=PostgresConfig(password="CHANGE_ME"))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    statuses = _statuses(check_postgres_credentials(_context()))
+
+    assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
+
+
+def test_pgadmin_check_reports_historical_default_and_placeholder_as_weak(monkeypatch):
+    historical_default = RepomConfig(pgadmin=PgAdminConfig(password="admin"))
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.repom.repom_config", historical_default
+    )
+    assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
+
+    change_me_placeholder = RepomConfig(pgadmin=PgAdminConfig(password="CHANGE_ME"))
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.repom.repom_config", change_me_placeholder
+    )
+    assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
+
+
 def test_runner_and_formatter_include_table_and_summary():
     results = run_security_checks(
         [

@@ -18,7 +18,15 @@ def check_postgres_credentials(
         return []
     postgres = repom_config.postgres
     default_postgres = PostgresConfig()
-    weak_passwords = {"", default_postgres.password, "postgres", "password", "admin"}
+    weak_passwords = {
+        "",
+        "repom_dev",
+        "CHANGE_ME",
+        "postgres",
+        "password",
+        "admin",
+        default_postgres.password,
+    }
     results: list[SecurityCheckResult] = []
     if postgres.user == default_postgres.user:
         results.append(
@@ -79,7 +87,8 @@ def check_pgadmin(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
                 ),
             )
         )
-    if pgadmin.password == PgAdminConfig().password:
+    weak_pgadmin_passwords = {"", "admin", "CHANGE_ME", PgAdminConfig().password}
+    if pgadmin.password in weak_pgadmin_passwords:
         results.append(
             fail_result(
                 "pgAdmin password is not default",
