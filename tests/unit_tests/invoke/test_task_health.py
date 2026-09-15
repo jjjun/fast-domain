@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ from repom.database import DatabaseManager
 
 from fast_domain.invoke.diagnostics import TaskSummary
 from fast_domain.invoke.health import (
+    _fetch_full_window_logs,
     build_task_health_rollups,
     build_task_log_triage,
     cron_minute_slots,
@@ -17,6 +19,7 @@ from fast_domain.invoke.health import (
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.repository import TaskLogRepository
 
 
 @pytest.fixture
@@ -486,6 +489,67 @@ def test_task_log_triage_reports_stuck_and_empty_error_diagnostics(
         "log_ids": [empty_error_id],
     }
     assert items[0]["error_log_ids"] == [empty_error_id]
+
+
+def test_task_log_triage_does_not_warn_without_explicit_limit(
+    db_manager, task_logs_table
+):
+    """build_task_log_triage reads the full window via paginated repo.find()
+    calls (see _fetch_full_window_logs); each call must carry an explicit
+    limit so repom's "find() was called without a limit" RuntimeWarning never
+    fires here.
+    """
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now - timedelta(minutes=5),
+            duration_sec=1,
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            items = build_task_log_triage(
+                session,
+                task_payloads=[{"name": "alpha.run"}],
+                window_hours=24,
+                now=now,
+            )
+
+    assert items[0]["runs"] == 1
+
+
+def test_fetch_full_window_logs_pages_across_boundaries(db_manager, task_logs_table):
+    """With a page_size smaller than the row count, keyset pagination must
+    still return every row in the window, newest first, without duplicates
+    or gaps at the page boundaries.
+    """
+    base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        expected_ids = [
+            _add_log(
+                session,
+                "alpha.run",
+                status=TaskStatus.success.value,
+                started_at=base + timedelta(minutes=index),
+                duration_sec=1,
+            ).id
+            for index in range(5)
+        ]
+
+        repo = TaskLogRepository(session=session)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            logs = _fetch_full_window_logs(
+                repo,
+                names=["alpha.run"],
+                window_start=base - timedelta(hours=1),
+                page_size=2,
+            )
+
+        assert [log.id for log in logs] == list(reversed(expected_ids))
 
 
 def test_task_log_triage_reports_missing_cron_runs_and_success_mismatch(

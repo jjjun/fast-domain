@@ -253,6 +253,20 @@ entries (some warning types add further fields):
 `get_task_log_triage_payload` / `build_task_log_triage` accept an
 `overdue_margin: timedelta` parameter to tune that margin.
 
+### Paginated window fetch
+
+`build_task_log_triage` needs every TaskLog in the window (not a capped
+sample) to keep its per-task counts and warning checks accurate. It does not
+run that as a single unbounded `repo.find()`: repom's `BaseRepository.find()`
+emits a `RuntimeWarning` whenever `limit` is omitted, precisely because
+omitting it also means the query returns every matching row. Instead,
+`fast_domain.invoke.health._fetch_full_window_logs` pages through
+`TaskLogRepository.find()` with id-based keyset pagination (page size
+defaults to `TaskLogRepository.max_limit`, currently `1000` via repom's
+default), so each call passes an explicit limit while the combined result
+still covers the full window. The result set is unchanged from the previous
+single-query implementation; only the fetch mechanics changed.
+
 ### Public cron helpers
 
 To reason about `arq_cron` cadence without copying private helpers, use:

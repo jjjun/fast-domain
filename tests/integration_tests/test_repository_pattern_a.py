@@ -68,7 +68,7 @@ class TestFindAndSerializePatternA:
         result = find_and_serialize(
             ItemRepositoryPatternA,
             filter_params=None,
-            pagination={'page': 1, 'page_size': 10},
+            pagination={'offset': 0, 'limit': 10},
             order_params={},
             session=None
         )
@@ -83,7 +83,7 @@ class TestFindAndSerializePatternA:
         result = find_and_serialize(
             ItemRepositoryPatternA,
             filter_params=None,
-            pagination={'page': 1, 'page_size': 10},
+            pagination={'offset': 0, 'limit': 10},
             order_params={},
             session=session
         )
@@ -96,7 +96,7 @@ class TestFindAndSerializePatternA:
         result = find_and_serialize(
             ItemRepositoryPatternB,
             filter_params=None,
-            pagination={'page': 1, 'page_size': 10},
+            pagination={'offset': 0, 'limit': 10},
             order_params={},
             session=None
         )

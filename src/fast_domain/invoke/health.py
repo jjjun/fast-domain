@@ -35,6 +35,7 @@ DEFAULT_STUCK_THRESHOLD_MINUTES = 60.0
 DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN = timedelta(minutes=15)
 MESSAGE_HEAD_CHARS = 240
 _TRIAGE_LOG_ID_LIMIT = 5
+_TRIAGE_PAGE_SIZE_FALLBACK = 1000
 
 
 def get_task_health_payload(
@@ -185,10 +186,7 @@ def build_task_log_triage(
     names = [str(payload.get("name", "")) for payload in payloads]
     logs_by_name: dict[str, list[TaskLog]] = {name: [] for name in names}
     if names:
-        all_logs = repo.find(
-            filters=[TaskLog.task_name.in_(names), TaskLog.created_at >= window_start],
-            order_by=TaskLog.id.desc(),
-        )
+        all_logs = _fetch_full_window_logs(repo, names=names, window_start=window_start)
         for log in all_logs:
             logs_by_name.setdefault(log.task_name, []).append(log)
 
@@ -224,6 +222,43 @@ def build_task_log_triage(
         )
 
     return rows
+
+
+def _fetch_full_window_logs(
+    repo: TaskLogRepository,
+    *,
+    names: list[str],
+    window_start: datetime,
+    page_size: int | None = None,
+) -> list[TaskLog]:
+    """Load every TaskLog in the window without a single unbounded query.
+
+    Triage needs every matching row in the window, not a capped sample, to
+    keep its per-task counts and warning checks accurate. repom's
+    ``BaseRepository.find()`` warns (RuntimeWarning) whenever ``limit`` is
+    omitted, since that also means it returns the whole result set. This
+    pages through ``repo.find()`` with id-based keyset pagination instead
+    (page size defaults to the repository's ``max_limit``), so every call
+    passes an explicit limit while the combined result still covers the full
+    window. See docs/guides/invoke/README.md -> Task Log Triage -> Paginated
+    window fetch.
+    """
+    size = page_size or repo.max_limit or _TRIAGE_PAGE_SIZE_FALLBACK
+    base_filters = [TaskLog.task_name.in_(names), TaskLog.created_at >= window_start]
+    logs: list[TaskLog] = []
+    last_id: int | None = None
+    while True:
+        filters = list(base_filters)
+        if last_id is not None:
+            filters.append(TaskLog.id < last_id)
+        page = repo.find(filters=filters, order_by=TaskLog.id.desc(), limit=size)
+        if not page:
+            break
+        logs.extend(page)
+        if len(page) < size:
+            break
+        last_id = page[-1].id
+    return logs
 
 
 def expected_cron_firings(

@@ -45,7 +45,7 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
             source="ani_dani",
         )
         repo = SyncAssetItemRepository(AssetItemModel, session=session)
-        rows = repo.find()
+        rows = repo.find(limit=10)
         reused_id = reused.id
         reused_storage_path = reused.storage_path
         first_row_meta = rows[0].meta

@@ -95,6 +95,7 @@ async def test_asset_item_repository_filters_tags_with_or(async_db_test) -> None
         params=AssetItemFilterParams(tags=["bgm", "sample"]),
         order_by="id:asc",
         options=AssetItemRepository.detail_load_options(),
+        limit=10,
     )
 
     assert [record.title for record in records] == ["Sample Asset", "BGM Asset"]
@@ -115,6 +116,7 @@ async def test_asset_item_repository_filters_tags_case_insensitively(async_db_te
     records = await repo.find(
         params=AssetItemFilterParams(tags=["sample"]),
         order_by="id:asc",
+        limit=10,
     )
 
     assert [record.title for record in records] == ["Mixed Tag Asset"]
@@ -157,6 +159,7 @@ async def test_asset_item_repository_combines_tags_with_type_and_source(async_db
             tags=["sample"],
         ),
         order_by="id:asc",
+        limit=10,
     )
 
     assert [record.title for record in records] == ["Admin YouTube Sample"]
