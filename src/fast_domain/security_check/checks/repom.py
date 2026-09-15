@@ -42,7 +42,7 @@ def check_postgres_credentials(
         results.append(pass_result("PostgreSQL user is not the repom default"))
 
     password = postgres.password or ""
-    if password in weak_passwords:
+    if password.lower() in {value.lower() for value in weak_passwords}:
         results.append(
             fail_result(
                 "PostgreSQL password is not weak/default",
@@ -88,7 +88,7 @@ def check_pgadmin(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
     weak_pgadmin_passwords = {"", "admin", "CHANGE_ME", PgAdminConfig().password}
-    if pgadmin.password in weak_pgadmin_passwords:
+    if pgadmin.password.lower() in {value.lower() for value in weak_pgadmin_passwords}:
         results.append(
             fail_result(
                 "pgAdmin password is not default",

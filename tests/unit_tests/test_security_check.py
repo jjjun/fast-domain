@@ -634,6 +634,18 @@ def test_postgres_credentials_check_reports_change_me_placeholder_as_weak(monkey
     assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
 
 
+def test_postgres_credentials_check_reports_lowercase_change_me_as_weak(monkeypatch):
+    """.env.example files ship the placeholder lowercased (e.g. mine-py's
+    change_me); the comparison must catch it too, not just the exact
+    CHANGE_ME casing (#391)."""
+    repom_config = RepomConfig(postgres=PostgresConfig(password="change_me"))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    statuses = _statuses(check_postgres_credentials(_context()))
+
+    assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
+
+
 def test_pgadmin_check_reports_historical_default_and_placeholder_as_weak(monkeypatch):
     historical_default = RepomConfig(pgadmin=PgAdminConfig(password="admin"))
     monkeypatch.setattr(
@@ -644,6 +656,15 @@ def test_pgadmin_check_reports_historical_default_and_placeholder_as_weak(monkey
     change_me_placeholder = RepomConfig(pgadmin=PgAdminConfig(password="CHANGE_ME"))
     monkeypatch.setattr(
         "fast_domain.security_check.checks.repom.repom_config", change_me_placeholder
+    )
+    assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
+
+
+def test_pgadmin_check_reports_lowercase_change_me_as_weak(monkeypatch):
+    """Same lowercase-placeholder gap as postgres, for pgAdmin (#391)."""
+    lowercase_change_me = RepomConfig(pgadmin=PgAdminConfig(password="change_me"))
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.repom.repom_config", lowercase_change_me
     )
     assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
 

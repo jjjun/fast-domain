@@ -192,7 +192,9 @@ class TaskFilterParams(BaseModel):
 ```python
 # ページネーションパラメータ（dependencies.py で定義済み）
 # - offset: スキップするアイテム数（デフォルト: 0）
-# - limit: 取得するアイテム数（デフォルト: 10）
+# - limit: 取得するアイテム数（デフォルト: 10、上限は MAX_PAGE_SIZE。
+#   repom の BaseRepository.max_limit のデフォルト値 1000 をミラーしており、
+#   超過すると repo.find() まで到達せず 422 を返す）
 
 # ソートパラメータ（dependencies.py で定義済み）
 # - order_by: ソート順（例: "created_at:desc", "title:asc"）

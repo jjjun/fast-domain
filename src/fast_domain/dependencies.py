@@ -7,8 +7,13 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 from fastapi import Query
 from pydantic import BaseModel
 from repom.database import _db_manager
-from repom.repositories import create_repository_instance
+from repom.repositories import BaseRepository, create_repository_instance
 from sqlalchemy.orm import Session
+
+# Mirrors repom's BaseRepository.max_limit default so pagination_params rejects
+# oversized pages with a 422 instead of letting repo.find() raise ValueError,
+# which FastAPI would otherwise surface as an unhandled 500.
+MAX_PAGE_SIZE = BaseRepository.max_limit
 
 
 def update_model_fields(
@@ -31,7 +36,12 @@ def update_model_fields(
 
 def pagination_params(
     offset: int = Query(0, ge=0, description="Offset for paginated results"),
-    limit: int = Query(10, ge=1, description="Page size for paginated results"),
+    limit: int = Query(
+        10,
+        ge=1,
+        le=MAX_PAGE_SIZE,
+        description=f"Page size for paginated results (max: {MAX_PAGE_SIZE})",
+    ),
 ) -> Dict[str, int]:
     """Return validated pagination parameters."""
 
@@ -212,6 +222,7 @@ async def _async_find_and_serialize_with_repo(
 
 __all__ = [
     "update_model_fields",
+    "MAX_PAGE_SIZE",
     "pagination_params",
     "extract_params",
     "serialize_records",

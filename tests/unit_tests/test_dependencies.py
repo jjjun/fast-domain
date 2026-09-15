@@ -6,11 +6,21 @@ import inspect
 import warnings
 
 import pytest
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 from repom.database import DatabaseManager
 
-from fast_domain.dependencies import find_and_serialize, pagination_params
+from fast_domain.dependencies import (
+    MAX_PAGE_SIZE,
+    find_and_serialize,
+    pagination_params,
+)
+from fast_domain.endpoints import list_endpoint
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.repository import TaskLogRepository
+from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
+from fast_domain.invoke.schemas import TaskLogResponse
+from fast_domain.repom import build_order_by_query_depends
+from fast_domain.schemas import GenericListResponse
 
 
 @pytest.fixture
@@ -73,3 +83,39 @@ def test_find_and_serialize_with_default_pagination_does_not_warn(
 
     assert result["total"] == 1
     assert len(result["items"]) == 1
+
+
+def _build_task_logs_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/tasks/logs", response_model=GenericListResponse[TaskLogResponse])
+    @list_endpoint(TaskLogRepository)
+    def list_task_logs(
+        pagination: dict = Depends(pagination_params),
+        order_params: dict = Depends(build_order_by_query_depends(TaskLogRepository)),
+        filter_params: TaskLogFilterParams = Depends(TaskLogFilterParams.as_query_depends()),
+    ):
+        pass
+
+    return app
+
+
+def test_pagination_params_rejects_limit_over_max_page_size(task_logs_table):
+    """repom's find() raises ValueError once limit exceeds the repository's
+    max_limit; pagination_params must reject the oversized page with a 422
+    before the request ever reaches repo.find(), instead of surfacing an
+    unhandled 500 (#391).
+    """
+    client = TestClient(_build_task_logs_app())
+
+    response = client.get("/tasks/logs", params={"limit": MAX_PAGE_SIZE + 1})
+
+    assert response.status_code == 422
+
+
+def test_pagination_params_allows_limit_at_max_page_size(task_logs_table):
+    client = TestClient(_build_task_logs_app())
+
+    response = client.get("/tasks/logs", params={"limit": MAX_PAGE_SIZE})
+
+    assert response.status_code == 200
