@@ -1,5 +1,6 @@
 """repom 関連の汎用タスク（データベース操作、マイグレーション、バックアップなど）"""
 import importlib
+from pathlib import Path
 from typing import Optional, Type
 
 from invoke import Exit
@@ -75,19 +76,28 @@ def alembic_setup(c, message="init"):
     _exec_alembic_setup(c, message=message)
 
 
-def _print_reset_migration_plan(message):
+def _print_reset_migration_plan(ini_path, setup, message):
+    version_table = setup.version_table or "alembic_version"
+    if setup.version_table_schema:
+        version_table = f"{setup.version_table_schema}.{version_table}"
+    versions_dirs = ", ".join(str(versions_dir) for versions_dir in setup.versions_dirs)
+
     print("repom.reset-migration is destructive and development-only.")
     print("No changes were made. Re-run with --execute to perform these steps:")
+    print()
+    print(f"Alembic config: {ini_path}")
+    print(f"Version table: {version_table}")
+    print(f"Version directories: {versions_dirs}")
     print()
     print("1. Reset Alembic state through repom (drops migration state and files).")
     print(
         "2. Create a new initial migration: "
-        f'uv run alembic revision --autogenerate -m "{message}"'
+        f'uv run alembic -c "{ini_path}" revision --autogenerate -m "{message}"'
     )
-    print("3. Apply migrations: uv run alembic upgrade head")
+    print(f'3. Apply migrations: uv run alembic -c "{ini_path}" upgrade head')
 
 
-def _allow_reset_migration_execution(execute, message):
+def _refuse_reset_migration_in_production():
     exec_env = str(getattr(fast_domain_config, "exec_env", "") or "").strip().lower()
     if exec_env in _PRODUCTION_EXEC_ENVS:
         print(
@@ -97,33 +107,40 @@ def _allow_reset_migration_execution(execute, message):
         print("No destructive work was performed.")
         raise Exit(code=1)
 
-    if not execute:
-        _print_reset_migration_plan(message)
-        return False
 
-    return True
+def _resolve_reset_migration_ini(ini):
+    ini_path = Path(ini) if ini else Path(repom_config.root_path) / "alembic.ini"
+    if not ini_path.is_file():
+        print(f"Error: Alembic config file not found: {ini_path}")
+        print("No destructive work was performed.")
+        raise Exit(code=1)
+    return ini_path
 
 
-def _exec_reset_migration(c, message="init", execute=False):
+def _exec_reset_migration(c, message="init", execute=False, ini=None):
     """マイグレーションをリセット（実装部分）"""
-    if not _allow_reset_migration_execution(execute, message):
-        return
+    _refuse_reset_migration_in_production()
+
+    ini_path = _resolve_reset_migration_ini(ini)
 
     # repom の AlembicSetup を直接呼び出す（テーブル削除 + ファイル削除）。
     # alembic_reset.main() は自前で argv を parse するため、invoke の argv が
     # 渡ると "unrecognized arguments" で失敗する。
-    AlembicSetup(
-        project_root=repom_config.root_path,
-        db_url=repom_config.db_url,
-    ).reset_migrations()
+    setup = AlembicSetup.from_ini(ini_path, repom_config.db_url)
+
+    if not execute:
+        _print_reset_migration_plan(ini_path, setup, message)
+        return
+
+    setup.reset_migrations()
 
     # 初期マイグレーションファイルを作成
     print("\nCreating initial migration file...")
-    c.run(f"uv run alembic revision --autogenerate -m \"{message}\"", pty=False)
+    c.run(f'uv run alembic -c "{ini_path}" revision --autogenerate -m "{message}"', pty=False)
 
     # マイグレーションを適用（alembic_version テーブルに値を入れる）
     print("\nApplying migrations...")
-    c.run("uv run alembic upgrade head", pty=False)
+    c.run(f'uv run alembic -c "{ini_path}" upgrade head', pty=False)
 
     print("\n✓ Migration reset complete!")
 
@@ -132,11 +149,12 @@ def _exec_reset_migration(c, message="init", execute=False):
     help={
         "message": "Migration message for the regenerated initial revision.",
         "execute": "Actually perform the destructive development-only reset.",
+        "ini": "Path to the alembic.ini to reset (default: <repom root_path>/alembic.ini).",
     },
 )
-def reset_migration(c, message="init", execute=False):
+def reset_migration(c, message="init", execute=False, ini=None):
     """Development-only destructive reset; dry run unless --execute is set."""
-    _exec_reset_migration(c, message=message, execute=execute)
+    _exec_reset_migration(c, message=message, execute=execute, ini=ini)
 
 
 def _exec_backup():

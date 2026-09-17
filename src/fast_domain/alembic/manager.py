@@ -11,6 +11,10 @@ script_location = submod/repom/alembic
 # %(here)s は alembic.ini のあるディレクトリ
 version_locations = %(here)s/alembic/versions
 
+# Path separator for version_locations (when multiple paths are specified)
+# Using 'os' allows OS-specific path separators
+path_separator = os
+
 # Logging configuration
 [loggers]
 keys = root,sqlalchemy,alembic
