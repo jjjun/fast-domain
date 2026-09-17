@@ -220,7 +220,7 @@ def load_lifecycle_hooks() -> Callable | None:
             lifecycle_funcs.append(redis_bootstrap_lifespan)
             lifecycle_funcs.append(arq_lifespan)
             _get_logger().info(
-                "✅ Auto-registered arq lifecycles: "
+                "[OK] Auto-registered arq lifecycles: "
                 "redis_bootstrap_lifespan -> arq_lifespan"
             )
         except ImportError as e:
@@ -426,7 +426,7 @@ def __getattr__(name: str):
             try:
                 from repom.utility import load_models
                 load_models(context="app_initialization")
-                _get_logger().info("✅ Models loaded before router discovery")
+                _get_logger().info("[OK] Models loaded before router discovery")
             except ImportError:
                 _get_logger().debug("repom not installed, skipping model loading")
 

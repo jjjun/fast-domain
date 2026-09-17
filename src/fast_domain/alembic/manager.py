@@ -98,7 +98,7 @@ def create_alembic_ini() -> bool:
         return False
 
     alembic_ini_path.write_text(ALEMBIC_INI_TEMPLATE, encoding="utf-8")
-    print(f"✓ alembic.ini created: {alembic_ini_path}")
+    print(f"[OK] alembic.ini created: {alembic_ini_path}")
     return True
 
 
@@ -115,7 +115,7 @@ def create_versions_dir() -> bool:
         return False
 
     versions_dir.mkdir(parents=True, exist_ok=True)
-    print(f"✓ versions directory created: {versions_dir}")
+    print(f"[OK] versions directory created: {versions_dir}")
     return True
 
 
@@ -143,7 +143,7 @@ def clear_versions_dir() -> int:
             print(f"  - Deleted directory: {item.name}")
 
     if deleted_count > 0:
-        print(f"✓ Cleared {deleted_count} items from versions directory")
+        print(f"[OK] Cleared {deleted_count} items from versions directory")
     else:
         print("versions directory is already empty")
 

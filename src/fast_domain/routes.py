@@ -62,7 +62,7 @@ def discover_routers() -> RouterTuple:
     if failures:
         for f in failures:
             logger.error(
-                f"✗ Failed to import {f.target_type} '{f.target}': {f.exception_type}: {f.message}",
+                f"[NG] Failed to import {f.target_type} '{f.target}': {f.exception_type}: {f.message}",
                 extra={"router_discovery_failure": f.to_dict()},
             )
 

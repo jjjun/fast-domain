@@ -67,7 +67,7 @@ def _exec_alembic_setup(c, message="init"):
     print("\nApplying migrations...")
     c.run("uv run alembic upgrade head", pty=False)
 
-    print("\n✓ Alembic setup complete!")
+    print("\n[OK] Alembic setup complete!")
 
 
 @task()
@@ -142,7 +142,7 @@ def _exec_reset_migration(c, message="init", execute=False, ini=None):
     print("\nApplying migrations...")
     c.run(f'uv run alembic -c "{ini_path}" upgrade head', pty=False)
 
-    print("\n✓ Migration reset complete!")
+    print("\n[OK] Migration reset complete!")
 
 
 @task(
@@ -250,7 +250,7 @@ def _exec_debug_repository(repo_class: Optional[Type[BaseRepository]]):
     if repo_class is None:
         print()
         print("=" * 70)
-        print("⚠️  使い方ガイド")
+        print("[WARN] 使い方ガイド")
         print("=" * 70)
         print()
         print("--repo パラメータでリポジトリを指定してください:")
@@ -274,10 +274,10 @@ def debug_repository(c, repo=None):
     if repo:
         try:
             repo_class = _import_repository_class(repo)
-            print(f"✅ Repository loaded: {repo}")
+            print(f"[OK] Repository loaded: {repo}")
             print()
         except ValueError as e:
-            print(f"❌ Error: {e}")
+            print(f"[NG] Error: {e}")
             print()
             print("例:")
             print('  uv run invoke repom.debug-repository --repo="fast_domain.invoke.repository.TaskLogRepository"')

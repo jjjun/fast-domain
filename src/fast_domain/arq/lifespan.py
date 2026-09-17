@@ -41,27 +41,27 @@ async def arq_lifespan(app: FastAPI):
     from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 
     # 起動時処理
-    logger.info("🚀 Initializing Arq Redis Pool...")
+    logger.info("Initializing Arq Redis Pool...")
     try:
         pool = await get_redis_pool()
         # 接続確認
         pong = await pool.ping()
-        logger.info(f"✅ Arq Redis Pool initialized successfully (ping: {pong})")
+        logger.info(f"[OK] Arq Redis Pool initialized successfully (ping: {pong})")
     except ImportError as e:
-        logger.error(f"❌ Failed to initialize Arq Redis Pool: {e}")
+        logger.error(f"[NG] Failed to initialize Arq Redis Pool: {e}")
         logger.error("Install arq with: pip install fast-domain[arq]")
         raise
     except Exception as e:
-        logger.error(f"❌ Failed to initialize Arq Redis Pool: {e}")
+        logger.error(f"[NG] Failed to initialize Arq Redis Pool: {e}")
         raise
 
     yield
 
     # 終了時処理
-    logger.info("🔄 Closing Arq Redis Pool...")
+    logger.info("Closing Arq Redis Pool...")
     try:
         await close_redis_pool()
-        logger.info("✅ Arq Redis Pool closed successfully")
+        logger.info("[OK] Arq Redis Pool closed successfully")
     except Exception as e:
-        logger.error(f"❌ Failed to close Arq Redis Pool: {e}")
+        logger.error(f"[NG] Failed to close Arq Redis Pool: {e}")
         # Don't raise on shutdown to allow graceful termination

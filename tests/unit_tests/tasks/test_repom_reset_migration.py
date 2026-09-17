@@ -1,3 +1,4 @@
+import io
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,6 +154,58 @@ def test_reset_migration_execute_drops_version_table_without_touching_argv(
     repom_tasks.reset_migration.body(context, execute=True)
 
     assert sys.argv == original_argv
+
+    verify_engine = create_engine(db_url)
+    with verify_engine.connect() as conn:
+        result = conn.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table' AND name='alembic_version'")
+        )
+        assert result.fetchone() is None
+    verify_engine.dispose()
+
+
+def test_reset_migration_execute_completes_with_cp932_stdout(monkeypatch, tmp_path):
+    """A destructive reset must finish even when stdout can't encode the
+    check-mark/cross symbols the task used to print (#395); those now use
+    the ASCII [OK]/[NG] markers instead.
+    """
+    db_path = tmp_path / "reset_migration.db"
+    db_url = f"sqlite:///{db_path}"
+
+    engine = create_engine(db_url)
+    with engine.connect() as conn:
+        conn.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32))"))
+        conn.execute(text("INSERT INTO alembic_version VALUES ('deadbeef')"))
+        conn.commit()
+    engine.dispose()
+
+    ini_path = tmp_path / "alembic.ini"
+    ini_path.write_text(
+        "[alembic]\n"
+        "script_location = alembic\n"
+        "version_locations = %(here)s/alembic/versions\n"
+        "path_separator = os\n",
+        encoding="utf-8",
+    )
+
+    context = FakeContext()
+
+    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
+    monkeypatch.setattr(
+        repom_tasks,
+        "repom_config",
+        SimpleNamespace(root_path=str(tmp_path), db_url=db_url),
+    )
+
+    cp932_stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp932")
+    monkeypatch.setattr(sys, "stdout", cp932_stdout)
+
+    repom_tasks.reset_migration.body(context, execute=True)
+
+    cp932_stdout.flush()
+    output = cp932_stdout.buffer.getvalue().decode("cp932")
+
+    assert "[OK] Migration reset complete!" in output
 
     verify_engine = create_engine(db_url)
     with verify_engine.connect() as conn:
