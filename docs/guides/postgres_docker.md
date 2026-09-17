@@ -118,7 +118,13 @@ uv run invoke repom.postgres.rotate-credentials \
 ```
 
 The task delegates to `repom.postgres.credentials.rotate_postgres_credentials`.
-repom uses `PGPASSWORD` for the current password and masks secrets in output.
+The current password reaches `psql` inside the container as `PGPASSWORD` in a
+short-lived, owner-only (`0600`) temporary file passed with `docker exec
+--env-file`; it never appears in process arguments or the host process
+environment. `psql` output is captured, and a failing step raises
+`PostgresCredentialRotationError` with both the current and new password
+masked. Dry-run output shows the placeholder `<postgres-auth-env-file>` in
+place of that file when a current password is set.
 `--new-password` and `--current-password` expose values in process arguments;
 prefer the `-stdin` options or TTY prompts. `--new-password-stdin` reads the new
 password first, followed by `--current-password-stdin` when both are used.
