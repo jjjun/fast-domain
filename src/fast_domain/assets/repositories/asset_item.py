@@ -119,14 +119,7 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         options: Optional[list] = None,
     ) -> list[AssetItemModel]:
         """Load asset items for a bulk operation in one query."""
-        if not asset_ids:
-            return []
-
-        stmt = self._base_select().where(self.model.id.in_(asset_ids))
-        if options:
-            stmt = stmt.options(*options)
-        result = await self.session.execute(stmt)
-        return list(result.scalars().unique().all())
+        return await self.find_by_ids(asset_ids, include_deleted=True, options=options)
 
     async def get_by_identity(
         self,

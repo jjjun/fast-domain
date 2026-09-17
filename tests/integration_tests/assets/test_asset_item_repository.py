@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.models.asset_item_tag_link import AssetItemTagLinkModel
 from fast_domain.assets.repositories.asset_item import (
     AssetItemRepository,
     SyncAssetItemRepository,
@@ -111,6 +113,45 @@ def test_sync_asset_item_repository_get_by_identity_refreshes_existing_instance(
 
     assert cached is refreshed
     assert refreshed.title == "Updated title"
+
+
+@pytest.mark.asyncio
+async def test_asset_item_repository_get_by_ids_includes_soft_deleted_with_tag_joinedload(
+    async_db_test,
+):
+    active = make_test_asset_item(
+        title="Active",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    deleted = make_test_asset_item(
+        title="Deleted",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    tag = AssetItemTagModel(name="sample")
+    async_db_test.add_all([active, deleted, tag])
+    await async_db_test.flush()
+
+    async_db_test.add_all(
+        [
+            AssetItemTagLinkModel(asset_item_id=active.id, asset_item_tag_id=tag.id),
+            AssetItemTagLinkModel(asset_item_id=deleted.id, asset_item_tag_id=tag.id),
+        ]
+    )
+    deleted.deleted_at = datetime.now()
+    await async_db_test.commit()
+
+    repo = AssetItemRepository(session=async_db_test)
+    results = await repo.get_by_ids(
+        [active.id, deleted.id],
+        options=AssetItemRepository.bulk_detail_load_options(),
+    )
+
+    assert [asset.id for asset in results] == sorted([active.id, deleted.id])
+    results_by_id = {asset.id: asset for asset in results}
+    assert [tag.name for tag in results_by_id[active.id].tags] == ["sample"]
+    assert [tag.name for tag in results_by_id[deleted.id].tags] == ["sample"]
 
 
 def test_sync_asset_item_repository_get_by_identity_uses_id_ascending_order(db_test):

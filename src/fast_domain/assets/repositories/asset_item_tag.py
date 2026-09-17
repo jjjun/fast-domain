@@ -34,13 +34,7 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
 
     async def get_by_ids(self, tag_ids: list[int]) -> list[AssetItemTagModel]:
         """Load tags for a bulk operation in one query."""
-        if not tag_ids:
-            return []
-
-        result = await self.session.execute(
-            select(self.model).where(self.model.id.in_(tag_ids))
-        )
-        return list(result.scalars().all())
+        return await self.find_by_ids(tag_ids)
 
     async def get_by_names(self, names: list[str]) -> list[AssetItemTagModel]:
         """Load normalized tag names for a bulk operation in one query."""
