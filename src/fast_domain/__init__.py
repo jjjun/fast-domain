@@ -5,6 +5,7 @@ FastAPIフレームワーク。
 """
 from __future__ import annotations
 
+import inspect
 import logging
 from contextlib import asynccontextmanager
 from importlib import import_module
@@ -153,7 +154,8 @@ def _auto_register_repom_lifecycle() -> list[Callable]:
     """Auto-register repom's lifecycle with model loading.
 
     Returns:
-        List containing repom lifespan if repom is installed, empty list otherwise.
+        List containing repom's lifespan (repom.database:get_lifespan_manager)
+        if repom is installed, empty list otherwise.
 
     Note:
         This enables:
@@ -164,10 +166,10 @@ def _auto_register_repom_lifecycle() -> list[Callable]:
         not here to ensure models are available when routers are imported.
     """
     try:
-        from repom.database import _db_manager
+        from repom.database import get_lifespan_manager
 
-        _get_logger().info("✅ Auto-registered repom lifecycle (DB cleanup)")
-        return [_db_manager.lifespan_context]
+        _get_logger().info("Auto-registered repom lifecycle (DB cleanup)")
+        return [get_lifespan_manager()]
     except ImportError:
         _get_logger().debug("repom not installed, skipping auto-registration")
         return []
@@ -278,6 +280,68 @@ def load_lifecycle_hooks() -> Callable | None:
     return _combine_lifecycle_hooks(lifecycle_funcs)
 
 
+def _lifecycle_hook_name(hook: Callable) -> str:
+    """Return a readable name for a lifecycle hook, for logs and errors.
+
+    Works for plain functions, bound methods, functools.partial and mocks,
+    none of which are guaranteed to have a usable __name__.
+    """
+    return getattr(hook, "__qualname__", None) or repr(hook)
+
+
+def _call_lifecycle_hook(lifecycle_func: Callable, app: "FastAPI"):
+    """Call a lifecycle hook with the argument shape its signature declares.
+
+    A lifecycle hook must be a callable that accepts the app as its single
+    positional argument (like FastAPI's ``lifespan=``) or takes no arguments,
+    and returns an async context manager. The call shape is decided once from
+    the hook's signature before calling it, so the hook is never called
+    twice and a TypeError raised by the hook's own body always propagates
+    unchanged.
+    """
+    try:
+        signature = inspect.signature(lifecycle_func)
+    except (TypeError, ValueError):
+        # Some callables (e.g. certain C callables) don't support
+        # inspect.signature; assume the common FastAPI-style shape.
+        return lifecycle_func(app)
+
+    try:
+        signature.bind(app)
+    except TypeError:
+        pass
+    else:
+        return lifecycle_func(app)
+
+    try:
+        signature.bind()
+    except TypeError:
+        pass
+    else:
+        return lifecycle_func()
+
+    raise TypeError(
+        f"Lifecycle hook '{_lifecycle_hook_name(lifecycle_func)}' has signature "
+        f"{signature}, which accepts neither the app as a single positional "
+        "argument nor no arguments. A lifecycle hook must be a callable "
+        "matching one of those two shapes and returning an async context "
+        "manager."
+    )
+
+
+def _ensure_async_context_manager(ctx, lifecycle_func: Callable):
+    """Validate that a lifecycle hook returned an async context manager."""
+    if not (hasattr(ctx, "__aenter__") and hasattr(ctx, "__aexit__")):
+        raise TypeError(
+            f"Lifecycle hook '{_lifecycle_hook_name(lifecycle_func)}' returned "
+            f"{type(ctx)!r} instead of an async context manager. A lifespan "
+            "factory such as 'repom.database:get_lifespan_manager' must be "
+            "called, and its result (not the factory itself) registered as "
+            "the hook."
+        )
+    return ctx
+
+
 def _combine_lifecycle_hooks(
     lifecycle_funcs: list[Callable]
 ) -> Callable:
@@ -291,33 +355,61 @@ def _combine_lifecycle_hooks(
 
     Note:
         - Startup: Execute in array order
-        - Shutdown: Execute in reverse order (LIFO)
+        - Shutdown: every hook whose __aenter__ completed is exited exactly
+          once, in reverse order (LIFO), via __aexit__(None, None, None) -
+          on normal shutdown, when a later hook fails during startup, and
+          when an exception (including asyncio.CancelledError) reaches the
+          combined lifespan at the yield. Hooks never receive exception
+          info, so cleanup written directly after a bare `yield` always
+          runs. If a hook's __aexit__ raises an Exception, it is logged and
+          the remaining hooks are still exited; a startup/yield exception is
+          re-raised afterwards unchanged (exit errors are only logged), and
+          on normal shutdown the first __aexit__ error (if any) is raised
+          once every hook has been exited.
         - Supports both functions that take app argument and those that don't
     """
     @asynccontextmanager
     async def combined_lifespan(app: FastAPI):
         """Combined lifecycle manager."""
-        contexts = []
+        entered: list[tuple[str, object]] = []
+        pending_error: BaseException | None = None
 
-        # Startup: 順番通りに実行
-        for lifecycle_func in lifecycle_funcs:
-            # Check if function takes app argument
+        try:
+            # Startup: 順番通りに実行
+            for lifecycle_func in lifecycle_funcs:
+                hook_name = _lifecycle_hook_name(lifecycle_func)
+                ctx = _ensure_async_context_manager(
+                    _call_lifecycle_hook(lifecycle_func, app), lifecycle_func
+                )
+                await ctx.__aenter__()
+                entered.append((hook_name, ctx))
+                _get_logger().debug(f"Lifecycle startup: {hook_name}")
+        except BaseException as exc:
+            pending_error = exc
+
+        if pending_error is None:
             try:
-                ctx = lifecycle_func(app)
-            except TypeError:
-                # Function doesn't take app argument (e.g., repom's get_lifespan_manager)
-                ctx = lifecycle_func()
+                yield
+            except BaseException as exc:
+                pending_error = exc
 
-            await ctx.__aenter__()
-            contexts.append(ctx)
-            _get_logger().debug(f"Lifecycle startup: {lifecycle_func.__name__}")
+        # Shutdown: 逆順で実行（LIFO）。各 hook には例外情報を渡さない
+        exit_error: Exception | None = None
+        for hook_name, ctx in reversed(entered):
+            try:
+                await ctx.__aexit__(None, None, None)
+            except Exception as exc:
+                _get_logger().error(
+                    f"Lifecycle shutdown hook '{hook_name}' failed", exc_info=True
+                )
+                if exit_error is None:
+                    exit_error = exc
+            _get_logger().debug(f"Lifecycle shutdown: {hook_name}")
 
-        yield
-
-        # Shutdown: 逆順で実行（LIFO）
-        for ctx in reversed(contexts):
-            await ctx.__aexit__(None, None, None)
-            _get_logger().debug("Lifecycle shutdown completed")
+        if pending_error is not None:
+            raise pending_error
+        if exit_error is not None:
+            raise exit_error
 
     return combined_lifespan
 
