@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from sqlalchemy import DateTime, Index, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 
@@ -121,3 +121,45 @@ class TaskLog(BaseModelAuto, use_created_at=True):
             }
         )
         return data
+
+
+class RemoteResourceOwnership(BaseModelAuto, use_created_at=True):
+    """Durable fail-closed ownership record for a remote task resource."""
+
+    __tablename__ = "remote_resource_ownerships"
+    __table_args__ = (Index("ix_remote_resource_ownerships_status", "status"),)
+
+    resource_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    policy: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="held")
+    token: Mapped[str] = mapped_column(String(255), nullable=False)
+    host_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    pid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    task_log_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    quarantine_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class RemoteResourceRecoveryAudit(BaseModelAuto, use_created_at=True):
+    """Immutable operator recovery evidence retained after TaskLog cleanup."""
+
+    __tablename__ = "remote_resource_recovery_audits"
+
+    resource_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    ownership_id: Mapped[int] = mapped_column(
+        ForeignKey("remote_resource_ownerships.id"), nullable=False
+    )
+    token: Mapped[str] = mapped_column(String(255), nullable=False)
+    actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[str] = mapped_column(Text, nullable=False)
+    confirmed_stopped: Mapped[bool] = mapped_column(nullable=False)
+    recovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    previous_host_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    previous_pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    previous_task_log_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    previous_acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    previous_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    previous_policy: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_quarantine_reason: Mapped[str] = mapped_column(Text, nullable=False)

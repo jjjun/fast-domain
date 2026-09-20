@@ -1,5 +1,47 @@
 # Invoke TaskLog / Tracking ガイド
 
+## Remote fail-closed resources
+
+Tasks whose effects continue outside the local process can opt in with
+`resource="shared-key", resource_policy="remote_fail_closed"`. This policy is
+supported only on PostgreSQL. It persists a separate ownership record with a
+host diagnostic field and an unguessable acquisition token; neither TaskLog
+completion, retention cleanup, a missing PID, an absent ARQ job, timeout, nor
+cancellation releases it.
+
+Use `remote_resource_acknowledged_completion=True` only when the task body has
+explicitly confirmed remote cleanup. Otherwise completion quarantines the
+resource. Operators inspect it with `invoke tasks.inspect-remote-resource` and may
+recover it only with `invoke tasks.recover-remote-resource`, the recorded token, an
+explicit stopped-work confirmation, actor, reason, and evidence. Recovery is
+audited and token-fenced, so a late prior owner cannot release a replacement.
+
+Both operator commands print JSON. Recovery requires the boolean
+`--confirmed-stopped` flag after independently verifying that remote work has
+stopped; omitting it rejects recovery. For example:
+
+```bash
+uv run invoke tasks.inspect-remote-resource --resource-key browser-profile
+uv run invoke tasks.recover-remote-resource --resource-key browser-profile --expected-token TOKEN --actor operator --reason "worker stopped" --evidence "remote session termination verified" --confirmed-stopped
+```
+
+Apply migration `aa2c4e6f8a0b` before enabling the policy. Drain or explicitly
+stop existing queued/running legacy jobs sharing the keys, then upgrade every
+worker and opt every consumer path into this policy. Existing TaskLogs are not
+converted into protected claims by a code upgrade. Only then treat the resource
+as fully covered. The token fences database
+ownership only; it does not make remote browser effects exactly once.
+
+Domain-owned holders can import `RemoteResourceOwnershipService` from
+`fast_domain.invoke.remote_resources`. Within a database transaction call
+`acquire(["shared-key"])` and commit before starting work. Retain the returned
+`RemoteResourceClaim` values. Only call `release(claim)` after explicitly
+acknowledging remote work and cleanup completed; commit that transaction. On
+interruption retain the claim for audited `recover(...)`, which requires the
+same confirmation and evidence as the operator command. Service methods share
+the caller's transaction and never commit independently. Hostname and PID are
+diagnostic fields; neither constitutes proof that remote work stopped.
+
 このガイドでは、invoke タスク実行時の `TaskLog` 保存と `TrackedExecutor` の挙動を説明します。
 
 API エンドポイントの使い方は [API ガイド](./api.md) を参照してください。
@@ -141,9 +183,11 @@ def crawl(c):
 ```
 
 The second active task requesting any matching key is rejected with
-`TaskResourceBusyError` (and API callers receive HTTP 409). Resource locks use
-the TaskLog lifecycle; completed, failed, and stale process or ARQ logs no
-longer hold a resource.
+`TaskResourceBusyError` (and API callers receive HTTP 409). With the default
+local resource policy, locks use the TaskLog lifecycle; completed, failed, and
+stale process or ARQ logs no longer hold a resource. The opt-in
+`remote_fail_closed` policy retains ownership until acknowledged remote
+completion or audited operator recovery, as described above.
 
 ## Async task cancellation
 

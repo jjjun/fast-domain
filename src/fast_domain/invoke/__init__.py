@@ -28,5 +28,6 @@ from fast_domain.auth import models as _auth_models  # noqa: F401
 
 from .decorators import task
 from .models import TaskStatus
+from .remote_resources import RemoteResourceOwnershipService
 
-__all__ = ["task", "TaskStatus"]
+__all__ = ["task", "TaskStatus", "RemoteResourceOwnershipService"]

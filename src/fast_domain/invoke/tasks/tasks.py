@@ -1,5 +1,6 @@
 """Invoke API registry maintenance tasks."""
 
+import json
 from datetime import datetime, timedelta, timezone
 
 from repom.database import get_reusable_sync_transaction
@@ -8,7 +9,9 @@ from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
+from fast_domain.invoke.models import RemoteResourceOwnership
 from fast_domain.invoke.registry import refresh_task_registry
+from fast_domain.invoke.remote_resources import RemoteResourceOwnershipService
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.service import get_cron_configured_tasks
 
@@ -121,6 +124,56 @@ def reconcile_stale_task_logs(c):
         "enabled": True,
         "running_task_names": sorted(running_task_names),
     }
+
+
+@task
+def inspect_remote_resource(c, resource_key: str):
+    """Show a remote_fail_closed resource ownership record without modifying it."""
+    with get_reusable_sync_transaction() as session:
+        ownership = session.query(RemoteResourceOwnership).filter_by(
+            resource_key=resource_key
+        ).one_or_none()
+        if ownership is None:
+            result = {"resource_key": resource_key, "found": False}
+        else:
+            result = {
+                "resource_key": ownership.resource_key,
+                "found": True,
+                "status": ownership.status,
+                "token": ownership.token,
+                "host_id": ownership.host_id,
+                "task_log_id": ownership.task_log_id,
+                "quarantine_reason": ownership.quarantine_reason,
+            }
+    print(json.dumps(result))
+    return result
+
+
+@task
+def recover_remote_resource(
+    c,
+    resource_key: str,
+    expected_token: str,
+    actor: str,
+    reason: str,
+    evidence: str,
+    confirmed_stopped: bool = False,
+):
+    """Operator-only audited recovery after confirming old remote work stopped."""
+    with get_reusable_sync_transaction() as session:
+        recovered = RemoteResourceOwnershipService(session).recover(
+            resource_key=resource_key,
+            expected_token=expected_token,
+            confirmed_stopped=confirmed_stopped,
+            actor=actor,
+            reason=reason,
+            evidence=evidence,
+        )
+    if not recovered:
+        raise RuntimeError("remote resource was not recovered; token may be stale")
+    result = {"resource_key": resource_key, "recovered": True}
+    print(json.dumps(result))
+    return result
 
 
 def _format_cron_metadata(arq_cron: dict) -> str:

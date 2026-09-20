@@ -84,6 +84,12 @@ class TrackedExecutor(Executor):
                 args = (context, *call.args)
                 task_name = call.called_as or call.task.name
                 resource_keys = tuple(getattr(call.task, "resource_keys", ()))
+                resource_policy = getattr(call.task, "resource_policy", None)
+                if resource_policy != "remote_fail_closed":
+                    resource_policy = None
+                remote_acknowledged_completion = getattr(
+                    call.task, "remote_resource_acknowledged_completion", False
+                )
                 should_track = bool(getattr(call.task, "should_track", False)) or bool(resource_keys)
 
                 def run_call():
@@ -102,6 +108,8 @@ class TrackedExecutor(Executor):
                     should_track=should_track,
                     tee=self.enable_message_logging,
                     resource_keys=resource_keys,
+                    resource_policy=resource_policy,
+                    remote_acknowledged_completion=remote_acknowledged_completion,
                 )
                 if outcome.error is not None:
                     raise outcome.error.with_traceback(outcome.error_traceback)

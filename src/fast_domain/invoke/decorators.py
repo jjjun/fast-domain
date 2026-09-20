@@ -42,6 +42,8 @@ def task(
     arq_job: Optional[dict[str, Any]] = None,
     expected_outcome: Optional[dict[str, Any]] = None,
     resource: str | Iterable[str] | None = None,
+    resource_policy: str | None = None,
+    remote_resource_acknowledged_completion: bool = False,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -136,6 +138,9 @@ def task(
         normalized_arq_job = _normalize_arq_job(arq_job)
         normalized_expected_outcome = _normalize_expected_outcome(expected_outcome)
         resource_keys = _normalize_resource_keys(resource)
+        normalized_resource_policy = _normalize_resource_policy(resource_policy, resource_keys)
+        if not isinstance(remote_resource_acknowledged_completion, bool):
+            raise TypeError("remote_resource_acknowledged_completion must be a bool")
 
         # help パラメータは別途処理（invoke が特別な型を期待するため）
         # ここでは明示的な help パラメータのみ処理し、他は invoke に委譲
@@ -180,6 +185,8 @@ def task(
         task_obj.arq_job = normalized_arq_job
         task_obj.expected_outcome = normalized_expected_outcome
         task_obj.resource_keys = resource_keys
+        task_obj.resource_policy = normalized_resource_policy
+        task_obj.remote_resource_acknowledged_completion = remote_resource_acknowledged_completion
 
         return task_obj
 
@@ -298,3 +305,16 @@ def _normalize_resource_keys(resource: str | Iterable[str] | None) -> tuple[str,
         raise TypeError("resource keys must be non-empty strings")
 
     return tuple(dict.fromkeys(value.strip() for value in values))
+
+
+def _normalize_resource_policy(
+    resource_policy: str | None,
+    resource_keys: tuple[str, ...],
+) -> str | None:
+    if resource_policy is None:
+        return None
+    if resource_policy != "remote_fail_closed":
+        raise TypeError("resource_policy must be 'remote_fail_closed' when provided")
+    if not resource_keys:
+        raise TypeError("remote_fail_closed requires at least one resource key")
+    return resource_policy

@@ -304,11 +304,16 @@ async def _enqueue_invoke_task(
         tracking_settings = {**tracking_settings, "check_duplicate": False}
     task_log_manager = TaskLogManager(tracking_settings)
 
+    create_kwargs = {
+        "status": TaskStatus.queued.value,
+        "resource_keys": tuple(getattr(task, "resource_keys", ())),
+    }
+    if getattr(task, "resource_policy", None) == "remote_fail_closed":
+        create_kwargs["resource_policy"] = "remote_fail_closed"
     task_log_id = await run_in_threadpool(
         task_log_manager.create,
         task_name,
-        status=TaskStatus.queued.value,
-        resource_keys=tuple(getattr(task, "resource_keys", ())),
+        **create_kwargs,
     )
 
     try:
@@ -367,6 +372,12 @@ def execute_task_object(
         task_log_id_callback: Optional callback called after a TaskLog ID is known.
     """
     resource_keys = tuple(getattr(task, "resource_keys", ()))
+    resource_policy = getattr(task, "resource_policy", None)
+    if resource_policy != "remote_fail_closed":
+        resource_policy = None
+    remote_acknowledged_completion = getattr(
+        task, "remote_resource_acknowledged_completion", False
+    )
     should_track = False
     tracking_settings = get_task_tracking_settings()
     task_log_manager = TaskLogManager(tracking_settings)
@@ -401,6 +412,8 @@ def execute_task_object(
         task_log_id=task_log_id,
         task_log_id_callback=task_log_id_callback,
         resource_keys=resource_keys,
+        resource_policy=resource_policy,
+        remote_acknowledged_completion=remote_acknowledged_completion,
     )
 
     max_message_chars = normalize_max_stored_message_chars(

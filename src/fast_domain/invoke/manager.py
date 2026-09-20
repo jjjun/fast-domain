@@ -5,7 +5,7 @@ import traceback
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import OperationalError
 
 from fast_domain.invoke.duplicate_guard import (
@@ -13,7 +13,17 @@ from fast_domain.invoke.duplicate_guard import (
     TaskResourceBusyError,
     acquire_duplicate_guards,
 )
-from fast_domain.invoke.models import CANCELLATION_OPTION_KEY, TaskLog, TaskStatus
+from fast_domain.invoke.models import (
+    CANCELLATION_OPTION_KEY,
+    RemoteResourceOwnership,
+    TaskLog,
+    TaskStatus,
+)
+from fast_domain.invoke.remote_resources import (
+    REMOTE_FAIL_CLOSED,
+    RemoteResourceClaim,
+    RemoteResourceOwnershipService,
+)
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.result_sanitization import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -154,6 +164,7 @@ class TaskLogManager:
         *,
         status: str = TaskStatus.running.value,
         resource_keys: tuple[str, ...] = (),
+        resource_policy: str | None = None,
     ) -> int:
         """Create TaskLog and return its ID.
 
@@ -167,6 +178,10 @@ class TaskLogManager:
         Raises:
             TaskAlreadyRunningError: If task is already running and check_duplicate=True
         """
+        if resource_policy not in (None, REMOTE_FAIL_CLOSED):
+            raise ValueError("unsupported resource policy")
+        if resource_policy == REMOTE_FAIL_CLOSED and not resource_keys:
+            raise ValueError("remote_fail_closed requires at least one resource key")
         now = datetime.now(timezone.utc)
         try:
             return self._create_once(
@@ -174,6 +189,7 @@ class TaskLogManager:
                 status=status,
                 now=now,
                 resource_keys=resource_keys,
+                resource_policy=resource_policy,
             )
 
         except OperationalError:
@@ -187,6 +203,7 @@ class TaskLogManager:
                 status=status,
                 now=now,
                 resource_keys=resource_keys,
+                resource_policy=resource_policy,
             )
 
     def _create_once(
@@ -196,6 +213,7 @@ class TaskLogManager:
         status: str,
         now: datetime,
         resource_keys: tuple[str, ...],
+        resource_policy: str | None,
     ) -> int:
         guard_keys = ([f"task:{task_name}"] if self.check_duplicate else []) + [
             f"resource:{resource_key}" for resource_key in resource_keys
@@ -207,24 +225,40 @@ class TaskLogManager:
                     if self.check_duplicate:
                         self._raise_if_duplicate_is_active(repo, task_name, now=now)
                     for resource_key in resource_keys:
-                        self._raise_if_resource_is_active(repo, resource_key, now=now)
-                    return self._insert_task_log(
+                        self._raise_if_resource_is_active(
+                            repo, resource_key, now=now, session=session
+                        )
+                    task_log_id = self._insert_task_log(
                         repo,
                         task_name,
                         status=status,
                         now=now,
                         resource_keys=resource_keys,
+                        resource_policy=resource_policy,
                     )
+                    if resource_policy == REMOTE_FAIL_CLOSED:
+                        claims = RemoteResourceOwnershipService(session)._acquire_locked(
+                            resource_keys,
+                            task_log_id=task_log_id,
+                        )
+                        log = session.get(TaskLog, task_log_id)
+                        log.option_json = {
+                            **(log.option_json or {}),
+                            "resource_claims": {claim.resource_key: claim.token for claim in claims},
+                        }
+                    return task_log_id
 
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
-            return self._insert_task_log(
+            task_log_id = self._insert_task_log(
                 repo,
                 task_name,
                 status=status,
                 now=now,
                 resource_keys=resource_keys,
+                resource_policy=resource_policy,
             )
+            return task_log_id
 
     def _raise_if_resource_is_active(
         self,
@@ -232,8 +266,16 @@ class TaskLogManager:
         resource_key: str,
         *,
         now: datetime,
+        session: Any,
     ) -> None:
+        protected = self._get_remote_ownership(session, resource_key)
+        if protected is not None:
+            raise TaskResourceBusyError(
+                f"Resource '{resource_key}' is {protected.status} by remote_fail_closed ownership"
+            )
         for prev_log in repo.get_active_by_resource_key(resource_key):
+            if (prev_log.option_json or {}).get("resource_policy") == REMOTE_FAIL_CLOSED:
+                continue
             try:
                 self._raise_if_log_is_active(prev_log, now=now)
             except TaskAlreadyRunningError as exc:
@@ -241,6 +283,22 @@ class TaskLogManager:
                     f"Resource '{resource_key}' is already held by task "
                     f"'{prev_log.task_name}': {exc}"
                 ) from exc
+
+    @staticmethod
+    def _get_remote_ownership(session: Any, resource_key: str):
+        from fast_domain.invoke.models import RemoteResourceOwnership
+
+        # The caller already holds a transaction advisory lock for this key.
+        # This query intentionally does not reconcile host/PID data: those
+        # fields are diagnostic only for remote_fail_closed ownership.
+        if not inspect(session.get_bind()).has_table("remote_resource_ownerships"):
+            return None
+        return session.execute(
+            select(RemoteResourceOwnership).where(
+                RemoteResourceOwnership.resource_key == resource_key,
+                RemoteResourceOwnership.status.in_(["held", "quarantined"]),
+            )
+        ).scalar_one_or_none()
 
     def _raise_if_duplicate_is_active(
         self,
@@ -252,6 +310,16 @@ class TaskLogManager:
         prev_log = repo.get_latest_by_task_name(task_name)
 
         if not prev_log:
+            return
+        if (prev_log.option_json or {}).get("resource_policy") == REMOTE_FAIL_CLOSED:
+            from sqlalchemy.orm import object_session
+
+            session = object_session(prev_log)
+            if any(
+                self._get_remote_ownership(session, key) is not None
+                for key in (prev_log.resource_keys or [])
+            ):
+                raise TaskAlreadyRunningError(f"Task '{task_name}' has protected remote ownership")
             return
         self._raise_if_log_is_active(prev_log, now=now)
 
@@ -323,6 +391,7 @@ class TaskLogManager:
         status: str,
         now: datetime,
         resource_keys: tuple[str, ...],
+        resource_policy: str | None,
     ) -> int:
         started_at = now if status == TaskStatus.running.value else None
         task_log = repo.create_task_log(
@@ -331,6 +400,11 @@ class TaskLogManager:
             resource_keys=list(resource_keys),
         )
         task_log.started_at = started_at
+        if resource_policy is not None:
+            task_log.option_json = {
+                "resource_policy": resource_policy,
+                "execution_claimed": status == TaskStatus.running.value,
+            }
         return task_log.id
 
     def update_success(
@@ -372,7 +446,7 @@ class TaskLogManager:
                     option_json["result"] = result_content
                     log.option_json = option_json
 
-    def mark_running(self, task_log_id: int) -> None:
+    def mark_running(self, task_log_id: int) -> bool:
         """Transition TaskLog from queued to running.
 
         Args:
@@ -380,13 +454,43 @@ class TaskLogManager:
         """
         now = datetime.now(timezone.utc)
         with self._get_db_session() as session:
-            repo = TaskLogRepository(session=session)
-            log = repo.get_by_id(task_log_id)
-            if log:
-                if log.status in TERMINAL_STATUSES:
-                    return
-                log.status = TaskStatus.running.value
-                log.started_at = now
+            log = session.execute(
+                select(TaskLog)
+                .where(TaskLog.id == task_log_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).scalar_one_or_none()
+            if log is None or log.status in TERMINAL_STATUSES:
+                return False
+            persisted_policy = (log.option_json or {}).get("resource_policy")
+            if persisted_policy == REMOTE_FAIL_CLOSED:
+                if not inspect(session.get_bind()).has_table("remote_resource_ownerships"):
+                    return False
+                ownerships = session.execute(
+                    select(RemoteResourceOwnership)
+                    .where(RemoteResourceOwnership.task_log_id == task_log_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).scalars().all()
+                expected = (log.option_json or {}).get("resource_claims")
+                if (
+                    not expected
+                    or set(expected) != set(log.resource_keys or [])
+                    or {row.resource_key: row.token for row in ownerships} != expected
+                    or any(
+                        ownership.policy != REMOTE_FAIL_CLOSED or ownership.status != "held"
+                        for ownership in ownerships
+                    )
+                ):
+                    return False
+                option_json = dict(log.option_json or {})
+                if option_json.get("execution_claimed") is True:
+                    return False
+                option_json["execution_claimed"] = True
+                log.option_json = option_json
+            log.status = TaskStatus.running.value
+            log.started_at = now
+            return True
 
     def set_arq_job_id(self, task_log_id: int, arq_job_id: str | None) -> None:
         """Store the arq job id for a queued TaskLog."""
@@ -532,7 +636,13 @@ class TaskLogManager:
                 warning_payload["elapsed_seconds"],
             )
 
-    def finalize(self, task_log_id: int, *, status: str | None = None) -> None:
+    def finalize(
+        self,
+        task_log_id: int,
+        *,
+        status: str | None = None,
+        remote_acknowledged_completion: bool = False,
+    ) -> None:
         """Mark task as completed with final status.
 
         If status is not provided, determines final status from error_type:
@@ -545,8 +655,10 @@ class TaskLogManager:
         """
         now = datetime.now(timezone.utc)
         with self._get_db_session() as session:
-            repo = TaskLogRepository(session=session)
-            log = repo.get_by_id(task_log_id)
+            log = session.execute(
+                select(TaskLog).where(TaskLog.id == task_log_id)
+                .with_for_update().execution_options(populate_existing=True)
+            ).scalar_one_or_none()
             if log:
                 if log.status in TERMINAL_STATUSES:
                     return
@@ -559,6 +671,17 @@ class TaskLogManager:
                         else TaskStatus.success.value
                     )
                 log.finished_at = now
+                if not inspect(session.get_bind()).has_table("remote_resource_ownerships"):
+                    return
+                ownership_service = RemoteResourceOwnershipService(session)
+                if remote_acknowledged_completion is True and log.status == TaskStatus.success.value:
+                    for key, token in (log.option_json or {}).get("resource_claims", {}).items():
+                        ownership_service.release(RemoteResourceClaim(key, token))
+                else:
+                    ownership_service.quarantine_task_log(
+                        task_log_id,
+                        "task terminal state lacks explicit remote cleanup acknowledgement",
+                    )
 
     @staticmethod
     def get_running_task_names(

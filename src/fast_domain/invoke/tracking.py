@@ -35,6 +35,8 @@ def execute_with_task_log(
     task_log_id: int | None = None,
     task_log_id_callback: Callable[[int], None] | None = None,
     resource_keys: tuple[str, ...] = (),
+    resource_policy: str | None = None,
+    remote_acknowledged_completion: bool = False,
 ) -> TrackedExecutionOutcome:
     """Run a callable with optional TaskLog lifecycle and IO capture.
 
@@ -47,13 +49,16 @@ def execute_with_task_log(
 
     if active_task_log_id is not None:
         should_track = True
-        task_log_manager.mark_running(active_task_log_id)
+        if not task_log_manager.mark_running(active_task_log_id):
+            raise RuntimeError(
+                f"TaskLog(id={active_task_log_id}) is no longer eligible for execution"
+            )
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
     elif should_track:
-        active_task_log_id = task_log_manager.create(
-            task_name,
-            resource_keys=resource_keys,
-        )
+        create_kwargs = {"resource_keys": resource_keys}
+        if resource_policy is not None:
+            create_kwargs["resource_policy"] = resource_policy
+        active_task_log_id = task_log_manager.create(task_name, **create_kwargs)
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
 
     with capture_io(
@@ -115,7 +120,10 @@ def execute_with_task_log(
         finally:
             if should_track and active_task_log_id is not None:
                 try:
-                    task_log_manager.finalize(active_task_log_id)
+                    task_log_manager.finalize(
+                        active_task_log_id,
+                        remote_acknowledged_completion=remote_acknowledged_completion,
+                    )
                 except Exception as finalize_error:
                     logger.warning(
                         "Failed to finalize TaskLog(id=%s): %s",

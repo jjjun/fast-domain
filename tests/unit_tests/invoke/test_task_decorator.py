@@ -318,6 +318,42 @@ class TestTaskDecorator:
 
         assert browser_task.resource_keys == ("browser-profile", "remote-runtime")
 
+    def test_task_with_remote_fail_closed_resource_policy(self):
+        @task(
+            resource="remote-browser",
+            resource_policy="remote_fail_closed",
+            remote_resource_acknowledged_completion=True,
+        )
+        def browser_task(c):
+            pass
+
+        assert browser_task.resource_policy == "remote_fail_closed"
+        assert browser_task.remote_resource_acknowledged_completion is True
+
+    @pytest.mark.parametrize("resource_policy", ["unknown", "local"])
+    def test_task_with_invalid_resource_policy_raises(self, resource_policy):
+        with pytest.raises(TypeError, match="resource_policy"):
+            @task(resource="remote-browser", resource_policy=resource_policy)
+            def invalid_task(c):
+                pass
+
+    def test_remote_fail_closed_policy_requires_resource(self):
+        with pytest.raises(TypeError, match="requires at least one resource key"):
+            @task(resource_policy="remote_fail_closed")
+            def invalid_task(c):
+                pass
+
+    @pytest.mark.parametrize("acknowledged", [1, "true", object()])
+    def test_remote_acknowledged_completion_requires_bool(self, acknowledged):
+        with pytest.raises(TypeError, match="must be a bool"):
+            @task(
+                resource="remote-browser",
+                resource_policy="remote_fail_closed",
+                remote_resource_acknowledged_completion=acknowledged,
+            )
+            def invalid_task(c):
+                pass
+
     @pytest.mark.parametrize("resource", ["", [], ["valid", ""]])
     def test_task_with_invalid_resource_raises(self, resource):
         with pytest.raises(TypeError, match="resource"):
