@@ -18,7 +18,7 @@ from fast_domain.assets.services.youtube_download_cleanup import (
     YoutubeDownloadVariant,
     storage_path_for,
 )
-from fast_domain.auth.dependencies import get_optional_user
+from fast_domain.auth.dependencies import get_optional_user_any_mount
 from fast_domain.auth.models import User
 from fast_domain.config import config as fast_domain_config
 
@@ -127,7 +127,7 @@ def _resolve_and_validate_file_path(storage_path: str) -> Path:
 async def serve_asset_media(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     service = AssetItemService(session=session)
@@ -151,7 +151,7 @@ async def serve_asset_media(
 async def serve_asset_thumbnail(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's thumbnail image."""
@@ -207,7 +207,7 @@ async def _serve_youtube_download_file(
 async def serve_youtube_download(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's combined downloaded file."""
@@ -224,7 +224,7 @@ async def serve_youtube_download(
 async def serve_youtube_download_audio(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's audio-only downloaded file."""
@@ -241,7 +241,7 @@ async def serve_youtube_download_audio(
 async def serve_youtube_download_video(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's video-only downloaded file."""
@@ -258,7 +258,7 @@ async def serve_youtube_download_video(
 async def serve_asset_screenshot(
     item_id: int,
     request: Request,
-    current_user: User | None = Depends(get_optional_user),
+    current_user: User | None = Depends(get_optional_user_any_mount),
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a Link asset's screenshot image."""

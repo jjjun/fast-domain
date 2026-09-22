@@ -232,6 +232,15 @@ async def list_items(user: User | None = Depends(get_tokinuri_optional_user)):
 Like `get_optional_user`, it returns `None` for anonymous, invalid-token, and
 inactive-user requests rather than raising.
 
+### Shared Optional Authentication
+
+`get_optional_user_any_mount` resolves an active user from any configured auth
+mount. It is Request-based like the stream helpers because it selects the
+mount that accepts the request's Bearer token or mount-specific cookie.
+Use it only for shared surfaces such as `/media/assets/*`; it does not make a
+tenant user an admin, so ADMIN asset visibility remains unavailable to tenant
+tokens.
+
 `require_admin`, `get_current_user_with_role(...)`, `require_any_role(...)`,
 and `get_optional_user` remain bound to the default tenant; they are
 platform-mount dependencies, documented in the

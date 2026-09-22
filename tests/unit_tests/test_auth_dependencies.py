@@ -1,9 +1,10 @@
 """Unit tests for authentication dependencies."""
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from fast_domain.auth.dependencies import (
+    get_optional_user_any_mount,
     require_any_role,
     require_tenant,
     require_tenant_role,
@@ -31,6 +32,15 @@ def _tenant_user(tenant: str, role: str = "user") -> User:
         tenant=tenant,
         display_name="Test User",
     )
+
+
+@pytest.mark.asyncio
+async def test_get_optional_user_any_mount_returns_none_without_token(async_db_test):
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+
+    result = await get_optional_user_any_mount(request, async_db_test)
+
+    assert result is None
 
 
 @pytest.mark.asyncio

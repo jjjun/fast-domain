@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
+from repom.database import get_async_db_session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth.backend import (
     current_active_user,
@@ -171,6 +173,34 @@ async def get_optional_user(
           - get_optional_user: 認証任意、未認証・無効 token・inactive user は None
     """
     return user
+
+
+async def get_optional_user_any_mount(
+    request: Request,
+    session: AsyncSession = Depends(get_async_db_session),
+) -> User | None:
+    """Return the first active user accepted by any current auth mount.
+
+    The mount registry is read at request time, so this dependency stays valid
+    across a later ``configure_auth()`` rebuild.
+    """
+    from fast_domain.auth.backend import get_jwt_strategy, iter_auth_mounts
+    from fast_domain.auth.manager import TenantScopedUserDatabase, build_user_manager
+    from fast_domain.auth.streaming import extract_stream_auth_token
+
+    for mount in iter_auth_mounts():
+        token = extract_stream_auth_token(request, mount.settings)
+        if not token:
+            continue
+
+        strategy = get_jwt_strategy(mount.tenant)
+        user_db = TenantScopedUserDatabase(session, User, mount.tenant)
+        user_manager = build_user_manager(user_db)
+        user = await strategy.read_token(token, user_manager)
+        if user is not None and user.is_active:
+            return user
+
+    return None
 
 
 def get_optional_user_for(tenant: str):

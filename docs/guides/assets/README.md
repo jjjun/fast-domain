@@ -94,7 +94,7 @@ Current canonical endpoint:
 
 - `GET /media/assets/{id}`
 
-This endpoint is asset-aware and checks `AssetItem.visibility` before serving file-backed media.
+This endpoint is asset-aware and checks `AssetItem.visibility` before serving file-backed media. Media routes resolve optional callers through `get_optional_user_any_mount`, so this shared surface accepts valid tokens and cookies from every configured auth mount.
 
 Supported visibility values:
 

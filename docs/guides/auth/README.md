@@ -806,6 +806,8 @@ def hook_config(config):
 See the [Tenants guide](./tenants.md) for `TenantMount` field defaults,
 production safety checks, and deployment guidance.
 
+Shared `/media/assets/*` routes accept tokens and cookies from every configured auth mount.
+
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
@@ -860,6 +862,8 @@ Reason:
 - browser media tags do not naturally send Bearer headers
 - asset delivery now uses `GET /media/assets/{id}` with optional auth based on asset visibility
 
+`/media/assets/*` is a shared surface that accepts tokens and cookies from every configured auth mount.
+
 Recommended browser flow:
 
 1. login through `/auth/login`
@@ -913,11 +917,15 @@ Main dependencies:
 - `require_any_role(...)` — 明示的なロール許可リストのいずれかを要求する
 - `require_admin()` — admin ロール専用エンドポイントに使用
 - `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
+- `get_optional_user_any_mount` - request-based optional auth across every configured mount; anonymous, invalid-token, and inactive-user requests return `None`
 
 `get_current_active_user`, `get_current_user_with_role(...)`,
 `require_any_role(...)`, `require_admin()`, and `get_optional_user` are
 platform-mount dependencies: they are always bound to the default tenant,
 regardless of any configured `config.auth.tenant_mounts`.
+
+`get_optional_user_any_mount` is the exception: it resolves an active caller
+from every configured mount.
 
 - `require_tenant(tenant)` — requires an active user authenticated through
   `tenant`'s auth mount; asserts the resolved user's tenant matches and
@@ -944,12 +952,16 @@ Legacy `get_current_superuser` is removed.
 - fast-domain authorization should use `role` based dependencies only
 - do not add new endpoint protection based on `is_superuser`
 
-`get_optional_user` is the key dependency for endpoints that allow both anonymous and authenticated access depending on business rules, such as media delivery with `public` / `authenticated` / `admin` visibility.
+`get_optional_user` is the key dependency for default-mount endpoints that allow both anonymous and authenticated access depending on business rules. Shared asset media delivery with `public` / `authenticated` / `admin` visibility uses `get_optional_user_any_mount`.
 
 Import dependencies from their concrete module:
 
 ```python
-from fast_domain.auth.dependencies import get_optional_user, require_admin
+from fast_domain.auth.dependencies import (
+    get_optional_user,
+    get_optional_user_any_mount,
+    require_admin,
+)
 ```
 
 The `fast_domain.auth` package root intentionally avoids re-exporting runtime
