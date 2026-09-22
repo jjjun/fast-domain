@@ -25,6 +25,12 @@ example a disabled task-queue integration or a failed enqueue call).
 Project code can pass additional mappings to `register_exception_handlers()` or
 `exception_handlers_lifespan()`.
 
+### IntegrityError conflicts
+
+Use `fast_domain.exceptions.is_unique_violation(exc)` to determine whether an
+`IntegrityError` should be mapped to a `409` conflict. Other `IntegrityError`
+cases, such as NOT NULL and foreign-key violations, should propagate.
+
 ## Message Contract
 
 The default JSON response is:

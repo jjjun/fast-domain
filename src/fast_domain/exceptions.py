@@ -1,5 +1,12 @@
 """Shared exceptions used by fast-domain features."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sqlalchemy.exc import IntegrityError
+
 
 class FileServiceError(Exception):
     """Base exception raised by file upload and file storage services."""
@@ -80,3 +87,15 @@ class PermissionDeniedError(ServiceError):
 
 class ServiceUnavailableError(ServiceError):
     """Raised when a dependency required to perform the operation is unavailable."""
+
+
+def is_unique_violation(exc: IntegrityError) -> bool:
+    """Return True if an IntegrityError is a uniqueness violation.
+
+    An IntegrityError also covers NOT NULL and foreign-key violations, which are
+    unrelated failures that should propagate rather than being reported to the
+    caller as "user already exists". SQLite ("UNIQUE constraint failed: ...") and
+    PostgreSQL ("duplicate key value violates unique constraint ...") both surface
+    a uniqueness violation via this substring on the wrapped DBAPI error.
+    """
+    return "unique constraint" in str(exc.orig or exc).lower()
