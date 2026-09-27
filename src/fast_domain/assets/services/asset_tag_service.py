@@ -68,6 +68,7 @@ class AssetTagService:
                 tag.name = normalized_name
 
             await self.tag_repo.save(tag)
+            await self.session.commit()
             return serialize_asset_tag(tag)
         except (ResourceNotFoundError, ValidationError):
             await self.session.rollback()
@@ -84,6 +85,7 @@ class AssetTagService:
 
             tag_dict = serialize_asset_tag(tag)
             await self.tag_repo.remove(tag)
+            await self.session.commit()
             return tag_dict
         except ResourceNotFoundError:
             await self.session.rollback()

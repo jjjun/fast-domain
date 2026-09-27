@@ -5,7 +5,7 @@ import pytest
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.assets.services.asset_tag_service import AssetTagService
-from fast_domain.exceptions import ResourceNotFoundError, ValidationError
+from fast_domain.exceptions import ResourceNotFoundError, ServiceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
 
 pytestmark = pytest.mark.anyio
@@ -134,7 +134,46 @@ async def test_update_tag_rejects_duplicate_name():
         await service.update_tag(5, name="existing")
 
     session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
     tag_repo.save.assert_not_called()
+
+
+async def test_update_tag_commits_once_on_success():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+    tag_repo.get_by_name = AsyncMock(return_value=None)
+    tag_repo.save = AsyncMock()
+
+    result = await service.update_tag(5, name="renamed")
+
+    assert result == {"id": 5, "name": "renamed"}
+    session.commit.assert_awaited_once()
+    session.rollback.assert_not_awaited()
+
+
+async def test_update_tag_not_found_rolls_back_without_commit():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag_repo.get_by_id = AsyncMock(return_value=None)
+
+    with pytest.raises(ResourceNotFoundError):
+        await service.update_tag(5, name="renamed")
+
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+async def test_update_tag_repository_failure_rolls_back_without_commit():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+    tag_repo.save = AsyncMock(side_effect=Exception("boom"))
+
+    with pytest.raises(ServiceError):
+        await service.update_tag(5)
+
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
 
 
 async def test_delete_tag_returns_serialized_tag():
@@ -147,6 +186,32 @@ async def test_delete_tag_returns_serialized_tag():
 
     assert result == {"id": 5, "name": "featured"}
     tag_repo.remove.assert_awaited_once_with(tag)
+    session.commit.assert_awaited_once()
+    session.rollback.assert_not_awaited()
+
+
+async def test_delete_tag_not_found_rolls_back_without_commit():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag_repo.get_by_id = AsyncMock(return_value=None)
+
+    with pytest.raises(ResourceNotFoundError):
+        await service.delete_tag(5)
+
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+async def test_delete_tag_repository_failure_rolls_back_without_commit():
+    service, asset_repo, tag_repo, session = _build_service()
+    tag = AssetItemTagModel(id=5, name="featured")
+    tag_repo.get_by_id = AsyncMock(return_value=tag)
+    tag_repo.remove = AsyncMock(side_effect=Exception("boom"))
+
+    with pytest.raises(ServiceError):
+        await service.delete_tag(5)
+
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
 
 
 async def test_bulk_remove_tags_removes_associations_and_reports_failures():

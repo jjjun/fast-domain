@@ -297,6 +297,13 @@ async def read_tasks(session: AsyncSession = Depends(get_async_db_session)):
     return tasks
 ```
 
+> **書き込みルートでの注意:** `get_async_db_session` はスコープ既定のまま使うと、
+> レスポンス送信後の依存終了時にコミットされる。手書きの非同期書き込みルートは、
+> エンドポイントまたはサービス内で明示的に `await session.commit()` するか、
+> `Depends(get_async_db_session, scope="function")` を使うこと。
+> `assets_api_client` テストの override はコミットしないため、統合テストでは
+> コミット漏れを検知できない。コミットの有無はユニットテストで assert する。
+
 ### FastAPI Users との統合
 
 FastAPI Users v13 は完全に非同期なので、`AsyncBaseRepository` を使います。
