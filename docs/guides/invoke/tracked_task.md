@@ -7,7 +7,9 @@ Tasks whose effects continue outside the local process can opt in with
 supported only on PostgreSQL. It persists a separate ownership record with a
 host diagnostic field and an unguessable acquisition token; neither TaskLog
 completion, retention cleanup, a missing PID, an absent ARQ job, timeout, nor
-cancellation releases it.
+cancellation releases it after the task body claims execution. A queued API
+execution that becomes terminal before claiming the task body releases its
+token-fenced ownership.
 
 Use `remote_resource_acknowledged_completion=True` only when the task body has
 explicitly confirmed remote cleanup. Otherwise completion quarantines the
@@ -203,6 +205,12 @@ subprocess is terminated on a best-effort basis, so they must not rely on
 
 `arq_job` 未指定時は Arq の既定 timeout / retry に依存します。
 長時間 task では `timeout` を明示してください。
+
+API jobs use the `arq_job` timeout. Cron executions use the `arq_cron` timeout
+and fall back to the `arq_job` timeout. `arq_random` executions do not take a
+timeout, so they always use ARQ's effective 300-second worker default.
+Registration logs a warning for each `remote_fail_closed` execution path that
+uses that default; set an explicit timeout for every path that supports one.
 
 ## 非同期実行の timeout と TaskLog
 

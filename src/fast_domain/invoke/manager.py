@@ -3,7 +3,7 @@
 import logging
 import traceback
 from datetime import datetime, timezone
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from sqlalchemy import func, inspect, select
 from sqlalchemy.exc import OperationalError
@@ -671,17 +671,85 @@ class TaskLogManager:
                         else TaskStatus.success.value
                     )
                 log.finished_at = now
-                if not inspect(session.get_bind()).has_table("remote_resource_ownerships"):
-                    return
-                ownership_service = RemoteResourceOwnershipService(session)
-                if remote_acknowledged_completion is True and log.status == TaskStatus.success.value:
-                    for key, token in (log.option_json or {}).get("resource_claims", {}).items():
-                        ownership_service.release(RemoteResourceClaim(key, token))
-                else:
-                    ownership_service.quarantine_task_log(
-                        task_log_id,
-                        "task terminal state lacks explicit remote cleanup acknowledgement",
-                    )
+                self._finalize_remote_resource_ownership(
+                    session,
+                    log,
+                    remote_acknowledged_completion=remote_acknowledged_completion,
+                )
+
+    @staticmethod
+    def _finalize_remote_resource_ownership(
+        session: Any,
+        log: TaskLog,
+        *,
+        remote_acknowledged_completion: bool = False,
+    ) -> None:
+        if not inspect(session.get_bind()).has_table("remote_resource_ownerships"):
+            return
+
+        option_json = log.option_json or {}
+        ownership_service = RemoteResourceOwnershipService(session)
+        should_release = (
+            option_json.get("execution_claimed") is False
+            or (
+                remote_acknowledged_completion is True
+                and log.status == TaskStatus.success.value
+            )
+        )
+        if should_release:
+            for key, token in option_json.get("resource_claims", {}).items():
+                ownership_service.release(RemoteResourceClaim(key, token))
+            ownership_service.quarantine_task_log(
+                log.id,
+                "task terminal state left remote ownership unreleased",
+            )
+            return
+
+        ownership_service.quarantine_task_log(
+            log.id,
+            "task terminal state lacks explicit remote cleanup acknowledgement",
+        )
+
+    @staticmethod
+    def _mark_stale_remote_fail_closed_log(
+        session: Any,
+        task_log_id: int,
+        observed_status: str,
+        stale_marker: Callable[[TaskLog], None],
+    ) -> None:
+        log = session.execute(
+            select(TaskLog)
+            .where(TaskLog.id == task_log_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if (
+            log is None
+            or log.status in TERMINAL_STATUSES
+            or log.status != observed_status
+            or (log.option_json or {}).get("resource_policy") != REMOTE_FAIL_CLOSED
+        ):
+            return
+
+        stale_marker(log)
+        TaskLogManager._finalize_remote_resource_ownership(session, log)
+
+    @staticmethod
+    def _mark_stale_log(
+        session: Any,
+        log: TaskLog,
+        stale_marker: Callable[[TaskLog], None],
+    ) -> None:
+        if (log.option_json or {}).get("resource_policy") == REMOTE_FAIL_CLOSED:
+            TaskLogManager._mark_stale_remote_fail_closed_log(
+                session,
+                log.id,
+                log.status,
+                stale_marker,
+            )
+            return
+
+        stale_marker(log)
 
     @staticmethod
     def get_running_task_names(
@@ -736,11 +804,15 @@ class TaskLogManager:
                         ).total_seconds()
                         > timeout_seconds + grace_seconds
                     ):
-                        mark_stale_timeout_log(
+                        TaskLogManager._mark_stale_log(
+                            session,
                             log,
-                            now=now,
-                            timeout_seconds=timeout_seconds,
-                            grace_seconds=grace_seconds,
+                            lambda stale_log: mark_stale_timeout_log(
+                                stale_log,
+                                now=now,
+                                timeout_seconds=timeout_seconds,
+                                grace_seconds=grace_seconds,
+                            ),
                         )
                         continue
 
@@ -749,10 +821,14 @@ class TaskLogManager:
                         if arq_status in ACTIVE_ARQ_JOB_STATUSES:
                             running_names.add(log.task_name)
                         elif arq_status in STALE_ARQ_JOB_STATUSES:
-                            mark_stale_arq_log(
+                            TaskLogManager._mark_stale_log(
+                                session,
                                 log,
-                                now=now,
-                                arq_status=arq_status,
+                                lambda stale_log: mark_stale_arq_log(
+                                    stale_log,
+                                    now=now,
+                                    arq_status=arq_status,
+                                ),
                             )
                         else:
                             # Unknown status or reconciliation failure: keep the
@@ -766,9 +842,23 @@ class TaskLogManager:
                             if process.is_running():
                                 running_names.add(log.task_name)
                             else:
-                                mark_stale_process_log(log, now=now)
+                                TaskLogManager._mark_stale_log(
+                                    session,
+                                    log,
+                                    lambda stale_log: mark_stale_process_log(
+                                        stale_log,
+                                        now=now,
+                                    ),
+                                )
                         except (psutil.NoSuchProcess, ProcessLookupError):
-                            mark_stale_process_log(log, now=now)
+                            TaskLogManager._mark_stale_log(
+                                session,
+                                log,
+                                lambda stale_log: mark_stale_process_log(
+                                    stale_log,
+                                    now=now,
+                                ),
+                            )
                     else:
                         # Without psutil, trust the DB state as-is
                         running_names.add(log.task_name)

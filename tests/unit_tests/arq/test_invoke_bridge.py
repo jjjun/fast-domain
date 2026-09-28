@@ -177,6 +177,73 @@ def test_register_invoke_task_jobs_passes_arq_job_metadata():
     assert registry.jobs[1].max_tries is None
 
 
+def test_register_invoke_task_jobs_warns_when_only_arq_cron_has_timeout(caplog):
+    @task(
+        api_enabled=True,
+        arq_cron={"hour": 3, "timeout": 900},
+        resource="remote-browser",
+        resource_policy="remote_fail_closed",
+    )
+    def remote(c):
+        pass
+
+    registry = WorkerRegistry()
+
+    register_invoke_task_jobs(registry, tasks=[("ops.remote", remote)])
+
+    assert (
+        "remote_fail_closed task ops.remote API job executions have no explicit ARQ timeout"
+        in caplog.text
+    )
+    assert "300-second default applies" in caplog.text
+
+
+def test_register_invoke_task_jobs_does_not_warn_with_arq_job_timeout(caplog):
+    @task(
+        api_enabled=True,
+        arq_job={"timeout": 900},
+        resource="remote-browser",
+        resource_policy="remote_fail_closed",
+    )
+    def remote(c):
+        pass
+
+    register_invoke_task_jobs(WorkerRegistry(), tasks=[("ops.remote", remote)])
+
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("arq_job", "arq_cron", "warns"),
+    [
+        ({}, {"hour": 3}, True),
+        ({"timeout": 900}, {"hour": 3}, False),
+        ({"timeout": 900}, {"hour": 3, "timeout": 1200}, False),
+    ],
+)
+def test_register_invoke_task_crons_warns_for_effective_timeout(
+    caplog, arq_job, arq_cron, warns
+):
+    @task(
+        arq_job=arq_job,
+        arq_cron=arq_cron,
+        resource="remote-browser",
+        resource_policy="remote_fail_closed",
+    )
+    def remote(c):
+        pass
+
+    register_invoke_task_crons(WorkerRegistry(), tasks=[("ops.remote", remote)])
+
+    if warns:
+        assert (
+            "remote_fail_closed task ops.remote cron executions have no explicit ARQ timeout"
+            in caplog.text
+        )
+    else:
+        assert not caplog.records
+
+
 def test_invoke_runner_names_are_sanitized_without_changing_prefixes():
     @task(api_enabled=True)
     def scheduled_task(c):
@@ -230,6 +297,44 @@ def test_register_invoke_task_random_registers_deferred_job_and_planner_cron():
     ]
     assert registry.cron_jobs[0].hour == {0, 12}
     assert registry.cron_jobs[0].minute == 0
+
+
+def test_register_invoke_task_random_always_warns_for_remote_fail_closed(caplog):
+    @task(
+        arq_job={"timeout": 900},
+        arq_random={"runs": 5, "window": "12h"},
+        resource="remote-browser",
+        resource_policy="remote_fail_closed",
+    )
+    def remote(c):
+        pass
+
+    register_invoke_task_random(WorkerRegistry(), tasks=[("ops.remote", remote)])
+
+    assert (
+        "remote_fail_closed task ops.remote arq_random executions do not take a timeout"
+        in caplog.text
+    )
+    assert "300-second default applies" in caplog.text
+
+
+def test_register_invoke_task_paths_do_not_warn_without_remote_fail_closed(caplog):
+    @task(
+        api_enabled=True,
+        arq_cron={"hour": 3},
+    )
+    def cron_task(c):
+        pass
+
+    @task(arq_random={"runs": 5, "window": "12h"})
+    def random_task(c):
+        pass
+
+    register_invoke_task_jobs(WorkerRegistry(), tasks=[("ops.cron", cron_task)])
+    register_invoke_task_crons(WorkerRegistry(), tasks=[("ops.cron", cron_task)])
+    register_invoke_task_random(WorkerRegistry(), tasks=[("ops.random", random_task)])
+
+    assert not caplog.records
 
 
 def test_register_invoke_task_random_skips_invalid_parameters_and_logs_error(caplog):

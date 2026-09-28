@@ -380,11 +380,17 @@ def test_recovered_running_task_allows_same_name_replacement(manager, postgres_s
 
 
 @pytest.mark.parametrize(
-    "probe",
-    ["missing_pid", "missing_psutil", "arq_not_found", "arq_unknown", "timeout"],
+    ("probe", "expected_ownership_status"),
+    [
+        ("missing_pid", "quarantined"),
+        ("missing_psutil", "held"),
+        ("arq_not_found", "quarantined"),
+        ("arq_unknown", "held"),
+        ("timeout", "quarantined"),
+    ],
 )
 def test_reconciliation_does_not_free_remote_ownership(
-    manager, postgres_schema, monkeypatch, probe
+    manager, postgres_schema, monkeypatch, probe, expected_ownership_status
 ):
     from datetime import datetime, timedelta, timezone
 
@@ -423,10 +429,80 @@ def test_reconciliation_does_not_free_remote_ownership(
     with pytest.raises(TaskResourceBusyError):
         manager.create("replacement", resource_keys=("reconcile",))
     with factory() as session:
-        assert session.scalar(select(RemoteResourceOwnership)).status in {
-            "held",
-            "quarantined",
-        }
+        assert (
+            session.scalar(select(RemoteResourceOwnership)).status
+            == expected_ownership_status
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_ownership_status"),
+    [("queued", "released"), ("running", "quarantined")],
+)
+def test_stale_reconciliation_finalizes_remote_ownership(
+    manager,
+    postgres_schema,
+    monkeypatch,
+    status,
+    expected_ownership_status,
+):
+    import fast_domain.invoke.manager as manager_module
+
+    factory = sessionmaker(bind=postgres_schema)
+    log_id = manager.create(
+        "stale-remote",
+        status=status,
+        resource_keys=("stale-remote",),
+        resource_policy="remote_fail_closed",
+    )
+    with factory.begin() as session:
+        session.get(TaskLog, log_id).arq_job_id = "missing-job"
+
+    monkeypatch.setattr(
+        manager_module,
+        "get_arq_job_statuses",
+        lambda job_ids: {job_id: "not_found" for job_id in job_ids},
+    )
+
+    assert "stale-remote" not in TaskLogManager.get_running_task_names()
+    with factory() as session:
+        assert session.get(TaskLog, log_id).status == "error"
+        assert (
+            session.scalar(select(RemoteResourceOwnership)).status
+            == expected_ownership_status
+        )
+
+
+def test_stale_reconciliation_skips_log_that_claimed_execution(
+    manager, postgres_schema, monkeypatch
+):
+    import fast_domain.invoke.manager as manager_module
+
+    factory = sessionmaker(bind=postgres_schema)
+    log_id = manager.create(
+        "stale-remote",
+        status="queued",
+        resource_keys=("stale-remote",),
+        resource_policy="remote_fail_closed",
+    )
+    with factory.begin() as session:
+        session.get(TaskLog, log_id).arq_job_id = "missing-job"
+
+    def claim_then_report_not_found(job_ids):
+        assert manager.mark_running(log_id) is True
+        return {job_id: "not_found" for job_id in job_ids}
+
+    monkeypatch.setattr(
+        manager_module,
+        "get_arq_job_statuses",
+        claim_then_report_not_found,
+    )
+
+    TaskLogManager.get_running_task_names()
+
+    with factory() as session:
+        assert session.get(TaskLog, log_id).status == "running"
+        assert session.scalar(select(RemoteResourceOwnership)).status == "held"
 
 
 def test_migration_upgrade_downgrade_in_isolated_schema(postgres_schema):

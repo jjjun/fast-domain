@@ -131,6 +131,25 @@ def _iter_resolved_invoke_tasks(
     yield from resolve_invoke_tasks(package_names=package_names, tasks=tasks)
 
 
+def _warn_on_remote_fail_closed_default_timeout(
+    task_name: str,
+    task_obj: Task,
+    effective_timeout: Any,
+    path_label: str,
+) -> None:
+    if getattr(task_obj, "resource_policy", None) != "remote_fail_closed":
+        return
+
+    if effective_timeout is not None:
+        return
+
+    logger.warning(
+        "remote_fail_closed task %s %s; the 300-second default applies",
+        task_name,
+        path_label,
+    )
+
+
 def register_invoke_task_jobs(
     registry,
     *,
@@ -146,6 +165,12 @@ def register_invoke_task_jobs(
             continue
 
         arq_job = getattr(task_obj, "arq_job", None) or {}
+        _warn_on_remote_fail_closed_default_timeout(
+            task_name,
+            task_obj,
+            arq_job.get("timeout"),
+            "API job executions have no explicit ARQ timeout",
+        )
         registry.job(
             create_invoke_job_task(task_name, task_obj),
             name=get_invoke_job_name(task_name),
@@ -189,6 +214,13 @@ def register_invoke_task_crons(
         if not arq_cron:
             continue
         arq_job = getattr(task_obj, "arq_job", None) or {}
+        timeout = _resolve_scheduled_arq_option(arq_cron, arq_job, "timeout")
+        _warn_on_remote_fail_closed_default_timeout(
+            task_name,
+            task_obj,
+            timeout,
+            "cron executions have no explicit ARQ timeout",
+        )
 
         try:
             parameters = normalize_scheduled_task_parameters(
@@ -203,7 +235,6 @@ def register_invoke_task_crons(
                 exc,
             )
             continue
-        timeout = _resolve_scheduled_arq_option(arq_cron, arq_job, "timeout")
         registry.cron(
             create_invoke_cron_task(
                 task_name,
@@ -334,6 +365,12 @@ def register_invoke_task_random(
         arq_random = getattr(task_obj, "arq_random", None)
         if not arq_random:
             continue
+        _warn_on_remote_fail_closed_default_timeout(
+            task_name,
+            task_obj,
+            None,
+            "arq_random executions do not take a timeout",
+        )
 
         try:
             parameters = normalize_scheduled_task_parameters(

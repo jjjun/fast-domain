@@ -16,6 +16,10 @@ from fast_domain.config import config
 from fast_domain.invoke import service, task
 from fast_domain.invoke.executor import TrackedExecutor
 from fast_domain.invoke.models import RemoteResourceOwnership, TaskLog
+from fast_domain.invoke.subprocess_runner import (
+    mark_task_log_cancelled,
+    mark_task_log_failed,
+)
 from tests.integration_tests.invoke.test_remote_resources_postgres import (
     POSTGRES_URL,
     manager,  # noqa: F401 - imported pytest fixture
@@ -129,6 +133,125 @@ async def test_enqueue_then_worker_preserves_same_claim(
 
 
 @pytest.mark.asyncio
+async def test_enqueue_failure_releases_unclaimed_remote_resource(
+    remote_task, postgres_schema, monkeypatch
+):
+    monkeypatch.setattr(service, "get_task_by_name", lambda _: remote_task)
+    monkeypatch.setattr(
+        "fast_domain.arq.dependencies.get_redis_pool",
+        AsyncMock(side_effect=RuntimeError("Redis unavailable")),
+    )
+
+    with pytest.raises(RuntimeError, match="Redis unavailable"):
+        await service.enqueue_invoke_task("remote")
+
+    with Session(postgres_schema) as session:
+        ownership = session.scalar(select(RemoteResourceOwnership))
+        assert ownership.status == "released"
+        assert session.get(TaskLog, ownership.task_log_id).status == "error"
+
+
+def test_child_exit_before_mark_running_releases_unclaimed_remote_resource(
+    manager, postgres_schema
+):
+    log_id = manager.create(
+        "remote",
+        status="queued",
+        resource_keys=("adapter-key",),
+        resource_policy="remote_fail_closed",
+    )
+
+    mark_task_log_failed(log_id, RuntimeError("subprocess bootstrap failed"))
+
+    with Session(postgres_schema) as session:
+        ownership = session.scalar(select(RemoteResourceOwnership))
+        assert ownership.status == "released"
+        assert session.get(TaskLog, log_id).status == "error"
+
+
+def test_cancellation_before_claim_releases_unclaimed_remote_resource(
+    manager, postgres_schema
+):
+    log_id = manager.create(
+        "remote",
+        status="queued",
+        resource_keys=("adapter-key",),
+        resource_policy="remote_fail_closed",
+    )
+
+    mark_task_log_cancelled(log_id, asyncio.CancelledError())
+
+    with Session(postgres_schema) as session:
+        ownership = session.scalar(select(RemoteResourceOwnership))
+        assert ownership.status == "released"
+        assert session.get(TaskLog, log_id).status == "error"
+
+
+@pytest.mark.parametrize("completion", ["failure", "timeout", "cancellation"])
+def test_terminal_claimed_remote_resource_is_quarantined(
+    manager, postgres_schema, completion
+):
+    log_id = manager.create(
+        "remote",
+        status="queued",
+        resource_keys=("adapter-key",),
+        resource_policy="remote_fail_closed",
+    )
+    assert manager.mark_running(log_id)
+
+    if completion == "failure":
+        mark_task_log_failed(log_id, RuntimeError("task failed"))
+    elif completion == "timeout":
+        mark_task_log_cancelled(log_id, asyncio.TimeoutError())
+    else:
+        mark_task_log_cancelled(log_id, asyncio.CancelledError())
+
+    with Session(postgres_schema) as session:
+        ownership = session.scalar(select(RemoteResourceOwnership))
+        assert ownership.status == "quarantined"
+        assert session.get(TaskLog, log_id).status == "error"
+
+
+def test_finalized_unclaimed_log_fences_late_worker_claim(manager, postgres_schema):
+    log_id = manager.create(
+        "remote",
+        status="queued",
+        resource_keys=("adapter-key",),
+        resource_policy="remote_fail_closed",
+    )
+
+    manager.finalize(log_id)
+
+    assert manager.mark_running(log_id) is False
+    with Session(postgres_schema) as session:
+        assert session.scalar(select(RemoteResourceOwnership)).status == "released"
+
+
+def test_missing_execution_claimed_keeps_remote_resource_quarantined(
+    manager, postgres_schema
+):
+    log_id = manager.create(
+        "remote",
+        status="queued",
+        resource_keys=("adapter-key",),
+        resource_policy="remote_fail_closed",
+    )
+    with Session(postgres_schema) as session:
+        log = session.get(TaskLog, log_id)
+        log.option_json = {
+            key: value
+            for key, value in log.option_json.items()
+            if key != "execution_claimed"
+        }
+        session.commit()
+
+    manager.finalize(log_id)
+
+    with Session(postgres_schema) as session:
+        assert session.scalar(select(RemoteResourceOwnership)).status == "quarantined"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "exception_type", [asyncio.CancelledError, asyncio.TimeoutError]
 )
@@ -158,5 +281,3 @@ async def test_worker_cancellation_adapter_quarantines_remote_resource(
     with Session(postgres_schema) as session:
         assert session.get(TaskLog, log_id).status == "error"
         assert session.scalar(select(RemoteResourceOwnership)).status == "quarantined"
-
-
