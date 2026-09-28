@@ -194,7 +194,7 @@ class YoutubeStrategy(AssetTypeStrategy):
         return bool(re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id or ""))
 
     @staticmethod
-    def _canonical_youtube_url(video_id: str) -> str:
+    def canonical_youtube_url(video_id: str) -> str:
         return f"https://www.youtube.com/watch?v={video_id}"
 
     async def _fetch_from_api_async(self, video_id: str) -> Dict[str, Any]:
@@ -285,7 +285,7 @@ class YoutubeStrategy(AssetTypeStrategy):
     ) -> Dict[str, Any]:
         return {
             "video_id": video_id,
-            "youtube_url": self._canonical_youtube_url(video_id),
+            "youtube_url": self.canonical_youtube_url(video_id),
             "title": metadata.get("title", ""),
             "channel_name": metadata.get("channel_name", ""),
             "duration_ms": metadata.get("duration_ms", 0),
@@ -303,7 +303,7 @@ class YoutubeStrategy(AssetTypeStrategy):
     ) -> Dict[str, Any]:
         return {
             "video_id": video_id,
-            "youtube_url": self._canonical_youtube_url(video_id),
+            "youtube_url": self.canonical_youtube_url(video_id),
             "title": "",
             "channel_name": "",
             "duration_ms": 0,

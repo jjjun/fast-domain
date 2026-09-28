@@ -262,6 +262,8 @@ domain services:
 - `get_or_create_link_asset(session, *, url, source, ...)`
 - `get_or_create_uploaded_image_asset(session, *, file, upload_group, source, ...)`
 - `get_or_create_uploaded_video_asset(session, *, file, upload_group, source, ...)`
+- `fetch_youtube_metadata(*, video_url=None, video_id=None)` (no session; returns the fetched metadata dict)
+- `fetch_link_metadata(*, url)` (no session; returns the fetched metadata dict, `{}` on fetch failure)
 
 These helpers are not admin HTTP endpoints. They are intended for project-side
 ingestion flows that need "reuse active asset, otherwise create" semantics.
@@ -286,6 +288,20 @@ Create behavior:
 - `source` is required for uploaded image/video helper calls
 - YouTube metadata extraction must provide a valid `video_id`
 - link metadata fetch failures fall back to empty metadata and still allow create
+
+The YouTube and link helpers also accept `metadata=`: the fetched metadata
+dict returned by the corresponding fetch helper, not the `meta` JSON supplied
+through `meta_extra`. Passing it skips the network fetch. YouTube metadata
+must include a valid `video_id` matching every supplied `video_id` or parsed
+`video_url`; a missing `youtube_url` is filled with the canonical watch URL.
+Link metadata may be `{}`, which preserves the normal link-title fallback.
+
+For an ingestion flow that fetches many external assets, first build the
+identity and look up existing assets in a read transaction. Close that
+transaction, fetch metadata concurrently with no transaction open, then use a
+short write transaction to call the create-or-get helper with `metadata=`.
+The helper keeps its own existing-asset lookups to protect against a race
+between the prefetch and write steps.
 
 Role-specific titles can be composed with `AssetTitleService.resolve_role_title`
 before calling these helpers. This keeps project role labels outside the generic

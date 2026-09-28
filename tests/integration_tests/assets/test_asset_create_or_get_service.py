@@ -23,7 +23,7 @@ from fast_domain.assets.services.asset_identity_service import AssetIdentityServ
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.config import config
-from fast_domain.exceptions import DuplicateResourceError
+from fast_domain.exceptions import DuplicateResourceError, ValidationError
 
 pytestmark = pytest.mark.anyio
 
@@ -221,6 +221,122 @@ async def test_get_or_create_youtube_asset_uses_no_key_fallback_metadata(
     assert metadata["title"] == ""
 
 
+async def test_get_or_create_youtube_asset_uses_prefetched_metadata_without_fetch(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    metadata = {
+        "video_id": "dQw4w9WgXcQ",
+        "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "title": "Fetched YouTube Title",
+        "channel_name": "Fetched Channel",
+        "duration_ms": 212000,
+        "thumbnail_url": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    }
+    fetch_mock = AsyncMock(return_value=metadata)
+    monkeypatch.setattr(YoutubeStrategy, "fetch_metadata_async", fetch_mock)
+
+    fetched_asset, _ = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="video-domain",
+    )
+    expected = {
+        "title": fetched_asset.title,
+        "channel_name": fetched_asset.youtube.channel_name,
+        "duration_ms": fetched_asset.youtube.duration_ms,
+        "thumbnail_url": fetched_asset.youtube.thumbnail_url,
+    }
+    db_test.rollback()
+    monkeypatch.setattr(
+        YoutubeStrategy,
+        "fetch_metadata_async",
+        AsyncMock(side_effect=AssertionError("metadata fetch should be skipped")),
+    )
+
+    prefetched_asset, returned_metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="video-domain",
+        metadata=metadata,
+    )
+
+    assert {
+        "title": prefetched_asset.title,
+        "channel_name": prefetched_asset.youtube.channel_name,
+        "duration_ms": prefetched_asset.youtube.duration_ms,
+        "thumbnail_url": prefetched_asset.youtube.thumbnail_url,
+    } == expected
+    assert returned_metadata == metadata
+    fetch_mock.assert_awaited_once_with(
+        youtube_url="https://youtu.be/dQw4w9WgXcQ",
+        video_id=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("metadata", "video_url", "video_id"),
+    [
+        ({}, "https://youtu.be/dQw4w9WgXcQ", None),
+        ({"video_id": "invalid"}, "https://youtu.be/dQw4w9WgXcQ", None),
+        ({"video_id": "Tvx-jhw2WJY"}, "https://youtu.be/dQw4w9WgXcQ", None),
+        ({"video_id": "Tvx-jhw2WJY"}, None, "dQw4w9WgXcQ"),
+    ],
+)
+async def test_get_or_create_youtube_asset_rejects_invalid_prefetched_metadata(
+    db_test,
+    metadata: dict[str, str],
+    video_url: str | None,
+    video_id: str | None,
+):
+    with pytest.raises(ValidationError):
+        await AssetCreateService().get_or_create_youtube_asset(
+            db_test,
+            video_url=video_url,
+            video_id=video_id,
+            source="video-domain",
+            metadata=metadata,
+        )
+
+
+async def test_get_or_create_youtube_asset_canonicalizes_prefetched_metadata_url(db_test):
+    metadata = {"video_id": "dQw4w9WgXcQ", "title": "Prefetched Title"}
+
+    asset, returned_metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="video-domain",
+        metadata=metadata,
+    )
+
+    assert "youtube_url" not in metadata
+    assert asset.youtube.youtube_url == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert returned_metadata["youtube_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+
+async def test_get_or_create_youtube_asset_reuses_existing_asset_with_prefetched_metadata(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    existing = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    db_test.commit()
+    fetch_mock = AsyncMock(side_effect=AssertionError("metadata fetch should be skipped"))
+    monkeypatch.setattr(YoutubeStrategy, "fetch_metadata_async", fetch_mock)
+
+    asset, returned_metadata = await AssetCreateService().get_or_create_youtube_asset(
+        db_test,
+        video_url="https://youtu.be/dQw4w9WgXcQ",
+        source="second-domain",
+        metadata={"video_id": "dQw4w9WgXcQ"},
+    )
+
+    assert asset.id == existing.id
+    assert asset.title == "Existing Video"
+    assert asset.source == "first-domain"
+    assert returned_metadata["video_id"] == "dQw4w9WgXcQ"
+    fetch_mock.assert_not_called()
+
+
 async def test_get_or_create_youtube_asset_creates_when_only_deleted_duplicate_exists(
     db_test,
     monkeypatch: pytest.MonkeyPatch,
@@ -308,6 +424,94 @@ async def test_get_or_create_link_asset_uses_fallback_metadata_when_fetch_fails(
     assert asset.link.url == "https://example.com/article"
     assert asset.link.site_name == ""
     assert metadata == {}
+
+
+async def test_get_or_create_link_asset_uses_prefetched_metadata_without_fetch(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    metadata = {
+        "title": "Fetched Link Title",
+        "site_name": "Example Site",
+        "description": "Fetched description",
+    }
+    fetch_mock = AsyncMock(return_value=metadata)
+    monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", fetch_mock)
+
+    fetched_asset, _ = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/article",
+        source="news-domain",
+    )
+    expected = {
+        "title": fetched_asset.title,
+        "site_name": fetched_asset.link.site_name,
+        "description": fetched_asset.link.description,
+    }
+    db_test.rollback()
+    monkeypatch.setattr(
+        LinkStrategy,
+        "fetch_metadata_async",
+        AsyncMock(side_effect=AssertionError("metadata fetch should be skipped")),
+    )
+
+    prefetched_asset, returned_metadata = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/article",
+        source="news-domain",
+        metadata=metadata,
+    )
+
+    assert {
+        "title": prefetched_asset.title,
+        "site_name": prefetched_asset.link.site_name,
+        "description": prefetched_asset.link.description,
+    } == expected
+    assert returned_metadata is metadata
+    fetch_mock.assert_awaited_once_with(url="https://example.com/article")
+
+
+async def test_get_or_create_link_asset_uses_empty_prefetched_metadata_fallback(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fetch_mock = AsyncMock(side_effect=AssertionError("metadata fetch should be skipped"))
+    monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", fetch_mock)
+
+    asset, metadata = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/article",
+        source="news-domain",
+        metadata={},
+    )
+
+    assert asset.title == "Link: example.com"
+    assert asset.link.site_name == ""
+    assert metadata == {}
+    fetch_mock.assert_not_called()
+
+
+async def test_get_or_create_link_asset_reuses_existing_asset_with_prefetched_metadata(
+    db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    existing = _add_link_asset(db_test, url="https://example.com/news")
+    db_test.commit()
+    fetch_mock = AsyncMock(side_effect=AssertionError("metadata fetch should be skipped"))
+    monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", fetch_mock)
+
+    asset, returned_metadata = await AssetCreateService().get_or_create_link_asset(
+        db_test,
+        url="https://example.com/news",
+        source="second-domain",
+        metadata={},
+    )
+
+    assert asset.id == existing.id
+    assert asset.title == "Existing Link"
+    assert asset.source == "first-domain"
+    assert returned_metadata["site_name"] == "Existing Site"
+    fetch_mock.assert_not_called()
 
 
 async def test_get_or_create_uploaded_image_asset_reuses_active_asset_without_upload(

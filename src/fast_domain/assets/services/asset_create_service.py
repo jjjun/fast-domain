@@ -67,6 +67,34 @@ class AssetCreateService:
         asset = await self.create_asset(asset_type, **kwargs)
         return serialize_asset_item(asset)
 
+    @staticmethod
+    async def fetch_youtube_metadata(
+        *,
+        video_url: str | None = None,
+        video_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Fetch YouTube metadata without using a database session."""
+        youtube_strategy = StrategyFactory.get_strategy("youtube")
+        metadata = await youtube_strategy.fetch_metadata_async(
+            youtube_url=video_url,
+            video_id=video_id,
+        )
+        if not metadata:
+            raise ValidationError("Failed to extract metadata from YouTube URL or video_id")
+        return metadata
+
+    @staticmethod
+    async def fetch_link_metadata(*, url: str) -> dict[str, Any]:
+        """Fetch link metadata without a session, returning empty metadata on any error.
+
+        Unlike ``fetch_youtube_metadata``, this intentionally swallows
+        ``ProxyRequiredError`` and other fetch errors to match link creation.
+        """
+        try:
+            return await LinkStrategy().fetch_metadata_async(url=url) or {}
+        except Exception:
+            return {}
+
     async def get_or_create_youtube_asset(
         self,
         session: Session,
@@ -80,13 +108,28 @@ class AssetCreateService:
         visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
         download_requested: bool | None = None,
         download_mode: YoutubeDownloadMode | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> tuple[AssetItemModel, dict[str, Any]]:
+        """Get or create a YouTube asset from fetched metadata when provided.
+
+        ``metadata`` is the fetched metadata dict returned by
+        ``fetch_youtube_metadata``, not the JSON metadata supplied as
+        ``meta_extra``.
+        """
         source = normalize_asset_source(source)
         resolved_video_id = video_id or (
             YoutubeStrategy.extract_video_id(video_url) if video_url else None
         )
         if resolved_video_id is not None and not YoutubeStrategy.is_valid_video_id(resolved_video_id):
             raise ValidationError("Invalid YouTube video_id")
+
+        if metadata is not None:
+            metadata = self._normalize_prefetched_youtube_metadata(
+                metadata,
+                video_url=video_url,
+                video_id=video_id,
+            )
+            resolved_video_id = resolved_video_id or metadata["video_id"]
 
         if resolved_video_id:
             identity_type, identity_key = AssetIdentityService.build_youtube_identity(
@@ -101,13 +144,11 @@ class AssetCreateService:
             if existing is not None:
                 return existing, self._youtube_metadata_from_asset(existing)
 
-        youtube_strategy = StrategyFactory.get_strategy("youtube")
-        metadata = await youtube_strategy.fetch_metadata_async(
-            youtube_url=video_url,
-            video_id=video_id,
-        )
-        if not metadata:
-            raise ValidationError("Failed to extract metadata from YouTube URL or video_id")
+        if metadata is None:
+            metadata = await self.fetch_youtube_metadata(
+                video_url=video_url,
+                video_id=video_id,
+            )
 
         identity_type, identity_key = AssetIdentityService.build_youtube_identity(
             metadata["video_id"]
@@ -170,7 +211,14 @@ class AssetCreateService:
         note: str = "",
         meta_extra: dict[str, Any] | None = None,
         visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        metadata: dict[str, Any] | None = None,
     ) -> tuple[AssetItemModel, dict[str, Any]]:
+        """Get or create a link asset from fetched metadata when provided.
+
+        ``metadata`` is the fetched metadata dict returned by
+        ``fetch_link_metadata``, not the JSON metadata supplied as
+        ``meta_extra``.
+        """
         source = normalize_asset_source(source)
         identity_type, identity_key = AssetIdentityService.build_link_identity(url)
         existing = AssetIdentityService.find_existing_asset(
@@ -182,11 +230,8 @@ class AssetCreateService:
         if existing is not None:
             return existing, self._link_metadata_from_asset(existing)
 
-        try:
-            metadata = await LinkStrategy().fetch_metadata_async(url=url)
-        except Exception:
-            metadata = {}
-        metadata = metadata or {}
+        if metadata is None:
+            metadata = await self.fetch_link_metadata(url=url)
 
         parsed = urlparse(url)
         resolved_title = (title or metadata.get("title") or f"Link: {parsed.netloc}").strip()
@@ -230,6 +275,35 @@ class AssetCreateService:
         session.add(asset.link)
         session.flush()
         return asset, metadata
+
+    @staticmethod
+    def _normalize_prefetched_youtube_metadata(
+        metadata: dict[str, Any],
+        *,
+        video_url: str | None,
+        video_id: str | None,
+    ) -> dict[str, Any]:
+        normalized_metadata = dict(metadata)
+        metadata_video_id = normalized_metadata.get("video_id")
+        if not isinstance(metadata_video_id, str) or not YoutubeStrategy.is_valid_video_id(
+            metadata_video_id
+        ):
+            raise ValidationError("YouTube metadata must include a valid video_id")
+
+        requested_video_ids = [video_id]
+        if video_url:
+            requested_video_ids.append(YoutubeStrategy.extract_video_id(video_url))
+        if any(
+            requested_video_id is not None and requested_video_id != metadata_video_id
+            for requested_video_id in requested_video_ids
+        ):
+            raise ValidationError("YouTube metadata video_id does not match the requested video")
+
+        normalized_metadata.setdefault(
+            "youtube_url",
+            YoutubeStrategy.canonical_youtube_url(metadata_video_id),
+        )
+        return normalized_metadata
 
     async def get_or_create_uploaded_image_asset(
         self,

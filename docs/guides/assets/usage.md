@@ -126,6 +126,34 @@ asset, metadata = await AssetCreateService().get_or_create_link_asset(
 )
 ```
 
+For transaction-sensitive ingestion, `AssetCreateService` also provides
+session-free fetch helpers:
+
+```python
+youtube_metadata = await AssetCreateService.fetch_youtube_metadata(
+    video_url="https://youtu.be/dQw4w9WgXcQ",
+)
+link_metadata = await AssetCreateService.fetch_link_metadata(
+    url="https://example.com/news",
+)
+```
+
+Pass the fetched metadata dict through the `metadata=` keyword when calling
+`get_or_create_youtube_asset()` or `get_or_create_link_asset()`. This is not
+the `meta` JSON passed through `meta_extra`, and it skips the helper's network
+fetch. YouTube metadata must contain a valid `video_id` that matches every
+provided `video_id` and `video_url`; the helper fills a missing `youtube_url`
+with the canonical watch URL. Link `metadata={}` is valid and retains the
+usual title fallback.
+
+The recommended batch pattern is: use
+`AssetIdentityService.build_youtube_identity()` or `build_link_identity()` and
+`find_existing_asset()` in a read transaction, close it, fetch the missing
+metadata concurrently without a transaction, then open one short write
+transaction and pass each result through `metadata=`. The create-or-get helper
+performs its own identity lookups as well, so a concurrently created asset is
+still returned unchanged.
+
 These helpers first look up an active asset by canonical identity. If an active
 row already exists, they return it as-is and do not overwrite
 `AssetItemModel.source`, title, note, visibility, or detail fields. Soft-deleted

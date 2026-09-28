@@ -5,6 +5,9 @@ import pytest
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.services.asset_create_service import AssetCreateService
+from fast_domain.assets.strategies import StrategyFactory
+from fast_domain.assets.strategies.link_strategy import LinkStrategy
+from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.exceptions import ServiceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
 
@@ -116,6 +119,61 @@ async def test_create_asset_enqueues_verification_after_create(monkeypatch: pyte
 
     assert result is asset
     enqueue_mock.assert_awaited_once_with(asset)
+
+
+async def test_fetch_youtube_metadata_uses_registered_strategy(monkeypatch: pytest.MonkeyPatch):
+    metadata = {"video_id": "dQw4w9WgXcQ"}
+    fake_strategy = Mock()
+    fake_strategy.fetch_metadata_async = AsyncMock(return_value=metadata)
+    monkeypatch.setitem(StrategyFactory._strategies, "youtube", fake_strategy)
+
+    result = await AssetCreateService.fetch_youtube_metadata(
+        video_url="https://youtu.be/dQw4w9WgXcQ"
+    )
+
+    assert result is metadata
+    fake_strategy.fetch_metadata_async.assert_awaited_once_with(
+        youtube_url="https://youtu.be/dQw4w9WgXcQ",
+        video_id=None,
+    )
+
+
+async def test_fetch_youtube_metadata_rejects_empty_result(monkeypatch: pytest.MonkeyPatch):
+    fake_strategy = Mock()
+    fake_strategy.fetch_metadata_async = AsyncMock(return_value={})
+    monkeypatch.setitem(StrategyFactory._strategies, "youtube", fake_strategy)
+
+    with pytest.raises(
+        ValidationError,
+        match="Failed to extract metadata from YouTube URL or video_id",
+    ):
+        await AssetCreateService.fetch_youtube_metadata(video_id="dQw4w9WgXcQ")
+
+
+async def test_fetch_youtube_metadata_propagates_proxy_error(monkeypatch: pytest.MonkeyPatch):
+    fake_strategy = Mock()
+    fake_strategy.fetch_metadata_async = AsyncMock(side_effect=ProxyRequiredError("proxy"))
+    monkeypatch.setitem(StrategyFactory._strategies, "youtube", fake_strategy)
+
+    with pytest.raises(ProxyRequiredError, match="proxy"):
+        await AssetCreateService.fetch_youtube_metadata(video_id="dQw4w9WgXcQ")
+
+
+@pytest.mark.parametrize(
+    "fetch_error",
+    [RuntimeError("network failed"), ProxyRequiredError("proxy")],
+)
+async def test_fetch_link_metadata_returns_empty_metadata_on_any_error(
+    monkeypatch: pytest.MonkeyPatch,
+    fetch_error: Exception,
+):
+    fetch_mock = AsyncMock(side_effect=fetch_error)
+    monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", fetch_mock)
+
+    result = await AssetCreateService.fetch_link_metadata(url="https://example.com/article")
+
+    assert result == {}
+    fetch_mock.assert_awaited_once_with(url="https://example.com/article")
 
 
 def test_find_existing_uploaded_asset_loads_only_image_relation(
