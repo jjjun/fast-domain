@@ -164,8 +164,10 @@ This avoids the old problem where Bearer-authenticated API access succeeded but 
 
 ### Repository Read Ordering
 
-Do not re-read a row through an asset repository while an unflushed change to
-that row is pending. Order the work as read, then mutate, then commit.
+Asset repository reads preserve pending changes. Before executing a
+`populate_existing` read, the repository flushes its session when it has new,
+dirty, or deleted entries. A pending change therefore survives a repository
+re-read and is persisted by the following `commit()`.
 
 The asset repositories apply `populate_existing=True` in `_base_select()`. That
 is not optional. Every asset relationship is declared `lazy="noload"`, so a read
@@ -174,10 +176,13 @@ than unloaded. Re-reading the same row with `detail_load_options()` would then b
 a no-op without `populate_existing`, and the eager load would silently return
 nothing. This is why the flag was introduced alongside the explicit load options.
 
-The cost is the ordering rule above. repom sessions default to `autoflush=False`,
-so nothing flushes a pending change before the next query runs. The read
-overwrites the in-memory object from the database, the change is lost, and the
-following `commit()` persists the old value. Nothing raises.
+repom sessions default to `autoflush=False`, so the repository must explicitly
+flush before its `populate_existing` query. Without that flush, the query would
+overwrite the in-memory object from the database and discard the pending change.
+
+This protection applies only to reads through the asset repositories. A raw
+`session.execute(select(...).execution_options(populate_existing=True))` outside
+those repositories can still discard unflushed changes; flush the session first.
 
 `autoflush` is configurable through `CONFIG_HOOK` as `RepomConfig.autoflush`
 since repom#100, and setting it to `True` removes the hazard. fast-domain leaves
@@ -186,9 +191,9 @@ itself: a fast-domain-only override would make this test suite validate flush
 semantics that consumers such as mine-py do not run. Applications that want
 SQLAlchemy's default can opt in from their own config hook.
 
-Every current call site already reads before it mutates. This is a constraint to
-respect, not desired behaviour. The current semantics are pinned by
-`test_asset_repository_read_discards_unflushed_mutation` in
+The current behavior is covered by
+`test_asset_item_repository_preserves_pending_mutation_before_read` and
+`test_sync_asset_item_repository_preserves_pending_mutation_before_read` in
 [the repository tests](../../../tests/integration_tests/assets/test_asset_item_repository.py).
 
 ## Asset Source Field

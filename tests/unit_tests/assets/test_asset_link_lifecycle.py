@@ -160,6 +160,32 @@ def test_sync_role_asset_links_creates_updates_and_marks_missing():
     assert existing.is_current_source is False
 
 
+def test_sync_role_asset_links_flushes_reactivated_link_without_other_changes():
+    session = _Session()
+    existing = _Link(
+        role="cover",
+        source_url="https://example.com/cover.png",
+        is_deleted=False,
+        is_current_source=False,
+        is_preferred=False,
+        asset_item=_asset(asset_id=4),
+    )
+
+    result = sync_role_asset_links(
+        session=session,
+        parent_id=1,
+        roles_and_urls=[("cover", "https://example.com/cover.png")],
+        existing_links=[existing],
+        make_link=lambda *args: None,
+        ingest_image=lambda url: None,
+        is_valid_url=lambda url: True,
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 0}
+    assert existing.is_current_source is True
+    assert session.flushed is True
+
+
 def test_sync_role_asset_links_handles_ingest_error_and_marks_role_missing():
     session = _Session()
     errors = []
@@ -306,6 +332,40 @@ def test_sync_child_thumbnail_asset_links_reuses_active_link_and_marks_old_url_m
     assert record.status == "ready"
     assert active.is_current_source is True
     assert old.is_current_source is False
+    assert session.flushed is True
+
+
+def test_sync_child_thumbnail_asset_links_flushes_reactivated_link_without_other_changes():
+    session = _Session()
+    record = SimpleNamespace(id=7, thumbnail_url="https://example.com/current.png", status="ready")
+    existing = _Link(
+        child_id=7,
+        role="thumbnail",
+        source_url="https://example.com/current.png",
+        is_deleted=False,
+        is_current_source=False,
+        is_preferred=False,
+        asset_item=_asset(asset_id=4),
+    )
+
+    result = sync_child_thumbnail_asset_links(
+        session=session,
+        records=[record],
+        existing_links=[existing],
+        parent_id_attr="child_id",
+        get_source_url=lambda item: item.thumbnail_url,
+        set_status=lambda item, status: setattr(item, "status", status),
+        make_link=lambda *args: None,
+        role="thumbnail",
+        ingest_image=lambda url: None,
+        is_valid_url=lambda url: True,
+        status_empty="empty",
+        status_missing="missing",
+        status_ready="ready",
+    )
+
+    assert result == {"created_or_updated": 0, "soft_deleted": 0}
+    assert existing.is_current_source is True
     assert session.flushed is True
 
 

@@ -65,6 +65,7 @@ def sync_role_asset_links(
         )
         if existing is not None and not is_deleted(existing) and has_active_asset(existing):
             mark_link_seen(existing, asset=existing.asset_item, now=now, display_order=display_order)
+            changed = True
             continue
 
         try:
@@ -155,6 +156,7 @@ def sync_child_thumbnail_asset_links(
         existing = link_by_url.get(source_url)
         if existing is not None and not is_deleted(existing) and has_active_asset(existing):
             mark_link_seen(existing, asset=existing.asset_item, now=now)
+            changed = True
             changed = _set_status_if_changed(record, status_ready, set_status) or changed
             for link in record_links:
                 if link.source_url != source_url:

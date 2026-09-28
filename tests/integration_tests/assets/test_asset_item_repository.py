@@ -66,7 +66,44 @@ def test_sync_asset_item_repository_get_by_id_refreshes_existing_instance(db_tes
     assert refreshed.title == "Updated title"
 
 
-def test_asset_repository_read_discards_unflushed_mutation(db_test):
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read_method", ["get_by_id", "find", "get_by_identity"])
+async def test_asset_item_repository_preserves_pending_mutation_before_read(
+    async_db_test,
+    read_method,
+):
+    asset = make_test_asset_item(
+        title="Original title",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    async_db_test.add(asset)
+    await async_db_test.commit()
+
+    repo = AssetItemRepository(session=async_db_test)
+    asset.title = "Pending edit"
+
+    if read_method == "get_by_id":
+        refreshed = await repo.get_by_id(asset.id)
+    elif read_method == "find":
+        refreshed = (await repo.find(filters=[AssetItemModel.id == asset.id], limit=1))[0]
+    else:
+        refreshed = await repo.get_by_identity(asset.identity_type, asset.identity_key)
+
+    assert refreshed is asset
+    assert refreshed.title == "Pending edit"
+
+    await async_db_test.commit()
+    await async_db_test.refresh(asset)
+
+    assert asset.title == "Pending edit"
+
+
+@pytest.mark.parametrize("read_method", ["get_by_id", "find", "get_by_identity"])
+def test_sync_asset_item_repository_preserves_pending_mutation_before_read(
+    db_test,
+    read_method,
+):
     asset = make_test_asset_item(
         title="Original title",
         type=AssetType.LINK,
@@ -78,16 +115,73 @@ def test_asset_repository_read_discards_unflushed_mutation(db_test):
     repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
     asset.title = "Pending edit"
 
-    # Known constraint, not desired behavior; see repom#431.
-    refreshed = repo.get_by_id(asset.id)
+    if read_method == "get_by_id":
+        refreshed = repo.get_by_id(asset.id)
+    elif read_method == "find":
+        refreshed = repo.find(filters=[AssetItemModel.id == asset.id], limit=1)[0]
+    else:
+        refreshed = repo.get_by_identity(asset.identity_type, asset.identity_key)
 
     assert refreshed is asset
-    assert refreshed.title == "Original title"
+    assert refreshed.title == "Pending edit"
 
     db_test.commit()
     db_test.expire_all()
 
-    assert db_test.get(AssetItemModel, asset.id).title == "Original title"
+    assert db_test.get(AssetItemModel, asset.id).title == "Pending edit"
+
+
+@pytest.mark.asyncio
+async def test_asset_item_repository_detail_options_refresh_identity_map(async_db_test):
+    asset = make_test_asset_item(
+        title="Asset",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    tag = AssetItemTagModel(name="sample")
+    async_db_test.add_all([asset, tag])
+    await async_db_test.flush()
+    async_db_test.add(
+        AssetItemTagLinkModel(asset_item_id=asset.id, asset_item_tag_id=tag.id)
+    )
+    await async_db_test.commit()
+
+    repo = AssetItemRepository(session=async_db_test)
+    cached = await repo.get_by_id(asset.id)
+    assert cached.tags == []
+
+    detailed = await repo.get_by_id(
+        asset.id,
+        options=AssetItemRepository.detail_load_options(),
+    )
+
+    assert detailed is cached
+    assert [loaded_tag.name for loaded_tag in detailed.tags] == ["sample"]
+
+
+def test_sync_asset_item_repository_detail_options_refresh_identity_map(db_test):
+    asset = make_test_asset_item(
+        title="Asset",
+        type=AssetType.LINK,
+        storage_path="",
+    )
+    tag = AssetItemTagModel(name="sample")
+    db_test.add_all([asset, tag])
+    db_test.flush()
+    db_test.add(AssetItemTagLinkModel(asset_item_id=asset.id, asset_item_tag_id=tag.id))
+    db_test.commit()
+
+    repo = SyncAssetItemRepository(AssetItemModel, session=db_test)
+    cached = repo.get_by_id(asset.id)
+    assert cached.tags == []
+
+    detailed = repo.get_by_id(
+        asset.id,
+        options=SyncAssetItemRepository.detail_load_options(),
+    )
+
+    assert detailed is cached
+    assert [loaded_tag.name for loaded_tag in detailed.tags] == ["sample"]
 
 
 def test_sync_asset_item_repository_get_by_identity_refreshes_existing_instance(db_test):

@@ -112,6 +112,16 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
     def _base_select(self):
         return super()._base_select().execution_options(populate_existing=True)
 
+    async def _execute_scalars_unique(self, query) -> list[AssetItemModel]:
+        if (
+            self.session is not None
+            and query.get_execution_options().get("populate_existing")
+            and (self.session.new or self.session.dirty or self.session.deleted)
+        ):
+            # repom sessions run with autoflush=False; populate_existing would otherwise overwrite pending changes.
+            await self.session.flush()
+        return await super()._execute_scalars_unique(query)
+
     async def get_by_ids(
         self,
         asset_ids: list[int],
@@ -183,6 +193,16 @@ class SyncAssetItemRepository(BaseRepository[AssetItemModel]):
 
     def _base_select(self):
         return super()._base_select().execution_options(populate_existing=True)
+
+    def _execute_scalars_unique(self, query) -> list[AssetItemModel]:
+        if (
+            self.session is not None
+            and query.get_execution_options().get("populate_existing")
+            and (self.session.new or self.session.dirty or self.session.deleted)
+        ):
+            # repom sessions run with autoflush=False; populate_existing would otherwise overwrite pending changes.
+            self.session.flush()
+        return super()._execute_scalars_unique(query)
 
     def get_by_identity(
         self,
