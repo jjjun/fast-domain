@@ -8,10 +8,13 @@ migration or before writing a cross-project proposal about one.
 
 - Revisions live in `alembic/versions/`. The chain is linear; keep it that
   way (`uv run alembic heads` must print one head).
-- Revision ids follow the existing pattern (a leading letter that advances
-  alphabetically, then 11 hex characters, for example `u5a7c9e1b3d6` then
-  `v6b8d0f2a4c7`). Match the import order of the previous file so
-  `uv run ruff check` stays clean.
+- Revision ids are 12 characters and follow the existing pattern: a prefix
+  that advances alphabetically, then hex characters. Single-letter prefixes
+  (one letter plus 11 hex, for example `u5a7c9e1b3d6` then `v6b8d0f2a4c7`)
+  ran out at `z1b3d5f7a9c2`. The scheme continues with two-letter prefixes
+  (two letters plus 10 hex), starting at `aa`; the current head is
+  `aa2c4e6f8a0b`, so the next revision uses `ab` and so on. Match the import
+  order of the previous file so `uv run ruff check` stays clean.
 - Additive changes prefer nullable columns without server defaults. When a
   NOT NULL column needs a backfill, add it with a `server_default`, then
   drop the default in the same revision (see `u5a7c9e1b3d6`).
@@ -22,6 +25,31 @@ migration or before writing a cross-project proposal about one.
   inserts fail with `UndefinedColumnError`.
 - State the new revision id in the issue completion summary. The consumer
   needs it to confirm the migration was picked up.
+
+## Local alembic helpers (`fast_domain.alembic.manager`)
+
+`fast_domain.alembic.manager` writes and manages the local, gitignored
+`alembic.ini` for a checkout. It is not part of shipping revisions.
+
+- `create_alembic_ini()` writes `alembic.ini` from the built-in template
+  (`script_location = submod/repom/alembic`, `version_locations =
+  %(here)s/alembic/versions`) and returns `False` without touching an existing
+  file.
+- `create_versions_dir()` creates the `version_locations` directory.
+- `setup_alembic()` runs both for a fresh checkout and stops if `alembic.ini`
+  already exists.
+- `clear_versions_dir()` deletes **every file and subdirectory** in the
+  `version_locations` directory. In this checkout that is `alembic/versions/`,
+  which holds the shipped revisions, so do not call it here.
+
+`scripts/setup_local_runtime.sh` (its `ensure_alembic_config` step) calls
+`create_alembic_ini()` and `create_versions_dir()` before
+`uv run invoke repom.migrate`.
+
+`get_project_root()` resolves the root with `Path(__file__).resolve().parents[3]`
+(the directory above `src/`). It therefore only works from a source checkout:
+in an installed wheel it resolves to the directory above `site-packages`, not a
+project root.
 
 ## Consumer Side (mine-py)
 

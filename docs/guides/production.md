@@ -9,6 +9,9 @@ deploying a package that uses fast-domain.
 
 - `config.exec_env == "dev"` enables uvicorn reload.
 - Any other `config.exec_env` value, including `prod` and `production`, disables uvicorn reload.
+- `FAST_DOMAIN_DISABLE_RELOAD` set to `1`, `true`, `yes`, or `on` (case-insensitive)
+  also disables reload when `config.exec_env == "dev"`. It is read by
+  `fast_domain.run` directly, not through the config hook.
 - The server binds to `0.0.0.0` and uses `config.server_port`.
 - Uvicorn resource knobs are passed from `config.uvicorn_timeout_keep_alive`,
   `config.uvicorn_limit_concurrency`, and `config.uvicorn_backlog`.

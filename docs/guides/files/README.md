@@ -23,6 +23,10 @@ Asset delivery is now owned by the assets media endpoint:
 
 ### `POST /files/upload`
 
+This endpoint is mounted only when `config.auth.enable` is true. It is included
+directly by `create_app` (`fast_domain/__init__.py`) rather than through a
+feature declaration, so it does not appear in `config.get_router_paths()`.
+
 This endpoint is admin-only.
 
 Expected behavior:
@@ -34,7 +38,12 @@ Expected behavior:
 Payload:
 
 - `file`
-- `group`
+- `group` (optional; defaults to `config.files.default_group`, which is
+  `"general"`)
+
+`group` must be a single path segment: it must not be empty, contain `/`, or be
+`.` or `..` (backslashes are normalized to `/` first, so they are rejected as
+well).
 
 Returned data includes the internal relative path for the uploaded general file.
 
@@ -79,6 +88,12 @@ Asset uploads are stored separately under:
     <group>/
 ```
 
+`config.files.upload_path` is the upload root. It defaults to
+`<data_path>/uploads` when unset. `config.files.upload_file_path` and
+`config.files.upload_asset_path` override the `files/` and `assets/` directories
+independently; when one is set, that kind is stored under
+`<override>/<group>/` instead of `<upload_root>/files|assets/<group>/`.
+
 Stored paths are resolved under the configured upload root. Relative paths that
 traverse outside that root are rejected. Absolute paths are accepted only when
 they still resolve inside the upload root; this keeps internal cleanup paths
@@ -88,7 +103,7 @@ working while preventing deletes outside upload storage.
 
 Generic uploads use:
 
-- `config.files.max_file_size`
+- `config.files.max_file_size` (default 50 MiB)
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
 

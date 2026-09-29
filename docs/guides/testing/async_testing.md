@@ -28,6 +28,12 @@ fast-domain は async/sync の両方のテストパターンをサポートし�
 | **Sync Repository** | `create_db_test_users_sync()` | `auth_client_factory` | `db_test` (sync) |
 | **Async Repository** | `create_db_test_users()` | `auth_client_factory_async` | `async_db_test` (async) |
 
+> **注意**: `auth_client_factory_async` と `auth_api_client_async` は、この repo の
+> `tests/conftest.py` にだけある repo-local fixture です。`fast_domain.testing` からは
+> export されないため、下流プロジェクトでそのまま使うことはできません。必要な場合は
+> `tests/conftest.py` の実装を参考に自プロジェクトの `conftest.py` で定義してください。
+> `fast_domain.testing` が提供するのは `auth_client_factory` / `auth_api_client` です。
+
 ### ✅ Sync Repository パターン（推奨）
 
 **いつ使う:**
@@ -106,6 +112,7 @@ async def sample_video(async_db_test):
 @pytest.fixture
 def auth_api_client_async(auth_client_factory_async, test_app):
     """Async 専用クライアント"""
+    # auth_client_factory_async は repo-local fixture（上の注意を参照）
     return auth_client_factory_async(test_app)
 
 # tests/test_api.py
@@ -506,7 +513,9 @@ uv run pytest -n 4     # 4プロセスで実行
 ```
 
 **注意事項:**
-- Transaction Rollback は並列実行でも正常動作
+- pytest-xdist はこの repo の dev 依存ではなく、この repo のテストスイートを
+  並列実行した検証も行っていません。Transaction Rollback による分離が並列実行でも
+  成り立つかは、導入する側で確認してください
 - 共有リソース（ファイル、外部API）に注意
 
 ---
@@ -517,6 +526,9 @@ uv run pytest -n 4     # 4プロセスで実行
 
 現在の fast-domain では、非同期テストの中心は
 `auth_client_factory_async` と `async_db_test` の統合検証です。
+`auth_client_factory_async` / `auth_api_client_async` はこの repo の
+`tests/conftest.py` にある repo-local fixture です（`fast_domain.testing` からは
+export されません）。
 
 特に `tests/integration_tests/test_auth_client_factory_async.py` では、
 以下を実データで検証しています。
@@ -573,7 +585,8 @@ class TestAuthClientFactoryAsyncTransactionIsolation:
 1. **`pytest_asyncio.fixture`**: 非同期 fixture で test data を準備
 2. **`auth_api_client_async`**: 認証付き TestClient を async セッションで統一
 3. **`create_db_test_users()`**: async_db_test 内でユーザー作成
-4. **`@pytest.mark.asyncio`**: async query 検証時に付与
+4. **`@pytest.mark.asyncio`**: この repo は `pyproject.toml` で `asyncio_mode = "auto"` のため
+   必須ではない（付けても害はない）。`strict` mode の下流プロジェクトでは付与が必要
 
 ### 実行方法
 
