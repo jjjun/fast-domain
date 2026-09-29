@@ -263,6 +263,41 @@ def test_redis_rotate_password_reads_new_password_before_old_password(monkeypatc
     assert captured["old_password"] == "old-secret"
 
 
+def test_redis_rotate_password_execute_without_tty_requires_old_password(monkeypatch):
+    def fake_rotate_password(**kwargs):
+        raise AssertionError("repom rotate_password must not be called")
+
+    monkeypatch.setattr("repom.redis.manage.rotate_password", fake_rotate_password)
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO("new-secret\n"))
+
+    with pytest.raises(ValueError, match="--old-password-stdin"):
+        redis.rotate_password.body(
+            object(),
+            new_password_stdin=True,
+            execute=True,
+        )
+
+
+def test_redis_rotate_password_dry_run_without_tty_keeps_old_password_unset(
+    monkeypatch,
+):
+    captured = {}
+
+    def fake_rotate_password(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr("repom.redis.manage.rotate_password", fake_rotate_password)
+    monkeypatch.setattr("repom.credentials.sys.stdin", StringIO("new-secret\n"))
+
+    redis.rotate_password.body(object(), new_password_stdin=True)
+
+    assert captured == {
+        "new_password": "new-secret",
+        "old_password": None,
+        "dry_run": True,
+    }
+
+
 def test_redis_rotate_password_rejects_conflicting_password_sources():
     with pytest.raises(ValueError, match="Only one of"):
         redis.rotate_password.body(
