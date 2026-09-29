@@ -247,8 +247,13 @@ MCP サーバライブラリは公式の `mcp` Python SDK を採用し、オプ�
 HTTP mount でも `fast-domain-mcp` でも、この extra のインストールが前提です。
 
 ```bash
-uv sync --extra ai
+pip install fast-domain[ai]
 ```
+
+fast-domain の checkout で開発・テストする場合は、素の `uv sync` や
+`uv sync --extra ai` ではなく `uv sync --all-extras --dev` を使います
+（[テスト](#テスト) 参照）。extra ごとのインストール手順は
+[Installation Extras](../installation.md) を参照してください。
 
 ## テスト
 
@@ -267,8 +272,8 @@ ai/MCP テストは optional な `ai` extra（`mcp`）が必要です。dev グ�
 フルスイートの collection は green のままになります。
 
 ```bash
-# ai extra を導入（初回のみ）
-uv sync --extra ai
+# 全 extra を導入（初回のみ。`uv sync --extra ai` は他の extra を外すため使わない）
+uv sync --all-extras --dev
 
 # ai/MCP テストを実行
 uv run pytest tests/unit_tests/ai tests/integration_tests/ai

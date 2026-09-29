@@ -18,11 +18,36 @@ guide への入口と Copilot 向けの進め方だけを示します。
 - invoke: `docs/guides/invoke/README.md`
 - info: `docs/guides/info/README.md`
 - files: `docs/guides/files/README.md`
+- ai (MCP): `docs/guides/ai/README.md`
 - config_hook: `docs/guides/config_hook.md`
 - 新機能: `docs/guides/feature/feature_declaration_guide.md`
+- CRUD デコレータ: `docs/guides/decorators/README.md`
+- repom bridge: `docs/guides/repom/README.md`
+  (`BaseModelAuto` / `FilterParams.as_query_depends` /
+  `build_order_by_query_depends` は `submod/repom` ではなく `fast_domain.repom` にある)
+- migrations: `docs/guides/migrations.md` (model や alembic revision を変更するとき)
+- egress: `docs/guides/egress.md` (outbound HTTP やネットワークを使う subprocess 呼び出しを追加するとき)
+- errorlog: `docs/guides/errorlog.md`
+- installation: `docs/guides/installation.md` (下流プロジェクト向けの extra 別インストール手順。contributor のセットアップには使わない)
 - 他 package / project への提案: issuekit のクロスプロジェクト提案
   (`issuekit propose` で対象プロジェクトの API 受信箱へ。手順は
   `issuekit protocol`)
+
+## 検証コマンド
+
+contributor のセットアップは `uv sync --all-extras --dev` を使います。素の
+`uv sync` や `uv sync --extra <name>` は指定しなかった extra をすべてアンインストール
+し、テストが import エラーで失敗します。extra 別のインストール手順は下流プロジェクト
+向けの `docs/guides/installation.md` にだけ置きます。
+
+```bash
+uv sync --all-extras --dev
+uv run ruff check src tests --no-cache
+uv run pytest
+```
+
+作業完了の前に lint とテストを実行します (CI と同じ)。runtime E2E は次の節の
+条件で追加します。
 
 ## Runtime E2E
 
@@ -44,11 +69,22 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - 既存パターンに沿った小さな修正を優先する
 - **`submod/` 配下 (現状 `submod/repom`) は直接編集しない**。submodule は別リポジトリ・
   別 issuekit プロジェクトであり、in-place 編集は禁止。変更が必要なら手を止め、対象
-  プロジェクトへ `issuekit propose --to <project>` で提案する (例: repom は `--to repom`)
+  プロジェクトへ `issuekit propose --to <project>` で提案する (例: repom は `--to repom`)。
+  fast-domain 側は提案が land 後に submodule ポインタ更新で取り込む
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
+- router / task / model の自動登録は feature declaration ベースで解決される。
+  追加機能の判断は `config.router_paths` / `config.tasks.task_packages` /
+  `config.model_locations` の生値だけで行わず、`get_router_paths()` /
+  `get_task_packages()` / `get_arq_task_packages()` / `get_model_locations()` の
+  解決結果を確認する
+- `config.router_paths` に `config.allowed_package_prefixes` (既定 `{"fast_domain."}`)
+  の範囲外の package を設定しない。discover_routers が例外を送出し、`load_routers`
+  は warning を出すだけなので、組み込みを含む**全ての router** が登録されなくなる。
+  config_hook で package prefix を `config.allowed_package_prefixes` に追加する
 - issue は issuekit API (`project = "fast-domain"`) で管理し、手順は
   `issuekit protocol` を正本とする
+- issue 本文は英語 ASCII。ファイルは UTF-8 (BOM なし) / LF (pre-commit `issuekit check-encoding`)
 - `fast-domain` だけでは完結しない論点は
   `issuekit propose --to <project>` で対象プロジェクトへ提案する
 - 文字化けした文章をそのまま追記・再利用しない。必要なら UTF-8 の日本語文書として再作成する
@@ -60,4 +96,4 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 
 ---
 
-**最終更新:** 2026-07-24
+**最終更新:** 2026-09-29
