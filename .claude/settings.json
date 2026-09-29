@@ -1,4 +1,8 @@
 {
+  "enabledMcpjsonServers": [
+    "issuekit",
+    "fast-domain-mcp"
+  ],
   "permissions": {
     "allow": [
       "Bash(gh api -X PATCH repos/jjjun/fast-domain/dependabot/alerts/*)"

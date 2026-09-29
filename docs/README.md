@@ -20,7 +20,8 @@ decorator の資料は Guides index からたどれます。共通基盤の仕�
 ## Issue と cross-project proposal
 
 issue と他プロジェクトへの proposal はローカル Markdown では管理しません。
-`project = "fast-domain"` の issuekit API が正本です。
+`project = "fast-domain"` の issuekit API が正本です。Issue Markdown はローカルに保管せず、
+`docs/issues/README.md` は issuekit scaffold のみです。
 
 - 手順の確認: `issuekit protocol --role <role>`
 - 状態の確認: `issuekit info`, `issuekit queue`
@@ -28,4 +29,6 @@ issue と他プロジェクトへの proposal はローカル Markdown では管
   `issuekit propose --to <project> --title <title> --body <body>`
 
 proposal は対象プロジェクトの API 受信箱へ送ります。廃止済みの
-`docs/issues/` や `docs/proposals/` を再作成しないでください。
+`docs/proposals/` は再作成しないでください。実装者の未ステージ変更を reviewer が commit する運用のため、
+author-guard hook は意図的に導入していません。そのため `issuekit setup check` は
+`.pre-commit-config.yaml` を `[STALE]` と報告します。
