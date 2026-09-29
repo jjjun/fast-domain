@@ -90,11 +90,12 @@ tasks:
   executor_class: fast_domain.invoke.executor.TrackedExecutor
 ```
 
-- fast-domain 自身の repo は `invoke.yaml` でこの設定を持つため、CLI 実行が記録されます。
-  下流 project でも同じ設定が必要です。無いと `@task(track=True)` でも CLI 実行は記録されません。
-- 現状 `TrackedExecutor` は `config.tasks.enable_tracking` を参照しません。`invoke.yaml` で
-  指定している間は、`enable_tracking=False` でも `track=True` の task が記録されます。
-  CLI の記録を止める場合は `invoke.yaml` から `executor_class` を外してください。
+- fast-domain 自身の repo は `invoke.yaml` でこの設定を持つため、
+  `config.tasks.enable_tracking=True` かつ `@task(track=True)` の CLI 実行が記録されます。
+  下流 project でも同じ設定が必要です。無いと CLI 実行は記録されません。
+- `config.tasks.enable_tracking=False` の場合、`@task(track=True)` でも CLI 実行は記録されません。
+  `resource=` を宣言した task は、resource lock のため引き続き記録されます。
+  CLI の通常の tracking を止めるには `config.tasks.enable_tracking = False` にしてください。
 - API 実行（同期・非同期）は `invoke.yaml` に依存しません。
 
 ## track の意味
@@ -122,7 +123,8 @@ def backup(c):
   - `TaskLog` を保存しない
 - `@task(track=True)`
   - `should_track=True`
-  - `TaskLog` を作成・更新する
+  - `config.tasks.enable_tracking=True` の場合に `TaskLog` を作成・更新する
+  - `resource=` を宣言した task は tracking 設定に関わらず記録される
 
 ## 保存される情報
 

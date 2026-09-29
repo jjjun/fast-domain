@@ -167,9 +167,10 @@ config.tasks.enable_tracking = False
 ただし invoke CLI はその `Program` を使わず、`tasks.py` の `namespace` だけを読み取ります。
 CLI 実行を `TaskLog` に記録するには、`invoke.yaml` に
 `tasks.executor_class: fast_domain.invoke.executor.TrackedExecutor` を指定する必要があります
-（[TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照）。現状
-`TrackedExecutor` は `enable_tracking` を参照しません。API 実行では、`mode=async` は
-`enable_tracking` に関わらず記録し、`mode=sync` は `enable_tracking=False` で記録しません。
+（[TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照）。CLI では
+`enable_tracking=True` かつ `track=True` の task を記録し、`enable_tracking=False` なら記録しません。
+`resource=` を宣言した task は lock のため tracking 設定に関わらず記録します。API 実行では、
+`mode=async` は `enable_tracking` に関わらず記録し、`mode=sync` は `enable_tracking=False` で記録しません。
 
 ## enable_message_logging
 

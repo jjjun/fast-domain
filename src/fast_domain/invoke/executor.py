@@ -28,7 +28,7 @@ class TrackedExecutor(Executor):
             task_config = TaskConfig()
 
         settings = {
-            "enable_tracking": True,
+            "enable_tracking": task_config.enable_tracking,
             "enable_message_logging": task_config.enable_message_logging,
             "max_stored_message_chars": task_config.max_stored_message_chars,
             "check_duplicate": task_config.check_duplicate,
@@ -90,7 +90,10 @@ class TrackedExecutor(Executor):
                 remote_acknowledged_completion = getattr(
                     call.task, "remote_resource_acknowledged_completion", False
                 )
-                should_track = bool(getattr(call.task, "should_track", False)) or bool(resource_keys)
+                should_track = (
+                    self.task_log_manager.enable_tracking
+                    and bool(getattr(call.task, "should_track", False))
+                ) or bool(resource_keys)
 
                 def run_call():
                     if inspect.iscoroutinefunction(call.task.body):

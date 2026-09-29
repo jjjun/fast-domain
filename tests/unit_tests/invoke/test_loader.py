@@ -18,6 +18,18 @@ from fast_domain.invoke.loader import (
 class TestLoadTasksFromConfig:
     """Coverage for package-based task loading."""
 
+    def test_load_tasks_attaches_config_when_tracking_is_disabled(self, monkeypatch):
+        """A CLI executor can read config from the Collection namespace."""
+        from fast_domain.config import config
+
+        monkeypatch.setattr(config.tasks, "task_packages", None)
+        monkeypatch.setattr(config.tasks, "enable_tracking", False)
+
+        collection = load_tasks_from_config()
+
+        assert isinstance(collection, Collection)
+        assert collection._fast_domain_config is config
+
     def test_load_tasks_from_config_without_task_packages(self):
         """No enabled packages should produce an empty collection."""
         from fast_domain.config import config

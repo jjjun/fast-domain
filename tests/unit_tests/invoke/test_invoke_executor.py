@@ -79,6 +79,7 @@ def test_executor_creates_task_log():
     config = Mock()
     config.errorlog = SimpleNamespace(enable=False)
     config.tasks = Mock()
+    config.tasks.enable_tracking = True
     config.tasks.enable_message_logging = False
     config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
     config.tasks.check_duplicate = False
@@ -102,6 +103,67 @@ def test_executor_creates_task_log():
     assert log["error_type"] == ""
     assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
     assert log["pid"] == os.getpid()
+
+
+def test_executor_does_not_create_task_log_when_tracking_is_disabled():
+    """Executor runs tracked tasks without TaskLog when tracking is disabled."""
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
+    config.tasks = Mock()
+    config.tasks.enable_tracking = False
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    executions = []
+
+    @task(track=True)
+    def sample_task(ctx):
+        executions.append("done")
+
+    collection = Collection()
+    collection.add_task(sample_task, name="sample-task")
+    collection._fast_domain_config = config
+
+    TrackedExecutor(collection).execute(("sample-task", {}))
+
+    assert executions == ["done"]
+    assert _get_task_logs_count() == 0
+
+
+def test_executor_tracks_resource_tasks_when_tracking_is_disabled():
+    """Resource locks retain TaskLog tracking when ordinary tracking is disabled."""
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+
+    config = Mock()
+    config.errorlog = SimpleNamespace(enable=False)
+    config.tasks = Mock()
+    config.tasks.enable_tracking = False
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+
+    @task(resource="shared-resource")
+    def sample_task(ctx):
+        return "done"
+
+    collection = Collection()
+    collection.add_task(sample_task, name="sample-task")
+    collection._fast_domain_config = config
+
+    TrackedExecutor(collection).execute(("sample-task", {}))
+
+    log = _get_latest_task_log()
+    assert log["task_name"] == "sample-task"
+    assert log["status"] == TaskStatus.success.value
 
 
 def test_executor_persists_structured_result():
@@ -632,6 +694,40 @@ def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
 
     assert len(records) == 1
     assert records[0] == "internal"
+
+
+def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
+    from fast_domain.invoke import task
+
+    _reset_error_logs_table()
+    _reset_task_logs_table()
+    config = Mock()
+    config.tasks = Mock()
+    config.tasks.enable_tracking = False
+    config.tasks.enable_message_logging = False
+    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
+    config.tasks.check_duplicate = False
+    config.tasks.block_without_psutil = True
+    config.errorlog = ErrorLogConfig(enable=True, flush_interval_seconds=0.01)
+
+    @task(track=True)
+    def failing_task(ctx):
+        raise RuntimeError("error log failure with tracking disabled")
+
+    collection = Collection()
+    collection.add_task(failing_task, name="failing-task")
+    collection._fast_domain_config = config
+
+    with pytest.raises(RuntimeError, match="error log failure with tracking disabled"):
+        TrackedExecutor(collection).execute(("failing-task", {}))
+
+    with get_reusable_sync_transaction() as session:
+        records = session.query(ErrorLog).filter_by(
+            logger_name="fast_domain.invoke.tracking"
+        ).all()
+
+    assert len(records) == 1
+    assert _get_task_logs_count() == 0
 
 
 def test_executor_and_app_share_live_errorlog_capture(db_test, monkeypatch):

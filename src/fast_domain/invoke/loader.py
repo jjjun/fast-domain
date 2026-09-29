@@ -65,12 +65,12 @@ def load_tasks_from_config() -> Collection | Program:
     from fast_domain.config import config
 
     collection = load_task_collection_from_config()
+    collection._fast_domain_config = config
 
     if config.tasks.enable_tracking:
         from fast_domain.invoke.executor import TrackedExecutor
 
         logger.debug("Task tracking enabled, using TrackedExecutor")
-        collection._fast_domain_config = config
         return Program(namespace=collection, executor_class=TrackedExecutor)
 
     return collection

@@ -421,7 +421,7 @@ Python からは `fast_domain.invoke.health.get_task_health_payload(...)` で同
 | track 設定 | CLI 実行 | API `mode=async` | API `mode=sync` |
 |---|---|---|---|
 | `track=False` | TaskLog 記録なし | TaskLog 記録あり | `enable_tracking=True` なら記録あり |
-| `track=True` | TaskLog 記録あり | TaskLog 記録あり | `enable_tracking=True` なら記録あり |
+| `track=True` | `enable_tracking=True` なら記録あり | TaskLog 記録あり | `enable_tracking=True` なら記録あり |
 
 > **補足**: `mode=async` では enqueue 時に必ず TaskLog を作成し、worker は TaskLog id を受け取った
 > 実行を常に記録します。`enable_tracking=False` でも抑止されません。
@@ -430,7 +430,8 @@ Python からは `fast_domain.invoke.health.get_task_health_payload(...)` で同
 > これは外部公開エンドポイントの監査・セキュリティ要件によるものです。
 > `resource=` を宣言した task は、どの経路でも TaskLog を記録します。
 >
-> CLI 実行で `track=True` の task が記録されるのは、invoke CLI が `TrackedExecutor` を使う場合だけです
+> CLI 実行で `track=True` の task が記録されるのは、`enable_tracking=True` で invoke CLI が
+> `TrackedExecutor` を使う場合だけです。`resource=` を宣言した task は tracking 設定に関わらず記録されます。
 > ([CLI 実行との違い](#cli-実行との違い) 参照)。
 
 ## API 実行と registry の挙動
@@ -464,8 +465,8 @@ task package が import でき、期待した task が API 公開対象として
   `load_tasks_from_config()` が返す `Program` の `TrackedExecutor` は使われない
 - `TaskLog` を記録するには、`invoke.yaml` に `TrackedExecutor` を指定する必要がある
   (下の例)
-- `track=True` の task は `TaskLog` に記録される
-- 現状 `TrackedExecutor` は `config.tasks.enable_tracking` を参照しない
+- `config.tasks.enable_tracking=True` なら `track=True` の task は `TaskLog` に記録される
+- `config.tasks.enable_tracking=False` なら `track=True` の task は記録されない。`resource=` を宣言した task は lock のため記録される
 
 ```yaml
 # invoke.yaml (project root)
