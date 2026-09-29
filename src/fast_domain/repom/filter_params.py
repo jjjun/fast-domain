@@ -27,7 +27,7 @@ class FilterParams(repom.FilterParams):
         @app.get("/items")
         async def get_items(filters: MyFilterParams = Depends(MyFilterParams.as_query_depends())):
             # filters を使用して検索
-            items = repo.find_by_params(filters)
+            items = repo.find(params=filters, limit=10)
             return items
     """
     # セキュリティ: クエリパラメータとして公開しないフィールド
