@@ -23,9 +23,16 @@ CRUD エンドポイント、認証、Invoke タスク、Arq、assets、runtime 
 
 ## セットアップ
 
+開発・テスト用のセットアップ（CI と同じ構成）:
+
 ```bash
-uv sync
+uv sync --all-extras --dev
 ```
+
+素の `uv sync` や `uv sync --extra <name>` は、指定しなかった extra
+（auth, assets, sqlite など）をすべてアンインストールするため、テストが import
+エラーで失敗します。extra ごとのインストール手順は下流プロジェクト向けの
+[docs/guides/installation.md](docs/guides/installation.md) にあります。
 
 ## 起動
 
@@ -94,7 +101,7 @@ uv run fast-domain-info
 Invoke 経由:
 
 ```bash
-uv run invoke info.fast-domain-info
+uv run invoke fast-domain.info
 ```
 
 ## 開発メモ

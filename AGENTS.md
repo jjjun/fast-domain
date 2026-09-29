@@ -74,10 +74,57 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
 - `docs/guides/info/README.md`
 - `docs/guides/files/README.md`
 
+### ai (MCP) を触るとき
+
+- `docs/guides/ai/README.md`
+
+### repom bridge を触るとき
+
+`BaseModelAuto` / `FilterParams.as_query_depends` /
+`build_order_by_query_depends` は `submod/repom` ではなく `fast_domain.repom` に
+あります。`submod/` は参照専用なので、これらを探すときは最初にこの guide を読みます。
+
+- `docs/guides/repom/README.md`
+
+### model や alembic revision を変更するとき
+
+- `docs/guides/migrations.md`
+
+### outbound HTTP やネットワークを使う subprocess 呼び出しを追加するとき
+
+- `docs/guides/egress.md`
+
+### error log を触るとき
+
+- `docs/guides/errorlog.md`
+
+### extra 別のインストール手順を確認するとき
+
+下流プロジェクト向けの手順です。contributor のセットアップには使いません
+(次節「検証コマンド」を参照)。
+
+- `docs/guides/installation.md`
+
 ### 他 package / project への修正提案を書くとき
 
 issuekit のクロスプロジェクト提案を使う (`issuekit propose` で対象プロジェクトの
 API 提案受信箱に送る)。手順は `issuekit protocol` を参照。
+
+## 検証コマンド
+
+contributor のセットアップは `uv sync --all-extras --dev` を使います。素の
+`uv sync` や `uv sync --extra <name>` は指定しなかった extra をすべてアンインストール
+し、テストが import エラーで失敗します。extra 別のインストール手順は下流プロジェクト
+向けの `docs/guides/installation.md` にだけ置きます。
+
+```bash
+uv sync --all-extras --dev
+uv run ruff check src tests --no-cache
+uv run pytest
+```
+
+作業完了の前に lint とテストを実行します (CI と同じ)。runtime E2E は
+「assets を触るとき」の条件で追加します。
 
 ## Codex 向け作業ルール
 
@@ -99,7 +146,8 @@ API 提案受信箱に送る)。手順は `issuekit protocol` を参照。
 
 - router / task / model の自動登録は feature declaration ベースで解決される
 - 追加機能の判断は `config.router_paths` / `config.tasks.task_packages` / `config.model_locations` の生値だけで行わない
-- `get_router_paths()` / `get_task_packages()` / `get_model_locations()` の解決結果を意識する
+- `get_router_paths()` / `get_task_packages()` / `get_arq_task_packages()` / `get_model_locations()` の解決結果を意識する
+- `config.router_paths` に `config.allowed_package_prefixes` (既定 `{"fast_domain."}`) の範囲外の package を設定しない。discover_routers が例外を送出し、`load_routers` は warning を出すだけなので、組み込みを含む**全ての router** が登録されなくなる。config_hook で package prefix を `config.allowed_package_prefixes` に追加する
 
 ### 4. issue 運用
 
@@ -147,14 +195,18 @@ detached HEAD 上の未管理変更となりトラブルの元になる。
 
 ---
 
-**最終更新:** 2026-07-04
+**最終更新:** 2026-09-29
 
 ## Handoff protocol
 
 This repo uses the issuekit multi-agent handoff. For the current steps, run
 `issuekit protocol --agent <agent>` (e.g. `codex`, `claude`, or `kimi`) or
-`issuekit protocol --role <role>` (e.g. `implementer` or `reviewer`), or read the
-issuekit MCP server instructions / `get_protocol` tool.
+`issuekit protocol --role <role>` (e.g. `implementer` or `reviewer`), or read
+the issuekit MCP server instructions / `get_protocol` tool.
 
-Do not copy the steps here; issuekit is the source of truth. Launch your agent from the repo root so the MCP server resolves the repo configuration
-(the `project` key and API settings).
+Do not copy the steps here; issuekit is the source of truth. Launch your agent
+from the repo root so the MCP server resolves the repo configuration.
+
+If work originates in another project but belongs here, use the cross-project
+proposal flow from the origin project. Do not create a local issue here unless
+the protocol says the work is local to this repo.

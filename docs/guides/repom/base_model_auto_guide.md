@@ -5,7 +5,9 @@
 `BaseModelAuto` はもともと repom パッケージにありましたが、FastAPI/Pydantic に依存する
 Web 層の責務のため repom から `fast_domain.repom` へ移管されました
 （[repom bridge layer](README.md) 参照）。repom に残る `BaseModel` は引き続き
-`repom.models` からインポートします。
+`repom.models` からインポートします。`@response_field` や `get_create_schema()` などの
+スキーマ自動生成 API は `BaseModelAuto` にだけあり、`BaseModel` にはありません。
+自動生成を使うモデルは `BaseModelAuto` を継承してください。
 
 ## 📚 目次
 
@@ -156,6 +158,22 @@ class TimeActivityUpdate(BaseModel):
 | `in_create` | bool | Create スキーマに含めるか（デフォルト: auto） |
 | `in_update` | bool | Update スキーマに含めるか（デフォルト: auto） |
 | `in_response` | bool | Response スキーマに含めるか（デフォルト: True） |
+| `required_on_create` | bool | Create スキーマで必須にするか（下記参照） |
+
+**Create スキーマの必須判定**: `info` に `create_required` / `required_on_create` /
+`required` のいずれかがあれば（この順に最初に見つかったキーを採用）、その真偽値が
+そのまま必須かどうかになります。どれも無い場合は、クライアント側 `default`・
+`server_default` が無く `nullable=False` のカラムだけが必須になります。必須でない
+フィールドは、定数の `default` があればその値、なければ `Optional[...]`（デフォルト
+`None`）になります。Update スキーマは常に全フィールドが `Optional` です。
+
+```python
+# nullable なカラムでも Create で必須にする
+email: Mapped[Optional[str]] = mapped_column(String(255), info={'required_on_create': True})
+
+# NOT NULL でも Create では省略可能にする（アプリ側で補完する場合など）
+nickname: Mapped[str] = mapped_column(String(100), info={'required_on_create': False})
+```
 
 ### 自動除外ルール
 
@@ -163,8 +181,11 @@ class TimeActivityUpdate(BaseModel):
 
 1. **システムカラム（Create/Update のみ）**: `id`, `created_at`, `updated_at`
    - Response スキーマには含まれます
-2. **外部キー**: ForeignKey を持つカラム（`*_id`）
-3. **明示的除外**: `info={'in_create': False}` または `info={'in_update': False}`
+2. **明示的除外**: `info={'in_create': False}` または `info={'in_update': False}`
+
+**外部キー（`*_id`）は除外されません**。関連を指定するために Create/Update/Response
+すべてのスキーマに含まれます。センシティブな外部キーは `info={'in_create': False}` などで
+明示的に除外してください。
 
 ### カスタム除外
 
@@ -175,6 +196,35 @@ UserCreateCustom = UserModel.get_create_schema(
 )
 ```
 
+`exclude_fields` は `get_create_schema()` / `get_update_schema()` で使えます
+（`get_response_schema()` にはありません。Response から外したいカラムは
+`info={'in_response': False}` を指定します）。
+
+### スキーマ名と validator_mixin
+
+`get_create_schema()` / `get_update_schema()` は `schema_name`（省略時は
+`{モデル名から "Model" を除いた名前}Create` / `...Update`）と、Pydantic の
+バリデータを持つ `validator_mixin` を受け取ります。`validator_mixin` は生成される
+スキーマの基底クラスに `(pydantic.BaseModel, validator_mixin)` として加えられます。
+
+```python
+from pydantic import field_validator
+
+class EmailValidatorMixin:
+    @field_validator('email', check_fields=False)
+    @classmethod
+    def lower_email(cls, value):
+        return value.lower() if value else value
+
+UserCreate = UserModel.get_create_schema(
+    schema_name="UserCreateWithValidation",
+    validator_mixin=EmailValidatorMixin,
+)
+```
+
+スキーマは `(schema_name, validator_mixin, exclude_fields)` の組み合わせごとに
+キャッシュされます。
+
 ---
 
 ## Response スキーマ & @response_field デコレータ
@@ -182,12 +232,12 @@ UserCreateCustom = UserModel.get_create_schema(
 ### 基本的な使い方
 
 ```python
-from repom.models import BaseModel
+from fast_domain.repom import BaseModelAuto
 from sqlalchemy import String, Integer, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from typing import Optional
 
-class VoiceScriptLineModel(BaseModel):
+class VoiceScriptLineModel(BaseModelAuto):
     __tablename__ = "voice_script_lines"
     
     # ... カラム定義
@@ -206,7 +256,7 @@ class VoiceScriptLineModel(BaseModel):
         """音声が生成済みかどうか"""
         return self.asset_item_id is not None
 
-    @BaseModel.response_field(
+    @BaseModelAuto.response_field(
         text=str | None,
         has_voice=bool,
         latest_job=dict | None,
@@ -379,7 +429,7 @@ class UserModel(BaseModelAuto):
     )
 
     # Response にのみ含める（計算フィールド）
-    @BaseModel.response_field(
+    @BaseModelAuto.response_field(
         full_name=str,
         is_premium=bool
     )
@@ -444,11 +494,19 @@ class TimeBlockModel(BaseModelAuto, use_id=False, use_created_at=True, use_updat
     activity_id: Mapped[int] = mapped_column(Integer, ForeignKey('time_activities.id'))
 ```
 
-### フラグの優先順位
+### クラスフラグ
 
-1. **use_composite_pk=True**: id カラムを追加しない（複合主キー用）
-2. **use_id=True**: id カラムを追加（デフォルト）
-3. **use_id=False**: id カラムを追加しない（カスタム主キー用）
+`BaseModelAuto`（継承元の repom `BaseModel`）がクラス定義時に受け取るキーワードは
+次の 4 つだけです。これ以外（例: `use_composite_pk`）を渡すと `TypeError` になります。
+
+| フラグ | デフォルト | 説明 |
+|---|---|---|
+| `use_id` | `True` | 自動採番の `id` カラムを追加する。複合主キー・カスタム主キーのモデルは `False` にする |
+| `use_uuid` | `False` | `id` を `VARCHAR(36)` の UUID 主キーにする（`use_id` は自動的に `False`。`use_id=True` との同時指定はエラー） |
+| `use_created_at` | `False` | `created_at` カラムを追加する |
+| `use_updated_at` | `False` | `updated_at` カラムを追加する |
+
+同じ名前のクラス属性（`use_id = False` など）でも指定でき、指定が無ければ親クラスの値を継承します。
 
 ---
 
@@ -465,16 +523,18 @@ class TimeBlockModel(BaseModelAuto, use_id=False, use_created_at=True, use_updat
 
 ### キャッシュ機構
 
-```python
-# キャッシュキー形式
-cache_key = f"{cls.__name__}::{schema_name}"
-if forward_refs:
-    cache_key += f"::{','.join(sorted(forward_refs.keys()))}"
+キャッシュは `BaseModelAuto` のクラス変数（全モデルで共有）で、モデルクラスをキーにした
+`WeakKeyDictionary` です。値は「スキーマ生成引数のタプル → 生成済みスキーマ」の辞書です。
 
+```python
 # キャッシュ辞書
-BaseModelAuto._response_schemas: Dict[str, Type[Any]]
-BaseModelAuto._create_schemas: Dict[str, Type[Any]]
-BaseModelAuto._update_schemas: Dict[str, Type[Any]]
+BaseModelAuto._create_schemas:   WeakKeyDictionary[type, Dict[tuple, Type[Any]]]
+BaseModelAuto._update_schemas:   WeakKeyDictionary[type, Dict[tuple, Type[Any]]]
+BaseModelAuto._response_schemas: WeakKeyDictionary[type, Dict[tuple, Type[Any]]]
+
+# キャッシュキー（モデルクラスごとの辞書の中のキー）
+# Create / Update: (schema_name, validator_mixin, tuple(sorted(exclude_fields)))
+# Response:        (schema_name, tuple(sorted(forward_refs.keys())))
 ```
 
 ### グローバルレジストリ
@@ -482,6 +542,18 @@ BaseModelAuto._update_schemas: Dict[str, Type[Any]]
 - **`_EXTRA_FIELDS_REGISTRY`**: `WeakKeyDictionary[type, Dict[str, Any]]`
 - メモリリーク防止のため `WeakKeyDictionary` を使用
 - モデルクラスが参照されなくなると自動的にクリーンアップ
+- `@response_field` で宣言された追加フィールドは、初回の `get_response_schema()` 呼び出し時に
+  このレジストリへ登録されます。`Model.get_extra_fields_debug()` で、そのモデルに登録済みの
+  追加フィールド（フィールド名 → 型）を確認できます（デバッグ用）
+
+```python
+VoiceScriptLineModel.get_response_schema(forward_refs={...})
+VoiceScriptLineModel.get_extra_fields_debug()
+# {'text': str | None, 'has_voice': bool, 'latest_job': dict | None,
+#  'logs': 'List[VoiceScriptLineLogResponse]'}
+```
+
+`get_response_schema()` を呼ぶ前は空の辞書を返します。
 
 ---
 
@@ -574,13 +646,13 @@ name: Mapped[str] = mapped_column(
 
 ```python
 # ✅ 推奨
-@BaseModel.response_field(
+@BaseModelAuto.response_field(
     items="List[ItemResponse]",
     metadata="Dict[str, Any]"
 )
 
 # ❌ 避ける
-@BaseModel.response_field(
+@BaseModelAuto.response_field(
     items=Any,
     metadata=Any
 )
@@ -605,7 +677,7 @@ PostResponse = PostModel.get_response_schema()
 **解決法**:
 ```python
 # 文字列で型を指定し、forward_refs で解決
-@BaseModel.response_field(related="List[SomeResponse]")
+@BaseModelAuto.response_field(related="List[SomeResponse]")
 def to_dict(self):
     ...
 
@@ -614,27 +686,29 @@ schema = MyModel.get_response_schema(
 )
 ```
 
-### 複合主キーでの AttributeError
+### 複合主キーモデルで並び順が不定になる
 
-**エラー**: `AttributeError: type object 'MyModel' has no attribute 'id'`
+`use_id=False` のモデルは `id` カラムを持たないため、`repo.find()` で `order_by` も
+Repository の `default_order_by` も無い場合、`ORDER BY` が付与されません
+（`AttributeError` にはなりませんが、並び順は DB 任せになります）。
 
-**解決法**: 複合主キーを使用
+**解決法**: Repository に `allowed_order_columns` と `default_order_by` を設定します。
 ```python
-class MyRepository(BaseRepository[MyModel]):
-    def set_find_option(self, query, **kwargs):
-        order_by = kwargs.get('order_by', [
-            self.model.date.asc(), 
-            self.model.time.asc()
-        ])
+class TimeBlockRepository(BaseRepository[TimeBlockModel]):
+    allowed_order_columns = ["date", "start_time"]
+    default_order_by = "date:asc"
 ```
 
 ### スキーマキャッシュクリア
 
+キャッシュは全モデルで共有される `WeakKeyDictionary` なので、`.clear()` は他のモデルの
+キャッシュも消します。対象モデルの分だけ消す場合は `pop()` を使います。
+
 ```python
-# 開発中にスキーマが更新されない場合
-MyModel._response_schemas.clear()
-MyModel._create_schemas.clear()
-MyModel._update_schemas.clear()
+# 開発中にスキーマが更新されない場合（MyModel の分だけ削除）
+MyModel._response_schemas.pop(MyModel, None)
+MyModel._create_schemas.pop(MyModel, None)
+MyModel._update_schemas.pop(MyModel, None)
 ```
 
 ### 循環インポートの回避
@@ -644,7 +718,7 @@ MyModel._update_schemas.clear()
 from models.b import BModel
 
 # ✅ 推奨: 文字列参照
-@response_field(b_items="List[BResponse]")
+@BaseModelAuto.response_field(b_items="List[BResponse]")
 def to_dict(self):
     ...
 ```
@@ -661,5 +735,5 @@ def to_dict(self):
 ---
 
 **作成日**: 2025-11-15
-**最終更新**: 2026-09-01（fast_domain.repom への移管に伴い改訂）
+**最終更新**: 2026-09-29（実装との差分を修正し、`info` キー・`validator_mixin` などを追記）
 **バージョン**: 統合版 v1.1 (実装整合性チェック完了)

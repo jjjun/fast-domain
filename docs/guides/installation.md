@@ -15,7 +15,7 @@ Install only the features your application enables:
 | `screenshots` | `pip install fast-domain[screenshots]` | Playwright-backed link screenshots. |
 | `arq` | `pip install fast-domain[arq]` | Redis-backed job queues. |
 | `ai` | `pip install fast-domain[ai]` | MCP server support. |
-| `youtube` | `pip install fast-domain[youtube]` | YouTube downloads with yt-dlp and its matching EJS solver. |
+| `youtube` | `pip install fast-domain[youtube]` | YouTube downloads with yt-dlp, its matching EJS solver, and the pinned `bgutil-ytdlp-pot-provider` PO Token provider plugin. |
 | `all` | `pip install fast-domain[all]` | Every supported optional feature. |
 
 Applications that enable auth, assets, tasks, or error logging also need a
@@ -30,8 +30,11 @@ playwright install chromium
 ```
 
 When an enabled feature is missing its extra, application startup raises an
-error with the exact `pip install fast-domain[...]` command.
+error with the exact `pip install fast-domain[...]` command. The startup check
+for `youtube` (`require_extra("youtube")`) only verifies that `yt_dlp` can be
+imported; it does not check the EJS solver or the PO Token provider plugin.
 
-The installation-smoke workflow records clean-environment install time, package
-count, and installed size for the minimal install and each extra. Compare the
-minimal and `all` job summaries when reviewing dependency-boundary changes.
+The Test workflow records clean-environment install time, package count, and
+installed size in two jobs: `installation-smoke` (one run per extra) and
+`minimal-installation-smoke` (the minimal install). Compare the minimal and
+`all` job summaries when reviewing dependency-boundary changes.

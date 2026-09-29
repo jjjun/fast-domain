@@ -31,6 +31,8 @@ Main endpoints:
 
 - `POST /auth/login`
 - `POST /auth/logout`
+- `GET /auth/csrf` (cookie authentication only; see
+  [CSRF Protection](#csrf-protection-for-cookie-authentication))
 - `POST /auth/register`
 - `GET /auth/me`
 - `PATCH /auth/profile`
@@ -39,12 +41,22 @@ Main endpoints:
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
 
+`GET /auth/admin/users` accepts `limit` (default 100, max 1000), `offset`
+(default 0), and the optional `tenant` filter described under
+[Tenants](#tenants). `DELETE /auth/admin/users/{user_id}` returns `204` with no
+body, `404 USER_NOT_FOUND` for an unknown id, and
+`400 ADMIN_SELF_DELETE_NOT_ALLOWED` when an admin deletes their own account.
+
 Profile fields currently exposed by user responses:
 
 - `display_name`: required public display name
 - `avatar_url`: optional profile image URL
 - `bio`: optional public self-introduction, max 1000 characters
-- `tenant`: the tenant the account belongs to
+
+`GET /auth/me` and the admin user responses additionally return `id`, `email`,
+`tenant` (the tenant the account belongs to), `role`, and `is_active`.
+`PATCH /auth/profile` responds with `id`, `email`, and the three profile fields
+only; it does not include `tenant`, `role`, or `is_active`.
 
 ## Authorization Policy
 
@@ -55,7 +67,7 @@ Authorization uses fast-domain's `role` field.
 Current policy:
 
 - public registration creates a general user role
-- admin-only business endpoints are protected with `require_admin()` / `get_current_user_with_role(...)`
+- admin-only business endpoints are protected with `Depends(require_admin)` / `get_current_user_with_role(...)`
 - `is_superuser` remains on the user model for compatibility, but new fast-domain authorization logic should not depend on it
 
 Arbitrary role strings are supported. `normalize_role()` strips surrounding
@@ -77,7 +89,7 @@ such as U+200D ZERO WIDTH JOINER, which is used throughout multi-person and
 profession emoji sequences.
 
 Threshold dependencies only recognize roles in the built-in role hierarchy. A
-role absent from that hierarchy satisfies neither `require_admin()` nor
+role absent from that hierarchy satisfies neither `require_admin` nor
 `get_current_user_with_role(...)`, including a threshold request for the same
 arbitrary role. Use `require_any_role(...)` to make a narrow role useful on
 explicitly selected endpoints without changing threshold semantics.
@@ -134,10 +146,10 @@ the `UserCreate` payload: an omitted `UserCreate.tenant` defaults to the bound
 tenant, and a caller-supplied `UserCreate.tenant` that disagrees with the
 binding raises `ValueError("CREATE_TENANT_MISMATCH")` instead of silently
 writing into the wrong tenant. This is a distinct code from the `403
-TENANT_MISMATCH` raised by `require_tenant` / the streaming resolvers for an
-authenticated principal on the wrong mount (see below): `CREATE_TENANT_MISMATCH`
-is a `400` describing a create payload that disagrees with the manager it was
-handed to, not an authorization outcome.
+TENANT_MISMATCH` that `require_tenant` / `resolve_stream_auth_user` keep as a
+backstop for an authenticated principal on the wrong mount (see below):
+`CREATE_TENANT_MISMATCH` is a `400` describing a create payload that disagrees
+with the manager it was handed to, not an authorization outcome.
 
 A deployment that renames its default tenant through `config.auth.tenant`
 after already running with the literal `"default"` value must run its own
@@ -227,6 +239,22 @@ def hook_config(config):
 trusted reverse proxy that removes client-supplied `Forwarded`,
 `X-Forwarded-Proto`, and `X-Forwarded-Host` headers before adding its own.
 
+`config.auth.csrf_enabled` (default `True`) is read only by
+`CookieCSRFMiddleware`. Setting it to `False` stops the middleware from
+requiring a trusted origin and token on unsafe cookie requests; login and
+`GET /auth/csrf` still return tokens. Leave it on for any deployment that
+accepts auth cookies from browsers.
+
+`CookieCSRFMiddleware` runs before dependency resolution, so it cannot know
+which mount will authenticate the request. It first resolves the mount from the
+request path and uses that mount's cookie when the request carries it. When the
+path matches no mount, or the matched mount's cookie is absent, it considers
+every mount whose auth cookie is present, and the request passes if the
+`X-CSRF-Token` header validates against any one of them (the token must match
+that mount's CSRF cookie and be bound to that mount's auth cookie). The
+replacement token and `csrf_token` cookie are issued for the mount that matched.
+`create_app()` installs the middleware whenever `config.auth.enable=True`.
+
 ## Access Token Contract
 
 `/auth/login` returns a JWT access token. Bearer and Cookie auth use the same
@@ -310,6 +338,12 @@ Configured limits use fixed-window counters for failed credential attempts:
 - client IP
 - email + client IP
 
+The email and email + IP counters are scoped per tenant: the tenant of the mount
+being logged in to is part of the hashed key, so the same email failing on two
+mounts does not share a counter. The client IP counter is not tenant-scoped. It
+is shared by every mount's password login and by Google sign-in (see below), so
+failures against one mount count toward the IP limit on all of them.
+
 The block check runs before password verification. Failed credential attempts
 are recorded after authentication rejects the login. Malformed login requests
 continue to use FastAPI validation and are not counted as credential failures.
@@ -391,7 +425,14 @@ unset, the global client ID is used. Shared domain, nonce, JWKS, cookie, CSRF,
 JWT, and rate-limit settings still come from `auth`. Every signup-enabled
 profile needs its own `allow_signup_in_production=True` in production, and its
 effective signup role must not be admin-equivalent. `signup_role` selects the
-new user's role and falls back to `default_user_role` when unset.
+new user's role. When it is unset, it falls back to the global
+`config.auth.default_user_role`, not to the mounted tenant's
+`TenantMount.default_user_role`; set `signup_role` explicitly on a tenant
+profile whose default role differs from the global one.
+
+The Google token endpoint exchange and JWKS fetches are outbound HTTP calls
+that use the `auth` egress profile. See the [Egress guide](../egress.md) to
+route them through a proxy.
 
 `google_allowed_domains=[]` accepts accounts without an `hd` restriction.
 `google_require_nonce=True` requires the caller to provide the expected nonce
@@ -440,8 +481,10 @@ Google-provisioned users:
 - use the verified, lower-cased Google email and set `is_verified=True`
 - derive `display_name` from the Google `name` claim, then the email local part
 - receive an Argon2id hash of a random, unreturned password
-- an operator can set a password with the `user-passwd` CLI to add password
-  login later
+- an operator can set a password to add password login later.
+  `uv run invoke user-passwd --email ...` forwards only `--email`, so it reaches
+  users in `config.auth.tenant` only. For a user in another tenant run
+  `uv run python -m fast_domain.auth.scripts.user_passwd --email ... --tenant T`
 - do not copy the Google profile picture into `avatar_url`
 
 The signup role is used only when the mount provisions a new user. A user
@@ -542,9 +585,9 @@ def hook_config(config):
     config.auth.algorithm = "RS256"
     config.auth.private_key = os.environ["FAST_DOMAIN_AUTH_PRIVATE_KEY"]
     config.auth.public_key = os.environ["FAST_DOMAIN_AUTH_PUBLIC_KEY"]
-    # Still required with RS256: the FastAPI Users manager base class requires
-    # it (never used for JWT signing in this mode; fast-domain mounts no
-    # reset or verification routes).
+    # Still required with RS256: it signs CSRF tokens, and the FastAPI Users
+    # manager base class requires it (never used for JWT signing in this mode;
+    # fast-domain mounts no reset or verification routes).
     config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
     config.auth.key_id = "mine-api-2026-05"
     config.auth.access_token_issuer = "mine-api"
@@ -557,10 +600,11 @@ With RS256:
 - access tokens are signed with `private_key`
 - fast-domain validates incoming tokens with `public_key`
 - `key_id` is emitted as JWT header `kid` when set
-- `secret_key` is still required: the FastAPI Users manager base class
-  requires it as an HMAC secret, independent of the RS256 signing keys;
-  fast-domain mounts no password-reset or email-verification routes, so it is
-  never used to sign a token
+- `secret_key` is still required: it is the HMAC secret that signs CSRF tokens
+  (see [CSRF Protection](#csrf-protection-for-cookie-authentication)), and the
+  FastAPI Users manager base class also requires it, independent of the RS256
+  signing keys; fast-domain mounts no password-reset or email-verification
+  routes, so it never signs a JWT
 - production safety checks require the private key, the public key, and
   `secret_key`, in every environment
 - those checks also parse `public_key` as an RSA public key and confirm it
@@ -733,7 +777,7 @@ The builtin security check `auth key files`
   finding, since `secret_key` may come from an environment variable instead.
 - The remaining checks are skipped with `PASS` when the algorithm is not
   asymmetric (HS256 deployments have no RS* key files).
-- `WARN` when both files are missing but `config.auth.private_key` and
+- `WARN` when either file is missing but `config.auth.private_key` and
   `public_key` are set inline (env or secret manager); permission checks are
   skipped.
 - Missing key files are `FAIL` in production and `WARN` elsewhere, so a fresh
@@ -902,10 +946,15 @@ stream loop instead of keeping the auth session.
 
 Both `resolve_stream_auth_user()` and `resolve_stream_auth_user_optional()`
 accept an optional `tenant` (default: the default tenant). When set, they
-select that tenant's JWT strategy and cookie name, scope the user lookup to
-the tenant, and reject a resolved user whose tenant does not match with `403
-TENANT_MISMATCH`. `required_role` is still evaluated with the built-in role
-hierarchy (`admin` > `user`), checked after the tenant check. See the
+select that tenant's JWT strategy and cookie name and scope the user lookup to
+the tenant. A token or cookie from another tenant therefore resolves no user:
+`resolve_stream_auth_user_optional()` returns `None` and
+`resolve_stream_auth_user()` raises `401`. `resolve_stream_auth_user()` also
+rejects a resolved user whose tenant does not match with `403 TENANT_MISMATCH`
+as a backstop that clients do not normally see;
+`resolve_stream_auth_user_optional()` never raises `403`. `required_role` is
+still evaluated with the built-in role hierarchy (`admin` > `user`), checked
+after the tenant check. See the
 [Tenants guide](./tenants.md#stream-safe-auth-with-tenants) for an example.
 
 ## Dependencies
@@ -915,21 +964,43 @@ Main dependencies:
 - `get_current_active_user` — active ユーザーを要求する（通常の認証保護に使用）
 - `get_current_user_with_role(...)` — 指定ロールを要求する
 - `require_any_role(...)` — 明示的なロール許可リストのいずれかを要求する
-- `require_admin()` — admin ロール専用エンドポイントに使用
+- `require_admin` — admin ロール専用エンドポイントに使用（`Depends(require_admin)` として渡す。呼び出さない）
 - `get_optional_user` — 任意認証（未ログイン・無効 token・inactive user は None で通過）
 - `get_optional_user_any_mount` - request-based optional auth across every configured mount; anonymous, invalid-token, and inactive-user requests return `None`
 
 `get_current_active_user`, `get_current_user_with_role(...)`,
-`require_any_role(...)`, `require_admin()`, and `get_optional_user` are
+`require_any_role(...)`, `require_admin`, and `get_optional_user` are
 platform-mount dependencies: they are always bound to the default tenant,
 regardless of any configured `config.auth.tenant_mounts`.
+
+`require_admin` is already the dependency function, not a factory, so pass it to
+`Depends` directly. `Depends(require_admin())` calls it and hands the result to
+`Depends`, which breaks the route. Only `get_current_user_with_role(...)`,
+`require_any_role(...)`, `require_tenant(...)`, and `require_tenant_role(...)`
+are called to build a dependency:
+
+```python
+from fastapi import APIRouter, Depends
+
+from fast_domain.auth.dependencies import require_admin
+from fast_domain.auth.models import User
+
+router = APIRouter()
+
+
+@router.get("/admin-only")
+async def admin_only(user: User = Depends(require_admin)):
+    return {"user_id": user.id}
+```
 
 `get_optional_user_any_mount` is the exception: it resolves an active caller
 from every configured mount.
 
 - `require_tenant(tenant)` — requires an active user authenticated through
-  `tenant`'s auth mount; asserts the resolved user's tenant matches and
-  returns `403 TENANT_MISMATCH` on a mismatch
+  `tenant`'s auth mount. Over HTTP a foreign-tenant token fails the audience
+  check or the tenant-scoped user lookup, so clients get `401`. The dependency
+  also asserts the resolved user's tenant and raises `403 TENANT_MISMATCH` as a
+  backstop, which is reached when it is called directly with a user
 - `require_tenant_role(tenant, *roles, include_admin=False)` — composes
   `require_tenant(tenant)` with the allowlist semantics of
   `require_any_role(...)`; `include_admin` defaults to `False` here because
@@ -981,9 +1052,39 @@ For Bearer-based endpoint tests, use:
 For cookie-based endpoint tests, use:
 
 1. `create_test_user_with_role(...)`
-2. plain `client.get(...)` / `client.post(...)` after login
+2. `client.get(...)` after login
+3. for `POST` / `PATCH` / `PUT` / `DELETE`, send the returned `csrf_token`
 
 The login helper leaves the auth cookie on the test client, which matches browser behavior.
+It also returns `csrf_token` (`None` when no mount serves the tenant).
+
+`create_app()` adds `CookieCSRFMiddleware` when `config.auth.enable=True`, and
+`configure_middleware(app)` does the same for a hand-built app. On such an app a
+plain `client.post()` after cookie login is rejected with `403`, because the
+request carries the auth cookie without an `X-CSRF-Token`. Send the token with a
+trusted `Origin` (with empty `csrf_trusted_origins`, the API's own origin, which
+is `http://testserver` for `TestClient`):
+
+```python
+from fast_domain.auth.csrf import CSRF_HEADER_NAME
+
+auth_data = create_test_user_with_role(client, role="admin")
+response = client.post(
+    "/items",
+    json={"name": "example"},
+    headers={
+        "Origin": "http://testserver",
+        CSRF_HEADER_NAME: auth_data["csrf_token"],
+    },
+)
+# The response carries a replacement token for the next unsafe request.
+next_token = response.headers[CSRF_HEADER_NAME]
+```
+
+The `auth_api_client` fixture builds a bare `FastAPI()` that includes only the
+auth router, so it has no CSRF middleware and plain requests pass. Tests that
+exercise the CSRF flow must build the app with `configure_middleware(app)`, as
+`tests/integration_tests/test_cookie_csrf.py` does.
 
 ## Open Decisions
 
@@ -1027,6 +1128,7 @@ leaks part of the address wherever display names are public.
 
 - [Tenants](./tenants.md)
 - [Authentication Migration](./migration.md)
+- [Egress Guide](../egress.md)
 - [Assets Guide](../assets/README.md)
 - [Files Guide](../files/README.md)
 - [Testing Guide](../testing/README.md)

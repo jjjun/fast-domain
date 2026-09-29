@@ -396,11 +396,13 @@ def auth_client_factory(
 
 @pytest.fixture
 def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: ignore[override]
-    """Pytest fixture: Authenticated ``TestClient`` for default ``fast_domain.app``.
+    """Pytest fixture: Authenticated ``TestClient`` for a bare auth-only app.
 
-    This is the most convenient fixture for authenticated testing. It creates
-    a TestClient with authentication enabled for the default fast_domain app,
-    configured via ``config.router_paths``.
+    This is the most convenient fixture for authenticated testing. It enables
+    authentication and builds a bare ``FastAPI()`` app that includes only the
+    auth router; it does not use the default ``fast_domain.app`` or
+    ``config.router_paths``. Use ``auth_client_factory`` with your own app to
+    test other routers.
 
     Args:
         async_db_test: Async test database session (auto-provided by pytest).

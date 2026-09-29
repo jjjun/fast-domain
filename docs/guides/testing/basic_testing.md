@@ -49,7 +49,12 @@
 ### `test_config`
 
 - config 依存テスト用
-- テスト後に設定が自動復元される
+- この repo の `tests/conftest.py` にある repo-local fixture で、`fast_domain.testing`
+  からは export されない
+- テスト用のデフォルト設定を適用し、テスト後に次の 5 フィールドだけを復元する:
+  `model_locations` / `model_excluded_dirs` / `allowed_package_prefixes` /
+  `model_import_strict` / `auth`。それ以外の `config` フィールドを変更した場合は、
+  テスト側で元に戻す
 
 ### `auth_client_factory`
 

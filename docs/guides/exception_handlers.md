@@ -1,8 +1,8 @@
 # Exception Handler Guide
 
 `fast_domain.exception_handlers` provides reusable FastAPI handlers for
-`fast_domain.exceptions.ServiceError` subclasses and project-specific exception
-classes.
+`fast_domain.exceptions.ServiceError` subclasses, repom's `NulByteError` (which
+is not a `ServiceError`), and project-specific exception classes.
 
 ## Status Mapping
 
@@ -44,9 +44,13 @@ to API clients. Do not include internal filesystem paths, secrets, SQL details,
 raw provider responses, or other operator-only diagnostics in `str(exc)`.
 Log internal details separately and raise a concise user-facing message.
 `NulByteError` is an exception to the default `str(exc)` response: an unwrapped
-`NulByteError` reaching the registered handler returns a static public message,
-while its full message remains available to error logging. This prevents its
-table and column details from being returned to the API client.
+`NulByteError` reaching the registered handler returns a static public message.
+This prevents its table and column details from being returned to the API
+client. The handler passes the mapped `422` to error logging, but
+`capture_handled_exception` skips anything below `500`, so the error log never
+records a `NulByteError` response (or any other handled `4xx`). Only handled
+exceptions mapped to `500` or above, such as `ServiceUnavailableError`, are
+captured.
 This guarantee applies only to an unwrapped `NulByteError` that reaches the
 registered handler. Catching `ValueError` around session work and re-raising it
 with `str(exc)` defeats this type-keyed message table, because the handler
@@ -57,7 +61,38 @@ A commit that runs in dependency teardown, such as `get_async_db_transaction`, r
 
 ## Registration
 
-Prefer registering handlers before serving requests:
+The stock application does not register these handlers. Neither `create_app()`
+nor `fast_domain:app` calls `register_exception_handlers()`, and nothing under
+`src/` calls it except `exception_handlers_lifespan()`. Unless the project
+registers them, an unhandled `ServiceError` (or `NulByteError`) becomes a `500`
+response.
+
+For the stock `fast_domain:app`, register them through a `lifecycle_hooks`
+entry that wraps `exception_handlers_lifespan()`:
+
+```python
+# src/your_project/lifespan.py
+from fast_domain.exception_handlers import exception_handlers_lifespan
+
+# Pass status_codes / messages here to add project-specific mappings.
+exception_handlers = exception_handlers_lifespan()
+```
+
+```python
+# src/your_project/config_hook.py
+def hook_config(config):
+    if config.package_name == 'fast_domain':
+        config.lifecycle_hooks = [
+            'your_project.lifespan:exception_handlers',
+        ]
+    return config
+```
+
+See the [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md) for the hook
+contract.
+
+When you build the app yourself, prefer registering handlers before serving
+requests:
 
 ```python
 from fastapi import FastAPI

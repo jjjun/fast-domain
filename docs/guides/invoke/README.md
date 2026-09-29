@@ -56,10 +56,20 @@ parameter value with `shlex.quote` before interpolation.
 
 `config.tasks.enable = True` の場合、invoke API が有効になります。
 
+前提: `/tasks` 配下の全 route は admin ロールのユーザーが必要です（未認証は `401`、
+admin 以外は `403`）。`config.tasks.enable = True` で `config.auth.enable = False` の場合、
+`create_app()` は `RuntimeError` で起動に失敗するため、`config.auth.enable = True` も設定します。
+curl 例と設定の最小構成は [API ガイド](./api.md#前提設定) を参照してください。
+
 - `GET /tasks`
   - `@task(api_enabled=True)` の task 一覧を返す
   - task UIs may display `parameters`, but should not treat `kind` as a
     complete validation schema
+  - `?include_running=false` で TaskLog とプロセス probe による実行中判定を省略する
+    （`is_running` は常に `false`）
+- `GET /tasks/health`
+  - `api_enabled=True` の task ごとの health rollup を返す
+    （[Task Health](#task-health) 参照）
 - `POST /tasks/{task_name}/run?mode=async|sync`
   - 指定 task を API 経由で実行する（デフォルト: async）
   - `mode=async`: arq worker に enqueue し、`TaskEnqueueResponse` を返す
@@ -80,6 +90,7 @@ head and tail use the existing `...[message truncated]...` marker and
 `TaskLog.option_json.output_truncation` records which stream was truncated.
 - `GET /tasks/logs`
   - TaskLog 一覧を返す
+  - `?include_count=false` で総件数の count query を省略する（`total` は `null`）
 - `GET /tasks/logs/{log_id}`
   - TaskLog 詳細を返す
 
@@ -90,16 +101,34 @@ head and tail use the existing `...[message truncated]...` marker and
 ```python
 # tasks.py
 from invoke import Program
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 
 result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
 
+`load_tasks_from_config` は `fast_domain.invoke` から re-export されません。
+`fast_domain.invoke.loader` から import します。
+
 ```bash
 uv run invoke --list
 uv run invoke backup --destination=/var/backups
 ```
+
+### CLI 実行の TaskLog 記録
+
+invoke CLI は `tasks.py` の `namespace` だけを使い、自前の `Program` を作ります。
+`load_tasks_from_config()` が返す `Program` の `TrackedExecutor` は CLI では使われません。
+CLI 実行を `TaskLog` に記録するには、project root の `invoke.yaml` に次を設定します
+（fast-domain 自身の repo は設定済みです。下流 project でも必要です）。
+
+```yaml
+# invoke.yaml
+tasks:
+  executor_class: fast_domain.invoke.executor.TrackedExecutor
+```
+
+詳細は [TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) を参照してください。
 
 ## Operator Tasks
 
@@ -126,9 +155,13 @@ uv run invoke user-passwd --email user@example.com
 
 - `track=True`
   - CLI 実行時は `TrackedExecutor` 経由で `TaskLog` を記録する
+    （`invoke.yaml` で `TrackedExecutor` を指定している場合。[上記](#cli-実行の-tasklog-記録) 参照）
 - `track=False`
   - CLI 実行時は `TaskLog` を記録しない
-- API 実行時は `config.tasks.enable_tracking=True` であれば、`track` の値に関わらず `TaskLog` を記録する
+- API 実行時は `track` の値に関わらず `TaskLog` を記録する
+  - `mode=async` は `enable_tracking` に関わらず常に記録する
+  - `mode=sync`（arq 無効時の `mode=async` fallback を含む）は
+    `config.tasks.enable_tracking=True` のとき記録する
 
 ### `api_enabled`
 
@@ -142,15 +175,18 @@ uv run invoke user-passwd --email user@example.com
 | track | api_enabled | CLI | API |
 |---|---|---|---|
 | False | False | 実行可 | 非公開 |
-| True | False | TaskLog 記録あり | 非公開 |
+| True | False | TaskLog 記録あり（`TrackedExecutor` 指定時） | 非公開 |
 | False | True | TaskLog 記録なし | TaskLog 記録あり |
-| True | True | TaskLog 記録あり | TaskLog 記録あり |
+| True | True | TaskLog 記録あり（`TrackedExecutor` 指定時） | TaskLog 記録あり |
 
 ## Arq スケジュール実行
 
 invoke task は `arq_cron` または `arq_random` metadata を宣言すると、arq
 worker 起動時に自動登録されます。どちらも `config.tasks.task_packages` または
 feature declaration で解決された task package から収集されます。
+
+`arq_cron` を宣言した task は `uv run invoke tasks.list-cron` で一覧できます。解決された
+arq task package と、cron の時刻順に並べた task 名を表示します。
 
 ### 固定 cron 実行
 
@@ -219,13 +255,16 @@ API は毎回 task package を再探索せず、startup 時に build した task
 
 ### registry 更新
 
-task 定義を変更した後は、手動で registry refresh task を実行します。
+registry は API server の process ごとの module global です。task 定義を変更した後は
+**API server を再起動** して、startup 時の registry build をやり直します。
+開発環境と本番環境で挙動は分岐しません。
 
 ```bash
 uv run invoke tasks.refresh-registry
 ```
 
-この task は API が参照する registry を再構築します。開発環境と本番環境で挙動は分岐しません。
+`tasks.refresh-registry` は別の CLI process で registry を build し直して task 数を表示する
+だけで、稼働中の API server の registry は更新しません（task package が解決できるかの確認に使えます）。
 
 ## Task Log Triage
 
@@ -252,6 +291,11 @@ entries (some warning types add further fields):
 
 `get_task_log_triage_payload` / `build_task_log_triage` accept an
 `overdue_margin: timedelta` parameter to tune that margin.
+
+Triage covers only `api_enabled=True` tasks, the same set as `GET /tasks`. Logs
+that carry the `option_json.cancellation` marker (worker cancellation or timeout,
+see [TaskLog / Tracking](./tracked_task.md#option_json-の主な-key)) are excluded
+from the per-task `errors` count and `error_log_ids`.
 
 ### Paginated window fetch
 
@@ -281,6 +325,46 @@ To reason about `arq_cron` cadence without copying private helpers, use:
 
 All three are exported from `fast_domain.invoke.health`.
 
+## Task Health
+
+`GET /tasks/health` は `api_enabled=True` の task ごとに、直近の TaskLog（既定は 24 時間・
+task あたり 50 件）を集計した rollup を返します。Python からは
+`fast_domain.invoke.health.get_task_health_payload(task_name=None, only_anomalies=False,
+window_hours=24.0, window_count=50)` で同じ payload を取得できます。health と
+[Task Log Triage](#task-log-triage) はどちらも `api_enabled=True` の task だけが対象です。
+
+`@task(expected_outcome={...})` に健全な結果の期待値を宣言すると、anomaly 判定に使われます。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(
+    track=True,
+    api_enabled=True,
+    expected_outcome={
+        "max_duration_sec": 600,
+        "max_error_rate": 0.1,
+        "expects_processed_gt_zero": True,
+        "consecutive_zero_runs": 3,
+    },
+)
+def sync_items(c):
+    ...
+```
+
+使える key は `no_mismatches` / `expects_processed_gt_zero` / `expects_created_gt_zero` /
+`consecutive_zero_runs` / `max_duration_sec` / `max_error_rate` / `near_timeout_ratio` /
+`flag_result_anomaly` です。各 key の意味とクエリパラメータ、レスポンス field は
+[API ガイド](./api.md#get-taskshealth) を参照してください。
+
+## Item-scoped tasks
+
+`@task(item_scoped=True)` の task は、
+`fast_domain.invoke.service.enqueue_invoke_task_allowing_duplicate_task_log()` で task 名単位の
+重複 TaskLog チェックを省略して enqueue できます。詳細は
+[TaskLog / Tracking ガイド](./tracked_task.md#item-scoped-tasks) を参照してください。
+
 ## Agent-safe TaskLog views (importable)
 
 `fast_domain.invoke.views` holds the presentation functions behind the
@@ -303,8 +387,9 @@ or reimplementing it:
 `fast_domain.invoke.diagnostics.TaskSummary` is the supported way to build the
 structured result a tracked task returns. Its `to_dict()` output is the
 contract `fast_domain.invoke.health` reads: `has_anomaly` drives the opt-in
-`expected_outcome.flag_result_anomaly` health check (reported as
-`result_has_anomaly`, see [Task Log Triage](#task-log-triage) above), and
+`expected_outcome.flag_result_anomaly` health check (reported as the
+`result_has_anomaly` reason in [Task Health](#task-health), not as a Task Log
+Triage warning), and
 `mismatches` / `processed` / `created` counts feed the other `expected_outcome`
 checks when present.
 

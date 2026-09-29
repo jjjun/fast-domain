@@ -46,6 +46,24 @@ YouTube download settings:
 - `POST /assets/youtubes/{item_id}/download-request`
 - `DELETE /assets/youtubes/{item_id}/download`
 
+Manual thumbnail / screenshot upload:
+
+- `PUT /assets/youtubes/{item_id}/thumbnail`
+- `DELETE /assets/youtubes/{item_id}/thumbnail`
+- `PUT /assets/links/{item_id}/screenshot`
+- `DELETE /assets/links/{item_id}/screenshot`
+
+`PUT` takes a multipart `file` and replaces the stored image. The upload is
+validated against the asset config: `thumbnail_allowed_formats` /
+`thumbnail_max_size_bytes` for YouTube thumbnails and
+`screenshot_allowed_formats` / `screenshot_max_size_bytes` for link screenshots
+(a violation returns `400`). On success `thumbnail_sync_status` /
+`screenshot_sync_status` becomes `"manual"`, the synced-at timestamp is set, and
+the previous file is removed. The sync tasks skip `manual` rows unless run with
+`force`. `DELETE` removes the stored file, clears the stored path and synced-at
+timestamp, and resets the status to `"none"`. Both return the serialized `item`;
+an id that is missing or not a YouTube (or link) asset returns `404`.
+
 Tag endpoints:
 
 - `GET /assets/tags`
@@ -84,6 +102,20 @@ The other endpoints serve files attached to `youtube` or `link` assets.
 YouTube download endpoints infer the response media type from the stored file
 extension and return inline file responses, so browser media tags can render
 downloaded audio/video directly when the codec/container is supported.
+
+All media endpoints support conditional requests. File responses carry `ETag`
+and `Last-Modified`. A matching `If-None-Match` (any listed ETag, ignoring a
+`W/` prefix, or `*`) returns `304 Not Modified` with no body; only when
+`If-None-Match` is absent does an `If-Modified-Since` at or after the file's
+modification time do the same. The `304` repeats `Cache-Control`, `Vary`,
+`ETag`, and `Last-Modified`.
+
+`Vary: Origin, Cookie` is set on every file and `304` response. `Cache-Control`
+is `public, max-age=3600` for `public` assets. Other visibilities use
+`config.assets.authenticated_media_cache_control` (default `private, no-store`);
+on the thumbnail, screenshot, and download endpoints a configured value without
+`no-cache` / `no-store` is replaced by `private, no-cache`, so clients
+revalidate those mutable files.
 
 ## YouTube Download Lifecycle
 
@@ -151,11 +183,13 @@ returns `skipped_processing` (or `skipped_manual` if the row is actually
 lease: a `processing` row is only claimable under `force=True` once
 `download_started_at` is older than
 `youtube_download_timeout_seconds * 4`. The `4x` multiplier accounts for the
-worst case of a single `_download_model` call: `split_av` mode runs two
-sequential yt-dlp subprocesses (audio then video), and each one may retry once
-with `youtube_download_fallback_format`, so a still-legitimate run can take up
-to four subprocess timeouts before yt-dlp itself would give up. A forced retry
-of a row that is not yet past that bound still returns `skipped_processing`.
+worst case of a single `_download_model` call: `youtube_download_timeout_seconds`
+applies to each yt-dlp subprocess, and `split_av` mode runs two sequential
+subprocesses (audio then video). The audio stage may retry once with
+`youtube_download_fallback_format`, so a still-legitimate run takes up to three
+subprocess timeouts before yt-dlp itself would give up; the bound keeps one
+timeout of headroom. A forced retry of a row that is not yet past that bound
+still returns `skipped_processing`.
 
 `_query_download_candidates` (and the equivalent thumbnail candidate query)
 order results deterministically: `download_requested_at` ascending with nulls
@@ -207,7 +241,10 @@ request is cleared.
 `download_requested=false` is sent for a `queued` asset, the endpoint attempts to
 abort the stored ARQ job id. If abort succeeds, or if the queued asset has no
 stored ARQ job id, the asset is reset to `download_status="none"` and stored
-TaskLog / ARQ ids are cleared. If ARQ abort fails, the endpoint returns `409`.
+TaskLog / ARQ ids are cleared. If the abort call returns `False` (ARQ could not
+abort the job), the endpoint returns `409`. If the abort call raises or does not
+finish within 10 seconds, the endpoint returns `503`. In both cases the asset
+stays `queued`.
 If the asset is already `processing`, the endpoint returns `409` because running
 `yt-dlp` work is not force-cancelled through this settings endpoint.
 
@@ -224,7 +261,7 @@ The delete endpoint resets download state to a non-requested state:
 - stored download paths cleared
 - stored download sizes reset to `0`
 - TaskLog / ARQ job ids cleared
-- started / finished / downloaded timestamps cleared
+- requested / started / finished timestamps cleared
 - `download_error=""`
 - progress percent / stage / updated-at cleared
 
@@ -235,6 +272,26 @@ deleted after a short bounded retry because another process is still using it
 or the server process lacks delete permission. In that case the DB download
 state is not reset; close the media player/browser tab or release the file
 lock, then retry.
+
+### Project-Side Entry Points
+
+The three endpoints above are thin wrappers over
+`fast_domain.assets.services.youtube_download_orchestrator`. Project code that
+wraps a YouTube asset should call these async functions instead of
+reimplementing commit ordering, ARQ enqueue, and queued-job abort handling:
+
+- `request_download(session, item_id, payload)` returns
+  `YoutubeDownloadRequestResult` (`asset`, `task_log_id`, `arq_job_id`, `status`)
+- `update_download_settings(session, item_id, payload)` returns
+  `YoutubeDownloadSettingsUpdateResult` (`asset`)
+- `delete_download(session, item_id)` returns `YoutubeDownloadRemovalResult`
+  (`asset`, `file_deleted`)
+
+`session` is an `AsyncSession`. `payload` is `AssetItemYoutubeDownloadRequest`
+or `AssetItemYoutubeDownloadUpdate` from `fast_domain.assets.schemas.asset_item`.
+The module does not import FastAPI. It raises `ResourceNotFoundError`,
+`ConflictError`, and `ServiceUnavailableError`, which the assets router maps to
+`404`, `409`, and `503`; a caller outside the router maps them itself.
 
 ## Create Flow
 
@@ -274,7 +331,12 @@ Reuse behavior:
 - uploaded image/video identity is `content_hash`
 - YouTube identity is `video_id`
 - link identity is `normalized_url`
-- soft-deleted rows are not reused
+- soft-deleted rows are never reused; what happens instead depends on the helper:
+  - `get_or_create_youtube_asset` / `get_or_create_link_asset` skip soft-deleted
+    rows and create a second row with the same identity (identity has no unique
+    constraint)
+  - `get_or_create_uploaded_image_asset` / `get_or_create_uploaded_video_asset`
+    raise `DuplicateResourceError` when the matching row is soft-deleted
 - existing rows are returned without changing `source` or other asset fields
 
 Create behavior:
@@ -313,7 +375,7 @@ from fast_domain.assets.services.asset_title_service import AssetTitleService
 title = AssetTitleService.resolve_role_title(
     provided_title=None,
     parent_title="Episode 12",
-    role="thumbnail",
+    role_label="thumbnail",
     asset_label="Image",
 )
 asset = await AssetCreateService().get_or_create_uploaded_image_asset(
@@ -324,6 +386,11 @@ asset = await AssetCreateService().get_or_create_uploaded_image_asset(
     title=title,
 )
 ```
+
+`resolve_role_title` takes keyword-only arguments. `role_label` may be `None`
+or blank, in which case it is skipped. The optional `general_role_labels` is a
+set of labels treated as generic and left out of the title (for example
+`general_role_labels={"general"}`). A non-blank `provided_title` always wins.
 
 ### Project-Owned Asset Link Helpers
 
@@ -348,6 +415,41 @@ These helpers expect project-owned link models to provide the fields they use,
 such as parent id, `asset_item_id`, `role`, `source_url`, lifecycle timestamps,
 `is_current_source`, and `selection_score`. Role policy and child-record status
 updates remain consumer project responsibilities.
+
+`fast_domain.assets.services` re-exports the lifecycle helpers
+(`mark_link_seen`, `mark_link_missing`, `score_asset_link`,
+`asset_quality_score`, `has_active_asset`) and both ingestion loops.
+
+Lifecycle helper semantics:
+
+- `asset_quality_score(asset)` is `width * height / 100000` of `asset.image`
+  (`0.0` without image dimensions). `score_asset_link` adds `1.0` when the link
+  is the current source and `10000.0` when it is preferred.
+- `mark_link_seen(link, *, asset, now, display_order=None)` restores a
+  soft-deleted link, sets `first_seen_at` once, sets `last_seen_at`, clears
+  `last_missing_at`, sets `is_current_source=True`, and recomputes
+  `selection_score`.
+- `mark_link_missing(link, *, now)` does not soft delete: it sets
+  `is_current_source=False` and `last_missing_at`, and recomputes
+  `selection_score` when the link has an asset. It also restores a soft-deleted
+  link whose asset is still active. It returns `True` when the link was
+  restored or was previously the current source.
+- `has_active_asset(link)` is true when `link.asset_item` exists and is not
+  soft-deleted.
+
+Reactivation in the ingestion loops (`sync_role_asset_links`,
+`sync_child_thumbnail_asset_links`): an existing link with the same source URL
+(within the same role or record) that is not soft-deleted and still has an
+active asset is only passed to `mark_link_seen`, with no re-ingest. A matching
+link that is soft-deleted, or whose asset is missing or soft-deleted, is
+re-ingested through the caller's `ingest_image` callback and then reactivated
+in place: `asset_item_id` and `source_url` are updated and `mark_link_seen`
+restores the row. Links whose source was not seen in the pass go through
+`mark_link_missing`; the `soft_deleted` count in the returned dict is the number
+of links it reported as changed (no `deleted_at` is set by that step). Both
+loops flush the session when anything changed, including a link that only
+became the current source again, so the change is visible to SQL before the
+caller commits.
 
 ### Link Model Contract
 
@@ -378,11 +480,16 @@ used by the project model:
 Soft-delete contract:
 
 - `deleted_at` is the preferred fast-domain convention for project-owned link rows.
-- A model passed to helpers with `include_deleted=False` or registered in
-  `AssetLinkRegistry` must define `deleted_at`.
-  Missing both is treated as a model contract error instead of silently returning
+- A model registered in `AssetLinkRegistry` must define `deleted_at`;
+  `register()` raises `AttributeError` otherwise.
+- The `asset_link_helpers` map helpers called with `include_deleted=False`
+  filter with `not_deleted_filter(model)`. It uses `deleted_at` when the model
+  defines it and otherwise an `is_deleted` column. A model with neither raises
+  `AttributeError` (a model contract error) instead of silently returning
   deleted rows.
-- If both columns exist, read/filter helpers prefer `deleted_at`.
+- If both columns exist, `not_deleted_filter` prefers `deleted_at`. The
+  row-level `is_deleted(row)` check used by the lifecycle helpers reads the
+  row's `is_deleted` attribute when it has one, and `deleted_at` otherwise.
 
 `AssetLinkRegistry` sets `deleted_at` to the current UTC time. Purge physically deletes rows by the configured asset foreign key. The
 registry exposes single-asset and multiple-asset cleanup helpers:
@@ -484,6 +591,14 @@ Rules:
 - YouTube assets may additionally return `thumbnail_content_url`,
   `download_content_url`, `download_audio_content_url`, and
   `download_video_content_url`
+- YouTube assets also return `thumbnail_sync_status` (`none`, `synced`,
+  `failed`, or `manual`); `thumbnail_content_url` is `null` until a thumbnail
+  file is stored
+- link assets return `site_check_status` (`unknown`, `ok`, `redirect`, `error`,
+  or `timeout`), `site_checked_at`, `site_check_http_status`,
+  `screenshot_sync_status` (`none`, `synced`, `failed`, or `manual`), and
+  `screenshot_content_url` (`"/media/assets/{id}/screenshot"`, or `null` until
+  a screenshot file is stored)
 
 ## Source Discovery
 
@@ -649,22 +764,36 @@ Client code must use `content_url` and `GET /media/assets/{id}` instead.
 
 ### Soft Delete
 
-`DELETE /assets/items/{item_id}` marks the asset as deleted.
+`DELETE /assets/items/{item_id}` marks the asset as deleted. The route is backed
+by `AsyncAssetDeleteService(session, relation_cleanup=None).soft_delete_asset(asset_id)`
+(exported from `fast_domain.assets.services`), which returns `None` when the
+asset does not exist or is already deleted. The optional `relation_cleanup`
+callback runs before the commit; the route passes
+`config.assets.soft_delete_relation_cleanup` when it is configured.
 
 Effects:
 
 - DB row remains
-- duplicate identity stays reserved
+- duplicate identity stays reserved for the admin create endpoints and the
+  uploaded image/video helpers (`DuplicateResourceError`); the YouTube and link
+  create-or-get helpers do not honor the reservation and create a new row (see
+  [Service Create-Or-Get Flow](#service-create-or-get-flow))
 - file is not removed yet
 - media delivery returns no `content_url` for deleted assets
 
 ### Restore
 
-`POST /assets/items/{item_id}/restore` clears the soft-delete state.
+`POST /assets/items/{item_id}/restore` clears the soft-delete state. The route
+is backed by `AsyncAssetRestoreService(session).restore_asset(asset_id)`, which
+returns an `AssetRestoreResult` whose `status` is `restored`, `not_found`, or
+`skipped_not_deleted` (the route maps the last two to `404` and `400`).
+`AssetRestoreService` is the sync counterpart used by the `assets.restore`
+Invoke task.
 
 ### Purge
 
-Purge is handled by service and task code, not by an HTTP endpoint.
+Purge is handled by service and task code (`AssetPurgeService` and the
+`assets.purge` Invoke task), not by an HTTP endpoint.
 
 Effects:
 

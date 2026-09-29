@@ -166,3 +166,21 @@ config.lifecycle_hooks = [
 - `config.db.postgres_docker_auto_start = True` の場合、`fast_domain.db.bootstrap:postgres_bootstrap_lifespan` が自動登録されます。
 - `config.arq.enable = True` の場合、`fast_domain.arq.bootstrap:redis_bootstrap_lifespan` と `fast_domain.arq.lifespan:arq_lifespan` がこの順で自動登録されます。
 - repom が利用可能な場合、`repom.database:get_lifespan_manager` の呼び出し結果が DB cleanup 用 lifecycle として自動登録されます。
+- `config.tasks.enable = True` の場合、`fast_domain.invoke.registry:task_registry_lifespan` が自動登録されます。
+- `config.errorlog.enable = True` の場合、`fast_domain.errorlog.capture:errorlog_lifespan` が自動登録されます。
+- `config.ai.enable = True` の場合、`fast_domain.ai.api:ai_lifespan` が自動登録されます。
+
+自動登録される hook の起動順は次の通りです（有効なものだけが登録されます）:
+
+1. repom の DB cleanup lifecycle
+2. `postgres_bootstrap_lifespan`
+3. `redis_bootstrap_lifespan`
+4. `arq_lifespan`
+5. `task_registry_lifespan`
+6. `errorlog_lifespan`
+7. `ai_lifespan`
+8. `config.lifecycle_hooks` のユーザー定義 hook（配列の順序通り）
+
+ユーザー定義 hook は自動登録された hook のあとに起動し、終了時は逆順（LIFO）のため
+最初に終了処理されます。そのため、ユーザー hook の起動時には上記の自動登録 hook が
+すでに起動済みで、終了処理中も利用できます。

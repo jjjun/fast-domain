@@ -8,8 +8,10 @@ It is intended as a shared reference for client-side and server-side implementer
 
 The current asset create flow spans multiple layers:
 
-- HTTP endpoint parsing in `src/fast_domain/assets/api/items.py`, with shared
-  response and upload helpers in `src/fast_domain/assets/api/common.py`
+- HTTP endpoint parsing in `src/fast_domain/assets/api/items.py` (audio, video,
+  image), `src/fast_domain/assets/api/youtube.py`, and
+  `src/fast_domain/assets/api/links.py`, with shared response and upload
+  helpers in `src/fast_domain/assets/api/common.py`
 - asset-type-specific create logic in `src/fast_domain/assets/strategies/`
 - file storage in `src/fast_domain/files/service.py`
 - post-create verification in `src/fast_domain/assets/services/asset_verification_service.py`
@@ -42,14 +44,14 @@ The current implementation does not treat every create response as final.
 
 1. The client sends `multipart/form-data` with `file` and optional form fields.
 2. The endpoint parses primitive form fields and converts `meta` from JSON string to object.
-3. The strategy resolves a title:
+3. The server stages the upload and calculates `content_hash` from the uploaded file bytes.
+4. The strategy resolves a title:
    - use client `title` if non-empty
    - otherwise use the uploaded filename stem
    - otherwise use `Uploaded <AssetType>`
-4. The server calculates `content_hash` from the uploaded file bytes.
-5. The server checks duplicate identity against active and soft-deleted assets.
-6. The server validates the create payload.
-7. The server stores the file under the asset upload area.
+5. The strategy detects zero-valued image dimensions (`image` only), then validates the create payload.
+6. The server checks duplicate identity against active and soft-deleted assets.
+7. The server stores the staged file under the asset upload area. For `video`, a stored file whose extension is not `.mp4` is then rejected and the stored file is removed.
 8. The server inserts `AssetItemModel` and the type-specific detail row.
 9. For `audio` and `video`, the server sets `verification_status="pending"` and enqueues background verification when ARQ is enabled.
 10. The create response returns the stored row as it exists at commit time.
@@ -88,7 +90,11 @@ Identity is not client-controlled in the logical sense, even if the client provi
 - `youtube`: server computes `identity_type="video_id"` and `identity_key=<video_id>`
 - `link`: server computes `identity_type="normalized_url"` and `identity_key=<normalized_url>`
 
-Duplicate checks include soft-deleted rows, so a logically deleted asset still blocks re-create until purge removes it.
+Whether a soft-deleted row still reserves its identity depends on the entry point:
+
+- `POST /assets/audios`, `/videos`, `/images`, `/youtubes`, and `/links` (`AssetCreateService.create_asset`) check soft-deleted rows too, so a logically deleted asset blocks re-create with `DuplicateResourceError` until purge removes it.
+- `get_or_create_uploaded_image_asset` and `get_or_create_uploaded_video_asset` return the existing active row, but raise `DuplicateResourceError` when the matching row is soft-deleted. `SyncAssetIngestionService.create_or_link_image_from_bytes` / `create_or_link_image_from_url` behave the same way.
+- `get_or_create_youtube_asset` and `get_or_create_link_asset` look only at active rows. A soft-deleted row does not block them: they create a second row with the same identity, because there is no unique constraint on identity.
 
 ### Storage path and file size
 
@@ -207,13 +213,25 @@ Server-derived at create time:
 
 Conditional server behavior:
 
-- if `width == 0` or `height == 0`, the server reads the uploaded image and detects both dimensions before save
-- otherwise the server stores the client-provided dimensions as-is
+- if `width == 0` or `height == 0`, the server reads the uploaded image and detects the dimensions before save; only the zero-valued field is replaced by the detected value
+- a non-zero client-provided `width` or `height` is stored as-is (no detection at all when both are non-zero)
 
 Client integration note:
 
 - send `width=0` and `height=0` when the client wants the server to become the source of truth for dimensions
 - there is no later verification job for images in the generic implementation
+
+### Image URL Ingestion
+
+Entry point: `SyncAssetIngestionService.create_or_link_image_from_url(...)` in `src/fast_domain/assets/services/sync_asset_ingestion_service.py`. It is a service API for consumer projects and tasks, not an HTTP endpoint. `create_or_link_image_from_bytes(...)` is the same flow without the download.
+
+External fetch behavior:
+
+- the URL and every redirect target are validated by the external fetch guard (`external_fetch_allowed_hosts`, `external_fetch_allow_private_networks`)
+- redirects are followed manually, at most `min(max_redirects, external_fetch_max_redirects)` times; `max_redirects` is a constructor argument that defaults to `3`, so with the default `external_fetch_max_redirects=5` at most 3 redirects are followed
+- exceeding the limit fails the download with `ServiceError` (`too many redirects while downloading image`)
+
+Width and height follow the same rule as image upload: only zero values are detected from the image bytes.
 
 ### YouTube
 
@@ -222,7 +240,7 @@ Endpoint: `POST /assets/youtubes`
 Client input:
 
 - required: `youtube_url`
-- optional: `title`, `note`, `meta`, `visibility`
+- optional: `title`, `note`, `meta`, `visibility`, `download_requested` (default `false`), `download_mode` (default `normal`)
 
 Server-derived at create time:
 
@@ -313,7 +331,7 @@ For shared implementation discussions, the current codebase supports this contra
 
 ## Code References
 
-- Endpoint parsing: `src/fast_domain/assets/api/items.py`
+- Endpoint parsing: `src/fast_domain/assets/api/items.py` (audio, video, image), `src/fast_domain/assets/api/youtube.py`, `src/fast_domain/assets/api/links.py`
 - Shared response and upload helpers: `src/fast_domain/assets/api/common.py`
 - Create orchestration: `src/fast_domain/assets/services/asset_create_service.py`
 - File identity: `src/fast_domain/assets/services/asset_identity_service.py`
@@ -324,5 +342,6 @@ For shared implementation discussions, the current codebase supports this contra
 - Image strategy: `src/fast_domain/assets/strategies/image_strategy.py`
 - YouTube strategy: `src/fast_domain/assets/strategies/youtube_strategy.py`
 - Link strategy: `src/fast_domain/assets/strategies/link_strategy.py`
+- URL image ingestion: `src/fast_domain/assets/services/sync_asset_ingestion_service.py`
 - Verification dispatcher: `src/fast_domain/assets/services/asset_verification_dispatcher.py`
 - Verification logic: `src/fast_domain/assets/services/asset_verification_service.py`

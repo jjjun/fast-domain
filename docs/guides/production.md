@@ -9,6 +9,9 @@ deploying a package that uses fast-domain.
 
 - `config.exec_env == "dev"` enables uvicorn reload.
 - Any other `config.exec_env` value, including `prod` and `production`, disables uvicorn reload.
+- `FAST_DOMAIN_DISABLE_RELOAD` set to `1`, `true`, `yes`, or `on` (case-insensitive)
+  also disables reload when `config.exec_env == "dev"`. It is read by
+  `fast_domain.run` directly, not through the config hook.
 - The server binds to `0.0.0.0` and uses `config.server_port`.
 - Uvicorn resource knobs are passed from `config.uvicorn_timeout_keep_alive`,
   `config.uvicorn_limit_concurrency`, and `config.uvicorn_backlog`.
@@ -201,6 +204,17 @@ their network behavior evolve independently of the guarded HTTP transport.
 
 Host allowlists and network policy are still part of the production SSRF
 baseline, not optional hardening.
+
+## Security Checks
+
+`fast_domain.security_check` can verify many of the settings above from code.
+fast-domain ships no invoke task or CLI for it: a consumer project calls
+`get_builtin_security_checks()`, `get_configured_security_checks(config)`, and
+`run_security_checks()` from its own script or CI step, then decides how to react
+to `FAIL` results. Project-specific checks are registered through
+`config.security_check.check_packages`. See the
+[Security Check Guide](./security_check.md) for the API, the result format, and
+the built-in checks.
 
 ## Dependency Audit
 

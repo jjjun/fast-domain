@@ -34,6 +34,22 @@ Use Integration Test for:
 - `auth_client_factory`
 - `auth_api_client`
 
+`auth_client_factory(app, auth_config=None, sync_db_session=None,
+transaction_dependency=None, tenant_mounts=None)` accepts these extra arguments:
+
+- `sync_db_session`: sync session overriding `get_db_session` (defaults to the
+  `db_test` fixture)
+- `transaction_dependency`: a dependency such as `repom.database.get_db_transaction`
+  to override with `sync_db_session`, for write endpoints that depend on it
+- `tenant_mounts`: `TenantMount` list applied to `config.auth.tenant_mounts`
+
+On teardown the factory clears the dependency overrides it installed and
+restores `config.auth` to the value it had when the fixture started.
+
+`auth_api_client` builds a bare `FastAPI()` app with only the auth router, not
+the default `fast_domain.app`; use `auth_client_factory` with your own app to
+test other routers.
+
 Helper functions:
 
 - `create_test_user_with_role(..., tenant=..., base_path=...)` — optional
@@ -48,6 +64,17 @@ Helper functions:
   normalized form. `create_db_test_users()` and `create_db_test_users_sync()`
   normalize the address built from `email_prefix`/`email_domain` the same way.
 - `authenticated_request(...)`
+
+`create_test_user_with_role(...)` returns a dictionary with `user`,
+`access_token`, `token_type`, and `csrf_token`. When no mount serves the tenant
+(see above), login is skipped and `access_token`, `token_type`, and
+`csrf_token` are `None`.
+
+`fast_domain.testing` also exports `get_auth_headers(token)`, which builds the
+`Authorization: Bearer ...` headers that `authenticated_request(...)` uses, and
+`default_google_profile(**overrides)`, which returns a `GoogleSignupProfile` for
+the default tenant's `{base_path}/google/id-token` path (for
+`config.auth.google_signup_profiles`).
 
 ## Auth Testing Patterns
 
@@ -91,6 +118,28 @@ Current split:
 Do not write new tests against the removed endpoint:
 
 - `GET /files/{path}`
+
+## Setup And Verification
+
+Contributor setup for running the tests (the same install CI uses, without
+`--locked`):
+
+```bash
+uv sync --all-extras --dev
+```
+
+Do not use a bare `uv sync` or `uv sync --extra <name>` in a checkout. uv syncs
+exactly, so it uninstalls every extra that was not requested (auth, assets,
+sqlite, ...), and the autouse fixture in `tests/conftest.py` then fails every
+test on import. Per-extra install commands belong to downstream projects; see
+[Installation Extras](../installation.md).
+
+Before reporting a change as done, run lint and the test suite, as CI does:
+
+```bash
+uv run ruff check src tests --no-cache
+uv run pytest
+```
 
 ## Common Commands
 
@@ -142,4 +191,5 @@ For broad assets changes, also follow the runtime E2E checklist in
 - [Assets Guide](../assets/README.md)
 - [Auth Guide](../auth/README.md)
 - [Files Guide](../files/README.md)
+- [Installation Extras](../installation.md)
 - `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合）

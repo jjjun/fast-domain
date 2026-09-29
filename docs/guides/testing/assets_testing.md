@@ -140,14 +140,16 @@ Cover each failed maintenance family separately:
 - link site checks: `site_check_attempted_at`, `site_check_retry_count`, `site_check_disabled_at`
 - link screenshots: `screenshot_attempted_at`, `screenshot_retry_count`, `screenshot_disabled_at`
 - YouTube thumbnails: `thumbnail_attempted_at`, `thumbnail_retry_count`, `thumbnail_disabled_at`
+- YouTube downloads: `download_attempted_at`, `download_retry_count`, `download_disabled_at`
 
 Tests should assert that old failed records are selected, recent/maxed/disabled records are skipped, and `force=True` includes otherwise skipped failed records. Also assert that reaching `max_retries` does not set a disabled timestamp.
 
 ### Testing `passive_deletes=True` Cascades
 
-`asset_item_verification_logs` and `asset_item_job_logs` use
-`cascade="all, delete-orphan"` with `passive_deletes=True`: the ORM never
-loads or deletes the child rows itself, it trusts the DB's `ON DELETE
+`asset_item_verification_logs`, `asset_item_job_logs`, and
+`asset_item_tag_links` (`AssetItemModel.verification_logs`, `job_logs`, and
+`tag_links`) use `cascade="all, delete-orphan"` with `passive_deletes=True`: the
+ORM never loads or deletes the child rows itself, it trusts the DB's `ON DELETE
 CASCADE`. This differs from relations like `AssetItemModel.link`, which
 cascade without `passive_deletes` and so work under `db_test` with no extra
 setup.
@@ -255,7 +257,14 @@ The `e2e` command starts the API server when `--base-url` is not already
 reachable, sets `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process,
 ensures the configured admin user can log in, runs the selected runtime check,
 and stops a server it started. These runtime checks still require a working DB,
-writable upload storage, the task API, and the relevant external tools. If a
+writable upload storage, the task API (`assets.purge`, and `assets.verify` for
+the video check), and the relevant external tools. The youtube check also needs
+Redis and an ARQ worker: it enqueues real ARQ jobs through
+`POST /assets/youtubes/{id}/download-request`, and YouTube downloads no longer
+use the task API. `e2e` starts that worker itself, but only around the youtube
+case and only when it also started the server; with `--no-server` or an already
+running server, start the worker before the check (see
+[Assets Usage](../assets/usage.md#runtime-youtube-download-e2e-check)). If a
 runtime E2E check cannot be run in the current environment, record the reason in
 the final work summary and make clear which risk remains unverified.
 

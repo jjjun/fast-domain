@@ -21,11 +21,9 @@ incidents.
 
 ## feature の有効化
 
-`info` は feature declaration ベースで有効化されます。
-
-```python
-config.info.enable = True
-```
+`info` は feature declaration ベースで有効化されます。`config.info.enable` の既定値は
+`True` なので、追加の設定なしで `/info` が登録されます。無効化するときだけ
+`config.info.enable = False` を設定します。
 
 `config.info.enable = True` と `config.info.router_path` により、router discovery で `/info` が登録されます。設定判断は `config.py` の生値だけでなく、`config_hook` を通した最終設定で行ってください。
 
@@ -95,8 +93,20 @@ admin 専用 endpoint です。
 - 既存の個別 cache
   - `task_log_count`
   - `assets filesystem`
+  - YouTube tool probe
+  - PO Token provider probe
   は維持されています
 - そのため現状は「全体レスポンス cache の上に、重い項目の個別 cache がある」構成です
+
+個別 cache の TTL (`src/fast_domain/info/cache.py`):
+
+| cache | TTL |
+|---|---|
+| `/info` 全体レスポンス | 1 時間 |
+| assets filesystem 集計 | 12 時間 |
+| `task_log_count` | 12 時間 |
+| YouTube tool probe | 5 分 |
+| PO Token provider probe | 5 分 |
 
 ### `GET /info/fds`
 
@@ -147,21 +157,36 @@ CLI は同期版の runtime 情報収集を使います。CLI 表示は API と�
 YouTube download 機能に必要な `yt-dlp` / Node / `yt-dlp-ejs` / `ffmpeg` / `ffprobe` は CLI の
 `[YouTube Downloads]` に表示されます。各 tool は設定された binary 名、
 解決された実行パス、version check の実行結果、`ok` / `missing` /
-`unavailable` の状態を持ちます。`config.assets.youtube_download_enabled=True`
-で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。Node is supported from 22.0.0; configure an explicit Node binary as
+`unavailable` などの状態（後述の `below_minimum_version` / `unknown_version` /
+`version_mismatch` を含む）を持ちます。`config.assets.youtube_download_enabled=True`
+で、かつ全 tool が `ok` のとき `youtube_download.status` は `ok` です。
+`ok` 以外の tool が 1 つでもあれば `youtube_download.status` は `unavailable` です。Node is supported from 22.0.0; configure an explicit Node binary as
 `node:/absolute/path/to/node`. Missing `yt-dlp-ejs` reports `missing` with the
 package diagnostic.
 `in_project_env` は解決された binary が実行中の interpreter の `sys.prefix` 配下に
 あるかを示し、仮想環境外で実行している場合は `false` です。`version_age_days` は
 `yt-dlp` の `YYYY.MM.DD` version から算出した日数だけを持ち、他の tool では `null`
-です。90 日を超える `yt-dlp` には WARNING を表示します。
+です。90 日を超える `yt-dlp` には WARNING を表示します。CLI は tool の status が
+`below_minimum_version` のときも、supported minimum 未満であることを示す WARNING を表示します。
+
+`config.assets.youtube_download_po_token_provider_enabled=True` のときは、
+`youtube_download.tools` に上記に加えて次の 2 つが含まれます。
+
+- `bgutil-ytdlp-pot-provider`: yt-dlp が `bgutil:http` PO Token provider plugin を
+  discover できるかと、その version
+- `bgutil-ytdlp-pot-provider-server`: provider server の `/ping` health check と、その version
+
+どちらも、discover できた version が `config.assets.youtube_download_po_token_provider_version`
+と一致しないと `version_mismatch` になり、`youtube_download.status` は `unavailable` に
+なります。plugin が discover できない場合や server に接続できない場合は `unavailable` です。
 
 `version` preserves the raw first line from the version check. The
 machine-readable `normalized_version` field preserves yt-dlp's canonical
 `YYYY.MM.DD` version and normalizes parsed ffmpeg and ffprobe versions, or is
 `null` when the output cannot be parsed.
 
-`ffmpeg` と `ffprobe` の supported minimum が宣言された後は、tool がその値未満の場合に
+`ffmpeg` と `ffprobe` には supported minimum（`runtime_tools.py` の
+`FFMPEG_MINIMUM_VERSION`、現在は 6.1.1）があり、tool がその値未満の場合に
 status が `below_minimum_version` になり、`youtube_download.status` は `unavailable` になります。
 `unknown_version` は tool が解決・実行できたものの version string を parse できない場合の
 status です。これは floor 未満とは異なり、たとえば `N-113306-g...` の git-build FFmpeg が
@@ -176,7 +201,7 @@ connection breakdown as `GET /info/fds`.
 - YouTube download tool 情報は `config.assets.youtube_download_*` の runtime 設定を元に返します
 - DB 情報は repom config の backend 設定を元に返します
 - PostgreSQL サイズ取得は既定では無効です
-- `/info` 全体レスポンス cache の TTL は 1 時間です
+- `/info` 全体レスポンス cache の TTL は 1 時間です（個別 cache の TTL は上記の表を参照）
 - assets filesystem 集計は process-local cache を使うため、`filesystem_cache_refresh_at` は process 内 cache の更新予定を示します
 
 ## 関連テスト

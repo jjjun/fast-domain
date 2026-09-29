@@ -128,17 +128,25 @@ ns = load_task_collection_from_config()
 CLI 用の entry point です。
 
 ```python
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 from invoke import Program
 
 result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
 
+`fast_domain.invoke` package は `load_tasks_from_config` を re-export しないため、
+`fast_domain.invoke.loader` から import します。
+
 返り値:
 
 - `Collection`: `enable_tracking=False` の場合
 - `Program`: `enable_tracking=True` の場合
+
+`tasks.py` は `Program` から `namespace` だけを取り出し、invoke CLI は自前の `Program` を作ります。
+返された `Program` の `TrackedExecutor` は CLI では使われないため、`TaskLog` を記録するには
+`invoke.yaml` の `tasks.executor_class` に `fast_domain.invoke.executor.TrackedExecutor` を
+指定します ([TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照)。
 
 ## API 側の使い方
 
@@ -153,10 +161,36 @@ API は request ごとに `load_tasks_from_config()` を呼びません。startu
 
 ### 手動 refresh
 
-task 定義を変更した後は、次を実行して registry を更新します。
+registry は API server の process ごとの module global です。task 定義を変更した後は
+**API server を再起動** して registry を build し直します。
 
 ```bash
 uv run invoke tasks.refresh-registry
+```
+
+`tasks.refresh-registry` は CLI 側の別 process で registry を build し直して task 数を表示する
+だけで、稼働中の API server の registry は更新しません。
+
+## 許可される package prefix
+
+loader は、次の prefix のいずれかで始まる package だけを import します。
+
+- 組み込み: `fast_domain.` / `src.` / `app.` / `myapp.` / `tasks` / `tests.`
+- `config.allowed_package_prefixes` に追加した prefix
+  (既定は `{"fast_domain."}`。組み込み prefix に加えて有効になる)
+
+範囲外の package を指定すると、basekit の security 検証が `ValueError`
+(`Security: Package '...' is not in allowed list`) を送出します。loader はこの例外を捕捉しないため、
+CLI では `tasks.py` の読み込みが失敗して `uv run invoke ...` が実行できず、API では
+`task_registry_lifespan` で起動に失敗します。`Failed to import task package ...` の error log は
+`ModuleNotFoundError` などの通常の import 失敗にだけ出ます。下流 project の package は
+`config_hook` で prefix を追加します。
+
+```python
+def hook_config(config):
+    config.allowed_package_prefixes.add("myproject.")
+    config.tasks.task_packages = "myproject.tasks"
+    return config
 ```
 
 ## `get_task_packages()`
@@ -204,32 +238,39 @@ Failed to import task package 'myapp.tasks': ModuleNotFoundError
 - package がインストール対象か
 - `PYTHONPATH` や package 配置が正しいか
 - loader の組み込み prefix または `config.allowed_package_prefixes` に合う package か
+  ([許可される package prefix](#許可される-package-prefix) 参照)
 
 ### task 名の衝突
 
+module ごとに namespace が分かれるため、別 module に同じ関数名の task があっても衝突しません。
+
 ```python
-# myapp/tasks/db.py
+# myapp/tasks/db.py         -> db.migrate
 @task
 def migrate(c):
     pass
 
 
-# myapp/tasks/schema.py
+# myapp/tasks/schema.py     -> schema.migrate
 @task
 def migrate(c):
     pass
 ```
 
+衝突するのは、複数の `task_packages` に同じ module basename (例: `a/tasks/db.py` と
+`b/tasks/db.py`) があり、同じ task 名になる場合です。namespace は merge され、後から追加された
+task が先の task を置き換えます。
+
 対策:
 
-- 関数名を分ける
-- namespace を分ける
+- module 名または関数名を分ける
+- sub-package で namespace を分ける
 
 ## パフォーマンスと cache
 
 - CLI は都度ローダーで task collection を組み立てる
 - API は startup 時 build の registry を再利用する
-- task 定義変更後は `tasks.refresh-registry` を手動実行する
+- task 定義変更後は API server を再起動する (`tasks.refresh-registry` は稼働中の API server を更新しない)
 - module 単位の task load ログは `DEBUG` で出力される
 
 ## 関連ガイド

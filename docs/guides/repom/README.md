@@ -36,8 +36,14 @@ import が repom に戻らないことを機械的に強制しています。
 | `BaseModelAuto`, `SchemaGenerationError` | `BaseModel` |
 | `FilterParams`（`as_query_depends()` 付き） | `database`, `custom_types`, `utility`, `mixins`, `scripts`, `config_hooks` |
 | `build_order_by_query_depends()` | `BaseRepository`, `AsyncBaseRepository` |
-| | `get_order_by_columns`, `get_order_by_values`, `get_order_by_default_value`, `normalize_order_by_value`, `parse_order_by`, `get_repository_model_class`, `VirtualColumnError` |
-| | `build_filters_from_mapping`, `set_find_option`, `has_soft_delete` |
+| | `get_order_by_columns`, `get_order_by_values`, `get_order_by_default_value`, `VirtualColumnError` |
+| | `MatchMode`, `MatchColumn`, `contains_column`, `prefix_column`（`FilterParams` の `field_to_column` 用） |
+
+`normalize_order_by_value`, `parse_order_by`, `set_find_option`, `build_filters_from_mapping`,
+`has_soft_delete` などは repom の private モジュール（`repom.repositories._core` /
+`_order_by`）にあるだけで、`repom` / `repom.repositories` の公開 API ではありません。
+アプリケーションコードから import せず、`BaseRepository.find()` / `count_by_params()` 経由で
+使ってください。
 
 インポートルール:
 
@@ -79,4 +85,4 @@ repom 側に残る repository / ORM の一次資料は引き続き `submod/repom
 
 ---
 
-**最終更新**: 2026-09-01
+**最終更新**: 2026-09-29

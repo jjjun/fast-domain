@@ -112,7 +112,7 @@ fast-domain の以下の箇所で Pattern A/B を自動サポート：
    - `find_and_serialize()` - ページネーション付きリスト取得
    - `async_find_and_serialize()` - 非同期版リスト取得
 
-2. **decorators.py**
+2. **endpoints/**（`src/fast_domain/endpoints/` パッケージ。`read.py` / `list.py` / `create.py` / `update.py` / `delete.py`）
    - `read_endpoint()` - 単一取得エンドポイント
    - `list_endpoint()` - リストエンドポイント
    - `create_endpoint()` - 作成エンドポイント

@@ -38,7 +38,7 @@ def hook_config(config):
     config.tasks.task_packages = "myapp.tasks"
     
     # または複数パッケージ
-    config.tasks.task_packages = ["myapp.tasks", "shared.tasks"]
+    config.tasks.task_packages = ["myapp.tasks", "myapp.ops"]
     
     return config
 ```
@@ -46,7 +46,7 @@ def hook_config(config):
 ### 動作
 
 1. `basekit.discovery.import_from_packages()` を使用してパッケージをインポート
-2. セキュリティ検証（`allowed_prefixes` によるチェック）
+2. セキュリティ検証（許可 prefix によるチェック。[許可される package prefix](#許可される-package-prefix) 参照）
 3. `sys.modules` から Task オブジェクトを収集
 4. 名前空間を構築してコレクションに追加
 
@@ -92,9 +92,14 @@ REST API 経由でタスクを実行できるようになります。
 
 - `GET /tasks`: `@task(api_enabled=True)` のタスク一覧を取得
 - `POST /tasks/{task_name}/run`: 対象タスクを API 経由で実行
+- `GET /tasks/health`: `api_enabled=True` のタスクごとの health rollup を取得
+- `GET /tasks/logs` / `GET /tasks/logs/{log_id}`: TaskLog の一覧 / 詳細を取得
 
 補足:
 
+- `/tasks` 配下の全 route は admin ロールのユーザーが必要です。`enable=True` で
+  `config.auth.enable = False` のとき、`create_app()` は `RuntimeError` で起動に失敗します。
+  詳細は [API ガイド](./api.md#前提設定) を参照してください。
 - `api_enabled=False`（デフォルト）のタスクは API 一覧に出ず、実行もできません。
 - タスク実行時は JSON body の `parameters` がタスク引数として渡されます。
 
@@ -114,7 +119,7 @@ REST API 経由でタスクを実行できるようになります。
 config.tasks.task_packages = "myapp.tasks"
 
 # 複数パッケージ
-config.tasks.task_packages = ["myapp.tasks", "shared.tasks", "ops.maintenance"]
+config.tasks.task_packages = ["myapp.tasks", "myapp.ops", "myapp.maintenance"]
 
 # 読み込まない
 config.tasks.task_packages = None
@@ -126,6 +131,23 @@ config.tasks.task_packages = None
 - ✅ 複数パッケージに対応
 - ✅ Python のインポートシステムを活用
 - ✅ パッケージの依存関係を明示化
+
+### 許可される package prefix
+
+loader が import する package は、組み込み prefix（`fast_domain.` / `src.` / `app.` /
+`myapp.` / `tasks` / `tests.`）または `config.allowed_package_prefixes`（既定
+`{"fast_domain."}`）に追加した prefix に合うものだけです。範囲外の package は
+basekit の security 検証が `ValueError` を送出します。loader はこの例外を捕捉しないため、
+CLI では `tasks.py` の読み込みが失敗し、API では起動時の `task_registry_lifespan` で失敗して
+app が起動しません。`Failed to import task package ...` の error log は `ModuleNotFoundError`
+などの通常の import 失敗にだけ出ます。下流 project は `config_hook` で prefix を追加します。
+
+```python
+def hook_config(config):
+    config.allowed_package_prefixes.add("myproject.")
+    config.tasks.task_packages = "myproject.tasks"
+    return config
+```
 
 ## enable_tracking
 
@@ -142,6 +164,12 @@ config.tasks.enable_tracking = False
 ```
 
 `True` の場合、`load_tasks_from_config()` は `TrackedExecutor` を使用する `Program` を返します。
+ただし invoke CLI はその `Program` を使わず、`tasks.py` の `namespace` だけを読み取ります。
+CLI 実行を `TaskLog` に記録するには、`invoke.yaml` に
+`tasks.executor_class: fast_domain.invoke.executor.TrackedExecutor` を指定する必要があります
+（[TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照）。現状
+`TrackedExecutor` は `enable_tracking` を参照しません。API 実行では、`mode=async` は
+`enable_tracking` に関わらず記録し、`mode=sync` は `enable_tracking=False` で記録しません。
 
 ## enable_message_logging
 
@@ -303,19 +331,21 @@ normal cancellation and shutdown handling.
 
 ### namespace_name
 
-最上位の名前空間名を指定します。
+root の `Collection` に渡す名前を指定します。**task 名には反映されません。**
+invoke は root `Collection` の名前を無視し、API registry の task 名の組み立ても root の名前を
+含めないためです。task 名は package 配下の module / sub-package 構成だけで決まります。
 
 **デフォルト:** `None`
 
 ```python
-# 名前空間なし（デフォルト）
 config.tasks.namespace_name = None
 # タスク名: db.migrate, dev.test
 
-# 名前空間あり
 config.tasks.namespace_name = "mytasks"
-# タスク名: mytasks.db.migrate, mytasks.dev.test
+# タスク名は同じ: db.migrate, dev.test（`mytasks.` は付かない）
 ```
+
+task 名の衝突を避けたい場合は、module 名または sub-package 名で名前空間を分けてください。
 
 ## 設定の上書き
 
@@ -328,10 +358,10 @@ config.tasks.namespace_name = "mytasks"
 def hook_config(config):
     """fast-domain の設定をカスタマイズ"""
     
-    # タスクパッケージを設定
+    # loader の import 許可 prefix に追加してからタスクパッケージを設定
+    config.allowed_package_prefixes.add("mine_py.")
     config.tasks.task_packages = "mine_py.tasks"
     config.tasks.enable_tracking = True
-    config.tasks.namespace_name = "mine"
     
     return config
 ```
@@ -351,7 +381,6 @@ config.root_path = str(Path(__file__).parent.parent.parent)
 # タスク設定をカスタマイズ
 config.tasks.task_packages = "myapp.tasks"
 config.tasks.enable_tracking = True
-config.tasks.namespace_name = "myapp"
 
 config.init()
 ```
@@ -362,11 +391,11 @@ config.init()
 from fast_domain.config import config
 
 # 実行時に変更
-config.tasks.task_packages = ["myapp.tasks", "debug.tasks"]
+config.tasks.task_packages = ["myapp.tasks", "myapp.debug"]
 config.tasks.enable_tracking = False
 
 # タスクを再読み込み
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 ns = load_tasks_from_config()
 ```
 
@@ -387,48 +416,51 @@ task_packages = None               # パッケージ未指定
 namespace_name = None              # 名前空間なし
 ```
 
-タスク例:
-- `build.install`
-- `dev.test`
+組み込みタスク例（`uv run invoke --list` で確認できます）:
+- `tasks.refresh-registry`
+- `tasks.cleanup-task-logs`
+- `tasks.list-cron`
+
 ### mine-py（アプリケーション）
 
 ```python
 # config_hook.py
 def hook_config(config):
+    config.allowed_package_prefixes.add("mine_py.")
     config.tasks.task_packages = "mine_py.tasks"  # パッケージベース
     config.tasks.enable_tracking = True
-    config.tasks.namespace_name = "mine"
     return config
 ```
 
-タスク例:
-- `mine.backup-database`
-- `mine.sync-data`
-- `mine.generate-report`
+タスク例（`mine_py/tasks/ops.py` と `reports.py` を置いた場合。module 名が namespace になる）:
+- `ops.backup-database`
+- `ops.sync-data`
+- `reports.generate-report`
 
 ### マイクロサービス
 
 ```python
 # service-a/config_hook.py
 def hook_config(config):
-    config.tasks.task_packages = ["service_a.tasks.ops", "shared.tasks"]
+    config.allowed_package_prefixes.add("service_a.")
+    config.tasks.task_packages = ["service_a.tasks.ops", "service_a.tasks.shared"]
     config.tasks.enable_tracking = True
-    config.tasks.namespace_name = "service-a"
     return config
 ```
 
-タスク例:
-- `service-a.ops.deploy-staging`
-- `service-a.ops.deploy-production`
-- `service-a.ops.health-check`
+タスク例（`service_a/tasks/ops/deploy.py` と `health.py` を置いた場合）:
+- `deploy.deploy-staging`
+- `deploy.deploy-production`
+- `health.check`
 
 ## パッケージベースの利点
 
 ### 1. セキュリティ
 
 basekit discovery による検証:
-- `allowed_prefixes` で許可されたパッケージのみインポート
-- 不正なパッケージはエラーとしてログに記録
+- 組み込み prefix と `config.allowed_package_prefixes` で許可されたパッケージのみインポート
+  （[許可される package prefix](#許可される-package-prefix) 参照）
+- 許可 prefix 外のパッケージは `ValueError` を送出（通常の import エラーはエラーログに記録）
 
 ### 2. Python のインポートシステム活用
 
@@ -442,7 +474,7 @@ basekit discovery による検証:
 config.tasks.task_packages = [
     "myapp.tasks.common",  # 共通タスク
     "myapp.tasks.db",      # DB タスク
-    "shared.ops",          # 運用タスク
+    "myapp.ops",           # 運用タスク
 ]
 ```
 
@@ -460,6 +492,7 @@ CONFIG_HOOK=myproject.hooks:config_hook
 ```python
 # myproject/hooks.py
 def config_hook(config):
+    config.allowed_package_prefixes.add("myproject.")
     config.tasks.task_packages = "myproject.tasks"
     return config
 ```
@@ -539,9 +572,8 @@ config.tasks.task_packages = "myapp.tasks"
 # ❌ 避ける（衝突しやすい）
 config.tasks.task_packages = "tasks"  # 汎用的すぎる
 
-# ✅ 推奨（明確）
+# ✅ 推奨（明確。myproject. は config.allowed_package_prefixes に追加しておく）
 config.tasks.task_packages = "myproject.tasks"
-config.tasks.namespace_name = "myproject"
 ```
 
 ### 3. 複数パッケージを活用
@@ -551,20 +583,20 @@ config.tasks.namespace_name = "myproject"
 config.tasks.task_packages = [
     "myapp.tasks.common",  # 共通タスク
     "myapp.tasks.db",      # DB タスク
-    "shared.ops",          # 運用タスク（共有）
+    "myapp.ops",           # 運用タスク（共有）
 ]
 ```
 
-### 4. 名前空間で衝突を回避
+### 4. module / sub-package で衝突を回避
 
-```python
-# ❌ 名前空間なし（タスク名が衝突しやすい）
-config.tasks.namespace_name = None
-# deploy.staging （どのプロジェクト？）
+`namespace_name` は task 名に反映されないため、名前空間は module 名と sub-package で分けます。
 
-# ✅ 名前空間あり
-config.tasks.namespace_name = "service-a"
-# service-a.deploy.staging （明確！）
+```text
+# ❌ 汎用的な module 名（複数 package で同じ名前になると task が置き換わる）
+myapp/tasks/deploy.py   -> deploy.staging
+
+# ✅ sub-package で分ける
+myapp/tasks/service_a/deploy.py   -> service_a.deploy.staging
 ```
 
 ### 5. config_hook を使う
@@ -576,6 +608,7 @@ config.tasks.namespace_name = "service-a"
 # ✅ config_hook で上書き（推奨）
 # myproject/config_hook.py
 def hook_config(config):
+    config.allowed_package_prefixes.add("myproject.")
     config.tasks.task_packages = "myproject.tasks"
     config.tasks.enable_tracking = True
     return config

@@ -23,6 +23,7 @@ class AiConfig:
     mount_path: str = "/mcp"
     tool_packages: list[str] = field(default_factory=list)
     expose_builtin_task_log_tools: bool = True
+    expose_builtin_error_log_tools: bool = True
 ```
 
 | フィールド | 意味 |
@@ -32,15 +33,19 @@ class AiConfig:
 | `mount_path` | MCP ASGI アプリ（streamable HTTP）の mount パス（既定 `/mcp`） |
 | `tool_packages` | 下流リポジトリが追加するツールパッケージ（import 副作用で登録） |
 | `expose_builtin_task_log_tools` | 組み込みのタスクログツールを登録するか |
+| `expose_builtin_error_log_tools` | 組み込みのエラーログツールを登録するか。`config.errorlog.enable` も真のときだけ登録される |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
 （`ai_lifespan`）が次を行います。
 
-1. `expose_builtin_task_log_tools` が真なら組み込みツールを登録
-2. `tool_packages` の各パッケージを import して下流ツールを登録
-3. auth でガードした MCP ASGI アプリを `mount_path` に mount
-4. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動
+1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる
+2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
+   `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
+   組み込みのエラーログツールも登録
+3. `tool_packages` の各パッケージを import して下流ツールを登録
+4. auth でガードした MCP ASGI アプリを `mount_path` に mount
+5. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動
 
 ## アーキテクチャ
 
@@ -54,7 +59,8 @@ fast_domain/ai/
 │   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
 │   └── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 └── tools/
-    └── task_logs.py     # 組み込みの読み取り専用タスクログツール
+    ├── task_logs.py     # 組み込みの読み取り専用タスクログツール
+    └── error_logs.py    # 組み込みの読み取り専用エラーログツール
 ```
 
 - **registry.py**: `ToolDefinition`（name / description / input_schema / handler）と
@@ -67,7 +73,10 @@ fast_domain/ai/
 - **api/auth_guard.py**: FastAPI の `Depends` は ASGI `Mount` には効かないため、
   **HTTP mount のみ** を ASGI ガードで保護。REST のタスク系エンドポイントと同じ
   `admin` ロールを要求し、同じ JWT strategy / user manager を再利用する。
-  `config.auth.enable` が偽のときはアプリ全体と同様に enforcement しない。
+  `config.auth.enable` が偽のときは 503 `Authentication is unavailable` を返し、
+  匿名リクエストを子 ASGI アプリへ通さない（`setup_ai_feature` が
+  `config.validate_http_security()` を呼ぶため、auth 無効のままでは mount 自体も失敗する。
+  [Authentication Requirement](#authentication-requirement) 参照）。
 - **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
   実行する。FastAPI/ASGI には依存しない。
 
@@ -82,10 +91,27 @@ MCP ツールは薄い presentation adapter です。リポジトリへ直接ア
 
 - `list_task_logs`: REST のタスクログ一覧と同じフィルタ意味論
   （タスク名・status・error_only・完全一致除外・ワイルドカードパターン除外・ページング）。
-- `get_task_log`: id 指定で 1 件取得。エラー調査用に `message` と
-  `option_json["traceback"]` を含む。
+- `get_task_log`: id 指定で 1 件取得。既定では `safe_task_log_view` の
+  agent-safe な view を返し、`message` や `option_json["traceback"]` などの生の内容は
+  含まない。`include_raw=true` を渡したときだけ、隔離ラッパー付きの生データを
+  `raw` に追加で返す（[Safe log investigation](#safe-log-investigation) 参照）。
 - `summarize_task_log_failures`: 任意のタスク名フィルタと時間/件数ウィンドウで、
   `status` と `error_type` 別に件数を集計（ノイジーなタスク群のトリアージ用）。
+- `list_task_health`: API 有効な各タスクについて、タスクメタデータと直近の
+  `TaskLog` 集計を結合した 1 行のヘルスロールアップを返す。`get_task_log` で個別に
+  掘り下げる前のトリアージ用。
+
+### 組み込みの読み取り専用エラーログツール
+
+`config.ai.expose_builtin_error_log_tools` と `config.errorlog.enable` が
+どちらも真のときだけ登録されます（`tools/error_logs.py`）。
+
+- `list_error_logs`: `source` / `kind` / ステータスコード範囲 / 時間ウィンドウで絞り込んだ
+  最近のエラーを、ログ本文を含まない構造化 view で返す。
+- `get_error_log`: id 指定で 1 件取得。`include_raw=true` のときだけ隔離済みの
+  生データを `raw` に返す。
+- `summarize_errors`: 直近のエラーを信頼できるフィールド（`source` / `kind` /
+  route template など）で集計する。
 
 ミューテーション系ツール（再実行など）と mine-py 固有ツールは本 feature の対象外です。
 
@@ -117,7 +143,9 @@ fork せずにプロジェクト固有ツールを登録できます。
 stdio プロセスは **ローカル信頼境界の内側** です。オペレータがプロジェクトディレクトリ
 内で自分の OS 権限で明示的に起動するため、admin JWT ガードは使わず、
 `config.ai.enable = True` も要求しません（プロセス起動自体が opt-in）。一方で
-`config.ai.expose_builtin_task_log_tools` と `config.ai.tool_packages` は引き続き尊重します。
+`config.ai.expose_builtin_task_log_tools` / `config.ai.expose_builtin_error_log_tools`
+（エラーログツールは `config.errorlog.enable` も真のとき）と
+`config.ai.tool_packages` は引き続き尊重します。
 
 DB 選択は既存の fast-domain/repom の設定経路を使います。`fast_domain.config` を
 import した時点で `CONFIG_HOOK` と `config.init()` が適用されます。`REPOM_DATABASE_URL`
@@ -247,8 +275,13 @@ MCP サーバライブラリは公式の `mcp` Python SDK を採用し、オプ�
 HTTP mount でも `fast-domain-mcp` でも、この extra のインストールが前提です。
 
 ```bash
-uv sync --extra ai
+pip install fast-domain[ai]
 ```
+
+fast-domain の checkout で開発・テストする場合は、素の `uv sync` や
+`uv sync --extra ai` ではなく `uv sync --all-extras --dev` を使います
+（[テスト](#テスト) 参照）。extra ごとのインストール手順は
+[Installation Extras](../installation.md) を参照してください。
 
 ## テスト
 
@@ -267,8 +300,8 @@ ai/MCP テストは optional な `ai` extra（`mcp`）が必要です。dev グ�
 フルスイートの collection は green のままになります。
 
 ```bash
-# ai extra を導入（初回のみ）
-uv sync --extra ai
+# 全 extra を導入（初回のみ。`uv sync --extra ai` は他の extra を外すため使わない）
+uv sync --all-extras --dev
 
 # ai/MCP テストを実行
 uv run pytest tests/unit_tests/ai tests/integration_tests/ai

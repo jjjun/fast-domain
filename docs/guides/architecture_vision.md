@@ -12,6 +12,13 @@ Fast Domain は、ドメイン駆動設計（DDD）の思想を取り入れた**
 
 ## 📦 Goal 1: プラガブルなドメインコンポーネント管理
 
+> **ステータス: 未実装のビジョン。** `src/domains/` 配下のディレクトリを検出して読み込む仕組みは
+> 現状ありません。ルーターは `config.router_paths` と feature declaration
+> （`config.get_router_paths()` の解決結果）からだけ読み込まれ、対象 package は
+> `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）の範囲内である必要があります。
+> 現行の追加手順は [feature declaration guide](./feature/feature_declaration_guide.md) と
+> [config_hook.md](./config_hook.md) を参照してください。
+
 ### ターゲット構造
 
 各ドメインは独立したコンポーネントとして管理されます：
@@ -68,7 +75,7 @@ mkdir -p src/domains/notification/{models,repositories,services,api}
 # 2. ルーターを定義
 # src/domains/notification/api/router.py
 
-# 3. 自動的にFast Domainが検出して読み込み
+# 3. （ビジョン）Fast Domainが自動検出して読み込む ← 未実装。現状は router_paths への登録が必要
 uv run invoke server
 ```
 
@@ -120,6 +127,9 @@ order-service/              # 独立したプロジェクト
 
 ## 🤖 Goal 2: OpenAPIスキーマの自動生成
 
+> **ステータス:** Create / Update / Response スキーマの生成は実装済みです
+> （`fast_domain.repom.BaseModelAuto`）。CRUD エンドポイントの自動生成は未実装のビジョンです。
+
 ### 目的
 
 クライアント側（フロントエンド、モバイルアプリ）との連携を効率化するため、**基本的なCRUD操作のスキーマを自動生成**します。
@@ -132,27 +142,30 @@ order-service/              # 独立したプロジェクト
 
 ```python
 # models/user.py
-from sqlalchemy import Column, Integer, String
+from sqlalchemy import Column, String
 from fast_domain.repom import BaseModelAuto
 
-class User(BaseModelAuto, use_id=True):
+class User(BaseModelAuto, use_id=True):  # use_id=True で id カラムが自動追加される
     __tablename__ = "users"
     
-    id = Column(Integer, primary_key=True)
     name = Column(String(100), nullable=False)
     email = Column(String(255), unique=True)
 ```
 
-**自動生成されるスキーマ**:
+**自動生成されるスキーマ**（実装済み）:
 ```python
-# 自動的に以下が生成される
+# 各メソッドを呼ぶと Column 定義から Pydantic スキーマが生成される
 UserCreate = User.get_create_schema()     # POST用スキーマ
 UserRead = User.get_response_schema()     # GET用スキーマ
 UserUpdate = User.get_update_schema()     # PUT/PATCH用スキーマ
 UserList = List[UserRead]     # リスト取得用
 ```
 
-**自動生成されるエンドポイント**:
+**自動生成されるエンドポイント**（未実装のビジョン）:
+
+現状はエンドポイントを自動生成せず、手書きのルートに `create_endpoint` などの
+CRUD デコレータ（[decorators/README.md](./decorators/README.md)）を付けて処理を共通化します。
+
 ```
 GET    /users           # リスト取得
 GET    /users/{id}      # 単体取得
@@ -165,7 +178,7 @@ DELETE /users/{id}      # 削除
 
 #### OpenAPIスキーマの活用
 
-Fast Domainは標準でOpenAPI 3.0スキーマを生成します：
+Fast Domainは標準でOpenAPI 3.1スキーマを生成します：
 
 ```bash
 # サーバー起動
@@ -209,13 +222,14 @@ http://localhost:8110/openapi.json  # スキーマJSON
 
 ```python
 # api/schemas.py
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, field_validator
 
 class UserCreateWithValidation(BaseModel):
     name: str
     email: str
     
-    @validator('email')
+    @field_validator('email')
+    @classmethod
     def validate_email(cls, v):
         # カスタムバリデーション
         ...
@@ -246,9 +260,10 @@ async def create_user(user: UserCreateWithValidation):
 - ⏳ ドメインごとの独立性確保
 - ⏳ ドメイン間依存の管理
 
-### Phase 3: スキーマ自動生成（計画中）
-- ⏳ repom の BaseModelAuto を活用したスキーマ自動生成
-- ⏳ CRUD エンドポイントの自動生成
+### Phase 3: スキーマ自動生成（一部完了）
+- ✅ `fast_domain.repom.BaseModelAuto` によるスキーマ自動生成
+  （`get_create_schema` / `get_update_schema` / `get_response_schema`）
+- ⏳ CRUD エンドポイントの自動生成（未実装。現状は CRUD デコレータで手書きのルートを補助）
 - ⏳ OpenAPI スキーマの拡張
 
 ### Phase 4: マイクロサービス移行支援（未定）
@@ -283,10 +298,9 @@ async def create_user(user: UserCreateWithValidation):
 ## 📚 関連ドキュメント
 
 - **README.md**: プロジェクト概要
-- **docs/guides/**: 使い方ガイド（今後追加）
 - **docs/guides/**: 実装の使い方と設計背景を統合したガイド
 
 ---
 
-**最終更新**: 2025-11-17  
+**最終更新**: 2026-09-29  
 **ステータス**: Vision（実装中）

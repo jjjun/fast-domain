@@ -1,29 +1,30 @@
 # Logging Guide for fast-domain
 
-**最終更新:** 2026-05-19
+**最終更新:** 2026-09-29
 
 ## 方針
 
-fast-domain のロギングは `basekit.logging` を直接利用します。
+fast-domain のロギングは `basekit.logging` を基盤にしています。
 新しいコードでは `repom.logging.get_logger` や `fast_domain.logging` wrapper を使わず、
-`basekit.logging.get_logger` に fast-domain 用の namespace と config 由来のログ設定を渡してください。
+`fast_domain.get_fast_domain_logger(__name__)` を使ってください。
+この関数が fast-domain 用の namespace と config 由来のログ設定
+（`log_file_path` と `level=config.log_level`）を `basekit.logging.get_logger` に渡します。
 
 ```python
-from basekit.logging import get_logger
+from fast_domain import get_fast_domain_logger
 
-from fast_domain.config import config
-
-logger = get_logger(
-    __name__.removeprefix("fast_domain."),
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
+logger = get_fast_domain_logger(__name__)
 ```
 
-`src/fast_domain/__init__.py` のように module import 時の循環を避けたい場所では、
-config を遅延 import する helper 内で同じ引数を渡します。
+`src/fast_domain/__init__.py` は module import 時の循環を避けるため、config を遅延 import する
+`_get_config()` を経由して同じ helper を提供しています。
+
+`logging.getLogger(__name__)` を使うモジュールもあります。その logger は `fast_domain` logger に
+伝播するため、`get_fast_domain_logger` が最初に呼ばれた時点で構成された handler が使われます。
+
+`basekit.logging.get_logger` を直接呼ぶと `level` の既定値は `DEBUG` です。
+最初の logger 呼び出しでそれを使うと `LOG_LEVEL` が無視されるため、fast-domain 内部では
+`basekit.logging` を直接 import せず、上記の helper を使います。
 
 ## ログ名前空間
 
@@ -36,7 +37,8 @@ fast-domain 内部の logger namespace は `fast_domain` です。
 
 `basekit.logging.get_logger()` は `logger_name` と `name` を連結するため、
 `__name__` をそのまま渡すと `fast_domain.fast_domain.routes` のように重複します。
-fast-domain 内部では `__name__.removeprefix("fast_domain.")` を渡してください。
+`get_fast_domain_logger(__name__)` は内部で `fast_domain.` prefix を取り除いてから渡すため、
+`__name__` をそのまま渡して構いません。
 
 ## ログファイル
 
@@ -59,6 +61,19 @@ data/fast_domain/logs/
 - `EXEC_ENV=test`: `test_<YYYY-MM-DD>.log`
 - 保持期間: `basekit.logging` default の 30 日
 
+## ログレベル
+
+ログレベルは `config.log_level`（`basekit.config_hook.Config` 由来）で決まり、
+`get_fast_domain_logger` が `level=config.log_level` として渡します。
+
+- 環境変数 `LOG_LEVEL`（`DEBUG` / `INFO` / `WARNING` など）が設定されていればそれを使う。
+  不正な値は `ValueError`
+- 未設定の場合、`exec_env == "prod"` のときだけ `INFO`、それ以外は `DEBUG`。
+  `exec_env = "production"` は `"prod"` ではないため `DEBUG` のまま
+- コードから `config.log_level` に値を設定した場合は、その値が優先される
+
+ログレベルは `fast_domain` logger の handler を最初に構成するときに適用されます。
+
 ## アプリケーション側の logging 設定
 
 親アプリケーションが `logging.basicConfig()` または `dictConfig()` を使って root logger を設定している場合、その設定が優先されます。
@@ -66,17 +81,17 @@ fast-domain 側で root logger の bootstrap helper は追加しません。ラ�
 
 ## SQLAlchemy logging
 
-`basekit.logging.get_logger()` には、fast-domain config の SQLAlchemy echo 設定を渡します。
+`FastDomainConfig` にも `basekit.config_hook.Config` にも `enable_sqlalchemy_echo` /
+`sqlalchemy_echo_level` はありません。`get_fast_domain_logger` は `getattr(config, ..., 既定値)` で
+読むため、fast-domain config からは常に `False` / `"INFO"` になり、fast-domain 側の設定で
+SQLAlchemy echo を切り替えることはできません。
 
-```python
-logger = get_logger(
-    "routes",
-    logger_name="fast_domain",
-    log_file_path=config.log_file_path,
-    sqlalchemy_echo=getattr(config, "enable_sqlalchemy_echo", False),
-    sqlalchemy_echo_level=getattr(config, "sqlalchemy_echo_level", "INFO"),
-)
-```
+SQLAlchemy の echo は repom の config が制御します。
+
+- `repom.config.config.enable_sqlalchemy_echo` / `sqlalchemy_echo_level`
+- 環境変数 `SQLALCHEMY_ECHO` / `SQLALCHEMY_ECHO_LEVEL`
+  （fast-domain の config hook が repom の env override として適用する。
+  詳細は [config_hook.md](./config_hook.md) の "repom runtime env overrides"）
 
 SQLAlchemy query log の handler / bootstrap 挙動は `basekit.logging` を基準にします。
 repom 側の guide は repom ORM integration を確認するときの補助資料です。
@@ -88,9 +103,11 @@ fast-domain 内部では次の import を追加しないでください。
 ```python
 from fast_domain.logging import get_logger
 from repom.logging import get_logger
+from basekit.logging import get_logger  # src/fast_domain/__init__.py 以外
 ```
 
-`fast_domain.logging` wrapper は存在しません。`repom.logging` は repom 自身の互換 API として残りますが、fast-domain の logging は `basekit.logging` を直接利用します。
+`fast_domain.logging` wrapper は存在しません。`repom.logging` は repom 自身の互換 API として残りますが、fast-domain の logging は `fast_domain.get_fast_domain_logger` を経由して `basekit.logging` を利用します。
+`basekit.logging` の直接 import は `src/fast_domain/__init__.py` に限定されており、`tests/unit_tests/test_logging.py` が他のモジュールでの直接 import を検出します。
 
 ## テストでの扱い
 
@@ -101,6 +118,8 @@ fast-domain 側では次を確認します。
 
 - `fast_domain.logging` wrapper が存在しないこと
 - fast-domain 内部で `repom.logging.get_logger` を import しないこと
+- `src/fast_domain/__init__.py` 以外で `basekit.logging.get_logger` を直接 import しないこと
+- `get_fast_domain_logger` が `config.log_level`（`LOG_LEVEL`）を logger に適用すること
 - config hook standalone test が通ること
 
 ## 関連ファイル

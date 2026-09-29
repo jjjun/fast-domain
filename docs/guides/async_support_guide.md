@@ -94,7 +94,8 @@ def create_endpoint(repository_class, ...):
             # 関数が async def → 非同期版
             @wraps(func)
             async def async_wrapper(*args, **kwargs):
-                repo = repository_class(session=kwargs['session'])
+                session = kwargs.get('session')  # 省略可能
+                repo = repository_class(session=session)  # None なら内部 transaction の session
                 item = await repo.dict_save(...)  # await
                 return result
             return async_wrapper
@@ -102,12 +103,21 @@ def create_endpoint(repository_class, ...):
             # 関数が普通の def → 同期版
             @wraps(func)
             def sync_wrapper(*args, **kwargs):
-                repo = repository_class(session=kwargs['session'])
+                session = kwargs.get('session')  # 省略可能
+                repo = repository_class(session=session)  # None なら内部 transaction の session
                 item = repo.dict_save(...)  # 同期呼び出し
                 return result
             return sync_wrapper
     return decorator
 ```
+
+> **session は省略可能:** デコレータは `kwargs.get("session")` で session を読み、
+> エンドポイントが `session` 引数を宣言していない場合でも動作します。書き込み系
+> （`create_endpoint` など）は、`session` が渡されなければ内部の transaction
+> （`get_reusable_sync_transaction()` / 非同期は `get_async_transaction()`）で実行します。
+> `session` が渡された場合はその session で処理し、成功後に `commit` します
+> （`src/fast_domain/endpoints/base.py` の `_run_write_operation_sync` /
+> `_run_write_operation_async`）。
 
 ### 全デコレータ共通の動作
 
@@ -306,7 +316,7 @@ async def read_tasks(session: AsyncSession = Depends(get_async_db_session)):
 
 ### FastAPI Users との統合
 
-FastAPI Users v13 は完全に非同期なので、`AsyncBaseRepository` を使います。
+FastAPI Users（pyproject の pin は `>=15.0.4,<16`）は完全に非同期なので、`AsyncBaseRepository` を使います。
 
 ```python
 from fastapi_users.db import SQLAlchemyUserDatabase
@@ -413,11 +423,35 @@ def test_create_task(db_test, api_client):
     response = api_client.post("/tasks", json={"title": "Test"})
     assert response.status_code == 201
 
-# Good: 非同期テスト
-async def test_create_task(async_db_test, async_api_client):
-    response = await async_api_client.post("/tasks", json={"title": "Test"})
+# Good: 非同期テスト（async_db_test + httpx.AsyncClient）
+import httpx
+from repom.database import get_async_db_session
+from fast_domain import create_app
+from your_project.api.tasks import router
+
+async def test_create_task(async_db_test):
+    app = create_app(routers=[router])
+
+    async def override_get_async_db_session():
+        yield async_db_test
+
+    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        response = await client.post("/tasks", json={"title": "Test"})
     assert response.status_code == 201
 ```
+
+`async_api_client` という fixture はありません。この repo が実際に使っている async テストの
+パターンは次の 2 つです:
+
+- `httpx.ASGITransport(app=app)` + `httpx.AsyncClient`
+  （例: `tests/integration_tests/invoke/test_invoke_routes.py` の
+  `test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests`）
+- 同期の `TestClient` に `get_async_db_session` の dependency override で `async_db_test` を
+  差し込む（例: `tests/integration_tests/assets/conftest.py` の `assets_api_client`、
+  `tests/conftest.py` の repo-local fixture `auth_client_factory_async`。詳細は
+  [testing/async_testing.md](./testing/async_testing.md)）
 
 ---
 

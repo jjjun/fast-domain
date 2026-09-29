@@ -101,7 +101,7 @@ install_ffmpeg_with_apt() {
 install_ytdlp() {
   require_command uv
   log "Syncing the project environment with the YouTube extra..."
-  uv sync --extra youtube
+  uv sync --inexact --extra youtube
 }
 
 check_readiness() {

@@ -138,7 +138,7 @@ AssetConfig(
 : Enables the feature. When true, `FastDomainConfig.get_router_paths()` resolves and appends `config.assets.router_path`, and `FastDomainConfig.get_model_locations()` resolves and appends `config.assets.model_location`.
 
 `router_path`
-: Package path scanned for routers. The default package exposes the `/assets` router.
+: Package path scanned for routers. The default package exposes the `/assets` router and the `/media/assets/...` media routes.
 
 `model_location`
 : Package path scanned for SQLAlchemy models.
@@ -162,7 +162,7 @@ AssetConfig(
 : Binary name or absolute path used by the built-in audio/video verifier when project callbacks are not supplied.
 
 `failed_retry_after_days`
-: Default retry window for failed asset maintenance tasks. A failed record is eligible for automatic retry only when it has never been attempted or the last attempt is at least this many days old. The default applies uniformly to verification, link site checks, link screenshots, and YouTube thumbnails.
+: Default retry window for failed asset maintenance tasks. A failed record is eligible for automatic retry only when it has never been attempted or the last attempt is at least this many days old. The default applies uniformly to verification, link site checks, link screenshots, YouTube thumbnails, and YouTube downloads.
 
 `failed_max_retries`
 : Default maximum consecutive retry count for failed asset maintenance tasks. Reaching this count only stops automatic retry selection; it does not set any `*_disabled_at` field.
@@ -171,7 +171,7 @@ AssetConfig(
 : Optional YouTube Data API key. When omitted, YouTube assets still work, but metadata falls back to minimal values derived from the URL and video ID. In fast-domain's built-in runtime, set `FAST_DOMAIN_YOUTUBE_API_KEY` in `.env` or the process environment to populate this setting.
 
 `youtube_metadata_fetcher`
-: Optional callback override for YouTube metadata lookup. The current strategy passes `video_id` into this callback and expects a dict containing fields such as `title`, `channel_name` or `channel_title`, `duration_ms` or `duration_seconds`, and `thumbnail_url`.
+: Optional callback override for YouTube metadata lookup. The current strategy passes `video_id` into this callback and expects a dict containing fields such as `title`, `channel_name` or `channel_title`, `duration_ms` or `duration_seconds`, and `thumbnail_url`. The callback is consulted only when `youtube_api_key` is set: with an empty key it is never called and the fallback metadata is used. An exception raised by the callback (or by the API request) falls back silently to the same minimal metadata; only `ProxyRequiredError` from the egress layer is re-raised.
 
 `youtube_download_enabled`
 : Enables `yt-dlp` based YouTube media downloads. The default is `False` because this feature requires operator approval for storage use, network egress, and external binary availability.
@@ -183,7 +183,7 @@ AssetConfig(
 : Node runtime specification passed to `yt-dlp --js-runtimes`. The default `node` requires Node.js 22.0.0 or newer in the worker environment. Set `node:/absolute/path/to/node` when the worker does not resolve Node as `node`.
 
 `youtube_download_po_token_provider_enabled`
-: Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`. Readiness (plugin discovery plus provider `/ping`) is probed once per asset download rather than once per yt-dlp invocation, and cached separately from `youtube_download_info` under its own short TTL, so a `split_av` download's audio and video stages share one probe (fast-domain#356).
+: Enables the optional bgutil HTTP PO Token provider. It is disabled by default. When enabled, fast-domain uses yt-dlp's `mweb` client and requires matching `bgutil-ytdlp-pot-provider` plugin and provider-server version `youtube_download_po_token_provider_version`. Readiness (plugin discovery plus provider `/ping`) is probed once per asset download rather than once per yt-dlp invocation, and cached separately from `youtube_download_info` under its own short TTL, so a `split_av` download's audio and video stages share one probe (fast-domain#356). For runtime checks, fast-domain's built-in `hook_config()` also accepts `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` (this setting) and `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` (`youtube_download_po_token_provider_base_url`); see [Runtime Environment Overrides](../config_hook.md#fast-domain-runtime-environment-overrides).
 
 `youtube_download_po_token_provider_base_url`
 : Local HTTP base URL for the bgutil provider server. The control health request is local and bypasses the assets proxy. Token-generation traffic receives the same resolved assets egress proxy as yt-dlp media requests. The provider currently writes generated tokens to standard output, so deploy its Docker container with `--log-driver none` to prevent Docker from persisting them.
@@ -198,7 +198,7 @@ AssetConfig(
 : Executable name or absolute path for `ffprobe`. Keep this available alongside `ffmpeg` for media probing workflows. See [Runtime Dependencies](./README.md#runtime-dependencies) for the supported version.
 
 `youtube_download_timeout_seconds`
-: Per-download timeout used by the built-in `yt-dlp` client.
+: Timeout used by the built-in `yt-dlp` client for each `yt-dlp` subprocess, not for the whole asset download. A `split_av` download runs the audio and video subprocesses in sequence, and the audio stage may retry once with `youtube_download_fallback_format`, so one asset download can spend up to three times this value (`force` claims treat a `processing` row as stale only after four times this value).
 
 `youtube_download_max_file_size_bytes`
 : Optional maximum size for each produced download file. When set, fast-domain
@@ -308,15 +308,17 @@ statements.
 
 Registered link models must expose the configured asset foreign key and
 `deleted_at` for soft-delete cleanup.
-Models with neither column should not be registered because the cleanup registry
-will raise a model contract error instead of silently skipping soft-delete
-filtering.
+`register()` checks only `deleted_at` and raises `AttributeError` immediately
+when it is missing, even for a model that is only used for purge. The asset
+foreign key is not checked at registration: a missing column raises
+`AttributeError` when a soft-delete or purge helper first uses it. The registry
+raises instead of silently skipping soft-delete filtering.
 
 `thumbnail_allowed_hosts`
 : Host allowlist for automatic YouTube thumbnail downloads. Keep this narrow unless a project-specific metadata fetcher returns other trusted thumbnail hosts.
 
 `thumbnail_max_size_bytes`
-: Maximum downloaded thumbnail response size.
+: Maximum downloaded thumbnail response size. It also caps manual thumbnail uploads (`PUT /assets/youtubes/{id}/thumbnail`).
 
 `thumbnail_stale_after_hours`
 : Age threshold used by thumbnail sync balanced mode when rechecking stale thumbnail records.
@@ -351,13 +353,13 @@ filtering.
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
 `external_fetch_proxy_required`
-: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable.
+: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable. fast-domain's built-in `hook_config()` also accepts `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` (truthy/falsy values only; anything else raises `ValueError`); see [Runtime Environment Overrides](../config_hook.md#fast-domain-runtime-environment-overrides).
 
 `screenshot_enabled`
 : Enables Playwright-based link screenshot sync. The default is `False`.
 
 `screenshot_max_size_bytes`
-: Maximum screenshot file size accepted after capture.
+: Maximum file size accepted by the manual screenshot upload (`PUT /assets/links/{id}/screenshot`). It is not applied to Playwright captures.
 
 `screenshot_stale_after_hours`
 : Age threshold used by screenshot sync balanced mode when rechecking stale screenshot records.
@@ -387,7 +389,7 @@ filtering.
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
 
 `screenshot_allowed_formats`
-: Image formats accepted by screenshot validation.
+: Image formats accepted by the manual screenshot upload (`PUT /assets/links/{id}/screenshot`). Playwright captures are always stored as PNG and are not checked against this list.
 
 `image_max_pixels`
 : Maximum pixel count accepted by shared Pillow-based image validation. This applies to thumbnail upload, screenshot upload, downloaded thumbnails, and image ingestion paths that need server-side dimension detection.
@@ -409,7 +411,7 @@ Each task supports:
 - `max_retries`: override for `config.assets.failed_max_retries`
 - `force`: when true, ignore retry window, max retries, and disabled flags
 
-Normal cron runs exclude records that have a `*_disabled_at` value. They also exclude records whose retry count has reached `max_retries`, but reaching `max_retries` does not automatically set `*_disabled_at`. Use disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
+Normal cron runs exclude records that have a `*_disabled_at` value. They also exclude records whose retry count has reached `max_retries`, but reaching `max_retries` does not automatically set `*_disabled_at`. The one automatic exception is YouTube downloads: when `yt-dlp` reports a `permanent` failure (for example a private, removed, or members-only video, or a video rejected by `youtube_download_max_duration_seconds`), the download is marked `failed` and fast-domain sets `download_disabled_at` and `download_disabled_reason="permanent"` instead of updating `download_attempted_at` and `download_retry_count`. Use the other disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
 
 The failed task families keep separate metadata:
 
@@ -419,7 +421,7 @@ The failed task families keep separate metadata:
 | `assets.link.check-sites-failed` | `site_check_attempted_at` | `site_check_retry_count` | `site_check_disabled_at` |
 | `assets.link.sync-screenshots-failed` | `screenshot_attempted_at` | `screenshot_retry_count` | `screenshot_disabled_at` |
 | `assets.youtube.sync-thumbnails-failed` | `thumbnail_attempted_at` | `thumbnail_retry_count` | `thumbnail_disabled_at` |
-| `assets.youtube.download-failed` | `download_attempted_at` | `download_retry_count` | `download_disabled_at` |
+| `assets.youtube.download-failed` | `download_attempted_at` | `download_retry_count` | `download_disabled_at` (plus `download_disabled_reason`) |
 
 Successful processing resets the corresponding retry count to `0`. Failed processing increments the corresponding retry count and updates the attempted timestamp.
 
@@ -627,9 +629,9 @@ If a behavior depends on project-only tables or relation meaning, inject it thro
 There are two current modes:
 
 1. `youtube_api_key` is set:
-   The strategy calls YouTube Data API v3 unless `youtube_metadata_fetcher` is provided.
+   The strategy calls YouTube Data API v3 unless `youtube_metadata_fetcher` is provided. If the lookup (or the fetcher) raises, the strategy silently falls back to the same minimal metadata as mode 2; only `ProxyRequiredError` is re-raised.
 2. `youtube_api_key` is not set:
-   The strategy still creates assets, but uses fallback metadata with empty title/channel and a derived thumbnail URL.
+   The strategy still creates assets, but uses fallback metadata with empty title/channel and a derived thumbnail URL. `youtube_metadata_fetcher` is never called in this mode.
 
 ## Task Discovery Note
 
@@ -647,12 +649,14 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.youtube.sync-thumbnails-failed`
 - `assets.youtube.download`
 - `assets.youtube.download-failed`
+- `assets.youtube.delete-downloads`
 
 `assets.purge` accepts:
 
 - `limit` to cap selector-based purge candidates
 - `asset_ids="1,2,3"` to purge specific soft-deleted assets
 - `retention_days` to override the retention window for one task execution
+- cron execution at 19:15 with default arguments (retention from `purge_retention_days`)
 
 The public maintenance tasks below default to `mode="balanced"` and accept `new`, `stale`, `all`, and `failed` for explicit selector-based runs:
 
@@ -660,7 +664,8 @@ The public maintenance tasks below default to `mode="balanced"` and accept `new`
 - `assets.link.check-sites`
 - `assets.link.sync-screenshots`
 - `assets.youtube.sync-thumbnails`
-- `assets.youtube.download`
+
+`assets.youtube.download` is not a balanced task: it defaults to `mode="new"` and accepts only `new`, `failed`, and `all` (see below).
 
 When `asset_ids` is supplied, the explicit IDs are processed directly and balanced candidate selection is bypassed.
 
@@ -699,8 +704,15 @@ When `asset_ids` is supplied, the explicit IDs are processed directly and balanc
 - `asset_ids="1,2,3"` for explicit downloads
 - `limit` (default `10`) for selector-based execution
 - `mode="new"` by default
-- `mode="failed"` or `mode="all"` for explicit maintenance runs
+- `mode="failed"` or `mode="all"` for explicit maintenance runs (`balanced` and `stale` are rejected with `ValueError`; `mode` is ignored when `asset_ids` is supplied)
 - `force=True` to process explicit `asset_ids` even when not requested, and to override manual skip behavior
+- no default cron schedule
+
+`assets.youtube.delete-downloads` supports:
+
+- `asset_ids="1,2,3"` (required) to delete the downloaded media files owned by the selected YouTube assets without deleting the assets
+- `queued`, `processing`, and `manual` downloads are skipped, and unknown or non-YouTube ids are reported as `not_found`
+- API-enabled and item-scoped, like `assets.youtube.download`
 - no default cron schedule
 
 Client-initiated requests should use
@@ -733,6 +745,8 @@ Their cron times are:
 - `assets.link.sync-screenshots-failed`: 20:15
 - `assets.youtube.sync-thumbnails-failed`: 20:45
 - `assets.youtube.download-failed`: no default cron schedule
+
+`assets.purge` (not a failed variant) also has a cron: it runs daily at 19:15 with default arguments. fast-domain does not set a timezone for these schedules, so arq evaluates them in the worker's system timezone.
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.
