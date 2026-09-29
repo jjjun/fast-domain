@@ -418,6 +418,88 @@ class TestCreateAdminUserSync:
 
         assert "already exists" in str(exc_info.value)
 
+    def test_create_admin_user_sync_skips_duplicate_successfully(
+        self,
+        db_test,
+        test_config,
+        monkeypatch,
+        capsys,
+    ):
+        from fast_domain.auth.scripts import create_admin
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.tenant = "default"
+        test_config.auth.default_admin_email = "admin@localhost"
+        test_config.auth.default_admin_password = "test-admin-password"
+        test_config.auth.default_admin_role = "admin"
+
+        original_create_admin_user = create_admin.create_admin_user
+
+        def create_admin_user_with_test_session(**kwargs):
+            original_create_admin_user(**kwargs, session=db_test)
+
+        monkeypatch.setattr(
+            create_admin,
+            "create_admin_user",
+            create_admin_user_with_test_session,
+        )
+
+        existing_user = User(
+            email="admin@localhost",
+            hashed_password="hashed-password",
+            role="admin",
+            tenant="default",
+            display_name="admin",
+            is_active=True,
+            is_verified=True,
+            is_superuser=False,
+        )
+        db_test.add(existing_user)
+        db_test.flush()
+
+        create_admin.create_admin_user_sync()
+
+        output = capsys.readouterr().out
+        assert "User 'admin@localhost' already exists. Skipping creation." in output
+        assert "Error:" not in output
+        assert db_test.query(User).filter(User.email == "admin@localhost").count() == 1
+
+    def test_create_admin_user_sync_reports_non_default_tenant_error(
+        self,
+        db_test,
+        test_config,
+        monkeypatch,
+        capsys,
+    ):
+        from fast_domain.auth.scripts import create_admin
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+        test_config.auth.tenant = "default"
+        test_config.auth.default_admin_email = "admin@localhost"
+        test_config.auth.default_admin_password = "test-admin-password"
+        test_config.auth.default_admin_role = "admin"
+
+        original_create_admin_user = create_admin.create_admin_user
+
+        def create_admin_user_with_test_session(**kwargs):
+            original_create_admin_user(**kwargs, session=db_test)
+
+        monkeypatch.setattr(
+            create_admin,
+            "create_admin_user",
+            create_admin_user_with_test_session,
+        )
+
+        with pytest.raises(SystemExit) as exc_info:
+            create_admin.create_admin_user_sync(tenant="acme")
+
+        output = capsys.readouterr().out
+        assert exc_info.value.code == 1
+        assert "ADMIN_ROLE_REQUIRES_DEFAULT_TENANT" in output
+        assert "already exists" not in output
+
     def test_create_admin_user_sync_exits_on_auth_disabled(self, db_test, test_config):
         """認証無効時に RuntimeError が発生することを確認"""
         from fast_domain.auth.scripts.create_admin import create_admin_user

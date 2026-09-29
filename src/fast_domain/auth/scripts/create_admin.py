@@ -7,6 +7,10 @@ from typing import Optional
 from sqlalchemy import select
 
 
+class UserAlreadyExistsError(ValueError):
+    """Raised when a user with the same tenant and email already exists."""
+
+
 def create_admin_user(
     email: str = "admin@localhost",
     password: str | None = None,
@@ -107,7 +111,9 @@ def _create_user_in_session(
         select(User).where(User.email == email, User.tenant == tenant)
     ).scalar_one_or_none()
     if existing_user:
-        raise ValueError(f"User with email '{email}' already exists in tenant '{tenant}'.")
+        raise UserAlreadyExistsError(
+            f"User with email '{email}' already exists in tenant '{tenant}'."
+        )
 
     new_user = User(
         email=email,
@@ -150,9 +156,8 @@ def create_admin_user_sync(tenant: str | None = None) -> None:
     def action() -> None:
         try:
             create_admin_user(email=email, password=password, role=role, tenant=tenant)
-        except ValueError:
+        except UserAlreadyExistsError:
             print(f"  User '{email}' already exists. Skipping creation.")
-            raise
 
     exit_code = _cli.run_cli(action)
     if exit_code != 0:

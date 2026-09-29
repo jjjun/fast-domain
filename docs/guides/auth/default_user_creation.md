@@ -25,6 +25,11 @@ value raises `ADMIN_ROLE_REQUIRES_DEFAULT_TENANT`:
 uv run invoke auth.create-admin --tenant acme  # fails unless config.auth.tenant == "acme"
 ```
 
+If an account with the configured email already exists in the configured
+tenant, the task reports that creation was skipped and exits successfully.
+This makes repeated runs safe; other validation errors still fail with a
+nonzero exit status and report their actual error.
+
 ## Required Auth Settings
 
 `config.auth.enable` must be `True`.
