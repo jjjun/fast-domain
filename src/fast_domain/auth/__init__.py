@@ -29,10 +29,16 @@ Example:
 
     from fastapi import Depends
     from fast_domain.auth.dependencies import require_admin
+    from fast_domain.dependencies import pagination_params
     from fast_domain.endpoints import list_endpoint
+    from fast_domain.repom import build_order_by_query_depends
 
     @list_endpoint(UserRepository)
-    def list_users(current_user=Depends(require_admin)):
+    def list_users(
+        current_user=Depends(require_admin),
+        pagination: dict = Depends(pagination_params),
+        order_params: dict = Depends(build_order_by_query_depends(UserRepository)),
+    ):
         pass
 """
 

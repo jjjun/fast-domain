@@ -10,6 +10,10 @@
 | `unique_fields` | `List[str]` | `None` | ユニーク制約フィールド（エラーメッセージ改善用） |
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
 
+**パラメータの宣言順序**: エンドポイント関数の **先頭のパラメータ** がペイロード（Pydantic モデル）として使われます。
+先頭の値が `None` だと `400`（`Payload is required`）になります。`session` などは payload より後ろに宣言してください
+（詳細は [README](./README.md#パラメータの宣言順序と予約名)）。
+
 ## 🚀 基本的な使用例
 
 ### シンプルな実装（0コード）
@@ -80,6 +84,13 @@ async def create_task(payload: TaskCreate):  # async def に変更するだけ
 
 エンドポイント関数で `_created_result` パラメータを受け取ることで、作成後の処理を追加できます：
 
+- フックは **commit の後** に呼ばれます。フックで例外を送出しても、作成済みのレコードは取り消されません
+- 内部セッションモードでは、フックが呼ばれる時点でセッションは閉じています。
+  `_created_result["_model"]` は commit で expire された detached インスタンスなので、
+  属性を読むと `DetachedInstanceError` になります（同期版）。
+  作成結果は **`_created_result["item"]`（dict）から読んでください**。
+  `_model` を使えるのは外部セッションモードだけです（デコレータが `refresh()` 済み）
+
 ### 通知の送信
 
 ```python
@@ -90,12 +101,12 @@ def create_task(
     _created_result: dict = None,
 ):
     """タスクを作成して通知を送信"""
-    task = _created_result["_model"]
+    task = _created_result["item"]
     
     # 通知を送信
     send_notification(
         title="New Task Created",
-        message=f"Task '{task.title}' has been created"
+        message=f"Task '{task['title']}' has been created"
     )
     
     return _created_result
@@ -111,7 +122,7 @@ def create_task(
     _created_result: dict = None,
 ):
     """タスクを作成（追加情報付き）"""
-    task = _created_result["_model"]
+    task = _created_result["item"]
     
     # 追加情報を付与
     _created_result["item"]["created_by_name"] = get_current_user_name()
@@ -135,14 +146,16 @@ def create_task(payload: TaskCreate):
 
 - デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
 - **トランザクションは自動的に commit されます**
-- セッションスコープはデコレータ内で完結
+- セッションスコープはデコレータ内で完結（`_created_result` を受け取るフックが呼ばれるのは commit・セッション終了の後。
+  そのため `_created_result["_model"]` ではなく `_created_result["item"]` を使う）
 - エラー時は自動的に rollback
 
 ### 外部セッションモード（session パラメータあり）
 
 ```python
 from fastapi import Depends
-from fast_domain.dependencies import get_db_session
+from repom.database import get_db_session
+from sqlalchemy.orm import Session
 
 @router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
@@ -154,6 +167,9 @@ def create_task(
 ```
 
 - FastAPI の依存注入で受け取ったセッションを使用
+- `session` という名前のパラメータでだけ外部セッションモードになります（`db` など別名だと内部セッションモードのまま）
+- `get_db_session` は `repom.database` の関数です（`fast_domain.dependencies` にはありません）。
+  非同期エンドポイントでは `repom.database.get_async_db_session` と `AsyncSession` を使います
 - デコレータが明示的に `commit()` と `refresh()` を実行
 - テストの `dependency override` と完全に互換
 - 複数のデータベース操作をトランザクションでまとめる場合に有用
@@ -202,6 +218,10 @@ def create_task(
 ### pre_save_validator の使用
 
 保存前にカスタムバリデーションを実行します。
+
+`pre_save_validator(payload, repo)` は保存の直前に **同期関数として** 呼ばれます（`await` されません）。
+`AsyncBaseRepository` を使う非同期エンドポイントでも、`repo.get_by()` のようなコルーチンを返すメソッドは
+検証関数の中では使えません。
 
 #### 基本的な使用
 
@@ -452,19 +472,19 @@ def create_task(
     _created_result: dict = None,
 ):
     """タスクを作成（通知とログ付き）"""
-    task = _created_result["_model"]
+    task = _created_result["item"]
     
     # 1. 通知を送信
     send_notification(
         title="New Task",
-        message=f"Task '{task.title}' has been created",
+        message=f"Task '{task['title']}' has been created",
         recipients=get_team_members()
     )
     
     # 2. アクティビティログを記録
     log_activity(
         action="task_created",
-        task_id=task.id,
+        task_id=task["id"],
         user_id=get_current_user_id()
     )
     

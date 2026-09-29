@@ -40,7 +40,8 @@ def create_task(payload: TaskCreate):
 
 ```python
 from fastapi import Depends
-from fast_domain.dependencies import get_db_session
+from repom.database import get_db_session
+from sqlalchemy.orm import Session
 
 @router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository)
@@ -52,7 +53,11 @@ def create_task(
 ```
 
 - `session` パラメータあり
+- 外部セッションモードに切り替わるのは、パラメータ名が **`session` と完全に一致する場合だけ**
+  （`db` など別名で `Depends(get_db_session)` を受けても、そのセッションは使われず内部セッションモードのまま）
 - FastAPI の依存注入で渡されたセッションを使用
+- `get_db_session` は `repom.database` の関数です（`fast_domain.dependencies` にはありません）。
+  非同期エンドポイントでは `repom.database.get_async_db_session` と `AsyncSession` を使います
 - テストの `dependency override` と完全に互換
 - 複数のデータベース操作を1つのトランザクションにまとめる場合に有用
 
@@ -83,6 +88,7 @@ fast-domain は repom の BaseRepository Pattern A/B の両方をサポートし
 
 ```python
 from fastapi import APIRouter, Depends
+from fast_domain.dependencies import pagination_params
 from fast_domain.endpoints import list_endpoint, read_endpoint, create_endpoint
 from fast_domain.repom import build_order_by_query_depends
 from fast_domain.schemas import GenericCreateResponse, GenericItemResponse, GenericListResponse
@@ -211,6 +217,21 @@ def read_task(task_id: int, _item_result: dict = None):
 - ✅ デコレータが実行時に注入
 - ✅ IDEの警告は無視しても安全
 
+### パラメータの宣言順序と予約名
+
+デコレータはエンドポイント関数の引数を **宣言順** または **名前** で解決します。
+
+| デコレータ | 解決方法 | 満たさない場合 |
+|-----------|---------|---------------|
+| `read_endpoint` / `delete_endpoint` | **先頭のパラメータ**の値を `lookup_field` の検索値にする | 値が `None` なら `400` `Lookup value not provided`。先頭が検索値以外（依存注入の値など）だと、その値で検索してしまう |
+| `update_endpoint` | 先頭のパラメータが検索値。それ以降で **最初の `BaseModel` 引数**が更新ペイロード | ペイロードがなければ `400` `Update data not provided` |
+| `create_endpoint` | **先頭のパラメータ**がペイロード（`model_dump()` を呼ぶ Pydantic モデル） | `None` なら `400` `Payload is required` |
+| `list_endpoint` | 名前で解決: `pagination`（必須）、`order_params`（必須）、`filter_params`（任意）、`include_count`（任意） | 必須の引数がなければ `TypeError` |
+
+- 検索値・ペイロードは、`Depends(...)` や `session` より **前** に宣言します
+- 該当レコードがなければ `404`（`detail` は `"<モデル名> not found"`）
+- 外部セッションモードは `session` という名前のパラメータでだけ有効になります（前述）
+
 ## 🛠️ 技術的背景
 
 ### Signature Modification Pattern
@@ -269,9 +290,15 @@ def _hide_parameter_from_signature(func, param_name, wrapper=None):
 ```python
 @router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository)
-def read_tasks(pagination: dict = Depends(pagination_params)):
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
+):
     pass  # デコレータが全て処理
 ```
+
+`list_endpoint` は `pagination` と `order_params` を必須とします（どちらかを省略すると各リクエストで
+`TypeError` になります）。
 
 ### 2. カスタム処理が必要な場合のみ結果パラメータを使う
 

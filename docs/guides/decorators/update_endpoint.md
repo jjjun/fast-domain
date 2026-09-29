@@ -12,6 +12,11 @@
 | `exclude_fields` | `Iterable[str]` | `None` | 更新から除外するフィールド |
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
 
+**パラメータの宣言順序**: エンドポイント関数の **先頭のパラメータ** の値が `lookup_field` の検索値になり、
+それ以降で **最初に見つかった `BaseModel` 引数** が更新ペイロードとして使われます。
+ペイロードが見つからないと `400`（`Update data not provided`）です。`Depends(...)` が `BaseModel` を返す場合は、
+ペイロードをそれより前に宣言してください（詳細は [README](./README.md#パラメータの宣言順序と予約名)）。
+
 ## 🚀 基本的な使用例
 
 ### シンプルな実装（0コード）
@@ -98,13 +103,16 @@ def update_task(task_id: int, payload: TaskUpdate):
 - デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
 - **トランザクションは自動的に commit されます**
 - セッションスコープはデコレータ内で完結
+- `_updated_result` を受け取るフックは **commit の前**（同じトランザクション内）に呼ばれるため、
+  フックで例外を送出すると更新は rollback されます
 - エラー時は自動的に rollback
 
 ### 外部セッションモード（session パラメータあり）
 
 ```python
 from fastapi import Depends
-from fast_domain.dependencies import get_db_session
+from repom.database import get_db_session
+from sqlalchemy.orm import Session
 
 @router.put("/tasks/{task_id}", response_model=GenericUpdateResponse[dict])
 @update_endpoint(TaskRepository)
@@ -117,7 +125,11 @@ def update_task(
 ```
 
 - FastAPI の依存注入で受け取ったセッションを使用
-- デコレータが明示的に `commit()` と `refresh()` を実行
+- `session` という名前のパラメータでだけ外部セッションモードになります（`db` など別名だと内部セッションモードのまま）
+- `get_db_session` は `repom.database` の関数です（`fast_domain.dependencies` にはありません）。
+  非同期エンドポイントでは `repom.database.get_async_db_session` と `AsyncSession` を使います
+- デコレータが明示的に `commit()` を実行（`update_endpoint` は `refresh()` を行いません。
+  `item` は保存（flush）直後・commit 前に `to_dict()` した値です）
 - テストの `dependency override` と完全に互換
 - 複数のデータベース操作をトランザクションでまとめる場合に有用
 
@@ -257,6 +269,18 @@ def update_task(
 
 保存前にカスタムバリデーションを実行します。
 
+`pre_save_validator(model, model_update, repo)` は、**ペイロードを `model` に書き込んだ後**、保存の前に呼ばれます。
+
+- `model` にはすでに **更新後の値** が入っています（ペイロードで送られたフィールドだけが上書きされ、
+  送られなかったフィールドは現在値のままです）。`model_update.name != model.name` のような
+  「更新前後の比較」は、`name` が送られていれば常に `False` になります
+- 更新前の値が必要な場合は、SQLAlchemy の属性履歴 `sqlalchemy.inspect(model).attrs.<フィールド>.history.deleted` から
+  読みます（値が実際に変わったときだけ、更新前の値が入ります）。
+  `repo.get_by()` は同じセッションの同じ `model` を返すため、更新前の値は取れません
+- 検証関数は **同期関数として** 呼ばれます（`await` されません）。`AsyncBaseRepository` を使う非同期エンドポイントでも、
+  `repo.get_by()` のようなコルーチンを返すメソッドは検証関数の中では使えません
+- 例外を送出すると更新は rollback されます
+
 #### 基本的な使用
 
 ```python
@@ -281,8 +305,10 @@ def update_task(task_id: int, payload: TaskUpdate):
 
 ```python
 def validate_unique_name(model, model_update, repo):
-    """名前が変更された場合のユニーク性をチェック"""
-    if model_update.name and model_update.name != model.name:
+    """名前が送信された場合のユニーク性をチェック"""
+    # model.name はすでに新しい名前なので、送信値（model_update.name）で判定する。
+    # 自分自身は existing.id != model.id で除外される
+    if model_update.name:
         existing = repo.get_by("name", model_update.name, single=True)
         if existing and existing.id != model.id:
             raise HTTPException(
@@ -303,6 +329,8 @@ def update_task(task_id: int, payload: TaskUpdate):
 #### 複雑なバリデーション
 
 ```python
+from sqlalchemy import inspect
+
 def validate_task_update_complex(model, model_update, repo):
     """複雑なバリデーション"""
     # 1. ステータス遷移の検証
@@ -314,14 +342,18 @@ def validate_task_update_complex(model, model_update, repo):
     }
     
     if model_update.status:
-        current_status = model.status
-        new_status = model_update.status
-        
-        if new_status not in valid_transitions.get(current_status, []):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Cannot change status from {current_status} to {new_status}"
-            )
+        # model.status はすでに新しい値なので、更新前の値は属性履歴から取る
+        # （値が変わっていなければ history.deleted は空）
+        previous = inspect(model).attrs.status.history.deleted
+        if previous:
+            current_status = previous[0]
+            new_status = model_update.status
+
+            if new_status not in valid_transitions.get(current_status, []):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Cannot change status from {current_status} to {new_status}"
+                )
     
     # 2. 親タスクの検証
     if model_update.parent_id is not None:
@@ -369,14 +401,19 @@ def update_task(task_id: int, payload: TaskUpdate):
 
 #### 400 Bad Request
 
-ペイロードが提供されていない場合：
+更新ペイロード（`BaseModel` の引数）が見つからない場合：
 
 ```python
-PUT /tasks/1
-Content-Type: application/json
-{}  # 空のペイロード
-# FastAPIが自動的にバリデーションエラーを返す
+# 検索値の次以降に BaseModel 引数がない
+@update_endpoint(TaskRepository)
+def update_task(task_id: int, note: str = None):
+    pass
+# PUT /tasks/1 の場合:
+# HTTPException(status_code=400, detail="Update data not provided")
 ```
+
+空の JSON `{}` は、推奨スキーマ（全フィールドが Optional）では拒否されません。何も更新せずに `200` を返します。
+必須フィールドを持つスキーマの場合は FastAPI が `422` を返します。
 
 #### 400 Bad Request - カスタムバリデーションエラー
 
@@ -471,7 +508,8 @@ class TaskUpdate(BaseModel):
 
 # ✅ 良い例: データベース検証は pre_save_validator で実行
 def validate_unique_name(model, model_update, repo):
-    if model_update.name and model_update.name != model.name:
+    # model.name はすでに新しい名前。送信値で判定し、自分自身は id で除外する
+    if model_update.name:
         existing = repo.get_by("name", model_update.name, single=True)
         if existing and existing.id != model.id:
             raise HTTPException(status_code=400, detail="Name already exists")
@@ -529,7 +567,7 @@ def update_task(
 ```python
 def validate_task_update(model, model_update, repo):
     """更新内容のバリデーション"""
-    # ステータス遷移の検証
+    # 完了にするには、更新後の model（ペイロード適用済み）が条件を満たす必要がある
     if model_update.status == "completed":
         if not model.description or not model.description.strip():
             raise HTTPException(
@@ -579,11 +617,11 @@ def update_task(
     )
     
     # 2. 通知を送信（ステータス変更時のみ）
+    #    _updated_result["item"] は更新後の値（更新前の値は pre_save_validator で取得する）
     if "status" in changes:
         send_status_change_notification(
             task_id=task_id,
-            old_status=_updated_result["item"]["status"],
-            new_status=changes["status"]
+            new_status=_updated_result["item"]["status"]
         )
     
     # 3. 追加情報を付与

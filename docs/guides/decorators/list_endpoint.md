@@ -7,9 +7,23 @@
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
 | `repository_class` | `type` | 必須 | リポジトリクラス（例: `TaskRepository`） |
-| `query_modifier` | `Callable` | `None` | クエリパラメータを修正する関数（`query_params, repo` を受け取る） |
-| `include_count` | `bool` | `False` | 総件数を含めるか |
+| `query_modifier` | `Callable` | `None` | `repo.find()` に渡すクエリパラメータ（`offset` / `limit` / `order_by` / `options`）を書き換える関数（`query_params, repo` を受け取る） |
+| `include_count` | `bool` | `False` | 総件数を含めるか（リクエストごとの上書きは後述） |
 | `default_order_by` | `str` | `None` | デフォルトソート順（例: `"created_at:desc"`） |
+
+### エンドポイント関数の引数
+
+`list_endpoint` は引数を **名前** で受け取ります。
+
+| 引数名 | 必須 | 内容 |
+|-------|------|------|
+| `pagination` | 必須 | `Depends(pagination_params)` の戻り値（`offset` / `limit`） |
+| `order_params` | 必須 | `Depends(build_order_by_query_depends(Repository))` の戻り値（`order_by`） |
+| `filter_params` | 任意 | `FilterParams` のインスタンス。省略すると絞り込みなし |
+| `session` | 任意 | 外部セッションモード（[README](./README.md) 参照） |
+| `include_count` | 任意 | 総件数を含めるかのリクエストごとの上書き |
+
+`pagination` または `order_params` を省略すると、リクエストのたびに `TypeError` になります。
 
 ## 🚀 基本的な使用例
 
@@ -27,7 +41,7 @@ from fast_domain.schemas import GenericListResponse
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
@@ -44,7 +58,7 @@ def read_tasks(
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
@@ -61,7 +75,7 @@ def read_tasks(
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
@@ -74,7 +88,7 @@ def read_tasks(
 async def read_tasks(  # async def に変更するだけ
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
@@ -98,7 +112,7 @@ async def read_tasks(  # async def に変更するだけ
 def read_tasks_with_summary(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
     _list_result: dict = None,
 ):
     # 追加の集計情報を付与
@@ -117,7 +131,7 @@ def read_tasks_with_summary(
 def read_tasks_enriched(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
     _list_result: dict = None,
 ):
     # 各アイテムに追加処理
@@ -142,7 +156,7 @@ def read_tasks_enriched(
         },
         ...
     ],
-    "total": 100  # 総件数（include_count=True の場合のみ）
+    "total": 100  # 総件数（include_count=True の場合のみ。False のときは null、結果が 0 件のときは 0）
 }
 ```
 
@@ -150,54 +164,106 @@ def read_tasks_enriched(
 
 ### クエリ修正関数の使用
 
+`query_modifier` は `pagination` と `order_params` を合成した `query_params`（`offset` / `limit` / `order_by`）を
+`repo.find()` へ渡す前に **その場で書き換える** 関数です（戻り値は使われません）。
+
 ```python
+from sqlalchemy.orm import selectinload
+
 def modify_task_query(query_params: dict, repo: TaskRepository):
     """クエリパラメータを修正する"""
-    # 例: デフォルトフィルタを追加
-    if "archived" not in query_params:
-        query_params["archived"] = False
-    return query_params
+    # 例: 関連を eager load し、1 ページの件数を 50 件までに制限
+    query_params["options"] = [selectinload(Task.comments)]
+    query_params["limit"] = min(query_params["limit"], 50)
 
 @router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository, query_modifier=modify_task_query)
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
 
+**注意**: `repo.find()` が読むのは `offset` / `limit` / `order_by` / `options`（と `apply_order_by`）だけです。
+`query_params["archived"] = False` のようにそれ以外のキーを足しても **黙って無視され**、絞り込みにはなりません。
+絞り込みは次節の `filter_params`（`FilterParams` と `field_to_column`）で行います。
+
 ### フィルタパラメータの定義
 
+フィルタは **`fast_domain.repom.FilterParams` のサブクラス** と、リポジトリの **`field_to_column`** の組み合わせで実現します。
+
 ```python
-from pydantic import BaseModel
-from typing import Optional
 from enum import Enum
+from typing import Optional
+
+from repom import BaseRepository
+from repom.repositories import contains_column
+
+from fast_domain.repom import FilterParams
 
 class TaskStatus(str, Enum):
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
 
-class TaskFilterParams(BaseModel):
+class TaskFilterParams(FilterParams):
     status: Optional[TaskStatus] = None
     tag: Optional[str] = None
     assigned_to: Optional[int] = None
-    created_after: Optional[datetime] = None
+
+class TaskRepository(BaseRepository[Task]):
+    # FilterParams のフィールド名 -> カラム
+    field_to_column = {
+        "status": Task.status,
+        "tag": contains_column(Task.tag),  # 部分一致（LIKE）
+        "assigned_to": Task.assigned_to,
+    }
 ```
+
+- エンドポイントでは `Depends(TaskFilterParams.as_query_depends())` で受け取ります（クエリ文字列がそのままフィルタになります）
+- 素の Pydantic `BaseModel` を `Depends()` で受けても、リポジトリに `field_to_column` が無ければ **何も絞り込まれません**
+- `None` のフィールドは無視され、`str` は完全一致（`contains_column` / `prefix_column` で LIKE）、リスト値は `IN` になります
+- `include_count=True` の `total` も同じフィルタで数えられます
+- 範囲指定や OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
+  （repom の `docs/guides/repository/repository_filter_params_guide.md`、`submod/repom` が存在する場合）
+- ⚠️ `as_query_depends()` の内部で `field_validator` が `ValueError` を送出すると `422` ではなく `500` になります。
+  値の検証は `Enum` / `Literal` などの型で行ってください
+
+### リクエストごとの `include_count` 上書き
+
+エンドポイント関数に `include_count` 引数を宣言すると、その値がデコレータの `include_count` 引数より優先されます。
+
+```python
+from fastapi import Query
+
+@router.get("/tasks", response_model=GenericListResponse[dict])
+@list_endpoint(TaskRepository)  # デコレータ側の既定は False
+def read_tasks(
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
+    include_count: bool = Query(False, description="総件数を含める"),
+):
+    pass
+
+# GET /tasks?include_count=true  -> "total" に総件数が入る
+```
+
+**注意**: 引数を宣言すると、リクエストで省略されても FastAPI が引数側の既定値を渡します。
+そのためデコレータの `include_count=True` は無効になります（既定値を `True` にしたい場合は `Query(True)` と書きます）。
 
 ### ページネーションとソート
 
 ```python
-# ページネーションパラメータ（dependencies.py で定義済み）
+# ページネーションパラメータ（fast_domain.dependencies.pagination_params で定義済み）
 # - offset: スキップするアイテム数（デフォルト: 0）
 # - limit: 取得するアイテム数（デフォルト: 10、上限は MAX_PAGE_SIZE。
 #   repom の BaseRepository.max_limit のデフォルト値 1000 をミラーしており、
 #   超過すると repo.find() まで到達せず 422 を返す）
 
-# ソートパラメータ（dependencies.py で定義済み）
-# - order_by: ソート順（例: "created_at:desc", "title:asc"）
+# ソートパラメータ（fast_domain.repom.build_order_by_query_depends が生成）
+# - order_by: ソート順（例: "created_at:desc", "title:asc"）。指定できる値はリポジトリごとに決まる
 # - フォーマット: "フィールド名:asc/desc"
 
 # クライアント側のリクエスト例:
@@ -226,17 +292,17 @@ class TaskFilterParams(BaseModel):
 ### 3. 適切なフィルタパラメータの定義
 
 ```python
-# ✅ 良い例: Pydantic モデルで型安全なフィルタ
-class TaskFilterParams(BaseModel):
-    status: Optional[TaskStatus] = None
+# ✅ 良い例: FilterParams + field_to_column で型安全なフィルタ
+class TaskFilterParams(FilterParams):
+    status: Optional[TaskStatus] = None  # 不正な値は 422
     tag: Optional[str] = None
 
-    # バリデーションも追加可能
-    @field_validator('tag')
-    def validate_tag(cls, v):
-        if v and len(v) < 2:
-            raise ValueError('Tag must be at least 2 characters')
-        return v
+class TaskRepository(BaseRepository[Task]):
+    field_to_column = {"status": Task.status, "tag": Task.tag}
+
+# ❌ 悪い例: BaseModel + Depends() だけ（field_to_column が無いので絞り込まれない）
+class TaskFilterParams(BaseModel):
+    status: Optional[TaskStatus] = None
 ```
 
 ### 4. レスポンスモデルを必ず指定
@@ -273,7 +339,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     """
     タスク一覧を取得
