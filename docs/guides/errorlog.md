@@ -49,6 +49,30 @@ On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.
 
+## Authentication requirement
+
+Enabling error log capture requires `config.auth.enable = True`. `create_app()`
+calls `config.validate_http_security()`, which raises `RuntimeError`
+("Authentication must be enabled for error-log tools ...") when
+`config.errorlog.enable` is set and auth is disabled, in every environment. See
+[Production Guide](./production.md) for the full list of sensitive features and
+the auth baseline.
+
+## Admin REST API
+
+When `config.errorlog.enable = True`, the errorlog feature declaration
+registers the router at `config.errorlog.router_path`
+(`fast_domain.errorlog.api`). Both routes require the `admin` role:
+
+| Route | Purpose |
+|-------|---------|
+| `GET /error_logs` | List error logs. Query: `source`, `kind`, `min_status_code`, `max_status_code` (100-599), `limit` (default 50, max 500), `offset`, `include_count` (default true) |
+| `GET /error_logs/{log_id}` | Fetch one error log by id (`found: false` and `item: null` when absent) |
+
+These routes return every column of the stored row (`to_dict()`), including
+`message`, `traceback`, and `context_json` (redacted when captured). For an
+agent-safe projection, use the views below or the built-in MCP tools instead.
+
 ## Agent-safe views (importable)
 
 `fast_domain.errorlog.views` holds the presentation functions behind the

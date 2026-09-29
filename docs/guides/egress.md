@@ -37,7 +37,7 @@ egress profile at initialization.
 | YouTube metadata and thumbnails | `assets` | Yes | Yes |
 | `yt-dlp` media downloads | `assets` | N/A | Yes, through child environment |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
-| Auth doctor JWKS probe | None | No | Direct only |
+| Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
 
 fast-domain passes the assets proxy to the `yt-dlp` child process itself. Do not
 set process-wide proxy variables to configure fast-domain egress: they can alter
