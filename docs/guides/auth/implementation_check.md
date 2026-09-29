@@ -1,6 +1,6 @@
 # Authentication Implementation Check
 
-Last updated: 2026-09-05
+Last updated: 2026-09-29
 
 ## Current Structure
 
@@ -132,7 +132,7 @@ Authorization is now centered on fast-domain's `role` field.
 
 - `User.role` is the primary authorization source
 - the built-in routers use `get_current_user_with_role("admin")` and
-  `require_admin()` as the main enforcement helpers; `require_tenant(...)` /
+  `require_admin` as the main enforcement helpers; `require_tenant(...)` /
   `require_tenant_role(...)` enforce on a specific tenant mount
 - `is_superuser` remains on the model for DB / FastAPI Users compatibility
 - new fast-domain authorization logic must not depend on `is_superuser`
@@ -155,7 +155,9 @@ Admin-managed user operations are exposed through fast-domain specific endpoints
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
 
-These endpoints are protected by `require_admin()` and therefore follow role-based authorization.
+These endpoints are protected by `Depends(require_admin)` and therefore follow role-based authorization.
+
+- `DELETE` returns `204` with no body, `404 USER_NOT_FOUND` for an unknown id, and `400 ADMIN_SELF_DELETE_NOT_ALLOWED` when the admin deletes their own account.
 
 ## AuthConfig Fields In Active Use
 
@@ -217,9 +219,14 @@ Removed fields (no longer in `AuthConfig`):
 - `auth.backend` — 旧設計の名残。`enable_bearer` / `enable_cookie` に統一済み
 - `auth.enable_rbac` — 未実装のまま削除
 - `auth.require_email_verification` — 未実装のまま削除
-- four legacy Google sign-in toggle fields on `AuthConfig`, superseded by
-  `GoogleSignupProfile` — the single mount they controlled is now exactly a
-  profile at the same path; see the
+- `auth.google_enable`, `auth.google_allow_signup`,
+  `auth.google_allow_signup_in_production`, and `auth.google_signup_role` —
+  superseded by `GoogleSignupProfile`; the single mount they controlled is now
+  exactly a profile at `f"{base_path}/google/id-token"` (or
+  `fast_domain.testing.default_google_profile()` in tests). `AuthConfig` is a
+  plain dataclass, so assigning a removed field still succeeds silently and no
+  Google route is mounted; see the
+  [Authentication Migration](./migration.md#removed-google-sign-in-fields) and the
   [Authentication Guide](./README.md#google-sign-in)
 
 ## Dependency Usage
@@ -228,17 +235,21 @@ Removed fields (no longer in `AuthConfig`):
   - authenticated user required
 - `get_current_user_with_role(...)`
   - role-based enforcement
-- `require_admin()`
+- `require_admin`
   - admin-only fast-domain routes
+  - already a dependency function: use `Depends(require_admin)`, not `Depends(require_admin())`
 - `get_optional_user`
-  - optional auth flows such as media delivery
+  - optional auth flows on the default mount
+  - returns `None` for anonymous, invalid-token, and inactive-user requests
+- `get_optional_user_any_mount`
+  - request-based optional auth across every configured mount; media delivery (`assets/api/media.py`) uses this
   - returns `None` for anonymous, invalid-token, and inactive-user requests
 - `require_any_role(...)`
   - explicit role allowlist on the default mount; admin allowed implicitly unless `include_admin=False`
 - `get_optional_user_for(tenant)`
   - tenant-scoped counterpart of `get_optional_user`
 - `require_tenant(tenant)`
-  - `tenant` の auth mount 経由で認証された active ユーザーを要求する。tenant 不一致は `403 TENANT_MISMATCH`
+  - `tenant` の auth mount 経由で認証された active ユーザーを要求する。HTTP 経由では他テナントの token は audience 検証か tenant 限定の user 検索で弾かれ、client には `401` が返る。`403 TENANT_MISMATCH` は user を直接渡して呼んだ場合の backstop
 - `require_tenant_role(tenant, *roles, include_admin=False)`
   - `require_tenant(tenant)` に `require_any_role` 相当のロール許可リストを合成する。tenant surface には admin がいないため `include_admin` は既定で `False`
 
@@ -256,6 +267,8 @@ Removed fields (no longer in `AuthConfig`):
   `config.auth.tenant_mounts` entry under its own `base_path`; `create_admin_router()`
   is included only on the default mount
 - Bearer and Cookie backends are both supported
+- `GET {base_path}/csrf` (`create_csrf_router`) re-issues a CSRF token for a cookie-authenticated user and returns `400` for a Bearer-only request
+- `CookieCSRFMiddleware` (installed by `configure_middleware()` when `auth.enable=True`) is gated by `auth.csrf_enabled`; it resolves the mount from the request path, and falls back to every mount whose auth cookie is present when the path or that mount's cookie does not pin one
 - FastAPI Users standard `/auth/users/*` is not the main admin management API in fast-domain
 - `GET /auth/admin/users` supports `limit` (default 100, max 1000), `offset` (default 0), and an optional `tenant` filter (omitted returns every tenant)
 - `POST /auth/admin/users` requires `tenant` (422 if omitted) and resolves a user manager bound to that tenant via `get_user_manager_for(tenant)`
@@ -264,6 +277,7 @@ Removed fields (no longer in `AuthConfig`):
 - Login rate limiting is enforced in `POST /auth/login` when `auth.login_rate_limit_enabled=True`.
 - Login rate limit block checks run before password verification.
 - Failed credential attempts increment email, IP, and email+IP counters when their configured limits are greater than zero.
+- The email and email+IP counters are per tenant (`build_login_rate_limit_subject` hashes the mount's tenant into the key). The IP counter is shared across mounts and with Google sign-in, which uses `build_ip_login_rate_limit_subject`.
 - If the request has no client host, only the email counter is updated; IP and email+IP counters are skipped.
 - Successful login clears only the email+IP counter.
 - `auth.login_rate_limit_store="memory"` is process-local and intended for tests/local development.
@@ -281,7 +295,7 @@ Removed fields (no longer in `AuthConfig`):
 - The key generation task prints a compact path-based `config_hook.py` helper plus guarded `hook_config` call snippet, and never prints PEM body contents.
 - `auth.status` displays the recommended algorithm, key directory, default key id, issuer, and audience.
 - `auth.doctor` should treat HS256 as backward-compatible but not preferred for external verification.
-- `auth.doctor` should warn when HS256 uses the built-in development default secret.
+- `auth.doctor` reports `fail` (in every environment, not only production) when an HS* algorithm has no `secret_key` or uses the built-in default secret.
 - `auth.doctor` should emit a generation hint for HS256 and when RS256 key material is missing.
 - `auth.doctor` colorizes diagnostic level labels on interactive terminals, supports forced color with `FORCE_COLOR=1` / `CLICOLOR_FORCE=1`, and supports plain output with `--no-color` or `NO_COLOR`.
 - Generated keys are intentionally outside `uploads/`.
@@ -309,6 +323,7 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/unit_tests/test_auth_config.py`
 - `tests/unit_tests/test_auth_validation.py`
 - `tests/unit_tests/test_auth_dependencies.py`
+- `tests/unit_tests/test_auth_manager.py`
 - `tests/unit_tests/test_auth_jwt.py`
 - `tests/unit_tests/test_auth_google.py`
 - `tests/unit_tests/test_auth_ops.py`
@@ -364,7 +379,7 @@ Main verified behaviors:
 
 ## Login Rate Limit Contract Notes
 
-- The contract is opt-in and disabled by default.
+- The contract is enabled by default (`auth.login_rate_limit_enabled=True`); set it to `False` to opt out.
 - Blocked login returns HTTP `429`.
 - `Retry-After` header and JSON `retry_after` body field use the same seconds value.
 - Response `detail` is generic and must not reveal whether an email exists.

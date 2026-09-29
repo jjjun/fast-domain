@@ -13,6 +13,7 @@ fast-domain を Next.js + TypeScript から利用する際の認証・認可連�
 
 - `POST /auth/login`
 - `POST /auth/logout`
+- `GET /auth/csrf`（cookie 認証時のみ。[CSRF](#csrf-cookie-認証) を参照）
 - `POST /auth/register`
 - `GET /auth/me`
 - `PATCH /auth/profile`
@@ -60,7 +61,10 @@ admin 用:
 - `tenant` はアカウント作成後に変更できません。`PATCH /auth/admin/users/{user_id}` に
   `tenant` を含めると 422 になります
 - `GET /auth/admin/users` は任意の `tenant` クエリパラメータでフィルタできます。
-  省略時は全テナントを返します
+  省略時は全テナントを返します。`limit`（既定 100、最大 1000）と `offset`
+  （既定 0）でページングできます
+- `DELETE /auth/admin/users/{user_id}` は成功時 `204`（body なし）を返します。
+  自分自身を削除しようとすると `400 ADMIN_SELF_DELETE_NOT_ALLOWED` になります
 
 ## テナント別マウント
 
@@ -71,6 +75,56 @@ admin 用:
 `{tenant}_csrf_token`）。client 側は接続先テナントのマウントに応じて
 login エンドポイントと cookie 名を切り替える必要があります。詳細は
 [Tenants guide](./tenants.md) を参照してください。
+
+## CSRF (Cookie 認証)
+
+fast-domain の auth cookie を付けたブラウザから状態変更リクエスト
+（`POST` / `PATCH` / `PUT` / `DELETE`）を送るときは、次の 2 つが必要です。
+auth cookie を持たないリクエストと `GET` などの safe method は対象外です。
+`Authorization` ヘッダーの有無は判定に影響しないため、cookie と Bearer token
+の両方を持つ client も CSRF token を送ってください。
+
+- 信頼できる `Origin`（無ければ `Referer`）。server の
+  `config.auth.csrf_trusted_origins` に登録した origin だけが許可されます。
+  未設定のときは API 自身の origin だけです
+- `X-CSRF-Token` ヘッダー。値は `POST /auth/login` のレスポンス body の
+  `csrf_token` です（同じ値がレスポンスヘッダー `X-CSRF-Token` と、JavaScript
+  から読める `csrf_token` cookie にも入ります）
+
+流れ:
+
+1. login レスポンスの `csrf_token` を保持する
+2. 状態変更リクエストごとに `X-CSRF-Token` ヘッダーへ付ける
+3. 成功した状態変更リクエストのレスポンスヘッダー `X-CSRF-Token` に
+   置き換え用の token が返るので、次のリクエストからそれを使う
+4. `POST /auth/logout` も token が必須ですが、auth cookie を消すため
+   置き換え用の token は返りません
+5. token の期限切れ（`csrf_token_ttl_seconds`、既定 900 秒）や紛失時は
+   `GET /auth/csrf` で取り直す。cookie を付けずに Bearer だけで認証された
+   リクエストは `400` になります
+
+token が無い、または不正なときと、origin が信頼できないときは
+`403`（`CSRF token validation failed` / `CSRF origin validation failed`）です。
+
+```typescript
+let csrfToken: string | null = null; // login 後に LoginResponse.csrf_token を入れる
+
+async function apiFetch(path: string, init: RequestInit = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...init.headers,
+      ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+    },
+  });
+  csrfToken = response.headers.get("X-CSRF-Token") ?? csrfToken;
+  return response;
+}
+```
+
+Next.js API Route が Bearer token だけを付けて代理リクエストする BFF 構成では
+auth cookie が付かないため、この CSRF 判定の対象外です。
 
 ## Next.js 連携例
 
@@ -270,8 +324,14 @@ export interface AuthUser {
   avatar_url: string | null;
   bio: string | null;
   is_active: boolean;
-  is_verified: boolean;
-  is_superuser: boolean;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number | null;
+  expires_at: string | null;
+  csrf_token: string | null; // cookie 認証が有効なときのみ
 }
 
 export interface RegisterRequest {
@@ -316,4 +376,4 @@ export interface AdminUserUpdateRequest {
 - [Default User Creation](./default_user_creation.md)
 - [Testing Guide](../testing/README.md)
 
-Last updated: 2026-09-05
+Last updated: 2026-09-29

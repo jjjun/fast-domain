@@ -38,16 +38,20 @@ def hook_config(config):
 
 ## Production Safety
 
-When `config.exec_env` is `prod` or `production`, the task refuses unsafe
-defaults.
+The task refuses unsafe defaults. Two checks apply in every environment, not
+only production:
 
-Production requirements:
+- `config.auth.secret_key` must be set and must not be `CHANGE_THIS_SECRET_KEY`
+  (RS* algorithms also need `config.auth.private_key` and
+  `config.auth.public_key`, and still need `secret_key`)
+- `config.auth.default_admin_password` must not be `admin123`
 
-- `config.auth.secret_key` must be set
+When `config.exec_env` is `prod` or `production`, the task additionally
+requires:
+
 - if cookie auth is enabled, `config.auth.cookie_secure=True`
 - if public registration is enabled, also set
   `config.auth.allow_user_registration_in_production=True`
-- `config.auth.default_admin_password` must not be `admin123`
 
 Recommended production setup:
 

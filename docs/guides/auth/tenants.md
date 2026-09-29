@@ -188,10 +188,12 @@ async def dashboard(user: User = Depends(require_tenant("tokinuri"))):
 `require_tenant(tenant)` resolves the user through that tenant's
 `current_active_user` dependency — so the presented token's audience must
 already match the tenant's audience — and then asserts
-`normalize_tenant(user.tenant) == tenant`. A mismatch is `403` with the stable
-detail `TENANT_MISMATCH`. The second check is intentionally redundant with the
-audience check: keep both, because it means a misconfigured shared audience
-(two mounts sharing an audience by mistake) still fails closed instead of
+`normalize_tenant(user.tenant) == tenant`. Over HTTP a foreign-tenant token
+never reaches that assertion: it fails the audience check or the tenant-scoped
+user lookup, so the client gets `401`. The assertion is a backstop that raises
+`403` with the stable detail `TENANT_MISMATCH` when the dependency is called
+directly with a user. It is intentionally redundant with the audience check:
+keep both, so that a misconfigured deployment still fails closed instead of
 letting a foreign-tenant user through.
 
 `require_tenant_role(tenant, *roles, include_admin=False)` composes
@@ -292,7 +294,11 @@ def hook_config(config):
 ```
 
 All lookups, provisioning, link creation, and cookie emission for that profile
-use the profile's tenant. The same Google `sub` (subject) can link to a
+use the profile's tenant. A new account's role comes from the profile's
+`signup_role`; when that is unset it falls back to the global
+`config.auth.default_user_role`, not to the mount's
+`TenantMount.default_user_role`, so set `signup_role` explicitly here if the
+tenant's default role differs. The same Google `sub` (subject) can link to a
 different fast-domain user in each tenant it is linked to, because
 `OAuthAccount` uniqueness is scoped to `(tenant, provider, subject)`. With
 tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
@@ -303,8 +309,11 @@ belong to at all.
 `resolve_stream_auth_user_optional(request, tenant=None)` and
 `resolve_stream_auth_user(request, *, required_role=None, tenant=None)` accept
 an explicit `tenant`. When set, they select that tenant's JWT strategy and
-cookie name, scope the user lookup to the tenant, and reject a resolved user
-whose `tenant` does not match with `403 TENANT_MISMATCH`:
+cookie name, and scope the user lookup to the tenant. A token or cookie from
+another tenant therefore resolves no user, so `resolve_stream_auth_user`
+raises `401` and `resolve_stream_auth_user_optional` returns `None`.
+`resolve_stream_auth_user` also rejects a resolved user whose `tenant` does not
+match with `403 TENANT_MISMATCH` as a backstop:
 
 ```python
 from fast_domain.auth.streaming import resolve_stream_auth_user
