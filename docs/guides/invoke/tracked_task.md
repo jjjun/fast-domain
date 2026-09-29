@@ -52,12 +52,14 @@ API エンドポイントの使い方は [API ガイド](./api.md) を参照し�
 
 `config.tasks.enable_tracking = True` の場合、以下の動作をします：
 
-**CLI 実行**: `load_tasks_from_config()` が返す `TrackedExecutor` が `@task(track=True)` のタスクを `TaskLog` に保存する
+**CLI 実行**: invoke CLI が `TrackedExecutor` を使う場合に、`@task(track=True)` のタスクを `TaskLog` に保存する
+  - `TrackedExecutor` は `invoke.yaml` の `tasks.executor_class` で指定する（[CLI での Tracking の有効化](#cli-での-tracking-の有効化) 参照）
 
-**API 実行（同期）**: `execute_invoke_task()` が **全てのタスク** を `TaskLog` に保存する（`@task(api_enabled=True)` 対象）
+**API 実行（同期）**: `execute_invoke_task_in_subprocess()` が subprocess で実行し、**全てのタスク** を `TaskLog` に保存する（`@task(api_enabled=True)` 対象）
 
 **API 実行（非同期）**: `enqueue_invoke_task()` が `TaskLog` を `status=queued` で作成し、arq worker に委任する
   - 理由: 外部公開エンドポイントは監査・セキュリティのため常に記録
+  - 非同期実行の `TaskLog` は `enable_tracking` に関わらず作成される
 
 ## 基本設定
 
@@ -70,11 +72,30 @@ def hook_config(config):
 ```python
 # tasks.py
 from invoke import Program
-from fast_domain.invoke import load_tasks_from_config
+from fast_domain.invoke.loader import load_tasks_from_config
 
 result = load_tasks_from_config()
 ns = result.namespace if isinstance(result, Program) else result
 ```
+
+## CLI での Tracking の有効化
+
+invoke CLI は `tasks.py` から `namespace` だけを読み取り、自前の `Program` を作ります。
+`load_tasks_from_config()` が返す `Program` に設定された `TrackedExecutor` は CLI では使われません。
+CLI 実行を `TaskLog` に記録するには、project root の `invoke.yaml` で executor を指定します。
+
+```yaml
+# invoke.yaml
+tasks:
+  executor_class: fast_domain.invoke.executor.TrackedExecutor
+```
+
+- fast-domain 自身の repo は `invoke.yaml` でこの設定を持つため、CLI 実行が記録されます。
+  下流 project でも同じ設定が必要です。無いと `@task(track=True)` でも CLI 実行は記録されません。
+- 現状 `TrackedExecutor` は `config.tasks.enable_tracking` を参照しません。`invoke.yaml` で
+  指定している間は、`enable_tracking=False` でも `track=True` の task が記録されます。
+  CLI の記録を止める場合は `invoke.yaml` から `executor_class` を外してください。
+- API 実行（同期・非同期）は `invoke.yaml` に依存しません。
 
 ## track の意味
 
@@ -116,9 +137,30 @@ def backup(c):
 - `message`
 - `error_type`
 - `arq_job_id` — arq ジョブ ID（非同期実行時のみ）
+- `resource_keys` — task が宣言した resource lock key のリスト（[Resource locks](#resource-locks) 参照）
 - `option_json["traceback"]`
+- `has_error` — `to_dict()` / API レスポンスだけにある計算 field（DB column ではない）。
+  `status=error` または `error_type` があり、かつキャンセル marker が無い場合に `true`
 
 `message` には、設定次第で標準出力と標準エラーが入ります。
+
+### `option_json` の主な key
+
+- `traceback` — 失敗時の traceback
+- `result` — task の戻り値（`sanitize_task_result` を通した dict）
+- `output_truncation` — 切り詰めた stream（`stdout` / `stderr`）
+- `cancellation` — arq job の timeout または cancel で終了したときの marker
+  `{"cancelled": true, "timed_out": <bool>}`。`timed_out` は timeout 由来かどうかを示し、
+  timeout を宣言していない task にも書き込まれる
+- `timeout` — timeout で終了したときの `{"timed_out": true, "timeout_seconds": ...}`
+- `cancel_delivery_lag` — timeout を宣言した task が timeout 以外の cancel で終了したときの、
+  cancellation 配送の遅れの記録（`late_seconds` / `threshold_seconds` / `warned` など）。
+  `warned=true` は worker の event loop が詰まっていた可能性を示す
+
+`cancellation` marker 付きの log は、`has_error` と、health / triage の error 件数
+（`errors` / `error_log_ids`）から除外されます。worker のシャットダウン等による
+キャンセルを本物の失敗と区別するためです。timeout 由来（`timed_out=true`）で
+`error_type` が timeout 系の log は、health の `near_timeout` 判定の対象に残ります。
 
 `to_dict()` に含まれるため、既存の API クライアントとの後方互換性があります。
 
@@ -214,10 +256,12 @@ uses that default; set an explicit timeout for every path that supports one.
 
 ## 非同期実行の timeout と TaskLog
 
-invoke task bridge は同期 task を `asyncio.to_thread()` で実行します。
-Arq timeout や cancellation は await 側の失敗判定であり、同期関数本体を強制停止できるとは限りません。
+invoke task bridge は task 本体を subprocess で実行します。Arq の timeout や cancellation では、
+まず subprocess に cancellation を要請し、猶予後も終了しなければ process group ごと kill します
+（同期 API 実行の `config.tasks.sync_timeout_seconds` も同じ hard timeout です）。
+同期 task 本体は cooperative な cancellation を受け取れないため、kill 前に `finally` が
+実行される保証はありません（[Async task cancellation](#async-task-cancellation) 参照）。
 
-このため、timeout 後に別スレッド側の task が遅れて完了する可能性があります。
 TaskLog は一度 `success` または `error` の終端状態になった後、後続の runner によって別の終端状態へ戻されないよう保護されます。
 
 長時間 task は次の前提で設計してください。
@@ -232,11 +276,38 @@ TaskLog は一度 `success` または `error` の終端状態になった後、�
 `config.tasks.check_duplicate = True` の場合、同じ task の直近ログを見て重複実行を防ぎます。
 
 - 直近ログの `status` が `queued` または `running`
-- 同期実行: 対象プロセスが本当に生存しているか確認する
-- 非同期実行（`arq_job_id` 付き）: arq に委任済みのため、プロセス確認なしで重複として扱う
+- `pid` があり psutil が使える場合: プロセスが生存していれば重複として扱う。プロセスが無ければ
+  `StaleTaskProcess` として finalize し、再実行を許可する
+- それ以外で `arq_job_id` がある場合: Redis の arq job status を確認する。`deferred` /
+  `queued` / `in_progress` は重複として扱う。`complete` / `not_found` は `StaleArqJob` として
+  finalize し、再実行を許可する（判定できない status は重複として扱う）
+- `pid` も `arq_job_id` も無い場合: psutil が無ければ `block_without_psutil` に従い、
+  psutil があれば確認できないため重複として扱う
 
 この条件なら `TaskAlreadyRunningError` を発生させます。
 API 経由では `409 Conflict` として返されます。
+
+## Item-scoped tasks
+
+`@task(item_scoped=True)` は、同じ task を対象 item ごとに並行して enqueue してよいことを
+宣言します。呼び出し側は
+`fast_domain.invoke.service.enqueue_invoke_task_allowing_duplicate_task_log(task_name, **kwargs)`
+を使うと、`check_duplicate` による task 名単位の重複 TaskLog チェックを省略して enqueue できます。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(track=True, api_enabled=True, item_scoped=True)
+def sync_item(c, item_id: int):
+    ...
+```
+
+- `item_scoped=False`（既定）の task でこの関数を呼ぶと `ValueError` になります。
+- 省略されるのは task 名単位の重複チェックだけです。`resource=` による resource lock は
+  引き続き適用されます。
+- `POST /tasks/{task_name}/run` は通常の `enqueue_invoke_task()` を使うため、
+  `item_scoped=True` の task でも重複チェックが適用されます。
 
 ## psutil がない場合
 
