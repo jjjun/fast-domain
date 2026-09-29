@@ -1,3 +1,4 @@
+import datetime
 import sys
 import types
 from unittest.mock import Mock
@@ -118,6 +119,12 @@ def test_build_worker_settings_omits_poll_delay_when_env_unset(monkeypatch):
     worker_settings = build_worker_settings([], [])
 
     assert not hasattr(worker_settings, "poll_delay")
+
+
+def test_build_worker_settings_uses_utc_timezone():
+    worker_settings = build_worker_settings([], [])
+
+    assert worker_settings.timezone == datetime.timezone.utc
 
 
 def test_build_worker_settings_uses_configured_poll_delay(monkeypatch):

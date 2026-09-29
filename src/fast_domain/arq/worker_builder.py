@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import importlib
 import logging
 import os
@@ -134,6 +135,7 @@ def build_worker_settings(
         )
         cron_jobs = _build_cron_jobs(registry.cron_jobs, cron_enabled=cron_enabled)
         redis_settings = build_redis_settings()
+        timezone = datetime.timezone.utc
         on_startup = _errorlog_worker_startup if fast_domain_config.errorlog.enable else None
         on_shutdown = _errorlog_worker_shutdown if fast_domain_config.errorlog.enable else None
         # Without this, arq never checks its abort_jobs marker, so

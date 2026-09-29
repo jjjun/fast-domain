@@ -746,7 +746,7 @@ Their cron times are:
 - `assets.youtube.sync-thumbnails-failed`: 20:45
 - `assets.youtube.download-failed`: no default cron schedule
 
-`assets.purge` (not a failed variant) also has a cron: it runs daily at 19:15 with default arguments. fast-domain does not set a timezone for these schedules, so arq evaluates them in the worker's system timezone.
+`assets.purge` (not a failed variant) also has a cron: it runs daily at 19:15 with default arguments. fast-domain evaluates these schedules in UTC, independent of the worker host's system timezone.
 
 For create-time async verification, run the standard Arq worker entrypoint
 `fast_domain.arq.worker.WorkerSettings`.
