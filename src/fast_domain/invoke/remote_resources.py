@@ -179,6 +179,9 @@ class RemoteResourceOwnershipService:
             return False
         ownership.status = "released"
         ownership.released_at = datetime.now(timezone.utc)
+        # Sessions may run with autoflush=False; later populate_existing
+        # selects must not reload the still-held row over this change.
+        self.session.flush()
         return True
 
     def quarantine_task_log(self, task_log_id: int, reason: str) -> None:
@@ -196,6 +199,7 @@ class RemoteResourceOwnershipService:
         for ownership in records:
             ownership.status = "quarantined"
             ownership.quarantine_reason = reason
+        self.session.flush()
 
     def recover(
         self,

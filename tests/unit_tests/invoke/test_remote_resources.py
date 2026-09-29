@@ -1,12 +1,16 @@
 """Unit coverage for the fail-closed remote ownership service boundary."""
 
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
 
 from fast_domain.invoke.manager import TaskLogManager
-from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.models import RemoteResourceOwnership, TaskLog, TaskStatus
 from fast_domain.invoke.remote_resources import (
+    RemoteResourceClaim,
     RemoteResourceOwnershipError,
     RemoteResourceOwnershipService,
 )
@@ -76,3 +80,145 @@ def test_existing_ineligible_task_log_never_runs_body():
 def test_programmatic_acquire_rejects_invalid_keys(keys):
     with pytest.raises(ValueError, match="resource_keys"):
         RemoteResourceOwnershipService(None).acquire(keys)
+
+
+@pytest.fixture
+def ownership_engine():
+    engine = create_engine("sqlite://")
+    TaskLog.__table__.create(engine)
+    RemoteResourceOwnership.__table__.create(engine)
+    yield engine
+    engine.dispose()
+
+
+def _seed_held_ownership(engine, *, option_json, status="running"):
+    """Insert a TaskLog with a held ownership row, as create() leaves them."""
+    with Session(engine) as session, session.begin():
+        log = TaskLog(
+            task_name="remote",
+            status=status,
+            option_json={"resource_policy": "remote_fail_closed", **option_json},
+            resource_keys=["k"],
+        )
+        session.add(log)
+        session.flush()
+        session.add(
+            RemoteResourceOwnership(
+                resource_key="k",
+                policy="remote_fail_closed",
+                status="held",
+                token="t",
+                host_id="host",
+                pid=1,
+                task_log_id=log.id,
+                acquired_at=datetime.now(timezone.utc),
+                quarantine_reason="",
+            )
+        )
+        return log.id
+
+
+def _ownership_status(engine):
+    with Session(engine) as session:
+        return session.scalar(select(RemoteResourceOwnership.status))
+
+
+def test_release_then_quarantine_task_log_keeps_release_without_autoflush(
+    ownership_engine,
+):
+    task_log_id = _seed_held_ownership(
+        ownership_engine, option_json={"execution_claimed": True}
+    )
+
+    with Session(ownership_engine, autoflush=False) as session, session.begin():
+        service = RemoteResourceOwnershipService(session)
+        assert service.release(RemoteResourceClaim("k", "t")) is True
+        service.quarantine_task_log(task_log_id, "must not apply")
+
+    assert _ownership_status(ownership_engine) == "released"
+
+
+def test_quarantine_task_log_persists_without_autoflush(ownership_engine):
+    task_log_id = _seed_held_ownership(ownership_engine, option_json={})
+
+    with Session(ownership_engine, autoflush=False) as session, session.begin():
+        RemoteResourceOwnershipService(session).quarantine_task_log(
+            task_log_id, "left held"
+        )
+        assert (
+            session.execute(
+                select(RemoteResourceOwnership.status).execution_options(
+                    populate_existing=True
+                )
+            ).scalar_one()
+            == "quarantined"
+        )
+
+
+@pytest.fixture
+def no_autoflush_manager(monkeypatch, ownership_engine):
+    @contextmanager
+    def transaction():
+        with Session(ownership_engine, autoflush=False) as session, session.begin():
+            yield session
+
+    monkeypatch.setattr(TaskLogManager, "_get_db_session", staticmethod(transaction))
+    return TaskLogManager({"check_duplicate": False})
+
+
+@pytest.mark.parametrize(
+    ("option_json", "acknowledged", "status", "expected"),
+    [
+        ({"execution_claimed": True}, True, None, "released"),
+        ({"execution_claimed": False}, False, None, "released"),
+        ({"execution_claimed": True}, False, None, "quarantined"),
+        ({"execution_claimed": True}, True, "error", "quarantined"),
+    ],
+)
+def test_finalize_remote_ownership_without_autoflush(
+    no_autoflush_manager,
+    ownership_engine,
+    option_json,
+    acknowledged,
+    status,
+    expected,
+):
+    claims = {"resource_claims": {"k": "t"}}
+    task_log_id = _seed_held_ownership(
+        ownership_engine, option_json={**option_json, **claims}
+    )
+
+    no_autoflush_manager.finalize(
+        task_log_id, status=status, remote_acknowledged_completion=acknowledged
+    )
+
+    assert _ownership_status(ownership_engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("option_json", "expected"),
+    [
+        ({"execution_claimed": False}, "released"),
+        ({"execution_claimed": True}, "quarantined"),
+    ],
+)
+def test_stale_remote_log_finalization_without_autoflush(
+    ownership_engine, option_json, expected
+):
+    task_log_id = _seed_held_ownership(
+        ownership_engine,
+        option_json={**option_json, "resource_claims": {"k": "t"}},
+        status="queued",
+    )
+
+    def mark_error(log):
+        log.status = TaskStatus.error.value
+
+    with Session(ownership_engine, autoflush=False) as session, session.begin():
+        TaskLogManager._mark_stale_remote_fail_closed_log(
+            session, task_log_id, "queued", mark_error
+        )
+
+    assert _ownership_status(ownership_engine) == expected
+    with Session(ownership_engine) as session:
+        assert session.get(TaskLog, task_log_id).status == TaskStatus.error.value

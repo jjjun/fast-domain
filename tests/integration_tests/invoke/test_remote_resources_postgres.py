@@ -84,6 +84,20 @@ def manager(monkeypatch, postgres_schema):
     return TaskLogManager({"check_duplicate": False})
 
 
+@pytest.fixture
+def manager_no_autoflush(monkeypatch, postgres_schema):
+    """TaskLogManager on autoflush=False sessions, as repom configures them."""
+    factory = sessionmaker(bind=postgres_schema, autoflush=False)
+
+    @contextmanager
+    def transaction():
+        with factory.begin() as session:
+            yield session
+
+    monkeypatch.setattr(TaskLogManager, "_get_db_session", staticmethod(transaction))
+    return TaskLogManager({"check_duplicate": False})
+
+
 def recover(service, claim):
     return service.recover(
         resource_key=claim.resource_key,
@@ -244,6 +258,39 @@ def test_terminal_and_purge_preserve_ownership(
         session.delete(session.get(TaskLog, log_id))
     with factory() as session:
         assert session.scalar(select(RemoteResourceOwnership)).status == expected
+
+
+@pytest.mark.parametrize(
+    "create_status,acknowledged,final_status,expected",
+    [
+        ("running", True, None, "released"),
+        ("queued", False, None, "released"),
+        ("running", False, None, "quarantined"),
+        ("running", True, "error", "quarantined"),
+    ],
+)
+def test_finalize_ownership_without_autoflush(
+    manager_no_autoflush,
+    postgres_schema,
+    create_status,
+    acknowledged,
+    final_status,
+    expected,
+):
+    log_id = manager_no_autoflush.create(
+        "no-autoflush",
+        status=create_status,
+        resource_keys=("no-autoflush",),
+        resource_policy="remote_fail_closed",
+    )
+    manager_no_autoflush.finalize(
+        log_id, status=final_status, remote_acknowledged_completion=acknowledged
+    )
+    with sessionmaker(bind=postgres_schema)() as session:
+        row = session.scalar(select(RemoteResourceOwnership))
+        assert row.status == expected
+        if expected == "released":
+            assert row.quarantine_reason == ""
 
 
 def test_recovery_snapshot_and_stale_identity_cache(postgres_schema):
@@ -465,6 +512,44 @@ def test_stale_reconciliation_finalizes_remote_ownership(
     )
 
     assert "stale-remote" not in TaskLogManager.get_running_task_names()
+    with factory() as session:
+        assert session.get(TaskLog, log_id).status == "error"
+        assert (
+            session.scalar(select(RemoteResourceOwnership)).status
+            == expected_ownership_status
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_ownership_status"),
+    [("queued", "released"), ("running", "quarantined")],
+)
+def test_stale_reconciliation_finalizes_ownership_without_autoflush(
+    manager_no_autoflush,
+    postgres_schema,
+    monkeypatch,
+    status,
+    expected_ownership_status,
+):
+    import fast_domain.invoke.manager as manager_module
+
+    factory = sessionmaker(bind=postgres_schema)
+    log_id = manager_no_autoflush.create(
+        "stale-no-autoflush",
+        status=status,
+        resource_keys=("stale-no-autoflush",),
+        resource_policy="remote_fail_closed",
+    )
+    with factory.begin() as session:
+        session.get(TaskLog, log_id).arq_job_id = "missing-job"
+
+    monkeypatch.setattr(
+        manager_module,
+        "get_arq_job_statuses",
+        lambda job_ids: {job_id: "not_found" for job_id in job_ids},
+    )
+
+    assert "stale-no-autoflush" not in TaskLogManager.get_running_task_names()
     with factory() as session:
         assert session.get(TaskLog, log_id).status == "error"
         assert (
