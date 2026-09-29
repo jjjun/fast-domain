@@ -126,6 +126,24 @@ def test_serialize_asset_item_includes_content_url_for_file_backed_assets():
     assert data["visibility"] == AssetVisibility.PUBLIC.value
 
 
+def test_serialize_deleted_file_backed_asset_omits_content_url():
+    asset = make_test_asset_item(
+        id=13,
+        title="Deleted poster",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/deleted-poster.png",
+        size_bytes=123,
+        note="",
+        meta={},
+    )
+    asset.deleted_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
+
+    data = serialize_asset_item(asset)
+
+    assert data["content_url"] is None
+    assert asset.storage_path == "assets/general/deleted-poster.png"
+
+
 def test_serialize_youtube_asset_includes_thumbnail_content_url():
     requested_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
     started_at = datetime(2026, 4, 30, 1, 3, 3, tzinfo=timezone.utc)
@@ -217,6 +235,67 @@ def test_serialize_youtube_asset_thumbnail_content_url_none_when_no_path():
     assert data["download_progress_percent"] is None
     assert data["download_progress_stage"] is None
     assert data["download_progress_updated_at"] is None
+
+
+def test_serialize_deleted_youtube_asset_omits_media_content_urls():
+    asset = make_test_asset_item(
+        id=22,
+        title="Deleted YT video",
+        type=AssetType.YOUTUBE,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.deleted_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
+    asset.youtube = AssetItemYoutubeModel(
+        id=32,
+        asset_item_id=22,
+        video_id="deleted123",
+        youtube_url="https://www.youtube.com/watch?v=deleted123",
+        channel_name="Test",
+        duration_ms=30000,
+        thumbnail_url="https://img.youtube.com/vi/deleted123/hqdefault.jpg",
+        thumbnail_storage_path="assets/youtube/deleted-thumb.jpg",
+        download_storage_path="assets/youtube/deleted-download.mkv",
+        download_audio_storage_path="assets/youtube/deleted-audio.m4a",
+        download_video_storage_path="assets/youtube/deleted-video.mp4",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["thumbnail_content_url"] is None
+    assert data["download_content_url"] is None
+    assert data["download_audio_content_url"] is None
+    assert data["download_video_content_url"] is None
+    assert asset.youtube.thumbnail_storage_path == "assets/youtube/deleted-thumb.jpg"
+    assert asset.youtube.download_storage_path == "assets/youtube/deleted-download.mkv"
+    assert asset.youtube.download_audio_storage_path == "assets/youtube/deleted-audio.m4a"
+    assert asset.youtube.download_video_storage_path == "assets/youtube/deleted-video.mp4"
+
+
+def test_serialize_deleted_link_asset_omits_screenshot_content_url():
+    asset = make_test_asset_item(
+        id=23,
+        title="Deleted link",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+    )
+    asset.deleted_at = datetime(2026, 4, 30, 1, 2, 3, tzinfo=timezone.utc)
+    asset.link = AssetItemLinkModel(
+        id=33,
+        asset_item_id=23,
+        url="https://example.com",
+        screenshot_storage_path="assets/links/deleted-screenshot.png",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["screenshot_content_url"] is None
+    assert asset.link.screenshot_storage_path == "assets/links/deleted-screenshot.png"
 
 
 def test_serialize_asset_item_includes_source_field():

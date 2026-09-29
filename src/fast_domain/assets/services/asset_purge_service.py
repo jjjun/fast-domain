@@ -81,7 +81,7 @@ class AssetPurgeService:
             asset = self.asset_repo.get_by_id(
                 asset_id,
                 include_deleted=True,
-                options=SyncAssetItemRepository.type_detail_load_options(AssetType.YOUTUBE),
+                options=SyncAssetItemRepository.detail_load_options(include_tags=False),
             )
             if asset is None:
                 return AssetPurgeResult(asset_id=asset_id, status="already_purged")
@@ -148,6 +148,11 @@ class AssetPurgeService:
             for storage_path in download_paths:
                 if self._delete_single_file(storage_path):
                     file_deleted = True
+
+        # Delete link screenshot file
+        if asset.type == AssetType.LINK and asset.link and asset.link.screenshot_storage_path:
+            if self._delete_single_file(asset.link.screenshot_storage_path):
+                file_deleted = True
 
         return file_deleted
 

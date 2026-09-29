@@ -79,7 +79,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["thumbnail_url"] = asset.youtube.thumbnail_url
         data["thumbnail_content_url"] = (
             f"/media/assets/{asset.id}/thumbnail"
-            if asset.youtube.thumbnail_storage_path
+            if asset.deleted_at is None and asset.youtube.thumbnail_storage_path
             else None
         )
         data["thumbnail_sync_status"] = asset.youtube.thumbnail_sync_status
@@ -90,17 +90,17 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["download_arq_job_id"] = asset.youtube.download_arq_job_id
         data["download_content_url"] = (
             f"/media/assets/{asset.id}/download"
-            if asset.youtube.download_storage_path
+            if asset.deleted_at is None and asset.youtube.download_storage_path
             else None
         )
         data["download_audio_content_url"] = (
             f"/media/assets/{asset.id}/download/audio"
-            if asset.youtube.download_audio_storage_path
+            if asset.deleted_at is None and asset.youtube.download_audio_storage_path
             else None
         )
         data["download_video_content_url"] = (
             f"/media/assets/{asset.id}/download/video"
-            if asset.youtube.download_video_storage_path
+            if asset.deleted_at is None and asset.youtube.download_video_storage_path
             else None
         )
         data["download_requested_at"] = (
@@ -139,7 +139,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         data["site_check_http_status"] = asset.link.site_check_http_status
         data["screenshot_content_url"] = (
             f"/media/assets/{asset.id}/screenshot"
-            if asset.link.screenshot_storage_path
+            if asset.deleted_at is None and asset.link.screenshot_storage_path
             else None
         )
         data["screenshot_sync_status"] = asset.link.screenshot_sync_status

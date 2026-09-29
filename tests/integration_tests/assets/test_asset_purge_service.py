@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from tests.fixtures.assets import make_test_asset_item
@@ -149,3 +150,34 @@ def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):
     assert result.file_deleted is True
     assert audio_path.exists() is False
     assert video_path.exists() is False
+
+
+def test_purge_link_asset_deletes_screenshot_file(db_test, tmp_path):
+    screenshot_path = tmp_path / "assets" / "links" / "screenshot.png"
+    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+    screenshot_path.write_bytes(b"screenshot")
+
+    asset = make_test_asset_item(
+        title="link",
+        type=AssetType.LINK,
+        storage_path="",
+        size_bytes=0,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    db_test.add(
+        AssetItemLinkModel(
+            asset_item_id=asset.id,
+            url="https://example.com",
+            screenshot_storage_path="assets/links/screenshot.png",
+        )
+    )
+    asset.deleted_at = datetime.now() - timedelta(days=5)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    result = service.purge_asset(asset.id)
+
+    assert result.status == "purged"
+    assert result.file_deleted is True
+    assert screenshot_path.exists() is False
