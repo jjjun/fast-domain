@@ -29,6 +29,12 @@ Redis 起動や worker 運用導線は [Arq Integration](./arq_integration.md) �
 4. `registry.job(...)` / `registry.cron(...)` で定義を集約する
 5. builder が最終 `WorkerSettings` を作る
 
+builder は、解決された task package から `arq_random` の planner cron と遅延実行 job も登録します。
+組み込みの `tasks.cleanup-task-logs` は、その task package が解決されると UTC で毎日 12:06 に実行されます。
+`config.tasks.enable_stale_task_reconciliation` が有効な場合は、
+`tasks.reconcile-stale-task-logs` が 5 分ごとに実行されます。worker の cron は、
+ホストのタイムゾーンに関係なく UTC で評価されます。
+
 例:
 
 - `fast_domain.assets.arq.arq_defs`
@@ -61,7 +67,14 @@ def register_arq(registry):
 最小 API は次です。
 
 ```python
-registry.job(func, *, name=None, timeout=None, max_tries=None)
+registry.job(
+    func,
+    *,
+    name=None,
+    timeout=None,
+    max_tries=None,
+    scheduled_origin=False,
+)
 registry.cron(func, *, name=None, hour=None, minute=None, timeout=None, max_tries=None)
 ```
 
@@ -80,6 +93,7 @@ registry.job(send_mail_job, timeout=60, max_tries=3)
 - `name`: job 名。既定では関数名
 - `timeout`: Arq job timeout
 - `max_tries`: Arq retry 回数
+- `scheduled_origin`: `scheduled_origin=True` で登録した job は、cron を無効にして起動した worker から除外される
 
 ### `registry.cron(...)`
 
@@ -230,7 +244,8 @@ def nightly_cleanup(c):
 - `parameters`: 任意。task 引数として渡す dict
 
 長時間 cron task では `timeout` を明示してください。
-未指定時は Arq の既定 timeout / retry に依存します。
+`arq_cron` で `timeout` または `max_tries` を省略した場合は、まず `arq_job` の同じ設定値が使われます。
+各設定値が `arq_cron` と `arq_job` のどちらにもない場合に限り、Arq の既定値が使われます。
 
 ## invoke `@task(..., arq_job=...)`
 
@@ -286,16 +301,23 @@ invoke task 側の metadata は、worker build 時に自動で worker に載り�
 consumer project で最も現実的なのは、
 「queue-driven な job」と「運用用の定期 task」を同じ task package で併用する形です。
 
+invoke task は task package に置きます。`register_arq(registry)` は
+`config.get_arq_definition_packages()` が返す module に対してのみ呼び出され、task package に含まれるだけでは
+呼び出されません。definition module は、上記のように `config.arq.definition_packages` で設定します。
+
 ```python
+# my_project/tasks/maintenance.py
 from fast_domain.invoke import task
-
-
-async def rebuild_search_index_job(ctx, tenant_id: int):
-    ...
 
 
 @task(track=True, arq_cron={"hour": 2, "minute": 30})
 def cleanup_old_exports(c):
+    ...
+```
+
+```python
+# my_project/arq/arq_defs.py
+async def rebuild_search_index_job(ctx, tenant_id: int):
     ...
 
 
@@ -320,7 +342,6 @@ assets は、通常 job と task cron の責務分離の具体例です。
   - `verify_asset_job` を通常 Arq job として登録
 - [`src/fast_domain/assets/tasks/assets/`](../../../src/fast_domain/assets/tasks/assets/)
   - `assets.verify-failed`
-  - `assets.verify-stale`
 
 この split は次の考え方に基づきます。
 
@@ -330,15 +351,13 @@ assets は、通常 job と task cron の責務分離の具体例です。
 - `assets.verify-failed`
   - 定期メンテ処理
   - task cron に向いている
-- `assets.verify-stale`
-  - 定期メンテ処理
-  - task cron に向いている
 
 ## 現時点の制約
 
 - `arq_job` は invoke task の on-demand job metadata であり、通常 Arq job 全般の decorator ではない
 - `arq_cron` は invoke task の cron metadata であり、通常 Arq cron 全般の decorator ではない
-- `arq_defs` module 名は固定
+- `config.arq.definition_packages` には任意の dotted module path を指定でき、
+  `register_arq(registry)` は `config.get_arq_definition_packages()` で解決された module に対してのみ呼び出される
 - job 名の既定は関数名
 - 重複 job 名は fail-fast
 
@@ -365,6 +384,10 @@ cron を載せたい task package がそこに含まれていることを確認�
 
 invoke task package を `config.get_arq_task_packages()` から解決するため、
 invoke task cron を載せたいなら task package 側が解決対象に入る必要があります。
+
+`tasks.enable` は feature declaration が追加する組み込み task package の有効・無効を制御します。
+明示的に `config.tasks.task_packages` に設定した project package は引き続き解決されるため、
+`tasks.enable` が `false` でも、その package の invoke cron は登録されることがあります。
 
 ## 関連ガイド
 

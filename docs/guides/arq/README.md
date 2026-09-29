@@ -6,7 +6,8 @@
 2. Arq worker をどう起動するか
 3. アプリケーションから Redis pool / job enqueue をどう使うか
 
-この feature は `assets` の非同期検証処理と cron 実行を中心に運用されています。  
+この feature は `assets` の非同期検証や cron 実行に加え、invoke task の on-demand job、
+`arq_random` によるランダム実行、YouTube ダウンロード job のキャンセルも扱います。
 この README は入口だけを扱い、実装詳細や運用詳細は個別 guide に寄せます。
 
 ## 最初に読む資料

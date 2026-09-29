@@ -72,6 +72,15 @@ and deferred `arq_random` execution jobs that were already queued by a planner
 cron. API/on-demand jobs for tasks declared with `api_enabled=True` remain
 registered.
 
+invoke task `tasks.worker-start` では、`--worker-module` と `--cron-enabled` を指定して
+起動設定を上書きできます。例:
+
+```bash
+uv run invoke tasks.worker-start \
+  --worker-module my_project.arq.worker.WorkerSettings \
+  --cron-enabled false
+```
+
 ## worker の組み立て
 
 `fast_domain.arq.worker.WorkerSettings` は固定の巨大 class ではなく、
@@ -84,6 +93,12 @@ builder entrypoint です。
 2. 各 `arq_defs` の `register_arq(registry)` を呼ぶ
 3. `config.get_arq_task_packages()` から `arq_cron` 付き invoke task を自動登録する
 4. registry / builder で最終 `WorkerSettings` を生成する
+
+解決された task package から、`arq_random` の planner cron と、planner が登録する遅延実行 job も
+登録されます。`config.tasks.enable_stale_task_reconciliation` が有効な場合は、5 分ごとに実行する
+`tasks.reconcile-stale-task-logs` cron が追加されます。組み込みの `tasks.cleanup-task-logs` は、
+その task package が解決されると毎日 12:06 に実行されます。cron はホストのタイムゾーンに関係なく
+UTC で評価されます。
 
 この guide では「worker がどう動くか」の概要だけを扱います。
 `register_arq(registry)` や consumer project 側の拡張方法は
@@ -114,9 +129,6 @@ assets は、job と task cron の責務分離の具体例です。
   - 通常 Arq job のまま
 - `assets.verify-failed`
   - 失敗済みレコードの定期再確認
-  - invoke task + `arq_cron`
-- `assets.verify-stale`
-  - stale レコードの定期再確認
   - invoke task + `arq_cron`
 
 この split により、定期メンテ処理は task としても手動実行でき、
@@ -156,7 +168,8 @@ def nightly_cleanup(c):
     print("cleanup")
 ```
 
-未指定時は Arq の既定 timeout / retry に依存します。
+`arq_cron` で `timeout` または `max_tries` を省略した場合は、まず `arq_job` の同じ設定値が使われます。
+各設定値が `arq_cron` と `arq_job` のどちらにもない場合に限り、Arq の既定値が使われます。
 `arq_cron` は、各 scheduled run に task 引数として渡す任意の `parameters` dict も受け付けます。
 
 ### on-demand job（API 非同期実行）
@@ -193,9 +206,9 @@ def long_running_backup(c):
 未指定時は Arq の既定 timeout / retry に依存します。
 長時間 task を API async 実行する場合は、task ごとに `timeout` を明示してください。
 
-注意: invoke task bridge は同期 task を `asyncio.to_thread()` で実行します。
-Arq timeout は job の待機・失敗判定であり、同期関数本体を強制停止できるとは限りません。
-長時間 task は小さい batch に分割し、冪等性と再実行可能性を保つ設計にしてください。
+invoke task の本体は subprocess で実行され、設定した timeout は強制適用されます。
+timeout 到達時またはキャンセル時には停止要求を送り、猶予期間内に終了しなければ process group を
+kill します。長時間 task は小さい batch に分割し、冪等性と再実行可能性を保つ設計にしてください。
 
 ### 自動登録
 
@@ -204,6 +217,13 @@ worker build 時に `config.get_arq_task_packages()` を対象として cron / o
 
 worker 側の解決モデルや extension point の詳細は
 [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) に寄せます。
+
+### worker の追加設定
+
+YouTube ダウンロードのキャンセルに使う job 中断要求を Arq が検知できるよう、worker は
+`allow_abort_jobs = True` に設定します。error logging が有効な場合、`on_startup` でログ捕捉を開始し、
+`on_shutdown` で停止します。`FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS` を指定すると Arq の `poll_delay` を
+秒単位で上書きできます。未指定時は Arq の既定値が使われます。
 
 ## FastAPI 側での利用
 
