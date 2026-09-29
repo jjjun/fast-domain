@@ -171,8 +171,8 @@ wheels = [
 
 [[package]]
 name = "basekit"
-version = "0.6.0"
-source = { git = "https://github.com/jjjun/basekit.git?branch=main#e8d697b62b5b995c96a4de9bba2f07867e36b989" }
+version = "0.6.1"
+source = { git = "https://github.com/jjjun/basekit.git?branch=main#b0c05f9398f11ce514ae38132e319f584adb5e7d" }
 dependencies = [
     { name = "python-dotenv" },
 ]
