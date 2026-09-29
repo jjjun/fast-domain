@@ -134,7 +134,7 @@ FeatureDeclaration(
 
 **説明:**
 - ルーター: `fast_domain.invoke.api` （固定）
-- タスクパッケージ: `fast_domain.tasks` （固定）
+- タスクパッケージ: `fast_domain.tasks` / `fast_domain.invoke.tasks` （固定）
 - モデル位置: `fast_domain.invoke` パッケージ配下（固定）
 - 有効化: `config.tasks.enable == True`
 
@@ -212,6 +212,23 @@ FeatureDeclaration(
 - mount や lifecycle は `ai_lifespan`（`load_lifecycle_hooks` が `config.ai.enable`
   のときに登録）で処理される。詳細は [AI (MCP) Guide](../ai/README.md) を参照
 
+### `errorlog` - エラーログ機能
+
+```python
+FeatureDeclaration(
+    name="errorlog",
+    enabled_attr="errorlog.enable",
+    router_path_attr="errorlog.router_path",
+    model_locations=("fast_domain.errorlog",),
+)
+```
+
+**説明:**
+- ルーター: 動的に `config.errorlog.router_path` から取得（既定 `fast_domain.errorlog.api`）
+- モデル位置: 固定で `fast_domain.errorlog`
+- 有効化: `config.errorlog.enable == True`（既定は無効）
+- 詳細は [errorlog](../errorlog.md) を参照
+
 ## 🔄 解決メカニズム
 
 Feature Declaration システムは router / task / Arq definition / model の
@@ -224,36 +241,57 @@ Feature Declaration システムは router / task / Arq definition / model の
 **仕組み:**
 ```python
 def get_router_paths(self) -> list[str]:
-    """マージされた全ルーターパス（手動 + 機能自動 + 重複排除）"""
-    paths = list(self.router_paths) if self.router_paths else []
-    
-    for feature in DEFAULT_FEATURE_DECLARATIONS:
-        if not _is_feature_enabled(self, feature):
-            continue
-        
-        # Static: router_path から取得
-        if feature.router_path:
-            if feature.router_path not in paths:
-                paths.append(feature.router_path)
-        
-        # Dynamic: router_path_attr から取得
-        if feature.router_path_attr:
-            value = _resolve_attr_path(self, feature.router_path_attr)
-            if value and value not in paths:
+    return self._resolve_feature_paths(
+        self.router_paths,
+        static_field="router_path",
+        dynamic_field="router_path_attr",
+    )
+
+def _resolve_feature_paths(self, manual_values, *, static_field, dynamic_field):
+    paths = []
+
+    def add_paths(values):
+        # str はカンマ区切りで分割、list はそのまま。重複は先勝ちで除外
+        for value in normalize_paths(values):
+            if value not in paths:
                 paths.append(value)
-    
+
+    add_paths(manual_values)  # 手動設定を先に追加
+
+    for declaration in DEFAULT_FEATURE_DECLARATIONS:
+        if not self._is_feature_enabled(declaration):
+            continue
+
+        dynamic_attr = getattr(declaration, dynamic_field)
+        if dynamic_attr:
+            # *_attr を宣言している feature は dynamic 値だけを使う
+            add_paths(self._resolve_attr_path(dynamic_attr))
+        else:
+            # *_attr がない場合だけ static 値を使う
+            add_paths(getattr(declaration, static_field))
+
     return paths
 ```
 
 **使用例:**
 ```python
-# config.py で定義
+# config_hook.py で設定
 config.router_paths = ["myapp.routes"]
+config.allowed_package_prefixes.add("myapp.")  # router_paths の package を許可する
 
 # 実行時に呼び出し
 all_paths = config.get_router_paths()
 # → ["myapp.routes", "fast_domain.auth.api", "fast_domain.invoke.api", ...]
 ```
+
+> **注意: `allowed_package_prefixes` の追加が必要です。**
+> `discover_routers()` は `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）を
+> `basekit.discovery.import_from_packages` に渡し、範囲外の package は security 検証で
+> 例外になります。`load_routers()` はその例外を warning ログに出して `None` を返すため、
+> 範囲外の 1 package だけでなく、組み込み feature の router を含む**全ての router が
+> 登録されません**。fast-domain 自身の hook は `apply_model_settings()`
+> （`config_hooks/model.py`）で `src.` / `repom.` / `fast_domain.` を追加しています。
+> 下流 project の hook では、`router_paths` に使う prefix を自分で追加してください。
 
 ### 2. `config.get_task_packages()` - タスク解決
 
@@ -262,65 +300,49 @@ all_paths = config.get_router_paths()
 **仕組み:**
 ```python
 def get_task_packages(self) -> list[str]:
-    """マージされた全タスクパッケージ（手動 + 機能自動 + 重複排除）"""
-    packages = []
-    
-    # 手動設定を先に追加
-    if self.tasks and self.tasks.task_packages:
-        if isinstance(self.tasks.task_packages, str):
-            packages.append(self.tasks.task_packages)
-        else:
-            packages.extend(self.tasks.task_packages)
-    
-    # 機能から自動追加
-    for feature in DEFAULT_FEATURE_DECLARATIONS:
-        if not _is_feature_enabled(self, feature):
-            continue
-        
-        # Static: task_packages から取得
-        if feature.task_packages:
-            for pkg in feature.task_packages:
-                if pkg not in packages:
-                    packages.append(pkg)
-        
-        # Dynamic: task_packages_attr から取得
-        if feature.task_packages_attr:
-            value = _resolve_attr_path(self, feature.task_packages_attr)
-            if value:
-                if isinstance(value, str):
-                    if value not in packages:
-                        packages.append(value)
-                else:
-                    for pkg in value:
-                        if pkg not in packages:
-                            packages.append(pkg)
-    
-    return packages
+    return self._resolve_feature_paths(
+        self.tasks.get_task_packages(),  # normalize_paths(config.tasks.task_packages)
+        static_field="task_packages",
+        dynamic_field="task_packages_attr",
+    )
 ```
+
+手動設定の収集と feature ごとの解決は `get_router_paths()` と同じ
+`_resolve_feature_paths()` です。`task_packages` は str でも list でも指定でき、
+str はカンマ区切りで分割されます。
 
 **使用例:**
 ```python
 # config_hook.py で設定
 config.tasks.enable = True
 config.tasks.task_packages = "myapp.tasks"
+# task loader は myapp. を組み込みで許可するため、この例では任意。
+# 組み込み prefix 外の package や router_paths にも使う prefix では必須
+config.allowed_package_prefixes.add("myapp.")
 
 # 実行時に呼び出し
 all_packages = config.get_task_packages()
 # → ["myapp.tasks", "fast_domain.tasks", "fast_domain.invoke.tasks", ...]
 ```
 
+> **注意:** task loader は組み込み prefix（`fast_domain.` / `src.` / `app.` /
+> `myapp.` / `tasks` / `tests.`）と `config.allowed_package_prefixes` の和集合で
+> package を検証し、どちらにも合わない package は例外になって task が読み込まれません。
+
 ### 3. `config.get_model_locations()` - モデル位置解決
 
 **目的:** マージされた全モデル位置を取得
 
 **仕組み:**
-`get_router_paths()` と `get_task_packages()` と同じパターンです。
+`get_router_paths()` と `get_task_packages()` と同じ `_resolve_feature_paths()` を使います
+（`get_arq_definition_packages()` も同様です）。
 
 **使用例:**
 ```python
 # 実行時に呼び出し
 all_locations = config.get_model_locations()
-# → ["fast_domain.auth", "fast_domain.invoke", "fast_domain.info.models", ...]
+# → ["fast_domain.auth", "fast_domain.invoke", "fast_domain.assets", ...]
+# info は model_locations を宣言しないため、有効でも含まれない
 ```
 
 ## 📊 マージ規則の詳細
@@ -339,7 +361,8 @@ all_locations = config.get_model_locations()
 ┌─────────────────────────────────────┐
 │ Feature Declaration から自動追加     │
 │ (enabled なもののみ)                 │
-│ static + dynamic 値を合算            │
+│ *_attr 宣言あり: dynamic 値のみ     │
+│ *_attr 宣言なし: static 値          │
 └────────────┬────────────────────────┘
              │
              ▼
@@ -353,6 +376,12 @@ all_locations = config.get_model_locations()
      結果の配列を返却
 ```
 
+### static と dynamic の優先
+
+feature ごとに、`*_attr`（`router_path_attr` など）が宣言されていれば dynamic 値**だけ**を使い、
+static 値（`router_path` など）は参照しません。dynamic 値が `None` や空でも static には
+フォールバックしません。static 値は `*_attr` が宣言されていない場合にだけ使われます。
+
 ### マージ順序の保証
 
 **保証:**
@@ -364,6 +393,7 @@ all_locations = config.get_model_locations()
 ```python
 # 設定
 config.router_paths = ["myapp.routes", "shared.routes"]
+config.allowed_package_prefixes.update({"myapp.", "shared."})  # router_paths の package を許可
 config.auth.enable = True        # router_path = "fast_domain.auth.api"
 config.tasks.enable = True       # router_path = "fast_domain.invoke.api"
 config.assets.enable = False     # 無効 → 追加されない
@@ -415,12 +445,15 @@ FeatureDeclaration(
 
 ### ステップ 2: Config クラスに対応フィールドを追加
 
-Dynamic Route を使う場合、`src/fast_domain/config.py` の対応するクラスにフィールドを追加します。
+Dynamic Route を使う場合、feature ごとの sub-config（`src/fast_domain/<feature>/config.py`）に
+フィールドを追加します。`FastDomainConfig`（`src/fast_domain/config.py`）はその sub-config を
+field として保持します。
 
 **例: `assets` 機能の場合**
 ```python
+# src/fast_domain/assets/config.py
 @dataclass
-class AssetsConfig:
+class AssetConfig:
     enable: bool = False
     router_path: str = "..."      # dynamic router_path_attr で参照される
     task_packages: str | list[str] | None = None  # dynamic task_packages_attr で参照される
@@ -476,13 +509,19 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
 ### 2. ReportingConfig をコンフィグに追加
 
 ```python
-# src/fast_domain/config.py
+# src/fast_domain/reporting/config.py
 
 @dataclass
 class ReportingConfig:
     """Reporting 機能の設定"""
     enable: bool = field(default=False)
     # 必要に応じて他のフィールドを追加
+```
+
+```python
+# src/fast_domain/config.py
+
+from fast_domain.reporting.config import ReportingConfig
 
 @dataclass
 class FastDomainConfig:
@@ -507,6 +546,7 @@ def hook_config(config):
 ```
 src/fast_domain/reporting/
 ├── __init__.py
+├── config.py          # ReportingConfig
 ├── routes.py          # ルーター定義
 ├── models.py          # モデル定義
 └── tasks/
@@ -554,6 +594,18 @@ FeatureDeclaration(
 )
 ```
 
+### Q: `router_paths` を設定したのに router が 1 つも登録されない
+
+**A:** `router_paths` の package が `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）の
+範囲外だと、`discover_routers()` が例外を送出し、`load_routers()` が warning ログ
+（`Failed to load routers: ...`）だけを出して `None` を返します。組み込み feature を含む
+全ての router が登録されなくなるため、hook で prefix を追加してください。
+
+```python
+config.router_paths = ["myapp.routes"]
+config.allowed_package_prefixes.add("myapp.")
+```
+
 ### Q: 重複排除が動作していない
 
 **A:** リストを比較する際、順序と値が完全に一致する必要があります。
@@ -561,6 +613,7 @@ FeatureDeclaration(
 ```python
 # NG: 重複する値
 config.router_paths = ["myapp.routes", "fast_domain.auth.api"]
+config.allowed_package_prefixes.add("myapp.")
 # とFeatureDeclaration で "fast_domain.auth.api" も宣言されていると...
 config.get_router_paths()
 # → ["myapp.routes", "fast_domain.auth.api"]  # 後の "fast_domain.auth.api" は除外される
@@ -573,4 +626,4 @@ config.get_router_paths()
 
 ---
 
-**最終更新:** 2026-03-27
+**最終更新:** 2026-09-29

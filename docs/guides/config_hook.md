@@ -118,6 +118,33 @@ hook では shared root と split root のどちらも構成できます。
 
 最終的な挙動を確認したい場合は、生値ではなく `get_*` メソッドの結果で判断してください。
 
+### router / task package の許可 prefix
+
+`config.router_paths` / `config.tasks.task_packages` に指定する package は、
+`config.allowed_package_prefixes`（既定 `{"fast_domain."}`）のいずれかで始まる必要があります。
+範囲外の package を指定するときは、hook で prefix を追加してください。
+
+```python
+def hook_config(config):
+    config.router_paths = ["myapp.routes"]
+    config.allowed_package_prefixes.add("myapp.")
+    return config
+```
+
+追加を忘れた場合の挙動:
+
+- router: `discover_routers()` が `basekit.discovery.import_from_packages` の
+  security 検証で例外を送出します。`load_routers()` はこの例外を warning ログに出すだけで
+  `None` を返すため、範囲外の 1 package だけでなく、組み込み feature の router を含む
+  **全ての router が登録されません**。
+- task: invoke loader は組み込み prefix（`fast_domain.` / `src.` / `app.` / `myapp.` /
+  `tasks` / `tests.`）と `config.allowed_package_prefixes` の和集合で検証します。
+  どちらにも合わない package を指定すると例外を送出し、task が読み込まれません。
+
+fast-domain 自身の `apply_model_settings()`（`config_hooks/model.py`）は
+`src.` / `repom.` / `fast_domain.` を追加します。下流 project の hook がこの helper を
+呼ばない場合は、自前で prefix を追加してください。
+
 ## 中間 service のポリシー
 
 upload 系 service では、`upload_kind` と `group` の意味を service 側で解釈します。
@@ -128,6 +155,7 @@ upload 系 service では、`upload_kind` と `group` の意味を service 側�
 ```python
 def hook_config(config):
     config.router_paths = ["src.routes"]
+    config.allowed_package_prefixes.add("src.")  # 未許可だと全 router が登録されない
     config.lifecycle_hooks.append("src.db:database_lifespan")
     config.server_port = 9000
     config.files.upload_path = "/app/shared_uploads"
@@ -211,13 +239,18 @@ depending on development defaults.
 
 ```python
 def hook_config(config):
-    config.exec_env = "production"
+    config.exec_env = "prod"
     config.docs_url = None
     config.redoc_url = None
     config.openapi_url = None
     config.cors_allow_origins = ["https://app.example.com"]
     return config
 ```
+
+Use `"prod"` for `exec_env`. basekit's `Config.log_level` returns `INFO` only when
+`exec_env == "prod"`, so `"production"` keeps `DEBUG` logging even though the auth
+and repom task production checks treat both spellings as production. Set the
+`LOG_LEVEL` environment variable to override the level explicitly.
 
 Relevant settings:
 
@@ -251,10 +284,12 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY` | `config.uvicorn_limit_concurrency` | Bound concurrent accepted connections/tasks before fd pressure wedges the worker. When unset, `apply_server_env_overrides()` derives `floor(RLIMIT_NOFILE soft limit * 0.5)`, clamped to `[128, 8192]`, on platforms that expose `RLIMIT_NOFILE` |
 | `FAST_DOMAIN_UVICORN_BACKLOG` | `config.uvicorn_backlog` | Tune the socket listen backlog for the deployment's traffic and kernel limits |
 | `FAST_DOMAIN_YOUTUBE_API_KEY` | `config.assets.youtube_api_key` | Inject a YouTube API key from CI/CD or deployment secrets |
-| `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` | `config.assets.youtube_download_po_token_provider_enabled` | Enable the optional bgutil HTTP PO Token provider |
+| `FAST_DOMAIN_AUTH_SECRET_KEY` | `config.auth.secret_key` | Inject the HMAC secret for password-reset and verification tokens. Required even under RS* JWT algorithms, which sign with the key files but not this secret. Applied only when `config.package_name == "fast_domain"`; an empty value is ignored |
+| `FAST_DOMAIN_INITIAL_ADMIN_PASSWORD` | `config.auth.default_admin_password` | Seed the initial admin for `create-admin` and the runtime E2E harness. Defaults to `None`, and the literal `admin123` is rejected. Same `package_name` scope and empty-value rule as `FAST_DOMAIN_AUTH_SECRET_KEY` |
+| `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` | `config.assets.youtube_download_po_token_provider_enabled` | Enable the optional bgutil HTTP PO Token provider. Accepts `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off`; any other value raises `ValueError` |
 | `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` | `config.assets.youtube_download_po_token_provider_base_url` | Set the provider's local HTTP base URL |
 | `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` | `config.assets.purge_retention_days` | Shorten purge retention in disposable verification environments. `0` is intended for throwaway environments |
-| `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` | `config.assets.external_fetch_proxy_required` | Fail closed when no proxy is configured. Truthy values are `1`, `true`, `yes`, `on`; unset leaves the hook-set value alone |
+| `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` | `config.assets.external_fetch_proxy_required` | Fail closed when no proxy is configured. Truthy values are `1`, `true`, `yes`, `on`; falsy values are `0`, `false`, `no`, `off`; any other value raises `ValueError`. Unset or empty leaves the hook-set value alone |
 | `FAST_DOMAIN_EGRESS_ASSETS_PROXY_URL` | `config.egress.profiles["assets"].proxy_url` | Configure the assets egress profile without ambient proxy variables |
 | `FAST_DOMAIN_EGRESS_ASSETS_PROXY_REQUIRED` | `config.egress.profiles["assets"].proxy_required` | Require the configured assets proxy |
 | `FAST_DOMAIN_EGRESS_AUTH_PROXY_URL` | `config.egress.profiles["auth"].proxy_url` | Configure the auth egress profile explicitly |
@@ -289,14 +324,22 @@ Called helpers:
 | `SQLALCHEMY_POOL_TIMEOUT` | `config.db_pool_timeout` | Set seconds to wait for a pooled connection before timeout |
 | `SQLALCHEMY_POOL_RECYCLE` | `config.db_pool_recycle` | Recycle pooled connections after this many seconds. `-1` disables recycle |
 | `SQLALCHEMY_POOL_PRE_PING` | `config.db_pool_pre_ping` | Enable or disable connection liveness checks before checkout |
+| `SQLALCHEMY_HIDE_PARAMETERS` | `config.sqlalchemy_hide_parameters` | Hide bound parameters in SQLAlchemy logs and error messages (repom default: `true`) |
 | `POSTGRES_USER` | `config.postgres.user` | Inject the PostgreSQL user |
 | `POSTGRES_PASSWORD` | `config.postgres.password` | Inject the PostgreSQL password from secrets |
 | `POSTGRES_HOST` | `config.postgres.host` | Switch to an external PostgreSQL host |
-| `POSTGRES_PORT` | `config.postgres.port` | Switch the PostgreSQL port |
+| `REPOM_POSTGRES_DB` | `config.postgres.database` | Switch the PostgreSQL database name |
+| `POSTGRES_PORT` | `config.postgres.port` | Override fast-domain PostgreSQL local default (`25434`) |
+| `POSTGRES_HOST_PORT` | `config.postgres.container.host_port` | Switch the host port published by the PostgreSQL Docker container |
+| `POSTGRES_EXPOSE_TO_LAN` | `config.postgres.container.expose_to_lan` | Expose the PostgreSQL container to the LAN |
 | `PGADMIN_DEFAULT_EMAIL` | `config.pgadmin.email` | Inject the pgAdmin login email |
 | `PGADMIN_DEFAULT_PASSWORD` | `config.pgadmin.password` | Inject the pgAdmin login password from secrets |
+| `PGADMIN_HOST_PORT` | `config.pgadmin.container.host_port` | Switch the host port published by the pgAdmin Docker container |
+| `PGADMIN_EXPOSE_TO_LAN` | `config.pgadmin.container.expose_to_lan` | Expose the pgAdmin container to the LAN |
 | `REDIS_HOST` | `config.redis.host` | Switch to an external Redis host |
 | `REDIS_PORT` | `config.redis.port` | Override fast-domain Redis local default (`26381`) |
+| `REDIS_HOST_PORT` | `config.redis.container.host_port` | Switch the host port published by the Redis Docker container |
+| `REDIS_EXPOSE_TO_LAN` | `config.redis.container.expose_to_lan` | Expose the Redis container to the LAN |
 | `REDIS_PASSWORD` | `config.redis.password` | Inject the Redis password from secrets |
 | `REDIS_DB` | `config.redis.database` | Switch the Redis DB index |
 | `SQLITE_DB_PATH` | `config.sqlite.db_path` | Switch the SQLite database directory |
@@ -367,7 +410,13 @@ SQLALCHEMY_POOL_PRE_PING=true
 - `FAST_DOMAIN_ARQ_CRON_ENABLED` is a worker launch flag read by the Arq worker
   builder, not a config hook runtime override. Use `tasks.worker-start` or
   `tasks.worker-start-no-cron` for normal operation.
+- `FAST_DOMAIN_DISABLE_RELOAD` is read by `fast_domain.run`, not by the config hook.
+  uvicorn auto-reload runs only when `config.exec_env == "dev"`; set
+  `FAST_DOMAIN_DISABLE_RELOAD` to `1`/`true`/`yes`/`on` to turn it off there too.
 - repom runtime env overrides are applied only when `config.package_name == "repom"`.
+- The repom table above lists every variable read by the repom helpers called in
+  `_apply_repom_env_overrides()`. Each helper's docstring under
+  `submod/repom/repom/config_hooks/` is the source of truth when repom adds more.
 - Docker auto-start is not disabled automatically from `DATABASE_URL`, `POSTGRES_HOST`, or `REDIS_HOST`.
   Use the explicit `FAST_DOMAIN_*_DOCKER_AUTO_START` env variables when external infrastructure should be used.
 - Downstream projects that need the same repom env behavior should call the same repom helpers from their own `hook_config()` or `config_hooks/` helpers.
@@ -398,6 +447,19 @@ def hook_config(config):
 
 See [PostgreSQL / pgAdmin Docker](./postgres_docker.md).
 
+## hook_config_runtime_check
+
+`fast_domain.config_hook:hook_config_runtime_check` は、SQLite で standalone 実行する
+runtime check 用の hook です。`hook_config()` を呼んだ後で次を上書きします。
+
+- `fast_domain`: `assets.enable = True`、`tasks.enable = False`、`arq.enable = False`、
+  PostgreSQL / Redis の Docker auto-start を無効化し、`model_locations` を再解決する
+- `repom`: `db_type = "sqlite"`、pgAdmin container を無効化する
+
+通常の `CONFIG_HOOK` の代わりに指定して使います。asset runtime check は、通常の
+project hook が有効なときにこの hook を既定にします
+（[Assets Testing](./testing/assets_testing.md) を参照）。
+
 ## fast-domain 組み込み apply helper（config_hooks/）
 
 `src/fast_domain/config_hooks/` には、`hook_config()` が内部で呼び出す apply helper が
@@ -409,9 +471,10 @@ src/fast_domain/
 ├── config_hook.py          # hook_config() の入口。CONFIG_HOOK の指定先
 └── config_hooks/
     ├── __init__.py         # 空。再エクスポートは置かない
-    ├── auth.py             # apply_auth_rs256_config
+    ├── auth.py             # apply_auth_rs256_config / apply_auth_env_overrides
     ├── assets.py           # apply_asset_env_overrides
     ├── docker_autostart.py # apply_docker_autostart_env_overrides
+    ├── egress.py           # apply_egress_env_overrides
     ├── model.py            # apply_model_settings
     └── server.py           # apply_server_env_overrides
 ```
@@ -421,8 +484,10 @@ src/fast_domain/
 | ファイル | 関数 | 概要 |
 |---|---|---|
 | `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | `fast_domain.auth.ops.apply_rs256_key_files()` で RS256 鍵ファイルを読み込み、存在すれば auth 設定を適用する |
-| `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` を環境変数から上書きする |
+| `config_hooks/auth.py` | `apply_auth_env_overrides(config)` | `FAST_DOMAIN_AUTH_SECRET_KEY` / `FAST_DOMAIN_INITIAL_ADMIN_PASSWORD` を環境変数から `config.auth.secret_key` / `config.auth.default_admin_password` に反映する。`config.package_name == "fast_domain"` のときだけ呼ばれる |
+| `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` / `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` / `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` の 5 つを環境変数から上書きする |
 | `config_hooks/docker_autostart.py` | `apply_docker_autostart_env_overrides(config)` | Docker auto-start と timeout を環境変数から上書きする |
+| `config_hooks/egress.py` | `apply_egress_env_overrides(config)` | `FAST_DOMAIN_EGRESS_{ASSETS,AUTH}_PROXY_URL` / `FAST_DOMAIN_EGRESS_{ASSETS,AUTH}_PROXY_REQUIRED` を環境変数から `config.egress.profiles` に反映する |
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
 | `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` and `FAST_DOMAIN_UVICORN_*` runtime overrides |
 
@@ -446,9 +511,9 @@ src/<project>/
 基本ルール:
 
 - `CONFIG_HOOK` の指定先は `<project>.config_hook:hook_config` のまま変えない
-- `hook_config()` は orchestrator として実行順序・`config.init()` 呼び出しを一手に担う
+- `hook_config()` は orchestrator として実行順序を一手に担う。`config.init()` は hook から呼ばない（`fast_domain.config` が `get_config_from_hook()` の後に実行する）
 - `config_hooks/` の helper から `project.config` / `project.config_hook` を import しない（循環防止）
 - `__init__.py` は空のままにする（再エクスポートを置かない）
 - router path / task package / model location など一覧性が重要な設定は無理に切り出さなくてよい
 
-Last updated: 2026-05-09
+Last updated: 2026-09-29
