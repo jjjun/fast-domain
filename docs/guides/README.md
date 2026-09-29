@@ -3,6 +3,7 @@
 ## Production
 
 - [Production Guide](./production.md)
+- [Security Check Guide](./security_check.md)
 - [Dependency Audit Guide](./dependency_audit.md)
 - [Installation Extras](./installation.md)
 - [Migrations Guide](./migrations.md)
@@ -116,6 +117,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Logging Guide](./logging_guide.md)
 - [Error Log Guide](./errorlog.md)
 - [Exception Handler Guide](./exception_handlers.md)
+- [SSE Guide](./sse.md)
 
 ### repom から移管された Web 層ヘルパー (BaseModelAuto / FilterParams / order_by) を触るとき
 
@@ -150,4 +152,4 @@ build_order_by_query_depends）は repom にはなく、[repom bridge layer Guid
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
 - 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
 
-Last updated: 2026-09-01
+Last updated: 2026-09-29

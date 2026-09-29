@@ -205,6 +205,17 @@ their network behavior evolve independently of the guarded HTTP transport.
 Host allowlists and network policy are still part of the production SSRF
 baseline, not optional hardening.
 
+## Security Checks
+
+`fast_domain.security_check` can verify many of the settings above from code.
+fast-domain ships no invoke task or CLI for it: a consumer project calls
+`get_builtin_security_checks()`, `get_configured_security_checks(config)`, and
+`run_security_checks()` from its own script or CI step, then decides how to react
+to `FAIL` results. Project-specific checks are registered through
+`config.security_check.check_packages`. See the
+[Security Check Guide](./security_check.md) for the API, the result format, and
+the built-in checks.
+
 ## Dependency Audit
 
 Run [Dependency Audit Guide](./dependency_audit.md) before release and against
