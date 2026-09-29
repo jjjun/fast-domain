@@ -7,7 +7,7 @@
 新規データが多い時間帯は新規に多くの枠を割り当て、少ない時間帯は stale で補填します。
 枠配分をコード側で管理するため、データ量の変動に関係なく `limit` 内で安定した処理量を維持できます。
 
-assets の maintenance service では、直接 `fetch_balanced()` を呼ばず、原則として `BalancedBatchMixin` を使います。
+assets の maintenance service では、直接 `fetch_balanced()` を呼ばず、原則として `BalancedBatchMixin` を使います。ただし `check_sites_balanced()` と `sync_thumbnails_balanced()` は、並列度設定が 1 より大きいとき `fetch_balanced()` を直接呼びます（後述の「fast-domain 内での利用」を参照）。
 
 ---
 
@@ -70,7 +70,7 @@ class MyService(BalancedBatchMixin[MyModel, MyResult]):
 |------|------|
 | 新規が `new_quota` 丁度 | `limit // 2` 件の新規 + 残り枠の stale |
 | 新規が `new_quota` 未満 | 余った枠をすべて stale で補填 |
-| 新規が `limit` を満たした | stale は呼ばれない |
+| 新規が `limit` を満たした | stale は呼ばれない。`new_fn` は `new_quota` 件までしか返さないため、実際に起こるのは `limit = 1` のときだけ |
 | stale が存在しない | 新規のみで返す（不足分は補填しない） |
 | `limit = 1` | `new_quota = 1`、新規 1 件を試みる |
 
@@ -97,19 +97,23 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         item: AssetItemLinkModel,
         *,
         force: bool = False,
+        source: str = "manual",
     ) -> SiteCheckResult:
-        return self._check_link_model(item, force=force)
+        return self._check_link_model(item, force=force, source=source)
 
     def check_sites_balanced(
         self,
         *,
         limit: int,
         force: bool = False,
+        source: str = "manual",
     ) -> list[SiteCheckResult]:
-        return self.process_balanced(limit=limit, force=force)
+        return self.process_balanced(limit=limit, force=force, source=source)
 ```
 
-`AssetVerificationService` は候補が model ではなく asset ID のため、`BalancedBatchMixin[int, AssetVerificationResult]` として実装します。`source` のような追加 context は `process_balanced(..., source=source)` から `_process_one()` へ渡します。
+このサンプルは並列度が 1 以下のときの経路です。実際の `check_sites_balanced()` と `sync_thumbnails_balanced()` は、並列度設定（`site_check_parallelism` / `thumbnail_sync_parallelism`）が 1 より大きい場合、`process_balanced()` を経由せず `fetch_balanced()` を直接呼んで候補をまとめて取得し、並列処理用の経路（`_check_link_models()` / `_sync_thumbnail_models()`）に渡します。`sync_screenshots_balanced()` と `verify_assets_balanced()` は常に `process_balanced()` を使います。
+
+`AssetVerificationService` は候補が model ではなく asset ID のため、`BalancedBatchMixin[int, AssetVerificationResult]` として実装します。`YoutubeThumbnailSyncService` も同様に ID ベース（`BalancedBatchMixin[int, ThumbnailSyncResult]`）で、`_process_one()` が ID から model を読み込み直します。`source` のような追加 context は `process_balanced(..., source=source)` から `_process_one()` へ渡します。
 
 ```python
 class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult]):
@@ -138,7 +142,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
 
 ## Task からの呼び出し
 
-公開 maintenance task の既定 `mode` は `balanced` です。
+`assets.verify` / `assets.link.check-sites` / `assets.link.sync-screenshots` / `assets.youtube.sync-thumbnails` の既定 `mode` は `balanced` です。`assets.youtube.download` は例外で、既定 `mode="new"` であり、受け付ける `mode` は `new` / `failed` / `all` のみです（`balanced` と `stale` は指定できません）。
 
 ```python
 @task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
@@ -153,13 +157,19 @@ def sync_thumbnails(
     parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
-        return _execute_sync_youtube_thumbnails(asset_ids=parsed_ids, mode="all", force=force)
+        return _execute_sync_youtube_thumbnails(
+            asset_ids=parsed_ids,
+            mode="all",
+            force=force,
+            source="api",
+        )
 
     if parsed_mode == "balanced":
         return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
     return _execute_sync_youtube_thumbnails(mode=parsed_mode, limit=limit, force=force)
 ```
 
+`asset_ids` 指定時だけ `source="api"` を渡し、balanced / selector 経路は `_execute_*` の既定 `source="cron"` を使います。
 `mode="new"`, `mode="stale"`, `mode="all"`, `mode="failed"` を明示した場合は balanced ではなく通常の selector 経路を使います。
 failed retry 用の定期実行は、引き続き `*-failed` task を使います。
 

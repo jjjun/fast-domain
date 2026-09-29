@@ -82,6 +82,13 @@ Expected behavior:
 
 Use this API for CRUD, tagging, and operational management.
 
+Thumbnails and screenshots can also be uploaded by hand:
+`PUT` / `DELETE /assets/youtubes/{id}/thumbnail` and
+`PUT` / `DELETE /assets/links/{id}/screenshot`. An upload enforces the
+`thumbnail_*` / `screenshot_*` format and size settings and sets the sync status
+to `manual`; a delete resets it to `none`. See
+[API And Lifecycle](./api_and_lifecycle.md).
+
 ### Media Delivery API
 
 Base path:
@@ -170,11 +177,13 @@ dirty, or deleted entries. A pending change therefore survives a repository
 re-read and is persisted by the following `commit()`.
 
 The asset repositories apply `populate_existing=True` in `_base_select()`. That
-is not optional. Every asset relationship is declared `lazy="noload"`, so a read
-without eager-load `options` leaves the relationship populated as `None` rather
-than unloaded. Re-reading the same row with `detail_load_options()` would then be
-a no-op without `populate_existing`, and the eager load would silently return
-nothing. This is why the flag was introduced alongside the explicit load options.
+is not optional. Every relationship declared on `AssetItemModel` is
+`lazy="noload"` (the `asset_item` back-references on the link and YouTube detail
+models use `lazy="selectin"`), so a read without eager-load `options` leaves the
+relationship populated as `None` rather than unloaded. Re-reading the same row
+with `detail_load_options()` would then be a no-op without `populate_existing`,
+and the eager load would silently return nothing. This is why the flag was
+introduced alongside the explicit load options.
 
 repom sessions default to `autoflush=False`, so the repository must explicitly
 flush before its `populate_existing` query. Without that flush, the query would
@@ -370,11 +379,17 @@ Three stores describe one download, and each answers a different question:
 | Store | Question | Lifetime |
 | --- | --- | --- |
 | asset row (`download_status`, `download_progress_*`, `download_error`) | what is the attempt doing right now | latest-only, overwritten by the next attempt |
-| `asset_item_job_logs` | what happened on each finished attempt | append-only, kept until the asset is deleted |
+| `asset_item_job_logs` | what happened on each finished attempt | append-only, kept through soft delete and removed only when the asset is purged (`ondelete=CASCADE`) |
 | `task_logs` (invoke) | what did the task run print | purged after `tasks.task_log_retention_days` |
 
 Clients poll the asset row for the in-flight attempt; `GET /assets/items?ids=`
-already returns every `download_*` field including progress. The job log is not
+already returns the download lifecycle and progress fields (`download_status`,
+`download_progress_*`, `download_error`, the requested / started / finished
+timestamps, and the download content URLs). It does not serialize the
+`download_size_bytes`, `download_audio_size_bytes`, and
+`download_video_size_bytes` columns, the retry bookkeeping
+(`download_attempted_at`, `download_retry_count`, `download_disabled_at`,
+`download_disabled_reason`), or the storage paths. The job log is not
 a progress feed and is never written mid-attempt, so polling it to watch a
 running download returns nothing until that attempt ends.
 
@@ -391,14 +406,15 @@ where the two disagree.
 Which store is authoritative depends on the question, not on which one is
 fresher. The terminal fields on the asset row (`download_status` of
 `downloaded` or `failed`, `download_finished_at`, `download_error`, the stored
-sizes and content URLs) are the current-state copy: they describe the asset as
+sizes and storage paths) are the current-state copy: they describe the asset as
 it stands now, and they are what the candidate queries, the atomic claim, and
 list rendering read. The job log is the record of attempts. For the most recent
 attempt the two agree by construction, because they are written in the same
 transaction. For any earlier attempt only the job log has it, because the asset
 row was overwritten. So a client asking "is this asset downloaded, and where is
 the file" reads the asset row, and a client asking "what happened, and when"
-reads the job log. Neither is a fallback for the other.
+reads the job log. Neither is a fallback for the other. The API exposes the
+storage paths only as content URLs and does not serialize the stored sizes.
 
 Only YouTube download has an in-flight state to poll. `YoutubeDownloadStatus`
 carries `queued` and `processing` alongside the progress columns, because a
@@ -473,7 +489,8 @@ behavior.
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
-- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `youtube_download_errors.py` for yt-dlp failure classification and error sanitization, `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch, and `asset_job_log_service.py` for the per-asset job history writer)
+- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `youtube_download_errors.py` for yt-dlp failure classification and error sanitization, `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch, `asset_job_log_service.py` for the per-asset job history writer, and `asset_verification_dispatcher.py` for `AssetVerificationDispatcher`, which enqueues the `verify_asset_job` ARQ job after audio/video creation)
+- Observability helpers: `src/fast_domain/assets/observability.py` (`is_valid_http_url`, `normalize_observed_urls`, `live_asset_source_urls`, `determine_thumbnail_status`, `refresh_thumbnail_observability`)
 - Cleanup registry: `src/fast_domain/assets/cleanup.py`
 
 ## YouTube Downloads
@@ -491,7 +508,7 @@ reimplementing it.
 
 | Tool | Supplied by | Installation owner | Supported minimum |
 | --- | --- | --- | --- |
-| `yt-dlp` and EJS solver | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --extra youtube` | Lockfile version (`2026.7.4`) |
+| `yt-dlp` and EJS solver | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --inexact --extra youtube` | Lockfile version (`2026.7.4`) |
 | `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | JavaScript runtime | Worker environment | Deployment owner installs Node.js | Node.js 22.0.0 |
@@ -513,7 +530,7 @@ selected tools meet requirements, `10` when one is missing or below its floor,
 and `20` when the script itself cannot complete.
 
 Windows setup remains manual: the shell script is for apt-based Linux. Install
-an FFmpeg build and run `uv sync --extra youtube`, then
+an FFmpeg build and run `uv sync --inexact --extra youtube`, then
 use the check-only command to verify the current shell. This is explicit so
 Windows automation does not silently rely on an unsupported installer path.
 

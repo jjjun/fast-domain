@@ -20,7 +20,8 @@ Use it for:
 
 - creating assets
 - listing assets
-- updating title, note, and visibility
+- updating title, note, visibility, and the license fields (`license_status`,
+  `license_url`, `license_note`, `attribution`)
 - deleting and restoring assets
 - managing tags
 
@@ -270,12 +271,37 @@ covers:
 - admin login
 - `/info` YouTube download readiness
 - `POST /assets/youtubes`
-- `assets.youtube.download` task via `POST /tasks/assets.youtube.download/run?mode=sync`
-- downloaded media delivery URLs
+- `POST /assets/youtubes/{id}/download-request` followed by a queued cancel
+  through `PATCH /assets/youtubes/{id}/download` with `download_requested=false`,
+  against real ARQ and Redis: `download_task_log_id` / `download_arq_job_id` are
+  persisted while `queued` and cleared by the cancel
+- for each mode in `--modes` (default: all four modes),
+  `POST /assets/youtubes/{id}/download-request` handled by a real ARQ worker,
+  polling `download_status` until `downloaded`, then verifying the mode's
+  download content URLs with a media byte probe
+- a separate throwaway YouTube asset (another built-in sample URL):
+  download-request, then `DELETE /assets/youtubes/{id}/download` (`file_deleted`
+  true, `download_status` back to `none`, media URLs no longer served). This asset
+  is always soft-deleted and purged, even with `--skip-purge`
 - `DELETE /assets/items/{id}` soft delete behavior
 - `assets.purge` with `retention_days=0` for the created asset
 
-The purge step targets only the asset created by the script. For a server-wide
+The download steps enqueue real ARQ jobs, so the check needs Redis,
+`config.arq.enable=True`, `config.assets.youtube_download_enabled=True` (both are
+set by the default `hook_config()` in a fast-domain checkout, not by
+`hook_config_runtime_check`), and a running ARQ worker.
+The `download-request` endpoint returns `503` when ARQ is not enabled, and
+without a worker the queued cancel fails and downloads never leave `queued`.
+YouTube downloads no longer go through the task API.
+
+`uv run e2e youtube` starts and stops the ARQ worker itself, but only around the
+youtube case and only when it also started the API server. `uv run e2e all`
+therefore runs no worker during the video case. With `--no-server`, or when a
+server is already reachable at `--base-url`, the command starts no worker: run
+one before the check, for example `uv run invoke tasks.worker-start-no-cron`
+(see the [ARQ guide](../arq/arq_integration.md)).
+
+The purge step targets only the assets created by the script. For a server-wide
 runtime override, `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` can also be set
 before starting the API server, but do not use that setting for normal operation.
 The `e2e` command applies that override automatically for the E2E process.
@@ -300,7 +326,8 @@ FAST_DOMAIN_SERVER_PORT=8111
 
 Then run the command without `--base-url`; it will use the configured port from
 runtime config. If you already manage the server externally, pass `--no-server`
-or `--base-url` before the subcommand.
+or `--base-url` before the subcommand, and run the ARQ worker yourself as
+described above.
 
 ## Runtime Video Verification E2E Check
 
