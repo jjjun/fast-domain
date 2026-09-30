@@ -261,7 +261,8 @@ def summarize_task_log_failures(arguments: Dict[str, Any]) -> Dict[str, Any]:
 @mcp_tool(
     name="list_task_health",
     description=(
-        "Return one compact health rollup per API-enabled task, joining task "
+        "Return one compact health rollup per API-enabled task and tracked "
+        "scheduled task, joining task "
         "metadata with bounded recent TaskLog aggregates. Use this before "
         "drilling into flagged tasks with get_task_log."
     ),

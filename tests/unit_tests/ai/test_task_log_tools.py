@@ -305,10 +305,14 @@ def test_summarize_respects_task_name_filter(task_logs_table):
 
 def test_list_task_health_delegates_to_health_service(monkeypatch):
     calls = []
+    expected_result = {
+        "total": 1,
+        "items": [{"name": "assets.verify-failed", "api_enabled": False}],
+    }
 
     def fake_get_task_health_payload(**kwargs):
         calls.append(kwargs)
-        return {"total": 0, "items": []}
+        return expected_result
 
     monkeypatch.setattr(
         "fast_domain.ai.tools.task_logs.get_task_health_payload",
@@ -324,7 +328,7 @@ def test_list_task_health_delegates_to_health_service(monkeypatch):
         }
     )
 
-    assert result == {"total": 0, "items": []}
+    assert result == expected_result
     assert calls == [
         {
             "task_name": "alpha",

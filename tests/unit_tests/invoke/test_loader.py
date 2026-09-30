@@ -13,6 +13,7 @@ from fast_domain.invoke.loader import (
     load_task_collection_from_config,
     load_tasks_from_config,
 )
+from fast_domain.invoke.registry import _collect_snapshot_from_collection
 
 
 class TestLoadTasksFromConfig:
@@ -115,6 +116,18 @@ class TestLoadTasksFromConfig:
             assert "assets.link.check-sites" in collection.task_names
             assert "assets.youtube.sync-thumbnails" in collection.task_names
             assert "assets.youtube.download" in collection.task_names
+
+            snapshot = _collect_snapshot_from_collection(collection)
+            health_names = {item["name"] for item in snapshot.health_metadata_payload}
+            api_names = {item["name"] for item in snapshot.api_metadata_payload}
+            maintenance_tasks = {
+                "assets.verify-failed",
+                "assets.link.check-sites-failed",
+                "assets.link.sync-screenshots-failed",
+                "assets.youtube.sync-thumbnails-failed",
+            }
+            assert maintenance_tasks <= health_names
+            assert maintenance_tasks.isdisjoint(api_names)
         finally:
             config.tasks.task_packages = original_packages
             config.tasks.enable = original_tasks_enable

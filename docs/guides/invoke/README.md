@@ -68,7 +68,8 @@ curl 例と設定の最小構成は [API ガイド](./api.md#前提設定) を�
   - `?include_running=false` で TaskLog とプロセス probe による実行中判定を省略する
     （`is_running` は常に `false`）
 - `GET /tasks/health`
-  - `api_enabled=True` の task ごとの health rollup を返す
+  - `api_enabled=True` の task と、`track=True` かつ `arq_cron` または `arq_random` を
+    設定した task ごとの health rollup を返す
     （[Task Health](#task-health) 参照）
 - `POST /tasks/{task_name}/run?mode=async|sync`
   - 指定 task を API 経由で実行する（デフォルト: async）
@@ -292,10 +293,13 @@ entries (some warning types add further fields):
 `get_task_log_triage_payload` / `build_task_log_triage` accept an
 `overdue_margin: timedelta` parameter to tune that margin.
 
-Triage covers only `api_enabled=True` tasks, the same set as `GET /tasks`. Logs
-that carry the `option_json.cancellation` marker (worker cancellation or timeout,
-see [TaskLog / Tracking](./tracked_task.md#option_json-の主な-key)) are excluded
-from the per-task `errors` count and `error_log_ids`.
+Triage covers `api_enabled=True` tasks plus tasks with `track=True` and an
+`arq_cron` or `arq_random` schedule. Each row carries `api_enabled` so callers
+can tell whether the task can be run through the API. `GET /tasks` still lists
+only `api_enabled=True` tasks. Logs that carry the `option_json.cancellation`
+marker (worker cancellation or timeout, see
+[TaskLog / Tracking](./tracked_task.md#option_json-の主な-key)) are excluded from
+the per-task `errors` count and `error_log_ids`.
 
 ### Paginated window fetch
 
@@ -327,11 +331,13 @@ All three are exported from `fast_domain.invoke.health`.
 
 ## Task Health
 
-`GET /tasks/health` は `api_enabled=True` の task ごとに、直近の TaskLog（既定は 24 時間・
-task あたり 50 件）を集計した rollup を返します。Python からは
+`GET /tasks/health` は `api_enabled=True` の task と、`track=True` かつ `arq_cron` または
+`arq_random` を設定した task ごとに、直近の TaskLog（既定は 24 時間・task あたり 50 件）を
+集計した rollup を返します。各 item の `api_enabled` で API 経由の実行可否を判別できます。
+Python からは
 `fast_domain.invoke.health.get_task_health_payload(task_name=None, only_anomalies=False,
 window_hours=24.0, window_count=50)` で同じ payload を取得できます。health と
-[Task Log Triage](#task-log-triage) はどちらも `api_enabled=True` の task だけが対象です。
+[Task Log Triage](#task-log-triage) はどちらも同じ task scope です。
 
 `@task(expected_outcome={...})` に健全な結果の期待値を宣言すると、anomaly 判定に使われます。
 

@@ -5,9 +5,11 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from invoke import Collection
 from invoke import task as invoke_task
 from repom.database import DatabaseManager
 
+from fast_domain.invoke import task as fast_domain_task
 from fast_domain.invoke.diagnostics import TaskSummary
 from fast_domain.invoke.health import (
     _fetch_full_window_logs,
@@ -15,10 +17,14 @@ from fast_domain.invoke.health import (
     build_task_log_triage,
     cron_minute_slots,
     get_task_health_payload,
+    get_task_log_triage_payload,
     min_cron_interval,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.registry import (
+    TaskRegistryNotReadyError,
+    _collect_snapshot_from_collection,
+)
 from fast_domain.invoke.repository import TaskLogRepository
 
 
@@ -114,6 +120,7 @@ def test_task_health_aggregates_recent_logs(db_manager, task_logs_table):
             "name": "alpha.run",
             "doc": "Alpha task.\nMore details.",
             "short_description": "Alpha task.",
+            "api_enabled": False,
             "arq_cron": {"hour": 3, "minute": 0},
             "arq_random": None,
             "expected_outcome": None,
@@ -805,7 +812,7 @@ def test_task_health_payload_lazily_refreshes_registry(monkeypatch, task_logs_ta
 
     def fake_refresh_task_registry():
         calls.append("refresh")
-        return SimpleNamespace(api_metadata_payload=[], tasks_by_name={})
+        return SimpleNamespace(health_metadata_payload=[], tasks_by_name={})
 
     monkeypatch.setattr(
         "fast_domain.invoke.health.get_task_registry",
@@ -820,3 +827,83 @@ def test_task_health_payload_lazily_refreshes_registry(monkeypatch, task_logs_ta
 
     assert result == {"total": 0, "items": []}
     assert calls == ["get", "refresh"]
+
+
+def test_task_health_and_triage_include_tracked_scheduled_tasks(
+    monkeypatch,
+    db_manager,
+    task_logs_table,
+):
+    @fast_domain_task(track=True, arq_cron={"minute": 0})
+    def tracked_empty(c):
+        pass
+
+    @fast_domain_task(track=True, arq_cron={"minute": 0})
+    def tracked_error(c):
+        pass
+
+    @fast_domain_task(track=False, arq_cron={"minute": 0})
+    def untracked_cron(c):
+        pass
+
+    @fast_domain_task(track=True, api_enabled=True)
+    def api_task(c):
+        pass
+
+    @fast_domain_task(track=True, arq_random={"runs": 2, "window": "1d"})
+    def tracked_random(c):
+        pass
+
+    collection = Collection("test")
+    collection.add_task(tracked_empty, name="tracked-empty")
+    collection.add_task(tracked_error, name="tracked-error")
+    collection.add_task(untracked_cron, name="untracked-cron")
+    collection.add_task(api_task, name="api-task")
+    collection.add_task(tracked_random, name="tracked-random")
+    snapshot = _collect_snapshot_from_collection(collection)
+    monkeypatch.setattr("fast_domain.invoke.health.get_task_registry", lambda: snapshot)
+    monkeypatch.setattr(
+        "fast_domain.invoke.health.get_reusable_sync_transaction",
+        db_manager.get_sync_transaction,
+    )
+
+    now = datetime.now(timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "tracked-error",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(minutes=5),
+            duration_sec=1,
+            error_type="RuntimeError",
+            message="task failed",
+        )
+
+    health = get_task_health_payload(window_hours=0)
+    triage = get_task_log_triage_payload(window_hours=24)
+    health_by_name = {row["name"]: row for row in health["items"]}
+    triage_by_name = {row["name"]: row for row in triage["items"]}
+    expected_names = {"tracked-empty", "tracked-error", "api-task", "tracked-random"}
+
+    assert set(health_by_name) == expected_names
+    assert set(triage_by_name) == expected_names
+    assert "untracked-cron" not in health_by_name
+    assert "untracked-cron" not in triage_by_name
+    assert {name: health_by_name[name]["api_enabled"] for name in expected_names} == {
+        "tracked-empty": False,
+        "tracked-error": False,
+        "api-task": True,
+        "tracked-random": False,
+    }
+    assert {name: triage_by_name[name]["api_enabled"] for name in expected_names} == {
+        "tracked-empty": False,
+        "tracked-error": False,
+        "api-task": True,
+        "tracked-random": False,
+    }
+    assert health_by_name["tracked-error"]["errors"] == 1
+    assert triage_by_name["tracked-error"]["errors"] == 1
+    assert any(
+        warning["type"] == "missing_cron_runs"
+        for warning in triage_by_name["tracked-empty"]["warnings"]
+    )

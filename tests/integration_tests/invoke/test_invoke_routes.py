@@ -548,6 +548,7 @@ def test_list_task_health_returns_rollups(client):
             "items": [
                 {
                     "name": "backup",
+                    "api_enabled": False,
                     "doc": "Backup database.",
                     "short_description": "Backup database.",
                     "arq_cron": {"hour": 3},
@@ -580,6 +581,7 @@ def test_list_task_health_returns_rollups(client):
     data = response.json()
     assert data["total"] == 1
     assert data["items"][0]["name"] == "backup"
+    assert data["items"][0]["api_enabled"] is False
     mock_health.assert_called_once_with(
         task_name="back",
         only_anomalies=True,
@@ -764,6 +766,8 @@ def test_openapi_exposes_task_health_endpoint(client):
         "content"
     ]["application/json"]["schema"]
     assert response_schema["$ref"] == "#/components/schemas/GenericListResponse_TaskHealthResponse_"
+    health_properties = schema["components"]["schemas"]["TaskHealthResponse"]["properties"]
+    assert health_properties["api_enabled"]["type"] == "boolean"
 
 
 def test_openapi_exposes_task_parameter_metadata_fields(client):

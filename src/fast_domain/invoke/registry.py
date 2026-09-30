@@ -28,6 +28,7 @@ class TaskRegistrySnapshot:
     collection: Collection
     tasks_by_name: dict[str, Task]
     api_metadata_payload: list[dict[str, Any]]
+    health_metadata_payload: list[dict[str, Any]]
     cron_metadata: list[_metadata.TaskMetadata] = field(default_factory=list)
 
 
@@ -42,6 +43,7 @@ _registry_snapshot: TaskRegistrySnapshot | None = None
 def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySnapshot:
     tasks_by_name: dict[str, Task] = {}
     api_metadata_payload: list[dict[str, Any]] = []
+    health_metadata_by_name: dict[str, dict[str, Any]] = {}
     cron_metadata: list[_metadata.TaskMetadata] = []
 
     def _walk(current: Collection, prefix: str) -> None:
@@ -50,6 +52,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
             tasks_by_name[full_name] = task_obj
 
             api_enabled = bool(getattr(task_obj, "api_enabled", False))
+            should_track = bool(getattr(task_obj, "should_track", False))
             arq_cron_raw = getattr(task_obj, "arq_cron", None)
             arq_random_raw = getattr(task_obj, "arq_random", None)
 
@@ -65,6 +68,19 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
                     )
                 )
                 api_metadata_payload.append(metadata.to_dict())
+
+            if api_enabled or (
+                should_track and (arq_cron_raw or arq_random_raw)
+            ):
+                metadata = _metadata.build_task_metadata(
+                    name=full_name,
+                    task_obj=task_obj,
+                    api_enabled=api_enabled,
+                    arq_cron=arq_cron_raw,
+                    arq_random=arq_random_raw,
+                    include_parameters=False,
+                )
+                health_metadata_by_name.setdefault(full_name, metadata.to_dict())
 
             if arq_cron_raw:
                 cron_metadata.append(
@@ -86,6 +102,7 @@ def _collect_snapshot_from_collection(collection: Collection) -> TaskRegistrySna
         collection=collection,
         tasks_by_name=tasks_by_name,
         api_metadata_payload=api_metadata_payload,
+        health_metadata_payload=list(health_metadata_by_name.values()),
         cron_metadata=cron_metadata,
     )
 def build_task_registry() -> TaskRegistrySnapshot:

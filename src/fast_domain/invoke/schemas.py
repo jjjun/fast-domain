@@ -132,6 +132,10 @@ class TaskHealthResponse(BaseModel):
     """Compact per-task health rollup."""
 
     name: str = Field(..., description="Task name.")
+    api_enabled: bool = Field(
+        False,
+        description="Whether the task is available through the invoke API.",
+    )
     doc: Optional[str] = Field(None, description="Full task description.")
     short_description: Optional[str] = Field(
         None,

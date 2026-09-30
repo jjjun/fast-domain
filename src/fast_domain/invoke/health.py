@@ -45,7 +45,7 @@ def get_task_health_payload(
     window_hours: float | None = DEFAULT_HEALTH_WINDOW_HOURS,
     window_count: int = DEFAULT_HEALTH_WINDOW_COUNT,
 ) -> dict[str, Any]:
-    """Return compact health rollups for API-enabled tasks."""
+    """Return compact health rollups for API-enabled and tracked scheduled tasks."""
 
     try:
         snapshot = get_task_registry()
@@ -54,7 +54,7 @@ def get_task_health_payload(
     with get_reusable_sync_transaction() as session:
         items = build_task_health_rollups(
             session,
-            task_payloads=snapshot.api_metadata_payload,
+            task_payloads=snapshot.health_metadata_payload,
             tasks_by_name=snapshot.tasks_by_name,
             task_name=task_name,
             only_anomalies=only_anomalies,
@@ -148,7 +148,7 @@ def get_task_log_triage_payload(
     stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
     overdue_margin: timedelta = DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN,
 ) -> dict[str, Any]:
-    """Return full-window task log triage for API-enabled tasks."""
+    """Return full-window triage for API-enabled and tracked scheduled tasks."""
 
     try:
         snapshot = get_task_registry()
@@ -157,7 +157,7 @@ def get_task_log_triage_payload(
     with get_reusable_sync_transaction() as session:
         items = build_task_log_triage(
             session,
-            task_payloads=snapshot.api_metadata_payload,
+            task_payloads=snapshot.health_metadata_payload,
             window_hours=window_hours,
             stuck_threshold_minutes=stuck_threshold_minutes,
             overdue_margin=overdue_margin,
@@ -211,6 +211,7 @@ def build_task_log_triage(
         rows.append(
             {
                 "name": name,
+                "api_enabled": health_row["api_enabled"],
                 "runs": len(logs),
                 "successes": health_row["successes"],
                 "errors": health_row["errors"],
@@ -502,6 +503,7 @@ def _build_task_health_row(
         "name": payload.get("name"),
         "doc": payload.get("doc"),
         "short_description": _short_description(payload.get("doc")),
+        "api_enabled": bool(payload.get("api_enabled", False)),
         "arq_cron": _copy_mapping(payload.get("arq_cron")),
         "arq_random": _copy_mapping(payload.get("arq_random")),
         "expected_outcome": expected_outcome,

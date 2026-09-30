@@ -92,7 +92,8 @@ REST API 経由でタスクを実行できるようになります。
 
 - `GET /tasks`: `@task(api_enabled=True)` のタスク一覧を取得
 - `POST /tasks/{task_name}/run`: 対象タスクを API 経由で実行
-- `GET /tasks/health`: `api_enabled=True` のタスクごとの health rollup を取得
+- `GET /tasks/health`: `api_enabled=True` のタスクと、`track=True` かつ `arq_cron` または
+  `arq_random` を設定したタスクごとの health rollup を取得 (`api_enabled` で API 実行可否を判別)
 - `GET /tasks/logs` / `GET /tasks/logs/{log_id}`: TaskLog の一覧 / 詳細を取得
 
 補足:

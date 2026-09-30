@@ -319,8 +319,9 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8110/tasks/logs/123"
 
 ### `GET /tasks/health`
 
-`@task(api_enabled=True)` の task ごとに、直近の TaskLog を集計した health rollup を返します。
-`api_enabled=False` の task は対象外です。レスポンスは `{"total": N, "items": [...]}` です。
+`@task(api_enabled=True)` の task と、`track=True` かつ `arq_cron` または `arq_random` を設定した
+task ごとに、直近の TaskLog を集計した health rollup を返します。各 item の `api_enabled` で
+API 経由の実行可否を判別できます。レスポンスは `{"total": N, "items": [...]}` です。
 
 | クエリ | 既定 | 内容 |
 |---|---|---|
@@ -333,7 +334,7 @@ curl -H "Authorization: Bearer $TOKEN" "http://localhost:8110/tasks/logs/123"
 curl -H "Authorization: Bearer $TOKEN" "http://localhost:8110/tasks/health?only_anomalies=true"
 ```
 
-各 item は `runs` / `successes` / `errors` / `error_rate`、最新 run の `last_status` /
+各 item は `api_enabled`、`runs` / `successes` / `errors` / `error_rate`、最新 run の `last_status` /
 `last_run_at` / `last_duration_sec` / `last_log_id`、`avg_duration_sec` /
 `max_duration_sec`、`timeout_budget_sec` / `near_timeout`、`has_anomaly`、セミコロン区切りの
 `reason`、最初に確認する log の `worst_log_id` を持ちます。task に宣言した
