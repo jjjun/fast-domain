@@ -11,6 +11,7 @@
 | `array_fields` | `Iterable[str]` | `None` | 配列として扱うフィールド（完全置換） |
 | `exclude_fields` | `Iterable[str]` | `None` | 更新から除外するフィールド |
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
+| `unique_fields` | `list[str]` | `None` | ユニーク制約違反時のエラーメッセージに使うフィールド名 |
 
 **パラメータの宣言順序**: エンドポイント関数の **先頭のパラメータ** の値が `lookup_field` の検索値になり、
 それ以降で **最初に見つかった `BaseModel` 引数** が更新ペイロードとして使われます。
@@ -277,9 +278,26 @@ def update_task(
 - 更新前の値が必要な場合は、SQLAlchemy の属性履歴 `sqlalchemy.inspect(model).attrs.<フィールド>.history.deleted` から
   読みます（値が実際に変わったときだけ、更新前の値が入ります）。
   `repo.get_by()` は同じセッションの同じ `model` を返すため、更新前の値は取れません
-- 検証関数は **同期関数として** 呼ばれます（`await` されません）。`AsyncBaseRepository` を使う非同期エンドポイントでも、
-  `repo.get_by()` のようなコルーチンを返すメソッドは検証関数の中では使えません
+- 同期エンドポイントでは validator は同期的に呼ばれ、awaitable を返すと `TypeError` になります。非同期エンドポイントでは validator が awaitable を返した場合（`async def` validator など）は await されるため、`await repo.get_by(...)` のような非同期 repository メソッドを使用できます。通常の同期 validator は従来どおり同期的に呼ばれます
 - 例外を送出すると更新は rollback されます
+
+非同期エンドポイントでは、`async def` の validator を指定して非同期 repository lookup を実行できます。
+validator は同期版と同じく、ペイロードを `model` に反映した後、保存の前に呼ばれます。
+
+```python
+async def validate_unique_name(model, model_update, repo):
+    if model_update.name:
+        existing = await repo.get_by("name", model_update.name, single=True)
+        if existing and existing.id != model.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Task with this name already exists"
+            )
+
+@update_endpoint(TaskRepository, pre_save_validator=validate_unique_name)
+async def update_task(task_id: int, payload: TaskUpdate):
+    pass
+```
 
 #### 基本的な使用
 
@@ -411,6 +429,20 @@ def update_task(task_id: int, note: str = None):
 # PUT /tasks/1 の場合:
 # HTTPException(status_code=400, detail="Update data not provided")
 ```
+
+ユニーク制約に違反した場合も `400` を返します。`unique_fields` を指定すると先頭のフィールド名を使い、
+指定しない場合はモデル名を含む一般的なメッセージを使います。
+
+```python
+@update_endpoint(TaskRepository, unique_fields=["name"])
+def update_task(task_id: int, payload: TaskUpdate):
+    pass
+
+# HTTPException(status_code=400, detail="Task with this name already exists")
+```
+
+`unique_fields` を省略した場合の `detail` は `"Duplicate task detected"` です。ユニーク制約以外の
+`IntegrityError`（外部キーや NOT NULL 制約など）は変換せず、そのまま送出します。
 
 空の JSON `{}` は、推奨スキーマ（全フィールドが Optional）では拒否されません。何も更新せずに `200` を返します。
 必須フィールドを持つスキーマの場合は FastAPI が `422` を返します。

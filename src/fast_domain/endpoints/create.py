@@ -10,6 +10,7 @@ from .base import (
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
+    _duplicate_error_detail,
     _run_write_operation_async,
     _run_write_operation_sync,
 )
@@ -34,12 +35,6 @@ def create_endpoint(
 
             return payload
 
-        def _duplicate_error_detail(repo):
-            if unique_fields:
-                field_name = unique_fields[0]
-                return f"{repo.model.__name__} with this {field_name} already exists"
-            return f"Duplicate {repo.model.__name__.lower()} detected"
-
         async def _perform_create_async(repo, payload):
             if pre_save_validator:
                 pre_save_validator(payload, repo)
@@ -50,7 +45,10 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                raise HTTPException(status_code=400, detail=_duplicate_error_detail(repo)) from exc
+                raise HTTPException(
+                    status_code=400,
+                    detail=_duplicate_error_detail(repo, unique_fields),
+                ) from exc
 
         def _perform_create(repo, payload):
             if pre_save_validator:
@@ -62,7 +60,10 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                raise HTTPException(status_code=400, detail=_duplicate_error_detail(repo)) from exc
+                raise HTTPException(
+                    status_code=400,
+                    detail=_duplicate_error_detail(repo, unique_fields),
+                ) from exc
 
         async def async_handler(original_sig, args, kwargs):
             payload = _get_payload(original_sig, kwargs)

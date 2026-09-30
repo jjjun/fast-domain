@@ -6,6 +6,7 @@ from typing import Any, Callable
 from fastapi import HTTPException
 from repom.database import _db_manager, get_reusable_sync_transaction
 from repom.repositories import create_repository_instance
+from sqlalchemy.exc import IntegrityError
 
 __all__ = [
     "_decorate_endpoint",
@@ -47,6 +48,13 @@ def _decorate_endpoint(
 
     _hide_parameter_from_signature(func, result_param_name, sync_wrapper)
     return sync_wrapper
+
+
+def _duplicate_error_detail(repo: Any, unique_fields: list[str] | None = None) -> str:
+    if unique_fields:
+        field_name = unique_fields[0]
+        return f"{repo.model.__name__} with this {field_name} already exists"
+    return f"Duplicate {repo.model.__name__.lower()} detected"
 
 
 def _hide_parameter_from_signature(
@@ -96,17 +104,32 @@ def _run_write_operation_sync(
     operation: Callable[[Any], dict],
     *,
     refresh_model: bool = False,
+    integrity_error_handler: Callable[[Any, IntegrityError], None] | None = None,
 ) -> dict:
     """Run a write operation using an external session or internal transaction."""
     if session is not None:
         result = operation(session)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError as exc:
+            if integrity_error_handler is None:
+                raise
+            integrity_error_handler(session, exc)
+            raise
         if refresh_model:
             _refresh_result_model_sync(session, result)
         return result
 
-    with get_reusable_sync_transaction() as session_ctx:
-        return operation(session_ctx)
+    operation_succeeded = False
+    try:
+        with get_reusable_sync_transaction() as session_ctx:
+            result = operation(session_ctx)
+            operation_succeeded = True
+            return result
+    except IntegrityError as exc:
+        if operation_succeeded and integrity_error_handler is not None:
+            integrity_error_handler(session_ctx, exc)
+        raise
 
 
 async def _run_write_operation_async(
@@ -114,17 +137,32 @@ async def _run_write_operation_async(
     operation: Callable[[Any], Any],
     *,
     refresh_model: bool = False,
+    integrity_error_handler: Callable[[Any, IntegrityError], Any] | None = None,
 ) -> dict:
     """Run an async write operation using an external session or internal transaction."""
     if session is not None:
         result = await operation(session)
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError as exc:
+            if integrity_error_handler is None:
+                raise
+            await integrity_error_handler(session, exc)
+            raise
         if refresh_model:
             await _refresh_result_model_async(session, result)
         return result
 
-    async with _db_manager.get_async_transaction() as session_ctx:
-        return await operation(session_ctx)
+    operation_succeeded = False
+    try:
+        async with _db_manager.get_async_transaction() as session_ctx:
+            result = await operation(session_ctx)
+            operation_succeeded = True
+            return result
+    except IntegrityError as exc:
+        if operation_succeeded and integrity_error_handler is not None:
+            await integrity_error_handler(session_ctx, exc)
+        raise
 
 
 def _get_lookup_value(kwargs: dict, sig: inspect.Signature) -> Any:

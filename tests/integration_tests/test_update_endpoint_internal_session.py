@@ -22,12 +22,16 @@ Important Discovery:
 """
 
 from typing import Optional
+from uuid import uuid4
 
-from fastapi import APIRouter
+import pytest
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from repom import AsyncBaseRepository
 from repom.database import _db_manager, get_reusable_sync_transaction
 from repom.repositories.base_repository import BaseRepository
 
+from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
 from fast_domain.endpoints.update import update_endpoint
 from tests.fixtures.test_models.user import User
 
@@ -40,6 +44,18 @@ class UserUpdate(BaseModel):
 
 # Repository
 class UserRepository(BaseRepository[User]):
+    pass
+
+
+class AssetItemTagUpdate(BaseModel):
+    name: Optional[str] = None
+
+
+class SyncAssetItemTagRepository(BaseRepository[AssetItemTagModel]):
+    pass
+
+
+class AsyncAssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
     pass
 
 
@@ -143,6 +159,86 @@ class TestUpdateEndpointInternalSession:
         assert persisted_user is not None
         assert persisted_user.name == "Updated Name External"
         assert persisted_user.email == "updated.ext@example.com"
+
+    def test_external_session_duplicate_unique_value_returns_400_and_preserves_row(self):
+        suffix = uuid4().hex
+        existing = AssetItemTagModel(name=f"existing-{suffix}")
+        target = AssetItemTagModel(name=f"target-{suffix}")
+        with _db_manager.get_sync_session() as session:
+            session.add_all([existing, target])
+            session.commit()
+            target_id = target.id
+            existing_id = existing.id
+
+        @update_endpoint(
+            SyncAssetItemTagRepository,
+            lookup_field="id",
+            unique_fields=["name"],
+        )
+        def update_tag(tag_id: int, payload: AssetItemTagUpdate, session=None):
+            pass
+
+        with _db_manager.get_sync_session() as session:
+            with pytest.raises(HTTPException) as exc_info:
+                update_tag(
+                    tag_id=target_id,
+                    payload=AssetItemTagUpdate(name=f"existing-{suffix}"),
+                    session=session,
+                )
+            persisted_target = session.get(AssetItemTagModel, target_id)
+            assert persisted_target.name == f"target-{suffix}"
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "AssetItemTagModel with this name already exists"
+        with _db_manager.get_sync_session() as session:
+            persisted_target = session.get(AssetItemTagModel, target_id)
+            session.delete(persisted_target)
+            session.delete(session.get(AssetItemTagModel, existing_id))
+            session.commit()
+
+    @pytest.mark.asyncio
+    async def test_async_external_session_duplicate_unique_value_returns_400_and_preserves_row(
+        self,
+    ):
+        async_engine = await _db_manager.get_async_engine()
+        async with async_engine.begin() as connection:
+            await connection.run_sync(AssetItemTagModel.__table__.create, checkfirst=True)
+
+        suffix = uuid4().hex
+        existing = AssetItemTagModel(name=f"async-existing-{suffix}")
+        target = AssetItemTagModel(name=f"async-target-{suffix}")
+        async with _db_manager.get_async_session() as session:
+            session.add_all([existing, target])
+            await session.commit()
+            target_id = target.id
+            existing_id = existing.id
+
+        @update_endpoint(
+            AsyncAssetItemTagRepository,
+            lookup_field="id",
+            unique_fields=["name"],
+        )
+        async def update_tag(tag_id: int, payload: AssetItemTagUpdate, session=None):
+            pass
+
+        async with _db_manager.get_async_session() as session:
+            with pytest.raises(HTTPException) as exc_info:
+                await update_tag(
+                    tag_id=target_id,
+                    payload=AssetItemTagUpdate(name=f"async-existing-{suffix}"),
+                    session=session,
+                )
+            persisted_target = await session.get(AssetItemTagModel, target_id)
+            assert persisted_target.name == f"async-target-{suffix}"
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "AssetItemTagModel with this name already exists"
+        async with _db_manager.get_async_session() as session:
+            persisted_target = await session.get(AssetItemTagModel, target_id)
+            await session.delete(persisted_target)
+            persisted_existing = await session.get(AssetItemTagModel, existing_id)
+            await session.delete(persisted_existing)
+            await session.commit()
 
     def test_internal_session_with_result_param(self):
         """Test internal session with Optional Result Pattern.

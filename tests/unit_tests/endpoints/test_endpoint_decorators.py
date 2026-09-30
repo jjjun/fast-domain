@@ -495,6 +495,135 @@ class TestUpdateEndpoint:
 
             assert exc_info.value.status_code == 400
 
+    def test_update_unique_violation_maps_to_bad_request_and_rolls_back(
+        self, mock_repository, mock_model
+    ):
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+        session.flush.side_effect = IntegrityError(
+            "UPDATE tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
+        )
+
+        @update_endpoint(mock_repo_class, unique_fields=["title"])
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+        with patch("fast_domain.endpoints.update.update_model_fields"):
+            with pytest.raises(HTTPException) as exc_info:
+                endpoint(
+                    task_id=1,
+                    payload=TaskUpdate(title="Existing Task"),
+                    session=session,
+                )
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "Task with this title already exists"
+        session.rollback.assert_called_once()
+        session.commit.assert_not_called()
+
+    def test_update_unique_violation_without_fields_uses_generic_detail(
+        self, mock_repository, mock_model
+    ):
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(
+            side_effect=IntegrityError(
+                "UPDATE tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
+            )
+        )
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+
+        @update_endpoint(mock_repo_class)
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+        with patch("fast_domain.endpoints.update.update_model_fields"):
+            with pytest.raises(HTTPException) as exc_info:
+                endpoint(task_id=1, payload=TaskUpdate(title="Existing Task"), session=session)
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "Duplicate task detected"
+        session.rollback.assert_called_once()
+
+    def test_update_commit_unique_violation_maps_to_bad_request(
+        self, mock_repository, mock_model
+    ):
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+        session.commit.side_effect = IntegrityError(
+            "UPDATE tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
+        )
+
+        @update_endpoint(mock_repo_class, unique_fields=["title"])
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+        with patch("fast_domain.endpoints.update.update_model_fields"):
+            with pytest.raises(HTTPException) as exc_info:
+                endpoint(task_id=1, payload=TaskUpdate(title="Existing Task"), session=session)
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.detail == "Task with this title already exists"
+        session.rollback.assert_called_once()
+
+    def test_update_non_unique_integrity_error_propagates(self, mock_repository, mock_model):
+        integrity_error = IntegrityError(
+            "UPDATE tasks", {}, Exception("FOREIGN KEY constraint failed")
+        )
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(side_effect=integrity_error)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+
+        @update_endpoint(mock_repo_class, unique_fields=["title"])
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+        with patch("fast_domain.endpoints.update.update_model_fields"):
+            with pytest.raises(IntegrityError) as exc_info:
+                endpoint(task_id=1, payload=TaskUpdate(title="Updated"), session=session)
+
+        assert exc_info.value is integrity_error
+
+    def test_update_endpoint_integrity_error_is_not_mapped(self, mock_repository, mock_model):
+        integrity_error = IntegrityError(
+            "UPDATE tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
+        )
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+
+        @update_endpoint(mock_repo_class, unique_fields=["title"])
+        def endpoint(task_id: int, payload: TaskUpdate, _updated_result: dict = None, session=None):
+            raise integrity_error
+
+        with patch("fast_domain.endpoints.update.update_model_fields"):
+            with pytest.raises(IntegrityError) as exc_info:
+                endpoint(task_id=1, payload=TaskUpdate(title="Updated"), session=session)
+
+        assert exc_info.value is integrity_error
+        session.rollback.assert_not_called()
+
+    def test_sync_update_rejects_async_pre_save_validator(self, mock_repository, mock_model):
+        mock_repository.get_by = Mock(return_value=mock_model)
+        mock_repository.save = Mock(return_value=mock_model)
+        mock_repo_class = Mock(return_value=mock_repository)
+
+        async def validator(model, model_update, repo):
+            pass
+
+        @update_endpoint(mock_repo_class, pre_save_validator=validator)
+        def endpoint(task_id: int, payload: TaskUpdate):
+            pass
+
+        with pytest.raises(TypeError, match="use an async endpoint"):
+            endpoint(task_id=1, payload=TaskUpdate(title="Updated"))
+
     def test_update_uses_request_session(self, mock_repository, mock_model):
         """Ensure update_endpoint instantiates repository with provided session"""
         mock_repository.get_by = Mock(return_value=mock_model)

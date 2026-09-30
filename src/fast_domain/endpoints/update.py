@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Iterable
 
 from fastapi import HTTPException
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 
 from fast_domain.dependencies import update_model_fields
+from fast_domain.exceptions import is_unique_violation
 
 from .base import (
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
+    _duplicate_error_detail,
     _fetch_model_by_lookup,
     _fetch_model_by_lookup_async,
     _run_write_operation_async,
@@ -25,7 +29,8 @@ def update_endpoint(
     lookup_field: str = "id",
     array_fields: Iterable[str] | None = None,
     exclude_fields: Iterable[str] | None = None,
-    pre_save_validator: Callable[[Any, BaseModel, Any], None] | None = None,
+    pre_save_validator: Callable[[Any, BaseModel, Any], Any] | None = None,
+    unique_fields: list[str] | None = None,
 ):
     """Update endpoint decorator with automatic fetching, updating, and validation."""
 
@@ -56,32 +61,90 @@ def update_endpoint(
             )
 
             if pre_save_validator:
-                pre_save_validator(model, model_update, repo)
+                result = pre_save_validator(model, model_update, repo)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    raise TypeError(
+                        "pre_save_validator returned an awaitable for a sync endpoint; "
+                        "use an async endpoint"
+                    )
 
-        async def _perform_update_async(original_sig, args, kwargs, session):
+        async def _validate_and_update_model_async(
+            repo: Any,
+            model: Any,
+            model_update: BaseModel,
+        ) -> None:
+            update_model_fields(
+                model,
+                model_update,
+                array_fields=array_fields,
+                exclude_fields=exclude_fields,
+            )
+
+            if pre_save_validator:
+                result = pre_save_validator(model, model_update, repo)
+                if inspect.isawaitable(result):
+                    await result
+
+        def _handle_integrity_error(session: Any, repo: Any, exc: IntegrityError) -> None:
+            if not is_unique_violation(exc):
+                return
+            session.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=_duplicate_error_detail(repo, unique_fields),
+            ) from exc
+
+        async def _handle_integrity_error_async(
+            session: Any,
+            repo: Any,
+            exc: IntegrityError,
+        ) -> None:
+            if not is_unique_violation(exc):
+                return
+            await session.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=_duplicate_error_detail(repo, unique_fields),
+            ) from exc
+
+        async def _perform_update_async(original_sig, args, kwargs, session, repo_holder):
             param_names = list(original_sig.parameters.keys())
             repo, model = await _fetch_model_by_lookup_async(
                 repository_class, lookup_field, kwargs, original_sig, session
             )
+            repo_holder["repo"] = repo
             model_update = _find_model_update(kwargs, param_names)
-            _validate_and_update_model(repo, model, model_update)
+            await _validate_and_update_model_async(repo, model, model_update)
 
-            await repo.save(model)
+            try:
+                await repo.save(model)
+                await session.flush()
+            except IntegrityError as exc:
+                await _handle_integrity_error_async(session, repo, exc)
+                raise
 
             result = {"item": model.to_dict(), "_model": model}
             return await _call_with_optional_result_async(
                 func, original_sig, "_updated_result", result, args, kwargs
             )
 
-        def _perform_update(original_sig, args, kwargs, session):
+        def _perform_update(original_sig, args, kwargs, session, repo_holder):
             param_names = list(original_sig.parameters.keys())
             repo, model = _fetch_model_by_lookup(
                 repository_class, lookup_field, kwargs, original_sig, session
             )
+            repo_holder["repo"] = repo
             model_update = _find_model_update(kwargs, param_names)
             _validate_and_update_model(repo, model, model_update)
 
-            repo.save(model)
+            try:
+                repo.save(model)
+                session.flush()
+            except IntegrityError as exc:
+                _handle_integrity_error(session, repo, exc)
+                raise
 
             result = {"item": model.to_dict(), "_model": model}
             return _call_with_optional_result(
@@ -90,19 +153,49 @@ def update_endpoint(
 
         async def async_handler(original_sig, args, kwargs):
             session = kwargs.get("session")
+            repo_holder = {}
 
             async def operation(session_ctx):
-                return await _perform_update_async(original_sig, args, kwargs, session_ctx)
+                return await _perform_update_async(
+                    original_sig,
+                    args,
+                    kwargs,
+                    session_ctx,
+                    repo_holder,
+                )
 
-            return await _run_write_operation_async(session, operation, refresh_model=True)
+            async def integrity_error_handler(session_ctx, exc):
+                await _handle_integrity_error_async(session_ctx, repo_holder["repo"], exc)
+
+            return await _run_write_operation_async(
+                session,
+                operation,
+                refresh_model=True,
+                integrity_error_handler=integrity_error_handler,
+            )
 
         def sync_handler(original_sig, args, kwargs):
             session = kwargs.get("session")
+            repo_holder = {}
 
             def operation(session_ctx):
-                return _perform_update(original_sig, args, kwargs, session_ctx)
+                return _perform_update(
+                    original_sig,
+                    args,
+                    kwargs,
+                    session_ctx,
+                    repo_holder,
+                )
 
-            return _run_write_operation_sync(session, operation, refresh_model=True)
+            def integrity_error_handler(session_ctx, exc):
+                _handle_integrity_error(session_ctx, repo_holder["repo"], exc)
+
+            return _run_write_operation_sync(
+                session,
+                operation,
+                refresh_model=True,
+                integrity_error_handler=integrity_error_handler,
+            )
 
         return _decorate_endpoint(
             func,
