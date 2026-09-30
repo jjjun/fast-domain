@@ -71,6 +71,17 @@ Generation binds the published Redis port to `127.0.0.1` unless
 next to the generated compose file with mode `0600`, instead of inlining it
 in the compose file.
 
+Auto-start reuses the existing compose file and `.env` when both exist; it
+generates the files when either is missing. Generation refuses to replace an
+existing `.env` when its secret differs from the current config. Add
+`--force-regenerate` to `repom.redis.generate` or `repom.redis.start` to
+intentionally replace that secret. When `.env` content changes, its previous
+content is kept in `.env.bak` with mode `0600` (one prior generation).
+
+An exported `REDIS_PASSWORD` in the process environment still takes
+precedence over the value in `.env` when `docker compose up` interpolates the
+compose file. Unset it when starting with the password stored in `.env`.
+
 Start Redis:
 
 ```bash
@@ -134,7 +145,8 @@ next to the compose file so the setting survives restart. `redis.conf` never
 contains the password. repom
 passes the old password through `REDISCLI_AUTH` and masks secrets in output.
 repom raises an error if redis-cli does not reply `OK`, in which case `.env` is
-not rewritten.
+not rewritten. After a successful `--execute`, the compose-dir `.env` contains
+the new password and its previous content is kept in `.env.bak`.
 
 ## Verification
 

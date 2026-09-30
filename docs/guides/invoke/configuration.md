@@ -519,6 +519,10 @@ def deploy(c):
         c.run("deploy-to-staging")
 ```
 
+repom の更新で `EXEC_ENV=production` は本番環境として正規化され、PostgreSQL の既定データベース名が変わる場合があります。
+不明な値の既定値も変更されます。アップグレード前に確認する点は
+[Production Guide](../production.md#repom-exec_env-upgrade-note)を参照してください。
+
 ## テスト環境の設定
 
 テスト時は `conftest.py` で設定を上書きします：

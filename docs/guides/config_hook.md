@@ -435,6 +435,15 @@ When enabled and repom resolves `config.db_type == "postgres"`, the FastAPI app
 lifecycle starts PostgreSQL and, when `config.pgadmin.container.enabled=True`,
 pgAdmin before DB-backed startup work runs.
 
+repom reuses an existing generated compose file and `.env` when both are
+present, and generates files when either is missing. If generation would
+replace different secrets in `.env`, it fails closed; use the PostgreSQL or
+Redis generate/start task with `--force-regenerate`, or use the corresponding
+credential rotation task. When `.env` content changes, repom keeps its previous
+content in `.env.bak` with mode `0600` (one prior generation). An exported
+`POSTGRES_PASSWORD` or `REDIS_PASSWORD` in the process environment still
+overrides `.env` during `docker compose up` interpolation.
+
 Disable this in production or when using an externally managed PostgreSQL
 instance:
 

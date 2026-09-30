@@ -10,19 +10,19 @@ from fast_domain.tasks.cli_helpers import ensure_at_most_one_option
 
 
 @task
-def generate(c):
+def generate(c, force_regenerate=False):
     """Generate Redis docker-compose and config files."""
     from repom.redis.manage import generate
 
-    generate()
+    generate(overwrite_secrets=force_regenerate)
 
 
 @task
-def start(c):
+def start(c, force_regenerate=False):
     """Start Redis with Docker."""
     from repom.redis.manage import start
 
-    start()
+    start(overwrite_secrets=force_regenerate)
 
 
 @task

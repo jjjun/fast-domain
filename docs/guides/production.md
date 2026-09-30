@@ -38,6 +38,25 @@ FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY=500
 FAST_DOMAIN_UVICORN_BACKLOG=512
 ```
 
+## Repom EXEC_ENV Upgrade Note
+
+repom commit e0e518e (included in fast-domain since the submod/repom bump to
+5228f21) normalizes `prod` and `production` (ignoring case and surrounding
+whitespace) as production environments. Before upgrading, check these changes:
+
+- If PostgreSQL is used with `EXEC_ENV=production` and `postgres.database` is
+  not set explicitly, the selected database changes from `<db_name>_dev` to
+  `<db_name>`. Before the upgrade, verify which database contains the active
+  data. Migrate it or set `postgres.database` explicitly before upgrading.
+- Remote PostgreSQL connections use the production default `sslmode`, weak
+  `sslmode` values are rejected, and repom destructive commands are refused.
+- Unknown `EXEC_ENV` values now warn and use development database defaults for
+  PostgreSQL and SQLite. An unknown value's SQLite path changes from
+  `<prefix>.sqlite3` to `<prefix>_dev.sqlite3`.
+
+See [Invoke Configuration](./invoke/configuration.md#exec_env) for the
+`EXEC_ENV` setting example.
+
 ## Runtime FD Diagnostics
 
 `GET /info/fds` is an admin-only diagnostic endpoint. It reports the current

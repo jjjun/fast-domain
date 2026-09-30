@@ -71,6 +71,17 @@ unless `POSTGRES_EXPOSE_TO_LAN` / `PGADMIN_EXPOSE_TO_LAN` is set, and it writes
 to a `.env` file next to the generated compose file with mode `0600`, instead
 of inlining them in the compose file.
 
+Auto-start reuses the existing compose file and `.env` when both exist; it
+generates the files when either is missing. Generation refuses to replace an
+existing `.env` when its secrets differ from the current config. Add
+`--force-regenerate` to `repom.postgres.generate` or `repom.postgres.start` to
+intentionally replace those secrets. When `.env` content changes, its previous
+content is kept in `.env.bak` with mode `0600` (one prior generation).
+
+An exported `POSTGRES_PASSWORD` in the process environment still takes
+precedence over the value in `.env` when `docker compose up` interpolates the
+compose file. Unset it when starting with the password stored in `.env`.
+
 Start containers:
 
 ```bash
@@ -118,6 +129,9 @@ uv run invoke repom.postgres.rotate-credentials \
 ```
 
 The task delegates to `repom.postgres.credentials.rotate_postgres_credentials`.
+After a successful `--execute`, repom updates the compose-dir `.env` with the
+new password and keeps the previous content in `.env.bak`. Dry-runs and failed
+rotations leave `.env` unchanged.
 The current password reaches `psql` inside the container as `PGPASSWORD` in a
 short-lived, owner-only (`0600`) temporary file passed with `docker exec
 --env-file`; it never appears in process arguments or the host process
@@ -172,6 +186,10 @@ uv run invoke repom.pgadmin.rotate-password \
 `--new-password-stdin` or the TTY prompt. `--allow-config-password` explicitly
 permits `config.pgadmin.password` as the new password.
 
+After a successful `--execute`, repom updates the compose-dir `.env` with the
+new password and keeps the previous content in `.env.bak`. Confirmed volume
+recreation does the same; dry-runs and failed operations leave `.env` unchanged.
+
 If the pgAdmin image cannot update the existing user, regenerate compose with
 the new pgAdmin env values and recreate only the pgAdmin volume:
 
@@ -181,7 +199,6 @@ uv run invoke repom.pgadmin.rotate-password \
   --recreate-volume \
   --execute \
   --confirm-recreate-volume
-uv run invoke repom.postgres.generate
 uv run invoke repom.postgres.start
 ```
 

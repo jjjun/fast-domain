@@ -23,26 +23,26 @@ def _print_rotation_result(result: CredentialRotationResult) -> None:
         print(line)
 
 
-def _exec_generate():
+def _exec_generate(*, overwrite_secrets=False):
     """Generate PostgreSQL docker-compose files."""
-    pg_generate()
+    pg_generate(overwrite_secrets=overwrite_secrets)
 
 
 @task
-def generate(c):
+def generate(c, force_regenerate=False):
     """Generate PostgreSQL docker-compose files."""
-    _exec_generate()
+    _exec_generate(overwrite_secrets=force_regenerate)
 
 
-def _exec_start():
+def _exec_start(*, overwrite_secrets=False):
     """Start the PostgreSQL Docker container."""
-    pg_start()
+    pg_start(overwrite_secrets=overwrite_secrets)
 
 
 @task
-def start(c):
+def start(c, force_regenerate=False):
     """Start the PostgreSQL Docker container."""
-    _exec_start()
+    _exec_start(overwrite_secrets=force_regenerate)
 
 
 def _exec_stop():

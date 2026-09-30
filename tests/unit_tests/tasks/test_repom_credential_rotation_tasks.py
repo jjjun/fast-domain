@@ -1,7 +1,12 @@
+import stat
 from io import StringIO
 from types import SimpleNamespace
 
 import pytest
+from repom.config import config as repom_config
+from repom.postgres import credentials as postgres_credentials
+from repom.postgres import manage as postgres_manage
+from repom.redis import manage as redis_manage
 
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.tasks.repom import pgadmin, postgres, redis
@@ -346,3 +351,110 @@ def test_credential_rotation_tasks_are_cli_only_and_discoverable():
         assert name in tasks
         assert tasks[name].should_track is False
         assert tasks[name].api_enabled is False
+
+
+@pytest.mark.parametrize(
+    ("invoke_task", "target_module", "dependency_name"),
+    [
+        (postgres.generate, postgres, "pg_generate"),
+        (postgres.start, postgres, "pg_start"),
+        (redis.generate, redis_manage, "generate"),
+        (redis.start, redis_manage, "start"),
+    ],
+)
+@pytest.mark.parametrize("force_regenerate", [None, False, True])
+def test_generate_and_start_tasks_pass_force_regenerate_to_repom(
+    monkeypatch, invoke_task, target_module, dependency_name, force_regenerate
+):
+    captured = {}
+
+    def fake_manage(*, overwrite_secrets):
+        captured["overwrite_secrets"] = overwrite_secrets
+
+    monkeypatch.setattr(target_module, dependency_name, fake_manage)
+    if force_regenerate is None:
+        invoke_task.body(object())
+    else:
+        invoke_task.body(object(), force_regenerate=force_regenerate)
+
+    assert captured == {"overwrite_secrets": force_regenerate is True}
+
+
+def _configure_postgres_secret_generation(monkeypatch, tmp_path):
+    compose_dir = tmp_path / "postgres"
+    init_dir = compose_dir / "postgresql_init"
+    init_dir.mkdir(parents=True)
+    env_file = compose_dir / ".env"
+    original_env = (
+        'POSTGRES_PASSWORD="postgres-old-secret"\n'
+        'PGADMIN_DEFAULT_PASSWORD="pgadmin-old-secret"\n'
+    )
+    env_file.write_text(original_env, encoding="utf-8")
+
+    monkeypatch.setattr(repom_config.postgres, "password", "postgres-old-secret")
+    monkeypatch.setattr(repom_config.pgadmin, "password", "pgadmin-old-secret")
+    monkeypatch.setattr(repom_config.pgadmin.container, "enabled", True)
+    monkeypatch.setattr(
+        postgres_manage.PostgresManager,
+        "get_compose_dir",
+        lambda _manager: compose_dir,
+    )
+    monkeypatch.setattr(
+        postgres_manage.PostgresManager,
+        "get_init_dir",
+        lambda _manager: init_dir,
+    )
+    monkeypatch.setattr(
+        postgres_manage,
+        "generate_docker_compose",
+        lambda: SimpleNamespace(write_to_file=lambda _path: None),
+    )
+    monkeypatch.setattr(postgres_manage, "generate_init_sql", lambda: "-- test\n")
+    monkeypatch.setattr(postgres_manage, "generate_pgadmin_servers_json", lambda: {})
+    monkeypatch.setattr(
+        postgres_credentials,
+        "run_masked_command",
+        lambda *_args, **_kwargs: None,
+    )
+    return env_file, original_env
+
+
+def test_postgres_rotate_credentials_task_persists_new_env_secret(
+    monkeypatch, tmp_path
+):
+    env_file, original_env = _configure_postgres_secret_generation(
+        monkeypatch, tmp_path
+    )
+
+    postgres.rotate_credentials.body(
+        object(),
+        new_password="postgres-new-secret",
+        current_password="postgres-old-secret",
+        execute=True,
+    )
+
+    assert env_file.read_text(encoding="utf-8") == (
+        'POSTGRES_PASSWORD="postgres-new-secret"\n'
+        'PGADMIN_DEFAULT_PASSWORD="pgadmin-old-secret"\n'
+    )
+    backup = env_file.with_name(".env.bak")
+    assert backup.read_text(encoding="utf-8") == original_env
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_path):
+    env_file, original_env = _configure_postgres_secret_generation(
+        monkeypatch, tmp_path
+    )
+
+    pgadmin.rotate_password.body(
+        object(), new_password="pgadmin-new-secret", execute=True
+    )
+
+    assert env_file.read_text(encoding="utf-8") == (
+        'POSTGRES_PASSWORD="postgres-old-secret"\n'
+        'PGADMIN_DEFAULT_PASSWORD="pgadmin-new-secret"\n'
+    )
+    backup = env_file.with_name(".env.bak")
+    assert backup.read_text(encoding="utf-8") == original_env
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
