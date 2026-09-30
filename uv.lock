@@ -172,7 +172,7 @@ wheels = [
 [[package]]
 name = "basekit"
 version = "0.6.1"
-source = { git = "https://github.com/jjjun/basekit.git?branch=main#b0c05f9398f11ce514ae38132e319f584adb5e7d" }
+source = { git = "https://github.com/jjjun/basekit.git?rev=b0c05f9398f11ce514ae38132e319f584adb5e7d#b0c05f9398f11ce514ae38132e319f584adb5e7d" }
 dependencies = [
     { name = "python-dotenv" },
 ]
@@ -2000,7 +2000,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.16.0,<2.0.0" },
     { name = "asyncpg", marker = "extra == 'async-all'", specifier = ">=0.31.0,<0.32.0" },
     { name = "asyncpg", marker = "extra == 'postgres-async'", specifier = ">=0.31.0,<0.32.0" },
-    { name = "basekit", git = "https://github.com/jjjun/basekit.git?branch=main" },
+    { name = "basekit", git = "https://github.com/jjjun/basekit.git?rev=b0c05f9398f11ce514ae38132e319f584adb5e7d" },
     { name = "inflect", specifier = ">=7.5.0,<8.0.0" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.4,<4.0.0" },
     { name = "pydantic", specifier = ">=2.13.4,<3.0.0" },
