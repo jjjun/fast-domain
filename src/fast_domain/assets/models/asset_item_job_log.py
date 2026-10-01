@@ -2,8 +2,9 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
+from repom.custom_types import UTCDateTime
 from repom.utility import get_plural_tablename
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fast_domain.repom import BaseModelAuto
@@ -64,10 +65,10 @@ class AssetItemJobLogModel(BaseModelAuto, use_created_at=True):
         info={"description": "Per-kind fields, e.g. download_mode, sizes, http_status"},
     )
     started_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
+        UTCDateTime, nullable=True, default=None
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True), nullable=True, default=None
+        UTCDateTime, nullable=True, default=None
     )
 
     asset_item: Mapped["AssetItemModel"] = relationship(

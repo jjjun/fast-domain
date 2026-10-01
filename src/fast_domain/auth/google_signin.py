@@ -51,6 +51,7 @@ from fast_domain.auth.rate_limit import (
 from fast_domain.auth.schemas import TokenResponse
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_async_httpx_client
+from fast_domain.exceptions import is_unique_violation
 
 logger = logging.getLogger(__name__)
 
@@ -179,9 +180,9 @@ async def complete_google_login(
             await session.refresh(user)
             provisioned = created
             break
-        except IntegrityError:
+        except IntegrityError as exc:
             await session.rollback()
-            if attempt == 2:
+            if attempt == 2 or not is_unique_violation(exc):
                 raise
     if provisioned:
         logger.info(

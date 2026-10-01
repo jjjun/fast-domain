@@ -16,9 +16,11 @@ from fast_domain.invoke.health import (
     build_task_health_rollups,
     build_task_log_triage,
     cron_minute_slots,
+    expected_cron_firings,
     get_task_health_payload,
     get_task_log_triage_payload,
     min_cron_interval,
+    normalize_datetime,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import (
@@ -454,6 +456,37 @@ def test_task_log_triage_excludes_cancellation_marked_log_from_error_logs(
     assert items[0]["errors"] == 1
 
 
+def test_task_log_triage_accepts_naive_now_as_utc(db_manager, task_logs_table):
+    now = datetime(2026, 7, 1, 12, 0)
+    aware_now = now.replace(tzinfo=timezone.utc)
+    with db_manager.get_sync_transaction() as session:
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.running.value,
+            started_at=aware_now - timedelta(hours=2),
+            duration_sec=None,
+        )
+
+        naive_items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24,
+            stuck_threshold_minutes=60,
+            now=now,
+        )
+        aware_items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run"}],
+            window_hours=24,
+            stuck_threshold_minutes=60,
+            now=aware_now,
+        )
+
+    assert naive_items == aware_items
+    assert naive_items[0]["warnings"][0]["type"] == "stuck_task_log"
+
+
 def test_task_log_triage_reports_stuck_and_empty_error_diagnostics(
     db_manager,
     task_logs_table,
@@ -741,6 +774,32 @@ def test_cron_minute_slots_rejects_out_of_range_or_non_numeric_values():
     assert cron_minute_slots(60, minimum=0, maximum=59) is None
     assert cron_minute_slots(True, minimum=0, maximum=59) is None
     assert cron_minute_slots("not-a-number", minimum=0, maximum=59) is None
+
+
+def test_expected_cron_firings_accepts_naive_window_as_utc():
+    window_start = datetime(2026, 7, 1, 9, 0, 30)
+    window_end = datetime(2026, 7, 1, 12, 0)
+    aware_window_start = window_start.replace(tzinfo=timezone.utc)
+    aware_window_end = window_end.replace(tzinfo=timezone.utc)
+    arq_cron = {"hour": {9, 10, 11}, "minute": 0}
+
+    assert expected_cron_firings(
+        arq_cron,
+        window_start=window_start,
+        window_end=window_end,
+    ) == expected_cron_firings(
+        arq_cron,
+        window_start=aware_window_start,
+        window_end=aware_window_end,
+    ) == 2
+
+
+def test_normalize_datetime_is_public_and_assumes_naive_values_are_utc():
+    naive = datetime(2026, 7, 1, 9, 0)
+    aware = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+    assert normalize_datetime(naive) == aware
+    assert normalize_datetime(aware) is aware
 
 
 def test_min_cron_interval_returns_none_without_arq_cron():

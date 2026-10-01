@@ -176,7 +176,7 @@ def build_task_log_triage(
 ) -> list[dict[str, Any]]:
     """Build full-window task log triage rows without per-task count limits."""
 
-    window_end = _normalize_datetime(now or datetime.now(timezone.utc))
+    window_end = normalize_datetime(now) if now is not None else datetime.now(timezone.utc)
     normalized_hours = _positive_float(window_hours) or DEFAULT_HEALTH_WINDOW_HOURS
     window_start = window_end - timedelta(hours=normalized_hours)
     threshold_minutes = _positive_float(stuck_threshold_minutes) or DEFAULT_STUCK_THRESHOLD_MINUTES
@@ -277,10 +277,12 @@ def expected_cron_firings(
     if hours is None or minutes is None:
         return None
 
-    current = _normalize_datetime(window_start).replace(second=0, microsecond=0)
+    window_start = normalize_datetime(window_start)
+    window_end = normalize_datetime(window_end)
+    current = window_start.replace(second=0, microsecond=0)
     if current < window_start:
         current += timedelta(minutes=1)
-    end = _normalize_datetime(window_end)
+    end = window_end
     count = 0
     while current < end:
         if current.hour in hours and current.minute in minutes:
@@ -403,7 +405,7 @@ def _find_triage_warnings(
 
 def _log_age_exceeds(log: TaskLog, now: datetime, threshold: timedelta) -> bool:
     reference = log.started_at or log.created_at
-    return reference is not None and now - _normalize_datetime(reference) >= threshold
+    return reference is not None and now - reference >= threshold
 
 
 def _has_empty_error_diagnostics(log: TaskLog) -> bool:
@@ -542,9 +544,7 @@ def _short_description(doc: Any) -> str | None:
 def _duration_seconds(log: TaskLog | None) -> float | None:
     if log is None or log.started_at is None or log.finished_at is None:
         return None
-    started_at = _normalize_datetime(log.started_at)
-    finished_at = _normalize_datetime(log.finished_at)
-    seconds = (finished_at - started_at).total_seconds()
+    seconds = (log.finished_at - log.started_at).total_seconds()
     if seconds < 0:
         return None
     return round(seconds, 3)
@@ -555,9 +555,6 @@ def normalize_datetime(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
     return value
-
-
-_normalize_datetime = normalize_datetime
 
 
 def _last_run_at(log: TaskLog) -> datetime | None:

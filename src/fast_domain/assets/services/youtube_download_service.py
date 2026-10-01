@@ -383,15 +383,6 @@ class YoutubeDownloadService:
                 download_progress_stage=None,
                 download_progress_updated_at=None,
             )
-            # The WHERE clause is evaluated in the DB. Session-side
-            # synchronization would instead re-evaluate it in Python against
-            # already-loaded objects, which breaks here because SQLite reads
-            # `download_started_at` back as a naive datetime while
-            # `stale_cutoff` is timezone-aware. `refresh()` below already
-            # reloads `youtube` from the DB when the claim succeeds, and
-            # `commit()` expires every other session-tracked object, so no
-            # in-session sync is needed.
-            .execution_options(synchronize_session=False)
         )
         self.session.commit()
         claimed = result.rowcount == 1

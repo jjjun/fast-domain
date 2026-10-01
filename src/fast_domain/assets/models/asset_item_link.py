@@ -3,16 +3,16 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
+from repom.custom_types import UTCDateTime
 from repom.utility import get_plural_tablename
 from sqlalchemy import (
-    DateTime,
+    Enum as SQLEnum,
+)
+from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
     Text,
-)
-from sqlalchemy import (
-    Enum as SQLEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -101,13 +101,13 @@ class AssetItemLinkModel(BaseModelAuto):
         info={'description': 'サイト死活確認状態 (unknown/ok/redirect/error/timeout)'}
     )
     site_checked_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': '最終サイト確認日時'}
     )
     site_check_attempted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': '最終サイト確認試行日時'}
@@ -119,7 +119,7 @@ class AssetItemLinkModel(BaseModelAuto):
         info={'description': 'サイト確認の連続失敗リトライ回数'}
     )
     site_check_disabled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'サイト確認の自動再試行を停止した日時'}
@@ -145,13 +145,13 @@ class AssetItemLinkModel(BaseModelAuto):
         info={'description': 'スクリーンショットのローカル保存パス'}
     )
     screenshot_synced_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'スクリーンショット最終取得日時'}
     )
     screenshot_attempted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'スクリーンショット最終取得試行日時'}
@@ -163,7 +163,7 @@ class AssetItemLinkModel(BaseModelAuto):
         info={'description': 'スクリーンショット取得の連続失敗リトライ回数'}
     )
     screenshot_disabled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'スクリーンショット取得の自動再試行を停止した日時'}

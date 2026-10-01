@@ -2,9 +2,10 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional
 
+from repom.custom_types import UTCDateTime
 from repom.mixins.soft_delete import SoftDeletableMixin
 from repom.utility import get_plural_tablename
-from sqlalchemy import JSON, CheckConstraint, DateTime, Integer, String, Text
+from sqlalchemy import JSON, CheckConstraint, Integer, String, Text
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -124,12 +125,12 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Verification status for file metadata"},
     )
     verified_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         info={"description": "Timestamp of latest successful verification attempt"},
     )
     verification_attempted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         info={"description": "Timestamp of latest verification attempt"},
     )
@@ -140,7 +141,7 @@ class AssetItemModel(BaseModelAuto, SoftDeletableMixin, use_created_at=True, use
         info={"description": "Number of consecutive failed verification retry attempts"},
     )
     verification_disabled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         info={"description": "Timestamp when automatic failed verification retry was disabled"},
     )

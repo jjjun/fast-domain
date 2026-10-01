@@ -4,6 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
+from repom.custom_types import UTCDateTime
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
@@ -94,13 +95,13 @@ class TaskLog(BaseModelAuto, use_created_at=True):
         String(255), nullable=True, default=None, info={"description": "arq ジョブID"}
     )
     started_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={"description": "実行開始日時"},
     )
     finished_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={"description": "実行完了日時"},
@@ -137,7 +138,7 @@ class RemoteResourceOwnership(BaseModelAuto, use_created_at=True):
     pid: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     task_log_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    released_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    released_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
     quarantine_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 

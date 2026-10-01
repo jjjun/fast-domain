@@ -73,12 +73,6 @@ def _coerce_positive_seconds(value: Any) -> float | None:
     return seconds
 
 
-def _ensure_aware_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _round_seconds(value: float) -> float:
     return round(value, 3)
 
@@ -92,7 +86,7 @@ def _build_cancel_delivery_lag_payload(
 ) -> dict[str, Any]:
     elapsed_seconds = max(
         0.0,
-        (_ensure_aware_utc(observed_at) - _ensure_aware_utc(started_at)).total_seconds(),
+        (observed_at - started_at).total_seconds(),
     )
     late_seconds = elapsed_seconds - timeout_seconds
     threshold_seconds = max(
@@ -588,6 +582,8 @@ class TaskLogManager:
             return
 
         now = observed_at or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
         warning_payload: dict[str, Any] | None = None
         task_name = ""
 
@@ -784,7 +780,7 @@ class TaskLogManager:
                         and log.status == TaskStatus.running.value
                         and log.started_at is not None
                         and (
-                            _ensure_aware_utc(now) - _ensure_aware_utc(log.started_at)
+                            now - log.started_at
                         ).total_seconds()
                         > timeout_seconds + grace_seconds
                     ):

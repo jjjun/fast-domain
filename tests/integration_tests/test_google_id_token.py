@@ -7,6 +7,8 @@ import jwt
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth import google_signin
 from fast_domain.auth.google import (
@@ -371,6 +373,45 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
     await async_db_test.execute(delete(OAuthAccount))
     await async_db_test.execute(delete(User))
     await async_db_test.commit()
+
+
+@pytest.mark.asyncio
+async def test_google_signup_does_not_retry_non_unique_integrity_errors(
+    auth_client_factory,
+    test_config,
+    monkeypatch,
+):
+    async def verify(*_args, **_kwargs):
+        return _google_identity(email="failure@example.com")
+
+    calls = 0
+
+    async def resolve_no_user(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return None, None
+
+    integrity_error = IntegrityError(
+        "INSERT INTO auth_users ...", {}, Exception("foreign key failed")
+    )
+
+    async def fail_commit(_session):
+        raise integrity_error
+
+    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    monkeypatch.setattr(google_signin, "resolve_google_user", resolve_no_user)
+    monkeypatch.setattr(AsyncSession, "commit", fail_commit)
+    client = _configured_google_client(
+        auth_client_factory,
+        test_config,
+        profile_overrides={"allow_signup": True},
+    )
+
+    with pytest.raises(IntegrityError) as exc_info:
+        client.post("/auth/google/id-token", json={"id_token": "credential"})
+
+    assert exc_info.value is integrity_error
+    assert calls == 1
 
 
 @pytest.mark.asyncio

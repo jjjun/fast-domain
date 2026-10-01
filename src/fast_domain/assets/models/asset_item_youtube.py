@@ -3,10 +3,10 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
+from repom.custom_types import UTCDateTime
 from repom.utility import get_plural_tablename
 from sqlalchemy import (
     Boolean,
-    DateTime,
     Float,
     ForeignKey,
     Integer,
@@ -99,13 +99,13 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'サムネイル画像のローカル保存パス'}
     )
     thumbnail_synced_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'サムネイル最終同期日時'}
     )
     thumbnail_attempted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'サムネイル最終同期試行日時'}
@@ -117,7 +117,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'サムネイル同期の連続失敗リトライ回数'}
     )
     thumbnail_disabled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'サムネイル同期の自動再試行を停止した日時'}
@@ -197,25 +197,25 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'Local path for a video-only downloaded file'}
     )
     download_requested_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Timestamp when a client last requested download'}
     )
     download_started_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Timestamp when a worker last started download processing'}
     )
     download_finished_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Timestamp when the latest download processing finished'}
     )
     download_attempted_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Last download attempt timestamp'}
@@ -227,7 +227,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'Consecutive failed download retry count'}
     )
     download_disabled_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Timestamp when automatic download retry was disabled'}
@@ -275,7 +275,7 @@ class AssetItemYoutubeModel(BaseModelAuto):
         info={'description': 'Latest yt-dlp download progress stage (audio/video/media)'}
     )
     download_progress_updated_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
         default=None,
         info={'description': 'Timestamp when download progress was last recorded'}

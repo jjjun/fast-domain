@@ -73,14 +73,14 @@ class TestTaskLogDatetimeTimezone:
     def test_started_at_column_has_timezone_true(self):
         """`started_at` カラムが DateTime(timezone=True) で定義されていること"""
         col = TaskLog.__table__.c.started_at
-        assert col.type.timezone is True, (
+        assert col.type.impl.timezone is True, (
             "started_at は DateTime(timezone=True) であること"
         )
 
     def test_finished_at_column_has_timezone_true(self):
         """`finished_at` カラムが DateTime(timezone=True) で定義されていること"""
         col = TaskLog.__table__.c.finished_at
-        assert col.type.timezone is True, (
+        assert col.type.impl.timezone is True, (
             "finished_at は DateTime(timezone=True) であること"
         )
 
@@ -975,6 +975,39 @@ class TestTaskLogManagerExecutionMetadata:
             "cancelled": True,
             "timed_out": False,
         }
+
+    def test_record_cancel_delivery_lag_accepts_naive_observed_at_as_utc(self):
+        _reset_task_logs_table()
+        base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            log = TaskLog(
+                task_name="ani-video.sync-episode",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="",
+                started_at=base,
+            )
+            session.add(log)
+            session.flush()
+            task_log_id = log.id
+
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+
+        manager.record_cancel_delivery_lag(
+            task_log_id,
+            TimeoutError(),
+            300,
+            observed_at=datetime(2026, 7, 1, 9, 5, 43),
+        )
+
+        payload = _get_latest_task_log()["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
+        assert payload["elapsed_seconds"] == 343.0
 
 
 class TestTaskLogManagerUpdateError:

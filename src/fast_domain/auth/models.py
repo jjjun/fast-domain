@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Optional
 
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
+from repom.custom_types import UTCDateTime
 from repom.database import Base as RepomBase
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -102,7 +103,7 @@ class OAuthAccount(RepomBase):
         default=lambda: datetime.now(timezone.utc),
     )
     last_login_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime,
         nullable=True,
     )
 
