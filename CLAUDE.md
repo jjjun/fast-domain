@@ -69,6 +69,7 @@ runtime E2E を実行できない場合は、環境上の理由と未検証リ�
   別 issuekit プロジェクトであり、in-place 編集は禁止。変更が必要なら手を止め、対象
   プロジェクトへ `issuekit propose --to <project>` で提案する (例: repom は `--to repom`)。
   fast-domain 側は提案が land 後に submodule ポインタ更新で取り込む
+- `submod/repom` のポインタを更新したら `uv lock` を実行し、`uv.lock` をポインタと一緒にコミットする
 - テスト種別は `docs/guides/testing/README.md` に従って選ぶ
 - assets では serializer / service / API の責務分離を前提にテストを置く
 - router / task / model の自動登録は feature declaration ベースで解決される。

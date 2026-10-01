@@ -179,6 +179,7 @@ detached HEAD 上の未管理変更となりトラブルの元になる。
   (例: repom の DB / config 変更は `--to repom`)
 - fast-domain 側の作業は、提案が対象プロジェクトで land した後に submodule ポインタを
   更新して取り込むところまで
+- `submod/repom` のポインタを更新したら `uv lock` を実行し、`uv.lock` をポインタと一緒にコミットする
 - `submod/repom` の guide/コードは参照専用。fast-domain の判断は fast-domain guide と
   basekit 実装を基準にする (セクション「設定処理・config_hook」も参照)
 
