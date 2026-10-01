@@ -289,6 +289,10 @@ TaskLog は一度 `success` または `error` の終端状態になった後、�
 この条件なら `TaskAlreadyRunningError` を発生させます。
 API 経由では `409 Conflict` として返されます。
 
+When `arq_job_id` is present, the Redis status is authoritative regardless of
+the recorded PID. A Redis lookup failure produces an unknown status, which is
+treated as active; the guard does not mark the log stale and blocks a new run.
+
 ## Item-scoped tasks
 
 `@task(item_scoped=True)` は、同じ task を対象 item ごとに並行して enqueue してよいことを

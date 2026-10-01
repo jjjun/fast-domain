@@ -317,19 +317,6 @@ class TaskLogManager:
         ):
             return
 
-        # Use psutil to verify process is really running.
-        if prev_log.pid and psutil is not None:
-            try:
-                process = psutil.Process(prev_log.pid)
-                if process.is_running():
-                    raise TaskAlreadyRunningError(
-                        f"Task '{task_name}' is already running (PID: {prev_log.pid})"
-                    )
-            except (psutil.NoSuchProcess, ProcessLookupError):
-                # Process doesn't exist, mark as error.
-                mark_stale_process_log(prev_log, now=now)
-            return
-
         if prev_log.arq_job_id:
             arq_status = get_arq_job_statuses([prev_log.arq_job_id])[prev_log.arq_job_id]
             if arq_status in ACTIVE_ARQ_JOB_STATUSES:
@@ -344,10 +331,24 @@ class TaskLogManager:
                     arq_status=arq_status,
                 )
                 return
+            # Unknown status, including a failed Redis lookup, is treated as active.
             raise TaskAlreadyRunningError(
                 f"Task '{task_name}' is already queued/running "
                 f"(arq_job_id: {prev_log.arq_job_id})"
             )
+
+        # Use psutil only when the log is not associated with an arq job.
+        if prev_log.pid and psutil is not None:
+            try:
+                process = psutil.Process(prev_log.pid)
+                if process.is_running():
+                    raise TaskAlreadyRunningError(
+                        f"Task '{task_name}' is already running (PID: {prev_log.pid})"
+                    )
+            except (psutil.NoSuchProcess, ProcessLookupError):
+                # Process doesn't exist, mark as error.
+                mark_stale_process_log(prev_log, now=now)
+            return
 
         if psutil is None:
             message = (

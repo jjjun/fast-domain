@@ -509,6 +509,148 @@ class TestTaskLogManagerCreate:
             assert log.status == TaskStatus.queued.value
             assert log.finished_at is None
 
+    @pytest.mark.parametrize("arq_status", ["queued", "in_progress", "deferred"])
+    @pytest.mark.parametrize("use_resource_guard", [False, True])
+    def test_create_uses_arq_status_when_pid_is_dead(
+        self,
+        monkeypatch,
+        arq_status,
+        use_resource_guard,
+    ):
+        """An arq job status remains authoritative when the recorded PID is dead."""
+        _reset_task_logs_table()
+        resource_keys = ["shared-resource"] if use_resource_guard else []
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="arq_task",
+                    status=TaskStatus.queued.value,
+                    error_type="",
+                    message="",
+                    pid=4_000_000,
+                    arq_job_id="active-job",
+                    resource_keys=resource_keys,
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: arq_status for arq_job_id in arq_job_ids},
+        )
+        process = MagicMock(side_effect=ProcessLookupError)
+        monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": not use_resource_guard,
+                "block_without_psutil": True,
+            }
+        )
+
+        with pytest.raises(TaskAlreadyRunningError):
+            manager.create(
+                "replacement_task" if use_resource_guard else "arq_task",
+                resource_keys=("shared-resource",) if use_resource_guard else (),
+            )
+
+        process.assert_not_called()
+        assert _get_task_logs_count() == 1
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(arq_job_id="active-job").one()
+            assert log.status == TaskStatus.queued.value
+            assert log.finished_at is None
+
+    @pytest.mark.parametrize("arq_status", ["complete", "not_found"])
+    def test_create_finalizes_stale_arq_log_when_pid_is_dead(
+        self,
+        monkeypatch,
+        arq_status,
+    ):
+        """A finished or missing arq job is stale even when its PID is dead."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="arq_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=4_000_000,
+                    arq_job_id="stale-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: arq_status for arq_job_id in arq_job_ids},
+        )
+        process = MagicMock(side_effect=ProcessLookupError)
+        monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            }
+        )
+
+        new_task_log_id = manager.create("arq_task", status=TaskStatus.queued.value)
+
+        process.assert_not_called()
+        assert _get_task_logs_count() == 2
+        with get_reusable_sync_transaction() as session:
+            old_log = session.query(TaskLog).filter_by(arq_job_id="stale-job").one()
+            new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
+            assert old_log.status == TaskStatus.error.value
+            assert old_log.error_type == "StaleArqJob"
+            assert old_log.finished_at is not None
+            assert new_log.status == TaskStatus.queued.value
+
+    def test_create_keeps_arq_log_active_when_redis_status_is_unavailable(self, monkeypatch):
+        """A failed Redis status lookup must not stale an arq TaskLog."""
+        _reset_task_logs_table()
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="arq_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=4_000_000,
+                    arq_job_id="unavailable-job",
+                )
+            )
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: None for arq_job_id in arq_job_ids},
+        )
+        process = MagicMock(side_effect=ProcessLookupError)
+        monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": True,
+                "block_without_psutil": True,
+            }
+        )
+
+        with pytest.raises(TaskAlreadyRunningError, match="unavailable-job"):
+            manager.create("arq_task")
+
+        process.assert_not_called()
+        assert _get_task_logs_count() == 1
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(arq_job_id="unavailable-job").one()
+            assert log.status == TaskStatus.running.value
+            assert log.finished_at is None
+
     def test_concurrent_create_allows_only_one_active_duplicate(
         self,
         monkeypatch,
