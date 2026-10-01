@@ -126,6 +126,29 @@ def test_subprocess_egress_env_carries_proxy_vars_without_the_full_base(
     assert environment["HTTP_PROXY"] == "http://user:p%40ss@127.0.0.1:8888"
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("NO_PROXY", "*"), ("no_proxy", ".youtube.com")],
+)
+def test_subprocess_egress_env_drops_no_proxy_when_proxy_is_resolved(
+    monkeypatch, key, value
+):
+    monkeypatch.setitem(
+        fast_domain_config.egress.profiles,
+        EGRESS_PROFILE_ASSETS,
+        EgressProfile(proxy_url="http://assets:8888", proxy_required=True),
+    )
+
+    environment = build_subprocess_egress_env(
+        EGRESS_PROFILE_ASSETS,
+        base={key: value},
+    )
+
+    assert "NO_PROXY" not in environment
+    assert "no_proxy" not in environment
+    assert environment["HTTPS_PROXY"] == "http://assets:8888"
+
+
 def test_subprocess_egress_env_extra_keys_passes_through_named_variables(
     monkeypatch,
 ) -> None:

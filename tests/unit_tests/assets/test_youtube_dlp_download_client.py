@@ -104,6 +104,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
         output.write_bytes(b"audio")
         assert command == [
             "yt-dlp-test",
+            "--ignore-config",
             "--no-playlist",
             "-f",
             "bestaudio",
@@ -146,6 +147,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
         output.write_bytes(b"video")
         assert command == [
             "yt-dlp-test",
+            "--ignore-config",
             "--no-playlist",
             "-f",
             "bestvideo+bestaudio",
@@ -482,7 +484,7 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):
     assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:5516" in command
 
 
-def test_run_audio_passes_assets_proxy_in_environment_without_command_credentials(
+def test_run_audio_passes_assets_proxy_in_environment_and_ignores_user_config(
     monkeypatch, tmp_path
 ):
     monkeypatch.setitem(
@@ -495,8 +497,12 @@ def test_run_audio_passes_assets_proxy_in_environment_without_command_credential
     def fake_popen(command, **kwargs):
         output.write_bytes(b"audio")
         assert "--proxy" not in command
-        assert "user:secret" not in " ".join(command)
+        assert "--ignore-config" in command
+        assert all("user" not in argument for argument in command)
+        assert all("secret" not in argument for argument in command)
         assert kwargs["env"]["HTTPS_PROXY"] == "http://user:secret@127.0.0.1:8888"
+        assert "NO_PROXY" not in kwargs["env"]
+        assert "no_proxy" not in kwargs["env"]
         return FakePopen()
 
     with patch(

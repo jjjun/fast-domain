@@ -487,7 +487,13 @@ The `yt-dlp` child process does not inherit the full worker environment: it
 receives an allowlisted copy (`PATH`, locale and CA-bundle variables, and
 similar) plus the resolved assets proxy variables, so secrets such as the
 database URL or auth keys are never exposed to it or to the `ffmpeg`/node
-processes it spawns. See [egress subprocess environment](../egress.md#subprocess-environment).
+processes it spawns. When a proxy is resolved, yt-dlp receives it through the
+child environment's proxy variables; proxy credentials are never put on the
+command line. Ambient `NO_PROXY` / `no_proxy` are omitted so matching hosts
+cannot bypass the proxy. Every yt-dlp invocation uses `--ignore-config`, so
+system and user config files cannot set `--proxy` or `--no-proxy`; download
+options come from fast-domain settings and command-line arguments. See
+[egress subprocess environment](../egress.md#subprocess-environment).
 
 The last two rows above are consumer-owned override seams: a project that
 supplies its own fetcher or session is responsible for that path's egress.

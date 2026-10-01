@@ -65,6 +65,8 @@ def build_subprocess_egress_env(
         userinfo = quote(resolved.username, safe="")
         password = quote(resolved.password or "", safe="")
         proxy_url = proxy_url.replace("://", f"://{userinfo}:{password}@", 1)
+    environment.pop("NO_PROXY", None)
+    environment.pop("no_proxy", None)
     environment.update(
         {
             "HTTP_PROXY": proxy_url,

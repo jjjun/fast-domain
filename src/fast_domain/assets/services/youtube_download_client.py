@@ -243,6 +243,7 @@ class YoutubeDlpDownloadClient:
         cfg = fast_domain_config.assets
         command = [
             cfg.youtube_download_ytdlp_binary,
+            "--ignore-config",
             "--no-playlist",
             "-f",
             format_selector,

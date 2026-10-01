@@ -54,6 +54,15 @@ the profile's proxy variables when one is configured, so database URLs, auth
 secrets, and API keys never reach the child's process tree. Callers that need
 another named variable to pass through can request it with `extra_keys=`.
 
+When a profile proxy is resolved, yt-dlp receives it through the child
+environment's proxy variables; proxy credentials are never put on the command
+line. The child environment omits ambient `NO_PROXY` / `no_proxy` so matching
+hosts cannot bypass the proxy. Every yt-dlp invocation also uses
+`--ignore-config`, so system and user config files cannot set `--proxy` or
+`--no-proxy` or override fast-domain's egress route. The download flow
+configures yt-dlp through fast-domain settings and command-line options; it
+does not rely on user or system config files.
+
 Non-HTTP infrastructure connections, including PostgreSQL, Redis (including
 `auth.login_rate_limit_redis_url`), and arq, are outside the egress model and
 are never affected by profiles.
