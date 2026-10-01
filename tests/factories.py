@@ -126,7 +126,6 @@ class UserFactory(BaseFactory):
         # デフォルト値
         defaults = {
             'email': kwargs.get('email', fake.email()),
-            'hashed_password': password_helper.hash(password),
             'role': kwargs.get('role', 'user'),
             'tenant': kwargs.get('tenant', 'default'),
             'display_name': kwargs.get('display_name', fake.name()),

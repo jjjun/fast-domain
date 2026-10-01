@@ -1,11 +1,10 @@
 import os
-import sys
 from copy import deepcopy
-from pathlib import Path
 from typing import Any, Optional
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import inspect
 
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
@@ -38,12 +37,42 @@ def disable_arq_for_tests():
     yield
 
 
-def pytest_configure(config):
-    """pytest設定を実行前に適用"""
-    # プロジェクトのルートディレクトリとsrcディレクトリをPythonパスに追加
-    root = Path(__file__).resolve().parents[1]
-    src_path = root / 'src'
-    sys.path.insert(0, str(src_path))
+@pytest.fixture(scope="session")
+def production_password_helper():
+    from fast_domain.auth.manager import _get_password_helper_cached
+
+    return _get_password_helper_cached()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def use_cheap_password_helper(production_password_helper):
+    from fastapi_users.password import PasswordHelper
+    from pwdlib import PasswordHash
+    from pwdlib.hashers.argon2 import Argon2Hasher
+
+    from fast_domain.auth import manager
+
+    test_password_helper = PasswordHelper(
+        PasswordHash(
+            (
+                Argon2Hasher(
+                    time_cost=1,
+                    memory_cost=8,
+                    parallelism=1,
+                    hash_len=32,
+                    salt_len=16,
+                ),
+            )
+        )
+    )
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            manager,
+            "_get_password_helper_cached",
+            lambda: test_password_helper,
+        )
+        yield
 
 
 # repom のテスティングフィクスチャを使用
@@ -113,6 +142,17 @@ def load_test_models():
         )
 
 
+def _create_missing_test_tables(connection):
+    from repom.database import Base
+
+    existing_tables = set(inspect(connection).get_table_names())
+    if any(
+        table.name not in existing_tables
+        for table in Base.metadata.tables.values()
+    ):
+        Base.metadata.create_all(bind=connection)
+
+
 # 同期版（既存テスト用）
 # repom config に完全委任（exec_env='test' → sqlite:///:memory:）
 db_engine, db_test = create_test_fixtures(
@@ -135,16 +175,16 @@ def setup_db_manager_tables(db_engine):
     Note:
     - 一部テストは _db_manager の engine を dispose するため、
       session スコープで 1 回だけ create_all だと途中でテーブルが消える。
-    - そのため function スコープで毎回 create_all(checkfirst) を実行し、
+    - function スコープで既存テーブルを確認し、欠けている場合だけ create_all を実行して、
       internal session 系テストの安定性を確保する。
     """
-    from repom.database import Base, _db_manager
+    from repom.database import _db_manager
 
     # テスト用モデルをロード
     load_test_models()
 
     with _db_manager.bind_engine_for_tests(db_engine):
-        Base.metadata.create_all(bind=db_engine)
+        _create_missing_test_tables(db_engine)
         yield
 
 
@@ -154,14 +194,14 @@ async def setup_async_db_manager_tables(request):
         yield
         return
 
-    from repom.database import Base, _db_manager
+    from repom.database import _db_manager
 
     engine = request.getfixturevalue("async_db_engine")
     load_test_models()
 
     with _db_manager.bind_engine_for_tests(engine):
         async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+            await connection.run_sync(_create_missing_test_tables)
         yield
 
 
@@ -174,21 +214,6 @@ def setup_test_task_packages():
     config.tasks.task_packages = ["tests.fixtures.invoke_tasks"]
     config.allowed_package_prefixes.add("tests.")
 
-    yield
-
-
-@pytest.fixture(autouse=True, scope="function")
-def reset_sqlalchemy_state():
-    """テスト間フック（現状は no-op）
-
-    注意:
-    - 以前はここで BaseModel.metadata / registry を毎テスト後に clear していた
-    - しかし session スコープの DB fixture と組み合わせると、後続テストで
-      モデル再登録が行われず `no such table` を引き起こす
-
-    必要な分離は repom の Transaction Rollback fixture が提供するため、
-    ここではグローバル状態の破壊的リセットを行わない。
-    """
     yield
 
 

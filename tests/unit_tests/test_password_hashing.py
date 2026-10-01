@@ -43,6 +43,11 @@ class TestArgon2Hashing:
 class TestPasswordHashConfiguration:
     """Tests for the fixed Argon2id password hashing configuration."""
 
+    def test_production_argon2_parameters(self, production_password_helper):
+        hashed = production_password_helper.hash("test")
+
+        assert hashed.startswith("$argon2id$v=19$m=65536,t=3,p=4$")
+
     def test_bcrypt_configuration_is_rejected(self):
         from fast_domain.config import AuthConfig
 
