@@ -25,7 +25,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
         fake_session,
     )
 
@@ -74,7 +74,7 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
         calls.append((session, asset_id))
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
         fake_transaction,
     )
 
@@ -111,7 +111,7 @@ def test_purge_task_parses_string_numeric_options(db_test, monkeypatch, tmp_path
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
         fake_session,
     )
 
@@ -151,7 +151,7 @@ def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
         fake_session,
     )
 
@@ -188,7 +188,7 @@ def test_execute_restore_assets_skips_active_asset(
         yield db_test
 
     monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.lifecycle._db_manager.get_sync_session",
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
         fake_session,
     )
 

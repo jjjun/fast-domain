@@ -92,7 +92,7 @@ async def stream_auth_session_for_request(request: Request) -> AsyncIterator[Any
     override generator. For normal runtime sessions it rolls back any read
     transaction and closes the session before auth data is returned to callers.
     """
-    from repom.database import _db_manager, get_async_db_session
+    from repom.database import get_async_db_session, get_reusable_async_session
 
     overrides = getattr(request.app, "dependency_overrides", None) or {}
     override = overrides.get(get_async_db_session)
@@ -105,7 +105,7 @@ async def stream_auth_session_for_request(request: Request) -> AsyncIterator[Any
         finally:
             await _close_dependency(dependency)
     else:
-        async with _db_manager.get_async_session() as session:
+        async with get_reusable_async_session() as session:
             try:
                 yield session
             finally:

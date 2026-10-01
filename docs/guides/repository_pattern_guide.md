@@ -205,14 +205,14 @@ repom の `_introspection.py` 内 ``_uses_framework_init`` が、
 ### 4. Session 管理
 
 ```python
-# session=None の場合は _db_manager を使用（with 文用）
-from repom.database import _db_manager
+# session=None の場合は repom の公開 session helper を使用（with 文用）
+from repom.database import get_reusable_sync_session
 
 if session is not None:
     repo = create_repository_instance(repository_class, session)
 else:
-    # FastAPI Depends 以外で with 文を使う場合は _db_manager
-    with _db_manager.get_sync_session() as session:
+    # FastAPI Depends 以外で with 文を使う場合は公開 helper
+    with get_reusable_sync_session() as session:
         repo = create_repository_instance(repository_class, session)
 
 # 注: FastAPI Depends では get_db_session() をそのまま使用可能

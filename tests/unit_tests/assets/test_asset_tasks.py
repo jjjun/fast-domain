@@ -316,7 +316,7 @@ def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
 
 # ── Issue #073: session type regression ──────────────────────────────────────
 # These tests verify that _execute_purge_assets, _execute_restore_assets, and
-# _execute_sync_youtube_thumbnails use _db_manager.get_sync_session() (which
+# _execute_sync_youtube_thumbnails use get_reusable_sync_session() (which
 # allows per-item commit) rather than get_reusable_sync_transaction() (which
 # wraps the entire block in a single transaction and breaks on inner commits).
 
@@ -330,12 +330,14 @@ def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
     entered_via_sync_session = []
 
     @contextmanager
-    def fake_get_sync_session():
+    def fake_get_reusable_sync_session():
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets.lifecycle._db_manager") as mock_db_manager:
-        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+    with patch(
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
+        side_effect=fake_get_reusable_sync_session,
+    ) as mock_get_session:
 
         service_mock = MagicMock()
         service_mock.retention_days = 30
@@ -345,8 +347,8 @@ def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
             from fast_domain.assets.tasks.assets.lifecycle import _execute_purge_assets
             _execute_purge_assets()
 
-    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
-    mock_db_manager.get_sync_session.assert_called_once()
+    assert entered_via_sync_session, "get_reusable_sync_session() was not called"
+    mock_get_session.assert_called_once()
 
 
 def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
@@ -358,12 +360,14 @@ def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
     entered_via_sync_session = []
 
     @contextmanager
-    def fake_get_sync_session():
+    def fake_get_reusable_sync_session():
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets.lifecycle._db_manager") as mock_db_manager:
-        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+    with patch(
+        "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
+        side_effect=fake_get_reusable_sync_session,
+    ) as mock_get_session:
 
         service_mock = MagicMock()
         service_mock.restore_asset.return_value = MagicMock(status="restored", asset_id=1)
@@ -374,8 +378,8 @@ def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
             )
             _execute_restore_assets([1])
 
-    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
-    mock_db_manager.get_sync_session.assert_called_once()
+    assert entered_via_sync_session, "get_reusable_sync_session() was not called"
+    mock_get_session.assert_called_once()
 
 
 def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
@@ -387,12 +391,14 @@ def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
     entered_via_sync_session = []
 
     @contextmanager
-    def fake_get_sync_session():
+    def fake_get_reusable_sync_session():
         entered_via_sync_session.append(True)
         yield session
 
-    with patch("fast_domain.assets.tasks.assets.youtube._db_manager") as mock_db_manager:
-        mock_db_manager.get_sync_session.side_effect = fake_get_sync_session
+    with patch(
+        "fast_domain.assets.tasks.assets.youtube.get_reusable_sync_session",
+        side_effect=fake_get_reusable_sync_session,
+    ) as mock_get_session:
 
         service_mock = MagicMock()
         service_mock.sync_thumbnails.return_value = []
@@ -406,5 +412,5 @@ def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
             )
             _execute_sync_youtube_thumbnails()
 
-    assert entered_via_sync_session, "_db_manager.get_sync_session() was not called"
-    mock_db_manager.get_sync_session.assert_called_once()
+    assert entered_via_sync_session, "get_reusable_sync_session() was not called"
+    mock_get_session.assert_called_once()

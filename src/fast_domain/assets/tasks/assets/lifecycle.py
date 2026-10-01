@@ -1,7 +1,7 @@
 import json
 import sys
 
-from repom.database import _db_manager, get_reusable_sync_transaction
+from repom.database import get_reusable_sync_session, get_reusable_sync_transaction
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
@@ -17,7 +17,7 @@ def _execute_purge_assets(
     asset_ids: list[int] | None = None,
     retention_days: int | None = None,
 ) -> dict:
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = AssetPurgeService(session=session, retention_days=retention_days)
         relation_cleanup = fast_domain_config.assets.purge_relation_cleanup
         if relation_cleanup is not None:
@@ -43,7 +43,7 @@ def _execute_purge_assets(
 
 
 def _execute_restore_assets(asset_ids: list[int]) -> dict:
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = AssetRestoreService(session=session)
         results = [service.restore_asset(asset_id) for asset_id in asset_ids]
 

@@ -1,4 +1,4 @@
-from repom.database import _db_manager
+from repom.database import get_reusable_sync_session
 
 from fast_domain.assets.tasks.assets.common import (
     _build_task_result,
@@ -32,7 +32,7 @@ def _execute_check_link_sites(
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = LinkSiteCheckService(session=session)
         results = service.check_sites(
             mode=mode,
@@ -65,7 +65,7 @@ def _execute_check_link_sites_balanced(
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = LinkSiteCheckService(session=session)
         results = service.check_sites_balanced(limit=limit, force=force, source=source)
 
@@ -115,7 +115,7 @@ def _execute_sync_link_screenshots(
         LinkScreenshotSyncService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = LinkScreenshotSyncService(session=session)
         results = service.sync_screenshots(
             mode=mode,
@@ -149,7 +149,7 @@ def _execute_sync_link_screenshots_balanced(
         LinkScreenshotSyncService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = LinkScreenshotSyncService(session=session)
         results = service.sync_screenshots_balanced(limit=limit, force=force, source=source)
 

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_session
 from sqlalchemy import delete, text
 
 from fast_domain.auth.models import User, UserRole
@@ -183,7 +183,7 @@ def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
             first_chunk = next(response.iter_text())
             assert first_chunk == f"data: {email}\nretry: 3000\n\n"
 
-            with _db_manager.get_sync_session() as session:
+            with get_reusable_sync_session() as session:
                 idle_count = session.execute(
                     text(
                         """

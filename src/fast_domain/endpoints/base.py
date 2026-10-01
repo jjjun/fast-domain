@@ -5,8 +5,9 @@ from typing import Any, Callable
 
 from fastapi import HTTPException
 from repom.database import (
-    _db_manager,
+    get_reusable_async_session,
     get_reusable_async_transaction,
+    get_reusable_sync_session,
     get_reusable_sync_transaction,
 )
 from repom.repositories import create_repository_instance
@@ -245,10 +246,11 @@ async def _fetch_model_by_lookup_async(
         _raise_if_model_missing(repo, model)
         return repo, model
 
-    async with _db_manager.get_async_session() as session:
+    async with get_reusable_async_session() as session:
         repo = create_repository_instance(repository_class, session)
         model = await repo.get_by(lookup_field, lookup_value, single=True)
         _raise_if_model_missing(repo, model)
+        session.expunge_all()
 
     return repo, model
 
@@ -272,9 +274,10 @@ def _fetch_model_by_lookup(
         _raise_if_model_missing(repo, model)
         return repo, model
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         repo = create_repository_instance(repository_class, session)
         model = repo.get_by(lookup_field, lookup_value, single=True)
         _raise_if_model_missing(repo, model)
+        session.expunge_all()
 
     return repo, model

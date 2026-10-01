@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from repom.database import _db_manager
+from repom.database import _db_manager, get_reusable_sync_session
 from sqlalchemy import delete, text
 
 from fast_domain.auth.models import User
@@ -161,7 +161,7 @@ def test_task_logs_and_auth_me_leave_no_idle_postgres_transactions(
     me_response = authenticated_request(client, "GET", "/auth/me", token)
     assert me_response.status_code == 200
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         idle_count = session.execute(
             text(
                 """

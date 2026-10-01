@@ -1,4 +1,4 @@
-from repom.database import _db_manager
+from repom.database import get_reusable_sync_session
 
 from fast_domain.assets.tasks.assets.common import (
     _build_task_result,
@@ -27,7 +27,7 @@ def _execute_sync_youtube_thumbnails(
         YoutubeThumbnailSyncService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = YoutubeThumbnailSyncService(session=session)
         results = service.sync_thumbnails(
             mode=mode,
@@ -61,7 +61,7 @@ def _execute_sync_youtube_thumbnails_balanced(
         YoutubeThumbnailSyncService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = YoutubeThumbnailSyncService(session=session)
         results = service.sync_thumbnails_balanced(limit=limit, force=force, source=source)
 
@@ -91,7 +91,7 @@ def _execute_download_youtube_assets(
         YoutubeDownloadService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = YoutubeDownloadService(session=session)
         results = service.download_assets(
             mode=mode,
@@ -126,7 +126,7 @@ def _execute_delete_youtube_downloads(*, asset_ids: list[int]) -> dict:
         YoutubeDownloadService,
     )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         service = YoutubeDownloadService(session=session)
         results = service.delete_downloads(asset_ids=asset_ids)
 

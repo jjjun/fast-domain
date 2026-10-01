@@ -1,6 +1,5 @@
 import inspect
 from contextlib import contextmanager
-from unittest.mock import Mock
 
 import pytest
 
@@ -52,6 +51,9 @@ class _AsyncRepository(_SyncRepository):
 class _ManagedSession:
     active = False
 
+    def expunge_all(self):
+        pass
+
 
 class _AsyncSessionContext:
     def __init__(self, session):
@@ -80,9 +82,10 @@ def _sync_session_context(session):
 
 def test_find_and_serialize_queries_inside_managed_session(monkeypatch):
     session = _ManagedSession()
-    db_manager = Mock()
-    db_manager.get_sync_session.return_value = _sync_session_context(session)
-    monkeypatch.setattr("fast_domain.dependencies._db_manager", db_manager)
+    monkeypatch.setattr(
+        "fast_domain.dependencies.get_reusable_sync_session",
+        lambda: _sync_session_context(session),
+    )
     monkeypatch.setattr(
         "fast_domain.dependencies.create_repository_instance", _repo_factory
     )
@@ -102,9 +105,10 @@ def test_find_and_serialize_queries_inside_managed_session(monkeypatch):
 @pytest.mark.asyncio
 async def test_async_find_and_serialize_queries_inside_managed_session(monkeypatch):
     session = _ManagedSession()
-    db_manager = Mock()
-    db_manager.get_async_session.return_value = _AsyncSessionContext(session)
-    monkeypatch.setattr("fast_domain.dependencies._db_manager", db_manager)
+    monkeypatch.setattr(
+        "fast_domain.dependencies.get_reusable_async_session",
+        lambda: _AsyncSessionContext(session),
+    )
     monkeypatch.setattr(
         "fast_domain.dependencies.create_repository_instance", _repo_factory
     )
@@ -123,9 +127,10 @@ async def test_async_find_and_serialize_queries_inside_managed_session(monkeypat
 
 def test_fetch_model_by_lookup_queries_inside_managed_session(monkeypatch):
     session = _ManagedSession()
-    db_manager = Mock()
-    db_manager.get_sync_session.return_value = _sync_session_context(session)
-    monkeypatch.setattr("fast_domain.endpoints.base._db_manager", db_manager)
+    monkeypatch.setattr(
+        "fast_domain.endpoints.base.get_reusable_sync_session",
+        lambda: _sync_session_context(session),
+    )
     monkeypatch.setattr(
         "fast_domain.endpoints.base.create_repository_instance", _repo_factory
     )
@@ -149,9 +154,10 @@ def test_fetch_model_by_lookup_queries_inside_managed_session(monkeypatch):
 @pytest.mark.asyncio
 async def test_fetch_model_by_lookup_async_queries_inside_managed_session(monkeypatch):
     session = _ManagedSession()
-    db_manager = Mock()
-    db_manager.get_async_session.return_value = _AsyncSessionContext(session)
-    monkeypatch.setattr("fast_domain.endpoints.base._db_manager", db_manager)
+    monkeypatch.setattr(
+        "fast_domain.endpoints.base.get_reusable_async_session",
+        lambda: _AsyncSessionContext(session),
+    )
     monkeypatch.setattr(
         "fast_domain.endpoints.base.create_repository_instance", _repo_factory
     )

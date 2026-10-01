@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping
 
 from fastapi import Query
 from pydantic import BaseModel
-from repom.database import _db_manager
+from repom.database import get_reusable_async_session, get_reusable_sync_session
 from repom.repositories import BaseRepository, create_repository_instance
 from sqlalchemy.orm import Session
 
@@ -120,7 +120,7 @@ def find_and_serialize(
             include_count=include_count,
         )
 
-    with _db_manager.get_sync_session() as session:
+    with get_reusable_sync_session() as session:
         repo = create_repository_instance(repository_class, session)
         return _find_and_serialize_with_repo(
             repo,
@@ -183,7 +183,7 @@ async def async_find_and_serialize(
             include_count=include_count,
         )
 
-    async with _db_manager.get_async_session() as session:
+    async with get_reusable_async_session() as session:
         repo = create_repository_instance(repository_class, session)
         return await _async_find_and_serialize_with_repo(
             repo,
