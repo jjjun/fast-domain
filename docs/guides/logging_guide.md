@@ -68,8 +68,7 @@ data/fast_domain/logs/
 
 - 環境変数 `LOG_LEVEL`（`DEBUG` / `INFO` / `WARNING` など）が設定されていればそれを使う。
   不正な値は `ValueError`
-- 未設定の場合、`exec_env == "prod"` のときだけ `INFO`、それ以外は `DEBUG`。
-  `exec_env = "production"` は `"prod"` ではないため `DEBUG` のまま
+- 未設定の場合、正規化後の `exec_env` が `"prod"` なら `INFO`、それ以外は `DEBUG`。
 - コードから `config.log_level` に値を設定した場合は、その値が優先される
 
 ログレベルは `fast_domain` logger の handler を最初に構成するときに適用されます。

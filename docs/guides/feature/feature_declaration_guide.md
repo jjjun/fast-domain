@@ -192,7 +192,7 @@ FeatureDeclaration(
 - ルーター: 動的に `config.info.router_path` から取得
 - タスクパッケージ: 固定で `fast_domain.info.tasks`
 - 混合戦略（一部static、一部dynamic）
-- 有効化: `config.info.enable == True`
+- 有効化: `config.info.enable == True`（既定値は auth extra が利用可能な場合に `True`）
 
 ### `ai` - インプロセス MCP サーバ（拡張可能）
 
@@ -400,7 +400,8 @@ config.assets.enable = False     # 無効 → 追加されない
 
 # 結果
 config.get_router_paths()
-# → ["myapp.routes", "shared.routes", "fast_domain.auth.api", "fast_domain.invoke.api"]
+# → ["myapp.routes", "shared.routes", "fast_domain.auth.api",
+#    "fast_domain.invoke.api", "fast_domain.info.api"]
 ```
 
 ## 🚀 新機能追加ガイド
@@ -616,7 +617,8 @@ config.router_paths = ["myapp.routes", "fast_domain.auth.api"]
 config.allowed_package_prefixes.add("myapp.")
 # とFeatureDeclaration で "fast_domain.auth.api" も宣言されていると...
 config.get_router_paths()
-# → ["myapp.routes", "fast_domain.auth.api"]  # 後の "fast_domain.auth.api" は除外される
+# → ["myapp.routes", "fast_domain.auth.api", "fast_domain.info.api"]
+# auth route の後発重複は除外される
 ```
 
 ## 📚 関連ドキュメント

@@ -12,10 +12,11 @@ Use the uv environment that will be used for release validation:
 uv run pip-audit
 ```
 
-This audits installed distributions in the current uv-managed environment. Local
-path packages such as `fast-domain`, `basekit`, and `repom` may be skipped
-because they are not published PyPI distributions. Treat those skips as expected
-audit boundaries, not as proof that the local code was reviewed.
+This audits installed distributions in the current uv-managed environment.
+Packages that are not published on PyPI, including `fast-domain`, `basekit`
+(installed from a Git source pinned to a commit in `uv.lock`), and `repom`, may
+be skipped. Treat those skips as expected audit boundaries, not as proof that
+the local code was reviewed.
 
 ## Full Lock Audit
 

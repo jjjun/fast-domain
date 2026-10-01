@@ -97,9 +97,10 @@ MCP ツールは薄い presentation adapter です。リポジトリへ直接ア
   `raw` に追加で返す（[Safe log investigation](#safe-log-investigation) 参照）。
 - `summarize_task_log_failures`: 任意のタスク名フィルタと時間/件数ウィンドウで、
   `status` と `error_type` 別に件数を集計（ノイジーなタスク群のトリアージ用）。
-- `list_task_health`: API 有効な各タスクについて、タスクメタデータと直近の
-  `TaskLog` 集計を結合した 1 行のヘルスロールアップを返す。`get_task_log` で個別に
-  掘り下げる前のトリアージ用。
+- `list_task_health`: API 有効なタスクと追跡対象のスケジュール済み（cron / random）
+  タスクについて、タスクメタデータと直近の `TaskLog` 集計を結合した 1 行の
+  ヘルスロールアップを返す。各行には `api_enabled` も含まれる。`get_task_log` で
+  個別に掘り下げる前のトリアージ用。
 
 ### 組み込みの読み取り専用エラーログツール
 

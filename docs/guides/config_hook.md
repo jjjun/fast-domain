@@ -247,10 +247,10 @@ def hook_config(config):
     return config
 ```
 
-Use `"prod"` for `exec_env`. basekit's `Config.log_level` returns `INFO` only when
-`exec_env == "prod"`, so `"production"` keeps `DEBUG` logging even though the auth
-and repom task production checks treat both spellings as production. Set the
-`LOG_LEVEL` environment variable to override the level explicitly.
+basekit normalizes `exec_env` before choosing the default log level, mapping
+`"production"` to `"prod"`. `Config.log_level` returns `INFO` when the normalized
+value is `"prod"` and `DEBUG` otherwise. Set the `LOG_LEVEL` environment variable
+to override the level explicitly.
 
 Relevant settings:
 
@@ -304,13 +304,9 @@ fast-domain runtime env overrides:
 
 For repom config objects, fast-domain sets local defaults first and then calls the runtime env override helpers provided by repom. Explicit env values therefore win over fast-domain local defaults.
 
-Called helpers:
+Called helper:
 
-- `repom.config_hooks.database.apply_database_env_overrides(config)`
-- `repom.config_hooks.postgres.apply_postgres_env_overrides(config)`
-- `repom.config_hooks.pgadmin.apply_pgadmin_env_overrides(config)`
-- `repom.config_hooks.redis.apply_redis_env_overrides(config)`
-- `repom.config_hooks.sqlite.apply_sqlite_env_overrides(config)`
+- `repom.config_hooks.apply_repom_env_overrides(config)`
 
 | Environment variable | Applied config value | Main use |
 |---|---|---|
@@ -410,16 +406,21 @@ SQLALCHEMY_POOL_PRE_PING=true
 - `FAST_DOMAIN_ARQ_CRON_ENABLED` is a worker launch flag read by the Arq worker
   builder, not a config hook runtime override. Use `tasks.worker-start` or
   `tasks.worker-start-no-cron` for normal operation.
+- `FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS` sets the Arq worker's `poll_delay` and is
+  also read by the worker builder, not by the config hook.
 - `FAST_DOMAIN_DISABLE_RELOAD` is read by `fast_domain.run`, not by the config hook.
   uvicorn auto-reload runs only when `config.exec_env == "dev"`; set
   `FAST_DOMAIN_DISABLE_RELOAD` to `1`/`true`/`yes`/`on` to turn it off there too.
 - repom runtime env overrides are applied only when `config.package_name == "repom"`.
 - The repom table above lists every variable read by the repom helpers called in
-  `_apply_repom_env_overrides()`. Each helper's docstring under
-  `submod/repom/repom/config_hooks/` is the source of truth when repom adds more.
+  `repom.config_hooks.apply_repom_env_overrides(config)`.
+  Each helper's docstring under `submod/repom/repom/config_hooks/` is the source
+  of truth when repom adds more.
 - Docker auto-start is not disabled automatically from `DATABASE_URL`, `POSTGRES_HOST`, or `REDIS_HOST`.
   Use the explicit `FAST_DOMAIN_*_DOCKER_AUTO_START` env variables when external infrastructure should be used.
-- Downstream projects that need the same repom env behavior should call the same repom helpers from their own `hook_config()` or `config_hooks/` helpers.
+- Downstream projects that need the same repom env behavior should call
+  `repom.config_hooks.apply_repom_env_overrides(config)` from their own
+  `hook_config()` or `config_hooks/` helpers.
 
 ## PostgreSQL / pgAdmin Docker Auto-start
 
@@ -427,8 +428,13 @@ The built-in `fast_domain.config_hook:hook_config` enables PostgreSQL Docker
 auto-start for non-test environments:
 
 ```python
-config.db.postgres_docker_auto_start = config.exec_env != "test"
-config.db.postgres_docker_start_timeout = 30
+if config.package_name == "fast_domain":
+    config.db.postgres_docker_auto_start = (
+        normalize_exec_env(config.exec_env) != "test"
+    )
+    config.db.postgres_docker_start_timeout = 30
+elif config.package_name == "repom":
+    config.alembic_script_location = "submod/repom/alembic"
 ```
 
 When enabled and repom resolves `config.db_type == "postgres"`, the FastAPI app
@@ -472,8 +478,9 @@ project hook が有効なときにこの hook を既定にします
 ## fast-domain 組み込み apply helper（config_hooks/）
 
 `src/fast_domain/config_hooks/` には、`hook_config()` が内部で呼び出す apply helper が
-領域別に配置されています。`config_hook.py` 自体は hook の入口と、repom helper の
-呼び出し順をまとめる薄い orchestration を担当します。
+領域別に配置されています。`config_hook.py` 自体は hook の入口と
+fast-domain helper の呼び出しをまとめる薄い orchestration を担当し、
+repom 設定では repom の aggregator を呼びます。
 
 ```text
 src/fast_domain/
@@ -500,9 +507,9 @@ src/fast_domain/
 | `config_hooks/model.py` | `apply_model_settings(config)` | `model_locations` / `allowed_package_prefixes` / `model_excluded_dirs` を設定する |
 | `config_hooks/server.py` | `apply_server_env_overrides(config)` | `FAST_DOMAIN_SERVER_PORT` and `FAST_DOMAIN_UVICORN_*` runtime overrides |
 
-`src/fast_domain/config_hook.py` の `_apply_repom_env_overrides(config)` は repom の
-runtime env override helper をまとめて呼ぶ内部関数です。fast-domain 自前 helper ではなく、
-`config.package_name == "repom"` の場合にだけ repom 側の helper を呼びます。
+`src/fast_domain/config_hook.py` は `repom.config_hooks.apply_repom_env_overrides(config)` を
+import し、`config.package_name == "repom"` の場合にだけ呼び出します。個別 helper の
+呼び出しとその順序は repom aggregator が管理します。
 
 ### downstream project での構成パターン
 
