@@ -242,7 +242,10 @@ service.create_or_link_image_from_bytes(
 )
 ```
 
-Omitting `source`, or passing blank whitespace, is rejected for new assets.
+Every create-or-link call requires a nonblank `source`, even when an asset with
+the same identity already exists. Source normalization runs before the identity
+lookup, so omitting `source` or passing blank whitespace is rejected in either
+case.
 
 ### create-or-link Behavior
 
@@ -317,11 +320,15 @@ either the `bgm` tag or the `sample` tag. Tag filtering is combined with existin
 tag filter is applied before `offset` and `limit`.
 
 Tag names are normalized with the asset tag name rule before filtering:
-leading/trailing whitespace is trimmed, names are case-folded, blank names are
-ignored for query filters, and control characters are rejected for mutation
-payloads. Multiple tag values use OR semantics. Assets are de-duplicated by
-asset id before pagination, and `total` is the de-duplicated count before
-`offset` and `limit`.
+leading/trailing whitespace is trimmed, names are case-folded, and blank values
+are ignored for query filters. Nonblank values use the same validation as tag
+mutation payloads: after trimming and case-folding, names over 255 characters
+or with remaining control characters return 422. Multiple tag values use OR
+semantics. Assets are de-duplicated by asset id before pagination, and `total`
+is the de-duplicated count before `offset` and `limit`.
+
+The `q` filter searches title and note substrings, accepts at most 256
+characters, and treats `%` and `_` literally. Longer values return 422.
 
 Bulk tag removal is available for dashboard-style multi-select operations:
 

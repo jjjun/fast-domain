@@ -661,8 +661,9 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 `assets.purge` accepts:
 
 - `limit` to cap selector-based purge candidates
-- `asset_ids="1,2,3"` to purge specific soft-deleted assets
-- `retention_days` to override the retention window for one task execution
+- `asset_ids="1,2,3"` to purge specific soft-deleted assets immediately
+- `retention_days` to override the retention window for selector-based purge
+  in one task execution; it does not affect explicit IDs
 - cron execution at 19:15 with default arguments (retention from `purge_retention_days`)
 
 The public maintenance tasks below default to `mode="balanced"` and accept `new`, `stale`, `all`, and `failed` for explicit selector-based runs:
@@ -772,6 +773,10 @@ The current split is:
 - `assets.verify-failed`
   - invoke task with `arq_cron` (19:00), retries failed records using the shared failed retry policy
 
-Assets registers these through `src/fast_domain/assets/arq/arq_defs.py`.
+`src/fast_domain/assets/arq/arq_defs.py` registers only `verify_asset_job` as a
+normal ARQ job. The `assets.verify` and `assets.verify-failed` Invoke tasks and
+their `arq_cron` schedules are registered in
+`src/fast_domain/assets/tasks/assets/__init__.py`.
 
-When assets are enabled, `fast-domain` will load these tasks through the effective task discovery config.
+When assets are enabled, `fast-domain` loads the Invoke tasks through the
+effective task discovery config.

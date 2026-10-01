@@ -78,6 +78,10 @@ Tag endpoints:
 - `POST /assets/items/{item_id}/tags`
 - `DELETE /assets/items/{item_id}/tags/{tag_id}`
 
+`GET /assets/tags` accepts an optional `name` query parameter for substring
+matching. `%` and `_` are treated literally; values longer than 256 characters
+return `422`.
+
 Per-asset job history:
 
 - `GET /assets/job-logs`
@@ -135,11 +139,12 @@ enabled. The endpoint:
 6. sets `download_status="queued"` if the worker has not already advanced the
    asset state
 
-The endpoint returns `409` when the asset is already `queued` / `processing`, or
-when `download_status="manual"`. `manual` means operator-managed download state;
-the client request API does not override it. Operators can still use the invoke
-task directly with explicit `force=True` when they intentionally want to bypass
-that skip behavior.
+The endpoint returns `409` when `youtube_download_enabled` is false, with the
+detail `YouTube download is disabled`. It also returns `409` when the asset is
+already `queued` / `processing`, or when `download_status="manual"`. `manual`
+means operator-managed download state; the client request API does not override
+it. Operators can still use the invoke task directly with explicit `force=True`
+when they intentionally want to bypass that skip behavior.
 
 `download_arq_job_id` is nullable. If ARQ does not return a job id, API responses
 return `null` rather than an empty string.
@@ -626,13 +631,16 @@ that do not yet have rows.
 `GET /assets/items` supports these asset-specific filters:
 
 - `ids`: repeated asset item ids, matched by OR, at most 100 values
-- `q`: title or note contains the value
+- `q`: title or note contains the value (at most 256 characters; longer values
+  return `422`; `%` and `_` are matched literally)
 - `type`: exact asset type
 - `license_status`: exact license review status
 - `visibility`: exact media delivery visibility
 - `source`: repeated registration origin values, matched by OR
 - `exclude_source`: repeated registration origin values to exclude
-- `tags`: repeated tag names, matched by OR
+- `tags`: repeated tag names, matched by OR; blank values are ignored, and
+  nonblank values use tag mutation validation (after trimming and case-folding,
+  names over 255 characters or with remaining control characters return `422`)
 
 Examples:
 

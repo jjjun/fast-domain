@@ -284,14 +284,16 @@ covers:
   true, `download_status` back to `none`, media URLs no longer served). This asset
   is always soft-deleted and purged, even with `--skip-purge`
 - `DELETE /assets/items/{id}` soft delete behavior
-- `assets.purge` with `retention_days=0` for the created asset
+- `assets.purge` with the created asset's explicit ID. It purges the soft-deleted
+  asset immediately; `retention_days=0` does not affect eligibility in this mode.
 
 The download steps enqueue real ARQ jobs, so the check needs Redis,
 `config.arq.enable=True`, `config.assets.youtube_download_enabled=True` (both are
 set by the default `hook_config()` in a fast-domain checkout, not by
 `hook_config_runtime_check`), and a running ARQ worker.
-The `download-request` endpoint returns `503` when ARQ is not enabled, and
-without a worker the queued cancel fails and downloads never leave `queued`.
+The `download-request` endpoint returns `409` with `YouTube download is disabled`
+when `youtube_download_enabled` is false, and `503` when ARQ is not enabled.
+Without a worker the queued cancel fails and downloads never leave `queued`.
 YouTube downloads no longer go through the task API.
 
 `uv run e2e youtube` starts and stops the ARQ worker itself, but only around the
@@ -301,10 +303,11 @@ server is already reachable at `--base-url`, the command starts no worker: run
 one before the check, for example `uv run invoke tasks.worker-start-no-cron`
 (see the [ARQ guide](../arq/arq_integration.md)).
 
-The purge step targets only the assets created by the script. For a server-wide
-runtime override, `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` can also be set
-before starting the API server, but do not use that setting for normal operation.
-The `e2e` command applies that override automatically for the E2E process.
+The purge step passes explicit asset IDs and targets only the assets created by
+the script. A soft-deleted explicit ID is purged immediately, regardless of the
+retention window. `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` affects only
+selector-based purges; the `e2e` command applies that override automatically for
+the E2E process. Do not use that setting for normal operation.
 
 `youtube_api_key` is not required for this check. YouTube metadata enrichment uses
 the API key when configured, but the actual media download is performed by
@@ -348,7 +351,8 @@ started. The check covers:
 - final server-measured `width`, `height`, `fps`, `duration_ms`, and `codec`
 - media delivery through `GET /media/assets/{id}`
 - `DELETE /assets/items/{id}` soft delete behavior
-- `assets.purge` with `retention_days=0` for created assets
+- `assets.purge` with explicit IDs for created assets. Soft-deleted targets are
+  purged immediately; `retention_days=0` does not affect eligibility in this mode.
 
 By default the script runs:
 

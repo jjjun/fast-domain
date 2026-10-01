@@ -256,7 +256,10 @@ runtime readiness first:
 The `e2e` command starts the API server when `--base-url` is not already
 reachable, sets `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process,
 ensures the configured admin user can log in, runs the selected runtime check,
-and stops a server it started. These runtime checks still require a working DB,
+and stops a server it started. The E2E purge calls pass explicit `asset_ids`,
+which immediately purge selected soft-deleted assets regardless of retention;
+the environment setting applies only to selector-based purges. These runtime
+checks still require a working DB,
 writable upload storage, the task API (`assets.purge`, and `assets.verify` for
 the video check), and the relevant external tools. The youtube check also needs
 Redis and an ARQ worker: it enqueues real ARQ jobs through
