@@ -153,13 +153,15 @@ def apply_rs256_key_files(
 
 
 def resolve_or_create_token_secret(data_path: Any, *, env_var: str | None = None) -> str:
-    """Resolve the stable HMAC secret backing password-reset/verification tokens.
+    """Resolve the stable secret used for CSRF signing and required by
+    the manager base class.
 
     Prefers `env_var` when set and non-empty, then an existing
     `data_path/secrets/auth/token-secret.key`, then generates and persists a
     new one. The file is created with `os.open(path, os.O_CREAT | os.O_EXCL | ...)`
     so a concurrent creator loses the race safely; the loser re-reads the
-    winner's file instead of overwriting it. The file is created with mode
+    winner's file instead of overwriting it. Under HS* algorithms it also signs
+    JWTs; RS* JWTs use the configured private key. The file is created with mode
     0600 on POSIX.
     """
     if env_var:

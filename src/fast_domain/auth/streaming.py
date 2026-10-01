@@ -46,21 +46,30 @@ class StreamAuthUser:
 
 def extract_stream_auth_token(request: Request, mount: ResolvedAuthMount) -> str | None:
     """Extract a bearer or cookie token for ``mount``, honoring configured transports."""
+    tokens = extract_stream_auth_tokens(request, mount)
+    return tokens[0] if tokens else None
+
+
+def extract_stream_auth_tokens(request: Request, mount: ResolvedAuthMount) -> tuple[str, ...]:
+    """Return configured auth tokens in bearer-then-cookie order."""
     from fast_domain.auth._config import load_auth_runtime
 
     auth_config = load_auth_runtime().auth
+    tokens = []
 
     if auth_config.enable_bearer:
         header = request.headers.get("authorization")
         if header and header.lower().startswith("bearer "):
-            return header[len("bearer ") :].strip()
+            bearer_token = header[len("bearer ") :].strip()
+            if bearer_token:
+                tokens.append(bearer_token)
 
     if auth_config.enable_cookie:
         cookie_token = request.cookies.get(mount.cookie_name)
-        if cookie_token:
-            return cookie_token
+        if cookie_token and cookie_token not in tokens:
+            tokens.append(cookie_token)
 
-    return None
+    return tuple(tokens)
 
 
 def detach_stream_auth_user(user: Any) -> StreamAuthUser:
@@ -125,8 +134,8 @@ async def resolve_stream_auth_user_optional(
 
     runtime = load_auth_runtime()
     mount = runtime.auth.resolve_mount(tenant)
-    token = extract_stream_auth_token(request, mount)
-    if not token:
+    tokens = extract_stream_auth_tokens(request, mount)
+    if not tokens:
         return None
 
     strategy = get_jwt_strategy(mount.tenant)
@@ -134,13 +143,14 @@ async def resolve_stream_auth_user_optional(
     async with stream_auth_session_for_request(request) as session:
         user_db = TenantScopedUserDatabase(session, User, mount.tenant)
         user_manager = build_user_manager(user_db)
-        user = await strategy.read_token(token, user_manager)
-        if user is None:
-            return None
-        detached = detach_stream_auth_user(user)
-        if not detached.is_active:
-            return None
-        return detached
+        for token in tokens:
+            user = await strategy.read_token(token, user_manager)
+            if user is None:
+                continue
+            detached = detach_stream_auth_user(user)
+            if detached.is_active:
+                return detached
+    return None
 
 
 async def resolve_stream_auth_user(

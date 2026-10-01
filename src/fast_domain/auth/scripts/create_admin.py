@@ -25,7 +25,7 @@ def create_admin_user(
     from repom.database import get_reusable_sync_transaction
 
     from fast_domain.auth._config import load_auth_runtime
-    from fast_domain.auth.manager import get_password_helper
+    from fast_domain.auth.manager import get_password_helper, validate_password_for_role
     from fast_domain.auth.normalization import (
         is_admin_equivalent_role,
         normalize_email,
@@ -47,9 +47,11 @@ def create_admin_user(
         )
 
     auth_config.validate_production_safety(exec_env=runtime.exec_env)
-    auth_config.validate_admin_password_for_environment(
-        password=password,
-        exec_env=runtime.exec_env,
+    validate_password_for_role(
+        password,
+        role,
+        auth_config,
+        runtime.exec_env,
     )
 
     resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)

@@ -237,8 +237,9 @@ inactive-user requests rather than raising.
 ### Shared Optional Authentication
 
 `get_optional_user_any_mount` resolves an active user from any configured auth
-mount. It is Request-based like the stream helpers because it selects the
-mount that accepts the request's Bearer token or mount-specific cookie.
+mount. It is Request-based like the stream helpers because it tries the
+request's Bearer token first, then the mount-specific cookie if that token does
+not resolve a user.
 Use it only for shared surfaces such as `/media/assets/*`; it does not make a
 tenant user an admin, so ADMIN asset visibility remains unavailable to tenant
 tokens.

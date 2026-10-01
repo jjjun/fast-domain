@@ -186,19 +186,20 @@ async def get_optional_user_any_mount(
     """
     from fast_domain.auth.backend import get_jwt_strategy, iter_auth_mounts
     from fast_domain.auth.manager import TenantScopedUserDatabase, build_user_manager
-    from fast_domain.auth.streaming import extract_stream_auth_token
+    from fast_domain.auth.streaming import extract_stream_auth_tokens
 
     for mount in iter_auth_mounts():
-        token = extract_stream_auth_token(request, mount.settings)
-        if not token:
+        tokens = extract_stream_auth_tokens(request, mount.settings)
+        if not tokens:
             continue
 
         strategy = get_jwt_strategy(mount.tenant)
         user_db = TenantScopedUserDatabase(session, User, mount.tenant)
         user_manager = build_user_manager(user_db)
-        user = await strategy.read_token(token, user_manager)
-        if user is not None and user.is_active:
-            return user
+        for token in tokens:
+            user = await strategy.read_token(token, user_manager)
+            if user is not None and user.is_active:
+                return user
 
     return None
 

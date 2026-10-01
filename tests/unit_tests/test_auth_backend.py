@@ -264,6 +264,7 @@ def test_configure_auth_does_not_warn_for_redis_login_rate_limit_store(
     test_config.auth.cookie_secure = True
     test_config.auth.login_rate_limit_enabled = True
     test_config.auth.login_rate_limit_store = "redis"
+    test_config.auth.login_rate_limit_redis_url = "redis://localhost:6379/0"
     monkeypatch.setattr(test_config, "exec_env", "production")
 
     with caplog.at_level("WARNING", logger="fast_domain.auth.backend"):

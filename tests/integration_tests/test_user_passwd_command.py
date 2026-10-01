@@ -86,6 +86,47 @@ def test_reset_user_password_unknown_email_raises(db_test, auth_enabled):
     assert "does not exist" in str(exc_info.value)
 
 
+def test_reset_user_password_rejects_default_password_for_admin(db_test, auth_enabled):
+    from fast_domain.auth.config import AuthProductionConfigError
+    from fast_domain.auth.scripts.user_passwd import reset_user_password
+
+    _create_user(
+        db_test,
+        email="admin@example.com",
+        password="old-password",
+        role="admin",
+    )
+
+    with pytest.raises(AuthProductionConfigError, match="default admin password"):
+        reset_user_password(
+            email="admin@example.com",
+            password="admin123",
+            session=db_test,
+        )
+
+
+@pytest.mark.parametrize("password", ["", "short"])
+def test_reset_user_password_rejects_short_passwords(db_test, auth_enabled, password):
+    from fast_domain.auth.scripts.user_passwd import reset_user_password
+
+    user = _create_user(
+        db_test,
+        email="weak-password@example.com",
+        password="old-password",
+    )
+    old_hash = user.hashed_password
+
+    with pytest.raises(ValueError, match="at least 8 characters"):
+        reset_user_password(
+            email="weak-password@example.com",
+            password=password,
+            session=db_test,
+        )
+
+    db_test.refresh(user)
+    assert user.hashed_password == old_hash
+
+
 def test_reset_user_password_allows_non_admin_user(db_test, auth_enabled):
     from fast_domain.auth.scripts.user_passwd import reset_user_password
 

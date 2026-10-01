@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi_users import schemas
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 class TokenResponse(BaseModel):
@@ -271,6 +271,13 @@ class AdminUserUpdate(BaseModel):
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="Profile image URL.")
     bio: Optional[str] = Field(default=None, max_length=1000, description="Public profile bio.")
 
+    @field_validator("display_name", "role", "is_active", mode="before")
+    @classmethod
+    def reject_null_non_nullable_fields(cls, value):
+        if value is None:
+            raise ValueError("Field may not be null.")
+        return value
+
     model_config = ConfigDict(
         extra="forbid",
         json_schema_extra={
@@ -313,6 +320,13 @@ class ProfileUpdateRequest(BaseModel):
     )
     avatar_url: Optional[str] = Field(default=None, max_length=500, description="New profile image URL.")
     bio: Optional[str] = Field(default=None, max_length=1000, description="New public profile bio.")
+
+    @field_validator("display_name", mode="before")
+    @classmethod
+    def reject_null_display_name(cls, value):
+        if value is None:
+            raise ValueError("display_name may not be null.")
+        return value
 
     model_config = ConfigDict(
         json_schema_extra={

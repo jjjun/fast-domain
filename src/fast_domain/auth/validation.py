@@ -305,6 +305,34 @@ def _collect_transport_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     ]
 
 
+def _collect_login_rate_limit_issues(auth: "AuthConfig") -> list[ConfigIssue]:
+    """Validate the configured login rate-limit store before requests use it."""
+    if not auth.login_rate_limit_enabled:
+        return []
+
+    store_name = (auth.login_rate_limit_store or "").strip().lower()
+    if store_name == "memory":
+        return []
+    if store_name == "redis":
+        if auth.login_rate_limit_redis_url and auth.login_rate_limit_redis_url.strip():
+            return []
+        return [
+            ConfigIssue(
+                "rate_limit",
+                "config.auth.login_rate_limit_redis_url must be set when "
+                "config.auth.login_rate_limit_store='redis'",
+                code="login_rate_limit_redis_url_required",
+            )
+        ]
+    return [
+        ConfigIssue(
+            "rate_limit",
+            "config.auth.login_rate_limit_store must be either 'memory' or 'redis'",
+            code="login_rate_limit_store_invalid",
+        )
+    ]
+
+
 def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     """RS* key material (``keys``) and secret_key presence/placeholder (``secret``)."""
     from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
@@ -327,8 +355,9 @@ def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                 ConfigIssue(
                     "secret",
                     "RS* JWT signing uses config.auth.private_key/public_key, but "
-                    "config.auth.secret_key is still required as the HMAC secret "
-                    "for password-reset and verification tokens; set it to a "
+                    "config.auth.secret_key is still required to sign CSRF tokens "
+                    "and by the FastAPI Users manager base class; "
+                    "set it to a "
                     "project-specific value (not CHANGE_THIS_SECRET_KEY)",
                 )
             )
@@ -524,6 +553,7 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
     issues.extend(_collect_tenant_mount_issues(auth))
     issues.extend(_collect_csrf_issues(auth))
     issues.extend(_collect_transport_issues(auth))
+    issues.extend(_collect_login_rate_limit_issues(auth))
     issues.extend(_collect_secret_and_key_issues(auth))
     issues.extend(_collect_cookie_issues(auth, exec_env=exec_env))
     issues.extend(_collect_registration_issues(auth, exec_env=exec_env))

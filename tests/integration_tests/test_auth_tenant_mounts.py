@@ -8,7 +8,11 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from fast_domain.auth.config import GoogleSignupProfile, TenantMount
-from fast_domain.auth.dependencies import require_admin, require_tenant
+from fast_domain.auth.dependencies import (
+    get_optional_user_any_mount,
+    require_admin,
+    require_tenant,
+)
 from fast_domain.auth.google import GoogleIdentity
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.streaming import resolve_stream_auth_user
@@ -38,6 +42,12 @@ def _two_mount_app() -> FastAPI:
     @router.get("/protected/admin")
     async def protected_admin(user: User = Depends(require_admin)):
         return {"user_id": user.id}
+
+    @router.get("/protected/any-mount")
+    async def protected_any_mount(
+        user: User | None = Depends(get_optional_user_any_mount),
+    ):
+        return {"email": user.email if user else None}
 
     @router.get("/stream/a")
     async def stream_a(request: Request):
@@ -160,12 +170,53 @@ def test_resolve_stream_auth_user_rejects_default_tenant_token_for_other_mount(
     client = _two_mount_client(auth_client_factory, test_config)
     default_auth = create_test_user_with_role(client, email="stream-default@example.com")
     a_auth = create_test_user_with_role(client, email="stream-a@example.com", tenant="a")
+    client.cookies.clear()
 
     rejected = authenticated_request(client, "GET", "/stream/a", default_auth["access_token"])
     assert rejected.status_code == 401
 
     allowed = authenticated_request(client, "GET", "/stream/a", a_auth["access_token"])
     assert allowed.status_code == 200
+
+
+def test_resolve_stream_auth_user_falls_back_to_cookie_when_bearer_is_invalid(
+    auth_client_factory, test_config
+):
+    client = _two_mount_client(auth_client_factory, test_config)
+    a_auth = create_test_user_with_role(
+        client,
+        email="stream-cookie-fallback@example.com",
+        tenant="a",
+    )
+    client.cookies.set("a_access_token", a_auth["access_token"])
+
+    response = client.get(
+        "/stream/a",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 200
+    assert "stream-cookie-fallback@example.com" in response.text
+
+
+def test_optional_user_any_mount_falls_back_to_cookie_when_bearer_is_invalid(
+    auth_client_factory, test_config
+):
+    client = _two_mount_client(auth_client_factory, test_config)
+    a_auth = create_test_user_with_role(
+        client,
+        email="media-cookie-fallback@example.com",
+        tenant="a",
+    )
+    client.cookies.set("a_access_token", a_auth["access_token"])
+
+    response = client.get(
+        "/protected/any-mount",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"email": "media-cookie-fallback@example.com"}
 
 
 def _csrf_client_for_tenant_a(

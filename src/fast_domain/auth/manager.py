@@ -60,6 +60,23 @@ def requires_admin_password_guard(role: str, default_admin_role: str | None) -> 
     return is_admin_equivalent_role(role, default_admin_role)
 
 
+def validate_password_for_role(
+    password: str,
+    role: str,
+    auth_config: Any,
+    exec_env: str | None,
+) -> None:
+    """Apply the password policy shared by user creation and password resets."""
+    if not password or len(password) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+
+    if requires_admin_password_guard(role, auth_config.default_admin_role):
+        auth_config.validate_admin_password_for_environment(
+            password=password,
+            exec_env=exec_env,
+        )
+
+
 class TenantScopedUserDatabase(SQLAlchemyUserDatabase):
     """SQLAlchemy user database scoped to a single tenant."""
 
@@ -157,14 +174,12 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         ) and bound_tenant != normalize_tenant(auth_config.tenant):
             raise ValueError("ADMIN_ROLE_REQUIRES_DEFAULT_TENANT")
 
-        if requires_admin_password_guard(
+        validate_password_for_role(
+            user_create.password,
             user_create.role,
-            auth_config.default_admin_role,
-        ):
-            auth_config.validate_admin_password_for_environment(
-                password=user_create.password,
-                exec_env=runtime.exec_env,
-            )
+            auth_config,
+            runtime.exec_env,
+        )
 
         user_create.display_name = normalize_display_name(user_create.display_name)
         if hasattr(user_create, "avatar_url"):

@@ -322,6 +322,35 @@ class TestAdminUserManagement:
         assert login_response.status_code == 400
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"display_name": None},
+            {"role": None},
+            {"is_active": None},
+        ],
+    )
+    async def test_admin_update_rejects_null_for_non_nullable_fields(
+        self, auth_api_client, admin_user, payload
+    ):
+        admin_token = self._login_as_admin(auth_api_client, admin_user)
+        managed_user = create_test_user_with_role(
+            auth_api_client,
+            email="managed-null-update@example.com",
+            role="user",
+        )
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            f"/auth/admin/users/{managed_user['user']['id']}",
+            admin_token,
+            json=payload,
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
     async def test_admin_update_rejects_admin_role_outside_default_tenant(self, auth_api_client, admin_user):
         admin_token = self._login_as_admin(auth_api_client, admin_user)
 

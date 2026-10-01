@@ -17,11 +17,11 @@ def apply_auth_rs256_config(config: dataclass) -> None:
 def apply_auth_env_overrides(config: dataclass) -> None:
     """Apply auth runtime overrides from environment variables.
 
-    ``secret_key`` is the HMAC secret for password-reset and verification
-    tokens. It is required even under RS* JWT algorithms, where
-    :func:`apply_auth_rs256_config` supplies the signing keys but not this
-    secret. ``default_admin_password`` seeds the initial admin used by
-    ``create-admin`` and the runtime E2E harness; it defaults to ``None`` and
+    ``secret_key`` signs CSRF tokens and is required by the FastAPI Users
+    manager base class. It also signs HS* JWTs, but is not used for JWT
+    signing with RS* algorithms, where :func:`apply_auth_rs256_config` supplies
+    the signing keys. ``default_admin_password`` seeds the initial admin used
+    by ``create-admin`` and the runtime E2E harness; it defaults to ``None`` and
     the literal ``admin123`` is rejected outright.
 
     Keep both values out of tracked files: supply them through the environment

@@ -54,6 +54,36 @@ class TestCreateAdminUser:
         assert user.is_verified is True
         assert user.hashed_password != "testpass123"  # パスワードはハッシュ化されている
 
+    def test_create_admin_user_rejects_default_password_in_every_environment(
+        self, db_test, test_config
+    ):
+        from fast_domain.auth.config import AuthProductionConfigError
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        with pytest.raises(AuthProductionConfigError, match="default admin password"):
+            create_admin_user(password="admin123", session=db_test)
+
+    def test_create_admin_user_rejects_short_password(self, db_test, test_config):
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        with pytest.raises(ValueError, match="at least 8 characters"):
+            create_admin_user(password="short", session=db_test)
+
+    def test_create_admin_user_rejects_empty_password(self, db_test, test_config):
+        from fast_domain.auth.scripts.create_admin import create_admin_user
+
+        test_config.auth.enable = True
+        test_config.auth.secret_key = "test-secret-key"
+
+        with pytest.raises(RuntimeError, match="admin password is required"):
+            create_admin_user(password="", session=db_test)
+
     def test_create_admin_user_with_default_values(self, db_test, test_config):
         """デフォルト値でユーザーが作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user

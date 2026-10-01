@@ -85,7 +85,10 @@ def test_rs_algorithm_requires_token_secret_in_every_environment():
     issues = collect_auth_config_issues(config, exec_env="dev")
 
     messages = _messages(issues, "secret")
-    assert any("secret_key" in message and "password-reset and verification tokens" in message for message in messages)
+    assert any(
+        "secret_key" in message and "CSRF" in message and "manager base class" in message
+        for message in messages
+    )
 
 
 def test_rs_algorithm_rejects_default_token_secret():
@@ -194,6 +197,36 @@ def test_auth_requires_at_least_one_transport():
     issues = collect_auth_config_issues(config, exec_env="development")
 
     assert any("transport" in message for message in _messages(issues, "transport"))
+
+
+def test_redis_login_rate_limit_requires_url_at_startup():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        login_rate_limit_store="redis",
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "login_rate_limit_redis_url" in message
+        for message in _messages(issues, "rate_limit")
+    )
+
+
+def test_unknown_login_rate_limit_store_fails_at_startup():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret",
+        login_rate_limit_store="external",
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "must be either 'memory' or 'redis'" in message
+        for message in _messages(issues, "rate_limit")
+    )
 
 
 # --- cookie ---

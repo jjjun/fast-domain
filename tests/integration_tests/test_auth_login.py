@@ -427,7 +427,8 @@ class TestAccessTokenContract:
             test_config.validate_http_security()
 
         assert "config.auth.secret_key" in str(exc_info.value)
-        assert "password-reset and verification tokens" in str(exc_info.value)
+        assert "sign CSRF tokens" in str(exc_info.value)
+        assert "FastAPI Users manager base class" in str(exc_info.value)
 
     def test_rs256_assembly_fails_when_public_key_is_actually_a_private_key(self, test_config):
         """Regression test for issue #381: pointing config.auth.public_key at
@@ -723,6 +724,27 @@ class TestExplicitSchemas:
         assert me_data["display_name"] == "Updated User"
         assert me_data["avatar_url"] == "https://example.com/updated.png"
         assert me_data["bio"] == "Updated user bio."
+
+    @pytest.mark.asyncio
+    async def test_profile_endpoint_rejects_null_display_name(self, auth_api_client, test_user):
+        login_response = auth_api_client.post(
+            "/auth/login",
+            data={
+                "username": test_user.email,
+                "password": "testpass123",
+            },
+        )
+        token = login_response.json()["access_token"]
+
+        response = authenticated_request(
+            auth_api_client,
+            "PATCH",
+            "/auth/profile",
+            token,
+            json={"display_name": None},
+        )
+
+        assert response.status_code == 422
 
     @pytest.mark.asyncio
     async def test_profile_endpoint_trims_blank_bio_to_null(self, auth_api_client, test_user):

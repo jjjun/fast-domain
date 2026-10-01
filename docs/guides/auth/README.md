@@ -575,6 +575,8 @@ HS256 remains the runtime default for backward compatibility and simple
 single-service setups:
 
 - signing and verification use `config.auth.secret_key`
+- the same secret signs CSRF tokens
+- changing it invalidates existing HS* access tokens, requiring users to log in again
 - do not distribute this secret to untrusted browser/runtime environments
 - for production, set a project-specific secret through environment or vault
 
@@ -757,16 +759,19 @@ structure: ignore the return value and keep setting `config.auth.algorithm`
 yourself, because `apply_rs256_key_files` sets `algorithm` only on the path
 where both files were found.
 
-The stable HMAC secret required by the FastAPI Users manager base class (see
-`config.auth.secret_key` above) can be produced the same way with
+The stable HMAC secret used for CSRF signing and required by the FastAPI Users
+manager base class (see `config.auth.secret_key` above) can be produced the same way with
 `fast_domain.auth.ops.resolve_or_create_token_secret(data_path, env_var=...)`:
 it prefers the given environment variable when set, then an existing
 `<data_path>/secrets/auth/token-secret.key`, then generates and persists a new
-one with mode `0600` on POSIX. The helper strips the stored value when it reads
-the file. If you are replacing a hand-rolled implementation, confirm the
-existing `token-secret.key` has no trailing newline or whitespace first,
-since fast-domain mounts no reset or verification routes that would surface a
-silently changed secret through a rejected token.
+one with mode `0600` on POSIX. Under HS* algorithms this secret also signs JWTs,
+so changing it invalidates existing access tokens and requires users to log in
+again. Under RS* algorithms, JWTs use the private key, so changing this secret
+does not invalidate them. The helper strips the stored value when it reads the
+file. If you are replacing a hand-rolled implementation, confirm the existing
+`token-secret.key` has no trailing newline or whitespace first, since resolving
+the same file differently can change the CSRF secret and, under HS*, invalidate
+existing JWTs.
 
 The builtin security check `auth key files`
 (`fast_domain.security_check.checks.auth.check_auth_key_files`, included in
@@ -943,7 +948,8 @@ async def events(request: Request):
 ```
 
 `resolve_stream_auth_user()` honors the configured Bearer and Cookie transports,
-requires an active user, optionally enforces a role, respects
+trying the cookie if a Bearer token does not resolve a user. It requires an
+active user, optionally enforces a role, respects
 `dependency_overrides[get_async_db_session]` in tests, and returns detached user
 data. If stream work needs database reads, open short-lived sessions inside the
 stream loop instead of keeping the auth session.

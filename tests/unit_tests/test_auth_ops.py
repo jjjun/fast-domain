@@ -116,7 +116,8 @@ def test_doctor_reports_missing_rs256_keys_and_jwks():
     assert "[fail] private_key" in formatted
     assert "[fail] public_key" in formatted
     assert "[fail] secret_key" in formatted
-    assert "password-reset and verification tokens" in formatted
+    assert "sign CSRF tokens" in formatted
+    assert "FastAPI Users manager base class" in formatted
     assert "[fail] jwks_enabled" in formatted
     assert "[warn] key_id" in formatted
     assert "[hint] generate_rs256_keypair" in formatted

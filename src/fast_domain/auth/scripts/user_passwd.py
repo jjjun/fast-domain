@@ -15,35 +15,45 @@ def reset_user_password(
     from repom.database import get_reusable_sync_transaction
 
     from fast_domain.auth._config import load_auth_runtime
-    from fast_domain.auth.manager import get_password_helper
     from fast_domain.auth.normalization import normalize_email, normalize_tenant
 
-    auth_config = load_auth_runtime().auth
+    runtime = load_auth_runtime()
+    auth_config = runtime.auth
     resolved_tenant = normalize_tenant(tenant if tenant is not None else auth_config.tenant)
     normalized_email = normalize_email(email)
-
-    hashed_password = get_password_helper().hash(password)
 
     if session is None:
         with get_reusable_sync_transaction() as session:
             _set_password_in_session(
                 session=session,
                 email=normalized_email,
-                hashed_password=hashed_password,
+                password=password,
                 tenant=resolved_tenant,
+                auth_config=auth_config,
+                exec_env=runtime.exec_env,
             )
         return
 
     _set_password_in_session(
         session=session,
         email=normalized_email,
-        hashed_password=hashed_password,
+        password=password,
         tenant=resolved_tenant,
+        auth_config=auth_config,
+        exec_env=runtime.exec_env,
     )
 
 
-def _set_password_in_session(session, email: str, hashed_password: str, tenant: str) -> None:
+def _set_password_in_session(
+    session,
+    email: str,
+    password: str,
+    tenant: str,
+    auth_config,
+    exec_env: str | None,
+) -> None:
     """Set a user's hashed password in the given session."""
+    from fast_domain.auth.manager import get_password_helper, validate_password_for_role
     from fast_domain.auth.models import User
 
     user = session.execute(
@@ -52,7 +62,8 @@ def _set_password_in_session(session, email: str, hashed_password: str, tenant: 
     if user is None:
         raise ValueError(f"User with email '{email}' does not exist in tenant '{tenant}'.")
 
-    user.hashed_password = hashed_password
+    validate_password_for_role(password, user.role, auth_config, exec_env)
+    user.hashed_password = get_password_helper().hash(password)
     session.flush()
 
     print("User password updated successfully!")

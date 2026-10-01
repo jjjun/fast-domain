@@ -33,8 +33,8 @@ class AuthConfig:
 
     Attributes:
         enable: 認証機能を有効化
-        secret_key: JWT署名キー（環境変数推奨）。RS* 構成でも
-            パスワードリセット・メール検証トークンの HMAC シークレットとして必須
+        secret_key: CSRF 署名用シークレット（環境変数推奨）。FastAPI Users の
+            manager 基底クラスで必須。HS* 構成では JWT 署名にも使用
         algorithm: JWT署名アルゴリズム
         access_token_expire_minutes: アクセストークン有効期限（分）
         enable_bearer: Bearer認証（Authorization ヘッダー）を有効化

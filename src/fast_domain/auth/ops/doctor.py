@@ -84,8 +84,8 @@ def run_auth_doctor(
             diagnostics,
             "fail" if auth.secret_key in (None, DEFAULT_AUTH_SECRET_KEY) else "ok",
             "secret_key",
-            "RS* deployments still require a project-specific secret_key as the HMAC "
-            "secret for password-reset and verification tokens"
+            "RS* deployments still require a project-specific secret_key to sign CSRF tokens "
+            "and satisfy the FastAPI Users manager base class"
             if auth.secret_key in (None, DEFAULT_AUTH_SECRET_KEY)
             else "project-specific secret_key is configured",
         )
