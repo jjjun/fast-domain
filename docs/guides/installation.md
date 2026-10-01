@@ -7,7 +7,7 @@ Install only the features your application enables:
 
 | Extra | Install command | Enables |
 | --- | --- | --- |
-| `auth` | `pip install fast-domain[auth]` | Authentication and admin-protected file uploads. |
+| `auth` | `pip install fast-domain[auth]` | Authentication, `/info` and `/info/fds` runtime endpoints, and admin-protected file uploads. |
 | `assets` | `pip install fast-domain[assets]` | Asset ingestion, image validation, and link parsing. |
 | `sqlite` | `pip install fast-domain[sqlite]` | SQLite async database access. |
 | `postgres` | `pip install fast-domain[postgres]` | PostgreSQL sync access through psycopg. |

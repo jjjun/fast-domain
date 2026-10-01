@@ -13,7 +13,7 @@ router = APIRouter(dependencies=[Depends(get_current_user_with_role("admin"))])
 @router.post("/files/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    group: str = Form("general"),
+    group: str | None = Form(None),
     service: FileUploadService = Depends(lambda: file_upload_service),
 ):
     """Upload a single file and return metadata."""

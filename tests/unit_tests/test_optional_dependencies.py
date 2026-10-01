@@ -26,6 +26,7 @@ def test_require_extra_names_the_exact_install_command(monkeypatch):
 def test_disabled_features_do_not_require_optional_extras(monkeypatch):
     config = SimpleNamespace(
         auth=SimpleNamespace(enable=False),
+        info=SimpleNamespace(enable=False),
         arq=SimpleNamespace(enable=False),
         assets=SimpleNamespace(
             enable=False,
@@ -47,6 +48,7 @@ def test_disabled_features_do_not_require_optional_extras(monkeypatch):
 def test_enabled_screenshots_require_the_screenshots_extra(monkeypatch):
     config = SimpleNamespace(
         auth=SimpleNamespace(enable=False),
+        info=SimpleNamespace(enable=False),
         arq=SimpleNamespace(enable=False),
         assets=SimpleNamespace(
             enable=True,
@@ -68,3 +70,28 @@ def test_enabled_screenshots_require_the_screenshots_extra(monkeypatch):
     validate_enabled_extras(config)
 
     assert required_extras == ["assets", "screenshots"]
+
+
+def test_enabled_info_requires_auth_extra(monkeypatch):
+    config = SimpleNamespace(
+        auth=SimpleNamespace(enable=False),
+        info=SimpleNamespace(enable=True),
+        arq=SimpleNamespace(enable=False),
+        assets=SimpleNamespace(
+            enable=False,
+            screenshot_enabled=False,
+            youtube_download_enabled=False,
+        ),
+        ai=SimpleNamespace(enable=False),
+        errorlog=SimpleNamespace(enable=False),
+        tasks=SimpleNamespace(enable=False),
+    )
+    monkeypatch.setattr(
+        "fast_domain.optional_dependencies._module_is_available", lambda _: False
+    )
+
+    with pytest.raises(
+        MissingOptionalDependencyError,
+        match=r"pip install fast-domain\[auth\]",
+    ):
+        validate_enabled_extras(config)

@@ -41,9 +41,9 @@ Payload:
 - `group` (optional; defaults to `config.files.default_group`, which is
   `"general"`)
 
-`group` must be a single path segment: it must not be empty, contain `/`, or be
-`.` or `..` (backslashes are normalized to `/` first, so they are rejected as
-well).
+`group` must resolve to a single path segment. Leading and trailing slashes and
+backslashes are stripped, and remaining backslashes are normalized to `/`.
+Interior separators, an empty value after stripping, `.` and `..` are rejected.
 
 Returned data includes the internal relative path for the uploaded general file.
 

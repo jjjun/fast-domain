@@ -22,8 +22,10 @@ incidents.
 ## feature の有効化
 
 `info` は feature declaration ベースで有効化されます。`config.info.enable` の既定値は
-`True` なので、追加の設定なしで `/info` が登録されます。無効化するときだけ
-`config.info.enable = False` を設定します。
+`auth` extra が利用可能な場合に `True`、利用できない場合に `False` です。`/info` と
+`/info/fds` は admin 専用 endpoint で、`auth` extra を必要とします。auth extra がない環境で
+`config.info.enable = True` にすると、起動時に `pip install fast-domain[auth]` を示すエラーになります。
+有効化後に無効にする場合は `config.info.enable = False` を設定します。
 
 `config.info.enable = True` と `config.info.router_path` により、router discovery で `/info` が登録されます。設定判断は `config.py` の生値だけでなく、`config_hook` を通した最終設定で行ってください。
 

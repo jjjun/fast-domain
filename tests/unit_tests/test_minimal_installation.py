@@ -44,7 +44,11 @@ def test_minimal_installation_without_optional_dependencies(tmp_path):
 
         from fast_domain import create_app
 
-        create_app()
+        app = create_app()
+        from fast_domain.config import config
+
+        assert config.info.enable is False
+        assert "/info" not in {route.path for route in app.routes}
 
         from pathlib import Path
 

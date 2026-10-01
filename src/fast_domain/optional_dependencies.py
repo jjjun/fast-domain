@@ -70,7 +70,7 @@ def validate_enabled_extras(config) -> None:
         or config.errorlog.enable
         or config.tasks.enable
     )
-    if config.auth.enable:
+    if config.auth.enable or config.info.enable:
         require_extra("auth")
     if config.arq.enable:
         require_extra("arq")

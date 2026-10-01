@@ -21,6 +21,7 @@ def files_auth_client(auth_client_factory, tmp_path, monkeypatch) -> tuple[TestC
     monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
     monkeypatch.setattr(config.files, "upload_file_path", None)
     monkeypatch.setattr(config.files, "upload_asset_path", None)
+    monkeypatch.setattr(config.files, "default_group", "anime")
 
     app = FastAPI()
     app.include_router(create_auth_router())
@@ -73,6 +74,29 @@ def test_file_upload_route_stores_under_files_group_for_admin(files_auth_client)
         admin_auth["access_token"],
         files={"file": ("poster.png", PNG_BYTES, "image/png")},
         data={"group": "anime"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["relative_path"].startswith("files/anime/")
+    stored_path = uploads_root / payload["relative_path"]
+    assert stored_path.exists()
+
+
+def test_file_upload_route_uses_default_group_when_omitted(files_auth_client):
+    client, uploads_root = files_auth_client
+    admin_auth = create_test_user_with_role(
+        client,
+        email="files-default-group-admin@example.com",
+        role="admin",
+    )
+
+    response = authenticated_request(
+        client,
+        "POST",
+        "/files/upload",
+        admin_auth["access_token"],
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
     )
 
     assert response.status_code == 200

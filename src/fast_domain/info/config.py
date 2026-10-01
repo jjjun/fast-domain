@@ -2,11 +2,12 @@
 
 from dataclasses import dataclass, field
 
+from fast_domain.optional_dependencies import extra_is_available
+
 
 @dataclass
 class InfoConfig:
     """Feature settings for fast_domain.info."""
 
-    # Keep current behavior: /info is available by default.
-    enable: bool = field(default=True)
+    enable: bool = field(default_factory=lambda: extra_is_available("auth"))
     router_path: str = field(default="fast_domain.info.api")
