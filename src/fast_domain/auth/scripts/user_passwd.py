@@ -12,7 +12,7 @@ def reset_user_password(
     session=None,
 ) -> None:
     """Reset a user's password."""
-    from repom.database import _db_manager
+    from repom.database import get_reusable_sync_transaction
 
     from fast_domain.auth._config import load_auth_runtime
     from fast_domain.auth.manager import get_password_helper
@@ -25,14 +25,13 @@ def reset_user_password(
     hashed_password = get_password_helper().hash(password)
 
     if session is None:
-        with _db_manager.get_sync_session() as session:
+        with get_reusable_sync_transaction() as session:
             _set_password_in_session(
                 session=session,
                 email=normalized_email,
                 hashed_password=hashed_password,
                 tenant=resolved_tenant,
             )
-            session.commit()
         return
 
     _set_password_in_session(

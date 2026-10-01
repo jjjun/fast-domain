@@ -144,7 +144,7 @@ def create_task(payload: TaskCreate):
     pass
 ```
 
-- デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
+- デコレータが `get_reusable_sync_transaction()` / `get_reusable_async_transaction()` でセッションを自動管理
 - **トランザクションは自動的に commit されます**
 - セッションスコープはデコレータ内で完結（`_created_result` を受け取るフックが呼ばれるのは commit・セッション終了の後。
   そのため `_created_result["_model"]` ではなく `_created_result["item"]` を使う）

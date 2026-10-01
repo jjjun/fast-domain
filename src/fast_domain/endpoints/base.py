@@ -4,7 +4,11 @@ import inspect
 from typing import Any, Callable
 
 from fastapi import HTTPException
-from repom.database import _db_manager, get_reusable_sync_transaction
+from repom.database import (
+    _db_manager,
+    get_reusable_async_transaction,
+    get_reusable_sync_transaction,
+)
 from repom.repositories import create_repository_instance
 from sqlalchemy.exc import IntegrityError
 
@@ -155,7 +159,7 @@ async def _run_write_operation_async(
 
     operation_succeeded = False
     try:
-        async with _db_manager.get_async_transaction() as session_ctx:
+        async with get_reusable_async_transaction() as session_ctx:
             result = await operation(session_ctx)
             operation_succeeded = True
             return result

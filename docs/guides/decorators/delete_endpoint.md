@@ -97,7 +97,7 @@ def delete_task(task_id: int):
     pass
 ```
 
-- デコレータが `_db_manager.get_sync_transaction()` / `get_async_transaction()` でセッションを自動管理
+- デコレータが `get_reusable_sync_transaction()` / `get_reusable_async_transaction()` でセッションを自動管理
 - **トランザクションは自動的に commit されます**
 - セッションスコープはデコレータ内で完結
 - エラー時は自動的に rollback

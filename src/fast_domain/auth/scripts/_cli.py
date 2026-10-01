@@ -23,10 +23,9 @@ def ensure_auth_users_table(
     migration_hint: str = "Run your database migrations to create it.",
 ) -> None:
     """Raise when the auth_users table is missing."""
-    from repom.database import get_sync_engine
-    from sqlalchemy import inspect
+    from repom.database import get_inspector
 
-    if not inspect(get_sync_engine()).has_table("auth_users"):
+    if not get_inspector().has_table("auth_users"):
         raise RuntimeError(f"auth_users table does not exist. {migration_hint}")
 
 

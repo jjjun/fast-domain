@@ -7,6 +7,7 @@ from invoke import Exit
 from repom import BaseRepository
 from repom.alembic.setup import AlembicSetup
 from repom.config import config as repom_config
+from repom.exec_env import is_prod_exec_env
 from repom.scripts.alembic_init import main as alembic_init_main
 from repom.scripts.db_backup import main as db_backup_main
 from repom.scripts.db_restore import main as db_restore_main
@@ -17,8 +18,6 @@ from repom.scripts.repom_info import display_config as _display_repom_info
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
-
-_PRODUCTION_EXEC_ENVS = {"prod", "production"}
 
 
 def _exec_migrate(c):
@@ -99,7 +98,7 @@ def _print_reset_migration_plan(ini_path, setup, message):
 
 def _refuse_reset_migration_in_production():
     exec_env = str(getattr(fast_domain_config, "exec_env", "") or "").strip().lower()
-    if exec_env in _PRODUCTION_EXEC_ENVS:
+    if is_prod_exec_env(exec_env):
         print(
             "Error: repom.reset-migration is development-only and refuses to run "
             f"when config.exec_env is {exec_env!r}."

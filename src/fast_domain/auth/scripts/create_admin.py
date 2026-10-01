@@ -22,7 +22,7 @@ def create_admin_user(
     session=None,
 ) -> None:
     """Create an admin user."""
-    from repom.database import _db_manager
+    from repom.database import get_reusable_sync_transaction
 
     from fast_domain.auth._config import load_auth_runtime
     from fast_domain.auth.manager import get_password_helper
@@ -62,7 +62,7 @@ def create_admin_user(
     hashed_password = get_password_helper().hash(password)
 
     if session is None:
-        with _db_manager.get_sync_session() as session:
+        with get_reusable_sync_transaction() as session:
             _create_user_in_session(
                 session=session,
                 email=normalized_email,
@@ -73,7 +73,6 @@ def create_admin_user(
                 bio=bio,
                 tenant=resolved_tenant,
             )
-            session.commit()
         return
 
     _create_user_in_session(

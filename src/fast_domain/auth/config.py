@@ -17,7 +17,6 @@ from fast_domain.auth.validation import ConfigIssue, collect_auth_config_issues
 
 DEFAULT_AUTH_SECRET_KEY = "CHANGE_THIS_SECRET_KEY"
 DEFAULT_ADMIN_PASSWORD = "admin123"
-PRODUCTION_EXEC_ENVS = {"prod", "production"}
 
 
 class AuthProductionConfigError(RuntimeError):
@@ -152,7 +151,9 @@ class AuthConfig:
 
     @staticmethod
     def is_production_env(exec_env: str | None) -> bool:
-        return (exec_env or "").strip().lower() in PRODUCTION_EXEC_ENVS
+        from repom.exec_env import is_prod_exec_env
+
+        return is_prod_exec_env(exec_env or "")
 
     def validate_production_safety(self, *, exec_env: str | None) -> None:
         """Fail fast when production auth settings are unsafe.

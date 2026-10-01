@@ -32,7 +32,7 @@ def create_task(payload: TaskCreate):
 ```
 
 - `session` パラメータなし
-- 作成/更新/削除系は `_db_manager.get_sync_transaction()` / `get_async_transaction()` でトランザクションを自動管理
+- 作成/更新/削除系は `get_reusable_sync_transaction()` / `get_reusable_async_transaction()` でトランザクションを自動管理
 - **自動commit/rollback** でシンプルに実装可能
 - 参照系（list/read）は `_db_manager.get_sync_session()` / `get_async_session()` を使用
 
