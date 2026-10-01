@@ -14,7 +14,8 @@ fast-domain を Next.js + TypeScript から利用する際の認証・認可連�
 - `POST /auth/login`
 - `POST /auth/logout`
 - `GET /auth/csrf`（cookie 認証時のみ。[CSRF](#csrf-cookie-認証) を参照）
-- `POST /auth/register`
+- `POST /auth/register`（`config.auth.allow_user_registration=True` の場合のみ
+  マウント。既定値は `False`）
 - `GET /auth/me`
 - `PATCH /auth/profile`
 
@@ -33,7 +34,8 @@ admin 用:
 
 ## 公開 register
 
-`POST /auth/register` は一般ユーザ用です。
+`POST /auth/register` は `config.auth.allow_user_registration=True` の場合のみ
+マウントされます（既定値は `False`）。一般ユーザ用です。
 
 - client から `role` を送る前提にしない
 - server 側で `config.auth.default_user_role` に正規化される
@@ -70,9 +72,11 @@ admin 用:
 
 複数テナントを配信する場合、既定マウント (`/auth`, cookie 名 `access_token`)
 に加えて `config.auth.tenant_mounts` で追加マウントを構成できます。各マウント
-は独自の login/logout/csrf/register/me/profile パスと cookie 名を持ちます
-（既定は `{base_path}/login` などと `{tenant}_access_token` /
-`{tenant}_csrf_token`）。client 側は接続先テナントのマウントに応じて
+は独自の login/logout/csrf/me/profile パスと cookie 名を持ちます。register は
+そのマウントで登録が許可されている場合に限りマウントされます（既定マウントの
+`config.auth.allow_user_registration` は `False`。既定のパスと cookie 名は
+`{base_path}/login` などと `{tenant}_access_token` / `{tenant}_csrf_token`）。
+client 側は接続先テナントのマウントに応じて
 login エンドポイントと cookie 名を切り替える必要があります。詳細は
 [Tenants guide](./tenants.md) を参照してください。
 

@@ -34,33 +34,36 @@ nonzero exit status and report their actual error.
 
 `config.auth.enable` must be `True`.
 
+For HS* JWT algorithms, `config.auth.secret_key` must contain at least 32 bytes
+to avoid PyJWT's `InsecureKeyLengthWarning`. Use a random value and keep it
+stable across restarts.
+
 ```python
+import os
+
 def hook_config(config):
     config.auth.enable = True
-    config.auth.secret_key = "your-secret-key"
+    config.auth.secret_key = os.environ["FAST_DOMAIN_AUTH_SECRET_KEY"]
     return config
 ```
 
 ## Production Safety
 
-The task refuses unsafe defaults. Two checks apply in every environment, not
-only production:
-
-- `config.auth.secret_key` must be set and must not be `CHANGE_THIS_SECRET_KEY`
-  (RS* algorithms also need `config.auth.private_key` and
-  `config.auth.public_key`, and still need `secret_key`)
-- `config.auth.default_admin_password` must not be `admin123`
-
-When `config.exec_env` is `prod` or `production`, the task additionally
-requires:
-
-- if cookie auth is enabled, `config.auth.cookie_secure=True`
-- if public registration is enabled, also set
-  `config.auth.allow_user_registration_in_production=True`
+Before creating the account, the task runs the full
+`config.auth.validate_production_safety()` check in every environment. It
+validates the applicable auth configuration, including at least one enabled
+authentication transport, a positive CSRF token TTL, unique tenant mounts,
+cookie settings, roles for registration-enabled mounts, Google signup profiles,
+and production-specific requirements. The task also validates the admin
+password; the built-in `admin123` value is rejected in every environment. See
+the [Authentication Guide's Production Safety Checks](./README.md#production-safety-checks)
+for the auth requirements.
 
 Recommended production setup:
 
 ```python
+import os
+
 def hook_config(config):
     config.exec_env = "production"
     config.auth.enable = True
@@ -93,7 +96,7 @@ For tests, pass `session=db_test`:
 ```python
 def test_create_admin(db_test, test_config):
     test_config.auth.enable = True
-    test_config.auth.secret_key = "test-secret-key"
+    test_config.auth.secret_key = "test-secret-key-for-testing-only-32-bytes"
 
     create_admin_user(
         email="test-admin@example.com",

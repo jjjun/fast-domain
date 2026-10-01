@@ -33,7 +33,8 @@ Main endpoints:
 - `POST /auth/logout`
 - `GET /auth/csrf` (cookie authentication only; see
   [CSRF Protection](#csrf-protection-for-cookie-authentication))
-- `POST /auth/register`
+- `POST /auth/register` (mounted only when
+  `config.auth.allow_user_registration=True`; default: `False`)
 - `GET /auth/me`
 - `PATCH /auth/profile`
 - `POST /auth/admin/users`
@@ -102,7 +103,7 @@ lifecycle. An account belongs to exactly one tenant and never moves between
 tenants.
 
 `config.auth.tenant` (default `"default"`) names the tenant served by the
-existing global auth mount at `auth.base_path`. Public register, login,
+existing global auth mount at `auth.base_path`. Public register (when enabled), login,
 `/auth/me`, Google signup profiles mounted on this tenant, and the default
 `get_user_manager` / `get_user_db` dependencies all resolve users inside
 `config.auth.tenant`.
@@ -165,7 +166,8 @@ logs in to the same account.
 
 ## Public Register And Admin Create
 
-`POST /auth/register` is the public self-registration endpoint.
+`POST /auth/register` is the public self-registration endpoint when
+`config.auth.allow_user_registration=True`.
 
 - it is for general users only
 - client-provided role escalation is not part of the public contract
@@ -1123,17 +1125,20 @@ one is decided and turned into an issue. Remove an item when it lands.
    a password change does not invalidate previously issued tokens. Options:
    short access tokens with a refresh token, or bumping `token_version` on
    password change too.
-4. **Registration is unprotected.** Login rate limiting does not cover
-   `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals whether
-   an email is registered. Consumer mounts that allow registration need a
-   registration rate limit and a non-enumerating response.
+4. **Registration is unprotected when enabled.** Login rate limiting does not
+   cover `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals
+   whether an email is registered. Consumer mounts that allow registration
+   need a registration rate limit and a non-enumerating response.
 5. **No audit trail for platform admin actions.** `/auth/admin/users*` does
    not log role changes, deactivation, or deletion. The error log feature is a
    possible sink.
 
 Minor: the password policy is `min_length=8` only (`validate_password` is not
-overridden); a blank `display_name` is derived from the email local part, which
-leaks part of the address wherever display names are public.
+overridden). Public registration and the admin user-management API reject a
+blank `display_name`. The email local part is used only when Google provisioning
+has no usable `name` claim or admin creation has no explicit display name (for
+example, `auth.create-admin` without `--display-name`); that fallback can expose
+part of an email address wherever display names are public.
 
 ## Related Guides
 

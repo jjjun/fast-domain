@@ -38,6 +38,12 @@ FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY=500
 FAST_DOMAIN_UVICORN_BACKLOG=512
 ```
 
+These environment variables and the derived concurrency limit are applied by
+`apply_server_env_overrides()`, which the built-in
+`fast_domain.config_hook:hook_config` calls. A consumer project with its own
+config hook must call `apply_server_env_overrides(config)` from
+`fast_domain.config_hooks.server` for them to take effect.
+
 ## Repom EXEC_ENV Upgrade Note
 
 repom commit e0e518e (included in fast-domain since the submod/repom bump to
@@ -78,11 +84,11 @@ fd_limit >= uvicorn_limit_concurrency + database_pool + redis_pool + workers +
 
 For a single API worker, reserve at least one fd per concurrent client
 connection, plus database and Redis sockets, log files, subprocess pipes, and a
-safety margin of 20-30 percent. When `uvicorn_limit_concurrency` is unset after
-explicit config and environment overrides, `apply_server_env_overrides()`
-derives `floor(RLIMIT_NOFILE soft limit * 0.5)` and clamps it to `[128, 8192]`
-on platforms that expose `RLIMIT_NOFILE`. Platforms without `RLIMIT_NOFILE`
-leave the value unset.
+safety margin of 20-30 percent. When `apply_server_env_overrides()` runs and
+`uvicorn_limit_concurrency` is unset after explicit config and environment
+overrides, it derives `floor(RLIMIT_NOFILE soft limit * 0.5)` and clamps it to
+`[128, 8192]` on platforms that expose `RLIMIT_NOFILE`. Platforms without
+`RLIMIT_NOFILE` leave the value unset.
 
 For production, prefer setting both:
 
