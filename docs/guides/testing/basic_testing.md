@@ -40,11 +40,23 @@
 
 - sync DB 統合テスト用
 - Transaction Rollback によりテスト間が分離される
+- 下流プロジェクトでは `repom.testing.create_test_fixtures()` を使い、
+  `model_loader` に各テストが使うモデルをすべて import する関数を渡して作成する
+- アプリ実行時にテーブルは作成されない。fixture がテスト用エンジンを manager に bind し、
+  ロード済みモデルのテーブルを作成する。設定例は
+  [Testing README の fixture recipe](./README.md#database-fixtures-in-a-downstream-project) を参照
 
 ### `async_db_test`
 
 - async DB 統合テスト用
 - async repository や auth の async 依存で使う
+- 下流プロジェクトでは `repom.testing.create_async_test_fixtures()` で作成する
+- `db_test` と同じ `model_loader` / manager binding の要件がある
+
+Transaction Rollback は `db_test` / `async_db_test` セッション経由の変更に適用されます。
+session-less な書き込みデコレータは fast-domain の再利用 transaction で commit するため、
+これらの fixture の rollback 対象外です。テスト対象 endpoint に対応する
+`session = Depends(get_db_session)` または `session = Depends(get_async_db_session)` を宣言してください。
 
 ### `test_config`
 

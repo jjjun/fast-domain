@@ -81,15 +81,17 @@ Repository のデフォルト値が入るため、`@list_endpoint(..., default_o
 
 ```python
 from fastapi import APIRouter, Depends
+from typing import Optional
 from repom import BaseRepository
 from fast_domain.repom import FilterParams
+from your_project.models import Task
 
 class TaskFilterParams(FilterParams):
     status: Optional[str] = None
     priority: Optional[str] = None
 
 class TaskRepository(BaseRepository[Task]):
-    # FilterParams のフィールド名 -> カラム。None のフィールドは無視される
+    # FilterParams のフィールド名 -> カラム
     field_to_column = {"status": Task.status, "priority": Task.priority}
 
 router = APIRouter()
@@ -106,8 +108,17 @@ def list_tasks(
 ```
 
 `BaseRepository.find(params=...)` は `field_to_column`（または `_build_filters()` の上書き）で
-`FilterParams` から WHERE 条件を組み立てます。`limit` を渡さないと全件取得になり
-`RuntimeWarning` が出るため、公開エンドポイントでは必ず `limit` を渡してください。
+`FilterParams` から WHERE 条件を組み立てます。値が `None` のフィールドは無視されますが、
+値が `None` でないフィールドにマッピングが無い場合、デフォルトの `_build_filters()` は
+`ValueError` を送出します。すべての検索フィールドをマッピングするか、独自の
+`_build_filters()` で処理してください。`find(params=..., filters=...)` では両方の条件が AND
+で結合されます。`limit` を渡さないと全件取得になり `RuntimeWarning` が出るため、公開
+エンドポイントでは必ず `limit` を渡してください。
+
+文字列の部分一致・前方一致は `contains_column()` / `prefix_column()`、範囲比較は
+`gte_column()` / `gt_column()` / `lte_column()` / `lt_column()` を `field_to_column` に指定します。
+`contains_column()` / `prefix_column()` の LIKE 値は最大 256 文字で、超えると `ValueError` に
+なります。クエリ入力を早期に検証するため `Field(max_length=256)` の指定を推奨します。
 
 **クエリ例**:
 ```
@@ -144,39 +155,26 @@ class SecureFilterParams(FilterParams):
 
 ```python
 from fastapi import APIRouter, Depends
+from pydantic import Field
 from repom import BaseRepository
+from repom.repositories import contains_column
 from fast_domain.repom import FilterParams
-from typing import Optional, List
+from typing import Optional
+from your_project.models import User
 
 # FilterParams 定義
 class UserFilterParams(FilterParams):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=256)
     email: Optional[str] = None
     is_active: Optional[bool] = None
 
 # リポジトリ定義
 class UserRepository(BaseRepository[User]):
-    def _build_filters(self, params: Optional[UserFilterParams]) -> list:
-        if not params:
-            return []
-
-        filters = []
-        if params.name:
-            filters.append(User.name.like(f"%{params.name}%"))
-        if params.email:
-            filters.append(User.email == params.email)
-        if params.is_active is not None:
-            filters.append(User.is_active == params.is_active)
-
-        return filters
-
-    def find_by_params(self, params: Optional[UserFilterParams] = None, **kwargs):
-        filters = self._build_filters(params)
-        return self.find(filters=filters, **kwargs)
-
-    def count_by_params(self, params: Optional[UserFilterParams] = None) -> int:
-        filters = self._build_filters(params)
-        return self.count(filters=filters)
+    field_to_column = {
+        "name": contains_column(User.name),
+        "email": User.email,
+        "is_active": User.is_active,
+    }
 
 # FastAPI エンドポイント
 router = APIRouter()
@@ -188,7 +186,7 @@ def list_users(
     limit: int = 10
 ):
     repo = UserRepository()
-    users = repo.find_by_params(filter_params, offset=offset, limit=limit)
+    users = repo.find(params=filter_params, offset=offset, limit=limit)
     total = repo.count_by_params(filter_params)
 
     return {
@@ -199,10 +197,10 @@ def list_users(
     }
 ```
 
-この例の `find_by_params()` はこの `UserRepository` が独自に定義したメソッドです。
-`_build_filters()` を上書きしているので、`find_by_params()` / `count_by_params()` を
-定義しなくても、`BaseRepository` 標準の `repo.find(params=filter_params, ...)` と
-`repo.count_by_params(filter_params)` が同じ条件を使います。
+この例では `field_to_column` だけで、完全一致と部分一致の条件を定義しています。
+`contains_column()` は SQLAlchemy の autoescape を有効にするため、入力値に含まれる `%` / `_`
+は LIKE のワイルドカードではなくリテラルとして扱われます。独自の `_build_filters()` を
+実装する場合も、`column.contains(value, autoescape=True)` のように escape を有効にしてください。
 
 **クエリ例**:
 ```

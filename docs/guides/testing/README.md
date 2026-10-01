@@ -34,6 +34,78 @@ Use Integration Test for:
 - `auth_client_factory`
 - `auth_api_client`
 
+## Database Fixtures In A Downstream Project
+
+`repom.testing` creates the rollback-backed `db_test` and `async_db_test`
+fixtures. Pass a `model_loader` that imports every model a test uses before the
+fixture engine creates tables. Model tables are not created automatically at
+application runtime.
+
+```python
+# tests/conftest.py
+import pytest
+import pytest_asyncio
+from repom.testing import create_async_test_fixtures, create_test_fixtures
+
+
+def load_test_models():
+    import your_project.models  # Import every model used by tests.
+
+
+db_engine, db_test = create_test_fixtures(
+    model_loader=load_test_models,
+    bind_global_manager=True,
+)
+async_db_engine, async_db_test = create_async_test_fixtures(
+    model_loader=load_test_models,
+    bind_global_manager=True,
+)
+
+
+@pytest.fixture(scope="function", autouse=True)
+def bind_sync_test_engine(db_engine):
+    from repom.database import Base, _db_manager
+
+    load_test_models()
+    with _db_manager.bind_engine_for_tests(db_engine):
+        Base.metadata.create_all(bind=db_engine)
+        yield
+
+
+@pytest_asyncio.fixture(scope="function", autouse=True)
+async def bind_async_test_engine(request):
+    if "async_db_test" not in request.fixturenames:
+        yield
+        return
+
+    from repom.database import Base, _db_manager
+
+    engine = request.getfixturevalue("async_db_engine")
+    load_test_models()
+    with _db_manager.bind_engine_for_tests(engine):
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        yield
+```
+
+The autouse fixtures bind repom's global manager to the test engine while tests
+run. The repeated `create_all()` calls ensure the tables for loaded models are
+present if a test disposed the manager's engine. `create_test_fixtures()` and
+`create_async_test_fixtures()` roll back writes made through `db_test` and
+`async_db_test` when each test ends.
+
+Writes from a session-less decorated endpoint use fast-domain's reusable
+transaction and commit outside those fixture sessions, so the fixture rollback
+does not remove them. In endpoint tests, declare `session = Depends(...)` and
+use the matching `get_db_session` or `get_async_db_session` dependency so the
+decorator uses the test session.
+
+Authentication routes use `async_db_test`. Create users that must log in with
+`await create_db_test_users(async_db_test, ...)`; users inserted into `db_test`
+are in a separate database and cannot authenticate through those routes.
+`auth_client_factory(app)` binds the auth routes to `async_db_test` and, by
+default, sync business routes to `db_test`.
+
 `auth_client_factory(app, auth_config=None, sync_db_session=None,
 transaction_dependency=None, tenant_mounts=None)` accepts these extra arguments:
 

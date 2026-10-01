@@ -131,19 +131,29 @@ from repom import BaseRepository
 from myapp.models import User
 
 class UserRepository(BaseRepository[User]):
-    pass  # __init__ なし
+    field_to_column = {"name": User.name}
 
 # routes.py
 from fastapi import APIRouter, Depends
+from fast_domain.dependencies import pagination_params
 from fast_domain.endpoints import list_endpoint
+from fast_domain.repom import FilterParams, build_order_by_query_depends
+from myapp.repositories import UserRepository
 from repom.database import get_db_session
+from sqlalchemy.orm import Session
+
+class UserFilterParams(FilterParams):
+    name: str | None = None
 
 router = APIRouter()
 
 @router.get("/users")
 @list_endpoint(UserRepository)  # ← Pattern A 自動対応
 def read_users(
-    session = Depends(get_db_session),  # ← セッションは Depends で取得
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(build_order_by_query_depends(UserRepository)),
+    filter_params: UserFilterParams = Depends(UserFilterParams.as_query_depends()),
+    session: Session = Depends(get_db_session),
 ):
     pass  # fast-domain が自動的にリポジトリを作成
 ```
@@ -152,17 +162,38 @@ def read_users(
 
 ```python
 # repositories.py
+from repom import BaseRepository
+from myapp.models import User
+
 class UserRepository(BaseRepository[User]):
+    field_to_column = {"name": User.name}
+
     def __init__(self, session=None):
         super().__init__(User, session)
         self.cache = {}  # カスタム設定
         self.enable_audit = True
 
 # routes.py
+from fastapi import APIRouter, Depends
+from fast_domain.dependencies import pagination_params
+from fast_domain.endpoints import list_endpoint
+from fast_domain.repom import FilterParams, build_order_by_query_depends
+from myapp.repositories import UserRepository
+from repom.database import get_db_session
+from sqlalchemy.orm import Session
+
+class UserFilterParams(FilterParams):
+    name: str | None = None
+
+router = APIRouter()
+
 @router.get("/users")
 @list_endpoint(UserRepository)  # ← Pattern B も自動対応
 def read_users(
-    session = Depends(get_db_session),  # ← セッションの取得方法は同じ
+    pagination: dict = Depends(pagination_params),
+    order_params: dict = Depends(build_order_by_query_depends(UserRepository)),
+    filter_params: UserFilterParams = Depends(UserFilterParams.as_query_depends()),
+    session: Session = Depends(get_db_session),
 ):
     pass
 ```
@@ -204,22 +235,16 @@ repom の `_introspection.py` 内 ``_uses_framework_init`` が、
 
 ### 4. Session 管理
 
-```python
-# session=None の場合は repom の公開 session helper を使用（with 文用）
-from repom.database import get_reusable_sync_session
+repom は `repom.database` から session helper を提供しますが、endpoint でどの helper を
+いつ使うかは fast-domain が管理します。
 
-if session is not None:
-    repo = create_repository_instance(repository_class, session)
-else:
-    # FastAPI Depends 以外で with 文を使う場合は公開 helper
-    with get_reusable_sync_session() as session:
-        repo = create_repository_instance(repository_class, session)
-
-# 注: FastAPI Depends では get_db_session() をそのまま使用可能
-# @router.get("/items")
-# def list_items(session: Session = Depends(get_db_session)):
-#     ...
-```
+- `fast_domain.dependencies.find_and_serialize()` / `async_find_and_serialize()` は、
+  明示 session が無い場合に `get_reusable_sync_session()` /
+  `get_reusable_async_session()` を使って読み取り用 session を開きます。これらは commit しません。
+- CRUD endpoint decorator は、endpoint が `session` を宣言していればその session を使います。
+  書き込み時は成功後に commit します。
+- session が渡されない書き込み endpoint は、`fast_domain.endpoints.base` の
+  `get_reusable_sync_transaction()` / `get_reusable_async_transaction()` を使います。
 
 ---
 

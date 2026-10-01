@@ -26,7 +26,7 @@ Web 層の責務のため repom から `fast_domain.repom` へ移管されまし
 
 ## 概要
 
-repom パッケージでは、SQLAlchemy モデルから FastAPI の Pydantic スキーマを自動生成する機能を提供しています。
+`fast_domain.repom` では、SQLAlchemy モデルから FastAPI の Pydantic スキーマを自動生成する機能を提供しています。
 
 ### このガイドで学べること
 
@@ -296,10 +296,10 @@ class VoiceScriptLineResponse(BaseModel):
     # SQLAlchemy カラムから自動取得
     id: int
     scene_id: int
-    notes: str
-    character_name: str
-    created_at: Optional[datetime]
-    updated_at: Optional[datetime]
+    notes: Optional[str] = None
+    character_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
     
     # @response_field で宣言された追加フィールド
     text: str | None
@@ -307,6 +307,10 @@ class VoiceScriptLineResponse(BaseModel):
     latest_job: dict | None
     logs: List[VoiceScriptLineLogResponse]
 ```
+
+Response スキーマでは nullable なカラムだけが `Optional[...]` になります。
+`BaseModel` が追加する `created_at` / `updated_at` は `nullable=False` のため、ここでは
+必須の `datetime` フィールドです。
 
 ### パフォーマンス最適化
 
@@ -564,7 +568,9 @@ VoiceScriptLineModel.get_extra_fields_debug()
 ```python
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+
+from repom.database import get_db_session
+from your_project.models import TimeActivityModel
 
 app = FastAPI()
 
@@ -573,32 +579,38 @@ TimeActivityResponse = TimeActivityModel.get_response_schema()
 TimeActivityCreate = TimeActivityModel.get_create_schema()
 TimeActivityUpdate = TimeActivityModel.get_update_schema()
 
-@app.get("/activities/", response_model=List[TimeActivityResponse])
-def list_activities(db: Session = Depends(get_db)):
-    activities = db.query(TimeActivityModel).all()
+@app.get("/activities/", response_model=list[TimeActivityResponse])
+def list_activities(session: Session = Depends(get_db_session)):
+    activities = session.query(TimeActivityModel).all()
     return [activity.to_dict() for activity in activities]
 
 @app.post("/activities/", response_model=TimeActivityResponse, status_code=201)
-def create_activity(activity: TimeActivityCreate, db: Session = Depends(get_db)):
-    db_activity = TimeActivityModel(**activity.dict())
-    db.add(db_activity)
-    db.commit()
-    db.refresh(db_activity)
+def create_activity(
+    activity: TimeActivityCreate,
+    session: Session = Depends(get_db_session),
+):
+    db_activity = TimeActivityModel(**activity.model_dump())
+    session.add(db_activity)
+    session.commit()
+    session.refresh(db_activity)
     return db_activity.to_dict()
 
 @app.patch("/activities/{activity_id}", response_model=TimeActivityResponse)
 def update_activity(
     activity_id: int,
     updates: TimeActivityUpdate,
-    db: Session = Depends(get_db)
+    session: Session = Depends(get_db_session),
 ):
-    activity = db.query(TimeActivityModel).get(activity_id)
+    activity = session.get(TimeActivityModel, activity_id)
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
-    
-    activity.update_from_dict(updates.dict(exclude_unset=True))
-    db.commit()
-    db.refresh(activity)
+
+    activity.update_from_dict(
+        updates.model_dump(exclude_unset=True),
+        allowed_fields={"name", "color", "sort_order", "is_active"},
+    )
+    session.commit()
+    session.refresh(activity)
     return activity.to_dict()
 ```
 
@@ -686,13 +698,13 @@ schema = MyModel.get_response_schema(
 )
 ```
 
-### 複合主キーモデルで並び順が不定になる
+### 複合主キーモデルの既定の並び順
 
-`use_id=False` のモデルは `id` カラムを持たないため、`repo.find()` で `order_by` も
-Repository の `default_order_by` も無い場合、`ORDER BY` が付与されません
-（`AttributeError` にはなりませんが、並び順は DB 任せになります）。
+`repo.find()` に `order_by` と Repository の `default_order_by` のどちらも指定しない場合、
+repom は主キー列すべてを昇順にした `ORDER BY` を付けます。複合主キーでも結果の並び順は
+主キー列で決まります。
 
-**解決法**: Repository に `allowed_order_columns` と `default_order_by` を設定します。
+別の既定順が必要な場合は、Repository に `allowed_order_columns` と `default_order_by` を設定します。
 ```python
 class TimeBlockRepository(BaseRepository[TimeBlockModel]):
     allowed_order_columns = ["date", "start_time"]

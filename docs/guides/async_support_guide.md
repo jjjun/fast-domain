@@ -114,10 +114,13 @@ def create_endpoint(repository_class, ...):
 > **session は省略可能:** デコレータは `kwargs.get("session")` で session を読み、
 > エンドポイントが `session` 引数を宣言していない場合でも動作します。書き込み系
 > （`create_endpoint` など）は、`session` が渡されなければ内部の transaction
-> （`get_reusable_sync_transaction()` / 非同期は `get_async_transaction()`）で実行します。
+> （`get_reusable_sync_transaction()` / 非同期は `get_reusable_async_transaction()`）で実行します。
 > `session` が渡された場合はその session で処理し、成功後に `commit` します
 > （`src/fast_domain/endpoints/base.py` の `_run_write_operation_sync` /
-> `_run_write_operation_async`）。
+> `_run_write_operation_async`）。テストでは、session-less な書き込みは fixture の
+> `db_test` / `async_db_test` の rollback 対象外になるため、endpoint に
+> `session = Depends(get_db_session)` または `session = Depends(get_async_db_session)` を
+> 宣言してテスト用 session を渡します。
 
 ### 全デコレータ共通の動作
 
@@ -134,13 +137,23 @@ def create_endpoint(repository_class, ...):
 #### list_endpoint
 
 ```python
+from fastapi import APIRouter, Depends
+from fast_domain.dependencies import pagination_params
+from fast_domain.endpoints import list_endpoint
+from fast_domain.repom import build_order_by_query_depends
+from fast_domain.schemas import GenericListResponse
+from your_project.filters import TaskFilterParams
+from your_project.repositories import TaskRepository
+
+router = APIRouter()
+
 # 同期版
 @router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(TaskRepository, default_order_by="created_at:desc")
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 
@@ -150,7 +163,7 @@ def read_tasks(
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     pass
 ```
@@ -158,16 +171,33 @@ async def read_tasks(
 #### create_endpoint
 
 ```python
+from fastapi import APIRouter, Depends
+from fast_domain.endpoints import create_endpoint
+from fast_domain.schemas import GenericCreateResponse
+from repom.database import get_async_db_session, get_db_session
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from your_project.repositories import TaskRepository
+from your_project.schemas import TaskCreate
+
+router = APIRouter()
+
 # 同期版
 @router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
-def create_task(payload: TaskCreate):
+def create_task(
+    payload: TaskCreate,
+    session: Session = Depends(get_db_session),
+):
     pass
 
 # 非同期版
 @router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
-async def create_task(payload: TaskCreate):
+async def create_task(
+    payload: TaskCreate,
+    session: AsyncSession = Depends(get_async_db_session),
+):
     pass
 ```
 
@@ -198,13 +228,20 @@ async def update_task(task_id: int, payload: TaskUpdate):
 #### 同期版
 
 ```python
-from fast_domain.dependencies import find_and_serialize
+from fastapi import APIRouter, Depends
+from fast_domain.dependencies import find_and_serialize, pagination_params
+from fast_domain.repom import build_order_by_query_depends
+from fast_domain.schemas import GenericListResponse
+from your_project.filters import TaskFilterParams
+from your_project.repositories import TaskRepository
+
+router = APIRouter()
 
 @router.get("/tasks", response_model=GenericListResponse[dict])
 def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     return find_and_serialize(
         TaskRepository,
@@ -218,13 +255,20 @@ def read_tasks(
 #### 非同期版
 
 ```python
-from fast_domain.dependencies import async_find_and_serialize
+from fastapi import APIRouter, Depends
+from fast_domain.dependencies import async_find_and_serialize, pagination_params
+from fast_domain.repom import build_order_by_query_depends
+from fast_domain.schemas import GenericListResponse
+from your_project.filters import TaskFilterParams
+from your_project.repositories import TaskRepository
+
+router = APIRouter()
 
 @router.get("/tasks", response_model=GenericListResponse[dict])
 async def read_tasks(
     pagination: dict = Depends(pagination_params),
     order_params: dict = Depends(build_order_by_query_depends(TaskRepository)),
-    filter_params: TaskFilterParams = Depends(),
+    filter_params: TaskFilterParams = Depends(TaskFilterParams.as_query_depends()),
 ):
     return await async_find_and_serialize(
         TaskRepository,
@@ -288,8 +332,8 @@ from sqlalchemy.orm import Session
 
 @router.get("/tasks")
 def read_tasks(session: Session = Depends(get_db_session)):
-    repo = TaskRepository(session)
-    tasks = repo.find()  # 同期
+    repo = TaskRepository(session=session)
+    tasks = repo.find(limit=10)  # 同期
     return tasks
 ```
 
@@ -302,8 +346,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 @router.get("/tasks")
 async def read_tasks(session: AsyncSession = Depends(get_async_db_session)):
-    repo = TaskRepository(session)
-    tasks = await repo.find()  # await
+    repo = TaskRepository(session=session)
+    tasks = await repo.find(limit=10)  # await
     return tasks
 ```
 
@@ -358,13 +402,13 @@ def create_task(payload: TaskCreate):
 ```python
 # Good: AsyncSession + AsyncBaseRepository
 async def endpoint(session: AsyncSession = Depends(get_async_db_session)):
-    repo = TaskRepository(session)  # AsyncBaseRepository
-    await repo.find()
+    repo = TaskRepository(session=session)  # AsyncBaseRepository
+    await repo.find(limit=10)
 
 # Good: Session + BaseRepository
 def endpoint(session: Session = Depends(get_db_session)):
-    repo = TaskRepository(session)  # BaseRepository
-    repo.find()
+    repo = TaskRepository(session=session)  # BaseRepository
+    repo.find(limit=10)
 ```
 
 ### ❌ DON'T: Session 型と Repository 型を混在させない
@@ -372,13 +416,13 @@ def endpoint(session: Session = Depends(get_db_session)):
 ```python
 # Bad: AsyncSession + BaseRepository (実行時エラー)
 async def endpoint(session: AsyncSession = Depends(get_async_db_session)):
-    repo = TaskRepository(session)  # BaseRepository (同期版)
-    repo.find()  # エラー: async session では動作しない
+    repo = TaskRepository(session=session)  # BaseRepository (同期版)
+    repo.find(limit=10)  # エラー: async session では動作しない
 
 # Bad: Session + AsyncBaseRepository (実行時エラー)
 def endpoint(session: Session = Depends(get_db_session)):
-    repo = TaskRepository(session)  # AsyncBaseRepository (非同期版)
-    await repo.find()  # エラー: async def の外で await できない
+    repo = TaskRepository(session=session)  # AsyncBaseRepository (非同期版)
+    await repo.find(limit=10)  # エラー: async def の外で await できない
 ```
 
 ### ✅ DO: デコレータは自動判定に任せる
@@ -442,6 +486,11 @@ async def test_create_task(async_db_test):
     assert response.status_code == 201
 ```
 
+このテスト例の endpoint は `session: AsyncSession = Depends(get_async_db_session)` を宣言し、
+decorator に fixture session を渡します。`session` を省略した書き込み endpoint は
+`get_reusable_async_transaction()` 経由で commit するため、`async_db_test` の rollback では
+取り消されません。
+
 `async_api_client` という fixture はありません。この repo が実際に使っている async テストの
 パターンは次の 2 つです:
 
@@ -496,11 +545,11 @@ SyntaxError: 'await' outside async function
 ```python
 # Before
 def endpoint():
-    result = await repo.find()  # エラー
+    result = await repo.find(limit=10)  # エラー
 
 # After
 async def endpoint():
-    result = await repo.find()  # OK
+    result = await repo.find(limit=10)  # OK
 ```
 
 ### 問題 3: `database is locked`

@@ -26,8 +26,8 @@ import が repom に戻らないことを機械的に強制しています。
 
 - **プラグイン/レジストリなし**: 素朴なサブクラス化と直接 import のみ。ランタイムの
   間接参照は追加しない（`WeakKeyDictionary` のスキーマキャッシュはそのまま移設）。
-- **repom 側は変更しない**: `fast_domain.repom` は 911f155 時点の repom を消費する
-  だけで、`submod/repom` を直接編集することはない。
+- **repom 側は変更しない**: `fast_domain.repom` は `submod/repom` に pin された
+  revision を利用し、`submod/repom` を直接編集することはない。
 
 ## 何がここにあり、何が repom に残るか
 
@@ -37,7 +37,8 @@ import が repom に戻らないことを機械的に強制しています。
 | `FilterParams`（`as_query_depends()` 付き） | `database`, `custom_types`, `utility`, `mixins`, `scripts`, `config_hooks` |
 | `build_order_by_query_depends()` | `BaseRepository`, `AsyncBaseRepository` |
 | | `get_order_by_columns`, `get_order_by_values`, `get_order_by_default_value`, `VirtualColumnError` |
-| | `MatchMode`, `MatchColumn`, `contains_column`, `prefix_column`（`FilterParams` の `field_to_column` 用） |
+| | `MatchMode`, `MatchColumn`, `contains_column`, `prefix_column`, `gte_column`, `gt_column`, `lte_column`, `lt_column`（`FilterParams` の `field_to_column` 用） |
+| | `create_repository_instance`, `get_model_from_repository_class` |
 
 `normalize_order_by_value`, `parse_order_by`, `set_find_option`, `build_filters_from_mapping`,
 `has_soft_delete` などは repom の private モジュール（`repom.repositories._core` /

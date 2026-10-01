@@ -21,18 +21,34 @@
 fast-domain は async/sync の両方のテストパターンをサポートしています。
 **どのヘルパー関数とフィクスチャを組み合わせるか**を正しく選択することが重要です。
 
+下流プロジェクトでは `repom.testing.create_test_fixtures()` /
+`create_async_test_fixtures()` から `db_test` / `async_db_test` を作成します。
+`model_loader` はテストが使うすべてのモデルを import する必要があります。詳細な
+`conftest.py` recipe は [Testing README](./README.md#database-fixtures-in-a-downstream-project) を
+参照してください。fixture manager はテスト用 engine に bind され、ロード済みモデルの
+テーブルを作成します。アプリケーション実行時にテーブルは作成されません。
+
+fixture rollback は fixture session を通じた変更に適用されます。session-less な書き込み
+decorator は fast-domain の reusable transaction で commit するため、rollback されません。
+テスト対象 endpoint は `session = Depends(get_db_session)` または
+`session = Depends(get_async_db_session)` を宣言して fixture session を受け取るようにします。
+
 ### 🎯 選択マトリックス
 
 | Repository タイプ | ユーザー作成 | クライアントファクトリ | セッション |
 |------------------|------------|---------------------|----------|
-| **Sync Repository** | `create_db_test_users_sync()` | `auth_client_factory` | `db_test` (sync) |
-| **Async Repository** | `create_db_test_users()` | `auth_client_factory_async` | `async_db_test` (async) |
+| **Sync Repository** | `await create_db_test_users(async_db_test)` | `auth_client_factory(app)` | auth: `async_db_test`; repository: `db_test` (sync) |
+| **Async Repository** | `await create_db_test_users(async_db_test)` | `auth_client_factory(app)` | auth / repository: `async_db_test` |
 
-> **注意**: `auth_client_factory_async` と `auth_api_client_async` は、この repo の
-> `tests/conftest.py` にだけある repo-local fixture です。`fast_domain.testing` からは
-> export されないため、下流プロジェクトでそのまま使うことはできません。必要な場合は
-> `tests/conftest.py` の実装を参考に自プロジェクトの `conftest.py` で定義してください。
-> `fast_domain.testing` が提供するのは `auth_client_factory` / `auth_api_client` です。
+> **注意**: auth ルートは常に `async_db_test` を使います。`create_db_test_users_sync()` で
+> `db_test` に作ったユーザーは認証ルートから参照できないため、ログインが必要なユーザーは
+> `await create_db_test_users(async_db_test)` で作成してください。`auth_api_client` は auth
+> router だけを mount する fixture です。アプリケーションの他の route もテストする場合は、
+> その router を含む app を用意し、`auth_client_factory(app)` を使います。
+
+`auth_client_factory_async` と `auth_api_client_async` はこの repo の
+`tests/conftest.py` にだけある repo-local fixture です。下流プロジェクトでは利用せず、
+`fast_domain.testing` が提供する `auth_client_factory` / `auth_api_client` を使ってください。
 
 ### ✅ Sync Repository パターン（推奨）
 
@@ -45,15 +61,19 @@ fast-domain は async/sync の両方のテストパターンをサポートし�
 
 ```python
 # tests/conftest.py
+import pytest
+import pytest_asyncio
+
+from fast_domain.testing import auth_client_factory
+
+@pytest_asyncio.fixture
+async def test_users(async_db_test):
+    """Auth routes が使う async session でユーザーを作成"""
+    from fast_domain.testing import create_db_test_users
+    return await create_db_test_users(async_db_test, count=3)
 
 @pytest.fixture
-def test_users(db_test):
-    """Sync session でユーザーを作成"""
-    from fast_domain.testing import create_db_test_users_sync
-    return create_db_test_users_sync(db_test, count=3)
-
-@pytest.fixture
-def sample_video(db_test, test_users):
+def sample_video(db_test):
     """Sync session で動画を作成"""
     video = AniVideoItemModel(title="Test Anime")
     db_test.add(video)
@@ -61,20 +81,47 @@ def sample_video(db_test, test_users):
     db_test.refresh(video)
     return video
 
+# tests/conftest.py
+
+@pytest.fixture
+def test_app(auth_client_factory):
+    from fastapi import FastAPI
+    from fast_domain.auth.api.routes import create_auth_router
+    from fast_domain.config import config
+    from your_project.api import router
+
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    app.include_router(router)
+    return app
+
+@pytest.fixture
+def auth_client(auth_client_factory, test_app):
+    return auth_client_factory(test_app)
+
 # tests/test_api.py
 
-def test_list_user_statuses(auth_api_client, test_users, sample_video):
-    """✅ すべて db_test (sync) で統一 → 正常動作"""
-    response = auth_api_client.get(
-        f"/ani/video/items/{sample_video.id}/user_statuses"
+@pytest.mark.asyncio
+async def test_login_user_created_in_async_db(auth_client, test_users):
+    """Sync app client でも async_db_test で作った auth user でログインできる"""
+    from fast_domain.testing import authenticated_request
+
+    user = test_users[0]
+    login = auth_client.post(
+        "/auth/login",
+        data={"username": user.email, "password": "password123"},
     )
-    assert response.status_code == 200  # ✅ 成功！
-    
-    data = response.json()
-    assert len(data["items"]) > 0
-    for item in data["items"]:
-        assert item["user"] is not None
-        assert item["user"]["email"].endswith("@test.com")
+    assert login.status_code == 200
+
+    response = authenticated_request(
+        auth_client,
+        "GET",
+        "/auth/me",
+        login.json()["access_token"],
+    )
+    assert response.status_code == 200
 ```
 
 **利点:**
@@ -109,21 +156,27 @@ async def sample_video(async_db_test):
     await async_db_test.refresh(video)
     return video
 
-@pytest.fixture
-def auth_api_client_async(auth_client_factory_async, test_app):
-    """Async 専用クライアント"""
-    # auth_client_factory_async は repo-local fixture（上の注意を参照）
-    return auth_client_factory_async(test_app)
-
 # tests/test_api.py
 
 @pytest.mark.asyncio
-async def test_list_user_statuses(auth_api_client_async, test_users, sample_video):
-    """✅ すべて async_db_test で統一 → 正常動作"""
-    response = auth_api_client_async.get(
-        f"/ani/video/items/{sample_video.id}/user_statuses"
+async def test_login_user_created_in_async_db(auth_client, test_users):
+    """Auth users と async repository data は async_db_test を使う"""
+    from fast_domain.testing import authenticated_request
+
+    user = test_users[0]
+    login = auth_client.post(
+        "/auth/login",
+        data={"username": user.email, "password": "password123"},
     )
-    assert response.status_code == 200  # ✅ 成功！
+    assert login.status_code == 200
+
+    response = authenticated_request(
+        auth_client,
+        "GET",
+        "/auth/me",
+        login.json()["access_token"],
+    )
+    assert response.status_code == 200
 ```
 
 **利点:**
@@ -133,22 +186,24 @@ async def test_list_user_statuses(auth_api_client_async, test_users, sample_vide
 
 ### ❌ 動作しない組み合わせ
 
-**パターン1: Async で作成 + Sync API**
+**パターン1: Async session のデータを Sync Repository から読む**
 
 ```python
-# ❌ これは動作しない
+# ❌ Sync Repository は async_db_test のデータを参照できない
 @pytest_asyncio.fixture
 async def test_users(async_db_test):
-    return await create_db_test_users(async_db_test)  # async で作成
+    return await create_db_test_users(async_db_test)
 
-def test_api(auth_api_client, test_users, sample_video):
-    # auth_api_client は db_test (sync) を使う
-    # test_users は async_db_test で作成
-    response = auth_api_client.get(f"/videos/{sample_video.id}")
-    # ❌ 404 Not Found - sample_video が見つからない！
+def test_api(auth_client, test_users, sync_video):
+    # auth_client_factory(app) は sync route に db_test を使う
+    # test_users は async_db_test、sync_video は db_test にある
+    response = auth_client.get(f"/videos/{sync_video.id}")
+    # Sync Repository から async_db_test 内のユーザー行は読めない
 ```
 
-**理由:** 異なるトランザクション = データが見えない
+Repository が読むデータは、その endpoint が使う DB session に作成してください。
+認証ユーザー自体は `async_db_test` に作成し、sync business data は `db_test`、async
+business data は `async_db_test` に作成します。
 
 **パターン2: Sync で作成 + Async API（逆パターン）**
 
@@ -158,11 +213,14 @@ def test_api(auth_api_client, test_users, sample_video):
 def test_users(db_test):
     return create_db_test_users_sync(db_test)  # sync で作成
 
-def test_api(auth_api_client_async, test_users):
-    # auth_api_client_async は async_db_test を使う
+def test_api(auth_api_client, test_users):
+    # Auth routes は async_db_test を使う
     # test_users は db_test (sync) で作成
-    # ❌ 404 エラー
+    # ❌ 作成したユーザーでログインできない
 ```
+
+`auth_api_client` は auth router 専用です。アプリケーション route を含める場合は
+`auth_client_factory(app)` を使います。
 
 ### 🔍 トラブルシューティング
 
@@ -170,21 +228,23 @@ def test_api(auth_api_client_async, test_users):
 
 **症状:**
 ```python
-def test_api(auth_api_client, test_users, sample_video):
-    response = auth_api_client.get(f"/videos/{sample_video.id}")
+def test_api(auth_api_client, test_users):
+    # auth_api_client は auth router のみを mount する
+    response = auth_api_client.get("/videos/1")
     assert response.status_code == 200
     # AssertionError: assert 404 == 200
 ```
 
-**原因:** セッション不整合
+**原因:** `auth_api_client` には application route が mount されていません。application
+route をテストするには、その router を含む app を作り、`auth_client_factory(app)` を使います。
 
 **解決策:**
 
 ```python
-# ✅ フィクスチャを sync に統一
-@pytest.fixture
-def test_users(db_test):
-    return create_db_test_users_sync(db_test)
+# ✅ Auth user は async_db_test、sync route 用データは db_test に作成
+@pytest_asyncio.fixture
+async def test_users(async_db_test):
+    return await create_db_test_users(async_db_test)
 
 @pytest.fixture
 def sample_video(db_test):
@@ -202,19 +262,20 @@ def sample_video(db_test):
 sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked
 ```
 
-**原因:** 同じテスト内で async と sync を混在
+**原因:** 複数 engine/session を同時に使うテストで接続が競合している
 
-**解決策:** どちらか一方に統一する
+**解決策:** auth user は `async_db_test` で作成し、テスト対象 endpoint の session に
+合わせて business data を `db_test` または `async_db_test` に作成します。複数 session を
+同じテストで使う場合は、先にデータを作成してから request を送り、session を同時に使わないでください。
 
 ```python
-# ✅ すべて sync に統一
+# Auth user は async_db_test、sync business data は db_test に作成
 @pytest.fixture
-def all_data(db_test):
-    users = create_db_test_users_sync(db_test)
+def videos(db_test):
     videos = [VideoModel(...) for _ in range(3)]
     db_test.add_all(videos)
     db_test.commit()
-    return {"users": users, "videos": videos}
+    return videos
 ```
 
 #### 問題3: フィクスチャ名の混乱
@@ -224,22 +285,10 @@ def all_data(db_test):
 **解決策:** 命名規則を統一
 
 ```python
-# ✅ 推奨される命名
-@pytest.fixture
-def test_users_sync(db_test):
-    """Sync 用（明示的）"""
-    return create_db_test_users_sync(db_test)
-
+# ✅ 認証に使うユーザーは async session で作成
 @pytest_asyncio.fixture
-async def test_users_async(async_db_test):
-    """Async 用（明示的）"""
+async def test_users(async_db_test):
     return await create_db_test_users(async_db_test)
-
-# または
-@pytest.fixture
-def test_users(db_test):
-    """デフォルトは sync"""
-    return create_db_test_users_sync(db_test)
 ```
 
 ### 📋 決定フローチャート
@@ -247,8 +296,8 @@ def test_users(db_test):
 ```
 プロジェクトで Repository を使っていますか？
 ├─ YES → Sync Repository ですか？
-│   ├─ YES → ✅ create_db_test_users_sync() + auth_client_factory
-│   └─ NO  → ✅ create_db_test_users() + auth_client_factory_async
+│   ├─ YES → auth users: create_db_test_users(async_db_test); repo data: db_test
+│   └─ NO  → auth users and repo data: create_db_test_users(async_db_test) / async_db_test
 └─ NO  → API テストのみ？
     └─ YES → ✅ create_test_user_with_role() + auth_api_client
 ```
@@ -257,8 +306,8 @@ def test_users(db_test):
 
 | パターン | ユーザー作成 | データ作成 | クライアント | セッション統一 |
 |---------|------------|----------|------------|-------------|
-| **Sync** | `create_db_test_users_sync()` | `db_test.add()` | `auth_client_factory` | ✅ すべて sync |
-| **Async** | `create_db_test_users()` | `async_db_test.add()` | `auth_client_factory_async` | ✅ すべて async |
+| **Sync** | `create_db_test_users(async_db_test)` | `db_test.add()` | `auth_client_factory(app)` | auth / repository は別 session |
+| **Async** | `create_db_test_users(async_db_test)` | `async_db_test.add()` | `auth_client_factory(app)` | ✅ async session |
 | **API Only** | `create_test_user_with_role()` | - | `auth_api_client` | ✅ API 経由 |
 
 ### 🎯 推奨される移行手順
@@ -274,14 +323,19 @@ def test_users(db_test):
 2. **フィクスチャ修正**
    ```python
    # Before
-   @pytest_asyncio.fixture
-   async def test_users(async_db_test):
-       return await create_db_test_users(async_db_test)
-   
-   # After（Sync Repository の場合）
    @pytest.fixture
    def test_users(db_test):
        return create_db_test_users_sync(db_test)
+
+   # After（Sync Repository の場合も認証ユーザーは async session）
+   @pytest_asyncio.fixture
+   async def test_users(async_db_test):
+       return await create_db_test_users(async_db_test)
+
+   @pytest.fixture
+   def sample_data(db_test):
+       # Sync Repository が読む business data を作成
+       ...
    ```
 
 3. **テスト実行**
@@ -295,10 +349,10 @@ def test_users(db_test):
 
 ### まとめ
 
-- **Sync Repository**: `create_db_test_users_sync()` + `auth_client_factory`
-- **Async Repository**: `create_db_test_users()` + `auth_client_factory_async`
+- **Sync Repository**: 認証ユーザーは `create_db_test_users(async_db_test)`、business data は `db_test`
+- **Async Repository**: 認証ユーザーと business data は `async_db_test`
 - **API テストのみ**: `create_test_user_with_role()` + `auth_api_client`
-- **混在は禁止**: 同じテスト内で async/sync を混ぜない
+- application routes の認証テストには `auth_client_factory(app)` を使う
 
 ---
 
@@ -610,4 +664,3 @@ uv run pytest
 
 **最終更新:** 2026-03-08  
 **バージョン:** 2.0.0
-
