@@ -51,9 +51,6 @@ class _AsyncRepository(_SyncRepository):
 class _ManagedSession:
     active = False
 
-    def expunge_all(self):
-        pass
-
 
 class _AsyncSessionContext:
     def __init__(self, session):

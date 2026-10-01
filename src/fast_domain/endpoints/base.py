@@ -250,7 +250,6 @@ async def _fetch_model_by_lookup_async(
         repo = create_repository_instance(repository_class, session)
         model = await repo.get_by(lookup_field, lookup_value, single=True)
         _raise_if_model_missing(repo, model)
-        session.expunge_all()
 
     return repo, model
 
@@ -278,6 +277,5 @@ def _fetch_model_by_lookup(
         repo = create_repository_instance(repository_class, session)
         model = repo.get_by(lookup_field, lookup_value, single=True)
         _raise_if_model_missing(repo, model)
-        session.expunge_all()
 
     return repo, model
