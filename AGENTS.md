@@ -6,8 +6,9 @@
 feature 構成、設定名、読み順、推奨運用は、まず
 `docs/guides/README.md` を参照します。
 
-`AGENTS.md` は Codex 向けの作業ルールを持ちます。実装事実の長い説明は
-ここに重複記載せず、guide への入口だけを示します。
+`AGENTS.md` はすべての AI エージェントに共通する作業ルールを定めます。`CLAUDE.md` は
+`@AGENTS.md` でこのファイルを読み込み、`.github/copilot-instructions.md` はここを参照します。
+実装事実の長い説明はここに重複記載せず、guide への入口だけを示します。
 
 ## 最初に確認する資料
 
@@ -119,6 +120,7 @@ contributor のセットアップは `uv sync --all-extras --dev` を使いま�
 
 ```bash
 uv sync --all-extras --dev
+uv lock --check
 uv run ruff check src tests --no-cache
 uv run pytest
 ```
@@ -126,7 +128,7 @@ uv run pytest
 作業完了の前に lint とテストを実行します (CI と同じ)。runtime E2E は
 「assets を触るとき」の条件で追加します。
 
-## Codex 向け作業ルール
+## AI エージェント共通の作業ルール
 
 ### 1. ドキュメントファースト
 
@@ -191,12 +193,9 @@ detached HEAD 上の未管理変更となりトラブルの元になる。
 ## 注意事項
 
 - 実装事実は guide を優先する
-- `AGENTS.md` の役割は Codex 向けの進め方を示すこと
-- Copilot 向けの指示は `.github/copilot-instructions.md` を参照する
+- エージェント固有の補足がある場合は `CLAUDE.md` または `.github/copilot-instructions.md` に記載し、共通ルールはこのファイルに記載する
 
 ---
-
-**最終更新:** 2026-09-29
 
 ## Handoff protocol
 

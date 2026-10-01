@@ -89,6 +89,8 @@ Captured stdout and stderr are retained independently up to
 `config.tasks.max_stored_message_chars`. When output is truncated, the retained
 head and tail use the existing `...[message truncated]...` marker and
 `TaskLog.option_json.output_truncation` records which stream was truncated.
+The [invoke capture memory benchmark](../../benchmarks/invoke_capture_memory.md)
+records the retained memory difference for large outputs.
 - `GET /tasks/logs`
   - TaskLog 一覧を返す
   - `?include_count=false` で総件数の count query を省略する（`total` は `null`）

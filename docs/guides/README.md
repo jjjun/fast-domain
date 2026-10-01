@@ -1,5 +1,8 @@
 # fast-domain Guides
 
+`docs/guides/` は fast-domain の実装事実と推奨運用を確認するための入口です。
+設定名、読み順、feature 構成、テスト方針を判断するときは、まず該当 guide を確認してください。
+
 ## Production
 
 - [Production Guide](./production.md)
@@ -7,9 +10,6 @@
 - [Dependency Audit Guide](./dependency_audit.md)
 - [Installation Extras](./installation.md)
 - [Migrations Guide](./migrations.md)
-
-`docs/guides/` は fast-domain の実装事実と推奨運用を確認するための入口です。
-設定名、読み順、feature 構成、テスト方針を判断するときは、まず該当 guide を確認してください。
 
 ## 最初に読む guide
 
@@ -151,5 +151,3 @@ build_order_by_query_depends）は repom にはなく、[repom bridge layer Guid
 - 実装事実を確認するときは、関連 guide を優先してください。
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
 - 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
-
-Last updated: 2026-09-29

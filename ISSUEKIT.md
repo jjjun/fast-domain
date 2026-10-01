@@ -22,9 +22,20 @@ framework behavior that applications consume.
 
 - FastAPI route/decorator helpers for CRUD, auth, files, assets, info, and SSE.
 - Domain/feature declaration and automatic registration conventions.
-- Invoke task loading, tracked task execution, and task-log API integration.
+- Invoke task loading, tracked task execution, task-log APIs, and optional arq
+  worker integration.
 - Testing fixtures and utilities for FastAPI apps built on the framework.
 - Configuration hook support for applications using `CONFIG_HOOK`.
+- The `fast-domain-mcp` stdio server and in-process MCP tools for task and error
+  log inspection.
+- Error log capture and agent-safe error log views.
+- Egress profiles that control outbound HTTP and networked subprocess proxy use.
+- Production security checks that applications can run from their own scripts,
+  tasks, or CI workflows.
+- Optional install extras for auth, assets, database drivers, arq, AI/MCP,
+  screenshots, and YouTube support.
+- FastAPI-facing repom bridge helpers in `fast_domain.repom`: `BaseModelAuto`,
+  `FilterParams.as_query_depends`, and `build_order_by_query_depends`.
 
 ## Example in-scope requests
 
@@ -36,6 +47,7 @@ framework behavior that applications consume.
 ## Example out-of-scope requests
 
 - Application-specific domain models, endpoints, or migrations in mine-py.
-- Generic database repository primitives owned by repom.
+- Generic database repository primitives owned by repom. The FastAPI-facing
+  helpers listed above are owned by fast-domain.
 - Generic config/logging helpers owned by basekit.
 - Issue workflow client or proposal behavior owned by issuekit.
