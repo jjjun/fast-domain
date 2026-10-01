@@ -61,11 +61,10 @@ logger = logging.getLogger(__name__)
 
 # A `force=True` claim may steal a `processing` row once its lease looks
 # abandoned, but only once. `split_av` runs two sequential yt-dlp subprocesses
-# (audio then video), and each one may retry once with a fallback format
-# selector, so a single legitimate `_download_model` call can take up to 4x
-# `youtube_download_timeout_seconds` before yt-dlp itself gives up. Using that
-# multiplier as the stale-lease bound keeps a forced retry from racing a
-# worker that is still genuinely running (fast-domain#346).
+# (audio then video), and only the audio stage may retry once with a fallback
+# format selector. That allows up to three subprocess timeouts; the 4x bound
+# leaves one timeout of headroom and keeps a forced retry from racing a worker
+# that is still genuinely running (fast-domain#346).
 _STALE_PROCESSING_TIMEOUT_MULTIPLIER = 4
 
 # Statuses a claim may transition out of even without `force=True`. PROCESSING
@@ -189,6 +188,11 @@ class YoutubeDownloadService:
             YoutubeDownloadResult(asset_id, "skipped_deleted")
             for asset_id in missing_asset_ids
             if asset_id in deleted_asset_ids
+        )
+        results.extend(
+            YoutubeDownloadResult(asset_id, "not_found")
+            for asset_id in missing_asset_ids
+            if asset_id not in deleted_asset_ids
         )
         return results
 

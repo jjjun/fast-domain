@@ -375,10 +375,11 @@ raises instead of silently skipping soft-delete filtering.
 
 `screenshot_parallelism`
 : Maximum number of concurrent Playwright screenshot capture attempts inside one
-  task run. The default is `1`, preserving sequential behavior. Values above
-  `1` are opt-in and only parallelize browser context capture work; DB updates,
-  retry counters, file persistence, and commit/rollback handling are still
-  applied sequentially in candidate order on the task session.
+  batch run. The default is `1`, preserving sequential capture through one
+  shared browser. Values above `1` are opt-in and parallelize browser context
+  capture for candidate and explicit-ID batches; DB updates, retry counters,
+  file persistence, and commit/rollback handling are still applied sequentially
+  in candidate order on the task session.
 
 `screenshot_java_script_enabled`
 : Enables page JavaScript during screenshot capture. The default is `False`.
@@ -674,6 +675,11 @@ The public maintenance tasks below default to `mode="balanced"` and accept `new`
 `assets.youtube.download` is not a balanced task: it defaults to `mode="new"` and accepts only `new`, `failed`, and `all` (see below).
 
 When `asset_ids` is supplied, the explicit IDs are processed directly and balanced candidate selection is bypassed.
+
+For link site checks, link screenshots, YouTube thumbnail syncs, and YouTube
+downloads, `mode` is ignored when `asset_ids` is supplied. A missing ID or an ID
+for another asset type is reported as `not_found`; soft-deleted assets of the
+expected type are reported as `skipped_deleted`.
 
 `assets.restore` supports an interactive CLI flow when `asset_ids` is omitted, but non-interactive callers such as API execution should still pass `asset_ids` explicitly.
 

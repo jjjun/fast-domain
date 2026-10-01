@@ -56,7 +56,9 @@ class TestThumbnailSyncService:
                 return_value=set(),
             ):
                 results = service.sync_thumbnails(asset_ids=[999])
-        assert results == []
+        assert [(result.asset_id, result.status) for result in results] == [
+            (999, "not_found")
+        ]
 
     def test_sync_thumbnail_skips_manual(self):
         asset = self._make_asset_with_youtube(

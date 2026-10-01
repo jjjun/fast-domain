@@ -57,6 +57,31 @@ def test_sync_thumbnails_with_explicit_mode_uses_mode_execution(monkeypatch):
     assert result["mode"] == "new"
 
 
+def test_sync_thumbnails_with_asset_ids_ignores_invalid_mode(monkeypatch):
+    captured = {}
+
+    def fake_execute(*, mode, asset_ids=None, limit=None, force=False, source="cron"):
+        captured.update(
+            {"mode": mode, "asset_ids": asset_ids, "limit": limit, "force": force, "source": source}
+        )
+        return {"mode": mode, "synced_count": 0, "failed_count": 0, "skipped_count": 0, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.youtube._execute_sync_youtube_thumbnails",
+        fake_execute,
+    )
+
+    sync_thumbnails.body(None, asset_ids="1,2", mode="bogus")
+
+    assert captured == {
+        "mode": "all",
+        "asset_ids": [1, 2],
+        "limit": None,
+        "force": False,
+        "source": "api",
+    }
+
+
 def test_sync_thumbnails_rejects_invalid_mode():
     try:
         sync_thumbnails.body(None, mode="bogus")
@@ -172,7 +197,7 @@ def test_download_with_asset_ids_bypasses_mode(monkeypatch):
         fake_execute,
     )
 
-    download.body(None, asset_ids="1,2", mode="failed", force=True)
+    download.body(None, asset_ids="1,2", mode="bogus", force=True)
 
     assert captured == {
         "mode": "all",

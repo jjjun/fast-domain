@@ -165,7 +165,6 @@ def sync_thumbnails(
 ):
     """Sync YouTube thumbnails by downloading images from thumbnail URLs."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
-    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
         return _execute_sync_youtube_thumbnails(
@@ -175,6 +174,7 @@ def sync_thumbnails(
             source="api",
         )
 
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
     if parsed_mode == "balanced":
         return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
     return _execute_sync_youtube_thumbnails(mode=parsed_mode, limit=limit, force=force)
@@ -208,7 +208,6 @@ def download(
 ):
     """Download requested YouTube assets with yt-dlp."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
-    parsed_mode = _parse_download_mode(mode)
 
     if parsed_ids:
         return _execute_download_youtube_assets(
@@ -217,6 +216,7 @@ def download(
             force=force,
             source="api",
         )
+    parsed_mode = _parse_download_mode(mode)
     return _execute_download_youtube_assets(
         mode=parsed_mode,
         limit=limit,

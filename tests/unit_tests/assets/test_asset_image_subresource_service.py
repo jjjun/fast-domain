@@ -1,9 +1,14 @@
+import mimetypes
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from fast_domain.assets.models.asset_item import AssetType
+from fast_domain.assets.models.asset_item_link import (
+    AssetItemLinkModel,
+    ScreenshotSyncStatus,
+)
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     ThumbnailSyncStatus,
@@ -103,7 +108,6 @@ async def test_upload_image_subresource_raises_not_found_when_asset_missing():
             max_size=1000,
             group="youtube",
             filename_factory=lambda youtube, ext: f"yt_thumb_{youtube.video_id}{ext}",
-            default_ext=".jpg",
             **_SUBRESOURCE_KWARGS,
         )
 
@@ -161,7 +165,6 @@ async def test_upload_image_subresource_updates_fields_and_commits(monkeypatch):
         max_size=1000,
         group="youtube",
         filename_factory=lambda yt, ext: f"yt_thumb_{yt.video_id}{ext}",
-        default_ext=".jpg",
         **_SUBRESOURCE_KWARGS,
     )
 
@@ -171,6 +174,82 @@ async def test_upload_image_subresource_updates_fields_and_commits(monkeypatch):
     session.commit.assert_awaited_once()
     assert deleted_paths == ["assets/youtube/old_thumb.jpg"]
     assert result["id"] == 1
+
+
+@pytest.mark.parametrize(
+    ("subresource", "image_format", "expected_extension", "expected_content_type"),
+    [
+        ("thumbnail", "GIF", ".gif", "image/gif"),
+        ("thumbnail", "AVIF", ".avif", "image/avif"),
+        ("screenshot", "GIF", ".gif", "image/gif"),
+        ("screenshot", "AVIF", ".avif", "image/avif"),
+    ],
+)
+async def test_upload_image_subresource_uses_canonical_format_metadata(
+    monkeypatch,
+    subresource,
+    image_format,
+    expected_extension,
+    expected_content_type,
+):
+    if subresource == "thumbnail":
+        asset, detail = _make_youtube_asset()
+        kwargs = {
+            **_SUBRESOURCE_KWARGS,
+            "manual_status_value": ThumbnailSyncStatus.MANUAL,
+            "allowed_formats": [image_format],
+            "max_size": 1000,
+            "group": "youtube",
+            "filename_factory": lambda youtube, ext: f"yt_thumb_{youtube.video_id}{ext}",
+        }
+    else:
+        asset = make_test_asset_item(
+            id=1, type=AssetType.LINK, storage_path="", size_bytes=0, note="", meta={}
+        )
+        detail = AssetItemLinkModel(
+            asset_item_id=1,
+            url="https://example.com",
+            link_type="other",
+            screenshot_sync_status=ScreenshotSyncStatus.NONE,
+        )
+        asset.link = detail
+        kwargs = {
+            "expected_type": AssetType.LINK,
+            "detail_attr": "link",
+            "not_found_detail": "Link asset not found",
+            "storage_path_attr": "screenshot_storage_path",
+            "status_attr": "screenshot_sync_status",
+            "synced_at_attr": "screenshot_synced_at",
+            "manual_status_value": ScreenshotSyncStatus.MANUAL,
+            "allowed_formats": [image_format],
+            "max_size": 1000,
+            "group": "link",
+            "filename_factory": lambda _link, ext: f"link_screenshot_1{ext}",
+        }
+
+    service, _session = _build_service(asset=asset)
+    _patch_upload_pipeline(monkeypatch, validate_result=(image_format, (10, 10)))
+    commit_upload = AsyncMock(
+        return_value={
+            "relative_path": f"assets/{subresource}/stored{expected_extension}",
+            "file_path": f"/uploads/assets/{subresource}/stored{expected_extension}",
+        }
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_image_subresource_service"
+        ".file_upload_service.commit_staged_upload",
+        commit_upload,
+    )
+
+    await service.upload_image_subresource(
+        item_id=1,
+        file=Mock(),
+        **kwargs,
+    )
+
+    filename = commit_upload.await_args.kwargs["filename"]
+    assert filename.endswith(expected_extension)
+    assert mimetypes.guess_type(filename)[0] == expected_content_type
 
 
 async def test_upload_image_subresource_propagates_validation_error(monkeypatch):
@@ -189,7 +268,6 @@ async def test_upload_image_subresource_propagates_validation_error(monkeypatch)
             max_size=1000,
             group="youtube",
             filename_factory=lambda yt, ext: f"yt_thumb_{yt.video_id}{ext}",
-            default_ext=".jpg",
             **_SUBRESOURCE_KWARGS,
         )
 

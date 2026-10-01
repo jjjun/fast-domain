@@ -112,7 +112,6 @@ async def upload_image_subresource(
     max_size: int,
     group: str,
     filename_factory: Callable[[Any, str], str],
-    default_ext: str,
 ) -> dict:
     try:
         item = await AssetImageSubresourceService(session=session).upload_image_subresource(
@@ -129,7 +128,6 @@ async def upload_image_subresource(
             max_size=max_size,
             group=group,
             filename_factory=filename_factory,
-            default_ext=default_ext,
         )
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

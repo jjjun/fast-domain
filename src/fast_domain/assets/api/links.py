@@ -65,7 +65,6 @@ async def upload_link_screenshot(
         max_size=fast_domain_config.assets.screenshot_max_size_bytes,
         group="link",
         filename_factory=lambda _link, ext: f"link_screenshot_{item_id}{ext}",
-        default_ext=".png",
     )
 
 

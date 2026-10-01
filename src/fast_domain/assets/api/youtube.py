@@ -138,7 +138,6 @@ async def upload_youtube_thumbnail(
         max_size=fast_domain_config.assets.thumbnail_max_size_bytes,
         group="youtube",
         filename_factory=lambda youtube, ext: f"yt_thumb_{youtube.video_id}{ext}",
-        default_ext=".jpg",
     )
 
 

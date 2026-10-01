@@ -178,7 +178,7 @@ def test_check_sites_with_asset_ids_uses_explicit_id_execution(monkeypatch):
         fake_execute,
     )
 
-    check_sites.body(None, asset_ids="7,8", mode="new", force=True)
+    check_sites.body(None, asset_ids="7,8", mode="bogus", force=True)
 
     assert captured == {
         "mode": "all",
@@ -245,3 +245,35 @@ def test_sync_screenshots_with_explicit_mode_uses_mode_execution(monkeypatch):
 
     assert captured == {"mode": "all", "limit": 9, "force": True}
     assert result["mode"] == "all"
+
+
+def test_sync_screenshots_with_asset_ids_ignores_invalid_mode(monkeypatch):
+    captured = {}
+
+    def fake_execute(
+        *,
+        mode,
+        asset_ids=None,
+        limit=None,
+        force=False,
+        source="cron",
+    ):
+        captured.update(
+            {"mode": mode, "asset_ids": asset_ids, "limit": limit, "force": force, "source": source}
+        )
+        return {"mode": mode, "synced_count": 0, "failed_count": 0, "skipped_count": 0, "results": []}
+
+    monkeypatch.setattr(
+        "fast_domain.assets.tasks.assets.link._execute_sync_link_screenshots",
+        fake_execute,
+    )
+
+    sync_screenshots.body(None, asset_ids="7,8", mode="bogus")
+
+    assert captured == {
+        "mode": "all",
+        "asset_ids": [7, 8],
+        "limit": None,
+        "force": False,
+        "source": "api",
+    }

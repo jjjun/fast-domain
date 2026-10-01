@@ -9,13 +9,12 @@ from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
 from fast_domain.assets.services.asset_item_service import AssetItemService
-from fast_domain.assets.services.image_validation import validate_image_path
+from fast_domain.assets.services.image_validation import (
+    canonical_image_file_metadata,
+    validate_image_path,
+)
 from fast_domain.exceptions import ResourceNotFoundError
 from fast_domain.files import file_upload_service
-
-
-def _image_extension_for_format(img_format: str, *, default: str) -> str:
-    return {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}.get(img_format, default)
 
 
 class AssetImageSubresourceService:
@@ -58,7 +57,6 @@ class AssetImageSubresourceService:
         max_size: int,
         group: str,
         filename_factory: Callable[[Any, str], str],
-        default_ext: str,
     ) -> dict:
         asset, detail = await self._get_typed_asset(
             item_id=item_id,
@@ -78,7 +76,7 @@ class AssetImageSubresourceService:
             img_format, _ = await asyncio.to_thread(
                 validate_image_path, staged.path, allowed_formats=allowed_formats
             )
-            ext = _image_extension_for_format(img_format, default=default_ext)
+            ext, _ = canonical_image_file_metadata(img_format)
             file_info = await file_upload_service.commit_staged_upload(
                 staged,
                 upload_kind="asset",

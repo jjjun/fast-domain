@@ -106,6 +106,19 @@ def _make_youtube_asset(
     return youtube
 
 
+def test_youtube_download_service_reports_not_found_for_missing_explicit_id(
+    db_test,
+    tmp_path,
+):
+    service = YoutubeDownloadService(session=db_test, upload_root=tmp_path)
+
+    results = service.download_assets(asset_ids=[999])
+
+    assert [(result.asset_id, result.status) for result in results] == [
+        (999, "not_found")
+    ]
+
+
 def test_youtube_download_service_stores_audio_file(
     db_test,
     configure_upload_dirs,

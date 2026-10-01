@@ -60,6 +60,21 @@ class TestLinkSiteCheckService:
         result = service.check_site(999)
         assert result.status == "not_found"
 
+    def test_check_sites_reports_not_found_for_missing_explicit_ids(self):
+        session = Mock()
+        service = LinkSiteCheckService(session=session)
+
+        with patch.object(service, "_query_by_asset_ids", return_value=[]):
+            with patch(
+                "fast_domain.assets.services.link_site_check_service.find_soft_deleted_asset_ids",
+                return_value=set(),
+            ):
+                results = service.check_sites(asset_ids=[999])
+
+        assert [(result.asset_id, result.status) for result in results] == [
+            (999, "not_found")
+        ]
+
     def test_check_site_returns_ok_on_200(self):
         asset = self._make_asset_with_link()
         session = Mock()

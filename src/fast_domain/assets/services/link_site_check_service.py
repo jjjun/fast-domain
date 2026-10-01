@@ -214,6 +214,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 for asset_id in asset_ids
                 if asset_id in deleted_asset_ids
             )
+            results.extend(
+                SiteCheckResult(asset_id, "not_found")
+                for asset_id in missing_asset_ids
+                if asset_id not in deleted_asset_ids
+            )
             return results
 
         link_models = self._query_check_candidates(

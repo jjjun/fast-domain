@@ -236,6 +236,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 for asset_id in asset_ids
                 if asset_id in deleted_asset_ids
             )
+            results.extend(
+                ScreenshotSyncResult(asset_id, "not_found")
+                for asset_id in missing_asset_ids
+                if asset_id not in deleted_asset_ids
+            )
             return results
 
         link_models = self._query_sync_candidates(
@@ -259,7 +264,14 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         self, *, limit: int, force: bool = False, source: str = "manual"
     ) -> list[ScreenshotSyncResult]:
         """Sync screenshots using a balanced mix of new and stale candidates."""
-        return self.process_balanced(limit=limit, force=force, source=source)
+        from fast_domain.utils.fetch import fetch_balanced
+
+        link_models = fetch_balanced(
+            new_fn=lambda n: self._list_candidates("new", n),
+            stale_fn=lambda n: self._list_candidates("stale", n),
+            limit=limit,
+        )
+        return self._sync_screenshot_models(link_models, force=force, source=source)
 
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (

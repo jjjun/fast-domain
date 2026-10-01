@@ -136,6 +136,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
                 for asset_id in asset_ids
                 if asset_id in deleted_asset_ids
             )
+            results.extend(
+                ThumbnailSyncResult(asset_id, "not_found")
+                for asset_id in missing_asset_ids
+                if asset_id not in deleted_asset_ids
+            )
             return results
 
         candidate_ids = self._query_sync_candidates(

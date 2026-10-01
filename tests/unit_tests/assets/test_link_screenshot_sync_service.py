@@ -120,6 +120,78 @@ class TestLinkScreenshotSyncService:
         result = service.sync_screenshot(999)
         assert result.status == "not_found"
 
+    def test_sync_screenshots_reports_not_found_for_missing_explicit_ids(self):
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
+
+        with patch.object(service, "_query_by_asset_ids", return_value=[]):
+            with patch(
+                "fast_domain.assets.services.link_screenshot_sync_service.find_soft_deleted_asset_ids",
+                return_value=set(),
+            ):
+                results = service.sync_screenshots(asset_ids=[999])
+
+        assert [(result.asset_id, result.status) for result in results] == [
+            (999, "not_found")
+        ]
+
+    def test_sync_screenshots_balanced_uses_batch_parallel_capture(
+        self,
+        tmp_path,
+        monkeypatch,
+    ):
+        links = [
+            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
+            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+        ]
+        session = Mock()
+        service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
+        balanced_calls = []
+        captured_inputs = []
+
+        def fake_fetch_balanced(*, new_fn, stale_fn, limit):
+            balanced_calls.append((new_fn(1), stale_fn(1), limit))
+            return [links[0], links[1]]
+
+        def fake_parallel_capture(inputs, *, parallelism):
+            captured_inputs.extend((item.asset_id, item.url) for item in inputs)
+            assert parallelism == 2
+            return [ParallelOutcome(value=b"png") for _ in inputs]
+
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_enabled",
+            True,
+        )
+        monkeypatch.setattr(
+            "fast_domain.assets.services.link_screenshot_sync_service.fast_domain_config.assets.screenshot_parallelism",
+            2,
+        )
+        monkeypatch.setattr("fast_domain.utils.fetch.fetch_balanced", fake_fetch_balanced)
+        with patch.object(
+            service,
+            "_query_sync_candidates",
+            side_effect=lambda *, mode, limit: [links[0] if mode == "new" else links[1]],
+        ):
+            with patch.object(
+                    service,
+                    "_capture_screenshot_inputs_parallel",
+                    side_effect=fake_parallel_capture,
+                ):
+                    with patch.object(service, "_capture_screenshot", return_value=b"png"):
+                        with patch.object(
+                            service,
+                            "_save_screenshot",
+                            side_effect=lambda link, _: f"assets/link/{link.asset_item_id}.png",
+                        ):
+                            results = service.sync_screenshots_balanced(limit=2)
+
+        assert balanced_calls == [([links[0]], [links[1]], 2)]
+        assert captured_inputs == [
+            (1, "https://example.com/1"),
+            (2, "https://example.com/2"),
+        ]
+        assert [result.status for result in results] == ["synced", "synced"]
+
     def test_sync_screenshot_uses_injected_capture_client(self, tmp_path):
         asset = self._make_asset_with_link()
         session = Mock()

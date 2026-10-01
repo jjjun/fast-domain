@@ -89,13 +89,13 @@ def check_sites(
 ):
     """Check whether link asset URLs are reachable."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
-    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
         return _execute_check_link_sites(
             asset_ids=parsed_ids, mode="all", force=force, source="api"
         )
 
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
     if parsed_mode == "balanced":
         return _execute_check_link_sites_balanced(limit=limit, force=force)
     return _execute_check_link_sites(mode=parsed_mode, limit=limit, force=force)
@@ -171,13 +171,13 @@ def sync_screenshots(
 ):
     """Sync page screenshots for link assets."""
     parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
-    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
 
     if parsed_ids:
         return _execute_sync_link_screenshots(
             asset_ids=parsed_ids, mode="all", force=force, source="api"
         )
 
+    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
     if parsed_mode == "balanced":
         return _execute_sync_link_screenshots_balanced(limit=limit, force=force)
     return _execute_sync_link_screenshots(mode=parsed_mode, limit=limit, force=force)

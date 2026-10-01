@@ -59,10 +59,12 @@ validated against the asset config: `thumbnail_allowed_formats` /
 `screenshot_allowed_formats` / `screenshot_max_size_bytes` for link screenshots
 (a violation returns `400`). On success `thumbnail_sync_status` /
 `screenshot_sync_status` becomes `"manual"`, the synced-at timestamp is set, and
-the previous file is removed. The sync tasks skip `manual` rows unless run with
-`force`. `DELETE` removes the stored file, clears the stored path and synced-at
-timestamp, and resets the status to `"none"`. Both return the serialized `item`;
-an id that is missing or not a YouTube (or link) asset returns `404`.
+the previous file is removed. The stored filename uses the canonical extension
+for the detected image format, so media responses use the matching `Content-Type`.
+The sync tasks skip `manual` rows unless run with `force`. `DELETE` removes the
+stored file, clears the stored path and synced-at timestamp, and resets the
+status to `"none"`. Both return the serialized `item`; an id that is missing or
+not a YouTube (or link) asset returns `404`.
 
 Tag endpoints:
 

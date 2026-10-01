@@ -111,7 +111,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         return self.process_balanced(limit=limit, force=force, source=source)
 ```
 
-このサンプルは並列度が 1 以下のときの経路です。実際の `check_sites_balanced()` と `sync_thumbnails_balanced()` は、並列度設定（`site_check_parallelism` / `thumbnail_sync_parallelism`）が 1 より大きい場合、`process_balanced()` を経由せず `fetch_balanced()` を直接呼んで候補をまとめて取得し、並列処理用の経路（`_check_link_models()` / `_sync_thumbnail_models()`）に渡します。`sync_screenshots_balanced()` と `verify_assets_balanced()` は常に `process_balanced()` を使います。
+このサンプルは並列度が 1 以下のときの経路です。実際の `check_sites_balanced()` と `sync_thumbnails_balanced()` は、並列度設定（`site_check_parallelism` / `thumbnail_sync_parallelism`）が 1 より大きい場合、`process_balanced()` を経由せず `fetch_balanced()` を直接呼んで候補をまとめて取得し、並列処理用の経路（`_check_link_models()` / `_sync_thumbnail_models()`）に渡します。`sync_screenshots_balanced()` は `fetch_balanced()` で候補をまとめて選び、`_sync_screenshot_models()` に渡してバッチ処理します。`screenshot_parallelism` が 1 のときは共有ブラウザで順次キャプチャし、1 より大きいときはキャプチャを並列化します。`verify_assets_balanced()` は `process_balanced()` を使います。
 
 `AssetVerificationService` は候補が model ではなく asset ID のため、`BalancedBatchMixin[int, AssetVerificationResult]` として実装します。`YoutubeThumbnailSyncService` も同様に ID ベース（`BalancedBatchMixin[int, ThumbnailSyncResult]`）で、`_process_one()` が ID から model を読み込み直します。`source` のような追加 context は `process_balanced(..., source=source)` から `_process_one()` へ渡します。
 
