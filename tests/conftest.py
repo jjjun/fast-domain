@@ -1,4 +1,6 @@
+import ipaddress
 import os
+import socket
 from copy import deepcopy
 from typing import Any, Optional
 
@@ -18,6 +20,69 @@ from fast_domain.testing.fixtures import (  # noqa: F401
 )
 
 # fmt: on
+
+
+@pytest.fixture(autouse=True)
+def block_external_network(request, monkeypatch):
+    if request.node.get_closest_marker("allow_network"):
+        yield
+        return
+
+    original_getaddrinfo = socket.getaddrinfo
+    original_connect = socket.socket.connect
+    original_connect_ex = socket.socket.connect_ex
+
+    def check_host(host):
+        if isinstance(host, bytes):
+            host = host.decode("ascii", errors="replace")
+        if host is None:
+            return
+
+        if isinstance(host, str):
+            normalized_host = host.rstrip(".").lower()
+            if normalized_host in {"localhost", "testserver"}:
+                return
+            try:
+                address = ipaddress.ip_address(normalized_host)
+            except ValueError:
+                pytest.fail(
+                    "Real network access is blocked in tests: "
+                    f"non-loopback host {host!r} was requested"
+                )
+            if address.is_loopback:
+                return
+            if isinstance(address, ipaddress.IPv6Address):
+                mapped_address = address.ipv4_mapped
+                if mapped_address is not None and mapped_address.is_loopback:
+                    return
+
+        pytest.fail(
+            "Real network access is blocked in tests: "
+            f"non-loopback host {host!r} was requested"
+        )
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        check_host(host)
+        return original_getaddrinfo(host, *args, **kwargs)
+
+    def check_socket_address(sock, address):
+        if sock.family == socket.AF_UNIX:
+            return
+        host = address[0] if isinstance(address, tuple) and address else address
+        check_host(host)
+
+    def guarded_connect(sock, address):
+        check_socket_address(sock, address)
+        return original_connect(sock, address)
+
+    def guarded_connect_ex(sock, address):
+        check_socket_address(sock, address)
+        return original_connect_ex(sock, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    yield
 
 
 @pytest.fixture(scope="session", autouse=True)

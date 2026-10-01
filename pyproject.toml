@@ -122,7 +122,7 @@ addopts = [
   "-q",
   "--tb=short",
 ]
-markers = ["run_benchmark: Run the benchmark"]
+markers = ["run_benchmark: Run the benchmark", "allow_network: Allow tests to use non-loopback network access"]
 
 [tool.issuekit]
 disabled_agents = ["kimi"]

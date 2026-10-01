@@ -73,7 +73,10 @@ API tests should still confirm that those failures map to the correct HTTP respo
 
 ### Patch Async Metadata Paths
 
-For `youtube` and `link` create flows, patch the async metadata path used by the strategy.
+For `youtube` and `link` create flows, patch the async metadata path used by
+the strategy. The asset integration fixtures `youtube_metadata_stub` and
+`link_metadata_stub` provide deterministic metadata for those paths;
+`link_metadata_stub` is autouse under `tests/integration_tests/assets/`.
 
 Preferred examples:
 

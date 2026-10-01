@@ -9,6 +9,7 @@ from fast_domain.config import config
 
 # 実 Redis を使う integration test は opt-in で実行する。
 USE_REAL_REDIS = os.getenv("USE_REAL_REDIS", "false").lower() == "true"
+pytestmark = pytest.mark.allow_network
 
 
 @pytest.fixture

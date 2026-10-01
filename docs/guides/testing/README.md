@@ -193,6 +193,10 @@ Do not write new tests against the removed endpoint:
 
 ## Setup And Verification
 
+Tests must not use the real network. An autouse fixture blocks DNS lookups and
+socket connections to non-loopback hosts. Mark a module or test with
+`allow_network` only for opt-in suites that need a real external service.
+
 Contributor setup for running the tests (the same install CI uses, without
 `--locked`):
 

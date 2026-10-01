@@ -26,9 +26,12 @@ from tests.integration_tests.invoke.test_remote_resources_postgres import (
     postgres_schema,  # noqa: F401 - imported pytest fixture
 )
 
-pytestmark = pytest.mark.skipif(
-    not POSTGRES_URL, reason="FAST_DOMAIN_TEST_POSTGRES_URL required"
-)
+pytestmark = [
+    pytest.mark.allow_network,
+    pytest.mark.skipif(
+        not POSTGRES_URL, reason="FAST_DOMAIN_TEST_POSTGRES_URL required"
+    ),
+]
 
 
 @pytest.fixture

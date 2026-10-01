@@ -26,7 +26,9 @@ def proxy_required_but_missing(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_link_strategy_does_not_return_fallback_metadata(proxy_required_but_missing):
+async def test_link_strategy_does_not_return_fallback_metadata(
+    proxy_required_but_missing, fake_public_dns
+):
     from fast_domain.assets.strategies.link_strategy import LinkStrategy
 
     with pytest.raises(ProxyRequiredError):
@@ -34,7 +36,9 @@ async def test_link_strategy_does_not_return_fallback_metadata(proxy_required_bu
 
 
 @pytest.mark.asyncio
-async def test_youtube_strategy_does_not_return_fallback_metadata(proxy_required_but_missing):
+async def test_youtube_strategy_does_not_return_fallback_metadata(
+    proxy_required_but_missing, fake_public_dns
+):
     from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
     # Without an api_key the strategy returns fallback metadata before any
@@ -45,7 +49,9 @@ async def test_youtube_strategy_does_not_return_fallback_metadata(proxy_required
         await strategy.fetch_metadata_async(video_id="dQw4w9WgXcQ")
 
 
-def test_thumbnail_download_does_not_report_a_normal_failure(proxy_required_but_missing):
+def test_thumbnail_download_does_not_report_a_normal_failure(
+    proxy_required_but_missing, fake_public_dns
+):
     from fast_domain.assets.services.thumbnail_fetch_client import (
         YoutubeThumbnailFetchClient,
     )
@@ -59,7 +65,9 @@ def test_thumbnail_download_does_not_report_a_normal_failure(proxy_required_but_
         )
 
 
-def test_site_check_does_not_become_a_per_link_error(proxy_required_but_missing):
+def test_site_check_does_not_become_a_per_link_error(
+    proxy_required_but_missing, fake_public_dns
+):
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
     service = LinkSiteCheckService.__new__(LinkSiteCheckService)
@@ -67,7 +75,9 @@ def test_site_check_does_not_become_a_per_link_error(proxy_required_but_missing)
         service._fetch_status("https://example.com/")
 
 
-def test_screenshot_capture_does_not_swallow_it(proxy_required_but_missing):
+def test_screenshot_capture_does_not_swallow_it(
+    proxy_required_but_missing, fake_public_dns
+):
     from fast_domain.assets.services.screenshot_capture_client import (
         PlaywrightScreenshotCaptureClient,
         _chromium_launch_kwargs,

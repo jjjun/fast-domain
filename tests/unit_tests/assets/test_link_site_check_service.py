@@ -208,7 +208,7 @@ class TestLinkSiteCheckService:
         with pytest.raises(ValueError, match="Invalid mode"):
             service._query_check_candidates(mode="invalid_mode")
 
-    def test_fetch_status_ok(self):
+    def test_fetch_status_ok(self, fake_public_dns):
         session = Mock()
         service = LinkSiteCheckService(session=session)
 
@@ -227,7 +227,7 @@ class TestLinkSiteCheckService:
         assert code == 200
         assert status == SiteCheckStatus.OK
 
-    def test_fetch_status_timeout(self):
+    def test_fetch_status_timeout(self, fake_public_dns):
         import httpx
 
         session = Mock()

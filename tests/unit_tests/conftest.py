@@ -1,3 +1,5 @@
+import socket
+
 import pytest
 
 
@@ -24,3 +26,14 @@ def _pin_youtube_po_token_provider_disabled(monkeypatch):
     )
 
     yield
+
+
+@pytest.fixture
+def fake_public_dns(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )

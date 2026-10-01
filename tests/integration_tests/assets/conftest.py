@@ -138,6 +138,25 @@ def youtube_metadata_stub(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 
 @pytest.fixture(autouse=True)
+def link_metadata_stub(monkeypatch: pytest.MonkeyPatch) -> dict:
+    from unittest.mock import AsyncMock
+
+    from fast_domain.assets.strategies.link_strategy import LinkStrategy
+
+    mock_metadata = {
+        "title": "Test Link Title",
+        "site_name": "Test Link Site",
+        "description": "Test link metadata description",
+    }
+    monkeypatch.setattr(
+        LinkStrategy,
+        "fetch_metadata_async",
+        AsyncMock(return_value=mock_metadata),
+    )
+    return mock_metadata
+
+
+@pytest.fixture(autouse=True)
 def _pin_youtube_po_token_provider_disabled(monkeypatch):
     """Pin the PO Token provider setting so integration tests do not inherit it
     from the developer's environment.

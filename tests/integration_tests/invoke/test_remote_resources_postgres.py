@@ -21,10 +21,13 @@ from fast_domain.invoke.remote_resources import (
 )
 
 POSTGRES_URL = os.getenv("FAST_DOMAIN_TEST_POSTGRES_URL")
-pytestmark = pytest.mark.skipif(
-    not POSTGRES_URL,
-    reason="FAST_DOMAIN_TEST_POSTGRES_URL is required for PostgreSQL integration coverage",
-)
+pytestmark = [
+    pytest.mark.allow_network,
+    pytest.mark.skipif(
+        not POSTGRES_URL,
+        reason="FAST_DOMAIN_TEST_POSTGRES_URL is required for PostgreSQL integration coverage",
+    ),
+]
 
 
 def _acquire_in_process(url, schema, ready, start, result):

@@ -141,7 +141,7 @@ class TestLinkStrategyCreateWithMetadata:
             asset_item = mock_service.session.add.call_args_list[0][0][0]
             assert asset_item.title == "OG Title"
 
-    async def test_create_asset_with_manual_override(self, link_strategy, mock_html):
+    async def test_create_asset_with_manual_override(self, link_strategy):
         mock_service = Mock()
         mock_service.asset_repo = Mock()
         mock_service.asset_repo.get_by_identity = AsyncMock(return_value=None)
@@ -152,12 +152,17 @@ class TestLinkStrategyCreateWithMetadata:
         mock_service.session.refresh = AsyncMock()
         mock_service.session.rollback = AsyncMock()
 
-        with patch("requests.get") as mock_get:
-            mock_response = Mock()
-            mock_response.content = mock_html.encode("utf-8")
-            mock_response.raise_for_status = Mock()
-            mock_get.return_value = mock_response
-
+        with patch.object(
+            link_strategy,
+            "fetch_metadata_async",
+            new=AsyncMock(
+                return_value={
+                    "title": "Fetched Title",
+                    "site_name": "Fetched Site",
+                    "description": "Fetched Description",
+                }
+            ),
+        ):
             await link_strategy.create_asset(
                 service=mock_service,
                 title="Manual Title",
