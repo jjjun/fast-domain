@@ -21,18 +21,31 @@ _DUPLICATE_GUARD_LOCKS: dict[str, threading.Lock] = {}
 
 
 @contextmanager
-def acquire_duplicate_guards(session: Any, guard_keys: list[str]) -> Iterator[None]:
-    """Serialize duplicate checks locally and with PostgreSQL advisory locks."""
-    locks = [_get_duplicate_guard_lock(key) for key in sorted(set(guard_keys))]
+def acquire_local_duplicate_guards(guard_keys: list[str]) -> Iterator[None]:
+    """Serialize duplicate checks from this process in deterministic key order."""
+    keys = sorted(set(guard_keys))
+    locks = [_get_duplicate_guard_lock(key) for key in keys]
     for lock in locks:
         lock.acquire()
     try:
-        for key in sorted(set(guard_keys)):
-            _acquire_database_duplicate_guard(session, key)
         yield
     finally:
         for lock in reversed(locks):
             lock.release()
+
+
+def acquire_database_duplicate_guards(session: Any, guard_keys: list[str]) -> None:
+    """Acquire PostgreSQL advisory transaction locks in deterministic key order."""
+    for key in sorted(set(guard_keys)):
+        _acquire_database_duplicate_guard(session, key)
+
+
+@contextmanager
+def acquire_duplicate_guards(session: Any, guard_keys: list[str]) -> Iterator[None]:
+    """Serialize duplicate checks locally and with PostgreSQL advisory locks."""
+    with acquire_local_duplicate_guards(guard_keys):
+        acquire_database_duplicate_guards(session, guard_keys)
+        yield
 
 
 def _get_duplicate_guard_lock(task_name: str) -> threading.Lock:

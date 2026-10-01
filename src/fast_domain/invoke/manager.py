@@ -10,7 +10,8 @@ from sqlalchemy import func, inspect, select
 from fast_domain.invoke.duplicate_guard import (
     TaskAlreadyRunningError,
     TaskResourceBusyError,
-    acquire_duplicate_guards,
+    acquire_database_duplicate_guards,
+    acquire_local_duplicate_guards,
 )
 from fast_domain.invoke.models import (
     CANCELLATION_OPTION_KEY,
@@ -197,8 +198,10 @@ class TaskLogManager:
             f"resource:{resource_key}" for resource_key in resource_keys
         ]
         if guard_keys:
-            with self._get_db_session() as session:
-                with acquire_duplicate_guards(session, guard_keys):
+            # Keep process-local guards until the session context commits.
+            with acquire_local_duplicate_guards(guard_keys):
+                with self._get_db_session() as session:
+                    acquire_database_duplicate_guards(session, guard_keys)
                     repo = TaskLogRepository(session=session)
                     if self.check_duplicate:
                         self._raise_if_duplicate_is_active(repo, task_name, now=now)

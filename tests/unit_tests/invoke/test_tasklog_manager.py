@@ -4,7 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from threading import Event
+from threading import Event, Lock
 from typing import Dict, Optional
 from unittest.mock import MagicMock, patch
 
@@ -14,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
+import fast_domain.invoke.duplicate_guard as duplicate_guard
 from fast_domain.invoke.manager import (
     CANCEL_DELIVERY_LAG_OPTION_KEY,
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -569,6 +570,190 @@ class TestTaskLogManagerCreate:
 
         assert len(logs) == 1
         assert log_statuses == [TaskStatus.running.value]
+
+    @pytest.mark.parametrize("guard_kind", ["task", "resource"])
+    def test_concurrent_create_holds_duplicate_guard_through_commit(
+        self,
+        monkeypatch,
+        tmp_path,
+        guard_kind,
+        request,
+    ):
+        engine = create_engine(
+            f"sqlite:///{tmp_path / f'{guard_kind}-tasklog.db'}",
+            connect_args={"check_same_thread": False},
+        )
+        request.addfinalizer(engine.dispose)
+        TaskLog.__table__.create(bind=engine)
+        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+        first_inserted = Event()
+        first_commit_waiting = Event()
+        allow_first_commit = Event()
+        second_lock_attempted = Event()
+        second_lock_acquired = Event()
+        second_check_started = Event()
+        counter_lock = Lock()
+        session_count_lock = Lock()
+        lock_acquire_count = 0
+        check_count = 0
+        insert_count = 0
+        session_count = 0
+
+        @contextmanager
+        def session_scope():
+            nonlocal session_count
+            session = session_factory()
+            with session_count_lock:
+                session_count += 1
+                current_session = session_count
+            try:
+                yield session
+                if current_session == 1:
+                    first_commit_waiting.set()
+                    if not allow_first_commit.wait(timeout=5):
+                        raise TimeoutError("first transaction commit was not released")
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+
+        monkeypatch.setattr(
+            TaskLogManager,
+            "_get_db_session",
+            staticmethod(session_scope),
+        )
+
+        original_get_guard_lock = duplicate_guard._get_duplicate_guard_lock
+
+        def instrumented_get_guard_lock(key):
+            lock = original_get_guard_lock(key)
+
+            class ObservedLock:
+                def acquire(self):
+                    nonlocal lock_acquire_count
+                    with counter_lock:
+                        lock_acquire_count += 1
+                        current_acquire = lock_acquire_count
+                    if current_acquire == 2:
+                        second_lock_attempted.set()
+                    acquired = lock.acquire()
+                    if current_acquire == 2:
+                        second_lock_acquired.set()
+                    return acquired
+
+                def release(self):
+                    lock.release()
+
+            return ObservedLock()
+
+        monkeypatch.setattr(
+            duplicate_guard,
+            "_get_duplicate_guard_lock",
+            instrumented_get_guard_lock,
+        )
+
+        if guard_kind == "task":
+            task_names = ("serialized_task", "serialized_task")
+            resource_keys = ()
+            check_duplicate = True
+        else:
+            task_names = ("resource_holder", "resource_contender")
+            resource_keys = ("serialized-resource",)
+            check_duplicate = False
+
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "enable_message_logging": True,
+                "check_duplicate": check_duplicate,
+                "block_without_psutil": True,
+            }
+        )
+
+        original_insert = TaskLogManager._insert_task_log
+
+        def insert_and_record(repo, task_name, **kwargs):
+            nonlocal insert_count
+            task_log_id = original_insert(repo, task_name, **kwargs)
+            with counter_lock:
+                insert_count += 1
+                current_insert = insert_count
+            if current_insert == 1:
+                first_inserted.set()
+            return task_log_id
+
+        monkeypatch.setattr(manager, "_insert_task_log", insert_and_record)
+
+        def record_check():
+            nonlocal check_count
+            with counter_lock:
+                check_count += 1
+                current_check = check_count
+            if current_check == 2:
+                second_check_started.set()
+
+        original_duplicate_check = manager._raise_if_duplicate_is_active
+        original_resource_check = manager._raise_if_resource_is_active
+
+        def record_duplicate_check(repo, task_name, *, now):
+            record_check()
+            return original_duplicate_check(repo, task_name, now=now)
+
+        def record_resource_check(repo, resource_key, *, now, session):
+            record_check()
+            return original_resource_check(
+                repo,
+                resource_key,
+                now=now,
+                session=session,
+            )
+
+        monkeypatch.setattr(
+            manager,
+            "_raise_if_duplicate_is_active",
+            record_duplicate_check,
+        )
+        monkeypatch.setattr(
+            manager,
+            "_raise_if_resource_is_active",
+            record_resource_check,
+        )
+
+        def create_task(index):
+            try:
+                task_log_id = manager.create(
+                    task_names[index],
+                    resource_keys=resource_keys,
+                )
+                return "success", task_log_id
+            except TaskAlreadyRunningError as exc:
+                return "error", str(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(create_task, 0)
+            assert first_inserted.wait(timeout=5)
+            assert first_commit_waiting.wait(timeout=5)
+            second = executor.submit(create_task, 1)
+            try:
+                assert second_lock_attempted.wait(timeout=5)
+                assert second_lock_acquired.wait(timeout=0.2) is False
+                assert second_check_started.wait(timeout=0.2) is False
+            finally:
+                allow_first_commit.set()
+
+            first_result = first.result(timeout=5)
+            second_result = second.result(timeout=5)
+
+        assert first_result[0] == "success"
+        assert second_result[0] == "error"
+        assert second_check_started.is_set()
+        if guard_kind == "resource":
+            assert "Resource 'serialized-resource'" in second_result[1]
+        with session_factory() as session:
+            assert session.query(TaskLog).count() == 1
 
 
 class TestTaskLogManagerUpdateSuccess:
