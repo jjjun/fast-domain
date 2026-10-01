@@ -778,6 +778,16 @@ Effects:
   uploaded image/video helpers (`DuplicateResourceError`); the YouTube and link
   create-or-get helpers do not honor the reservation and create a new row (see
   [Service Create-Or-Get Flow](#service-create-or-get-flow))
+- updating an active asset checks identity conflicts against active assets only;
+  another soft-deleted row with the same identity does not block the update
+- restoring a soft-deleted asset returns `409` when an active asset already has
+  the same identity
+- YouTube downloads, YouTube thumbnail sync, link site checks, and link
+  screenshot sync skip soft-deleted assets during retention, including explicit
+  asset IDs; explicit IDs report `skipped_deleted`
+- tag add/remove routes treat soft-deleted assets as not found, including
+  `POST /assets/tags/bulk-remove`, whose `failed_pairs` reason is
+  `asset_not_found`
 - file is not removed yet
 - media delivery returns no `content_url` for deleted assets
 
@@ -787,6 +797,8 @@ Effects:
 is backed by `AsyncAssetRestoreService(session).restore_asset(asset_id)`, which
 returns an `AssetRestoreResult` whose `status` is `restored`, `not_found`, or
 `skipped_not_deleted` (the route maps the last two to `404` and `400`).
+When an active asset already has the same identity, restore returns `409` and
+leaves the deleted asset unchanged.
 `AssetRestoreService` is the sync counterpart used by the `assets.restore`
 Invoke task.
 

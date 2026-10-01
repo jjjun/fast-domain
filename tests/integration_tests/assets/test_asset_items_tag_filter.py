@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from time import perf_counter
 
 import pytest
@@ -942,6 +943,40 @@ async def test_assets_tags_bulk_remove_supports_partial_success(
             "tag_ids": [tag_ids["bgm"]],
             "reason": "asset_not_found",
         },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_assets_tags_bulk_remove_reports_soft_deleted_asset_not_found(
+    assets_api_client,
+    async_db_test,
+) -> None:
+    assets = await _seed_tagged_assets(
+        async_db_test,
+        [{"title": "Deleted Bulk Target", "identity_key": "api-bulk-deleted", "tags": ["sample"]}],
+    )
+    asset = assets[0]
+    asset.deleted_at = datetime.now(timezone.utc)
+    await async_db_test.commit()
+    tag = (
+        await async_db_test.execute(
+            select(AssetItemTagModel).where(AssetItemTagModel.name == "sample")
+        )
+    ).scalar_one()
+
+    response = assets_api_client.post(
+        "/assets/tags/bulk-remove",
+        json={"pairs": [{"asset_item_id": asset.id, "tag_ids": [tag.id]}]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["updated_items"] == []
+    assert response.json()["failed_pairs"] == [
+        {
+            "asset_item_id": asset.id,
+            "tag_ids": [tag.id],
+            "reason": "asset_not_found",
+        }
     ]
 
 

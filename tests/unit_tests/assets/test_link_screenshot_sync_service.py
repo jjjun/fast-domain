@@ -543,6 +543,7 @@ class TestLinkScreenshotSyncService:
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
 
         query_mock = MagicMock()
+        query_mock.join.return_value = query_mock
         query_mock.options.return_value = query_mock
         query_mock.filter.return_value = query_mock
         query_mock.limit.return_value = query_mock
@@ -552,7 +553,8 @@ class TestLinkScreenshotSyncService:
         service.sync_screenshots(mode="new", limit=5)
 
         session.query.assert_called_once_with(AssetItemLinkModel)
-        query_mock.filter.assert_called_once()
+        query_mock.join.assert_called_once()
+        assert query_mock.filter.call_count == 2
         query_mock.limit.assert_called_once_with(5)
 
     def test_sync_screenshots_invalid_mode_raises(self):

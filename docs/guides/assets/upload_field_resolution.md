@@ -95,6 +95,8 @@ Whether a soft-deleted row still reserves its identity depends on the entry poin
 - `POST /assets/audios`, `/videos`, `/images`, `/youtubes`, and `/links` (`AssetCreateService.create_asset`) check soft-deleted rows too, so a logically deleted asset blocks re-create with `DuplicateResourceError` until purge removes it.
 - `get_or_create_uploaded_image_asset` and `get_or_create_uploaded_video_asset` return the existing active row, but raise `DuplicateResourceError` when the matching row is soft-deleted. `SyncAssetIngestionService.create_or_link_image_from_bytes` / `create_or_link_image_from_url` behave the same way.
 - `get_or_create_youtube_asset` and `get_or_create_link_asset` look only at active rows. A soft-deleted row does not block them: they create a second row with the same identity, because there is no unique constraint on identity.
+- updating an active asset checks identity conflicts against active rows only, so a soft-deleted row with the same identity does not block the update
+- restoring a soft-deleted asset returns `409` when an active row has the same identity
 
 ### Storage path and file size
 

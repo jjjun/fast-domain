@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreService
-from fast_domain.exceptions import ServiceError
+from fast_domain.exceptions import ConflictError, ServiceError
 from tests.fixtures.assets import make_test_asset_item
 
 pytestmark = pytest.mark.anyio
@@ -17,6 +17,7 @@ def _build_restore_service():
 
     asset_repo = Mock()
     asset_repo.get_by_id = AsyncMock()
+    asset_repo.get_by_identity = AsyncMock(return_value=None)
 
     service = AsyncAssetRestoreService(session=session)
     service.asset_repo = asset_repo
@@ -59,6 +60,25 @@ async def test_restore_asset_skips_active_asset():
 
     assert result.status == "skipped_not_deleted"
     assert result.asset is asset
+    session.commit.assert_not_awaited()
+    session.rollback.assert_not_awaited()
+
+
+async def test_restore_asset_rejects_identity_held_by_active_asset():
+    service, asset_repo, session = _build_restore_service()
+    deleted_asset = make_test_asset_item(id=10, identity_key="shared-identity")
+    deleted_asset.soft_delete()
+    asset_repo.get_by_id.return_value = deleted_asset
+    asset_repo.get_by_identity.return_value = make_test_asset_item(
+        id=11,
+        identity_type=deleted_asset.identity_type,
+        identity_key=deleted_asset.identity_key,
+    )
+
+    with pytest.raises(ConflictError, match="An active asset already has identity"):
+        await service.restore_asset(10)
+
+    assert deleted_asset.is_deleted is True
     session.commit.assert_not_awaited()
     session.rollback.assert_not_awaited()
 

@@ -102,11 +102,12 @@ class AssetIdentityService:
         identity_key: str,
         *,
         exclude_asset_id: Optional[int] = None,
+        include_deleted: bool = True,
     ) -> None:
         existing = await asset_repo.get_by_identity(
             identity_type=identity_type,
             identity_key=identity_key,
-            include_deleted=True,
+            include_deleted=include_deleted,
         )
         if existing and existing.id != exclude_asset_id:
             raise DuplicateResourceError(

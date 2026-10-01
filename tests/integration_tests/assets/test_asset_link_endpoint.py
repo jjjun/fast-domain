@@ -1,5 +1,10 @@
-import pytest
+from datetime import datetime, timezone
 
+import pytest
+from sqlalchemy import select
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 
 
@@ -10,6 +15,51 @@ def _create_link_asset(assets_api_client, **payload):
     }
     data.update(payload)
     return assets_api_client.post("/assets/links", json=data)
+
+
+async def _seed_duplicate_link_assets(async_db_test, identity_key: str):
+    deleted_asset = AssetItemModel(
+        title="Deleted Link",
+        type=AssetType.LINK,
+        identity_type="normalized_url",
+        identity_key=identity_key,
+        meta={},
+        storage_path="",
+        size_bytes=0,
+        note="",
+    )
+    async_db_test.add(deleted_asset)
+    await async_db_test.flush()
+    deleted_asset.deleted_at = datetime.now(timezone.utc)
+    async_db_test.add(
+        AssetItemLinkModel(
+            asset_item_id=deleted_asset.id,
+            url=identity_key,
+            link_type="official_site",
+        )
+    )
+
+    active_asset = AssetItemModel(
+        title="Active Link",
+        type=AssetType.LINK,
+        identity_type="normalized_url",
+        identity_key=identity_key,
+        meta={},
+        storage_path="",
+        size_bytes=0,
+        note="",
+    )
+    async_db_test.add(active_asset)
+    await async_db_test.flush()
+    async_db_test.add(
+        AssetItemLinkModel(
+            asset_item_id=active_asset.id,
+            url=identity_key,
+            link_type="official_site",
+        )
+    )
+    await async_db_test.commit()
+    return deleted_asset, active_asset
 
 
 def test_create_link_asset_minimal(assets_api_client):
@@ -230,6 +280,25 @@ async def test_patch_link_asset_persists_common_fields(
     assert stored_item.title == "After Patch"
     assert stored_item.note == "after note"
     assert stored_item.visibility.value == "public"
+
+
+@pytest.mark.asyncio
+async def test_patch_active_asset_ignores_matching_soft_deleted_identity(
+    assets_api_client,
+    async_db_test,
+):
+    _deleted_asset, active_asset = await _seed_duplicate_link_assets(
+        async_db_test,
+        "https://example.com/shared-soft-deleted-identity",
+    )
+
+    response = assets_api_client.patch(
+        f"/assets/items/{active_asset.id}",
+        json={"title": "Updated Active Link"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["item"]["title"] == "Updated Active Link"
 
 
 @pytest.mark.asyncio
@@ -562,3 +631,31 @@ def test_restore_link_asset_rejects_active_item(assets_api_client):
 
     assert restore_response.status_code == 400
     assert restore_response.json()["detail"] == "Asset item is not deleted"
+
+
+@pytest.mark.asyncio
+async def test_restore_link_asset_conflicts_with_active_duplicate(
+    assets_api_client,
+    async_db_test,
+):
+    deleted_asset, active_asset = await _seed_duplicate_link_assets(
+        async_db_test,
+        "https://example.com/shared-restore-identity",
+    )
+
+    response = assets_api_client.post(f"/assets/items/{deleted_asset.id}/restore")
+
+    assert response.status_code == 409
+    assert "active asset already has identity" in response.json()["detail"]
+    await async_db_test.refresh(deleted_asset)
+    assert deleted_asset.deleted_at is not None
+    active_assets = (
+        await async_db_test.execute(
+            select(AssetItemModel).where(
+                AssetItemModel.identity_type == deleted_asset.identity_type,
+                AssetItemModel.identity_key == deleted_asset.identity_key,
+                AssetItemModel.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    assert [asset.id for asset in active_assets] == [active_asset.id]

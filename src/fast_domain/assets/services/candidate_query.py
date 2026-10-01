@@ -3,6 +3,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
+from sqlalchemy import select
+
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.services.retry_policy import (
     apply_failed_retry_filters,
     build_failed_retry_policy,
@@ -67,3 +70,22 @@ def apply_retryable_mode_filters(
     if all_excluded_statuses:
         return query.filter(status_column.notin_(list(all_excluded_statuses)))
     return query
+
+
+def find_soft_deleted_asset_ids(
+    session,
+    asset_ids: list[int],
+    asset_type: AssetType,
+) -> set[int]:
+    """Return requested IDs belonging to soft-deleted assets of this type."""
+    if not asset_ids:
+        return set()
+
+    result = session.execute(
+        select(AssetItemModel.id).where(
+            AssetItemModel.id.in_(asset_ids),
+            AssetItemModel.type == asset_type,
+            AssetItemModel.deleted_at.is_not(None),
+        )
+    )
+    return set(result.scalars().all())

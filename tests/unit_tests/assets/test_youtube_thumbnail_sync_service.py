@@ -51,7 +51,11 @@ class TestThumbnailSyncService:
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
 
         with patch.object(service, "_query_by_asset_ids", return_value=[]):
-            results = service.sync_thumbnails(asset_ids=[999])
+            with patch(
+                "fast_domain.assets.services.youtube_thumbnail_sync_service.find_soft_deleted_asset_ids",
+                return_value=set(),
+            ):
+                results = service.sync_thumbnails(asset_ids=[999])
         assert results == []
 
     def test_sync_thumbnail_skips_manual(self):

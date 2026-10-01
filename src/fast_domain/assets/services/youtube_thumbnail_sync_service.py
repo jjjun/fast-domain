@@ -9,7 +9,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session, lazyload
 
-from fast_domain.assets.models.asset_item import AssetItemModel
+from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     ThumbnailSyncStatus,
@@ -22,7 +22,10 @@ from fast_domain.assets.services.bounded_parallel import (
     normalize_parallelism,
     run_bounded_in_order,
 )
-from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.candidate_query import (
+    apply_retryable_mode_filters,
+    find_soft_deleted_asset_ids,
+)
 from fast_domain.assets.services.image_validation import (
     canonical_image_file_metadata,
     validate_image_bytes,
@@ -114,7 +117,26 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         """Sync thumbnails for multiple youtube assets."""
         if asset_ids:
             youtube_models = self._query_by_asset_ids(asset_ids)
-            return self._sync_thumbnail_models(youtube_models, force=force, source=source)
+            active_asset_ids = {youtube.asset_item_id for youtube in youtube_models}
+            missing_asset_ids = [
+                asset_id for asset_id in asset_ids if asset_id not in active_asset_ids
+            ]
+            deleted_asset_ids = find_soft_deleted_asset_ids(
+                self.session,
+                missing_asset_ids,
+                AssetType.YOUTUBE,
+            )
+            results = self._sync_thumbnail_models(
+                youtube_models,
+                force=force,
+                source=source,
+            )
+            results.extend(
+                ThumbnailSyncResult(asset_id, "skipped_deleted")
+                for asset_id in asset_ids
+                if asset_id in deleted_asset_ids
+            )
+            return results
 
         candidate_ids = self._query_sync_candidates(
             mode=mode,
@@ -146,6 +168,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             self.session.query(AssetItemYoutubeModel)
             .options(lazyload(AssetItemYoutubeModel.asset_item))
             .filter(AssetItemYoutubeModel.asset_item_id == asset_id)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemYoutubeModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
             .one_or_none()
         )
 
@@ -180,6 +204,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         """Bulk-load youtube models by asset IDs to avoid N+1."""
         return (
             self.session.query(AssetItemYoutubeModel)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemYoutubeModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
             .filter(AssetItemYoutubeModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -403,7 +429,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         Returning bare ids and loading each row in `_load_sync_candidate`
         right before it is processed avoids that (fast-domain#354).
         """
-        query = self.session.query(AssetItemYoutubeModel.asset_item_id)
+        query = (
+            self.session.query(AssetItemYoutubeModel.asset_item_id)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemYoutubeModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
+        )
         query = apply_retryable_mode_filters(
             query,
             mode=mode,

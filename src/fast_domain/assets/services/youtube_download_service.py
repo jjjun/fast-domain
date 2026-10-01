@@ -21,7 +21,10 @@ from fast_domain.assets.models.asset_item_youtube import (
 )
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_job_log_service import record_asset_job_outcome
-from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.candidate_query import (
+    apply_retryable_mode_filters,
+    find_soft_deleted_asset_ids,
+)
 from fast_domain.assets.services.retry_policy import mark_retry_success
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.sync_item_persistence import (
@@ -158,6 +161,7 @@ class YoutubeDownloadService:
         max_retries: int | None = None,
         source: str = "manual",
     ) -> list[YoutubeDownloadResult]:
+        explicit_asset_ids = list(asset_ids) if asset_ids else None
         if asset_ids:
             candidate_ids = list(asset_ids)
         else:
@@ -169,10 +173,23 @@ class YoutubeDownloadService:
                 max_retries=max_retries,
             )
         results = []
+        missing_asset_ids = []
         for asset_id in candidate_ids:
             result = self._download_model(asset_id, force=force, source=source)
             if result is not None:
                 results.append(result)
+            elif explicit_asset_ids is not None:
+                missing_asset_ids.append(asset_id)
+        deleted_asset_ids = (
+            find_soft_deleted_asset_ids(self.session, missing_asset_ids, AssetType.YOUTUBE)
+            if missing_asset_ids
+            else set()
+        )
+        results.extend(
+            YoutubeDownloadResult(asset_id, "skipped_deleted")
+            for asset_id in missing_asset_ids
+            if asset_id in deleted_asset_ids
+        )
         return results
 
     def _load_download_candidate(self, asset_id: int) -> AssetItemYoutubeModel | None:
@@ -186,6 +203,8 @@ class YoutubeDownloadService:
             self.session.query(AssetItemYoutubeModel)
             .options(lazyload(AssetItemYoutubeModel.asset_item))
             .filter(AssetItemYoutubeModel.asset_item_id == asset_id)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemYoutubeModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
             .one_or_none()
         )
 
@@ -481,8 +500,13 @@ class YoutubeDownloadService:
         Returning bare ids and loading each row in `_load_download_candidate`
         right before it is processed avoids that (fast-domain#354).
         """
-        query = self.session.query(AssetItemYoutubeModel.asset_item_id).filter(
-            AssetItemYoutubeModel.download_requested.is_(True)
+        query = (
+            self.session.query(AssetItemYoutubeModel.asset_item_id)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemYoutubeModel.asset_item_id)
+            .filter(
+                AssetItemModel.deleted_at.is_(None),
+                AssetItemYoutubeModel.download_requested.is_(True),
+            )
         )
         if mode == "new":
             query = query.filter(

@@ -172,6 +172,7 @@ class TestLinkSiteCheckService:
         service = LinkSiteCheckService(session=session)
 
         query_mock = MagicMock()
+        query_mock.join.return_value = query_mock
         query_mock.options.return_value = query_mock
         query_mock.filter.return_value = query_mock
         query_mock.limit.return_value = query_mock
@@ -181,7 +182,8 @@ class TestLinkSiteCheckService:
         service.check_sites(mode="new", limit=10)
 
         session.query.assert_called_once_with(AssetItemLinkModel)
-        query_mock.filter.assert_called_once()
+        query_mock.join.assert_called_once()
+        assert query_mock.filter.call_count == 2
         query_mock.limit.assert_called_once_with(10)
 
     def test_check_sites_invalid_mode_raises(self):

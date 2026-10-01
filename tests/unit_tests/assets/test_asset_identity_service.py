@@ -54,6 +54,24 @@ async def test_ensure_unique_identity_allows_missing_duplicate():
     )
 
 
+async def test_ensure_unique_identity_can_ignore_soft_deleted_assets():
+    asset_repo = Mock()
+    asset_repo.get_by_identity = AsyncMock(return_value=None)
+
+    await AssetIdentityService.ensure_unique_identity(
+        asset_repo,
+        "normalized_url",
+        "https://example.com/path",
+        include_deleted=False,
+    )
+
+    asset_repo.get_by_identity.assert_awaited_once_with(
+        identity_type="normalized_url",
+        identity_key="https://example.com/path",
+        include_deleted=False,
+    )
+
+
 async def test_ensure_unique_identity_rejects_existing_deleted_or_active_asset():
     asset_repo = Mock()
     asset_repo.get_by_identity = AsyncMock(return_value=Mock(id=99))

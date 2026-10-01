@@ -102,6 +102,7 @@ class AssetItemService:
                 identity_type,
                 identity_key,
                 exclude_asset_id=asset.id,
+                include_deleted=False,
             )
 
             if getattr(update_model, "title", None) is not None:

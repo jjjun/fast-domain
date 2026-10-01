@@ -23,7 +23,10 @@ from fast_domain.assets.services.bounded_parallel import (
     ParallelOutcome,
     normalize_parallelism,
 )
-from fast_domain.assets.services.candidate_query import apply_retryable_mode_filters
+from fast_domain.assets.services.candidate_query import (
+    apply_retryable_mode_filters,
+    find_soft_deleted_asset_ids,
+)
 from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
@@ -214,7 +217,26 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         """Sync screenshots for multiple link assets."""
         if asset_ids:
             link_models = self._query_by_asset_ids(asset_ids)
-            return self._sync_screenshot_models(link_models, force=force, source=source)
+            active_asset_ids = {link.asset_item_id for link in link_models}
+            missing_asset_ids = [
+                asset_id for asset_id in asset_ids if asset_id not in active_asset_ids
+            ]
+            deleted_asset_ids = find_soft_deleted_asset_ids(
+                self.session,
+                missing_asset_ids,
+                AssetType.LINK,
+            )
+            results = self._sync_screenshot_models(
+                link_models,
+                force=force,
+                source=source,
+            )
+            results.extend(
+                ScreenshotSyncResult(asset_id, "skipped_deleted")
+                for asset_id in asset_ids
+                if asset_id in deleted_asset_ids
+            )
+            return results
 
         link_models = self._query_sync_candidates(
             mode=mode,
@@ -242,6 +264,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
     def _query_by_asset_ids(self, asset_ids: list[int]) -> list[AssetItemLinkModel]:
         return (
             self.session.query(AssetItemLinkModel)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemLinkModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
             .filter(AssetItemLinkModel.asset_item_id.in_(asset_ids))
             .all()
         )
@@ -255,7 +279,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         retry_after_days: int | None = None,
         max_retries: int | None = None,
     ) -> list[AssetItemLinkModel]:
-        query = self.session.query(AssetItemLinkModel)
+        query = (
+            self.session.query(AssetItemLinkModel)
+            .join(AssetItemModel, AssetItemModel.id == AssetItemLinkModel.asset_item_id)
+            .filter(AssetItemModel.deleted_at.is_(None))
+        )
         query = apply_retryable_mode_filters(
             query,
             mode=mode,

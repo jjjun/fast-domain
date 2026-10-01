@@ -205,8 +205,9 @@ class AssetTagService:
                     if tag_id not in tag_ids:
                         tag_ids.append(tag_id)
 
-            assets = await self.asset_repo.get_by_ids(
+            assets = await self.asset_repo.find_by_ids(
                 asset_ids,
+                include_deleted=False,
                 options=AssetItemRepository.bulk_detail_load_options(),
             )
             assets_by_id = {asset.id: asset for asset in assets}

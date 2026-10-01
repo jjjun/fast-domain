@@ -10,7 +10,7 @@ from fast_domain.assets.repositories.asset_item import (
     AssetItemRepository,
     SyncAssetItemRepository,
 )
-from fast_domain.exceptions import ServiceError
+from fast_domain.exceptions import ConflictError, ServiceError
 
 
 @dataclass
@@ -43,9 +43,21 @@ class AsyncAssetRestoreService:
                     asset=asset,
                 )
 
+            existing = await self.asset_repo.get_by_identity(
+                asset.identity_type,
+                asset.identity_key,
+            )
+            if existing is not None and existing.id != asset.id:
+                raise ConflictError(
+                    f"An active asset already has identity: "
+                    f"{asset.identity_type}={asset.identity_key}"
+                )
+
             asset.restore()
             await self.session.commit()
             return AssetRestoreResult(asset_id=asset_id, status="restored", asset=asset)
+        except ConflictError:
+            raise
         except Exception as exc:
             await self.session.rollback()
             raise ServiceError(f"Failed to restore asset {asset_id}: {exc}") from exc
@@ -70,9 +82,21 @@ class AssetRestoreService:
                     asset=asset,
                 )
 
+            existing = self.asset_repo.get_by_identity(
+                asset.identity_type,
+                asset.identity_key,
+            )
+            if existing is not None and existing.id != asset.id:
+                raise ConflictError(
+                    f"An active asset already has identity: "
+                    f"{asset.identity_type}={asset.identity_key}"
+                )
+
             asset.restore()
             self.session.commit()
             return AssetRestoreResult(asset_id=asset_id, status="restored", asset=asset)
+        except ConflictError:
+            raise
         except Exception as exc:
             self.session.rollback()
             raise ServiceError(f"Failed to restore asset {asset_id}: {exc}") from exc

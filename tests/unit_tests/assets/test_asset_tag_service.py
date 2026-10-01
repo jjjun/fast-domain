@@ -4,6 +4,7 @@ import pytest
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
+from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.services.asset_tag_service import AssetTagService
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
@@ -230,7 +231,7 @@ async def test_bulk_remove_tags_removes_associations_and_reports_failures():
     asset.tags = [tag_1, tag_2]
 
     asset_repo.get_by_id = AsyncMock(side_effect=[asset, None])
-    asset_repo.get_by_ids = AsyncMock(return_value=[asset])
+    asset_repo.find_by_ids = AsyncMock(return_value=[asset])
     tag_repo.get_by_ids = AsyncMock(return_value=[tag_1, tag_3])
 
     result = await service.bulk_remove_tags(
@@ -248,7 +249,12 @@ async def test_bulk_remove_tags_removes_associations_and_reports_failures():
         {"asset_item_id": 10, "tag_ids": [99], "reason": "tag_not_found"},
         {"asset_item_id": 404, "tag_ids": [1], "reason": "asset_not_found"},
     ]
-    asset_repo.get_by_ids.assert_awaited_once()
+    find_call = asset_repo.find_by_ids.await_args
+    assert find_call.args == ([10, 404],)
+    assert find_call.kwargs["include_deleted"] is False
+    assert len(find_call.kwargs["options"]) == len(
+        AssetItemRepository.bulk_detail_load_options()
+    )
     tag_repo.get_by_ids.assert_awaited_once_with([1, 3, 99])
     asset_repo.get_by_id.assert_not_called()
     tag_repo.get_by_id.assert_not_called()
@@ -267,7 +273,7 @@ async def test_bulk_remove_tags_merges_duplicate_asset_pairs_in_request_order():
         size_bytes=0,
     )
     asset.tags = [first_tag, second_tag]
-    asset_repo.get_by_ids = AsyncMock(return_value=[asset])
+    asset_repo.find_by_ids = AsyncMock(return_value=[asset])
     tag_repo.get_by_ids = AsyncMock(return_value=[first_tag, second_tag])
 
     result = await service.bulk_remove_tags(
