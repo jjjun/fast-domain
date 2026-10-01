@@ -15,7 +15,7 @@ _PEM_PATTERN = re.compile(r"-----BEGIN [^-]*?(?:PRIVATE KEY|KEY)-----.*?-----END
 _ARGON2_HASH_PATTERN = re.compile(r"\$argon2[a-z0-9]*\$[^\s'\"]+")
 _BCRYPT_HASH_PATTERN = re.compile(r"\$2[aby]\$[^\s'\"]+")
 _SCRYPT_HASH_PATTERN = re.compile(r"\$scrypt\$[^\s'\"]+")
-_EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_EMAIL_PATTERN = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # SQLAlchemy renders each of these on its own line (see StatementError._sql_message), so
 # anchoring to end-of-line/end-of-string is safe. Anchoring here also matters for
 # correctness: a non-greedy "[parameters:.*?]" stops at the FIRST "]", so a bound value

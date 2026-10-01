@@ -1,3 +1,5 @@
+from time import perf_counter
+
 from fast_domain.redaction import redact_sensitive_text, sanitize_traceback
 
 
@@ -91,3 +93,21 @@ def test_redact_sensitive_text_masks_emails_on_a_postgres_detail_line():
 
     assert "victim@example.com" not in redacted
     assert "[REDACTED]" in redacted
+
+
+def test_redact_sensitive_text_masks_emails_without_changing_surrounding_text():
+    assert redact_sensitive_text("a@b.test") == "[REDACTED]"
+    assert redact_sensitive_text("before a@b.test after") == "before [REDACTED] after"
+    assert redact_sensitive_text("<a@b.test>") == "<[REDACTED]>"
+    assert redact_sensitive_text("to=a.b+c@d.example,") == "to=[REDACTED],"
+    assert redact_sensitive_text("a@b.test and c@d.example") == "[REDACTED] and [REDACTED]"
+
+
+def test_redact_sensitive_text_handles_long_unbroken_runs_quickly():
+    text = "x" * 200_000
+
+    started = perf_counter()
+    assert redact_sensitive_text(text) == text
+    assert redact_sensitive_text(text + "@") == text + "@"
+
+    assert perf_counter() - started < 2
