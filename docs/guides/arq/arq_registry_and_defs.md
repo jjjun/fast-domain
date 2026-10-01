@@ -35,6 +35,10 @@ builder は、解決された task package から `arq_random` の planner cron 
 `tasks.reconcile-stale-task-logs` が 5 分ごとに実行されます。worker の cron は、
 ホストのタイムゾーンに関係なく UTC で評価されます。
 
+`config.tasks.enable` が有効な場合は、組み込み repom task package から
+`repom.backup` (毎日 12:00 UTC、timeout 900 秒) と
+`repom.master-data-sync` (毎日 12:02 UTC) も登録されます。
+
 例:
 
 - `fast_domain.assets.arq.arq_defs`

@@ -373,7 +373,9 @@ def hook_config(config):
 CONFIG_HOOK=mine_py.config_hook:hook_config
 ```
 
-### 2. config.py で直接設定
+### 2. config.py で直接設定（非推奨）
+
+この方法は推奨しません。fast-domain 本体の `config.py` を編集せず、consumer project では `config_hook` を使ってください。
 
 ```python
 # src/fast_domain/config.py
@@ -421,7 +423,11 @@ namespace_name = None              # 名前空間なし
 組み込みタスク例（`uv run invoke --list` で確認できます）:
 - `tasks.refresh-registry`
 - `tasks.cleanup-task-logs`
+- `repom.backup` (毎日 12:00 UTC、timeout 900 秒)
+- `repom.master-data-sync` (毎日 12:02 UTC)
 - `tasks.list-cron`
+
+`repom.backup` と `repom.master-data-sync` は `config.tasks.enable=True` の場合に登録されます。
 
 ### mine-py（アプリケーション）
 
@@ -510,10 +516,11 @@ EXEC_ENV=production
 
 ```python
 from fast_domain.config import config
+from repom.exec_env import is_prod_exec_env
 
 @task
 def deploy(c):
-    if config.exec_env == "production":
+    if is_prod_exec_env(config.exec_env):
         c.run("deploy-to-production")
     else:
         c.run("deploy-to-staging")

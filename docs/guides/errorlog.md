@@ -23,10 +23,11 @@ def hook_config(config):
 An empty or unset prefix list falls back to `["fast_domain"]`; it does not
 capture all application or third-party logs.
 
-Do not configure a prefix that matches the logger used for error-log writer
-failures. Writer failures are marked to prevent recursive capture, and keeping
-that guard intact avoids an error-log persistence failure generating more
-error-log records.
+Writer failures use the `fast_domain` logger and carry the
+`fast_domain_errorlog=True` extra flag. The capture handler skips records with
+this flag, preventing an error-log persistence failure from being captured
+recursively. The default `fast_domain` prefix can therefore include this logger
+safely.
 
 Deduplication is local to each process. Within the configured deduplication
 window, records are grouped by error type, request path, logger name, and a

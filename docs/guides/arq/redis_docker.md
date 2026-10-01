@@ -63,8 +63,8 @@ uv run invoke repom.redis.generate
 
 Generated files:
 
-- `data/redis/docker-compose.generated.yml`
-- `data/redis/redis_init/redis.conf`
+- `data/repom/redis/docker-compose.generated.yml`
+- `data/repom/redis/redis_init/redis.conf`
 
 Generation binds the published Redis port to `127.0.0.1` unless
 `REDIS_EXPOSE_TO_LAN` is set, and it writes `REDIS_PASSWORD` to a `.env` file
@@ -94,7 +94,10 @@ Stop Redis:
 uv run invoke repom.redis.stop
 ```
 
-Remove the Redis container:
+Remove the Redis container and data volume:
+
+> **Warning:** This command deletes Redis data stored in its named volume. Use
+> `repom.redis.stop` to stop the container while keeping its data.
 
 ```bash
 uv run invoke repom.redis.remove

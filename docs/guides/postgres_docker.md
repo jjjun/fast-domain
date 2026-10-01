@@ -94,7 +94,11 @@ Stop containers:
 uv run invoke repom.postgres.stop
 ```
 
-Remove containers:
+Remove containers and data volumes:
+
+> **Warning:** This command deletes PostgreSQL and pgAdmin data stored in named
+> volumes. Use `repom.postgres.stop` to stop the containers while keeping their
+> data.
 
 ```bash
 uv run invoke repom.postgres.remove

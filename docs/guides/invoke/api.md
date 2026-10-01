@@ -164,7 +164,9 @@ corresponding schedule metadata. Scheduled parameter values are public task
 metadata and should not contain secrets.
 
 The scheduled parameter keys use the same `api_name` values as
-`TaskExecutionRequest.parameters`. Unknown keys fail worker registration.
+`TaskExecutionRequest.parameters`. Unknown keys or values with the wrong kind
+cause that scheduled task to be skipped during worker registration; other tasks
+continue to register.
 
 ### `POST /tasks/{task_name}/run`
 

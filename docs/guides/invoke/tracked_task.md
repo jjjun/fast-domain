@@ -211,8 +211,10 @@ def long_running_task(c):
 ## Resource locks
 
 Declare exclusive external resources with `resource`. A resource-declared task
-is tracked even when `track=False` or global API tracking is disabled, so the
-same lock applies to CLI, synchronous API, and ARQ execution.
+is tracked even when `track=False` or global API tracking is disabled. CLI
+execution uses the same lock only when `TrackedExecutor` is selected through
+`invoke.yaml` `tasks.executor_class`; synchronous API and ARQ execution also use
+the lock.
 
 ```python
 from fast_domain.invoke import task

@@ -100,6 +100,10 @@ builder entrypoint です。
 その task package が解決されると毎日 12:06 に実行されます。cron はホストのタイムゾーンに関係なく
 UTC で評価されます。
 
+`config.tasks.enable` が有効な場合は、組み込み repom task package から
+`repom.backup` (毎日 12:00 UTC、timeout 900 秒) と
+`repom.master-data-sync` (毎日 12:02 UTC) も登録されます。
+
 この guide では「worker がどう動くか」の概要だけを扱います。
 `register_arq(registry)` や consumer project 側の拡張方法は
 [Arq Registry / `arq_defs` Guide](./arq_registry_and_defs.md) を参照してください。
