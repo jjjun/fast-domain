@@ -34,6 +34,8 @@ def create_task(payload: TaskCreate):
 
 IntegrityErrorが発生した際、より明確なエラーメッセージを返します（現在は先頭のフィールドのみ使用）：
 
+`unique_fields` オプションはユニーク制約違反にのみ適用され、それ以外の `IntegrityError` は変換せずそのまま送出します。
+
 ```python
 @router.post("/tasks", response_model=GenericCreateResponse[dict])
 @create_endpoint(TaskRepository, unique_fields=["title"])
@@ -219,9 +221,7 @@ def create_task(
 
 保存前にカスタムバリデーションを実行します。
 
-`pre_save_validator(payload, repo)` は保存の直前に **同期関数として** 呼ばれます（`await` されません）。
-`AsyncBaseRepository` を使う非同期エンドポイントでも、`repo.get_by()` のようなコルーチンを返すメソッドは
-検証関数の中では使えません。
+同期エンドポイントでは validator は同期的に呼ばれ、awaitable を返すと `TypeError` になります。非同期エンドポイントでは validator が awaitable を返した場合（`async def` validator など）は await されるため、`await repo.get_by(...)` のような非同期 repository メソッドを使用できます。検証で例外が発生した場合、payload は保存されません。
 
 #### 基本的な使用
 
@@ -285,6 +285,8 @@ def create_task(payload: TaskCreate):
 #### 400 Bad Request - IntegrityError
 
 ユニーク制約違反が発生した場合：
+
+ユニーク制約違反のみを `400` に変換します。NOT NULL、外部キー、CHECK 制約違反は変換せず、そのまま送出します。
 
 ```python
 @router.post("/tasks", response_model=GenericCreateResponse[dict])

@@ -18,6 +18,8 @@ __all__ = [
     "_hide_parameter_from_signature",
     "_run_write_operation_sync",
     "_run_write_operation_async",
+    "_call_pre_save_validator",
+    "_call_pre_save_validator_async",
     "_call_with_optional_result",
     "_call_with_optional_result_async",
     "_fetch_model_by_lookup",
@@ -60,6 +62,32 @@ def _duplicate_error_detail(repo: Any, unique_fields: list[str] | None = None) -
         field_name = unique_fields[0]
         return f"{repo.model.__name__} with this {field_name} already exists"
     return f"Duplicate {repo.model.__name__.lower()} detected"
+
+
+def _call_pre_save_validator(validator: Callable[..., Any] | None, *args: Any) -> None:
+    if validator is None:
+        return
+
+    result = validator(*args)
+    if inspect.isawaitable(result):
+        if inspect.iscoroutine(result):
+            result.close()
+        raise TypeError(
+            "pre_save_validator returned an awaitable for a sync endpoint; "
+            "use an async endpoint"
+        )
+
+
+async def _call_pre_save_validator_async(
+    validator: Callable[..., Any] | None,
+    *args: Any,
+) -> None:
+    if validator is None:
+        return
+
+    result = validator(*args)
+    if inspect.isawaitable(result):
+        await result
 
 
 def _hide_parameter_from_signature(

@@ -329,20 +329,45 @@ class TestCreateEndpoint:
 
     def test_create_with_unique_constraint_violation(self, mock_repository):
         """Test create endpoint with unique constraint violation"""
-        mock_repository.dict_save = Mock(side_effect=IntegrityError("", "", ""))
+        mock_repository.dict_save = Mock(
+            side_effect=IntegrityError(
+                "INSERT INTO tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
+            )
+        )
         mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
 
         @create_endpoint(mock_repo_class, unique_fields=["title"])
-        def endpoint(payload: TaskCreate):
+        def endpoint(payload: TaskCreate, session=None):
             pass
 
         payload = TaskCreate(title="Duplicate Task")
 
         with pytest.raises(HTTPException) as exc_info:
-            endpoint(payload=payload)
+            endpoint(payload=payload, session=session)
 
         assert exc_info.value.status_code == 400
-        assert "Task with this title already exists" in exc_info.value.detail
+        assert exc_info.value.detail == "Task with this title already exists"
+        session.rollback.assert_called_once()
+        session.commit.assert_not_called()
+
+    def test_create_non_unique_integrity_error_propagates(self, mock_repository):
+        integrity_error = IntegrityError(
+            "INSERT INTO tasks", {}, Exception("NOT NULL constraint failed: tasks.title")
+        )
+        mock_repository.dict_save = Mock(side_effect=integrity_error)
+        mock_repo_class = Mock(return_value=mock_repository)
+        session = Mock()
+
+        @create_endpoint(mock_repo_class, unique_fields=["title"])
+        def endpoint(payload: TaskCreate, session=None):
+            pass
+
+        with pytest.raises(IntegrityError) as exc_info:
+            endpoint(payload=TaskCreate(title="Missing required data"), session=session)
+
+        assert exc_info.value is integrity_error
+        session.commit.assert_not_called()
 
     def test_create_with_pre_save_validator(self, mock_repository, mock_model):
         """Test create endpoint with pre_save_validator"""
@@ -372,6 +397,22 @@ class TestCreateEndpoint:
 
         assert exc_info.value.status_code == 400
         assert "Invalid title" in exc_info.value.detail
+
+    def test_sync_create_rejects_async_pre_save_validator(self, mock_repository):
+        mock_repository.dict_save = Mock()
+        mock_repo_class = Mock(return_value=mock_repository)
+
+        async def validator(payload, repo):
+            pass
+
+        @create_endpoint(mock_repo_class, pre_save_validator=validator)
+        def endpoint(payload: TaskCreate):
+            pass
+
+        with pytest.raises(TypeError, match="use an async endpoint"):
+            endpoint(payload=TaskCreate(title="New Task"))
+
+        mock_repository.dict_save.assert_not_called()
 
     def test_create_uses_request_session(self, mock_repository, mock_model):
         """Ensure create_endpoint instantiates repository with provided session"""

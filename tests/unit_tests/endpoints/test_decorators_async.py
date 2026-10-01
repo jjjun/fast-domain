@@ -359,20 +359,48 @@ class TestCreateEndpointAsync:
     async def test_async_create_with_integrity_error(self, mock_async_repository):
         """Test async create endpoint with IntegrityError"""
         mock_async_repository.dict_save.side_effect = IntegrityError(
-            "statement", "params", "orig"
+            "INSERT INTO tasks", {}, Exception("UNIQUE constraint failed: tasks.title")
         )
         mock_repo_class = Mock(return_value=mock_async_repository)
+        session = Mock()
+        session.rollback = AsyncMock()
+        session.commit = AsyncMock()
 
         @create_endpoint(mock_repo_class, unique_fields=["title"])
-        async def endpoint(payload: TaskCreate):
+        async def endpoint(payload: TaskCreate, session=None):
             pass
 
         with pytest.raises(HTTPException) as exc_info:
             payload = TaskCreate(title="Duplicate Task")
-            await endpoint(payload=payload)
+            await endpoint(payload=payload, session=session)
 
         assert exc_info.value.status_code == 400
-        assert "title" in exc_info.value.detail.lower()
+        assert exc_info.value.detail == "Task with this title already exists"
+        session.rollback.assert_awaited_once()
+        session.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_async_create_non_unique_integrity_error_propagates(
+        self, mock_async_repository
+    ):
+        integrity_error = IntegrityError(
+            "INSERT INTO tasks", {}, Exception("FOREIGN KEY constraint failed")
+        )
+        mock_async_repository.dict_save.side_effect = integrity_error
+        mock_repo_class = Mock(return_value=mock_async_repository)
+        session = Mock()
+        session.rollback = AsyncMock()
+        session.commit = AsyncMock()
+
+        @create_endpoint(mock_repo_class, unique_fields=["title"])
+        async def endpoint(payload: TaskCreate, session=None):
+            pass
+
+        with pytest.raises(IntegrityError) as exc_info:
+            await endpoint(payload=TaskCreate(title="Invalid reference"), session=session)
+
+        assert exc_info.value is integrity_error
+        session.commit.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_async_create_with_pre_save_validator(self, mock_async_repository, mock_model):
@@ -402,6 +430,32 @@ class TestCreateEndpointAsync:
             await endpoint(payload=payload)
 
         assert exc_info.value.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_async_create_awaits_validator_and_does_not_commit_on_error(
+        self, mock_async_repository
+    ):
+        mock_repo_class = Mock(return_value=mock_async_repository)
+        session = Mock()
+        session.commit = AsyncMock()
+        validator_calls = []
+
+        async def validator(payload, repo):
+            validator_calls.append(payload.title)
+            raise HTTPException(status_code=422, detail="Invalid title")
+
+        @create_endpoint(mock_repo_class, pre_save_validator=validator)
+        async def endpoint(payload: TaskCreate, session=None):
+            pass
+
+        with pytest.raises(HTTPException) as exc_info:
+            await endpoint(payload=TaskCreate(title="Invalid"), session=session)
+
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail == "Invalid title"
+        assert validator_calls == ["Invalid"]
+        mock_async_repository.dict_save.assert_not_awaited()
+        session.commit.assert_not_awaited()
 
 
 # --- update_endpoint Tests (Async) ---

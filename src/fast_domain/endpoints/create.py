@@ -6,7 +6,11 @@ from fastapi import HTTPException
 from repom.repositories import create_repository_instance
 from sqlalchemy.exc import IntegrityError
 
+from fast_domain.exceptions import is_unique_violation
+
 from .base import (
+    _call_pre_save_validator,
+    _call_pre_save_validator_async,
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
@@ -21,7 +25,7 @@ __all__ = ["create_endpoint"]
 def create_endpoint(
     repository_class: type,
     unique_fields: List[str] | None = None,
-    pre_save_validator: Callable[[Any, Any], None] | None = None,
+    pre_save_validator: Callable[[Any, Any], Any] | None = None,
 ):
     """Create endpoint decorator with automatic saving and validation."""
 
@@ -35,9 +39,26 @@ def create_endpoint(
 
             return payload
 
-        async def _perform_create_async(repo, payload):
-            if pre_save_validator:
-                pre_save_validator(payload, repo)
+        def _handle_integrity_error(session, repo, exc):
+            if not is_unique_violation(exc):
+                return
+            session.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=_duplicate_error_detail(repo, unique_fields),
+            ) from exc
+
+        async def _handle_integrity_error_async(session, repo, exc):
+            if not is_unique_violation(exc):
+                return
+            await session.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=_duplicate_error_detail(repo, unique_fields),
+            ) from exc
+
+        async def _perform_create_async(repo, payload, session):
+            await _call_pre_save_validator_async(pre_save_validator, payload, repo)
             try:
                 item = await repo.dict_save(payload.model_dump())
                 return {
@@ -45,14 +66,11 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=_duplicate_error_detail(repo, unique_fields),
-                ) from exc
+                await _handle_integrity_error_async(session, repo, exc)
+                raise
 
-        def _perform_create(repo, payload):
-            if pre_save_validator:
-                pre_save_validator(payload, repo)
+        def _perform_create(repo, payload, session):
+            _call_pre_save_validator(pre_save_validator, payload, repo)
             try:
                 item = repo.dict_save(payload.model_dump())
                 return {
@@ -60,20 +78,28 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=_duplicate_error_detail(repo, unique_fields),
-                ) from exc
+                _handle_integrity_error(session, repo, exc)
+                raise
 
         async def async_handler(original_sig, args, kwargs):
             payload = _get_payload(original_sig, kwargs)
             session = kwargs.get("session")
+            repo_holder = {}
 
             async def operation(session_ctx):
                 repo = create_repository_instance(repository_class, session_ctx)
-                return await _perform_create_async(repo, payload)
+                repo_holder["repo"] = repo
+                return await _perform_create_async(repo, payload, session_ctx)
 
-            result = await _run_write_operation_async(session, operation, refresh_model=True)
+            async def integrity_error_handler(session_ctx, exc):
+                await _handle_integrity_error_async(session_ctx, repo_holder["repo"], exc)
+
+            result = await _run_write_operation_async(
+                session,
+                operation,
+                refresh_model=True,
+                integrity_error_handler=integrity_error_handler,
+            )
 
             return await _call_with_optional_result_async(
                 func,
@@ -87,12 +113,22 @@ def create_endpoint(
         def sync_handler(original_sig, args, kwargs):
             payload = _get_payload(original_sig, kwargs)
             session = kwargs.get("session")
+            repo_holder = {}
 
             def operation(session_ctx):
                 repo = create_repository_instance(repository_class, session_ctx)
-                return _perform_create(repo, payload)
+                repo_holder["repo"] = repo
+                return _perform_create(repo, payload, session_ctx)
 
-            result = _run_write_operation_sync(session, operation, refresh_model=True)
+            def integrity_error_handler(session_ctx, exc):
+                _handle_integrity_error(session_ctx, repo_holder["repo"], exc)
+
+            result = _run_write_operation_sync(
+                session,
+                operation,
+                refresh_model=True,
+                integrity_error_handler=integrity_error_handler,
+            )
 
             return _call_with_optional_result(
                 func, original_sig, "_created_result", result, args, kwargs

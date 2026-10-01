@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 from typing import Any, Callable, Iterable
 
 from fastapi import HTTPException
@@ -11,6 +10,8 @@ from fast_domain.dependencies import update_model_fields
 from fast_domain.exceptions import is_unique_violation
 
 from .base import (
+    _call_pre_save_validator,
+    _call_pre_save_validator_async,
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
@@ -60,15 +61,7 @@ def update_endpoint(
                 exclude_fields=exclude_fields,
             )
 
-            if pre_save_validator:
-                result = pre_save_validator(model, model_update, repo)
-                if inspect.isawaitable(result):
-                    if inspect.iscoroutine(result):
-                        result.close()
-                    raise TypeError(
-                        "pre_save_validator returned an awaitable for a sync endpoint; "
-                        "use an async endpoint"
-                    )
+            _call_pre_save_validator(pre_save_validator, model, model_update, repo)
 
         async def _validate_and_update_model_async(
             repo: Any,
@@ -82,10 +75,7 @@ def update_endpoint(
                 exclude_fields=exclude_fields,
             )
 
-            if pre_save_validator:
-                result = pre_save_validator(model, model_update, repo)
-                if inspect.isawaitable(result):
-                    await result
+            await _call_pre_save_validator_async(pre_save_validator, model, model_update, repo)
 
         def _handle_integrity_error(session: Any, repo: Any, exc: IntegrityError) -> None:
             if not is_unique_violation(exc):
