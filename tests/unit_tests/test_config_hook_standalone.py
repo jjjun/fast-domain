@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 REPOM_RUNTIME_ENV_NAMES = (
     "DB_TYPE",
     "REPOM_DATABASE_URL",
@@ -83,6 +85,36 @@ def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     assert config.pgadmin.container.enabled is False
     assert config.db_name == "fast_domain"
     assert config.alembic_script_location == "submod/repom/alembic"
+
+
+@pytest.mark.parametrize(
+    ("exec_env", "expected_db_type", "expected_auto_start"),
+    [
+        ("TEST", "sqlite", False),
+        (" test ", "sqlite", False),
+        ("dev", "postgres", True),
+        ("prod", "postgres", True),
+    ],
+)
+def test_hook_config_normalizes_exec_env_for_database_settings(
+    monkeypatch,
+    exec_env,
+    expected_db_type,
+    expected_auto_start,
+) -> None:
+    from repom.config import RepomConfig
+
+    from fast_domain.config import FastDomainConfig
+    from fast_domain.config_hook import hook_config
+
+    _clear_repom_runtime_env(monkeypatch)
+    _clear_docker_autostart_env(monkeypatch)
+
+    repom_config = hook_config(RepomConfig(exec_env=exec_env))
+    fast_domain_config = hook_config(FastDomainConfig(exec_env=exec_env))
+
+    assert repom_config.db_type == expected_db_type
+    assert fast_domain_config.db.postgres_docker_auto_start is expected_auto_start
 
 
 def test_hook_config_runs_repom_overrides_after_fast_domain_helpers(monkeypatch) -> None:

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from repom.config_hooks import apply_repom_env_overrides
+from repom.exec_env import normalize_exec_env
 
 from fast_domain.config_hooks.assets import apply_asset_env_overrides
 from fast_domain.config_hooks.auth import (
@@ -53,7 +54,9 @@ def hook_config(config: dataclass) -> dataclass:
         config.arq.enable = True
         config.assets.enable = True
         config.assets.youtube_download_enabled = True
-        config.db.postgres_docker_auto_start = config.exec_env != "test"
+        config.db.postgres_docker_auto_start = (
+            normalize_exec_env(config.exec_env) != "test"
+        )
         config.db.postgres_docker_start_timeout = 30
         config.arq.redis_docker_auto_start = True
         config.arq.redis_docker_start_timeout = 6
@@ -67,7 +70,11 @@ def hook_config(config: dataclass) -> dataclass:
     elif config.package_name == 'repom':
         config.alembic_script_location = "submod/repom/alembic"
         # テスト時は SQLite、それ以外は PostgreSQL
-        config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
+        config.db_type = (
+            'sqlite'
+            if normalize_exec_env(config.exec_env) == 'test'
+            else 'postgres'
+        )
         # config.db_type = 'sqlite'
         config.db_name = "fast_domain"
 

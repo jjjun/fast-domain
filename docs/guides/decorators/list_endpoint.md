@@ -223,11 +223,12 @@ class TaskRepository(BaseRepository[Task]):
 ```
 
 - エンドポイントでは `Depends(TaskFilterParams.as_query_depends())` で受け取ります（クエリ文字列がそのままフィルタになります）
-- 素の Pydantic `BaseModel` を `Depends()` で受けても、リポジトリに `field_to_column` が無ければ **何も絞り込まれません**
+- 素の Pydantic `BaseModel` を `Depends()` で受けても、非 `None` フィールドに対応する `field_to_column` がなく既定の `_build_filters()` を使うと `ValueError` になります
 - `None` のフィールドは無視され、`str` は完全一致（`contains_column` / `prefix_column` で LIKE）、リスト値は `IN` になります
 - `include_count=True` の `total` も同じフィルタで数えられます
 - 範囲指定や OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
   （repom の `docs/guides/repository/repository_filter_params_guide.md`、`submod/repom` が存在する場合）
+- fast-domain の汎用 list path（`src/fast_domain/dependencies.py`）は `repo.find(params=...)` と（`include_count=True` の場合）`repo.count_by_params(...)` を呼び出すため、未対応の非 `None` フィールドによる `ValueError` が表面化します。各フィルタフィールドに `field_to_column` を設定するか、リポジトリの `_build_filters()` を上書きしてください。
 - ⚠️ `as_query_depends()` の内部で `field_validator` が `ValueError` を送出すると `422` ではなく `500` になります。
   値の検証は `Enum` / `Literal` などの型で行ってください
 
@@ -300,7 +301,7 @@ class TaskFilterParams(FilterParams):
 class TaskRepository(BaseRepository[Task]):
     field_to_column = {"status": Task.status, "tag": Task.tag}
 
-# ❌ 悪い例: BaseModel + Depends() だけ（field_to_column が無いので絞り込まれない）
+# ❌ 悪い例: BaseModel + Depends() だけ（未マッピングの非 None フィールドで ValueError）
 class TaskFilterParams(BaseModel):
     status: Optional[TaskStatus] = None
 ```
