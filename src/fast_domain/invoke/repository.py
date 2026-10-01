@@ -4,9 +4,9 @@ from datetime import datetime
 from typing import List, Optional
 
 from pydantic import Field
-from repom import BaseRepository
+from repom import BaseRepository, gte_column, lt_column
 from repom.custom_types.ListJSON import listjson_filter
-from sqlalchemy import and_, delete, or_
+from sqlalchemy import and_, or_
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.repom import FilterParams
@@ -58,6 +58,10 @@ class TaskLogRepository(BaseRepository[TaskLog]):
     """
 
     default_order_by = "id:desc"
+    field_to_column = {
+        "created_at_from": gte_column(TaskLog.created_at),
+        "created_at_to": lt_column(TaskLog.created_at),
+    }
 
     def __init__(self, session):
         super().__init__(TaskLog, session)
@@ -132,26 +136,24 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         Returns:
             int: Number of deleted rows
         """
-        stmt = delete(TaskLog).where(TaskLog.created_at < cutoff)
+        filters = [TaskLog.created_at < cutoff]
         if not include_running:
-            stmt = stmt.where(
+            filters.append(
                 self.model.status.notin_(
                     [TaskStatus.queued.value, TaskStatus.running.value]
                 )
             )
-
-        result = self.session.execute(stmt)
-        return int(result.rowcount or 0)
+        return self.bulk_delete(filters=filters)
 
     def _build_filters(self, params: Optional[TaskLogFilterParams]) -> list:
         """FilterParams から SQLAlchemy フィルタを構築
 
         repom の推奨パターン: 複雑な条件の場合は _build_filters() をオーバーライド
         """
-        if not params:
+        if params is None:
             return []
 
-        filters = []
+        filters = super()._build_filters(params)
 
         # エラーのみフィルタ（error_type が NULL でも空文字でもない）
         # NOTE: has_error (models.TaskLog.to_dict) はキャンセルマーカー付きの
@@ -177,12 +179,6 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             filters.append(
                 self.model.task_name.contains(params.task_name, autoescape=True)
             )
-
-        if params.created_at_from is not None:
-            filters.append(self.model.created_at >= params.created_at_from)
-
-        if params.created_at_to is not None:
-            filters.append(self.model.created_at < params.created_at_to)
 
         # 除外するタスク名（NOT IN）
         if params.exclude_task_names:

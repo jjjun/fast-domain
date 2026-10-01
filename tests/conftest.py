@@ -116,18 +116,20 @@ def load_test_models():
 # 同期版（既存テスト用）
 # repom config に完全委任（exec_env='test' → sqlite:///:memory:）
 db_engine, db_test = create_test_fixtures(
-    model_loader=load_test_models
+    model_loader=load_test_models,
+    bind_global_manager=True,
 )
 
 # async 版（FastAPI Users など async ライブラリ用）
 # repom config に完全委任（exec_env='test' → sqlite:///:memory:）
 async_db_engine, async_db_test = create_async_test_fixtures(
-    model_loader=load_test_models
+    model_loader=load_test_models,
+    bind_global_manager=True,
 )
 
 
 @pytest.fixture(scope="function", autouse=True)
-def setup_db_manager_tables():
+def setup_db_manager_tables(db_engine):
     """_db_manager 用テーブルの存在を各テスト前に保証する
 
     Note:
@@ -141,11 +143,26 @@ def setup_db_manager_tables():
     # テスト用モデルをロード
     load_test_models()
 
-    # _db_manager のエンジンでテーブル作成（存在する場合は何もしない）
-    engine = _db_manager.get_sync_engine()
-    Base.metadata.create_all(bind=engine)
+    with _db_manager.bind_engine_for_tests(db_engine):
+        Base.metadata.create_all(bind=db_engine)
+        yield
 
-    yield
+
+@pytest_asyncio.fixture(scope="function", autouse=True)
+async def setup_async_db_manager_tables(request):
+    if "async_db_test" not in request.fixturenames:
+        yield
+        return
+
+    from repom.database import Base, _db_manager
+
+    engine = request.getfixturevalue("async_db_engine")
+    load_test_models()
+
+    with _db_manager.bind_engine_for_tests(engine):
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        yield
 
 
 @pytest.fixture(autouse=True, scope="session")

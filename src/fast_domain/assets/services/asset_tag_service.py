@@ -125,8 +125,8 @@ class AssetTagService:
             missing_tag_names = [
                 tag_name for tag_name in requested_tag_names if tag_name not in tags_by_name
             ]
-            created_tags = await self.tag_repo.create_many(missing_tag_names)
-            tags_by_name.update({tag.name: tag for tag in created_tags})
+            for tag_name in missing_tag_names:
+                tags_by_name[tag_name] = await self.tag_repo.get_or_create(tag_name)
 
             for tag_name in requested_tag_names:
                 tag = tags_by_name[tag_name]
@@ -297,8 +297,8 @@ class AssetTagService:
             missing_tag_names = [
                 tag_name for tag_name in unique_tag_names if tag_name not in tags_by_name
             ]
-            created_tags = await self.tag_repo.create_many(missing_tag_names)
-            tags_by_name.update({tag.name: tag for tag in created_tags})
+            for tag_name in missing_tag_names:
+                tags_by_name[tag_name] = await self.tag_repo.get_or_create(tag_name)
 
             for tag_name in unique_tag_names:
                 tag = tags_by_name[tag_name]

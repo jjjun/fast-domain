@@ -40,16 +40,6 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
         )
         return list(result.scalars().all())
 
-    async def create_many(self, names: list[str]) -> list[AssetItemTagModel]:
-        """Create tags together so callers can flush once."""
-        if not names:
-            return []
-
-        tags = [self.model(name=name) for name in names]
-        self.session.add_all(tags)
-        await self.session.flush()
-        return tags
-
     async def get_or_create(self, name: str) -> AssetItemTagModel:
         """
         タグを取得または作成
@@ -64,9 +54,5 @@ class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
             AssetItemTagModel: タグインスタンス
         """
         normalized_name = normalize_asset_tag_name(name)
-        tag = await self.get_by_name(normalized_name)
-        if not tag:
-            tag = self.model(name=normalized_name)
-            self.session.add(tag)
-            await self.session.flush()
+        tag, _ = await super().get_or_create({"name": normalized_name})
         return tag

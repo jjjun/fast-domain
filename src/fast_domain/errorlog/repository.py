@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from repom import BaseRepository
+from repom import BaseRepository, gte_column, lt_column, lte_column
 
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.repom import FilterParams
@@ -17,24 +17,14 @@ class ErrorLogFilterParams(FilterParams):
 
 class ErrorLogRepository(BaseRepository[ErrorLog]):
     default_order_by = "id:desc"
+    field_to_column = {
+        "source": ErrorLog.source,
+        "kind": ErrorLog.kind,
+        "min_status_code": gte_column(ErrorLog.status_code),
+        "max_status_code": lte_column(ErrorLog.status_code),
+        "created_at_from": gte_column(ErrorLog.created_at),
+        "created_at_to": lt_column(ErrorLog.created_at),
+    }
 
     def __init__(self, session):
         super().__init__(ErrorLog, session)
-
-    def _build_filters(self, params: ErrorLogFilterParams | None) -> list:
-        if not params:
-            return []
-        filters = []
-        for name in ("source", "kind"):
-            value = getattr(params, name)
-            if value is not None:
-                filters.append(getattr(self.model, name) == value)
-        if params.min_status_code is not None:
-            filters.append(self.model.status_code >= params.min_status_code)
-        if params.max_status_code is not None:
-            filters.append(self.model.status_code <= params.max_status_code)
-        if params.created_at_from is not None:
-            filters.append(self.model.created_at >= params.created_at_from)
-        if params.created_at_to is not None:
-            filters.append(self.model.created_at < params.created_at_to)
-        return filters

@@ -3,7 +3,9 @@ from __future__ import annotations
 from time import perf_counter
 
 import pytest
+from repom import AsyncBaseRepository
 from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -17,6 +19,7 @@ from fast_domain.assets.repositories.asset_item import (
     AssetItemFilterParams,
     AssetItemRepository,
 )
+from fast_domain.assets.repositories.asset_item_tag import AssetItemTagRepository
 
 
 def _asset(
@@ -109,6 +112,52 @@ async def test_asset_item_repository_escapes_like_wildcards(
     )
 
     assert [record.title for record in records] == [expected_title]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_duplicate_tag_create_returns_one_tag(monkeypatch, tmp_path) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'tag-create.db'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(AssetItemTagModel.__table__.create)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    original_lookup = AsyncBaseRepository._get_by_lookup_in_session
+    competing_create = {"applied": False, "tag_id": None}
+
+    async def lookup_with_concurrent_create(repository, session, lookup):
+        existing = await original_lookup(repository, session, lookup)
+        if existing is None and not competing_create["applied"]:
+            competing_create["applied"] = True
+            async with session_factory() as competing_session:
+                tag = AssetItemTagModel(name=lookup["name"])
+                competing_session.add(tag)
+                await competing_session.commit()
+                competing_create["tag_id"] = tag.id
+        return existing
+
+    monkeypatch.setattr(
+        AsyncBaseRepository,
+        "_get_by_lookup_in_session",
+        lookup_with_concurrent_create,
+    )
+
+    try:
+        async with session_factory() as session:
+            tag = await AssetItemTagRepository(session=session).get_or_create(
+                "Concurrent Tag"
+            )
+
+        assert competing_create["applied"] is True
+        assert tag.id == competing_create["tag_id"]
+        async with session_factory() as session:
+            persisted_tags = await session.execute(
+                select(AssetItemTagModel).where(
+                    AssetItemTagModel.name == "concurrent tag"
+                )
+            )
+            assert len(persisted_tags.scalars().all()) == 1
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

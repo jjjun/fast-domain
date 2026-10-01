@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
-from types import SimpleNamespace
-
 import pytest
 
 from fast_domain.assets.cleanup import AssetLinkRegistry, asset_link_registry
@@ -12,39 +9,8 @@ class _Column:
     def __init__(self, name: str):
         self.name = name
 
-    def __eq__(self, other):
-        return ("eq", self.name, other)
-
-    def in_(self, other):
-        return ("in", self.name, other)
-
-    def is_(self, other):
-        return ("is", self.name, other)
-
-
-class _ValuesStatement:
-    def __init__(self, model):
-        self.model = model
-        self.filters = []
-        self.values_payload = None
-
-    def where(self, *filters):
-        self.filters.extend(filters)
-        return self
-
-    def values(self, **values):
-        self.values_payload = values
-        return self
-
-
-class _DeleteStatement:
-    def __init__(self, model):
-        self.model = model
-        self.filters = []
-
-    def where(self, *filters):
-        self.filters.extend(filters)
-        return self
+    def in_(self, values):
+        return ("in", self.name, values)
 
 
 class _LinkModel:
@@ -60,51 +26,65 @@ class _CustomFkLinkModel:
 class _SyncSession:
     def __init__(self, rowcounts):
         self.rowcounts = list(rowcounts)
-        self.statements = []
-        self.flushed = False
+        self.calls = []
 
-    def execute(self, statement):
-        self.statements.append(statement)
-        return SimpleNamespace(rowcount=self.rowcounts.pop(0))
-
-    def flush(self):
-        self.flushed = True
+    def repository_call(self, method, model, filters):
+        self.calls.append((method, model, filters))
+        return self.rowcounts.pop(0)
 
 
 class _AsyncSession:
     def __init__(self, rowcounts):
         self.rowcounts = list(rowcounts)
-        self.statements = []
-        self.flushed = False
+        self.calls = []
 
-    async def execute(self, statement):
-        self.statements.append(statement)
-        return SimpleNamespace(rowcount=self.rowcounts.pop(0))
-
-    async def flush(self):
-        self.flushed = True
+    async def repository_call(self, method, model, filters):
+        self.calls.append((method, model, filters))
+        return self.rowcounts.pop(0)
 
 
-def test_registry_registers_models_and_soft_deletes_with_bulk_update(
+class _SyncRepository:
+    def __init__(self, model, *, session):
+        self.model = model
+        self.session = session
+
+    def bulk_delete(self, *, filters):
+        return self.session.repository_call("bulk_delete", self.model, filters)
+
+    def bulk_permanent_delete(self, *, filters):
+        return self.session.repository_call(
+            "bulk_permanent_delete", self.model, filters
+        )
+
+
+class _AsyncRepository:
+    def __init__(self, model, *, session):
+        self.model = model
+        self.session = session
+
+    async def bulk_delete(self, *, filters):
+        return await self.session.repository_call("bulk_delete", self.model, filters)
+
+    async def bulk_permanent_delete(self, *, filters):
+        return await self.session.repository_call(
+            "bulk_permanent_delete", self.model, filters
+        )
+
+
+def test_registry_registers_models_and_soft_deletes_with_bulk_delete(
     monkeypatch: pytest.MonkeyPatch,
 ):
     registry = AssetLinkRegistry()
     registry.register(_LinkModel)
     session = _SyncSession([2])
-    monkeypatch.setattr(
-        "fast_domain.assets.cleanup.update",
-        lambda model: _ValuesStatement(model),
-    )
+    monkeypatch.setattr("fast_domain.assets.cleanup.BaseRepository", _SyncRepository)
 
     count = registry.soft_delete_for_asset(session, 10)
 
     assert count == 2
-    assert session.flushed is True
-    assert session.statements[0].model is _LinkModel
-    assert ("in", "asset_item_id", [10]) in session.statements[0].filters
-    assert ("is", "deleted_at", None) in session.statements[0].filters
-    assert "deleted_at" in session.statements[0].values_payload
-    assert isinstance(session.statements[0].values_payload["deleted_at"], datetime)
+    assert session.calls == [
+        ("bulk_delete", _LinkModel, [("in", "asset_item_id", [10])])
+    ]
 
 
 def test_registry_rejects_models_without_deleted_at():
@@ -114,90 +94,84 @@ def test_registry_rejects_models_without_deleted_at():
         registry.register(model)
 
 
-def test_registry_purges_registered_models_with_bulk_delete(monkeypatch: pytest.MonkeyPatch):
+def test_registry_purges_registered_models_with_bulk_permanent_delete(
+    monkeypatch: pytest.MonkeyPatch,
+):
     registry = AssetLinkRegistry()
     registry.register(_LinkModel)
     registry.register(_CustomFkLinkModel, asset_fk="asset_id")
     session = _SyncSession([2, 3])
-    monkeypatch.setattr(
-        "fast_domain.assets.cleanup.delete",
-        lambda model: _DeleteStatement(model),
-    )
+    monkeypatch.setattr("fast_domain.assets.cleanup.BaseRepository", _SyncRepository)
 
     count = registry.purge_for_asset(session, 10)
 
     assert count == 5
-    assert session.flushed is True
-    assert session.statements[0].model is _LinkModel
-    assert ("in", "asset_item_id", [10]) in session.statements[0].filters
-    assert session.statements[1].model is _CustomFkLinkModel
-    assert ("in", "asset_id", [10]) in session.statements[1].filters
+    assert session.calls == [
+        ("bulk_permanent_delete", _LinkModel, [("in", "asset_item_id", [10])]),
+        ("bulk_permanent_delete", _CustomFkLinkModel, [("in", "asset_id", [10])]),
+    ]
 
 
-def test_registry_soft_deletes_multiple_assets_with_one_statement_per_model(
+def test_registry_soft_deletes_multiple_assets_with_one_repository_call_per_model(
     monkeypatch: pytest.MonkeyPatch,
 ):
     registry = AssetLinkRegistry()
     registry.register(_LinkModel)
     registry.register(_CustomFkLinkModel, asset_fk="asset_id")
     session = _SyncSession([2, 3])
-    monkeypatch.setattr(
-        "fast_domain.assets.cleanup.update",
-        lambda model: _ValuesStatement(model),
-    )
+    monkeypatch.setattr("fast_domain.assets.cleanup.BaseRepository", _SyncRepository)
 
     count = registry.soft_delete_for_assets(session, [10, 11, 10])
 
     assert count == 5
-    assert session.flushed is True
-    assert len(session.statements) == 2
-    assert session.statements[0].model is _LinkModel
-    assert ("in", "asset_item_id", [10, 11]) in session.statements[0].filters
-    assert ("is", "deleted_at", None) in session.statements[0].filters
-    assert session.statements[1].model is _CustomFkLinkModel
-    assert ("in", "asset_id", [10, 11]) in session.statements[1].filters
+    assert session.calls == [
+        ("bulk_delete", _LinkModel, [("in", "asset_item_id", [10, 11])]),
+        ("bulk_delete", _CustomFkLinkModel, [("in", "asset_id", [10, 11])]),
+    ]
 
 
-def test_registry_purges_multiple_assets_with_one_statement_per_model(
+def test_registry_purges_multiple_assets_with_one_repository_call_per_model(
     monkeypatch: pytest.MonkeyPatch,
 ):
     registry = AssetLinkRegistry()
     registry.register(_LinkModel)
     registry.register(_CustomFkLinkModel, asset_fk="asset_id")
     session = _SyncSession([2, 3])
-    monkeypatch.setattr(
-        "fast_domain.assets.cleanup.delete",
-        lambda model: _DeleteStatement(model),
-    )
+    monkeypatch.setattr("fast_domain.assets.cleanup.BaseRepository", _SyncRepository)
 
     count = registry.purge_for_assets(session, [10, 11, 10])
 
     assert count == 5
-    assert session.flushed is True
-    assert len(session.statements) == 2
-    assert session.statements[0].model is _LinkModel
-    assert ("in", "asset_item_id", [10, 11]) in session.statements[0].filters
-    assert session.statements[1].model is _CustomFkLinkModel
-    assert ("in", "asset_id", [10, 11]) in session.statements[1].filters
+    assert session.calls == [
+        (
+            "bulk_permanent_delete",
+            _LinkModel,
+            [("in", "asset_item_id", [10, 11])],
+        ),
+        (
+            "bulk_permanent_delete",
+            _CustomFkLinkModel,
+            [("in", "asset_id", [10, 11])],
+        ),
+    ]
 
 
-async def test_registry_async_soft_delete_uses_async_session(
+async def test_registry_async_soft_delete_uses_async_repository(
     monkeypatch: pytest.MonkeyPatch,
 ):
     registry = AssetLinkRegistry()
     registry.register(_LinkModel)
     session = _AsyncSession([4])
     monkeypatch.setattr(
-        "fast_domain.assets.cleanup.update",
-        lambda model: _ValuesStatement(model),
+        "fast_domain.assets.cleanup.AsyncBaseRepository", _AsyncRepository
     )
 
     count = await registry.async_soft_delete_for_asset(session, 10)
 
     assert count == 4
-    assert session.flushed is True
-    assert session.statements[0].model is _LinkModel
-    assert ("in", "asset_item_id", [10]) in session.statements[0].filters
+    assert session.calls == [
+        ("bulk_delete", _LinkModel, [("in", "asset_item_id", [10])])
+    ]
 
 
 async def test_registry_async_soft_deletes_multiple_assets(
@@ -207,16 +181,15 @@ async def test_registry_async_soft_deletes_multiple_assets(
     registry.register(_LinkModel)
     session = _AsyncSession([4])
     monkeypatch.setattr(
-        "fast_domain.assets.cleanup.update",
-        lambda model: _ValuesStatement(model),
+        "fast_domain.assets.cleanup.AsyncBaseRepository", _AsyncRepository
     )
 
     count = await registry.async_soft_delete_for_assets(session, [10, 11, 10])
 
     assert count == 4
-    assert session.flushed is True
-    assert len(session.statements) == 1
-    assert ("in", "asset_item_id", [10, 11]) in session.statements[0].filters
+    assert session.calls == [
+        ("bulk_delete", _LinkModel, [("in", "asset_item_id", [10, 11])])
+    ]
 
 
 def test_registry_empty_dispatch_returns_zero():
@@ -225,7 +198,7 @@ def test_registry_empty_dispatch_returns_zero():
 
     assert registry.soft_delete_for_asset(session, 10) == 0
     assert registry.purge_for_asset(session, 10) == 0
-    assert session.flushed is False
+    assert session.calls == []
 
 
 async def test_registry_empty_asset_ids_return_zero_without_dispatch():
@@ -237,10 +210,8 @@ async def test_registry_empty_asset_ids_return_zero_without_dispatch():
     assert registry.soft_delete_for_assets(sync_session, []) == 0
     assert registry.purge_for_assets(sync_session, []) == 0
     assert await registry.async_soft_delete_for_assets(async_session, []) == 0
-    assert sync_session.statements == []
-    assert async_session.statements == []
-    assert sync_session.flushed is False
-    assert async_session.flushed is False
+    assert sync_session.calls == []
+    assert async_session.calls == []
 
 
 def test_default_asset_link_registry_is_available():

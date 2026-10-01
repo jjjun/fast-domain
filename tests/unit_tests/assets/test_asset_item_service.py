@@ -78,8 +78,6 @@ async def test_get_asset_detail_raises_when_asset_missing():
 async def test_list_assets_passes_filters_pagination_and_order_to_repo():
     service, asset_repo, session = _build_service()
     filter_params = AssetItemFilterParams(q="foo")
-    sentinel_filter = object()
-    asset_repo._build_filters = Mock(return_value=[sentinel_filter])
     asset_repo.count = AsyncMock(return_value=3)
     records = [
         make_test_asset_item(id=1, storage_path="", size_bytes=0),
@@ -95,12 +93,13 @@ async def test_list_assets_passes_filters_pagination_and_order_to_repo():
 
     assert result_records == records
     assert total == 3
-    asset_repo._build_filters.assert_called_once_with(filter_params)
+    asset_repo._build_filters.assert_not_called()
     asset_repo.count.assert_awaited_once_with(
-        filters=[sentinel_filter], include_deleted=False
+        filters=None, params=filter_params, include_deleted=False
     )
     find_call = asset_repo.find.await_args
-    assert find_call.kwargs["filters"] == [sentinel_filter]
+    assert find_call.kwargs["params"] is filter_params
+    assert find_call.kwargs["filters"] is None
     assert find_call.kwargs["offset"] == 0
     assert find_call.kwargs["limit"] == 10
     assert find_call.kwargs["order_by"] == "id:asc"
@@ -111,7 +110,6 @@ async def test_list_assets_passes_filters_pagination_and_order_to_repo():
 
 async def test_list_assets_include_count_false_skips_count_and_returns_none_total():
     service, asset_repo, session = _build_service()
-    asset_repo._build_filters = Mock(return_value=[])
     asset_repo.count = AsyncMock(return_value=99)
     records = [make_test_asset_item(id=1, storage_path="", size_bytes=0)]
     asset_repo.find = AsyncMock(return_value=records)
@@ -131,7 +129,6 @@ async def test_list_assets_include_count_false_skips_count_and_returns_none_tota
 
 async def test_list_assets_include_count_false_with_deleted_only_still_includes_deleted():
     service, asset_repo, session = _build_service()
-    asset_repo._build_filters = Mock(return_value=[])
     asset_repo.count = AsyncMock(return_value=1)
     asset_repo.find = AsyncMock(return_value=[])
 
@@ -152,7 +149,6 @@ async def test_list_assets_include_count_false_with_deleted_only_still_includes_
 
 async def test_list_assets_deleted_only_appends_filter_and_includes_deleted():
     service, asset_repo, session = _build_service()
-    asset_repo._build_filters = Mock(return_value=[])
     asset_repo.count = AsyncMock(return_value=1)
     asset_repo.find = AsyncMock(return_value=[])
 

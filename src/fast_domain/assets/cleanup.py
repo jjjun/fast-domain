@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any, Iterable
 
-from sqlalchemy import delete, update
+from repom import AsyncBaseRepository, BaseRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -50,13 +49,10 @@ class AssetLinkRegistry:
             return 0
 
         total = 0
-        now = datetime.now(UTC)
         for registration in self._registrations:
-            statement = self._build_soft_delete_statement(registration, target_ids, now)
-            result = session.execute(statement)
-            total += int(getattr(result, "rowcount", 0) or 0)
-        if total:
-            session.flush()
+            repository = BaseRepository(registration.model, session=session)
+            asset_fk_column = getattr(registration.model, registration.asset_fk)
+            total += repository.bulk_delete(filters=[asset_fk_column.in_(target_ids)])
         return total
 
     async def async_soft_delete_for_asset(
@@ -76,13 +72,10 @@ class AssetLinkRegistry:
             return 0
 
         total = 0
-        now = datetime.now(UTC)
         for registration in self._registrations:
-            statement = self._build_soft_delete_statement(registration, target_ids, now)
-            result = await session.execute(statement)
-            total += int(getattr(result, "rowcount", 0) or 0)
-        if total:
-            await session.flush()
+            repository = AsyncBaseRepository(registration.model, session=session)
+            asset_fk_column = getattr(registration.model, registration.asset_fk)
+            total += await repository.bulk_delete(filters=[asset_fk_column.in_(target_ids)])
         return total
 
     def purge_for_asset(self, session: Session, asset_id: int) -> int:
@@ -95,35 +88,12 @@ class AssetLinkRegistry:
 
         total = 0
         for registration in self._registrations:
-            statement = delete(registration.model).where(
-                getattr(registration.model, registration.asset_fk).in_(target_ids)
+            repository = BaseRepository(registration.model, session=session)
+            asset_fk_column = getattr(registration.model, registration.asset_fk)
+            total += repository.bulk_permanent_delete(
+                filters=[asset_fk_column.in_(target_ids)]
             )
-            result = session.execute(statement)
-            total += int(getattr(result, "rowcount", 0) or 0)
-        if total:
-            session.flush()
         return total
-
-    @staticmethod
-    def _build_soft_delete_statement(
-        registration: AssetLinkRegistration,
-        asset_ids: list[int],
-        deleted_at: datetime,
-    ) -> Any:
-        model = registration.model
-        asset_fk_column = getattr(model, registration.asset_fk)
-        deleted_at_column = getattr(model, "deleted_at", None)
-        if deleted_at_column is not None:
-            return (
-                update(model)
-                .where(
-                    asset_fk_column.in_(asset_ids),
-                    deleted_at_column.is_(None),
-                )
-                .values(deleted_at=deleted_at)
-            )
-
-        raise AttributeError(f"{model.__name__} must define deleted_at for asset link cleanup")
 
     @staticmethod
     def _normalize_asset_ids(asset_ids: Iterable[int]) -> list[int]:

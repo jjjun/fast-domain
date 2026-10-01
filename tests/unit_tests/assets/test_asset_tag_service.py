@@ -42,13 +42,14 @@ async def test_add_tags_skips_existing_names_and_serializes_result():
 
     asset_repo.get_by_id = AsyncMock(return_value=asset)
     tag_repo.get_by_names = AsyncMock(return_value=[])
-    tag_repo.create_many = AsyncMock(return_value=[new_tag])
+    tag_repo.get_or_create = AsyncMock(return_value=new_tag)
 
     result = await service.add_tags(10, ["featured", "new"])
 
     assert result["added_count"] == 1
     assert result["added_tags"] == [{"id": 2, "name": "new"}]
     assert result["asset"]["id"] == 10
+    tag_repo.get_or_create.assert_awaited_once_with("new")
     session.commit.assert_awaited_once()
 
 
@@ -66,12 +67,12 @@ async def test_add_tags_normalizes_names_before_lookup():
 
     asset_repo.get_by_id = AsyncMock(return_value=asset)
     tag_repo.get_by_names = AsyncMock(return_value=[])
-    tag_repo.create_many = AsyncMock(return_value=[new_tag])
+    tag_repo.get_or_create = AsyncMock(return_value=new_tag)
 
     result = await service.add_tags(10, [" Featured "])
 
     tag_repo.get_by_names.assert_awaited_once_with(["featured"])
-    tag_repo.create_many.assert_awaited_once_with(["featured"])
+    tag_repo.get_or_create.assert_awaited_once_with("featured")
     assert result["added_tags"] == [{"id": 2, "name": "featured"}]
 
 

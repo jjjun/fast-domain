@@ -236,11 +236,11 @@ def summarize_task_log_failures(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
     with get_reusable_sync_transaction() as session:
         repo = TaskLogRepository(session=session)
-        filters = repo._build_filters(params)
+        filters = []
         if window_hours is not None:
             cutoff = datetime.now(timezone.utc) - timedelta(hours=float(window_hours))
-            filters = list(filters) + [TaskLog.created_at >= cutoff]
-        logs = repo.find(filters=filters, limit=window_count)
+            filters.append(TaskLog.created_at >= cutoff)
+        logs = repo.find(params=params, filters=filters, limit=window_count)
 
         by_status: Counter[str] = Counter()
         by_error_type: Counter[str] = Counter()
