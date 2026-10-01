@@ -16,6 +16,7 @@ def _csrf_client(auth_client_factory, monkeypatch):
     from fast_domain.config import config
 
     monkeypatch.setattr(config.auth, "csrf_trusted_origins", ["https://app.example.test"])
+    monkeypatch.setattr(config, "cors_allow_origins", ["https://app.example.test"])
     app = FastAPI()
     configure_middleware(app)
     app.include_router(create_auth_router())
@@ -28,6 +29,36 @@ def _csrf_client(auth_client_factory, monkeypatch):
 
     app.include_router(router)
     return auth_client_factory(app, auth_config={"allow_user_registration": True})
+
+
+def test_cross_origin_cookie_mutation_exposes_csrf_token(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    auth_data = create_test_user_with_role(client, email="csrf-cors@example.com", role="admin")
+
+    response = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["Access-Control-Allow-Origin"] == "https://app.example.test"
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
+    exposed_headers = response.headers["Access-Control-Expose-Headers"]
+    assert CSRF_HEADER_NAME.lower() in exposed_headers.lower().split(", ")
+    assert response.headers[CSRF_HEADER_NAME] != auth_data["csrf_token"]
+
+
+def test_cross_origin_csrf_rejection_includes_cors_headers(auth_client_factory, monkeypatch):
+    client = _csrf_client(auth_client_factory, monkeypatch)
+    create_test_user_with_role(client, email="csrf-cors-rejected@example.com", role="admin")
+
+    response = client.post("/mutate", headers={"Origin": "https://app.example.test"})
+
+    assert response.status_code == 403
+    assert response.headers["Access-Control-Allow-Origin"] == "https://app.example.test"
 
 
 def test_cookie_mutation_requires_trusted_origin_and_token(auth_client_factory, monkeypatch):

@@ -88,20 +88,23 @@ auth cookie を持たないリクエストと `GET` などの safe method は対
   `config.auth.csrf_trusted_origins` に登録した origin だけが許可されます。
   未設定のときは API 自身の origin だけです
 - `X-CSRF-Token` ヘッダー。値は `POST /auth/login` のレスポンス body の
-  `csrf_token` です（同じ値がレスポンスヘッダー `X-CSRF-Token` と、JavaScript
-  から読める `csrf_token` cookie にも入ります）
+  `csrf_token` です。cookie 認証を有効にして `configure_middleware()` を使う場合、
+  `X-CSRF-Token` は CORS の公開ヘッダーに含まれるため、別 origin のページからも
+  状態変更レスポンスのヘッダーを読めます。`csrf_token` cookie は API host 限定の
+  host-only cookie なので、別 origin のページから JavaScript で読むことはできません。
 
 流れ:
 
 1. login レスポンスの `csrf_token` を保持する
 2. 状態変更リクエストごとに `X-CSRF-Token` ヘッダーへ付ける
-3. 成功した状態変更リクエストのレスポンスヘッダー `X-CSRF-Token` に
-   置き換え用の token が返るので、次のリクエストからそれを使う
+3. CSRF 検証を通過した状態変更リクエストは、endpoint が `4xx` を返す場合も
+   レスポンスヘッダー `X-CSRF-Token` に置き換え用 token が返ります。成功・失敗に
+   かかわらず新しい値を保持し、次のリクエストから使ってください
 4. `POST /auth/logout` も token が必須ですが、auth cookie を消すため
    置き換え用の token は返りません
-5. token の期限切れ（`csrf_token_ttl_seconds`、既定 900 秒）や紛失時は
-   `GET /auth/csrf` で取り直す。cookie を付けずに Bearer だけで認証された
-   リクエストは `400` になります
+5. token の期限切れ（`csrf_token_ttl_seconds`、既定 900 秒）や、ページ再読み込み後に
+   token が手元にない場合は、auth cookie を付けて `GET /auth/csrf` から取り直します。
+   cookie を付けずに Bearer だけで認証されたリクエストは `400` になります
 
 token が無い、または不正なときと、origin が信頼できないときは
 `403`（`CSRF token validation failed` / `CSRF origin validation failed`）です。

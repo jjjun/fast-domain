@@ -48,18 +48,24 @@ def configure_middleware(app) -> None:
 
     config = _get_config()
 
+    if config.auth.enable:
+        from fast_domain.auth.csrf import CSRF_HEADER_NAME
+        from fast_domain.auth.middleware import CookieCSRFMiddleware
+
+        app.add_middleware(CookieCSRFMiddleware)
+
+    expose_headers = list(config.cors_expose_headers)
+    if config.auth.enable and config.auth.enable_cookie and CSRF_HEADER_NAME not in expose_headers:
+        expose_headers.append(CSRF_HEADER_NAME)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.cors_allow_origins,
         allow_credentials=config.cors_allow_credentials,
         allow_methods=config.cors_allow_methods,
         allow_headers=config.cors_allow_headers,
-        expose_headers=config.cors_expose_headers,
+        expose_headers=expose_headers,
     )
-    if config.auth.enable:
-        from fast_domain.auth.middleware import CookieCSRFMiddleware
-
-        app.add_middleware(CookieCSRFMiddleware)
 
 
 def include_routers(app, routers: Iterable) -> None:

@@ -219,10 +219,14 @@ bearer token must still send the CSRF token.
 
 The login response includes `csrf_token` and the same token in the
 `X-CSRF-Token` response header. Send it in that header for the next unsafe
-request. Each successful unsafe cookie request returns a replacement token in
-the response header and updates the readable `csrf_token` cookie. Cookie logout also requires a token, but does not return
-a replacement because it clears the auth cookie. A frontend may also fetch a fresh token with
-`GET /auth/csrf` while authenticated by cookie.
+request. Each unsafe cookie request that passes the CSRF check returns a
+replacement token in the response header, including when the endpoint responds
+with a `4xx`, and updates the `csrf_token` cookie. The cookie is host-only, so a
+page on another origin cannot read it; a cross-origin client can bootstrap or
+refresh its token with `GET /auth/csrf` while authenticated by cookie. Cookie
+logout also requires a token, but does not return a replacement because it
+clears the auth cookie. When cookie auth is enabled, `configure_middleware()`
+exposes `X-CSRF-Token` to credentialed cross-origin clients.
 
 Configure browser origins explicitly. An empty list permits only the API's own
 origin, which is safe for same-origin applications but does not authorize a
@@ -1077,7 +1081,8 @@ response = client.post(
         CSRF_HEADER_NAME: auth_data["csrf_token"],
     },
 )
-# The response carries a replacement token for the next unsafe request.
+# The response carries a replacement token for the next unsafe request, even
+# when the endpoint returns 4xx after CSRF validation passes.
 next_token = response.headers[CSRF_HEADER_NAME]
 ```
 

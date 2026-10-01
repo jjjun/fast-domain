@@ -131,6 +131,7 @@ Set production origins explicitly:
 def hook_config(config):
     config.cors_allow_origins = ["https://app.example.com"]
     config.cors_allow_credentials = True
+    config.cors_expose_headers = ["X-CSRF-Token"]
     return config
 ```
 
