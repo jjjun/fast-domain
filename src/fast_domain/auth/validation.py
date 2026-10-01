@@ -16,12 +16,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-
 from fast_domain.auth.mounts import _audience_set, _base_path_overlaps
 from fast_domain.auth.normalization import normalize_tenant
+from fast_domain.optional_dependencies import MissingOptionalDependencyError
 
 if TYPE_CHECKING:
     from fast_domain.auth.config import AuthConfig
@@ -354,6 +351,15 @@ def _collect_rsa_key_pair_issues(private_key: str, public_key: str) -> list[Conf
     one of two similarly named env vars. Without this, the deployment came up
     and served the private key from the JWKS endpoint instead of failing here.
     """
+    try:
+        from cryptography.exceptions import UnsupportedAlgorithm
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+    except ModuleNotFoundError as exc:
+        raise MissingOptionalDependencyError(
+            "RS* key validation requires cryptography; run pip install fast-domain[auth]."
+        ) from exc
+
     issues: list[ConfigIssue] = []
     try:
         loaded_public_key = serialization.load_pem_public_key(public_key.encode("utf-8"))

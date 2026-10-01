@@ -41,13 +41,25 @@ _EXTRA_MODULES: dict[str, tuple[str, ...]] = {
 def require_extra(extra: str) -> None:
     """Raise an actionable error when the named optional extra is unavailable."""
     missing_modules = [
-        module for module in _EXTRA_MODULES[extra] if find_spec(module) is None
+        module for module in _EXTRA_MODULES[extra] if not _module_is_available(module)
     ]
     if missing_modules:
         raise MissingOptionalDependencyError(
             f"The '{extra}' feature requires optional dependencies that are not "
             f"installed. Install them with: pip install fast-domain[{extra}]"
         )
+
+
+def extra_is_available(extra: str) -> bool:
+    """Return whether every module provided by the named extra can be found."""
+    return all(_module_is_available(module) for module in _EXTRA_MODULES[extra])
+
+
+def _module_is_available(module: str) -> bool:
+    try:
+        return find_spec(module) is not None
+    except ModuleNotFoundError:
+        return False
 
 
 def validate_enabled_extras(config) -> None:
