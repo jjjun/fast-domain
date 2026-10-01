@@ -8,7 +8,7 @@
 |-----------|-----|-----------|------|
 | `repository_class` | `type` | 必須 | リポジトリクラス |
 | `lookup_field` | `str` | `"id"` | 検索に使用するフィールド名 |
-| `array_fields` | `Iterable[str]` | `None` | 配列として扱うフィールド（完全置換） |
+| `array_fields` | `Iterable[str]` | `None` | 互換性のため受け付けるが、使用されず動作に影響しない |
 | `exclude_fields` | `Iterable[str]` | `None` | 更新から除外するフィールド |
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
 | `unique_fields` | `list[str]` | `None` | ユニーク制約違反時のエラーメッセージに使うフィールド名 |
@@ -138,11 +138,11 @@ def update_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: 外部セッションモードで `override_dependency`
+- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
 
 ## 📦 配列フィールドの処理
 
-配列フィールドは、**ペイロードに含めた値でそのまま上書き**されます。
+`array_fields` は受け付けますが使用されません。配列フィールドはオプションの指定有無によらず、**ペイロードに含めた値でそのまま上書き**されます。
 
 ### 配列フィールドの指定
 

@@ -11,7 +11,7 @@
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
 
 **パラメータの宣言順序**: エンドポイント関数の **先頭のパラメータ** がペイロード（Pydantic モデル）として使われます。
-先頭の値が `None` だと `400`（`Payload is required`）になります。`session` などは payload より後ろに宣言してください
+先頭のパラメータが Optional で、その値が `None` だと `400`（`Payload is required`）になります。`session` などは payload より後ろに宣言してください
 （詳細は [README](./README.md#パラメータの宣言順序と予約名)）。
 
 ## 🚀 基本的な使用例
@@ -87,11 +87,11 @@ async def create_task(payload: TaskCreate):  # async def に変更するだけ
 エンドポイント関数で `_created_result` パラメータを受け取ることで、作成後の処理を追加できます：
 
 - フックは **commit の後** に呼ばれます。フックで例外を送出しても、作成済みのレコードは取り消されません
-- 内部セッションモードでは、フックが呼ばれる時点でセッションは閉じています。
+- 同期の内部セッションモードでは、フックが呼ばれる時点でセッションは閉じています。
   `_created_result["_model"]` は commit で expire された detached インスタンスなので、
-  属性を読むと `DetachedInstanceError` になります（同期版）。
-  作成結果は **`_created_result["item"]`（dict）から読んでください**。
-  `_model` を使えるのは外部セッションモードだけです（デコレータが `refresh()` 済み）
+  属性を読むと `DetachedInstanceError` になります。作成結果は **`_created_result["item"]`（dict）から読んでください**。
+- 非同期の内部セッションモードでは `expire_on_commit=False` のため、セッション終了後も読み込み済みのカラム属性を読めます。未ロードの relationship は遅延読み込みできません。
+- 外部セッションモードではデコレータが `refresh()` するため、フックから `_model` を使用できます。
 
 ### 通知の送信
 
@@ -180,7 +180,7 @@ def create_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: 外部セッションモードで `override_dependency`
+- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
 
 ## 📤 結果の構造
 
@@ -298,15 +298,19 @@ def create_task(payload: TaskCreate):
 # HTTPException(status_code=400, detail="Task with this title already exists")
 ```
 
+#### 422 Unprocessable Entity - ペイロードの欠落または不正
+
+必須の `payload: TaskCreate` がないリクエストや、必須フィールドを含まない `{}` は、デコレータの前に FastAPI のバリデーションで `422` になります。
+
 #### 400 Bad Request - ペイロードなし
 
-ペイロードが提供されていない場合：
+デコレータの `Payload is required` は、先頭の引数が Optional で、その値が `None` の場合に発生します。
 
 ```python
-# FastAPIが自動的にバリデーションエラーを返す
-POST /tasks
-Content-Type: application/json
-{}  # 必須フィールドがない
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate | None = None):
+    pass
+# POST /tasks で body を省略すると、HTTPException(status_code=400, detail="Payload is required")
 ```
 
 #### 400 Bad Request - カスタムバリデーションエラー

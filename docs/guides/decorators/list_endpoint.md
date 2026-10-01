@@ -7,9 +7,11 @@
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|-----|-----------|------|
 | `repository_class` | `type` | 必須 | リポジトリクラス（例: `TaskRepository`） |
-| `query_modifier` | `Callable` | `None` | `repo.find()` に渡すクエリパラメータ（`offset` / `limit` / `order_by` / `options`）を書き換える関数（`query_params, repo` を受け取る） |
+| `query_modifier` | `Callable` | `None` | `repo.find()` に渡すクエリパラメータ（`offset` / `limit` / `order_by` / `options` など）を書き換える関数（`query_params, repo` を受け取る） |
 | `include_count` | `bool` | `False` | 総件数を含めるか（リクエストごとの上書きは後述） |
-| `default_order_by` | `str` | `None` | デフォルトソート順（例: `"created_at:desc"`） |
+| `default_order_by` | `str` | `None` | リポジトリに `default_order_by` がない場合に使うデフォルトソート順（例: `"created_at:desc"`） |
+
+リポジトリに `default_order_by` が設定されている場合、`build_order_by_query_depends()` がその値をクエリの既定値にするため、デコレータの値よりリポジトリ側の設定が優先されます。リクエストで `order_by` を指定した場合は、その指定が優先されます。デコレータの `default_order_by` は、リポジトリにもリクエストにもソート指定がない場合のフォールバックです。通常はリポジトリに設定してください。
 
 ### エンドポイント関数の引数
 
@@ -52,7 +54,7 @@ def read_tasks(
 @router.get("/tasks", response_model=GenericListResponse[dict])
 @list_endpoint(
     TaskRepository,
-    default_order_by="created_at:desc",  # 作成日時の降順
+    default_order_by="created_at:desc",  # リポジトリに default_order_by がない場合のフォールバック
     include_count=True                    # 総件数を含める
 )
 def read_tasks(
@@ -186,9 +188,7 @@ def read_tasks(
     pass
 ```
 
-**注意**: `repo.find()` が読むのは `offset` / `limit` / `order_by` / `options`（と `apply_order_by`）だけです。
-`query_params["archived"] = False` のようにそれ以外のキーを足しても **黙って無視され**、絞り込みにはなりません。
-絞り込みは次節の `filter_params`（`FilterParams` と `field_to_column`）で行います。
+**注意**: `repo.find()` は `offset` / `limit` / `order_by` / `options` / `apply_order_by` のほか、`filters` と `include_deleted` も受け取ります。`query_modifier` で `filters` または `include_deleted` を設定すると取得アイテムには反映されますが、`include_count=True` の `total` は `filter_params` だけで数えるため、件数とアイテムが一致しなくなることがあります。件数を含める場合はこれらを `query_modifier` で設定しないでください。これら以外の未対応キー（例: `query_params["archived"] = False`）は無視され、絞り込みにはなりません。絞り込みは次節の `filter_params`（`FilterParams` と `field_to_column`）で行います。
 
 ### フィルタパラメータの定義
 
@@ -197,6 +197,8 @@ def read_tasks(
 ```python
 from enum import Enum
 from typing import Optional
+
+from pydantic import Field
 
 from repom import BaseRepository
 from repom.repositories import contains_column
@@ -210,7 +212,7 @@ class TaskStatus(str, Enum):
 
 class TaskFilterParams(FilterParams):
     status: Optional[TaskStatus] = None
-    tag: Optional[str] = None
+    tag: Optional[str] = Field(None, max_length=256)
     assigned_to: Optional[int] = None
 
 class TaskRepository(BaseRepository[Task]):
@@ -224,9 +226,9 @@ class TaskRepository(BaseRepository[Task]):
 
 - エンドポイントでは `Depends(TaskFilterParams.as_query_depends())` で受け取ります（クエリ文字列がそのままフィルタになります）
 - 素の Pydantic `BaseModel` を `Depends()` で受けても、非 `None` フィールドに対応する `field_to_column` がなく既定の `_build_filters()` を使うと `ValueError` になります
-- `None` のフィールドは無視され、`str` は完全一致（`contains_column` / `prefix_column` で LIKE）、リスト値は `IN` になります
+- `None` のフィールドは無視され、`str` は完全一致（`contains_column` / `prefix_column` で LIKE）、リスト値は `IN` になります。LIKE の値は最大 256 文字です。`Field(None, max_length=256)` を指定すると、上限を超えるクエリ値は `as_query_depends()` のバリデーションで `422` になります。上限を指定しない場合、repom は 256 文字を超える CONTAINS / PREFIX 値に `ValueError` を送出します。
 - `include_count=True` の `total` も同じフィルタで数えられます
-- 範囲指定や OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
+- 単純な範囲比較は `repom.repositories` の `gte_column` / `gt_column` / `lte_column` / `lt_column` を `field_to_column` に指定できます。OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
   （repom の `docs/guides/repository/repository_filter_params_guide.md`、`submod/repom` が存在する場合）
 - fast-domain の汎用 list path（`src/fast_domain/dependencies.py`）は `repo.find(params=...)` と（`include_count=True` の場合）`repo.count_by_params(...)` を呼び出すため、未対応の非 `None` フィールドによる `ValueError` が表面化します。各フィルタフィールドに `field_to_column` を設定するか、リポジトリの `_build_filters()` を上書きしてください。
 - `as_query_depends()` 内の Pydantic バリデーションで値が不正と判定された場合は `422` を返します。
@@ -285,8 +287,9 @@ def read_tasks(
 ### 2. デフォルトソート順を指定
 
 ```python
-# ✅ 良い例: 一貫したデフォルト順序
-@list_endpoint(TaskRepository, default_order_by="created_at:desc")
+# ✅ 良い例: リポジトリに一貫したデフォルト順序を設定
+class TaskRepository(BaseRepository[Task]):
+    default_order_by = "created_at:desc"
 ```
 
 ### 3. 適切なフィルタパラメータの定義

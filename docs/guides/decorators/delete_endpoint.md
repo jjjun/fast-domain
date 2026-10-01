@@ -130,7 +130,7 @@ def delete_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: 外部セッションモードで `override_dependency`
+- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
 
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
@@ -266,12 +266,7 @@ def delete_task(task_id: int):
 
 #### 400 Bad Request
 
-ルックアップ値が提供されていない場合：
-
-```python
-# このような場合はFastAPIが自動的にバリデーションエラーを返す
-DELETE /tasks/  # task_idがない
-```
+パスの検索セグメントが欠けたリクエスト（例: `DELETE /tasks/`）は FastAPI のルーティングが処理し、通常は `404` になります。コレクションルートの有無によっては `307` または `405` になる場合もあります。デコレータが `400`（`Lookup value not provided`）を返すのは、先頭のルックアップ引数が Optional で、その値が `None` の場合です。Optional 引数の例は [read_endpoint の 400 の説明](./read_endpoint.md#400-bad-request) を参照してください。
 
 ## 💡 ベストプラクティス
 
