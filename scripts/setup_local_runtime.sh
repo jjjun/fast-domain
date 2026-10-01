@@ -28,10 +28,9 @@ run_step() {
 
 ensure_alembic_config() {
   uv run python - <<'PY'
-from fast_domain.alembic.manager import create_alembic_ini, create_versions_dir
+from repom.scripts.alembic_init import main
 
-create_alembic_ini()
-create_versions_dir()
+main()
 PY
 }
 

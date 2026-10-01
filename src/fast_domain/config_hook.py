@@ -81,6 +81,7 @@ def hook_config(config: dataclass) -> dataclass:
         if env_worker_module:
             config.arq.worker_module = env_worker_module
     elif config.package_name == 'repom':
+        config.alembic_script_location = "submod/repom/alembic"
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = 'sqlite' if config.exec_env == 'test' else 'postgres'
         # config.db_type = 'sqlite'

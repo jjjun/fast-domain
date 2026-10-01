@@ -82,6 +82,7 @@ def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     assert config.db_type == "sqlite"
     assert config.pgadmin.container.enabled is False
     assert config.db_name == "fast_domain"
+    assert config.alembic_script_location == "submod/repom/alembic"
 
 
 def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> None:

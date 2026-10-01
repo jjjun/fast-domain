@@ -27,11 +27,11 @@ def test_postgres_rotate_credentials_delegates_to_repom(monkeypatch, capsys):
         )
 
     monkeypatch.setattr(
-        postgres.PostgresCredentialRotationPlan,
+        postgres_credentials.PostgresCredentialRotationPlan,
         "from_config",
         staticmethod(fake_from_config),
     )
-    monkeypatch.setattr(postgres, "rotate_postgres_credentials", fake_rotate)
+    monkeypatch.setattr(postgres_credentials, "rotate_postgres_credentials", fake_rotate)
 
     postgres.rotate_credentials.body(
         object(),
@@ -63,7 +63,7 @@ def test_postgres_rotate_credentials_execute_flag(monkeypatch):
     captured = {}
 
     monkeypatch.setattr(
-        postgres.PostgresCredentialRotationPlan,
+        postgres_credentials.PostgresCredentialRotationPlan,
         "from_config",
         staticmethod(lambda **_kwargs: "postgres-plan"),
     )
@@ -72,7 +72,7 @@ def test_postgres_rotate_credentials_execute_flag(monkeypatch):
         captured["rotate"] = {"plan": plan, "dry_run": dry_run}
         return SimpleNamespace(dry_run=dry_run, masked_output=())
 
-    monkeypatch.setattr(postgres, "rotate_postgres_credentials", fake_rotate)
+    monkeypatch.setattr(postgres_credentials, "rotate_postgres_credentials", fake_rotate)
 
     postgres.rotate_credentials.body(
         object(),
@@ -89,12 +89,12 @@ def test_postgres_rotate_credentials_reads_new_password_before_current_password(
     captured = {}
 
     monkeypatch.setattr(
-        postgres.PostgresCredentialRotationPlan,
+        postgres_credentials.PostgresCredentialRotationPlan,
         "from_config",
         staticmethod(lambda **kwargs: captured.update(kwargs) or "postgres-plan"),
     )
     monkeypatch.setattr(
-        postgres,
+        postgres_credentials,
         "rotate_postgres_credentials",
         lambda *_args, **_kwargs: SimpleNamespace(dry_run=True, masked_output=()),
     )
@@ -142,11 +142,11 @@ def test_pgadmin_rotate_password_delegates_to_repom(monkeypatch, capsys):
         )
 
     monkeypatch.setattr(
-        pgadmin.PgAdminCredentialRotationPlan,
+        postgres_credentials.PgAdminCredentialRotationPlan,
         "from_config",
         staticmethod(fake_from_config),
     )
-    monkeypatch.setattr(pgadmin, "rotate_pgadmin_password", fake_rotate)
+    monkeypatch.setattr(postgres_credentials, "rotate_pgadmin_password", fake_rotate)
 
     pgadmin.rotate_password.body(object(), new_password="new-secret")
 
@@ -172,7 +172,7 @@ def test_pgadmin_recreate_volume_requires_execute_and_confirm(monkeypatch, capsy
     captured = {}
 
     monkeypatch.setattr(
-        pgadmin.PgAdminCredentialRotationPlan,
+        postgres_credentials.PgAdminCredentialRotationPlan,
         "from_config",
         staticmethod(lambda **_kwargs: "pgadmin-plan"),
     )
@@ -184,7 +184,7 @@ def test_pgadmin_recreate_volume_requires_execute_and_confirm(monkeypatch, capsy
             masked_output=("docker volume rm fast_domain_pgadmin_data",),
         )
 
-    monkeypatch.setattr(pgadmin, "recreate_pgadmin_volume", fake_recreate)
+    monkeypatch.setattr(postgres_credentials, "recreate_pgadmin_volume", fake_recreate)
 
     pgadmin.rotate_password.body(
         object(),

@@ -26,30 +26,18 @@ migration or before writing a cross-project proposal about one.
 - State the new revision id in the issue completion summary. The consumer
   needs it to confirm the migration was picked up.
 
-## Local alembic helpers (`fast_domain.alembic.manager`)
+## Local Alembic setup
 
-`fast_domain.alembic.manager` writes and manages the local, gitignored
-`alembic.ini` for a checkout. It is not part of shipping revisions.
+The fast-domain config hook sets `alembic_script_location` on repom's config to
+`submod/repom/alembic`, so `uv run invoke repom.alembic-setup` creates a local,
+gitignored `alembic.ini` that uses repom's Alembic environment and keeps this
+project's revisions in `alembic/versions/`. The command also creates the
+versions directory, generates the initial revision, and applies migrations.
 
-- `create_alembic_ini()` writes `alembic.ini` from the built-in template
-  (`script_location = submod/repom/alembic`, `version_locations =
-  %(here)s/alembic/versions`) and returns `False` without touching an existing
-  file.
-- `create_versions_dir()` creates the `version_locations` directory.
-- `setup_alembic()` runs both for a fresh checkout and stops if `alembic.ini`
-  already exists.
-- `clear_versions_dir()` deletes **every file and subdirectory** in the
-  `version_locations` directory. In this checkout that is `alembic/versions/`,
-  which holds the shipped revisions, so do not call it here.
-
-`scripts/setup_local_runtime.sh` (its `ensure_alembic_config` step) calls
-`create_alembic_ini()` and `create_versions_dir()` before
-`uv run invoke repom.migrate`.
-
-`get_project_root()` resolves the root with `Path(__file__).resolve().parents[3]`
-(the directory above `src/`). It therefore only works from a source checkout:
-in an installed wheel it resolves to the directory above `site-packages`, not a
-project root.
+For local runtime setup, `scripts/setup_local_runtime.sh` calls
+`repom.scripts.alembic_init.main()` before `uv run invoke repom.migrate`.
+Existing `alembic.ini` files remain authoritative when repom initializes the
+setup.
 
 ## Consumer Side (mine-py)
 

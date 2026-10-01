@@ -1,10 +1,10 @@
 import io
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from invoke import Exit
+from repom.scripts import alembic_init, alembic_reset
 from sqlalchemy import create_engine, text
 
 from fast_domain.tasks import repom as repom_tasks
@@ -18,44 +18,6 @@ class FakeContext:
         self.commands.append((command, pty))
 
 
-class FakeAlembicSetup:
-    """Test double injected at the AlembicSetup seam (module attribute)."""
-
-    instances = []
-
-    def __init__(
-        self,
-        ini_path,
-        db_url,
-        version_table="alembic_version",
-        version_table_schema=None,
-        versions_dirs=None,
-    ):
-        self.ini_path = ini_path
-        self.db_url = db_url
-        self.version_table = version_table
-        self.version_table_schema = version_table_schema
-        self.versions_dirs = (
-            versions_dirs if versions_dirs is not None else [Path("/repo/alembic/versions")]
-        )
-        self.reset_calls = 0
-        FakeAlembicSetup.instances.append(self)
-
-    @classmethod
-    def from_ini(cls, ini_path, db_url):
-        return cls(ini_path=ini_path, db_url=db_url)
-
-    def reset_migrations(self):
-        self.reset_calls += 1
-
-
-@pytest.fixture(autouse=True)
-def _reset_fake_alembic_setup():
-    FakeAlembicSetup.instances = []
-    yield
-    FakeAlembicSetup.instances = []
-
-
 @pytest.fixture
 def repo_root(tmp_path):
     """A repom root_path with a minimal alembic.ini at the default location."""
@@ -64,50 +26,95 @@ def repo_root(tmp_path):
     return tmp_path
 
 
-def test_reset_migration_defaults_to_dry_run(monkeypatch, capsys, repo_root):
+def _patch_reset_config(monkeypatch, root_path, db_url, exec_env="dev"):
+    config = SimpleNamespace(
+        root_path=str(root_path),
+        db_url=db_url,
+        exec_env=exec_env,
+    )
+    monkeypatch.setattr(repom_tasks, "repom_config", config)
+    monkeypatch.setattr(alembic_reset, "config", config)
+
+
+def test_alembic_setup_uses_configured_repom_script_location(monkeypatch, tmp_path):
+    db_path = tmp_path / "alembic_setup.db"
+    monkeypatch.setattr(
+        alembic_init,
+        "config",
+        SimpleNamespace(
+            root_path=str(tmp_path),
+            db_url=f"sqlite:///{db_path}",
+            alembic_script_location="submod/repom/alembic",
+            alembic_version_locations=None,
+            alembic_version_table=None,
+            alembic_version_table_schema=None,
+        ),
+    )
     context = FakeContext()
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(repo_root), db_url="sqlite:///:memory:"),
+    repom_tasks.alembic_setup.body(context)
+
+    ini_path = tmp_path / "alembic.ini"
+    assert "script_location = submod/repom/alembic" in ini_path.read_text(
+        encoding="utf-8"
     )
-    monkeypatch.setattr(repom_tasks, "AlembicSetup", FakeAlembicSetup)
+    assert context.commands == [
+        ('uv run alembic revision --autogenerate -m "init"', False),
+        ("uv run alembic upgrade head", False),
+    ]
+
+
+def test_reset_migration_defaults_to_dry_run(monkeypatch, capsys, repo_root):
+    context = FakeContext()
+    captured = {}
+
+    def fake_describe(*, config_path=None):
+        captured["config_path"] = config_path
+        return (
+            "sqlite:///:memory: (version table: alembic_version; "
+            "version directories: /repo/alembic/versions)"
+        )
+
+    def fake_reset(**kwargs):
+        captured["reset"] = kwargs
+
+    _patch_reset_config(monkeypatch, repo_root, "sqlite:///:memory:")
+    monkeypatch.setattr(repom_tasks, "describe_alembic_reset", fake_describe)
+    monkeypatch.setattr(repom_tasks, "reset_alembic_migrations", fake_reset)
 
     repom_tasks.reset_migration.body(context)
 
     output = capsys.readouterr().out
     assert "development-only" in output
     assert "--execute" in output
-    assert str(repo_root / "alembic.ini") in output
+    assert "sqlite:///:memory:" in output
     assert "alembic_version" in output
-    assert str(Path("/repo/alembic/versions")) in output
+    assert "/repo/alembic/versions" in output
     assert 'uv run alembic -c "' in output
     assert "revision --autogenerate" in output
-    assert len(FakeAlembicSetup.instances) == 1
-    assert FakeAlembicSetup.instances[0].reset_calls == 0
+    assert captured == {"config_path": None}
     assert context.commands == []
 
 
 def test_reset_migration_execute_runs_reset_revision_and_upgrade(monkeypatch, repo_root):
     context = FakeContext()
+    captured = {}
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
+    _patch_reset_config(monkeypatch, repo_root, "sqlite:///:memory:")
     monkeypatch.setattr(
         repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(repo_root), db_url="sqlite:///:memory:"),
+        "describe_alembic_reset",
+        lambda *, config_path=None: "sqlite target",
     )
-    monkeypatch.setattr(repom_tasks, "AlembicSetup", FakeAlembicSetup)
+    monkeypatch.setattr(
+        repom_tasks,
+        "reset_alembic_migrations",
+        lambda **kwargs: captured.update(kwargs),
+    )
 
     repom_tasks.reset_migration.body(context, message="baseline", execute=True)
 
-    assert len(FakeAlembicSetup.instances) == 1
-    fake_setup = FakeAlembicSetup.instances[0]
-    assert fake_setup.reset_calls == 1
-    assert fake_setup.ini_path == repo_root / "alembic.ini"
-    assert fake_setup.db_url == "sqlite:///:memory:"
+    assert captured == {"config_path": None, "yes": True}
     ini_path = repo_root / "alembic.ini"
     assert context.commands == [
         (
@@ -144,12 +151,7 @@ def test_reset_migration_execute_drops_version_table_without_touching_argv(
     context = FakeContext()
     original_argv = list(sys.argv)
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url=db_url),
-    )
+    _patch_reset_config(monkeypatch, tmp_path, db_url)
 
     repom_tasks.reset_migration.body(context, execute=True)
 
@@ -190,12 +192,7 @@ def test_reset_migration_execute_completes_with_cp932_stdout(monkeypatch, tmp_pa
 
     context = FakeContext()
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url=db_url),
-    )
+    _patch_reset_config(monkeypatch, tmp_path, db_url)
 
     cp932_stdout = io.TextIOWrapper(io.BytesIO(), encoding="cp932")
     monkeypatch.setattr(sys, "stdout", cp932_stdout)
@@ -252,12 +249,7 @@ def test_reset_migration_execute_targets_ini_configured_namespace(monkeypatch, t
 
     context = FakeContext()
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url=db_url),
-    )
+    _patch_reset_config(monkeypatch, tmp_path, db_url)
 
     repom_tasks.reset_migration.body(context, ini=str(ini_path), execute=True)
 
@@ -295,13 +287,7 @@ def test_reset_migration_missing_ini_exits_without_side_effects_dry_run(
     context = FakeContext()
     missing_ini = tmp_path / "does-not-exist.ini"
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url="sqlite:///:memory:"),
-    )
-    monkeypatch.setattr(repom_tasks, "AlembicSetup", FakeAlembicSetup)
+    _patch_reset_config(monkeypatch, tmp_path, "sqlite:///:memory:")
 
     with pytest.raises(Exit) as exc_info:
         repom_tasks.reset_migration.body(context, ini=str(missing_ini))
@@ -309,7 +295,6 @@ def test_reset_migration_missing_ini_exits_without_side_effects_dry_run(
     output = capsys.readouterr().out
     assert exc_info.value.code == 1
     assert str(missing_ini) in output
-    assert FakeAlembicSetup.instances == []
     assert context.commands == []
 
 
@@ -319,13 +304,7 @@ def test_reset_migration_missing_ini_exits_without_side_effects_execute(
     context = FakeContext()
     missing_ini = tmp_path / "does-not-exist.ini"
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="dev"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url="sqlite:///:memory:"),
-    )
-    monkeypatch.setattr(repom_tasks, "AlembicSetup", FakeAlembicSetup)
+    _patch_reset_config(monkeypatch, tmp_path, "sqlite:///:memory:")
 
     with pytest.raises(Exit) as exc_info:
         repom_tasks.reset_migration.body(context, ini=str(missing_ini), execute=True)
@@ -333,20 +312,13 @@ def test_reset_migration_missing_ini_exits_without_side_effects_execute(
     output = capsys.readouterr().out
     assert exc_info.value.code == 1
     assert str(missing_ini) in output
-    assert FakeAlembicSetup.instances == []
     assert context.commands == []
 
 
 def test_reset_migration_execute_refuses_production_before_work(monkeypatch, capsys, tmp_path):
     context = FakeContext()
 
-    monkeypatch.setattr(repom_tasks, "fast_domain_config", SimpleNamespace(exec_env="prod"))
-    monkeypatch.setattr(
-        repom_tasks,
-        "repom_config",
-        SimpleNamespace(root_path=str(tmp_path), db_url="sqlite:///:memory:"),
-    )
-    monkeypatch.setattr(repom_tasks, "AlembicSetup", FakeAlembicSetup)
+    _patch_reset_config(monkeypatch, tmp_path, "sqlite:///:memory:", exec_env="prod")
 
     with pytest.raises(Exit) as exc_info:
         repom_tasks.reset_migration.body(context, execute=True)
@@ -355,7 +327,6 @@ def test_reset_migration_execute_refuses_production_before_work(monkeypatch, cap
     assert exc_info.value.code == 1
     assert "refuses to run" in output
     assert "prod" in output
-    assert FakeAlembicSetup.instances == []
     assert context.commands == []
 
 
@@ -363,4 +334,5 @@ def test_reset_migration_help_describes_execute_requirement():
     assert "destructive" in repom_tasks.reset_migration.__doc__
     assert "execute" in repom_tasks.reset_migration.help
     assert "destructive" in repom_tasks.reset_migration.help["execute"]
+    assert "TTY" in repom_tasks.reset_migration.help["execute"]
     assert "ini" in repom_tasks.reset_migration.help

@@ -1,22 +1,20 @@
 """repom 関連の汎用タスク（データベース操作、マイグレーション、バックアップなど）"""
-import importlib
-from pathlib import Path
-from typing import Optional, Type
 
 from invoke import Exit
-from repom import BaseRepository
-from repom.alembic.setup import AlembicSetup
 from repom.config import config as repom_config
 from repom.exec_env import is_prod_exec_env
 from repom.scripts.alembic_init import main as alembic_init_main
+from repom.scripts.alembic_reset import (
+    describe_alembic_reset,
+    reset_alembic_migrations,
+)
 from repom.scripts.db_backup import main as db_backup_main
 from repom.scripts.db_restore import main as db_restore_main
 from repom.scripts.db_sync_master import main as db_sync_master_main
-from repom.scripts.debug_repository_queries import debug_repository_queries
+from repom.scripts.debug_repository_queries import debug_repository_queries_cli
 from repom.scripts.list_models import list_models as _list_models_impl
 from repom.scripts.repom_info import display_config as _display_repom_info
 
-from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
 
 
@@ -75,29 +73,22 @@ def alembic_setup(c, message="init"):
     _exec_alembic_setup(c, message=message)
 
 
-def _print_reset_migration_plan(ini_path, setup, message):
-    version_table = setup.version_table or "alembic_version"
-    if setup.version_table_schema:
-        version_table = f"{setup.version_table_schema}.{version_table}"
-    versions_dirs = ", ".join(str(versions_dir) for versions_dir in setup.versions_dirs)
-
+def _print_reset_migration_plan(config_path, target, message):
     print("repom.reset-migration is destructive and development-only.")
     print("No changes were made. Re-run with --execute to perform these steps:")
     print()
-    print(f"Alembic config: {ini_path}")
-    print(f"Version table: {version_table}")
-    print(f"Version directories: {versions_dirs}")
+    print(f"Reset target: {target}")
     print()
     print("1. Reset Alembic state through repom (drops migration state and files).")
     print(
         "2. Create a new initial migration: "
-        f'uv run alembic -c "{ini_path}" revision --autogenerate -m "{message}"'
+        f'uv run alembic -c "{config_path}" revision --autogenerate -m "{message}"'
     )
-    print(f'3. Apply migrations: uv run alembic -c "{ini_path}" upgrade head')
+    print(f'3. Apply migrations: uv run alembic -c "{config_path}" upgrade head')
 
 
 def _refuse_reset_migration_in_production():
-    exec_env = str(getattr(fast_domain_config, "exec_env", "") or "").strip().lower()
+    exec_env = str(repom_config.exec_env or "").strip().lower()
     if is_prod_exec_env(exec_env):
         print(
             "Error: repom.reset-migration is development-only and refuses to run "
@@ -107,39 +98,36 @@ def _refuse_reset_migration_in_production():
         raise Exit(code=1)
 
 
-def _resolve_reset_migration_ini(ini):
-    ini_path = Path(ini) if ini else Path(repom_config.root_path) / "alembic.ini"
-    if not ini_path.is_file():
-        print(f"Error: Alembic config file not found: {ini_path}")
-        print("No destructive work was performed.")
-        raise Exit(code=1)
-    return ini_path
-
-
 def _exec_reset_migration(c, message="init", execute=False, ini=None):
     """マイグレーションをリセット（実装部分）"""
     _refuse_reset_migration_in_production()
 
-    ini_path = _resolve_reset_migration_ini(ini)
+    try:
+        target = describe_alembic_reset(config_path=ini)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}")
+        print("No destructive work was performed.")
+        raise Exit(code=1) from None
 
-    # repom の AlembicSetup を直接呼び出す（テーブル削除 + ファイル削除）。
-    # alembic_reset.main() は自前で argv を parse するため、invoke の argv が
-    # 渡ると "unrecognized arguments" で失敗する。
-    setup = AlembicSetup.from_ini(ini_path, repom_config.db_url)
-
+    config_path = ini or f"{repom_config.root_path}/alembic.ini"
     if not execute:
-        _print_reset_migration_plan(ini_path, setup, message)
+        _print_reset_migration_plan(config_path, target, message)
         return
 
-    setup.reset_migrations()
+    try:
+        reset_alembic_migrations(config_path=ini, yes=True)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}")
+        print("No destructive work was performed.")
+        raise Exit(code=1) from None
 
     # 初期マイグレーションファイルを作成
     print("\nCreating initial migration file...")
-    c.run(f'uv run alembic -c "{ini_path}" revision --autogenerate -m "{message}"', pty=False)
+    c.run(f'uv run alembic -c "{config_path}" revision --autogenerate -m "{message}"', pty=False)
 
     # マイグレーションを適用（alembic_version テーブルに値を入れる）
     print("\nApplying migrations...")
-    c.run(f'uv run alembic -c "{ini_path}" upgrade head', pty=False)
+    c.run(f'uv run alembic -c "{config_path}" upgrade head', pty=False)
 
     print("\n[OK] Migration reset complete!")
 
@@ -147,12 +135,18 @@ def _exec_reset_migration(c, message="init", execute=False, ini=None):
 @task(
     help={
         "message": "Migration message for the regenerated initial revision.",
-        "execute": "Actually perform the destructive development-only reset.",
+        "execute": (
+            "Actually perform the destructive development-only reset. "
+            "Repom also asks for y confirmation when stdin is a TTY."
+        ),
         "ini": "Path to the alembic.ini to reset (default: <repom root_path>/alembic.ini).",
     },
 )
 def reset_migration(c, message="init", execute=False, ini=None):
-    """Development-only destructive reset; dry run unless --execute is set."""
+    """Development-only destructive reset; dry run unless --execute is set.
+
+    Repom asks for an additional y confirmation when --execute runs on a TTY.
+    """
     _exec_reset_migration(c, message=message, execute=execute, ini=ini)
 
 
@@ -218,35 +212,9 @@ def list_models(c):
     _exec_list_models()
 
 
-def _import_repository_class(fqcn: str) -> Type[BaseRepository]:
-    """完全修飾クラス名からリポジトリクラスをインポート
-
-    Args:
-        fqcn: 完全修飾クラス名 (例: "fast_domain.invoke.repository.TaskLogRepository")
-
-    Returns:
-        Type[BaseRepository]: リポジトリクラス
-
-    Raises:
-        ValueError: インポートに失敗した場合
-    """
-    try:
-        module_path, class_name = fqcn.rsplit('.', 1)
-        module = importlib.import_module(module_path)
-        repo_class = getattr(module, class_name)
-
-        # BaseRepository のサブクラスか確認
-        if not issubclass(repo_class, BaseRepository):
-            raise ValueError(f"{class_name} is not a subclass of BaseRepository")
-
-        return repo_class
-    except (ValueError, AttributeError, ImportError) as e:
-        raise ValueError(f"Failed to import repository class '{fqcn}': {e}")
-
-
-def _exec_debug_repository(repo_class: Optional[Type[BaseRepository]]):
+def _exec_debug_repository(repo):
     """リポジトリのパフォーマンスを調査（実装部分）"""
-    if repo_class is None:
+    if not repo:
         print()
         print("=" * 70)
         print("[WARN] 使い方ガイド")
@@ -260,7 +228,9 @@ def _exec_debug_repository(repo_class: Optional[Type[BaseRepository]]):
         print("=" * 70)
         return
 
-    debug_repository_queries(repo_class)
+    module_path, separator, class_name = repo.rpartition(".")
+    target = f"{module_path}:{class_name}" if separator else repo
+    debug_repository_queries_cli(target=target)
 
 
 @task
@@ -270,21 +240,13 @@ def debug_repository(c, repo=None):
     Args:
         repo: 完全修飾クラス名 (例: "fast_domain.invoke.repository.TaskLogRepository")
     """
-    if repo:
-        try:
-            repo_class = _import_repository_class(repo)
-            print(f"[OK] Repository loaded: {repo}")
-            print()
-        except ValueError as e:
-            print(f"[NG] Error: {e}")
-            print()
-            print("例:")
-            print('  uv run invoke repom.debug-repository --repo="fast_domain.invoke.repository.TaskLogRepository"')
-            return
-    else:
-        repo_class = None
-
-    _exec_debug_repository(repo_class)
+    try:
+        _exec_debug_repository(repo)
+    except (AttributeError, ImportError, ValueError) as e:
+        print(f"[NG] Error: {e}")
+        print()
+        print("例:")
+        print('  uv run invoke repom.debug-repository --repo="fast_domain.invoke.repository.TaskLogRepository"')
 
 
 if __name__ == "__main__":

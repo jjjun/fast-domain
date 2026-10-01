@@ -1,9 +1,6 @@
 """Redis Docker and credential operation tasks."""
 
-import sys
-
-from repom.config import config as repom_config
-from repom.credentials import resolve_password
+from repom.redis.manage import rotate_redis_password_cli
 
 from fast_domain.invoke import task
 from fast_domain.tasks.cli_helpers import ensure_at_most_one_option
@@ -52,7 +49,6 @@ def rotate_password(
     execute=False,
 ):
     """Rotate the Redis password; password arguments are visible in argv."""
-    from repom.redis.manage import rotate_password as repom_rotate_password
 
     ensure_at_most_one_option(
         new_password=new_password is not None,
@@ -63,39 +59,11 @@ def rotate_password(
         old_password=old_password is not None,
         old_password_stdin=old_password_stdin,
     )
-    new_password = resolve_password(
-        password=new_password,
-        read_stdin=new_password_stdin,
-        allow_config_password=allow_config_password,
-        config_password=repom_config.redis.password,
-        prompt="New Redis password: ",
-        option_name="--new-password",
-    )
-    if old_password_stdin:
-        old_password = resolve_password(
-            password=None,
-            read_stdin=True,
-            prompt="Current Redis password: ",
-            option_name="--old-password",
-            allow_empty=True,
-        )
-    elif old_password is None:
-        if execute and not sys.stdin.isatty():
-            raise ValueError(
-                "--execute without a TTY requires --old-password or "
-                "--old-password-stdin"
-            )
-        if sys.stdin.isatty():
-            old_password = resolve_password(
-                password=None,
-                read_stdin=False,
-                prompt="Current Redis password: ",
-                option_name="--old-password",
-                allow_empty=True,
-            )
-
-    return repom_rotate_password(
+    return rotate_redis_password_cli(
         new_password=new_password,
-        old_password=old_password or None,
-        dry_run=not execute,
+        new_password_stdin=new_password_stdin,
+        allow_config_password=allow_config_password,
+        old_password=old_password,
+        old_password_stdin=old_password_stdin,
+        execute=execute,
     )
