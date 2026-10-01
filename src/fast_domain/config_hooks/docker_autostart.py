@@ -1,18 +1,7 @@
 import os
 from dataclasses import dataclass
 
-from fast_domain.runtime_env import parse_bool_env
-
-
-def _parse_positive_int_env(name: str, raw_value: str) -> int:
-    try:
-        value = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer") from exc
-
-    if value <= 0:
-        raise ValueError(f"{name} must be greater than 0")
-    return value
+from fast_domain.runtime_env import parse_bool_env, parse_positive_int_env
 
 
 def apply_docker_autostart_env_overrides(config: dataclass) -> None:
@@ -34,7 +23,7 @@ def apply_docker_autostart_env_overrides(config: dataclass) -> None:
 
     raw_postgres_timeout = os.getenv("FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT")
     if raw_postgres_timeout is not None:
-        config.db.postgres_docker_start_timeout = _parse_positive_int_env(
+        config.db.postgres_docker_start_timeout = parse_positive_int_env(
             "FAST_DOMAIN_POSTGRES_DOCKER_START_TIMEOUT",
             raw_postgres_timeout,
         )
@@ -48,7 +37,7 @@ def apply_docker_autostart_env_overrides(config: dataclass) -> None:
 
     raw_redis_timeout = os.getenv("FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT")
     if raw_redis_timeout is not None:
-        config.arq.redis_docker_start_timeout = _parse_positive_int_env(
+        config.arq.redis_docker_start_timeout = parse_positive_int_env(
             "FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT",
             raw_redis_timeout,
         )

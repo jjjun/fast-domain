@@ -45,12 +45,7 @@ def get_arq_job_statuses(arq_job_ids: Iterable[str]) -> dict[str, str | None]:
         from redis import Redis
         from repom.config import config as repom_config
 
-        redis = Redis(
-            host=repom_config.redis.host,
-            port=repom_config.redis.port,
-            db=repom_config.redis.database,
-            password=repom_config.redis.password or None,
-        )
+        redis = Redis(**repom_config.redis.connection_kwargs())
         try:
             with redis.pipeline(transaction=True) as pipeline:
                 for job_id in job_ids:

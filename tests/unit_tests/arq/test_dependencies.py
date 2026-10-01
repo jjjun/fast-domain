@@ -8,6 +8,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from repom.redis import RedisConfig
 
 
 class TestGetRedisPool:
@@ -28,10 +29,12 @@ class TestGetRedisPool:
             mock_fd_config.arq.enable = True
 
             with patch("repom.config.config") as mock_repom_config:
-                mock_repom_config.redis.host = "localhost"
-                mock_repom_config.redis.port = 6379  # Mock: 標準ポート
-                mock_repom_config.redis.database = 0
-                mock_repom_config.redis.password = None
+                mock_repom_config.redis = RedisConfig(
+                    host="localhost",
+                    port=6379,  # Mock: 標準ポート
+                    database=0,
+                    password="",
+                )
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings") as mock_redis_settings:
@@ -64,10 +67,12 @@ class TestGetRedisPool:
             mock_fd_config.arq.enable = True
 
             with patch("repom.config.config") as mock_repom_config:
-                mock_repom_config.redis.host = "localhost"
-                mock_repom_config.redis.port = 6379
-                mock_repom_config.redis.database = 0
-                mock_repom_config.redis.password = "redis-secret"
+                mock_repom_config.redis = RedisConfig(
+                    host="localhost",
+                    port=6379,
+                    database=0,
+                    password="redis-secret",
+                )
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings") as mock_redis_settings:
@@ -121,10 +126,12 @@ class TestGetRedisPool:
             mock_fd_config.arq.enable = True
 
             with patch("repom.config.config") as mock_repom_config:
-                mock_repom_config.redis.host = "localhost"
-                mock_repom_config.redis.port = 6379
-                mock_repom_config.redis.database = 0
-                mock_repom_config.redis.password = None
+                mock_repom_config.redis = RedisConfig(
+                    host="localhost",
+                    port=6379,
+                    database=0,
+                    password=None,
+                )
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings"):

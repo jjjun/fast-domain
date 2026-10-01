@@ -108,7 +108,7 @@ def test_worker_poll_delay_override_rejects_invalid_env(monkeypatch):
 
     with pytest.raises(
         ValueError,
-        match="FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS must be a number of seconds",
+        match="FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS must be a float",
     ):
         _worker_poll_delay_override()
 

@@ -211,7 +211,7 @@ def _worker_poll_delay_override() -> float | None:
     if raw_value is None:
         return None
 
-    return parse_float_env(ARQ_POLL_DELAY_ENV, raw_value, unit="seconds")
+    return parse_float_env(ARQ_POLL_DELAY_ENV, raw_value)
 
 
 def _build_cron_jobs(

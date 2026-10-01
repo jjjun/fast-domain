@@ -172,6 +172,8 @@ def test_sanitize_task_result_redacts_nested_strings_and_truncates():
 
 
 def test_get_arq_job_statuses_uses_one_redis_client_and_pipeline(monkeypatch):
+    from repom.redis import RedisConfig
+
     jobs_module = ModuleType("arq.jobs")
     jobs_module.default_queue_name = "arq:queue"
     jobs_module.in_progress_key_prefix = "arq:in-progress:"
@@ -187,7 +189,7 @@ def test_get_arq_job_statuses_uses_one_redis_client_and_pipeline(monkeypatch):
     redis_instance.pipeline.return_value = pipeline
     repom_config_module = ModuleType("repom.config")
     repom_config_module.config = SimpleNamespace(
-        redis=SimpleNamespace(host="localhost", port=6379, database=0, password="")
+        redis=RedisConfig(host="localhost", port=6379, database=0, password="")
     )
     monkeypatch.setitem(sys.modules, "arq.jobs", jobs_module)
     monkeypatch.setitem(sys.modules, "redis", redis_module)
@@ -201,6 +203,12 @@ def test_get_arq_job_statuses_uses_one_redis_client_and_pipeline(monkeypatch):
         "complete": "complete",
     }
     assert redis_class.call_count == 1
+    redis_class.assert_called_once_with(
+        host="localhost",
+        port=6379,
+        db=0,
+        password=None,
+    )
     assert redis_instance.pipeline.call_count == 1
     assert pipeline.execute.call_count == 1
     assert redis_instance.close.call_count == 1

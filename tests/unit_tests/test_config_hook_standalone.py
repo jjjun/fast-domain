@@ -85,6 +85,50 @@ def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     assert config.alembic_script_location == "submod/repom/alembic"
 
 
+def test_hook_config_runs_repom_overrides_after_fast_domain_helpers(monkeypatch) -> None:
+    from repom.config import RepomConfig
+
+    import fast_domain.config_hook as config_hook_module
+    from fast_domain.config import FastDomainConfig
+
+    calls = []
+    for name in (
+        "apply_server_env_overrides",
+        "apply_asset_env_overrides",
+        "apply_egress_env_overrides",
+        "apply_docker_autostart_env_overrides",
+        "apply_repom_env_overrides",
+        "apply_model_settings",
+    ):
+        monkeypatch.setattr(
+            config_hook_module,
+            name,
+            lambda config, name=name: calls.append(name),
+        )
+
+    config_hook_module.hook_config(RepomConfig())
+
+    assert calls == [
+        "apply_server_env_overrides",
+        "apply_asset_env_overrides",
+        "apply_egress_env_overrides",
+        "apply_docker_autostart_env_overrides",
+        "apply_repom_env_overrides",
+        "apply_model_settings",
+    ]
+
+    calls.clear()
+    config_hook_module.hook_config(FastDomainConfig())
+
+    assert calls == [
+        "apply_server_env_overrides",
+        "apply_asset_env_overrides",
+        "apply_egress_env_overrides",
+        "apply_docker_autostart_env_overrides",
+        "apply_model_settings",
+    ]
+
+
 def test_hook_config_runtime_check_for_fast_domain_disables_arq_autostart() -> None:
     from fast_domain.config import FastDomainConfig
     from fast_domain.config_hook import hook_config_runtime_check
@@ -246,7 +290,7 @@ def test_hook_config_rejects_invalid_docker_auto_start_timeout(monkeypatch) -> N
     try:
         hook_config(FastDomainConfig())
     except ValueError as exc:
-        assert "FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT must be greater than 0" in str(
+        assert "FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT must be a positive integer" in str(
             exc
         )
     else:
