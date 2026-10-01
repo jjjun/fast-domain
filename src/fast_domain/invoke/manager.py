@@ -18,6 +18,7 @@ from fast_domain.invoke.models import (
     RemoteResourceOwnership,
     TaskLog,
     TaskStatus,
+    is_cancellation_marked,
 )
 from fast_domain.invoke.remote_resources import (
     REMOTE_FAIL_CLOSED,
@@ -53,6 +54,9 @@ logger = logging.getLogger(__name__)
 CANCEL_DELIVERY_LAG_OPTION_KEY = "cancel_delivery_lag"
 _CANCEL_LAG_RATIO_THRESHOLD = 1.2
 _CANCEL_LAG_SECONDS_THRESHOLD = 30.0
+_CANCELLATION_ERROR_TYPES = frozenset(
+    {"CancelledError", "TimeoutError", "TimeoutException"}
+)
 
 TERMINAL_STATUSES = frozenset(
     {
@@ -159,6 +163,7 @@ class TaskLogManager:
         status: str = TaskStatus.running.value,
         resource_keys: tuple[str, ...] = (),
         resource_policy: str | None = None,
+        option_json: Mapping[str, Any] | None = None,
     ) -> int:
         """Create TaskLog and return its ID.
 
@@ -183,6 +188,7 @@ class TaskLogManager:
             now=now,
             resource_keys=resource_keys,
             resource_policy=resource_policy,
+            option_json=option_json,
         )
 
     def _create_once(
@@ -193,6 +199,7 @@ class TaskLogManager:
         now: datetime,
         resource_keys: tuple[str, ...],
         resource_policy: str | None,
+        option_json: Mapping[str, Any] | None,
     ) -> int:
         guard_keys = ([f"task:{task_name}"] if self.check_duplicate else []) + [
             f"resource:{resource_key}" for resource_key in resource_keys
@@ -216,6 +223,7 @@ class TaskLogManager:
                         now=now,
                         resource_keys=resource_keys,
                         resource_policy=resource_policy,
+                        option_json=option_json,
                     )
                     if resource_policy == REMOTE_FAIL_CLOSED:
                         claims = RemoteResourceOwnershipService(session)._acquire_locked(
@@ -238,6 +246,7 @@ class TaskLogManager:
                 now=now,
                 resource_keys=resource_keys,
                 resource_policy=resource_policy,
+                option_json=option_json,
             )
             return task_log_id
 
@@ -374,16 +383,19 @@ class TaskLogManager:
         now: datetime,
         resource_keys: tuple[str, ...],
         resource_policy: str | None,
+        option_json: Mapping[str, Any] | None,
     ) -> int:
         started_at = now if status == TaskStatus.running.value else None
         task_log = repo.create_task_log(
             task_name,
             status=status,
             resource_keys=list(resource_keys),
+            option_json=(dict(option_json) if option_json is not None else None),
         )
         task_log.started_at = started_at
         if resource_policy is not None:
             task_log.option_json = {
+                **(task_log.option_json or {}),
                 "resource_policy": resource_policy,
                 "execution_claimed": status == TaskStatus.running.value,
             }
@@ -517,7 +529,14 @@ class TaskLogManager:
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
-            if log and log.status not in TERMINAL_STATUSES:
+            if log and (
+                log.status not in TERMINAL_STATUSES
+                or (
+                    log.status == TaskStatus.error.value
+                    and log.error_type in _CANCELLATION_ERROR_TYPES
+                    and is_cancellation_marked(log.option_json)
+                )
+            ):
                 option_json = dict(log.option_json or {})
                 option_json["timeout"] = {
                     "timed_out": True,
@@ -532,7 +551,13 @@ class TaskLogManager:
         with self._get_db_session() as session:
             repo = TaskLogRepository(session=session)
             log = repo.get_by_id(task_log_id)
-            if log and log.status not in TERMINAL_STATUSES:
+            if log and (
+                log.status not in TERMINAL_STATUSES
+                or (
+                    log.status == TaskStatus.error.value
+                    and log.error_type in _CANCELLATION_ERROR_TYPES
+                )
+            ):
                 option_json = dict(log.option_json or {})
                 option_json[CANCELLATION_OPTION_KEY] = {
                     "cancelled": True,
@@ -566,7 +591,7 @@ class TaskLogManager:
                     return
                 log.error_type = error_type
                 log.message = message_content
-                option_json = log.option_json or {}
+                option_json = dict(log.option_json or {})
                 option_json["traceback"] = tb_message
                 log.option_json = option_json
 
@@ -746,8 +771,10 @@ class TaskLogManager:
         For performance, this checks only the latest running log per task name,
         then validates the process via psutil and clears stale flags automatically.
 
-        ``task_timeouts`` maps task names to declared ARQ timeouts. A running
-        log older than its timeout plus the configured grace period is finalized
+        ``task_timeouts`` maps task names to per-path declared ARQ timeouts.
+        API job timeouts apply to logs with an ARQ job ID, while cron timeouts
+        apply to logs marked as ARQ cron executions. A running log older than
+        its applicable timeout plus the configured grace period is finalized
         before ARQ or process reconciliation.
 
         Returns:
@@ -776,8 +803,23 @@ class TaskLogManager:
                     log.arq_job_id for log in logs if log.arq_job_id
                 )
                 for log in logs:
+                    timeout_by_origin = resolved_task_timeouts.get(log.task_name)
+                    if isinstance(timeout_by_origin, Mapping):
+                        if log.arq_job_id:
+                            timeout_value = timeout_by_origin.get("arq_job")
+                        elif (
+                            (log.option_json or {}).get("execution_origin")
+                            == "arq_cron"
+                        ):
+                            timeout_value = timeout_by_origin.get("arq_cron")
+                        else:
+                            timeout_value = None
+                    elif log.arq_job_id:
+                        timeout_value = timeout_by_origin
+                    else:
+                        timeout_value = None
                     timeout_seconds = _coerce_positive_seconds(
-                        resolved_task_timeouts.get(log.task_name)
+                        timeout_value
                     )
                     if (
                         timeout_seconds is not None

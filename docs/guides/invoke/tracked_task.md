@@ -151,9 +151,10 @@ def backup(c):
 - `traceback` — 失敗時の traceback
 - `result` — task の戻り値（`sanitize_task_result` を通した dict）
 - `output_truncation` — 切り詰めた stream（`stdout` / `stderr`）
-- `cancellation` — arq job の timeout または cancel で終了したときの marker
+- `cancellation` — arq job の timeout/cancel、または同期 API timeout（HTTP 504）で終了したときの marker
   `{"cancelled": true, "timed_out": <bool>}`。`timed_out` は timeout 由来かどうかを示し、
   timeout を宣言していない task にも書き込まれる
+- `execution_origin` — `arq_cron` 実行の TaskLog に設定される内部識別情報
 - `timeout` — timeout で終了したときの `{"timed_out": true, "timeout_seconds": ...}`
 - `cancel_delivery_lag` — timeout を宣言した task が timeout 以外の cancel で終了したときの、
   cancellation 配送の遅れの記録（`late_seconds` / `threshold_seconds` / `warned` など）。
@@ -163,6 +164,7 @@ def backup(c):
 （`errors` / `error_log_ids`）から除外されます。worker のシャットダウン等による
 キャンセルを本物の失敗と区別するためです。timeout 由来（`timed_out=true`）で
 `error_type` が timeout 系の log は、health の `near_timeout` 判定の対象に残ります。
+同期 API の timeout で HTTP 504 を返す場合も marker が付き、error 件数から除外されます。
 
 `to_dict()` に含まれるため、既存の API クライアントとの後方互換性があります。
 
@@ -338,10 +340,13 @@ def hook_config(config):
 Enable `config.tasks.enable_stale_task_reconciliation` to run the built-in
 `tasks.reconcile-stale-task-logs` cron task every five minutes. It reconciles
 active TaskLogs even when no task-status API request arrives. For a task with a
-declared ARQ timeout, a running log older than that timeout plus
-`config.tasks.stale_task_timeout_grace_seconds` is finalized before process
-probing, which also covers hosts without `psutil` and scheduled logs without an
-ARQ job id.
+declared ARQ timeout, reconciliation applies the `arq_job` timeout to API async
+logs with an `arq_job_id`, and the effective `arq_cron` timeout to logs marked
+with `option_json["execution_origin"] == "arq_cron"` (falling back to the
+`arq_job` timeout when the cron timeout is omitted). A matching ARQ log older
+than its timeout plus `config.tasks.stale_task_timeout_grace_seconds` is
+finalized before process probing. CLI and sync API logs do not use ARQ timeouts
+and continue through PID probing.
 
 Finalization sets one of three `error_type` values, defined in
 `fast_domain.invoke.stale_detection`:

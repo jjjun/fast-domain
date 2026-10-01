@@ -1,5 +1,6 @@
 """Unit tests for TaskLogManager"""
 
+import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -23,6 +24,8 @@ from fast_domain.invoke.manager import (
     TaskLogManager,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.subprocess_runner import mark_task_log_cancelled
+from fast_domain.invoke.tracking import execute_with_task_log
 from fast_domain.redaction import MAX_STORED_TRACEBACK_CHARS
 
 
@@ -1182,6 +1185,55 @@ class TestTaskLogManagerUpdateSuccess:
 
 
 class TestTaskLogManagerExecutionMetadata:
+    def test_async_cancellation_marker_survives_child_finalization(self):
+        _reset_task_logs_table()
+        manager = TaskLogManager(
+            {
+                "enable_tracking": True,
+                "check_duplicate": False,
+            }
+        )
+
+        async def cancel_body():
+            raise asyncio.CancelledError
+
+        outcome = execute_with_task_log(
+            task_name="cancelled_async_task",
+            task_callable=lambda: asyncio.run(cancel_body()),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert isinstance(outcome.error, asyncio.CancelledError)
+        assert outcome.task_log_id is not None
+        with get_reusable_sync_transaction() as session:
+            child_finalized_log = session.get(TaskLog, outcome.task_log_id)
+            assert child_finalized_log.status == TaskStatus.error.value
+            assert child_finalized_log.error_type == "CancelledError"
+            assert "traceback" in child_finalized_log.option_json
+            assert "cancellation" not in child_finalized_log.option_json
+
+        mark_task_log_cancelled(
+            outcome.task_log_id,
+            asyncio.TimeoutError(),
+            timeout_seconds=12.5,
+        )
+
+        with get_reusable_sync_transaction() as session:
+            log = session.get(TaskLog, outcome.task_log_id)
+            assert log.status == TaskStatus.error.value
+            assert log.error_type == "CancelledError"
+            assert log.option_json["cancellation"] == {
+                "cancelled": True,
+                "timed_out": True,
+            }
+            assert log.option_json["timeout"] == {
+                "timed_out": True,
+                "timeout_seconds": 12.5,
+            }
+            assert log.to_dict()["has_error"] is False
+
     def test_records_output_truncation_metadata(self):
         _reset_task_logs_table()
         manager = TaskLogManager(
@@ -1898,8 +1950,8 @@ class TestTaskLogManagerGetRunningTaskNames:
             assert log.status == TaskStatus.queued.value
             assert log.finished_at is None
 
-    def test_get_running_task_names_finalizes_log_past_declared_timeout(self):
-        """Logs past their declared timeout are finalized without a process probe."""
+    def test_get_running_task_names_finalizes_arq_log_past_its_timeout(self, monkeypatch):
+        """ARQ logs past their path-specific timeout are finalized."""
         _reset_task_logs_table()
         now = datetime.now(timezone.utc)
 
@@ -1911,12 +1963,17 @@ class TestTaskLogManagerGetRunningTaskNames:
                     error_type="",
                     message="",
                     pid=0,
+                    arq_job_id="expired-job",
                     started_at=now - timedelta(seconds=121),
                 )
             )
 
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.get_arq_job_statuses",
+            lambda arq_job_ids: {arq_job_id: "in_progress" for arq_job_id in arq_job_ids},
+        )
         running_names = TaskLogManager.get_running_task_names(
-            task_timeouts={"timed_out_task": 60},
+            task_timeouts={"timed_out_task": {"arq_job": 60}},
             stale_timeout_grace_seconds=60,
         )
 
@@ -1925,6 +1982,71 @@ class TestTaskLogManagerGetRunningTaskNames:
             log = session.query(TaskLog).filter_by(task_name="timed_out_task").one()
             assert log.status == TaskStatus.error.value
             assert log.finished_at is not None
+            assert log.error_type == "StaleTaskTimeout"
+
+    @patch("fast_domain.invoke.manager.psutil")
+    def test_get_running_task_names_pid_probes_live_cli_log_past_arq_timeout(
+        self, mock_psutil
+    ):
+        _reset_task_logs_table()
+        now = datetime.now(timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="cli_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=12345,
+                    started_at=now - timedelta(seconds=121),
+                )
+            )
+
+        process = MagicMock()
+        process.is_running.return_value = True
+        mock_psutil.Process.return_value = process
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        running_names = TaskLogManager.get_running_task_names(
+            task_timeouts={"cli_task": {"arq_job": 60, "arq_cron": 60}},
+            stale_timeout_grace_seconds=60,
+        )
+
+        assert "cli_task" in running_names
+        mock_psutil.Process.assert_called_once_with(12345)
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(task_name="cli_task").one()
+            assert log.status == TaskStatus.running.value
+
+    def test_get_running_task_names_uses_cron_timeout_for_cron_origin_log(
+        self,
+    ):
+        _reset_task_logs_table()
+        now = datetime.now(timezone.utc)
+
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="cron_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    option_json={"execution_origin": "arq_cron"},
+                    pid=0,
+                    started_at=now - timedelta(seconds=121),
+                )
+            )
+
+        running_names = TaskLogManager.get_running_task_names(
+            task_timeouts={"cron_task": {"arq_job": 180, "arq_cron": 60}},
+            stale_timeout_grace_seconds=60,
+        )
+
+        assert "cron_task" not in running_names
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(task_name="cron_task").one()
+            assert log.status == TaskStatus.error.value
             assert log.error_type == "StaleTaskTimeout"
 
 

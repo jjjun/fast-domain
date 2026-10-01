@@ -89,22 +89,30 @@ def cleanup_task_logs(c, retention_days: int = None, include_running: bool = Fal
     return result
 
 
-def _get_declared_task_timeouts() -> dict[str, float]:
-    task_timeouts: dict[str, float] = {}
+def _get_declared_task_timeouts() -> dict[str, dict[str, float]]:
+    task_timeouts: dict[str, dict[str, float]] = {}
     for task_name, task_obj in resolve_invoke_tasks(
         package_names=fast_domain_config.get_arq_task_packages()
     ):
         arq_cron = getattr(task_obj, "arq_cron", None) or {}
         arq_job = getattr(task_obj, "arq_job", None) or {}
-        timeout = arq_cron.get("timeout", arq_job.get("timeout"))
-        if timeout is None or isinstance(timeout, bool):
-            continue
-        try:
-            timeout_seconds = float(timeout)
-        except (TypeError, ValueError):
-            continue
-        if timeout_seconds > 0:
-            task_timeouts[task_name] = timeout_seconds
+        declared_timeouts = {}
+        declared_timeouts_to_add = [("arq_job", arq_job.get("timeout"))]
+        if arq_cron:
+            declared_timeouts_to_add.append(
+                ("arq_cron", arq_cron.get("timeout", arq_job.get("timeout")))
+            )
+        for origin, timeout in declared_timeouts_to_add:
+            if timeout is None or isinstance(timeout, bool):
+                continue
+            try:
+                timeout_seconds = float(timeout)
+            except (TypeError, ValueError):
+                continue
+            if timeout_seconds > 0:
+                declared_timeouts[origin] = timeout_seconds
+        if declared_timeouts:
+            task_timeouts[task_name] = declared_timeouts
     return task_timeouts
 
 

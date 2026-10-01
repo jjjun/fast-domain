@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from fast_domain.invoke.io_capture import capture_io
 from fast_domain.invoke.manager import TaskLogManager
@@ -37,6 +37,7 @@ def execute_with_task_log(
     resource_keys: tuple[str, ...] = (),
     resource_policy: str | None = None,
     remote_acknowledged_completion: bool = False,
+    task_log_option_json: Mapping[str, Any] | None = None,
 ) -> TrackedExecutionOutcome:
     """Run a callable with optional TaskLog lifecycle and IO capture.
 
@@ -58,6 +59,8 @@ def execute_with_task_log(
         create_kwargs = {"resource_keys": resource_keys}
         if resource_policy is not None:
             create_kwargs["resource_policy"] = resource_policy
+        if task_log_option_json is not None:
+            create_kwargs["option_json"] = task_log_option_json
         active_task_log_id = task_log_manager.create(task_name, **create_kwargs)
         _notify_task_log_created(task_log_id_callback, active_task_log_id)
 

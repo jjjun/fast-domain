@@ -490,12 +490,14 @@ async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
         kwargs,
         require_api_enabled,
         tracking_mode,
+        task_log_option_json,
     ):
         assert task_obj is cleanup
         assert task_name == "ops.cleanup"
         assert kwargs == {}
         assert require_api_enabled is False
         assert tracking_mode == "task"
+        assert task_log_option_json == {"execution_origin": "arq_cron"}
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(
@@ -560,12 +562,14 @@ async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatc
         kwargs,
         require_api_enabled,
         tracking_mode,
+        task_log_option_json,
     ):
         assert task_obj is cleanup
         assert task_name == "ops.cleanup"
         assert kwargs == {"retention_days": 30}
         assert require_api_enabled is False
         assert tracking_mode == "task"
+        assert task_log_option_json == {"execution_origin": "arq_cron"}
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(
@@ -604,6 +608,7 @@ async def test_register_invoke_task_crons_passes_resolved_timeout_to_runner(
         require_api_enabled,
         tracking_mode,
         timeout_seconds,
+        task_log_option_json,
     ):
         assert task_obj is cleanup
         assert task_name == "ops.cleanup"
@@ -611,6 +616,7 @@ async def test_register_invoke_task_crons_passes_resolved_timeout_to_runner(
         assert require_api_enabled is False
         assert tracking_mode == "task"
         assert timeout_seconds == 1200
+        assert task_log_option_json == {"execution_origin": "arq_cron"}
         return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
 
     monkeypatch.setattr(

@@ -326,10 +326,13 @@ config.tasks.enable_stale_task_reconciliation = True
 config.tasks.stale_task_timeout_grace_seconds = 60.0
 ```
 
-For tasks that declare an ARQ timeout, a running TaskLog older than the timeout
-plus `stale_task_timeout_grace_seconds` is finalized even when no process or
-ARQ job identifier can be checked. Keep the grace period large enough for
-normal cancellation and shutdown handling.
+Declared ARQ timeouts apply only to the matching ARQ execution path: `arq_job`
+timeouts apply to API async logs with an `arq_job_id`, while `arq_cron` timeouts
+(falling back to `arq_job` when omitted) apply to logs marked as cron executions.
+A matching ARQ log older than its timeout plus
+`stale_task_timeout_grace_seconds` is finalized before process probing. CLI and
+sync API logs continue through PID probing without an ARQ timeout. Keep the
+grace period large enough for normal cancellation and shutdown handling.
 
 ### namespace_name
 

@@ -71,6 +71,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
             require_api_enabled,
             tracking_mode,
             task_log_id=None,
+            task_log_option_json=None,
         ):
             return execute_task_object(
                 task_obj,
@@ -79,6 +80,7 @@ async def test_cleanup_task_logs_cron_executes_and_preserves_running_records(
                 require_api_enabled=require_api_enabled,
                 tracking_mode=tracking_mode,
                 task_log_id=task_log_id,
+                task_log_option_json=task_log_option_json,
             )
 
         monkeypatch.setattr(

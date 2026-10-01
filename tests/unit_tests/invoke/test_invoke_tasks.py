@@ -1,7 +1,43 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fast_domain.invoke.metadata import TaskMetadata
-from fast_domain.invoke.tasks.tasks import list_cron
+from fast_domain.invoke.tasks.tasks import _get_declared_task_timeouts, list_cron
+
+
+def test_get_declared_task_timeouts_keeps_arq_paths_separate():
+    tasks = [
+        ("api.job", SimpleNamespace(arq_job={"timeout": 180}, arq_cron=None)),
+        (
+            "cron.job",
+            SimpleNamespace(
+                arq_job={"timeout": 180},
+                arq_cron={"minute": 0, "timeout": 60},
+            ),
+        ),
+        (
+            "cron.fallback",
+            SimpleNamespace(
+                arq_job={"timeout": 90},
+                arq_cron={"minute": 0},
+            ),
+        ),
+    ]
+
+    with patch(
+        "fast_domain.invoke.tasks.tasks.fast_domain_config.get_arq_task_packages",
+        return_value=["tests.fixture"],
+    ), patch(
+        "fast_domain.invoke.tasks.tasks.resolve_invoke_tasks",
+        return_value=tasks,
+    ):
+        timeouts = _get_declared_task_timeouts()
+
+    assert timeouts == {
+        "api.job": {"arq_job": 180.0},
+        "cron.job": {"arq_job": 180.0, "arq_cron": 60.0},
+        "cron.fallback": {"arq_job": 90.0, "arq_cron": 90.0},
+    }
 
 
 def test_list_cron_returns_structured_result_and_prints_summary(capsys):

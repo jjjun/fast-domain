@@ -85,6 +85,7 @@ def _execute_from_payload(payload: dict[str, Any]):
         tracking_mode=payload["tracking_mode"],
         task_log_id=payload.get("task_log_id"),
         task_log_id_callback=notify_task_log_id,
+        task_log_option_json=payload.get("task_log_option_json"),
     )
 
 

@@ -72,6 +72,7 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         *,
         status: str = TaskStatus.running.value,
         resource_keys: list[str] | None = None,
+        option_json: dict | None = None,
     ) -> TaskLog:
         """新しい TaskLog を作成して flush まで実行
 
@@ -90,6 +91,7 @@ class TaskLogRepository(BaseRepository[TaskLog]):
             status=status,
             error_type="",
             message="",
+            option_json=option_json,
             resource_keys=resource_keys or [],
             pid=os.getpid(),
         )

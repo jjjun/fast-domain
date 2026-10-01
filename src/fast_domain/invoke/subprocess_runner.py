@@ -61,6 +61,7 @@ async def execute_task_in_subprocess(
     tracking_mode: str,
     task_log_id: int | None = None,
     timeout_seconds: Any = None,
+    task_log_option_json: dict[str, Any] | None = None,
 ) -> TaskExecutionResult:
     max_message_chars = normalize_max_stored_message_chars(
         get_task_tracking_settings().get(
@@ -83,6 +84,7 @@ async def execute_task_in_subprocess(
                     "require_api_enabled": require_api_enabled,
                     "tracking_mode": tracking_mode,
                     "task_log_id": task_log_id,
+                    "task_log_option_json": task_log_option_json,
                     "task_log_id_file": str(task_log_id_path),
                     "task_ref": get_task_ref(task_obj),
                 },

@@ -44,6 +44,7 @@ def _create_invoke_subprocess_runner(
     requires_task_log_id: bool = False,
     mark_cancelled: bool = False,
     timeout_seconds: Any = None,
+    task_log_option_json: dict[str, Any] | None = None,
 ):
     async def run_subprocess(
         *,
@@ -60,6 +61,8 @@ def _create_invoke_subprocess_runner(
             subprocess_kwargs["task_log_id"] = task_log_id
         if timeout_seconds is not None:
             subprocess_kwargs["timeout_seconds"] = timeout_seconds
+        if task_log_option_json is not None:
+            subprocess_kwargs["task_log_option_json"] = task_log_option_json
 
         try:
             result = await execute_task_in_subprocess(task_obj, **subprocess_kwargs)
@@ -197,6 +200,7 @@ def create_invoke_cron_task(
         tracking_mode="task",
         fixed_kwargs=parameters,
         timeout_seconds=timeout_seconds,
+        task_log_option_json={"execution_origin": "arq_cron"},
     )
 
 

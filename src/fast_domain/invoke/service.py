@@ -358,6 +358,7 @@ def execute_task_object(
     tracking_mode: str,
     task_log_id: Optional[int] = None,
     task_log_id_callback: Callable[[int], None] | None = None,
+    task_log_option_json: dict[str, Any] | None = None,
 ) -> TaskExecutionResult:
     """Execute an invoke task synchronously.
 
@@ -414,6 +415,7 @@ def execute_task_object(
         resource_keys=resource_keys,
         resource_policy=resource_policy,
         remote_acknowledged_completion=remote_acknowledged_completion,
+        task_log_option_json=task_log_option_json,
     )
 
     max_message_chars = normalize_max_stored_message_chars(

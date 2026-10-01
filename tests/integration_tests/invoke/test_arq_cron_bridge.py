@@ -36,6 +36,7 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         require_api_enabled,
         tracking_mode,
         task_log_id=None,
+        task_log_option_json=None,
     ):
         return execute_task_object(
             task_obj,
@@ -44,6 +45,7 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
             require_api_enabled=require_api_enabled,
             tracking_mode=tracking_mode,
             task_log_id=task_log_id,
+            task_log_option_json=task_log_option_json,
         )
 
     monkeypatch.setattr(
@@ -75,6 +77,7 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         assert task_log.task_name == "ops.nightly-cleanup"
         assert task_log.status == TaskStatus.success.value
         assert task_log.error_type == ""
+        assert task_log.option_json["execution_origin"] == "arq_cron"
         assert "nightly cleanup" in task_log.message
 
 
@@ -95,6 +98,7 @@ async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks
         require_api_enabled,
         tracking_mode,
         task_log_id=None,
+        task_log_option_json=None,
     ):
         return execute_task_object(
             task_obj,
@@ -103,6 +107,7 @@ async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks
             require_api_enabled=require_api_enabled,
             tracking_mode=tracking_mode,
             task_log_id=task_log_id,
+            task_log_option_json=task_log_option_json,
         )
 
     monkeypatch.setattr(
@@ -147,6 +152,7 @@ async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalize
         require_api_enabled,
         tracking_mode,
         task_log_id=None,
+        task_log_option_json=None,
     ):
         return execute_task_object(
             task_obj,
@@ -155,6 +161,7 @@ async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalize
             require_api_enabled=require_api_enabled,
             tracking_mode=tracking_mode,
             task_log_id=task_log_id,
+            task_log_option_json=task_log_option_json,
         )
 
     monkeypatch.setattr(
