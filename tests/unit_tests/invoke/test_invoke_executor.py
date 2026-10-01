@@ -3,7 +3,7 @@
 import logging
 import os
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Dict
 from unittest.mock import Mock
 
@@ -134,6 +134,88 @@ def test_executor_does_not_create_task_log_when_tracking_is_disabled():
 
     assert executions == ["done"]
     assert _get_task_logs_count() == 0
+
+
+def test_cli_collection_uses_runtime_config_when_tracking_is_disabled(monkeypatch):
+    """Invoke's cloned Collection retains runtime tracking settings."""
+    from fast_domain.config import config as runtime_config
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+    monkeypatch.setattr(runtime_config.tasks, "enable_tracking", False)
+    monkeypatch.setattr(runtime_config.tasks, "enable_message_logging", True)
+    monkeypatch.setattr(runtime_config.tasks, "max_stored_message_chars", 128)
+    monkeypatch.setattr(runtime_config.tasks, "check_duplicate", False)
+    monkeypatch.setattr(runtime_config.tasks, "block_without_psutil", False)
+    monkeypatch.setattr(runtime_config.errorlog, "enable", False)
+
+    executions = []
+
+    @task(track=True)
+    def sample_task(ctx):
+        executions.append("done")
+
+    collection = Collection()
+    collection.add_task(sample_task, name="sample-task")
+    collection._fast_domain_config = runtime_config
+
+    module = ModuleType("tasks")
+    module.ns = collection
+    cli_collection = Collection.from_module(module)
+    assert not hasattr(cli_collection, "_fast_domain_config")
+
+    executor = TrackedExecutor(cli_collection)
+
+    assert executor.task_log_manager.enable_tracking is False
+    assert executor.task_log_manager.enable_message_logging is True
+    assert executor.task_log_manager.max_stored_message_chars == 128
+    assert executor.task_log_manager.check_duplicate is False
+    assert executor.task_log_manager.block_without_psutil is False
+
+    executor.execute(("sample-task", {}))
+
+    assert executions == ["done"]
+    assert _get_task_logs_count() == 0
+
+
+def test_cli_collection_uses_runtime_duplicate_setting(monkeypatch):
+    """Invoke's cloned Collection honors disabled duplicate checks."""
+    from fast_domain.config import config as runtime_config
+    from fast_domain.invoke import task
+
+    _reset_task_logs_table()
+    monkeypatch.setattr(runtime_config.tasks, "enable_tracking", True)
+    monkeypatch.setattr(runtime_config.tasks, "check_duplicate", False)
+    monkeypatch.setattr(runtime_config.errorlog, "enable", False)
+
+    with get_reusable_sync_transaction() as session:
+        session.add(
+            TaskLog(
+                task_name="duplicate-task",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="",
+                pid=os.getpid(),
+            )
+        )
+
+    executions = []
+
+    @task(track=True)
+    def duplicate_task(ctx):
+        executions.append("done")
+
+    collection = Collection()
+    collection.add_task(duplicate_task, name="duplicate-task")
+    collection._fast_domain_config = runtime_config
+
+    module = ModuleType("tasks")
+    module.ns = collection
+    cli_collection = Collection.from_module(module)
+    TrackedExecutor(cli_collection).execute(("duplicate-task", {}))
+
+    assert executions == ["done"]
+    assert _get_task_logs_count() == 2
 
 
 def test_executor_tracks_resource_tasks_when_tracking_is_disabled():
@@ -521,9 +603,18 @@ def test_executor_allows_without_psutil_when_configured(
     assert any("psutil not installed" in record.message for record in caplog.records)
 
 
-def test_executor_with_no_config():
-    """Executor works with default settings when no config is attached."""
+def test_executor_without_collection_config_uses_runtime_config(monkeypatch):
+    """Executor falls back to the loaded runtime config when none is attached."""
     _reset_task_logs_table()
+
+    from fast_domain.config import config as runtime_config
+
+    monkeypatch.setattr(runtime_config.tasks, "enable_tracking", True)
+    monkeypatch.setattr(runtime_config.tasks, "enable_message_logging", False)
+    monkeypatch.setattr(runtime_config.tasks, "max_stored_message_chars", 128)
+    monkeypatch.setattr(runtime_config.tasks, "check_duplicate", False)
+    monkeypatch.setattr(runtime_config.tasks, "block_without_psutil", False)
+    monkeypatch.setattr(runtime_config.errorlog, "enable", False)
 
     from fast_domain.invoke import task
 
@@ -536,9 +627,11 @@ def test_executor_with_no_config():
 
     executor = TrackedExecutor(collection, config=None)
 
-    assert executor.task_log_manager.enable_message_logging is True
-    assert executor.task_log_manager.check_duplicate is True
-    assert executor.task_log_manager.block_without_psutil is True
+    assert executor.task_log_manager.enable_tracking is True
+    assert executor.task_log_manager.enable_message_logging is False
+    assert executor.task_log_manager.max_stored_message_chars == 128
+    assert executor.task_log_manager.check_duplicate is False
+    assert executor.task_log_manager.block_without_psutil is False
 
     Context()
     executor.execute(("no-config-task", {}))

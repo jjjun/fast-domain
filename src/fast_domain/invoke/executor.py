@@ -20,12 +20,10 @@ class TrackedExecutor(Executor):
         super().__init__(collection, config, core)
 
         fd_config = getattr(collection, "_fast_domain_config", None)
-        task_config = fd_config.tasks if fd_config else None
+        if fd_config is None:
+            from fast_domain.config import config as fd_config
 
-        if task_config is None:
-            from fast_domain.invoke.config import TaskConfig
-
-            task_config = TaskConfig()
+        task_config = fd_config.tasks
 
         settings = {
             "enable_tracking": task_config.enable_tracking,

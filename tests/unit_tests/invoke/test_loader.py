@@ -382,6 +382,37 @@ class TestLoadTasksFromPackages:
         assert "ops.deploy.ship-release" in task_names
         assert "ops.rollback.rollback-release" in task_names
 
+    def test_load_tasks_from_packages_strips_only_the_package_prefix(self, monkeypatch):
+        @task
+        def backup_database(c):
+            pass
+
+        @task
+        def deploy_release(c):
+            pass
+
+        database_module = types.ModuleType("tasks.db_tasks")
+        database_module.__file__ = "tasks/db_tasks.py"
+        backup_database.body.__module__ = database_module.__name__
+        database_module.backup_database = backup_database
+
+        deploy_module = types.ModuleType("tasks.subtasks.deploy")
+        deploy_module.__file__ = "tasks/subtasks/deploy.py"
+        deploy_release.body.__module__ = deploy_module.__name__
+        deploy_module.deploy_release = deploy_release
+
+        monkeypatch.setitem(loader.sys.modules, database_module.__name__, database_module)
+        monkeypatch.setitem(loader.sys.modules, deploy_module.__name__, deploy_module)
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [],
+        )
+
+        task_names = [name for name, _task in list_tasks_from_packages(["tasks"])]
+
+        assert "db-tasks.backup-database" in task_names
+        assert "subtasks.deploy.deploy-release" in task_names
+
     def test_load_tasks_from_packages_preserves_package_order(
         self,
         monkeypatch,

@@ -143,7 +143,9 @@ def _load_tasks_from_packages(
             if not tasks_found:
                 continue
 
-            relative_name = module_name.replace(package_name, "").lstrip(".")
+            if not module_name.startswith(package_name):
+                continue
+            relative_name = module_name[len(package_name) :].lstrip(".")
 
             if relative_name:
                 parts = relative_name.split(".")
