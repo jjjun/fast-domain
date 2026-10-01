@@ -16,7 +16,7 @@ import json
 import os
 import sys
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 DEFAULT_RUNTIME_CONFIG_HOOK = "fast_domain.config_hook:hook_config_runtime_check"
@@ -327,7 +327,7 @@ def run_purge(*, asset_id: int, prepare: bool) -> int:
 
         service = runtime.asset_purge_service(session=session)
         if prepare:
-            asset.deleted_at = datetime.now() - timedelta(days=service.retention_days + 1)
+            asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=service.retention_days + 1)
             session.flush()
 
         result = service.purge_asset(asset_id)

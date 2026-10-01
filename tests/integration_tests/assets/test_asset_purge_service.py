@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -16,12 +16,39 @@ def test_list_candidate_ids_respects_retention_window(db_test, tmp_path):
     db_test.add_all([old_asset, recent_asset, active_asset])
     db_test.flush()
 
-    old_asset.deleted_at = datetime.now() - timedelta(days=5)
-    recent_asset.deleted_at = datetime.now() - timedelta(days=1)
+    old_asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
+    recent_asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=1)
     db_test.commit()
 
     service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
     assert service.list_candidate_ids() == [old_asset.id]
+
+
+def test_build_cutoff_returns_aware_utc_for_default_and_naive_now(db_test, tmp_path):
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+
+    default_cutoff = service.build_cutoff()
+    naive_now = datetime(2025, 1, 10, 12)
+    naive_cutoff = service.build_cutoff(now=naive_now)
+
+    assert default_cutoff.tzinfo == timezone.utc
+    assert naive_cutoff == datetime(2025, 1, 7, 12, tzinfo=timezone.utc)
+
+
+def test_list_candidate_ids_respects_utc_retention_boundary(db_test, tmp_path):
+    now = datetime(2025, 1, 10, 12, tzinfo=timezone.utc)
+    recent_asset = make_test_asset_item(title="recent", type=AssetType.LINK, storage_path="")
+    old_asset = make_test_asset_item(title="old", type=AssetType.LINK, storage_path="")
+    db_test.add_all([recent_asset, old_asset])
+    db_test.flush()
+
+    recent_asset.deleted_at = now - timedelta(days=3) + timedelta(hours=1)
+    old_asset.deleted_at = now - timedelta(days=3, hours=1)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+
+    assert service.list_candidate_ids(now=now) == [old_asset.id]
 
 
 def test_purge_asset_deletes_file_and_record(db_test, tmp_path):
@@ -38,7 +65,7 @@ def test_purge_asset_deletes_file_and_record(db_test, tmp_path):
     db_test.add(asset)
     db_test.flush()
     db_test.add(AssetItemImageModel(asset_item_id=asset.id, width=100, height=100))
-    asset.deleted_at = datetime.now() - timedelta(days=5)
+    asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
     db_test.commit()
 
     service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
@@ -60,7 +87,7 @@ def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_p
     db_test.add(asset)
     db_test.flush()
     db_test.add(AssetItemImageModel(asset_item_id=asset.id, width=100, height=100))
-    asset.deleted_at = datetime.now() - timedelta(days=5)
+    asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
     db_test.commit()
 
     service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
@@ -140,7 +167,7 @@ def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):
             download_video_storage_path="assets/youtube/video.mp4",
         )
     )
-    asset.deleted_at = datetime.now() - timedelta(days=5)
+    asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
     db_test.commit()
 
     service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
@@ -172,7 +199,7 @@ def test_purge_link_asset_deletes_screenshot_file(db_test, tmp_path):
             screenshot_storage_path="assets/links/screenshot.png",
         )
     )
-    asset.deleted_at = datetime.now() - timedelta(days=5)
+    asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
     db_test.commit()
 
     service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)

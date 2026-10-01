@@ -1,7 +1,7 @@
 """Asset strategy base classes."""
 
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
@@ -127,7 +127,7 @@ class AssetTypeStrategy(ABC):
         meta = dict(metadata)
         meta.update(
             {
-                "created_at": datetime.now().isoformat(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
                 "source": source,
             }
         )

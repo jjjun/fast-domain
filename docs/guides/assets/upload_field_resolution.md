@@ -255,6 +255,9 @@ Server-derived at create time:
 - `content_url=null`
 - `size_bytes=0`
 
+`meta.created_at` is an ISO 8601 timestamp in UTC (`+00:00`) for both YouTube
+and Link assets.
+
 Metadata source:
 
 - if `config.assets.youtube_api_key` is set, the server queries YouTube Data API unless `youtube_metadata_fetcher` is supplied

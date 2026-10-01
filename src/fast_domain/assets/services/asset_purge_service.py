@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -62,7 +62,12 @@ class AssetPurgeService:
         self.file_delete_retry_delay_seconds = max(0.0, file_delete_retry_delay_seconds)
 
     def build_cutoff(self, *, now: Optional[datetime] = None) -> datetime:
-        current = now or datetime.now()
+        """Build a UTC cutoff, treating naive ``now`` values as UTC."""
+        current = now if now is not None else datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        else:
+            current = current.astimezone(timezone.utc)
         return current - timedelta(days=self.retention_days)
 
     def list_candidate_ids(
