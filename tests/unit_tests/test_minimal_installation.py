@@ -46,6 +46,30 @@ def test_minimal_installation_without_optional_dependencies(tmp_path):
 
         create_app()
 
+        from pathlib import Path
+
+        from fast_domain.security_check import (
+            SecurityCheckContext,
+            get_builtin_security_checks,
+            run_security_checks,
+        )
+
+        checks = get_builtin_security_checks()
+        results = run_security_checks(
+            checks,
+            SecurityCheckContext(exec_env="prod", is_prod=True, root_path=Path.cwd()),
+        )
+        assert checks
+        assert next(result for result in results if result.label == "auth key files").detail == (
+            "skipped: auth.enable is False"
+        )
+        assert next(
+            result for result in results if result.label == "auth production safety"
+        ).detail == "skipped: auth.enable is False"
+        assert next(
+            result for result in results if result.label == "auth tenant mount isolation"
+        ).detail == "skipped: auth.enable is False"
+
         from fast_domain.invoke.models import TaskLog
         from sqlalchemy.orm import configure_mappers
 

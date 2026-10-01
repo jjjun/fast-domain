@@ -4,15 +4,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
-from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 from fast_domain.auth.normalization import normalize_role
-from fast_domain.auth.ops import (
-    default_auth_key_dir,
-    default_auth_key_id,
-    default_key_paths,
-)
 from fast_domain.auth.validation import collect_auth_config_issues
 from fast_domain.config import config as fast_domain_config
+from fast_domain.optional_dependencies import extra_is_available
 from fast_domain.security_check.context import (
     SecurityCheckContext,
     SecurityCheckResult,
@@ -22,6 +17,7 @@ from fast_domain.security_check.context import (
 )
 
 AUTH_ENABLED_LABEL = "auth is enabled in production"
+AUTH_FLAGS_LABEL = "auth flags"
 AUTH_KEY_FILES_LABEL = "auth key files"
 AUTH_TENANT_MOUNTS_LABEL = "auth tenant mount isolation"
 
@@ -39,6 +35,11 @@ def _production_safety_error(
 def check_auth_production_safety(
     ctx: SecurityCheckContext,
 ) -> list[SecurityCheckResult]:
+    if not fast_domain_config.auth.enable:
+        return [pass_result("auth production safety", "skipped: auth.enable is False")]
+    if not extra_is_available("auth"):
+        return [pass_result("auth production safety", "skipped: auth extra is unavailable")]
+
     error = _production_safety_error(ctx.exec_env)
     if error:
         return [fail_result("auth production safety", error)]
@@ -50,12 +51,6 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
         return []
 
     auth = fast_domain_config.auth
-    safety_auth = auth if auth.enable else replace(auth, enable=True)
-    codes = {
-        issue.code
-        for issue in collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
-        if issue.code is not None
-    }
     results: list[SecurityCheckResult] = []
     if auth.enable:
         results.append(pass_result(AUTH_ENABLED_LABEL))
@@ -67,20 +62,40 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
 
+    if not extra_is_available("auth"):
+        results.append(pass_result(AUTH_FLAGS_LABEL, "skipped: auth extra is unavailable"))
+        return results
+
+    safety_auth = auth if auth.enable else replace(auth, enable=True)
+    codes = {
+        issue.code
+        for issue in collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
+        if issue.code is not None
+    }
+    is_production_env = auth.is_production_env(ctx.exec_env)
+
     if "cookie_secure_in_production" not in codes:
         results.append(pass_result("auth.cookie_secure is True"))
     else:
         results.append(fail_result("auth.cookie_secure is True"))
 
-    if "allow_user_registration_in_production" not in codes:
+    if not auth.allow_user_registration:
         results.append(pass_result("allow_user_registration is False"))
-    else:
+    elif "allow_user_registration_in_production" in codes:
         results.append(
             fail_result(
-                "allow_user_registration is False",
-                "Public registration must be disabled in production.",
+                "allow_user_registration is enabled without production opt-in",
+                "Public registration in production requires "
+                "config.auth.allow_user_registration_in_production=True.",
             )
         )
+    else:
+        label = (
+            "allow_user_registration is enabled with production opt-in"
+            if is_production_env
+            else "allow_user_registration is enabled"
+        )
+        results.append(pass_result(label))
 
     if not auth.google_signup_profiles:
         results.append(pass_result("google signup profiles", "no Google signup profiles configured"))
@@ -119,11 +134,14 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
 
 def check_auth_tenant_mounts(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     auth = fast_domain_config.auth
+    if not auth.enable:
+        return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "skipped: auth.enable is False")]
+    if not extra_is_available("auth"):
+        return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "skipped: auth extra is unavailable")]
     if not auth.tenant_mounts:
         return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
 
-    safety_auth = auth if auth.enable else replace(auth, enable=True)
-    issues = collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
+    issues = collect_auth_config_issues(auth, exec_env=ctx.exec_env)
     tenant_issues = [issue for issue in issues if issue.category in {"tenant", "tenant_mounts"}]
 
     if not tenant_issues:
@@ -141,7 +159,7 @@ def _posix_mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
-def _check_token_secret_file_permissions() -> list[SecurityCheckResult]:
+def _check_token_secret_file_permissions(secret_path: Path) -> list[SecurityCheckResult]:
     """Report bad permissions on a persisted `token-secret.key`, if present.
 
     The file is optional (`config.auth.secret_key` may come from an
@@ -150,10 +168,6 @@ def _check_token_secret_file_permissions() -> list[SecurityCheckResult]:
     so this runs independently of the RS*-only checks below.
     """
     if not _IS_POSIX:
-        return []
-    try:
-        secret_path = default_auth_key_dir(fast_domain_config) / "token-secret.key"
-    except ValueError:
         return []
     if not secret_path.exists():
         return []
@@ -172,12 +186,26 @@ def _check_token_secret_file_permissions() -> list[SecurityCheckResult]:
 
 def check_auth_key_files(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     auth = fast_domain_config.auth
-    algorithm = (auth.algorithm or "").upper()
 
     if not auth.enable:
         return [pass_result(AUTH_KEY_FILES_LABEL, "skipped: auth.enable is False")]
+    if not extra_is_available("auth"):
+        return [pass_result(AUTH_KEY_FILES_LABEL, "skipped: auth extra is unavailable")]
 
-    results = _check_token_secret_file_permissions()
+    from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
+    from fast_domain.auth.ops import (
+        default_auth_key_dir,
+        default_auth_key_id,
+        default_key_paths,
+    )
+
+    algorithm = (auth.algorithm or "").upper()
+    try:
+        token_secret_path = default_auth_key_dir(fast_domain_config) / "token-secret.key"
+    except ValueError:
+        results = []
+    else:
+        results = _check_token_secret_file_permissions(token_secret_path)
 
     if not is_asymmetric_jwt_algorithm(algorithm):
         results.append(

@@ -361,6 +361,19 @@ def test_generate_rs256_keypair_force_fixes_a_loosely_permissioned_private_key(t
     assert mode == stat.S_IRUSR | stat.S_IWUSR
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
+def test_generate_rs256_keypair_force_fixes_a_loosely_permissioned_public_key(tmp_path):
+    import stat
+
+    first = generate_rs256_keypair(out_dir=tmp_path, key_id="test-key")
+    first.public_key_path.chmod(0o666)
+
+    generate_rs256_keypair(out_dir=tmp_path, key_id="test-key", force=True)
+
+    mode = stat.S_IMODE(first.public_key_path.stat().st_mode)
+    assert mode == stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH
+
+
 def test_default_auth_key_dir_uses_data_path():
     config = SimpleNamespace(data_path="C:/tmp/data")
 

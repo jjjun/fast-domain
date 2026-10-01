@@ -115,7 +115,14 @@ def generate_rs256_keypair(
         os.fchmod(private_fd, 0o600)
     with os.fdopen(private_fd, "wb") as handle:
         handle.write(private_bytes)
-    public_key_path.write_bytes(public_bytes)
+
+    public_open_flags = os.O_CREAT | os.O_WRONLY | (os.O_TRUNC if force else os.O_EXCL)
+    public_fd = os.open(public_key_path, public_open_flags, 0o644)
+    if os.name != "nt":
+        # As above, reset permissions when force=True overwrites an existing file.
+        os.fchmod(public_fd, 0o644)
+    with os.fdopen(public_fd, "wb") as handle:
+        handle.write(public_bytes)
 
     return KeyPairResult(
         private_key_path=private_key_path,

@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -10,6 +11,7 @@ from fast_domain.ai.config import AiConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig, GoogleSignupProfile, TenantMount
+from fast_domain.auth.ops import generate_rs256_keypair
 from fast_domain.config import FastDomainConfig
 from fast_domain.db.config import DatabaseConfig
 from fast_domain.security_check import (
@@ -23,6 +25,8 @@ from fast_domain.security_check import (
 )
 from fast_domain.security_check.checks.ai import check_ai_mcp
 from fast_domain.security_check.checks.auth import (
+    AUTH_ENABLED_LABEL,
+    AUTH_FLAGS_LABEL,
     AUTH_TENANT_MOUNTS_LABEL,
     check_auth_flags,
     check_auth_key_files,
@@ -106,8 +110,42 @@ def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch):
 
     assert statuses["auth is enabled in production"] == "FAIL"
     assert statuses["auth.cookie_secure is True"] == "FAIL"
-    assert statuses["allow_user_registration is False"] == "FAIL"
+    assert statuses["allow_user_registration is enabled without production opt-in"] == "FAIL"
     assert statuses["google signup profiles"] == "PASS"
+
+
+def test_auth_flags_skip_when_auth_extra_is_unavailable(monkeypatch):
+    auth = AuthConfig(
+        enable=False,
+        secret_key="prod-secret",
+        algorithm="RS256",
+        private_key="private-key",
+        public_key="public-key",
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.extra_is_available",
+        lambda _extra: False,
+    )
+
+    def unexpected_collection(*_args, **_kwargs):
+        raise AssertionError("auth config issues should not be collected without the auth extra")
+
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.collect_auth_config_issues",
+        unexpected_collection,
+    )
+
+    assert check_auth_flags(_context()) == [
+        fail_result(
+            AUTH_ENABLED_LABEL,
+            "config.auth.enable must be True so protected endpoints enforce admin access.",
+        ),
+        pass_result(AUTH_FLAGS_LABEL, "skipped: auth extra is unavailable"),
+    ]
 
 
 def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch):
@@ -129,6 +167,27 @@ def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch
     statuses = _statuses(check_auth_flags(_context()))
 
     assert statuses["allow_user_registration is False"] == "PASS"
+
+
+def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_secure=True,
+        allow_user_registration=True,
+        allow_user_registration_in_production=True,
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth),
+    )
+
+    results = check_auth_flags(_context())
+
+    assert pass_result(
+        "allow_user_registration is enabled with production opt-in"
+    ) in results
+    assert all(result.label != "allow_user_registration is False" for result in results)
 
 
 def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch):
@@ -424,6 +483,29 @@ def test_auth_key_files_check_passes_with_correct_permissions(monkeypatch, tmp_p
     results = check_auth_key_files(_context())
 
     assert results == [pass_result("auth key files")]
+
+
+def test_generated_key_pair_passes_file_check_with_group_umask(monkeypatch, tmp_path):
+    key_dir = tmp_path / "secrets" / "auth"
+    previous_umask = os.umask(0o002)
+    try:
+        key_pair = generate_rs256_keypair(out_dir=key_dir, key_id="test-key")
+    finally:
+        os.umask(previous_umask)
+
+    if os.name == "posix":
+        assert key_pair.private_key_path.stat().st_mode & 0o777 == 0o600
+        assert key_pair.public_key_path.stat().st_mode & 0o777 == 0o644
+
+    auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.auth.fast_domain_config",
+        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
+    )
+
+    results = check_auth_key_files(_context())
+
+    assert results[0].status == "PASS"
 
 
 def test_auth_key_files_check_fails_on_world_readable_private_key(monkeypatch, tmp_path):

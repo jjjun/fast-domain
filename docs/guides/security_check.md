@@ -188,6 +188,11 @@ built-in check は引数の `cfg` ではなく、`fast_domain.config.config` と
 `repom.config.config` のグローバルな設定を読みます。check は import 時ではなく
 `get_builtin_security_checks()` 呼び出し時に import されます。
 
+`get_builtin_security_checks()` は auth extra がない環境でも取得できます。auth が無効な
+場合、または auth extra が利用できない場合、auth の鍵ファイル・本番安全性・tenant mount
+check は `PASS` と skip 理由を返します。auth extra がなくても、他の built-in check は通常どおり
+取得・実行できます。
+
 ## project 固有の check を登録する
 
 ### 1. check を書く
