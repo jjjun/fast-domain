@@ -77,7 +77,7 @@ def serialize_records(
     """Serialize repository records into the standard list response shape."""
 
     if not records:
-        return {"total": 0, "items": []}
+        return {"total": total if total is not None else 0, "items": []}
 
     items: List[Dict[str, Any]] = []
     for record in records:

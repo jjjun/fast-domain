@@ -164,6 +164,20 @@ class TestListEndpoint:
             # Verify default_order_by was applied to the order_params dict
             assert order_params_input["order_by"] == "created_at:desc"
 
+    def test_list_requires_order_params_at_decoration(self, mock_repository):
+        with pytest.raises(TypeError, match="order_params"):
+
+            @list_endpoint(mock_repository, default_order_by="created_at:desc")
+            def endpoint(pagination: dict):
+                pass
+
+    def test_list_requires_pagination_at_decoration(self, mock_repository):
+        with pytest.raises(TypeError, match="pagination"):
+
+            @list_endpoint(mock_repository)
+            def endpoint(order_params: dict):
+                pass
+
     def test_list_uses_request_session(self, mock_repository):
         """Ensure list_endpoint passes through the injected session"""
         mock_repo_class = Mock(return_value=mock_repository)

@@ -248,7 +248,7 @@ def read_tasks(
 | `MAX_PAGE_SIZE` | `BaseRepository.max_limit`（既定 1000）と同じ値。`pagination_params` の `limit` は `1` 以上 `MAX_PAGE_SIZE` 以下で、超えると 422 を返す（`repo.find()` の `ValueError` が 500 になるのを防ぐ）。`offset` は `0` 以上、`limit` の既定値は `10` |
 | `pagination_params` | `offset` / `limit` の Query パラメータを検証して `{"offset": ..., "limit": ...}` を返す dependency |
 | `find_and_serialize(...)` | `repo.find(params=filter_params, **pagination, **order_params)` を実行し `{"total", "items"}` を返す。`include_count=True`（または `total=` 指定）のときだけ `total` が入り、それ以外は `None`。非同期 Repository には `async_find_and_serialize(...)` を使う |
-| `serialize_records(records, total=None, record_modifier=None)` | 各レコードを `to_dict()`（無ければ `dict(record)`）で変換して `{"total", "items"}` にまとめる。`record_modifier(data, record)` は各 dict をその場で書き換える。`records` が空のときは `total` 引数に関わらず `{"total": 0, "items": []}` を返す |
+| `serialize_records(records, total=None, record_modifier=None)` | 各レコードを `to_dict()`（無ければ `dict(record)`）で変換して `{"total", "items"}` にまとめる。`record_modifier(data, record)` は各 dict をその場で書き換える。`records` が空のときも `total` 引数を保持し、未指定の場合は `0` を返す |
 
 `find_and_serialize()` の詳細（同期/非同期の違いなど）は
 [async_support_guide.md](../async_support_guide.md)、デコレータ経由の使い方は

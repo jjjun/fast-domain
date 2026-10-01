@@ -11,6 +11,8 @@ import inspect
 import repom
 from annotated_types import MaxLen
 from fastapi import Query
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 
 class FilterParams(repom.FilterParams):
@@ -112,7 +114,14 @@ class FilterParams(repom.FilterParams):
 
         # 動的に depends 関数を生成
         def query_depends(**kwargs):
-            return cls(**kwargs)
+            try:
+                return cls(**kwargs)
+            except ValidationError as exc:
+                errors = [
+                    {**error, "loc": ("query", *error["loc"])}
+                    for error in exc.errors()
+                ]
+                raise RequestValidationError(errors) from exc
 
         # 関数のシグネチャを動的に設定
         sig_params = [

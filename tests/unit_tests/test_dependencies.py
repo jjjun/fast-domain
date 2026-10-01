@@ -85,6 +85,31 @@ def test_find_and_serialize_with_default_pagination_does_not_warn(
     assert len(result["items"]) == 1
 
 
+def test_find_and_serialize_empty_page_preserves_count(db_manager, task_logs_table):
+    with db_manager.get_sync_transaction() as session:
+        session.add(
+            TaskLog(
+                task_name="alpha.run",
+                status=TaskStatus.success.value,
+                error_type="",
+                message="",
+                pid=1000,
+            )
+        )
+        session.flush()
+
+        result = find_and_serialize(
+            TaskLogRepository,
+            None,
+            {"offset": 100, "limit": 10},
+            {"order_by": None},
+            include_count=True,
+            session=session,
+        )
+
+    assert result == {"total": 1, "items": []}
+
+
 def _build_task_logs_app() -> FastAPI:
     app = FastAPI()
 

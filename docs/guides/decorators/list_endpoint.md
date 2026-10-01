@@ -23,7 +23,7 @@
 | `session` | 任意 | 外部セッションモード（[README](./README.md) 参照） |
 | `include_count` | 任意 | 総件数を含めるかのリクエストごとの上書き |
 
-`pagination` または `order_params` を省略すると、リクエストのたびに `TypeError` になります。
+`pagination` または `order_params` を省略すると、装飾時に `TypeError` になります。エラーメッセージに不足している引数名が表示されます。
 
 ## 🚀 基本的な使用例
 
@@ -229,8 +229,7 @@ class TaskRepository(BaseRepository[Task]):
 - 範囲指定や OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
   （repom の `docs/guides/repository/repository_filter_params_guide.md`、`submod/repom` が存在する場合）
 - fast-domain の汎用 list path（`src/fast_domain/dependencies.py`）は `repo.find(params=...)` と（`include_count=True` の場合）`repo.count_by_params(...)` を呼び出すため、未対応の非 `None` フィールドによる `ValueError` が表面化します。各フィルタフィールドに `field_to_column` を設定するか、リポジトリの `_build_filters()` を上書きしてください。
-- ⚠️ `as_query_depends()` の内部で `field_validator` が `ValueError` を送出すると `422` ではなく `500` になります。
-  値の検証は `Enum` / `Literal` などの型で行ってください
+- `as_query_depends()` 内の Pydantic バリデーションで値が不正と判定された場合は `422` を返します。
 
 ### リクエストごとの `include_count` 上書き
 

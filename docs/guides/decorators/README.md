@@ -226,7 +226,7 @@ def read_task(task_id: int, _item_result: dict = None):
 | `read_endpoint` / `delete_endpoint` | **先頭のパラメータ**の値を `lookup_field` の検索値にする | 値が `None` なら `400` `Lookup value not provided`。先頭が検索値以外（依存注入の値など）だと、その値で検索してしまう |
 | `update_endpoint` | 先頭のパラメータが検索値。それ以降で **最初の `BaseModel` 引数**が更新ペイロード | ペイロードがなければ `400` `Update data not provided` |
 | `create_endpoint` | **先頭のパラメータ**がペイロード（`model_dump()` を呼ぶ Pydantic モデル） | `None` なら `400` `Payload is required` |
-| `list_endpoint` | 名前で解決: `pagination`（必須）、`order_params`（必須）、`filter_params`（任意）、`include_count`（任意） | 必須の引数がなければ `TypeError` |
+| `list_endpoint` | 名前で解決: `pagination`（必須）、`order_params`（必須）、`filter_params`（任意）、`include_count`（任意） | 必須の引数がなければ装飾時に `TypeError`（不足している引数名を表示） |
 
 - 検索値・ペイロードは、`Depends(...)` や `session` より **前** に宣言します
 - 該当レコードがなければ `404`（`detail` は `"<モデル名> not found"`）
@@ -297,8 +297,8 @@ def read_tasks(
     pass  # デコレータが全て処理
 ```
 
-`list_endpoint` は `pagination` と `order_params` を必須とします（どちらかを省略すると各リクエストで
-`TypeError` になります）。
+`list_endpoint` は `pagination` と `order_params` を必須とします。どちらかを省略すると装飾時に
+`TypeError` になり、エラーメッセージに不足している引数名が表示されます。
 
 ### 2. カスタム処理が必要な場合のみ結果パラメータを使う
 

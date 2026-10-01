@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Dict
 
 from fast_domain.dependencies import (
@@ -43,12 +44,26 @@ def list_endpoint(
     """List retrieval endpoint decorator with automatic pagination, filtering, and sorting."""
 
     def decorator(func: Callable):
+        required_params = {"pagination", "order_params"}
+        missing_params = required_params.difference(inspect.signature(func).parameters)
+        if missing_params:
+            missing = ", ".join(f"'{name}'" for name in sorted(missing_params))
+            raise TypeError(
+                "list_endpoint requires endpoint parameters 'pagination' and "
+                f"'order_params'; missing {missing}."
+            )
+
         def _prepare_params(kwargs: dict) -> tuple[Any, Any, Any, Any, bool]:
             pagination = kwargs.get("pagination")
             order_params = kwargs.get("order_params")
             filter_params = kwargs.get("filter_params")
             session = kwargs.get("session")
             runtime_include_count = kwargs.get("include_count", include_count)
+
+            if pagination is None:
+                raise TypeError("list_endpoint requires a non-None 'pagination' value.")
+            if order_params is None:
+                raise TypeError("list_endpoint requires a non-None 'order_params' value.")
 
             if default_order_by and not order_params.get("order_by"):
                 _apply_default_order_by_sync(
