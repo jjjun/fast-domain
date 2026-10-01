@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from pydantic import Field
 from repom import BaseRepository
+from repom.custom_types.ListJSON import listjson_filter
 from sqlalchemy import and_, delete, or_
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
@@ -106,10 +107,15 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         )
 
     def get_active_by_resource_key(self, resource_key: str) -> list[TaskLog]:
-        logs = self.session.query(TaskLog).filter(
-            TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value])
-        ).order_by(TaskLog.id.desc()).all()
-        return [log for log in logs if resource_key in (log.resource_keys or [])]
+        return (
+            self.session.query(TaskLog)
+            .filter(
+                TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value]),
+                *listjson_filter(TaskLog.resource_keys, [resource_key]),
+            )
+            .order_by(TaskLog.id.desc())
+            .all()
+        )
 
     def purge_older_than(
         self,

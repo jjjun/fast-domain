@@ -278,6 +278,49 @@ def test_error_only_filter_includes_status_error_without_error_type(
         assert logs[0].to_dict()["has_error"] is True
 
 
+def test_get_active_by_resource_key_matches_exact_json_array_members(
+    db_manager,
+    setup_task_logs_table,
+):
+    with db_manager.get_sync_transaction() as session:
+        single_match = TaskLog(
+            task_name="single_match",
+            status=TaskStatus.running.value,
+            resource_keys=["a"],
+        )
+        multiple_keys_match = TaskLog(
+            task_name="multiple_keys_match",
+            status=TaskStatus.queued.value,
+            resource_keys=["other", "a"],
+        )
+        substring_does_not_match = TaskLog(
+            task_name="substring_does_not_match",
+            status=TaskStatus.running.value,
+            resource_keys=["ab"],
+        )
+        inactive_match_does_not_match = TaskLog(
+            task_name="inactive_match_does_not_match",
+            status=TaskStatus.success.value,
+            resource_keys=["a"],
+        )
+        session.add_all(
+            [
+                single_match,
+                multiple_keys_match,
+                substring_does_not_match,
+                inactive_match_does_not_match,
+            ]
+        )
+        session.flush()
+
+        repo = TaskLogRepository(session=session)
+
+        assert [
+            log.id for log in repo.get_active_by_resource_key("a")
+        ] == [multiple_keys_match.id, single_match.id]
+        assert repo.get_active_by_resource_key("missing") == []
+
+
 def test_to_dict_has_error_excludes_cancellation_marked_log(
     db_manager,
     setup_task_logs_table,

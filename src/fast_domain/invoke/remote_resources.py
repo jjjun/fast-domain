@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Iterable
 
-from sqlalchemy import inspect, select
+from repom.custom_types.ListJSON import listjson_filter
+from sqlalchemy import inspect, or_, select
 
 from fast_domain.invoke.duplicate_guard import acquire_duplicate_guards
 from fast_domain.invoke.models import (
@@ -115,7 +116,13 @@ class RemoteResourceOwnershipService:
                 select(TaskLog).where(
                     TaskLog.status.in_(
                         [TaskStatus.queued.value, TaskStatus.running.value]
-                    )
+                    ),
+                    or_(
+                        *(
+                            listjson_filter(TaskLog.resource_keys, [key])[0]
+                            for key in keys
+                        )
+                    ),
                 )
             )
             .scalars()

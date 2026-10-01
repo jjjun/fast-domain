@@ -141,6 +141,36 @@ def test_manager_create_remote_policy_does_not_reenter_duplicate_guard(
         assert ownership.status == "held"
 
 
+@pytest.mark.parametrize(
+    ("status", "resource_keys", "is_busy"),
+    [
+        ("queued", ["other"], False),
+        ("running", ["a"], True),
+        ("queued", ["other", "a"], True),
+        ("running", ["ab"], False),
+    ],
+)
+def test_legacy_resource_filter_matches_exact_json_array_members(
+    postgres_schema, status, resource_keys, is_busy
+):
+    with sessionmaker(bind=postgres_schema).begin() as session:
+        session.add(
+            TaskLog(
+                task_name="legacy",
+                status=status,
+                resource_keys=resource_keys,
+            )
+        )
+        session.flush()
+
+        service = RemoteResourceOwnershipService(session)
+        if is_busy:
+            with pytest.raises(RemoteResourceBusyError):
+                service.acquire(["a"])
+        else:
+            assert [claim.resource_key for claim in service.acquire(["a"])] == ["a"]
+
+
 def test_separate_process_claims_are_mutually_exclusive(postgres_schema):
     context = get_context("spawn")
     ready_one = context.Event()
