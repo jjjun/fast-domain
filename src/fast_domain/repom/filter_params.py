@@ -9,6 +9,7 @@ repom (repom commit 911f155) because repom itself never imports fastapi.
 import inspect
 
 import repom
+from annotated_types import MaxLen
 from fastapi import Query
 
 
@@ -93,7 +94,18 @@ class FilterParams(repom.FilterParams):
             description = field_info.description or f"Filter by {field_name}"
 
             # Query() パラメータを作成
-            query_param = Query(default_value, description=description)
+            query_options = {"description": description}
+            max_length = next(
+                (
+                    metadata.max_length
+                    for metadata in field_info.metadata
+                    if isinstance(metadata, MaxLen)
+                ),
+                None,
+            )
+            if max_length is not None:
+                query_options["max_length"] = max_length
+            query_param = Query(default_value, **query_options)
 
             params.append((field_name, field_type, query_param))
             annotations[field_name] = field_type

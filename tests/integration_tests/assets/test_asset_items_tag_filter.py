@@ -79,6 +79,39 @@ async def _seed_tagged_assets(async_db_test, asset_specs):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "expected_title"),
+    [
+        ("%", "Percent % Asset"),
+        ("_", "Underscore_asset"),
+        ("needle", "Needle Asset"),
+    ],
+)
+async def test_asset_item_repository_escapes_like_wildcards(
+    async_db_test,
+    query,
+    expected_title,
+) -> None:
+    await _seed_tagged_assets(
+        async_db_test,
+        [
+            {"title": "Percent % Asset", "identity_key": "q-percent"},
+            {"title": "Underscore_asset", "identity_key": "q-underscore"},
+            {"title": "Needle Asset", "identity_key": "q-needle"},
+            {"title": "Other Asset", "identity_key": "q-other"},
+        ],
+    )
+
+    records = await AssetItemRepository(session=async_db_test).find(
+        params=AssetItemFilterParams(q=query),
+        order_by="id:asc",
+        limit=10,
+    )
+
+    assert [record.title for record in records] == [expected_title]
+
+
+@pytest.mark.asyncio
 async def test_asset_item_repository_filters_tags_with_or(async_db_test) -> None:
     await _seed_tagged_assets(
         async_db_test,
@@ -211,6 +244,12 @@ async def test_assets_items_tags_query_total_is_deduped_before_pagination(
     body = response.json()
     assert body["total"] == 2
     assert [item["id"] for item in body["items"]] == [assets[0].id]
+
+
+def test_assets_items_rejects_long_q_filter(assets_api_client) -> None:
+    response = assets_api_client.get("/assets/items", params={"q": "x" * 257})
+
+    assert response.status_code == 422
 
 
 @pytest.mark.asyncio

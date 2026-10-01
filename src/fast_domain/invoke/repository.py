@@ -18,7 +18,9 @@ class TaskLogFilterParams(FilterParams):
     list_endpoint デコレータが自動的にフィルタリングに使用
     """
 
-    task_name: Optional[str] = Field(None, description="タスク名で部分一致フィルタ")
+    task_name: Optional[str] = Field(
+        None, max_length=256, description="タスク名で部分一致フィルタ"
+    )
 
     status: Optional[str] = Field(None, description="ステータスでフィルタ（queued/running/success/error）")
 
@@ -166,7 +168,9 @@ class TaskLogRepository(BaseRepository[TaskLog]):
 
         # タスク名の部分一致
         if params.task_name is not None:
-            filters.append(self.model.task_name.contains(params.task_name))
+            filters.append(
+                self.model.task_name.contains(params.task_name, autoescape=True)
+            )
 
         if params.created_at_from is not None:
             filters.append(self.model.created_at >= params.created_at_from)

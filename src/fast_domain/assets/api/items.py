@@ -55,7 +55,9 @@ def asset_filter_params(
         None,
         description="Repeated asset item ids to read in one request. Repeat to match multiple ids with OR semantics, combined with every other filter by AND. At most 100 values. Duplicates are de-duplicated before querying. Ids that do not exist are silently absent from the response.",
     ),
-    q: Optional[str] = Query(None, description="Filter by title or note"),
+    q: Optional[str] = Query(
+        None, max_length=256, description="Filter by title or note"
+    ),
     type: Optional[AssetType] = Query(None, description="Filter by asset type"),
     license_status: Optional[AssetLicenseStatus] = Query(
         None, description="Filter by license review status"

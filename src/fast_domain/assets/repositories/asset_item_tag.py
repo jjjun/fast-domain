@@ -1,6 +1,7 @@
 from typing import Optional
 
-from repom import AsyncBaseRepository
+from pydantic import Field
+from repom import AsyncBaseRepository, contains_column
 from sqlalchemy import select
 
 from fast_domain.assets.models.asset_item_tag import AssetItemTagModel
@@ -9,22 +10,15 @@ from fast_domain.repom import FilterParams
 
 
 class AssetItemTagFilterParams(FilterParams):
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=256)
 
 
 class AssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
+    field_to_column = {"name": contains_column(AssetItemTagModel.name)}
+
     # Extend allowed order columns to include 'name'
     allowed_order_columns = AsyncBaseRepository.allowed_order_columns + ["name"]
     default_order_by = "name:asc"
-
-    def _build_filters(self, params: Optional[AssetItemTagFilterParams]) -> list:
-        filters = []
-        if params is None:
-            return filters
-
-        if params.name is not None:
-            filters.append(self.model.name.contains(params.name))
-        return filters
 
     async def get_by_name(self, name: str) -> Optional[AssetItemTagModel]:
         """指定された名前のタグを取得"""

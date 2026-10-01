@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
+from pydantic import Field
 from repom import AsyncBaseRepository, BaseRepository
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload, selectinload
@@ -17,7 +18,7 @@ from fast_domain.repom import FilterParams
 
 
 class AssetItemFilterParams(FilterParams):
-    q: Optional[str] = None
+    q: Optional[str] = Field(None, max_length=256)
     type: Optional[AssetType] = None
     source: Optional[list[str]] = None
     exclude_source: Optional[list[str]] = None
@@ -37,8 +38,8 @@ def _build_asset_item_filters(repo, params: Optional[AssetItemFilterParams]) -> 
     if params.q is not None:
         filters.append(
             or_(
-                repo.model.title.contains(params.q),
-                repo.model.note.contains(params.q),
+                repo.model.title.contains(params.q, autoescape=True),
+                repo.model.note.contains(params.q, autoescape=True),
             )
         )
     if params.type is not None:

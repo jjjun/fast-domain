@@ -43,7 +43,9 @@ router = APIRouter(
 
 
 def tag_filter_params(
-    name: Optional[str] = Query(None, description="Filter by tag name"),
+    name: Optional[str] = Query(
+        None, max_length=256, description="Filter by tag name"
+    ),
 ):
     return AssetItemTagFilterParams(name=name)
 

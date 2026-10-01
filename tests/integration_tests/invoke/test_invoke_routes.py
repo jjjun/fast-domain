@@ -19,6 +19,7 @@ from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParamete
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
+from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 from fast_domain.invoke.service import (
     SyncTaskConcurrencyLimitError,
     TaskExecutionResult,
@@ -179,6 +180,12 @@ def test_list_task_logs(client, sample_task_logs):
     assert data["total"] == 4
 
 
+def test_list_task_logs_rejects_long_task_name(client, setup_task_logs_table):
+    response = client.get("/tasks/logs", params={"task_name": "x" * 257})
+
+    assert response.status_code == 422
+
+
 def test_list_task_logs_with_pagination(client, sample_task_logs):
     response = client.get("/tasks/logs?skip=1&limit=2")
 
@@ -194,6 +201,66 @@ def test_list_task_logs_filter_by_task_name(client, sample_task_logs):
     assert response.status_code == 200
     data = response.json()
     assert len(data["items"]) >= 2
+
+
+def test_task_log_repository_escapes_like_wildcards(db_manager, setup_task_logs_table):
+    with db_manager.get_sync_transaction() as session:
+        session.add_all(
+            [
+                TaskLog(
+                    task_name="queue%flush",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=1,
+                ),
+                TaskLog(
+                    task_name="queueXflush",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=2,
+                ),
+                TaskLog(
+                    task_name="queue_worker",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=3,
+                ),
+                TaskLog(
+                    task_name="queueXworker",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=4,
+                ),
+                TaskLog(
+                    task_name="daily.backup",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=5,
+                ),
+                TaskLog(
+                    task_name="unrelated",
+                    status="success",
+                    error_type="",
+                    message="",
+                    pid=6,
+                ),
+            ]
+        )
+        session.flush()
+
+        repo = TaskLogRepository(session)
+        for query, expected_name in (
+            ("%", "queue%flush"),
+            ("_", "queue_worker"),
+            ("backup", "daily.backup"),
+        ):
+            logs = repo.find(params=TaskLogFilterParams(task_name=query), limit=10)
+            assert [log.task_name for log in logs] == [expected_name]
 
 
 def test_list_task_logs_filter_by_status(client, sample_task_logs):
