@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
 from sqlalchemy import func, inspect, select
-from sqlalchemy.exc import OperationalError
 
 from fast_domain.invoke.duplicate_guard import (
     TaskAlreadyRunningError,
@@ -183,28 +182,13 @@ class TaskLogManager:
         if resource_policy == REMOTE_FAIL_CLOSED and not resource_keys:
             raise ValueError("remote_fail_closed requires at least one resource key")
         now = datetime.now(timezone.utc)
-        try:
-            return self._create_once(
-                task_name,
-                status=status,
-                now=now,
-                resource_keys=resource_keys,
-                resource_policy=resource_policy,
-            )
-
-        except OperationalError:
-            # Table doesn't exist, create it
-            with self._get_db_session() as session:
-                TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-
-            # Retry
-            return self._create_once(
-                task_name,
-                status=status,
-                now=now,
-                resource_keys=resource_keys,
-                resource_policy=resource_policy,
-            )
+        return self._create_once(
+            task_name,
+            status=status,
+            now=now,
+            resource_keys=resource_keys,
+            resource_policy=resource_policy,
+        )
 
     def _create_once(
         self,

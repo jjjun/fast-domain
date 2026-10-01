@@ -6,6 +6,11 @@ import sys
 import textwrap
 from pathlib import Path
 
+from sqlalchemy import create_engine
+
+from fast_domain.errorlog.models import ErrorLog
+from fast_domain.invoke.models import TaskLog
+
 
 def test_invoke_subprocess_flushes_captured_task_error(tmp_path):
     repo_root = Path(__file__).resolve().parents[3]
@@ -80,6 +85,11 @@ def test_invoke_subprocess_flushes_captured_task_error(tmp_path):
     env["PYTHONPATH"] = os.pathsep.join(
         [str(tmp_path), str(src_path), str(repo_root), env.get("PYTHONPATH", "")]
     )
+
+    engine = create_engine(f"sqlite:///{db_path}")
+    TaskLog.__table__.create(bind=engine, checkfirst=True)
+    ErrorLog.__table__.create(bind=engine, checkfirst=True)
+    engine.dispose()
 
     completed = subprocess.run(
         [

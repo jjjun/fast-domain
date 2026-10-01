@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from repom.database import get_reusable_sync_transaction
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from fast_domain.invoke.manager import (
@@ -164,25 +165,24 @@ class TestTaskLogManagerCreate:
         assert log["status"] == TaskStatus.running.value
         assert log["error_type"] == ""
 
-    def test_create_creates_table_if_not_exists(self):
-        """Create should create TaskLog table if it doesn't exist"""
-        # Drop the table
-        with get_reusable_sync_transaction() as session:
-            TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+    def test_create_propagates_operational_error_without_retry_or_ddl(
+        self, monkeypatch
+    ):
+        manager = TaskLogManager({"check_duplicate": False})
+        operational_error = OperationalError(
+            "INSERT INTO task_logs", {}, Exception("database is locked")
+        )
+        create_once = MagicMock(side_effect=operational_error)
+        create_table = MagicMock()
+        monkeypatch.setattr(manager, "_create_once", create_once)
+        monkeypatch.setattr(TaskLog.__table__, "create", create_table)
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        with pytest.raises(OperationalError) as raised:
+            manager.create("test_task")
 
-        # This should create the table
-        task_log_id = manager.create("test_task")
-
-        assert isinstance(task_log_id, int)
-        assert _get_task_logs_count() == 1
+        assert raised.value is operational_error
+        create_once.assert_called_once()
+        create_table.assert_not_called()
 
     def test_create_duplicate_check_disabled(self):
         """Create should not check for duplicates when check_duplicate=False"""

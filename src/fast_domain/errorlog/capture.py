@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
 
-from sqlalchemy.exc import OperationalError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from fast_domain.errorlog.models import ErrorLog
@@ -114,17 +113,8 @@ class ErrorLogCapture:
     def _persist(self, batch: list[dict[str, Any]]) -> None:
         from repom.database import get_reusable_sync_transaction
 
-        try:
-            with get_reusable_sync_transaction() as session:
-                session.add_all(ErrorLog(**item) for item in batch)
-        except OperationalError:
-            try:
-                with get_reusable_sync_transaction() as session:
-                    ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
-            except OperationalError:
-                pass
-            with get_reusable_sync_transaction() as session:
-                session.add_all(ErrorLog(**item) for item in batch)
+        with get_reusable_sync_transaction() as session:
+            session.add_all(ErrorLog(**item) for item in batch)
 
     def stop(self) -> None:
         self._stop.set()

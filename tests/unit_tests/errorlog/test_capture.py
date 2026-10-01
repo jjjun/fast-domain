@@ -1,8 +1,17 @@
+import logging
+import queue
+import threading
 import time
+from contextlib import contextmanager
 from hashlib import sha256
 from types import SimpleNamespace
+from unittest.mock import Mock
+
+import repom.database
+from sqlalchemy.exc import OperationalError
 
 from fast_domain.errorlog.capture import ErrorLogCapture
+from fast_domain.errorlog.models import ErrorLog
 
 
 def test_capture_request_exception_enqueues_sanitized_payload(monkeypatch):
@@ -211,3 +220,39 @@ def test_capture_dedup_evicts_oldest_entries_at_size_bound(monkeypatch):
         ) not in capture._dedup
     finally:
         capture.stop()
+
+
+def test_persist_failure_is_logged_once_without_retry_or_ddl(monkeypatch, caplog):
+    operational_error = OperationalError(
+        "INSERT INTO error_logs", {}, Exception("database is locked")
+    )
+    insert = Mock(side_effect=operational_error)
+    session = SimpleNamespace(add_all=insert)
+
+    @contextmanager
+    def transaction():
+        yield session
+
+    monkeypatch.setattr(repom.database, "get_reusable_sync_transaction", transaction)
+    create_table = Mock()
+    monkeypatch.setattr(ErrorLog.__table__, "create", create_table)
+
+    capture = ErrorLogCapture.__new__(ErrorLogCapture)
+    capture._stop = threading.Event()
+    capture._stop.set()
+    capture.queue = queue.Queue()
+    capture.queue.put({"source": "internal", "kind": "error"})
+    capture.settings = SimpleNamespace(batch_size=10, flush_interval_seconds=0.01)
+
+    with caplog.at_level(logging.ERROR, logger="fast_domain"):
+        capture._run()
+
+    failure_records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "Failed to persist ErrorLog batch"
+    ]
+    assert len(failure_records) == 1
+    assert failure_records[0].exc_info[1] is operational_error
+    insert.assert_called_once()
+    create_table.assert_not_called()

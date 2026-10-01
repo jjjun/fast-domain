@@ -176,6 +176,9 @@ def test_invoke_runner_task_ref_loads_configured_models_before_tasklog_query(tmp
         from fast_domain.invoke.models import TaskLog
         from repom.database import get_reusable_sync_transaction
 
+        with get_reusable_sync_transaction() as session:
+            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+
         def fallback_task_discovery():
             raise AssertionError("task_ref path must not use task discovery")
 

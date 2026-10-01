@@ -65,6 +65,39 @@ def setup_task_logs_table(db_manager):
 
 
 @pytest.fixture
+def subprocess_task_log_database(db_manager, monkeypatch, tmp_path):
+    from repom.config import config as repom_config
+
+    db_file = "invoke_subprocess.sqlite3"
+    original_sqlite = {
+        "db_path": repom_config.sqlite.db_path,
+        "db_file": repom_config.sqlite.db_file,
+        "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
+    }
+    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
+    monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
+    monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
+    monkeypatch.setenv("SQLITE_DB_FILE", db_file)
+
+    db_manager.dispose_sync()
+    repom_config.sqlite.db_path = str(tmp_path)
+    repom_config.sqlite.db_file = db_file
+    repom_config.sqlite.use_in_memory_for_tests = False
+
+    try:
+        with db_manager.get_sync_transaction() as session:
+            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+        yield
+    finally:
+        db_manager.dispose_sync()
+        repom_config.sqlite.db_path = original_sqlite["db_path"]
+        repom_config.sqlite.db_file = original_sqlite["db_file"]
+        repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
+            "use_in_memory_for_tests"
+        ]
+
+
+@pytest.fixture
 def app():
     app = FastAPI()
     app.include_router(create_task_router())
@@ -1002,7 +1035,9 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
     assert slow_response.json()["status"] == "success"
 
 
-def test_post_invoke_tasks_run_sync_executes_task_body_in_child_process(client):
+def test_post_invoke_tasks_run_sync_executes_task_body_in_child_process(
+    client, subprocess_task_log_database
+):
     with patch(
         "fast_domain.invoke.service.get_task_by_name",
         return_value=report_pid,
@@ -1019,7 +1054,9 @@ def test_post_invoke_tasks_run_sync_executes_task_body_in_child_process(client):
     assert child_pid != os.getpid()
 
 
-def test_post_invoke_tasks_run_sync_executes_async_task_body_in_child_process(client):
+def test_post_invoke_tasks_run_sync_executes_async_task_body_in_child_process(
+    client, subprocess_task_log_database
+):
     with patch(
         "fast_domain.invoke.service.get_task_by_name",
         return_value=async_report_pid,
