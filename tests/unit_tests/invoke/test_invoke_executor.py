@@ -3,6 +3,7 @@
 import logging
 import os
 import sys
+import threading
 from types import ModuleType
 from typing import Dict
 from unittest.mock import Mock
@@ -11,6 +12,7 @@ import pytest
 from invoke import Collection, Context
 from repom.database import get_reusable_sync_transaction
 
+from fast_domain.errorlog.capture import ErrorLogCapture
 from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke.executor import TrackedExecutor
@@ -575,9 +577,25 @@ def test_executor_stops_errorlog_capture_after_task_failure(monkeypatch):
     logging_capture.stop.assert_called_once()
 
 
-def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
+def _signal_errorlog_persisted(monkeypatch):
+    capture_drained = threading.Event()
+    persist = ErrorLogCapture._persist
+
+    def persist_and_signal(capture, batch):
+        persist(capture, batch)
+        capture_drained.set()
+
+    monkeypatch.setattr(ErrorLogCapture, "_persist", persist_and_signal)
+    return capture_drained
+
+
+def test_executor_persists_tracked_task_failure_to_error_logs(
+    file_backed_task_log_database, monkeypatch
+):
     from fast_domain.invoke import task
-    config = make_executor_config(errorlog=ErrorLogConfig(enable=True, flush_interval_seconds=0.01))
+
+    capture_drained = _signal_errorlog_persisted(monkeypatch)
+    config = make_executor_config(errorlog=ErrorLogConfig(enable=True))
 
     @task(track=True)
     def failing_task(ctx):
@@ -589,6 +607,8 @@ def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
 
     with pytest.raises(RuntimeError, match="error log failure"):
         TrackedExecutor(collection).execute(("failing-task", {}))
+
+    assert capture_drained.wait(timeout=5)
 
     with get_reusable_sync_transaction() as session:
         records = [
@@ -602,9 +622,14 @@ def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
     assert records[0] == "internal"
 
 
-def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
+def test_executor_persists_errorlog_when_tracking_is_disabled(
+    file_backed_task_log_database, monkeypatch
+):
     from fast_domain.invoke import task
-    config = make_executor_config(enable_tracking=False, errorlog=ErrorLogConfig(enable=True, flush_interval_seconds=0.01))
+    capture_drained = _signal_errorlog_persisted(monkeypatch)
+    config = make_executor_config(
+        enable_tracking=False, errorlog=ErrorLogConfig(enable=True)
+    )
 
     @task(track=True)
     def failing_task(ctx):
@@ -617,6 +642,8 @@ def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
     with pytest.raises(RuntimeError, match="error log failure with tracking disabled"):
         TrackedExecutor(collection).execute(("failing-task", {}))
 
+    assert capture_drained.wait(timeout=5)
+
     with get_reusable_sync_transaction() as session:
         records = session.query(ErrorLog).filter_by(
             logger_name="fast_domain.invoke.tracking"
@@ -626,12 +653,14 @@ def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
     assert get_task_logs_count() == 0
 
 
-def test_executor_and_app_share_live_errorlog_capture(db_test, monkeypatch):
+def test_executor_and_app_share_live_errorlog_capture(
+    file_backed_task_log_database, monkeypatch
+):
     from fast_domain import create_app
     from fast_domain.config import config as app_config
     from fast_domain.invoke import task
+    capture_drained = _signal_errorlog_persisted(monkeypatch)
     monkeypatch.setattr(app_config.errorlog, "enable", True)
-    monkeypatch.setattr(app_config.errorlog, "flush_interval_seconds", 0.01)
     config = make_executor_config(errorlog=app_config.errorlog)
 
     @task
@@ -645,6 +674,7 @@ def test_executor_and_app_share_live_errorlog_capture(db_test, monkeypatch):
     collection._fast_domain_config = config
 
     TrackedExecutor(collection).execute(("server", {}))
+    assert capture_drained.wait(timeout=5)
 
     with get_reusable_sync_transaction() as session:
         records = session.query(ErrorLog).filter_by(

@@ -7,7 +7,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from repom.database import _db_manager as shared_db_manager
 
 from fast_domain.arq.invoke_bridge import create_invoke_job_task
 from fast_domain.invoke import task
@@ -48,41 +47,8 @@ async def async_report_pid(c):
 
 
 @pytest.fixture
-def global_db_manager():
-    return shared_db_manager
-
-
-@pytest.fixture
-def subprocess_task_log_database(global_db_manager, monkeypatch, tmp_path):
-    from repom.config import config as repom_config
-
-    db_file = "invoke_subprocess.sqlite3"
-    original_sqlite = {
-        "db_path": repom_config.sqlite.db_path,
-        "db_file": repom_config.sqlite.db_file,
-        "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
-    }
-    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
-    monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
-    monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
-    monkeypatch.setenv("SQLITE_DB_FILE", db_file)
-
-    global_db_manager.dispose_sync()
-    repom_config.sqlite.db_path = str(tmp_path)
-    repom_config.sqlite.db_file = db_file
-    repom_config.sqlite.use_in_memory_for_tests = False
-
-    try:
-        with global_db_manager.get_sync_transaction() as session:
-            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-        yield
-    finally:
-        global_db_manager.dispose_sync()
-        repom_config.sqlite.db_path = original_sqlite["db_path"]
-        repom_config.sqlite.db_file = original_sqlite["db_file"]
-        repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
-            "use_in_memory_for_tests"
-        ]
+def subprocess_task_log_database(file_backed_task_log_database):
+    return file_backed_task_log_database
 
 
 def _build_invoke_app():

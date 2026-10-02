@@ -7,6 +7,7 @@ from typing import Any, Optional
 import pytest
 import pytest_asyncio
 from sqlalchemy import inspect
+from sqlalchemy.pool import StaticPool
 
 # 環境変数を設定
 os.environ['EXEC_ENV'] = 'test'
@@ -299,6 +300,55 @@ def setup_db_manager_tables(db_engine):
     with _db_manager.bind_engine_for_tests(db_engine):
         _create_missing_test_tables(db_engine)
         yield
+
+
+@pytest.fixture
+def global_db_manager():
+    from repom.database import _db_manager
+
+    return _db_manager
+
+
+@pytest.fixture
+def file_backed_task_log_database(global_db_manager, monkeypatch, tmp_path):
+    from repom.config import config as repom_config
+
+    db_file = "task_log_file_backed.sqlite3"
+    original_sqlite = {
+        "db_path": repom_config.sqlite.db_path,
+        "db_file": repom_config.sqlite.db_file,
+        "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
+    }
+    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
+    monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
+    monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
+    monkeypatch.setenv("SQLITE_DB_FILE", db_file)
+
+    global_db_manager.dispose_sync()
+    repom_config.sqlite.db_path = str(tmp_path)
+    repom_config.sqlite.db_file = db_file
+    repom_config.sqlite.use_in_memory_for_tests = False
+
+    try:
+        from fast_domain.errorlog.models import ErrorLog
+        from fast_domain.invoke.models import TaskLog
+
+        file_engine = global_db_manager.get_sync_engine()
+        assert file_engine.url.database != ":memory:"
+        assert not isinstance(file_engine.pool, StaticPool)
+
+        with global_db_manager.get_sync_transaction() as session:
+            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
+            ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
+        yield
+    finally:
+        global_db_manager.dispose_sync()
+        repom_config.sqlite.db_path = original_sqlite["db_path"]
+        repom_config.sqlite.db_file = original_sqlite["db_file"]
+        repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
+            "use_in_memory_for_tests"
+        ]
+        _create_missing_test_tables(global_db_manager.get_sync_engine())
 
 
 @pytest_asyncio.fixture(scope="function", autouse=True)
