@@ -4,25 +4,9 @@ from datetime import datetime
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-
-
-def _generate_rsa_key_pair() -> tuple[str, str]:
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).decode("ascii")
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
-    return private_pem, public_pem
 
 
 def _configured_auth_client(auth_client_factory, test_config, auth_config: dict):
@@ -361,8 +345,9 @@ class TestAccessTokenContract:
         self,
         auth_client_factory,
         test_config,
+        rsa_key_pair,
     ):
-        private_key, public_key = _generate_rsa_key_pair()
+        private_key, public_key = rsa_key_pair
         client = _configured_auth_client(
             auth_client_factory,
             test_config,
@@ -413,10 +398,10 @@ class TestAccessTokenContract:
         assert "e" in jwk
         assert "d" not in jwk
 
-    def test_rs256_assembly_fails_without_token_secret(self, test_config):
+    def test_rs256_assembly_fails_without_token_secret(self, test_config, rsa_key_pair):
         from fast_domain.auth.config import AuthProductionConfigError
 
-        private_key, public_key = _generate_rsa_key_pair()
+        private_key, public_key = rsa_key_pair
         test_config.auth.enable = True
         test_config.auth.algorithm = "RS256"
         test_config.auth.private_key = private_key
@@ -430,7 +415,9 @@ class TestAccessTokenContract:
         assert "sign CSRF tokens" in str(exc_info.value)
         assert "FastAPI Users manager base class" in str(exc_info.value)
 
-    def test_rs256_assembly_fails_when_public_key_is_actually_a_private_key(self, test_config):
+    def test_rs256_assembly_fails_when_public_key_is_actually_a_private_key(
+        self, test_config, rsa_key_pair
+    ):
         """Regression test for issue #381: pointing config.auth.public_key at
         the private key PEM (e.g. by mixing up FAST_DOMAIN_AUTH_PRIVATE_KEY /
         FAST_DOMAIN_AUTH_PUBLIC_KEY) must fail configuration validation
@@ -438,7 +425,7 @@ class TestAccessTokenContract:
         /.well-known/jwks.json."""
         from fast_domain.auth.config import AuthProductionConfigError
 
-        private_key, _public_key = _generate_rsa_key_pair()
+        private_key, _public_key = rsa_key_pair
         test_config.auth.enable = True
         test_config.auth.algorithm = "RS256"
         test_config.auth.private_key = private_key
@@ -455,8 +442,9 @@ class TestAccessTokenContract:
         self,
         auth_client_factory,
         test_config,
+        rsa_key_pair,
     ):
-        private_key, public_key = _generate_rsa_key_pair()
+        private_key, public_key = rsa_key_pair
         client = _configured_auth_client(
             auth_client_factory,
             test_config,

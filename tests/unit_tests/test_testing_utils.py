@@ -140,11 +140,10 @@ class TestCreateAuthTestClient:
     @pytest.mark.asyncio
     async def test_creates_client_with_auth_enabled(self, async_db_test):
         """Test that auth is enabled in created client."""
-        from fast_domain import create_app, load_routers
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
-        app = create_app(routers=load_routers())
+        app = _build_app()
         create_auth_test_client(app, async_db_test)
 
         # Verify auth is enabled
@@ -157,11 +156,10 @@ class TestCreateAuthTestClient:
     @pytest.mark.asyncio
     async def test_custom_auth_config(self, async_db_test):
         """Test custom auth config is applied."""
-        from fast_domain import create_app, load_routers
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
-        app = create_app(routers=load_routers())
+        app = _build_app()
         create_auth_test_client(
             app,
             async_db_test,
@@ -176,12 +174,11 @@ class TestCreateAuthTestClient:
     @pytest.mark.asyncio
     async def test_get_user_db_override_is_set(self, async_db_test):
         """Test get_user_db dependency is overridden."""
-        from fast_domain import create_app, load_routers
         from fast_domain.auth.manager import get_user_db
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
-        app = create_app(routers=load_routers())
+        app = _build_app()
         create_auth_test_client(app, async_db_test)
 
         # Verify override exists
@@ -197,7 +194,6 @@ class TestCreateAuthTestClient:
         from fastapi import APIRouter, Depends
         from sqlalchemy.ext.asyncio import AsyncSession
 
-        from fast_domain import create_app
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
@@ -212,7 +208,7 @@ class TestCreateAuthTestClient:
             return {"session_id": id(session)}
 
         # Create app with test router
-        app = create_app(routers=[])
+        app = _build_app()
         app.include_router(test_router)
 
         # Create auth test client
@@ -236,7 +232,6 @@ class TestCreateAuthTestClient:
         """Test custom transaction dependency is overridden when provided."""
         from fastapi import APIRouter, Depends
 
-        from fast_domain import create_app
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
@@ -248,7 +243,7 @@ class TestCreateAuthTestClient:
         ) -> dict[str, int]:
             return {"session_id": id(session)}
 
-        app = create_app(routers=[])
+        app = _build_app()
         app.include_router(test_router)
 
         client = create_auth_test_client(
@@ -274,9 +269,7 @@ class TestAuthClientFactory:
     @pytest.mark.asyncio
     async def test_factory_creates_auth_client(self, auth_client_factory):
         """Test factory creates authenticated client."""
-        from fast_domain import create_app, load_routers
-
-        app = create_app(routers=load_routers())
+        app = _build_app()
         client = auth_client_factory(app)
 
         # Client should be TestClient instance
@@ -286,10 +279,9 @@ class TestAuthClientFactory:
     @pytest.mark.asyncio
     async def test_factory_with_custom_config(self, auth_client_factory):
         """Test factory accepts custom auth config."""
-        from fast_domain import create_app, load_routers
         from fast_domain.config import config
 
-        app = create_app(routers=load_routers())
+        app = _build_app()
         auth_client_factory(
             app,
             auth_config={"access_token_expire_minutes": 120}

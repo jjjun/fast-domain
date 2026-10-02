@@ -3,7 +3,6 @@ from __future__ import annotations
 from io import BytesIO
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -18,24 +17,39 @@ def _build_png_bytes(color: str = "red") -> bytes:
 
 
 @pytest.fixture
-def assets_auth_client(auth_client_factory, async_db_test, test_config) -> TestClient:
-    from repom.database import get_async_db_session
+def assets_auth_client(auth_client_factory, assets_auth_test_app) -> TestClient:
+    return auth_client_factory(
+        assets_auth_test_app,
+        auth_config={"allow_user_registration": True},
+    )
 
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
 
-    test_config.auth.enable = True
-    test_config.auth.allow_user_registration = True
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
+@pytest.fixture(scope="module")
+def assets_auth_test_app():
+    from copy import deepcopy
 
-    async def override_get_async_db_session():
-        yield async_db_test
+    from fastapi import FastAPI
 
-    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
-    return auth_client_factory(app, auth_config={"allow_user_registration": True})
+    from fast_domain.config import config
+
+    original_auth = deepcopy(config.auth)
+    original_assets_enable = config.assets.enable
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
+    config.assets.enable = True
+
+    try:
+        from fast_domain.assets.api import ROUTERS
+        from fast_domain.auth.api.routes import create_auth_router
+
+        app = FastAPI()
+        app.include_router(create_auth_router())
+        for router in ROUTERS:
+            app.include_router(router)
+        return app
+    finally:
+        config.auth = original_auth
+        config.assets.enable = original_assets_enable
 
 
 def test_asset_list_requires_admin_authentication(assets_auth_client: TestClient):

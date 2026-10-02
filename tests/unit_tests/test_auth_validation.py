@@ -124,8 +124,8 @@ def test_production_rs_algorithm_requires_key_pair():
     assert any("public_key" in message for message in _messages(issues, "keys"))
 
 
-def test_production_rs_algorithm_allows_key_pair_with_token_secret():
-    private_key, public_key = _generate_rsa_key_pair()
+def test_production_rs_algorithm_allows_key_pair_with_token_secret(rsa_key_pair):
+    private_key, public_key = rsa_key_pair
     config = AuthConfig(
         enable=True,
         algorithm="RS256",
@@ -139,12 +139,12 @@ def test_production_rs_algorithm_allows_key_pair_with_token_secret():
     assert collect_auth_config_issues(config, exec_env="production") == []
 
 
-def test_rs_algorithm_rejects_public_key_that_is_actually_a_private_key():
+def test_rs_algorithm_rejects_public_key_that_is_actually_a_private_key(rsa_key_pair):
     """Regression test for issue #381: copy-pasting the private key PEM into
     config.auth.public_key (e.g. mixing up two similarly named env vars) must
     fail configuration validation instead of coming up and serving the
     private key from the JWKS endpoint."""
-    private_key, _public_key = _generate_rsa_key_pair()
+    private_key, _public_key = rsa_key_pair
     config = AuthConfig(
         enable=True,
         algorithm="RS256",
@@ -162,8 +162,8 @@ def test_rs_algorithm_rejects_public_key_that_is_actually_a_private_key():
     assert any("rotate both keys" in message for message in messages)
 
 
-def test_rs_algorithm_rejects_mismatched_key_pair():
-    private_key, _public_key = _generate_rsa_key_pair()
+def test_rs_algorithm_rejects_mismatched_key_pair(rsa_key_pair):
+    private_key, _public_key = rsa_key_pair
     _other_private_key, other_public_key = _generate_rsa_key_pair()
     config = AuthConfig(
         enable=True,

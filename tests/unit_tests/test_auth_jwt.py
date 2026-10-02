@@ -4,8 +4,6 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 
 from fast_domain.auth.jwt import (
     FastDomainJWTStrategy,
@@ -149,17 +147,12 @@ Z4Z22IUCkfpS8TvdNm0mlTD0b7PE0NODrtt2vv/jkP7XoU0/EJZseGG6WUrMkp7p
     assert "d" not in jwk
 
 
-def test_public_key_to_jwk_rejects_private_key_material():
+def test_public_key_to_jwk_rejects_private_key_material(rsa_key_pair):
     """Regression test for issue #381: a private key PEM passed as public_key
     (e.g. config.auth.private_key/public_key swapped or set to the same
     value) must not be convertible to a JWK, since the JWKS route returns
     this dict verbatim to anonymous clients."""
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).decode("ascii")
+    private_pem, _public_pem = rsa_key_pair
 
     with pytest.raises(ValueError, match="private key"):
         public_key_to_jwk(private_pem, algorithm="RS256", key_id="test-key")

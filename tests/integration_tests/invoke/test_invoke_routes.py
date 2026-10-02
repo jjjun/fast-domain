@@ -1,6 +1,5 @@
 import asyncio
 import os
-import time
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -97,11 +96,15 @@ def subprocess_task_log_database(db_manager, monkeypatch, tmp_path):
         ]
 
 
-@pytest.fixture
-def app():
+def _build_invoke_app():
     app = FastAPI()
     app.include_router(create_task_router())
 
+    _install_current_user_override(app)
+    return app
+
+
+def _install_current_user_override(app):
     async def override_get_current_active_user():
         return User(
             id=1,
@@ -116,7 +119,30 @@ def app():
         )
 
     app.dependency_overrides[get_current_active_user] = override_get_current_active_user
-    return app
+
+
+@pytest.fixture(scope="module")
+def _shared_app():
+    return _build_invoke_app()
+
+
+@pytest.fixture
+def app(_shared_app):
+    _install_current_user_override(_shared_app)
+    yield _shared_app
+    _shared_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def private_app():
+    app = _build_invoke_app()
+    yield app
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture(scope="module")
+def openapi_schema(_shared_app):
+    return _shared_app.openapi()
 
 
 @pytest.fixture
@@ -683,11 +709,8 @@ def test_router_prefix(app):
     assert "/tasks/logs/{log_id}" in routes
 
 
-def test_openapi_groups_task_endpoints_under_tasks_tag(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_groups_task_endpoints_under_tasks_tag(openapi_schema):
+    schema = openapi_schema
     paths = schema["paths"]
     task_operations = [
         paths["/tasks"]["get"],
@@ -700,11 +723,8 @@ def test_openapi_groups_task_endpoints_under_tasks_tag(client):
     assert all(operation["tags"] == ["Tasks"] for operation in task_operations)
 
 
-def test_openapi_exposes_task_logs_order_by_enum(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_logs_order_by_enum(openapi_schema):
+    schema = openapi_schema
     parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
     order_by_param = next(param for param in parameters if param["name"] == "order_by")
 
@@ -723,11 +743,8 @@ def test_openapi_exposes_task_logs_order_by_enum(client):
     ]
 
 
-def test_openapi_exposes_task_log_pattern_exclusion_query(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_log_pattern_exclusion_query(openapi_schema):
+    schema = openapi_schema
     parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
     pattern_param = next(
         param for param in parameters if param["name"] == "exclude_task_name_patterns"
@@ -740,11 +757,8 @@ def test_openapi_exposes_task_log_pattern_exclusion_query(client):
     assert pattern_param["schema"]["default"] == []
 
 
-def test_openapi_exposes_task_log_created_at_range_queries(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_log_created_at_range_queries(openapi_schema):
+    schema = openapi_schema
     parameters = schema["paths"]["/tasks/logs"]["get"]["parameters"]
 
     for name in ("created_at_from", "created_at_to"):
@@ -759,11 +773,8 @@ def test_openapi_exposes_task_log_created_at_range_queries(client):
         assert any(item.get("type") == "null" for item in param_schema["anyOf"])
 
 
-def test_openapi_exposes_task_metadata_schedule_fields(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_metadata_schedule_fields(openapi_schema):
+    schema = openapi_schema
     properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
 
     for field_name in ("arq_cron", "arq_random"):
@@ -772,22 +783,16 @@ def test_openapi_exposes_task_metadata_schedule_fields(client):
         assert any(item.get("type") == "null" for item in field_schema["anyOf"])
 
 
-def test_openapi_exposes_task_metadata_expected_outcome_field(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_metadata_expected_outcome_field(openapi_schema):
+    schema = openapi_schema
     properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
     field_schema = properties["expected_outcome"]
     assert any(item.get("type") == "object" for item in field_schema["anyOf"])
     assert any(item.get("type") == "null" for item in field_schema["anyOf"])
 
 
-def test_openapi_exposes_task_health_endpoint(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_health_endpoint(openapi_schema):
+    schema = openapi_schema
     assert "/tasks/health" in schema["paths"]
     response_schema = schema["paths"]["/tasks/health"]["get"]["responses"]["200"][
         "content"
@@ -797,11 +802,8 @@ def test_openapi_exposes_task_health_endpoint(client):
     assert health_properties["api_enabled"]["type"] == "boolean"
 
 
-def test_openapi_exposes_task_parameter_metadata_fields(client):
-    response = client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schema = response.json()
+def test_openapi_exposes_task_parameter_metadata_fields(openapi_schema):
+    schema = openapi_schema
     metadata_properties = schema["components"]["schemas"]["TaskMetadataResponse"]["properties"]
     parameters_schema = metadata_properties["parameters"]
     assert parameters_schema["type"] == "array"
@@ -911,14 +913,20 @@ def test_post_invoke_tasks_run_sync_rejects_exhausted_concurrency_quota(client):
 
 
 @pytest.mark.asyncio
-async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app):
-    @app.get("/ping")
+async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(
+    private_app,
+):
+    @private_app.get("/ping")
     async def ping():
         return {"ok": True}
 
+    slow_task_started = asyncio.Event()
+    release_slow_task = asyncio.Event()
+
     async def slow_execute(task_name: str):
         assert task_name == "backup"
-        await asyncio.sleep(0.6)
+        slow_task_started.set()
+        await release_slow_task.wait()
         return TaskExecutionResult(
             status="success",
             stdout="slow task complete",
@@ -928,7 +936,7 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
             task_log_id=None,
         )
 
-    transport = httpx.ASGITransport(app=app)
+    transport = httpx.ASGITransport(app=private_app)
     async with httpx.AsyncClient(
         transport=transport,
         base_url="http://testserver",
@@ -943,21 +951,23 @@ async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(app
                 side_effect=slow_execute,
             ),
         ):
-            started_at = time.perf_counter()
             slow_request = asyncio.create_task(
                 async_client.post(
                     "/tasks/backup/run?mode=sync", json={"parameters": {}}
                 )
             )
-            await asyncio.sleep(0.05)
-
-            ping_response = await async_client.get("/ping")
-            ping_elapsed = time.perf_counter() - started_at
+            await slow_task_started.wait()
+            try:
+                ping_response = await asyncio.wait_for(
+                    async_client.get("/ping"), timeout=1
+                )
+                assert not slow_request.done()
+            finally:
+                release_slow_task.set()
             slow_response = await slow_request
 
     assert ping_response.status_code == 200
     assert ping_response.json() == {"ok": True}
-    assert ping_elapsed < 0.45
     assert slow_response.status_code == 200
     assert slow_response.json()["status"] == "success"
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
+import pytest
 from fastapi import APIRouter, Depends, FastAPI
 
 from fast_domain.auth.backend import current_active_user
@@ -10,29 +13,52 @@ from fast_domain.auth.models import User
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
 
-def _csrf_client(auth_client_factory, monkeypatch):
+@pytest.fixture(scope="module")
+def csrf_test_app():
     from fast_domain import configure_middleware
     from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
 
+    original_auth = deepcopy(config.auth)
+    original_cors_allow_origins = config.cors_allow_origins
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
+    config.auth.csrf_trusted_origins = ["https://app.example.test"]
+    config.cors_allow_origins = ["https://app.example.test"]
+
+    app = FastAPI()
+    try:
+        configure_middleware(app)
+        app.include_router(create_auth_router())
+
+        router = APIRouter()
+
+        @router.post("/mutate")
+        async def mutate(_: User = Depends(current_active_user)):
+            return {"ok": True}
+
+        app.include_router(router)
+        return app
+    finally:
+        config.auth = original_auth
+        config.cors_allow_origins = original_cors_allow_origins
+
+
+def _csrf_client(auth_client_factory, monkeypatch, csrf_test_app):
+    from fast_domain.config import config
+
     monkeypatch.setattr(config.auth, "csrf_trusted_origins", ["https://app.example.test"])
     monkeypatch.setattr(config, "cors_allow_origins", ["https://app.example.test"])
-    app = FastAPI()
-    configure_middleware(app)
-    app.include_router(create_auth_router())
-
-    router = APIRouter()
-
-    @router.post("/mutate")
-    async def mutate(_: User = Depends(current_active_user)):
-        return {"ok": True}
-
-    app.include_router(router)
-    return auth_client_factory(app, auth_config={"allow_user_registration": True})
+    return auth_client_factory(
+        csrf_test_app,
+        auth_config={"allow_user_registration": True},
+    )
 
 
-def test_cross_origin_cookie_mutation_exposes_csrf_token(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_cross_origin_cookie_mutation_exposes_csrf_token(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-cors@example.com", role="admin")
 
     response = client.post(
@@ -51,8 +77,10 @@ def test_cross_origin_cookie_mutation_exposes_csrf_token(auth_client_factory, mo
     assert response.headers[CSRF_HEADER_NAME] != auth_data["csrf_token"]
 
 
-def test_cross_origin_csrf_rejection_includes_cors_headers(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_cross_origin_csrf_rejection_includes_cors_headers(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     create_test_user_with_role(client, email="csrf-cors-rejected@example.com", role="admin")
 
     response = client.post("/mutate", headers={"Origin": "https://app.example.test"})
@@ -61,8 +89,10 @@ def test_cross_origin_csrf_rejection_includes_cors_headers(auth_client_factory, 
     assert response.headers["Access-Control-Allow-Origin"] == "https://app.example.test"
 
 
-def test_cookie_mutation_requires_trusted_origin_and_token(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_cookie_mutation_requires_trusted_origin_and_token(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-admin@example.com", role="admin")
 
     missing_token = client.post("/mutate", headers={"Origin": "https://app.example.test"})
@@ -102,8 +132,10 @@ def test_cookie_mutation_requires_trusted_origin_and_token(auth_client_factory, 
     assert rotated.status_code == 200
 
 
-def test_cookie_logout_requires_csrf_token(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_cookie_logout_requires_csrf_token(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-logout@example.com", role="admin")
 
     assert client.post("/auth/logout", headers={"Origin": "https://app.example.test"}).status_code == 403
@@ -118,8 +150,10 @@ def test_cookie_logout_requires_csrf_token(auth_client_factory, monkeypatch):
     assert CSRF_HEADER_NAME not in response.headers
 
 
-def test_cookie_csrf_tokens_expire_and_cannot_be_replayed(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_cookie_csrf_tokens_expire_and_cannot_be_replayed(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-replay@example.com", role="admin")
     headers = {
         "Origin": "https://app.example.test",
@@ -142,8 +176,10 @@ def test_cookie_csrf_tokens_expire_and_cannot_be_replayed(auth_client_factory, m
     assert expired.status_code == 403
 
 
-def test_bearer_requests_do_not_require_csrf_token(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_bearer_requests_do_not_require_csrf_token(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-bearer@example.com", role="admin")
 
     # A genuine bearer-only client never holds the auth cookie; drop it here
@@ -154,8 +190,10 @@ def test_bearer_requests_do_not_require_csrf_token(auth_client_factory, monkeypa
     assert response.status_code == 200
 
 
-def test_invalid_bearer_token_does_not_bypass_csrf_when_cookie_present(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_invalid_bearer_token_does_not_bypass_csrf_when_cookie_present(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     create_test_user_with_role(client, email="csrf-junk-bearer@example.com", role="admin")
 
     junk_bearer = {"Authorization": "Bearer junk"}
@@ -169,8 +207,10 @@ def test_invalid_bearer_token_does_not_bypass_csrf_when_cookie_present(auth_clie
     assert without_origin.status_code == 403
 
 
-def test_valid_bearer_token_with_cookie_still_requires_csrf_token(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_valid_bearer_token_with_cookie_still_requires_csrf_token(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-valid-bearer@example.com", role="admin")
 
     bearer_headers = {
@@ -187,8 +227,10 @@ def test_valid_bearer_token_with_cookie_still_requires_csrf_token(auth_client_fa
     assert with_token.status_code == 200
 
 
-def test_csrf_still_enforced_when_bearer_disabled(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_csrf_still_enforced_when_bearer_disabled(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     from fast_domain.config import config
 
     create_test_user_with_role(client, email="csrf-no-bearer@example.com", role="admin")
@@ -201,8 +243,10 @@ def test_csrf_still_enforced_when_bearer_disabled(auth_client_factory, monkeypat
     assert response.status_code == 403
 
 
-def test_safe_requests_do_not_consume_csrf_tokens(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_safe_requests_do_not_consume_csrf_tokens(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     auth_data = create_test_user_with_role(client, email="csrf-safe@example.com", role="admin")
 
     assert client.get("/auth/me").status_code == 200
@@ -216,8 +260,10 @@ def test_safe_requests_do_not_consume_csrf_tokens(auth_client_factory, monkeypat
     assert response.status_code == 200
 
 
-def test_proxy_derived_same_origin_is_allowed(auth_client_factory, monkeypatch):
-    client = _csrf_client(auth_client_factory, monkeypatch)
+def test_proxy_derived_same_origin_is_allowed(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
     from fast_domain.config import config
 
     monkeypatch.setattr(config.auth, "csrf_trusted_origins", [])

@@ -61,12 +61,8 @@ async def test_list_asset_sources_returns_active_source_counts(
     }
 
 
-def test_assets_sources_openapi_exposes_response_schema(assets_api_client) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    data = response.json()
-
+def test_assets_sources_openapi_exposes_response_schema(openapi_schema) -> None:
+    data = openapi_schema
     operation = data["paths"]["/assets/sources"]["get"]
     assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/AssetSourceListResponse"

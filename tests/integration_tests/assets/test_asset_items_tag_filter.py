@@ -708,11 +708,8 @@ async def test_assets_items_ids_query_deduplicates_before_counting(
     assert [item["id"] for item in body["items"]] == [assets[0].id]
 
 
-def test_assets_items_openapi_exposes_repeatable_ids_filter(assets_api_client) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+def test_assets_items_openapi_exposes_repeatable_ids_filter(openapi_schema) -> None:
+    parameters = openapi_schema["paths"]["/assets/items"]["get"]["parameters"]
     ids_param = next(param for param in parameters if param["name"] == "ids")
 
     assert "at most 100" in ids_param["description"].lower()
@@ -720,20 +717,13 @@ def test_assets_items_openapi_exposes_repeatable_ids_filter(assets_api_client) -
     assert ids_param["schema"]["anyOf"][0]["items"]["type"] == "integer"
 
 
-def test_assets_items_openapi_exposes_visibility_filter(assets_api_client) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+def test_assets_items_openapi_exposes_visibility_filter(openapi_schema) -> None:
+    parameters = openapi_schema["paths"]["/assets/items"]["get"]["parameters"]
     assert any(param["name"] == "visibility" for param in parameters)
 
 
-def test_assets_items_openapi_exposes_license_metadata(assets_api_client) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    data = response.json()
-
+def test_assets_items_openapi_exposes_license_metadata(openapi_schema) -> None:
+    data = openapi_schema
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
     assert any(param["name"] == "license_status" for param in parameters)
 
@@ -746,12 +736,9 @@ def test_assets_items_openapi_exposes_license_metadata(assets_api_client) -> Non
 
 
 def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(
-    assets_api_client,
+    openapi_schema,
 ) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    parameters = openapi_schema["paths"]["/assets/items"]["get"]["parameters"]
     exclude_source_param = next(
         param for param in parameters if param["name"] == "exclude_source"
     )
@@ -762,12 +749,9 @@ def test_assets_items_openapi_exposes_repeatable_exclude_source_filter(
 
 
 def test_assets_items_openapi_exposes_repeatable_source_filter(
-    assets_api_client,
+    openapi_schema,
 ) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    parameters = response.json()["paths"]["/assets/items"]["get"]["parameters"]
+    parameters = openapi_schema["paths"]["/assets/items"]["get"]["parameters"]
     source_param = next(param for param in parameters if param["name"] == "source")
 
     assert "OR semantics" in source_param["description"]
@@ -980,12 +964,8 @@ async def test_assets_tags_bulk_remove_reports_soft_deleted_asset_not_found(
     ]
 
 
-def test_assets_items_openapi_exposes_tags_filter(assets_api_client) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    data = response.json()
-
+def test_assets_items_openapi_exposes_tags_filter(openapi_schema) -> None:
+    data = openapi_schema
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
     tags_param = next(param for param in parameters if param["name"] == "tags")
 
@@ -997,12 +977,9 @@ def test_assets_items_openapi_exposes_tags_filter(assets_api_client) -> None:
 
 
 def test_assets_openapi_exposes_non_nullable_response_tags_and_tag_validation(
-    assets_api_client,
+    openapi_schema,
 ) -> None:
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    schemas = response.json()["components"]["schemas"]
+    schemas = openapi_schema["components"]["schemas"]
 
     link_tags_schema = schemas["AssetItemLinkResponse"]["properties"]["tags"]
     assert link_tags_schema["type"] == "array"
@@ -1038,7 +1015,6 @@ def test_assets_tags_bulk_remove_rejects_more_than_100_pairs(assets_api_client) 
     assert "100" in response.text
 
 
-@pytest.mark.run_benchmark
 async def test_assets_tags_bulk_remove_100_assets_uses_fewer_than_ten_queries(
     assets_api_client,
     async_db_test,

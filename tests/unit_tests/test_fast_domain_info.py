@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import socket
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
@@ -1254,7 +1255,11 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
 async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
     from fast_domain.info import runtime_tools
 
+    event_loop_thread = threading.get_ident()
+    probe_threads = []
+
     def delayed_probe(**kwargs):
+        probe_threads.append(threading.get_ident())
         time.sleep(0.05)
         return RuntimeToolInfo(
             name=kwargs["name"],
@@ -1276,14 +1281,27 @@ async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
     await asyncio.gather(runtime_tools.collect_youtube_download_info_async(), tick())
 
     assert heartbeat is True
+    assert probe_threads
+    assert all(thread_id != event_loop_thread for thread_id in probe_threads)
 
 
 @pytest.mark.asyncio
 async def test_youtube_tool_probes_run_concurrently(monkeypatch):
     from fast_domain.info import runtime_tools
 
+    probe_barrier = threading.Barrier(2)
+    concurrent_probes = 0
+    concurrent_probes_lock = threading.Lock()
+
     def delayed_probe(**kwargs):
-        time.sleep(0.08)
+        nonlocal concurrent_probes
+        try:
+            probe_barrier.wait(timeout=1)
+        except threading.BrokenBarrierError:
+            pass
+        else:
+            with concurrent_probes_lock:
+                concurrent_probes += 1
         return RuntimeToolInfo(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
@@ -1294,10 +1312,9 @@ async def test_youtube_tool_probes_run_concurrently(monkeypatch):
 
     monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", delayed_probe)
 
-    started = time.perf_counter()
     await runtime_tools.collect_youtube_download_info_async()
 
-    assert time.perf_counter() - started < 0.18
+    assert concurrent_probes >= 2
 
 
 @pytest.mark.asyncio
@@ -1327,7 +1344,11 @@ async def test_collect_runtime_info_uses_single_flight_refresh(monkeypatch):
 async def test_file_descriptor_route_uses_thread_for_process_inspection(monkeypatch):
     from fast_domain.info.api import routes
 
+    event_loop_thread = threading.get_ident()
+    collection_threads = []
+
     def delayed_collection():
+        collection_threads.append(threading.get_ident())
         time.sleep(0.05)
         return _sample_fd_info()
 
@@ -1343,4 +1364,6 @@ async def test_file_descriptor_route_uses_thread_for_process_inspection(monkeypa
     info, _ = await asyncio.gather(routes.get_file_descriptor_info(), tick())
 
     assert heartbeat is True
+    assert collection_threads
+    assert all(thread_id != event_loop_thread for thread_id in collection_threads)
     assert info["pid"] == 123

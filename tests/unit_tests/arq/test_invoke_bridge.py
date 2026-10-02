@@ -1376,7 +1376,13 @@ async def test_thread_subprocess_drains_large_streams_with_bounded_failure_messa
 
 
 @pytest.mark.asyncio
-async def test_async_subprocess_timeout_waits_for_process_and_readers(tmp_path):
+async def test_async_subprocess_timeout_waits_for_process_and_readers(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.CANCELLATION_GRACE_PERIOD_SECONDS",
+        0.2,
+    )
     started_at = time.monotonic()
 
     with pytest.raises(asyncio.TimeoutError):

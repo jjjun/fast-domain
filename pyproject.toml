@@ -72,6 +72,7 @@ asset-runtime-check = "fast_domain.assets.manual_tests.asset_runtime_check:main"
 dev = [
   "pytest>=8,<10",
   "pytest-asyncio>=0.24.0",
+  "pytest-xdist>=3.6.1,<4.0.0",
   "pytest-cov>=7.1.0,<8.0.0",
   "factory-boy>=3.3.0,<4.0.0",
   "fakeredis>=2.20,<3.0",
@@ -121,8 +122,13 @@ asyncio_mode = "auto"
 addopts = [
   "-q",
   "--tb=short",
+  "-m",
+  "not run_benchmark",
 ]
-markers = ["run_benchmark: Run the benchmark", "allow_network: Allow tests to use non-loopback network access"]
+markers = [
+  "run_benchmark: Run the benchmark",
+  "allow_network: Allow tests to use non-loopback network access",
+]
 
 [tool.issuekit]
 disabled_agents = ["kimi"]

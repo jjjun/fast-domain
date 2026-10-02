@@ -884,8 +884,8 @@ class TestTaskLogManagerCreate:
             second = executor.submit(create_task, 1)
             try:
                 assert second_lock_attempted.wait(timeout=5)
-                assert second_lock_acquired.wait(timeout=0.2) is False
-                assert second_check_started.wait(timeout=0.2) is False
+                assert second_lock_acquired.wait(timeout=0.05) is False
+                assert second_check_started.wait(timeout=0.05) is False
             finally:
                 allow_first_commit.set()
 

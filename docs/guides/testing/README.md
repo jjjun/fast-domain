@@ -228,6 +228,21 @@ uv run pytest tests/integration_tests/
 uv run pytest tests/unit_tests/assets tests/integration_tests/assets
 ```
 
+Run benchmark-marked cases explicitly:
+
+```bash
+uv run pytest -m run_benchmark
+```
+
+Parallel runs use pytest-xdist workers:
+
+```bash
+uv run pytest -n 4
+```
+
+Each worker imports the full application, so memory use grows with the worker
+count. Choose a worker count that fits the machine's available memory.
+
 The default `-q --tb=short` configuration keeps successful runs compact while
 retaining a final summary and short tracebacks for failures. Add `-v` or `-vv`
 when troubleshooting requires individual test names. Use `-s` to show captured

@@ -90,10 +90,8 @@ async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypat
 
 @pytest.mark.asyncio
 async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
-    test_config, monkeypatch, async_db_test
+    test_config, monkeypatch, async_db_test, rsa_key_pair
 ):
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
     from fastapi import Request
     from repom.database import get_async_db_session
 
@@ -103,17 +101,8 @@ async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
     from tests.factories import UserFactory
 
     _clear_jwt_strategy_cache()
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     test_config.auth.algorithm = "RS256"
-    test_config.auth.private_key = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).decode("ascii")
-    test_config.auth.public_key = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
+    test_config.auth.private_key, test_config.auth.public_key = rsa_key_pair
     test_config.auth.secret_key = "jwt-cache-test-secret"
 
     calls = []

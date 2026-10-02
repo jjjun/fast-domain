@@ -11,7 +11,7 @@ from fast_domain.testing import authenticated_request
 
 @pytest.mark.asyncio
 async def test_require_any_role_rejects_inactive_allowed_user(
-    auth_api_client,
+    private_auth_api_client,
     async_db_test,
 ):
     router = APIRouter()
@@ -22,7 +22,7 @@ async def test_require_any_role_rejects_inactive_allowed_user(
     ):
         return {"user_id": user.id}
 
-    auth_api_client.app.include_router(router)
+    private_auth_api_client.app.include_router(router)
     inactive_user = User(
         email="inactive-visitor@example.com",
         hashed_password="not-used",
@@ -39,7 +39,7 @@ async def test_require_any_role_rejects_inactive_allowed_user(
     token = await get_jwt_strategy().write_token(inactive_user)
 
     response = authenticated_request(
-        auth_api_client,
+        private_auth_api_client,
         "GET",
         "/test/visitor",
         token,

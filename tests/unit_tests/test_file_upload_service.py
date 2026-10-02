@@ -221,10 +221,16 @@ def test_stage_upload_keeps_event_loop_responsive_during_slow_disk_writes(
     assert asyncio.run(stage_with_heartbeat()) >= 3
 
 
-@pytest.mark.run_benchmark
 @pytest.mark.parametrize(
     ("megabytes", "concurrency"),
-    [(1, 1), (1, 8), (10, 1), (10, 8), (50, 1), (50, 8)],
+    [
+        (1, 1),
+        pytest.param(1, 8, marks=pytest.mark.run_benchmark),
+        pytest.param(10, 1, marks=pytest.mark.run_benchmark),
+        pytest.param(10, 8, marks=pytest.mark.run_benchmark),
+        pytest.param(50, 1, marks=pytest.mark.run_benchmark),
+        pytest.param(50, 8, marks=pytest.mark.run_benchmark),
+    ],
 )
 def test_stage_upload_benchmark_reports_streaming_metrics(
     tmp_path, monkeypatch, record_property, megabytes, concurrency

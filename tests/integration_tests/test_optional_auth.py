@@ -59,10 +59,10 @@ def optional_auth_router():
 
 
 @pytest.fixture
-def auth_client_with_optional_endpoint(auth_api_client, optional_auth_router):
+def auth_client_with_optional_endpoint(private_auth_api_client, optional_auth_router):
     """Inject the optional auth test endpoint into auth_api_client."""
-    auth_api_client.app.include_router(optional_auth_router)
-    return auth_api_client
+    private_auth_api_client.app.include_router(optional_auth_router)
+    return private_auth_api_client
 
 
 class TestOptionalAuthentication:

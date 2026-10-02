@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 
-from fastapi import FastAPI
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -52,6 +52,42 @@ def _create_image_asset(
     )
     assert response.status_code == 200
     return response.json()["item"]
+
+
+@pytest.fixture(scope="module")
+def asset_media_test_app():
+    from copy import deepcopy
+
+    from fastapi import FastAPI
+
+    from fast_domain.config import config
+
+    original_auth = deepcopy(config.auth)
+    original_assets_enable = config.assets.enable
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
+    config.assets.enable = True
+
+    try:
+        from fast_domain.assets.api import ROUTERS
+        from fast_domain.auth.api.routes import create_auth_router
+
+        app = FastAPI()
+        app.include_router(create_auth_router())
+        for router in ROUTERS:
+            app.include_router(router)
+        return app
+    finally:
+        config.auth = original_auth
+        config.assets.enable = original_assets_enable
+
+
+@pytest.fixture
+def asset_media_client(auth_client_factory, asset_media_test_app):
+    return auth_client_factory(
+        asset_media_test_app,
+        auth_config={"allow_user_registration": True},
+    )
 
 
 async def _create_youtube_download_asset(
@@ -162,17 +198,10 @@ async def _create_link_screenshot_asset(
 
 
 def test_media_asset_public_allows_unauthenticated_cookie_access(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app)
+    client = asset_media_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -196,17 +225,10 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
 
 
 def test_media_asset_honors_conditional_and_range_requests(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app)
+    client = asset_media_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -254,20 +276,10 @@ def test_media_asset_honors_conditional_and_range_requests(
 
 
 def test_media_asset_authenticated_requires_logged_in_cookie(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
-    test_config,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
-    test_config.auth.enable = True
-    test_config.auth.allow_user_registration = True
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
+    client = asset_media_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -304,20 +316,10 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
 
 
 def test_media_asset_admin_forbids_non_admin_cookie(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
-    test_config,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
-    test_config.auth.enable = True
-    test_config.auth.allow_user_registration = True
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
+    client = asset_media_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -353,14 +355,10 @@ def test_media_asset_admin_forbids_non_admin_cookie(
 
 
 async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
     async_db_test,
-    test_config,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
     thumbnail_path = configure_upload_dirs / "assets" / "youtube" / "thumb.png"
     screenshot_path = configure_upload_dirs / "assets" / "link" / "screen.png"
     thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
@@ -381,13 +379,7 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
         storage_path="assets/link/screen.png",
     )
 
-    test_config.auth.enable = True
-    test_config.auth.allow_user_registration = True
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app, auth_config={"allow_user_registration": True})
+    client = asset_media_client
 
     client.cookies.clear()
     public_response = client.get(f"/media/assets/{public_thumbnail_id}/thumbnail")
@@ -405,13 +397,10 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
 
 
 async def test_mutable_media_returns_updated_bytes_after_overwrite(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
     async_db_test,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
     screenshot_path = configure_upload_dirs / "assets" / "link" / "screen.png"
     screenshot_path.parent.mkdir(parents=True, exist_ok=True)
     screenshot_path.write_bytes(b"original screenshot")
@@ -421,11 +410,7 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
         visibility=AssetVisibility.PUBLIC,
         storage_path="assets/link/screen.png",
     )
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app)
+    client = asset_media_client
 
     initial_response = client.get(f"/media/assets/{screenshot_id}/screenshot")
     assert initial_response.status_code == 200
@@ -440,22 +425,15 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
 
 
 async def test_youtube_download_media_public_allows_file_download(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
     async_db_test,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
     download_path = configure_upload_dirs / "assets" / "youtube" / "download.mp4"
     download_path.parent.mkdir(parents=True, exist_ok=True)
     download_path.write_bytes(b"video")
 
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app)
+    client = asset_media_client
 
     item_id = await _create_youtube_download_asset(
         async_db_test,
@@ -475,21 +453,14 @@ async def test_youtube_download_media_public_allows_file_download(
 
 
 async def test_youtube_download_media_out_of_root_storage_path_returns_403(
-    auth_client_factory,
+    asset_media_client,
     configure_upload_dirs,
     async_db_test,
 ):
-    from fast_domain.assets.api import ROUTERS
-    from fast_domain.auth.api.routes import create_auth_router
-
     outside_path = configure_upload_dirs.parent / "outside.mp4"
     outside_path.write_bytes(b"video")
 
-    app = FastAPI()
-    app.include_router(create_auth_router())
-    for router in ROUTERS:
-        app.include_router(router)
-    client = auth_client_factory(app)
+    client = asset_media_client
 
     item_id = await _create_youtube_download_asset(
         async_db_test,

@@ -109,6 +109,24 @@ def production_password_helper():
     return _get_password_helper_cached()
 
 
+@pytest.fixture(scope="session")
+def rsa_key_pair():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    private_pem = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("ascii")
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    return private_pem, public_pem
+
+
 @pytest.fixture(scope="session", autouse=True)
 def use_cheap_password_helper(production_password_helper):
     from fastapi_users.password import PasswordHelper
@@ -408,8 +426,38 @@ async def admin_user(async_db_test):
 # --- Authenticated Client Fixtures ---
 
 
+@pytest.fixture(scope="session")
+def auth_test_app():
+    from fastapi import FastAPI
+
+    from fast_domain.config import config
+
+    original_auth = deepcopy(config.auth)
+    # Enable auth before creating app
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
+
+    try:
+        # Create app and manually include auth routes
+        app = FastAPI()
+
+        # create_auth_router() は既に prefix="/auth" を設定しているので
+        # ここでは prefix を指定しない
+        from fast_domain.auth.api.routes import create_auth_router
+        auth_router = create_auth_router()
+        app.include_router(auth_router)
+        return app
+    finally:
+        config.auth = original_auth
+
+
+@pytest.fixture(scope="session")
+def openapi_schema(auth_test_app):
+    return auth_test_app.openapi()
+
+
 @pytest.fixture
-def auth_api_client(test_config, auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
+def auth_api_client(test_config, auth_test_app, auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
     """認証付きデフォルトアプリクライアント
 
     fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
@@ -436,24 +484,26 @@ def auth_api_client(test_config, auth_client_factory):  # noqa: F811 - pytest fi
             )
             assert response.status_code == 200
     """
+    return auth_client_factory(
+        auth_test_app,
+        auth_config={"allow_user_registration": True},
+    )
+
+
+@pytest.fixture
+def private_auth_api_client(test_config, auth_client_factory):  # noqa: F811 - pytest fixture injection
     from fastapi import FastAPI
 
-    from fast_domain.config import config
-
-    # Enable auth before creating app
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-
-    # Create app and manually include auth routes
-    app = FastAPI()
-
-    # create_auth_router() は既に prefix="/auth" を設定しているので
-    # ここでは prefix を指定しない
     from fast_domain.auth.api.routes import create_auth_router
-    auth_router = create_auth_router()
-    app.include_router(auth_router)
 
-    return auth_client_factory(app, auth_config={"allow_user_registration": True})
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
+    app = FastAPI()
+    app.include_router(create_auth_router())
+    return auth_client_factory(
+        app,
+        auth_config={"allow_user_registration": True},
+    )
 
 
 @pytest.fixture
@@ -541,7 +591,7 @@ def auth_client_factory_async(async_db_test):
 
 
 @pytest.fixture
-def auth_api_client_async(test_config, auth_client_factory_async):
+def auth_api_client_async(test_config, auth_test_app, auth_client_factory_async):
     """認証付きデフォルトアプリクライアント（Async専用）
 
     create_db_test_users() と組み合わせて使用するための async 専用クライアント。
@@ -555,25 +605,8 @@ def auth_api_client_async(test_config, auth_client_factory_async):
             response = auth_api_client_async.get("/users")
             assert response.status_code == 200
     """
-    from fastapi import FastAPI
-
-    from fast_domain.config import config
-
-    # Enable auth before creating app
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-
-    # Create app and manually include auth routes
-    app = FastAPI()
-
-    # create_auth_router() は既に prefix="/auth" を設定しているので
-    # ここでは prefix を指定しない
-    from fast_domain.auth.api.routes import create_auth_router
-    auth_router = create_auth_router()
-    app.include_router(auth_router)
-
     return auth_client_factory_async(
-        app,
+        auth_test_app,
         auth_config={"allow_user_registration": True},
     )
 

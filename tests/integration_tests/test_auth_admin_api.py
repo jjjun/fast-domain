@@ -503,33 +503,28 @@ class TestAdminUserManagement:
 
 
 class TestAuthOpenAPIContract:
-    def test_admin_create_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
-        response = auth_api_client.get("/openapi.json")
-        assert response.status_code == 200
-
-        schema = response.json()
+    def test_admin_create_schema_does_not_expose_superuser_or_verified(
+        self, openapi_schema
+    ):
+        schema = openapi_schema
         admin_create = schema["components"]["schemas"]["AdminUserCreate"]
         properties = admin_create["properties"]
 
         assert "is_superuser" not in properties
         assert "is_verified" not in properties
 
-    def test_admin_update_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
-        response = auth_api_client.get("/openapi.json")
-        assert response.status_code == 200
-
-        schema = response.json()
+    def test_admin_update_schema_does_not_expose_superuser_or_verified(
+        self, openapi_schema
+    ):
+        schema = openapi_schema
         admin_update = schema["components"]["schemas"]["AdminUserUpdate"]
         properties = admin_update["properties"]
 
         assert "is_superuser" not in properties
         assert "is_verified" not in properties
 
-    def test_me_schema_does_not_expose_superuser_or_verified(self, auth_api_client):
-        response = auth_api_client.get("/openapi.json")
-        assert response.status_code == 200
-
-        schema = response.json()
+    def test_me_schema_does_not_expose_superuser_or_verified(self, openapi_schema):
+        schema = openapi_schema
         me_schema = schema["components"]["schemas"]["MeResponse"]
         properties = me_schema["properties"]
 

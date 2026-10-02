@@ -1,30 +1,36 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
 
 @pytest.fixture
-def info_auth_client(auth_client_factory, async_db_test, monkeypatch) -> TestClient:
-    from repom.database import get_async_db_session
+def info_auth_client(auth_client_factory, info_auth_app) -> TestClient:
+    return auth_client_factory(info_auth_app)
+
+
+@pytest.fixture(scope="module")
+def info_auth_app():
+    from copy import deepcopy
+
+    from fastapi import FastAPI
 
     from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
     from fast_domain.info.api.routes import router as info_router
 
-    monkeypatch.setattr(config.auth, "allow_user_registration", True)
+    original_auth = deepcopy(config.auth)
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
     app = FastAPI()
-    app.include_router(create_auth_router())
-    app.include_router(info_router)
-
-    async def override_get_async_db_session():
-        yield async_db_test
-
-    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
-    return auth_client_factory(app)
+    try:
+        app.include_router(create_auth_router())
+        app.include_router(info_router)
+        return app
+    finally:
+        config.auth = original_auth
 
 
 def test_info_requires_admin_authentication(info_auth_client: TestClient):

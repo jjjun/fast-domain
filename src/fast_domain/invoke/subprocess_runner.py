@@ -41,6 +41,8 @@ from fast_domain.invoke.service import (
 )
 
 logger = logging.getLogger(__name__)
+
+CANCELLATION_GRACE_PERIOD_SECONDS = 5
 _kernel32: Any = None
 
 
@@ -169,10 +171,16 @@ async def _run_via_async_subprocess(
             )
             request_task_cancellation(process)
             with suppress(asyncio.CancelledError, asyncio.TimeoutError):
-                await asyncio.wait_for(asyncio.shield(execution), timeout=5)
+                await asyncio.wait_for(
+                    asyncio.shield(execution),
+                    timeout=CANCELLATION_GRACE_PERIOD_SECONDS,
+                )
             if process.returncode is None:
                 with suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(process.wait(), timeout=5)
+                    await asyncio.wait_for(
+                        process.wait(),
+                        timeout=CANCELLATION_GRACE_PERIOD_SECONDS,
+                    )
             if not execution.done() or process.returncode is None:
                 kill_process_group(process, process_identity, process_children)
                 if process.returncode is None:

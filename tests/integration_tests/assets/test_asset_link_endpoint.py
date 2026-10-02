@@ -537,12 +537,8 @@ def test_list_link_assets_excludes_soft_deleted_items_by_default(assets_api_clie
     assert deleted_id not in returned_ids
 
 
-def test_assets_items_openapi_exposes_asset_type_enum(assets_api_client):
-    response = assets_api_client.get("/openapi.json")
-
-    assert response.status_code == 200
-    data = response.json()
-
+def test_assets_items_openapi_exposes_asset_type_enum(openapi_schema):
+    data = openapi_schema
     parameters = data["paths"]["/assets/items"]["get"]["parameters"]
     order_by_param = next(param for param in parameters if param["name"] == "order_by")
     q_param = next(param for param in parameters if param["name"] == "q")

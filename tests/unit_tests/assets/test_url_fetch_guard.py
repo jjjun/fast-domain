@@ -2,7 +2,7 @@
 
 import asyncio
 import socket
-import time
+import threading
 
 import pytest
 
@@ -84,11 +84,14 @@ def test_validate_external_redirect_url_rejects_unlisted_public_host(monkeypatch
 @pytest.mark.anyio
 async def test_async_validation_resolves_once_without_stalling_event_loop(monkeypatch):
     calls = 0
+    resolver_entered = threading.Event()
+    release_resolver = threading.Event()
 
     def delayed_getaddrinfo(*args, **kwargs):
         nonlocal calls
         calls += 1
-        time.sleep(0.2)
+        resolver_entered.set()
+        release_resolver.wait(timeout=5)
         return _fake_addrinfo("93.184.216.34")
 
     monkeypatch.setattr(socket, "getaddrinfo", delayed_getaddrinfo)
@@ -96,10 +99,11 @@ async def test_async_validation_resolves_once_without_stalling_event_loop(monkey
     validation = asyncio.create_task(
         validate_external_fetch_url_async("https://example.com/path")
     )
-    await asyncio.sleep(0.01)
 
+    assert await asyncio.to_thread(resolver_entered.wait, 5)
     assert not validation.done()
     assert calls == 1
+    release_resolver.set()
     validated_url = await validation
     assert validated_url.ip == "93.184.216.34"
     redirected_url = await validate_external_fetch_url_async(

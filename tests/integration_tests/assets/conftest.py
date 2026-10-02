@@ -49,16 +49,34 @@ def enable_assets_feature():
         config.assets.verification_stale_after_hours = original_stale_after
 
 
+@pytest.fixture(scope="session")
+def assets_test_app():
+    from fast_domain.config import config
+
+    original_enable = config.assets.enable
+    config.assets.enable = True
+    try:
+        from fast_domain import create_app
+        from fast_domain.assets.api import ROUTERS
+
+        return create_app(routers=list(ROUTERS))
+    finally:
+        config.assets.enable = original_enable
+
+
+@pytest.fixture(scope="session")
+def openapi_schema(assets_test_app):
+    return assets_test_app.openapi()
+
+
 @pytest.fixture
-def assets_api_client(db_test, async_db_test) -> TestClient:
+def assets_api_client(assets_test_app, db_test, async_db_test) -> TestClient:
     from repom.database import get_async_db_session
 
-    from fast_domain import create_app
-    from fast_domain.assets.api import ROUTERS
     from fast_domain.auth.dependencies import get_current_active_user
     from fast_domain.testing import create_test_client
 
-    app = create_app(routers=list(ROUTERS))
+    app = assets_test_app
     client = create_test_client(app, db_test)
 
     async def override_get_async_db_session():

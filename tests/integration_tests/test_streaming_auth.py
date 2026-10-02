@@ -19,14 +19,21 @@ from fast_domain.testing import create_test_user_with_role, get_auth_headers
 from tests.factories import UserFactory
 
 
-@pytest.fixture
-def stream_auth_app(monkeypatch):
+@pytest.fixture(scope="module")
+def stream_auth_app():
+    from copy import deepcopy
+
     from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
 
-    monkeypatch.setattr(config.auth, "allow_user_registration", True)
+    original_auth = deepcopy(config.auth)
+    config.auth.enable = True
+    config.auth.allow_user_registration = True
     app = FastAPI()
-    app.include_router(create_auth_router())
+    try:
+        app.include_router(create_auth_router())
+    finally:
+        config.auth = original_auth
 
     @app.get("/stream/admin")
     async def stream_admin(request: Request):
