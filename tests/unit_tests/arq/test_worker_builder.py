@@ -63,54 +63,63 @@ def _sample_cron_definitions() -> list[CronDefinition]:
     ]
 
 
-def test_worker_launch_cron_enabled_defaults_to_enabled_when_env_unset(monkeypatch):
-    monkeypatch.delenv("FAST_DOMAIN_ARQ_CRON_ENABLED", raising=False)
+@pytest.mark.parametrize(
+    ("environment_value", "expected_value", "raises"),
+    [
+        pytest.param(None, True, False, id="unset-defaults-enabled"),
+        pytest.param("1", True, False, id="enabled"),
+        pytest.param("0", False, False, id="disabled"),
+        pytest.param("sometimes", None, True, id="invalid-value"),
+    ],
+)
+def test_worker_launch_cron_enabled_from_environment(
+    monkeypatch,
+    environment_value,
+    expected_value,
+    raises,
+):
+    if environment_value is None:
+        monkeypatch.delenv("FAST_DOMAIN_ARQ_CRON_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", environment_value)
 
-    assert _worker_launch_cron_enabled() is True
-
-
-def test_worker_launch_cron_enabled_when_env_true(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "1")
-
-    assert _worker_launch_cron_enabled() is True
-
-
-def test_worker_launch_cron_disabled_when_env_false(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "0")
-
-    assert _worker_launch_cron_enabled() is False
-
-
-def test_worker_launch_cron_enabled_rejects_invalid_env(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_ARQ_CRON_ENABLED", "sometimes")
-
-    with pytest.raises(
-        ValueError,
-        match="FAST_DOMAIN_ARQ_CRON_ENABLED must be a boolean value",
-    ):
-        _worker_launch_cron_enabled()
-
-
-def test_worker_poll_delay_override_defaults_to_none_when_env_unset(monkeypatch):
-    monkeypatch.delenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", raising=False)
-
-    assert _worker_poll_delay_override() is None
+    if raises:
+        with pytest.raises(
+            ValueError,
+            match="FAST_DOMAIN_ARQ_CRON_ENABLED must be a boolean value",
+        ):
+            _worker_launch_cron_enabled()
+    else:
+        assert _worker_launch_cron_enabled() is expected_value
 
 
-def test_worker_poll_delay_override_parses_env(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", "2.0")
+@pytest.mark.parametrize(
+    ("environment_value", "expected_value", "raises"),
+    [
+        pytest.param(None, None, False, id="unset-defaults-none"),
+        pytest.param("2.0", 2.0, False, id="valid-float"),
+        pytest.param("soon", None, True, id="invalid-float"),
+    ],
+)
+def test_worker_poll_delay_override_from_environment(
+    monkeypatch,
+    environment_value,
+    expected_value,
+    raises,
+):
+    if environment_value is None:
+        monkeypatch.delenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", environment_value)
 
-    assert _worker_poll_delay_override() == 2.0
-
-
-def test_worker_poll_delay_override_rejects_invalid_env(monkeypatch):
-    monkeypatch.setenv("FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS", "soon")
-
-    with pytest.raises(
-        ValueError,
-        match="FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS must be a float",
-    ):
-        _worker_poll_delay_override()
+    if raises:
+        with pytest.raises(
+            ValueError,
+            match="FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS must be a float",
+        ):
+            _worker_poll_delay_override()
+    else:
+        assert _worker_poll_delay_override() == expected_value
 
 
 def test_build_worker_settings_omits_poll_delay_when_env_unset(monkeypatch):

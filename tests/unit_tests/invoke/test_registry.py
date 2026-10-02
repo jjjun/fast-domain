@@ -271,7 +271,6 @@ class TestTaskRegistry:
             }
         ]
 
-    @pytest.mark.asyncio
     async def test_task_registry_lifespan_builds_on_startup(self):
         snapshot = Mock()
         app = FastAPI()

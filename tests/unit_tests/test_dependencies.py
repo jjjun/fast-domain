@@ -8,7 +8,6 @@ import warnings
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from repom.database import DatabaseManager
 
 from fast_domain.dependencies import (
     MAX_PAGE_SIZE,
@@ -22,20 +21,7 @@ from fast_domain.invoke.schemas import TaskLogResponse
 from fast_domain.repom import build_order_by_query_depends
 from fast_domain.schemas import GenericListResponse
 
-
-@pytest.fixture
-def db_manager():
-    return DatabaseManager()
-
-
-@pytest.fixture
-def task_logs_table(db_manager):
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+pytestmark = pytest.mark.usefixtures("clean_task_logs")
 
 
 def test_pagination_params_defaults_include_a_limit():
@@ -49,7 +35,7 @@ def test_pagination_params_defaults_include_a_limit():
 
 
 def test_find_and_serialize_with_default_pagination_does_not_warn(
-    db_manager, task_logs_table
+    db_test
 ):
     """The default list-endpoint pagination (offset=0, limit=10, as produced
     by pagination_params()) must reach repo.find() as an explicit limit, so
@@ -58,7 +44,7 @@ def test_find_and_serialize_with_default_pagination_does_not_warn(
     """
     default_pagination = {"offset": 0, "limit": 10}
 
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         session.add(
             TaskLog(
                 task_name="alpha.run",
@@ -85,8 +71,8 @@ def test_find_and_serialize_with_default_pagination_does_not_warn(
     assert len(result["items"]) == 1
 
 
-def test_find_and_serialize_empty_page_preserves_count(db_manager, task_logs_table):
-    with db_manager.get_sync_transaction() as session:
+def test_find_and_serialize_empty_page_preserves_count(db_test):
+    with db_test() as session:
         session.add(
             TaskLog(
                 task_name="alpha.run",
@@ -125,7 +111,7 @@ def _build_task_logs_app() -> FastAPI:
     return app
 
 
-def test_pagination_params_rejects_limit_over_max_page_size(task_logs_table):
+def test_pagination_params_rejects_limit_over_max_page_size(db_test):
     """repom's find() raises ValueError once limit exceeds the repository's
     max_limit; pagination_params must reject the oversized page with a 422
     before the request ever reaches repo.find(), instead of surfacing an
@@ -138,7 +124,7 @@ def test_pagination_params_rejects_limit_over_max_page_size(task_logs_table):
     assert response.status_code == 422
 
 
-def test_pagination_params_allows_limit_at_max_page_size(task_logs_table):
+def test_pagination_params_allows_limit_at_max_page_size(db_test):
     client = TestClient(_build_task_logs_app())
 
     response = client.get("/tasks/logs", params={"limit": MAX_PAGE_SIZE})

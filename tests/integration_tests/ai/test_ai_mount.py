@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from importlib import import_module, reload
+
 import pytest
 
 # The ai feature requires the optional `ai` extra (mcp). Skip the whole module
 # when it is not installed so full-suite collection stays green in a dev
-# checkout without the extra. Install with: uv sync --extra ai
+# checkout without the extra.
 pytest.importorskip("mcp")
 
 from fastapi import FastAPI
@@ -43,16 +45,6 @@ def ai_enabled():
         config.auth.allow_user_registration = original_registration
 
 
-@pytest.fixture
-def isolated_registry():
-    saved = dict(registry._REGISTRY)
-    try:
-        yield
-    finally:
-        registry._REGISTRY.clear()
-        registry._REGISTRY.update(saved)
-
-
 def _mount_paths(app: FastAPI) -> list[str]:
     return [route.path for route in app.router.routes if isinstance(route, Mount)]
 
@@ -86,6 +78,7 @@ def test_tool_discovery_imports_configured_packages(ai_enabled, isolated_registr
         register_ai_tools(config)
     finally:
         config.ai.tool_packages = original_packages
+    reload(import_module("fast_domain.ai.tools.task_logs"))
 
     names = [t.name for t in registry.get_registered_tools()]
     # Built-in tools register too.

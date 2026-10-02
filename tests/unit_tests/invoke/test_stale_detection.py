@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
+from types import ModuleType, SimpleNamespace
+from unittest.mock import MagicMock
 
+import pytest
+
+from fast_domain.invoke.duplicate_guard import acquire_duplicate_guards
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.stale_detection import (
     STALE_ARQ_JOB_ERROR_TYPE,
     STALE_TASK_PROCESS_ERROR_TYPE,
     STALE_TASK_TIMEOUT_ERROR_TYPE,
+    get_arq_job_statuses,
     is_stale_error_type,
     mark_stale_arq_log,
     mark_stale_process_log,
@@ -22,31 +29,96 @@ def test_is_stale_error_type_rejects_other_values():
     assert is_stale_error_type(None) is False
 
 
-def test_mark_stale_arq_log_uses_the_shared_constant():
-    log = TaskLog(task_name="alpha.run", pid=0, arq_job_id="job-1")
+@pytest.mark.parametrize(
+    ("marker", "log_fields", "marker_kwargs", "expected_error_type"),
+    [
+        pytest.param(
+            mark_stale_arq_log,
+            {"pid": 0, "arq_job_id": "job-1"},
+            {"arq_status": "not_found"},
+            STALE_ARQ_JOB_ERROR_TYPE,
+            id="arq-job",
+        ),
+        pytest.param(
+            mark_stale_process_log,
+            {"pid": 12345},
+            {},
+            STALE_TASK_PROCESS_ERROR_TYPE,
+            id="process",
+        ),
+        pytest.param(
+            mark_stale_timeout_log,
+            {"pid": 0},
+            {"timeout_seconds": 60, "grace_seconds": 30},
+            STALE_TASK_TIMEOUT_ERROR_TYPE,
+            id="timeout",
+        ),
+    ],
+)
+def test_mark_stale_log_uses_the_shared_constant(
+    marker,
+    log_fields,
+    marker_kwargs,
+    expected_error_type,
+):
+    log = TaskLog(task_name="alpha.run", **log_fields)
     now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
 
-    mark_stale_arq_log(log, now=now, arq_status="not_found")
+    marker(log, now=now, **marker_kwargs)
 
-    assert log.error_type == STALE_ARQ_JOB_ERROR_TYPE
+    assert log.error_type == expected_error_type
     assert is_stale_error_type(log.error_type)
 
 
-def test_mark_stale_process_log_uses_the_shared_constant():
-    log = TaskLog(task_name="alpha.run", pid=12345)
-    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
+def test_duplicate_guard_skips_advisory_lock_for_sqlite():
+    session = MagicMock()
+    session.get_bind.return_value.dialect.name = "sqlite"
 
-    mark_stale_process_log(log, now=now)
+    with acquire_duplicate_guards(session, ["task:alpha", "task:alpha"]):
+        pass
 
-    assert log.error_type == STALE_TASK_PROCESS_ERROR_TYPE
-    assert is_stale_error_type(log.error_type)
+    session.execute.assert_not_called()
 
 
-def test_mark_stale_timeout_log_uses_the_shared_constant():
-    log = TaskLog(task_name="alpha.run", pid=0)
-    now = datetime(2026, 7, 1, 12, 0, tzinfo=timezone.utc)
 
-    mark_stale_timeout_log(log, now=now, timeout_seconds=60, grace_seconds=30)
+def test_get_arq_job_statuses_uses_one_redis_client_and_pipeline(monkeypatch):
+    from repom.redis import RedisConfig
 
-    assert log.error_type == STALE_TASK_TIMEOUT_ERROR_TYPE
-    assert is_stale_error_type(log.error_type)
+    jobs_module = ModuleType("arq.jobs")
+    jobs_module.default_queue_name = "arq:queue"
+    jobs_module.in_progress_key_prefix = "arq:in-progress:"
+    jobs_module.result_key_prefix = "arq:result:"
+    jobs_module.timestamp_ms = lambda: 100
+    redis_module = ModuleType("redis")
+    redis_class = MagicMock()
+    redis_module.Redis = redis_class
+    redis_instance = redis_class.return_value
+    pipeline = MagicMock()
+    pipeline.__enter__.return_value = pipeline
+    pipeline.execute.return_value = [0, 0, 101, 0, 1, None, 1, 0, None]
+    redis_instance.pipeline.return_value = pipeline
+    repom_config_module = ModuleType("repom.config")
+    repom_config_module.config = SimpleNamespace(
+        redis=RedisConfig(host="localhost", port=6379, database=0, password="")
+    )
+    monkeypatch.setitem(sys.modules, "arq.jobs", jobs_module)
+    monkeypatch.setitem(sys.modules, "redis", redis_module)
+    monkeypatch.setitem(sys.modules, "repom.config", repom_config_module)
+
+    statuses = get_arq_job_statuses(["deferred", "running", "complete"])
+
+    assert statuses == {
+        "deferred": "deferred",
+        "running": "in_progress",
+        "complete": "complete",
+    }
+    assert redis_class.call_count == 1
+    redis_class.assert_called_once_with(
+        host="localhost",
+        port=6379,
+        db=0,
+        password=None,
+    )
+    assert redis_instance.pipeline.call_count == 1
+    assert pipeline.execute.call_count == 1
+    assert redis_instance.close.call_count == 1

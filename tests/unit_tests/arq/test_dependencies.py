@@ -14,7 +14,6 @@ from repom.redis import RedisConfig
 class TestGetRedisPool:
     """get_redis_pool のテスト"""
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_creates_new_pool(self):
         """Redis Pool が repom_config.redis.* から接続値を取って作成されることを確認"""
         # Setup: dependencies モジュールの _redis_pool をリセット
@@ -54,7 +53,6 @@ class TestGetRedisPool:
         # Cleanup
         deps._redis_pool = None
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_passes_configured_password(self):
         """Redis Pool should authenticate when repom Redis config has a password."""
         import fast_domain.arq.dependencies as deps
@@ -89,7 +87,6 @@ class TestGetRedisPool:
 
         deps._redis_pool = None
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_returns_existing_pool(self):
         """既存の Redis Pool を返すことを確認"""
         # Setup: 既存の Pool を設定
@@ -106,7 +103,6 @@ class TestGetRedisPool:
         # Cleanup
         deps._redis_pool = None
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_concurrent_first_call_creates_one_pool(self):
         """Concurrent first calls should share one Redis pool."""
         import fast_domain.arq.dependencies as deps
@@ -145,7 +141,6 @@ class TestGetRedisPool:
 
         deps._redis_pool = None
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_raises_import_error_when_arq_not_installed(self):
         """arq がインストールされていない場合に ImportError が発生することを確認"""
         # Setup
@@ -164,7 +159,6 @@ class TestGetRedisPool:
         # Cleanup
         deps._redis_pool = None
 
-    @pytest.mark.asyncio
     async def test_get_redis_pool_raises_runtime_error_when_not_enabled(self):
         """config.arq.enable が False の場合に RuntimeError が発生することを確認"""
         # Setup
@@ -187,7 +181,6 @@ class TestGetRedisPool:
 class TestCloseRedisPool:
     """close_redis_pool のテスト"""
 
-    @pytest.mark.asyncio
     async def test_close_redis_pool_closes_existing_pool(self):
         """既存の Redis Pool をクローズすることを確認"""
         # Setup: 既存の Pool を設定
@@ -202,7 +195,6 @@ class TestCloseRedisPool:
         mock_pool.close.assert_called_once()
         assert deps._redis_pool is None
 
-    @pytest.mark.asyncio
     async def test_close_redis_pool_does_nothing_when_no_pool(self):
         """Pool が存在しない場合に何もしないことを確認"""
         # Setup

@@ -184,3 +184,22 @@ def test_extract_task_parameter_metadata_restores_missing_help_attribute():
             default=1,
         )
     ]
+
+
+class TestTaskMetadata:
+    def test_task_metadata_to_dict(self):
+        metadata = TaskMetadata(
+            name="backup",
+            doc="Backup database",
+            track=True,
+            api_enabled=True,
+        )
+
+        assert metadata.to_dict() == {
+            "name": "backup",
+            "doc": "Backup database",
+            "track": True,
+            "api_enabled": True,
+            "is_running": False,
+            "parameters": [],
+        }

@@ -3,7 +3,7 @@
 import logging
 import os
 import sys
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import Dict
 from unittest.mock import Mock
 
@@ -15,38 +15,16 @@ from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke.executor import TrackedExecutor
 from fast_domain.invoke.manager import (
-    DEFAULT_MAX_STORED_MESSAGE_CHARS,
     TaskAlreadyRunningError,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from tests.support.invoke import (
+    get_latest_task_log,
+    get_task_logs_count,
+    make_executor_config,
+)
 
-
-def _reset_task_logs_table() -> None:
-    with get_reusable_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-
-
-def _reset_error_logs_table() -> None:
-    with get_reusable_sync_transaction() as session:
-        ErrorLog.__table__.drop(bind=session.bind, checkfirst=True)
-        ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
-
-
-def _get_latest_task_log() -> Dict[str, object]:
-    with get_reusable_sync_transaction() as session:
-        log = session.query(TaskLog).order_by(TaskLog.id.desc()).first()
-        if log is None:
-            return {}
-
-        return {
-            "task_name": log.task_name,
-            "error_type": log.error_type,
-            "message": log.message,
-            "status": log.status,
-            "pid": log.pid,
-            "option_json": log.option_json,
-        }
+pytestmark = pytest.mark.usefixtures("clean_task_logs", "clean_error_logs")
 
 
 def _get_task_logs() -> list[Dict[str, object]]:
@@ -65,25 +43,11 @@ def _get_task_logs() -> list[Dict[str, object]]:
         ]
 
 
-def _get_task_logs_count() -> int:
-    with get_reusable_sync_transaction() as session:
-        return session.query(TaskLog).count()
-
-
 def test_executor_creates_task_log():
     """Executor creates a TaskLog when a tracked task runs."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_tracking = True
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config()
 
     @task(track=True)
     def sample_task(ctx):
@@ -98,10 +62,10 @@ def test_executor_creates_task_log():
 
     executor.execute(("sample-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "sample-task"
     assert log["error_type"] == ""
-    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+    assert log["status"] == TaskStatus.success.value
     assert log["pid"] == os.getpid()
 
 
@@ -109,16 +73,7 @@ def test_executor_does_not_create_task_log_when_tracking_is_disabled():
     """Executor runs tracked tasks without TaskLog when tracking is disabled."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_tracking = False
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_tracking=False)
 
     executions = []
 
@@ -133,15 +88,13 @@ def test_executor_does_not_create_task_log_when_tracking_is_disabled():
     TrackedExecutor(collection).execute(("sample-task", {}))
 
     assert executions == ["done"]
-    assert _get_task_logs_count() == 0
+    assert get_task_logs_count() == 0
 
 
 def test_cli_collection_uses_runtime_config_when_tracking_is_disabled(monkeypatch):
     """Invoke's cloned Collection retains runtime tracking settings."""
     from fast_domain.config import config as runtime_config
     from fast_domain.invoke import task
-
-    _reset_task_logs_table()
     monkeypatch.setattr(runtime_config.tasks, "enable_tracking", False)
     monkeypatch.setattr(runtime_config.tasks, "enable_message_logging", True)
     monkeypatch.setattr(runtime_config.tasks, "max_stored_message_chars", 128)
@@ -175,15 +128,13 @@ def test_cli_collection_uses_runtime_config_when_tracking_is_disabled(monkeypatc
     executor.execute(("sample-task", {}))
 
     assert executions == ["done"]
-    assert _get_task_logs_count() == 0
+    assert get_task_logs_count() == 0
 
 
 def test_cli_collection_uses_runtime_duplicate_setting(monkeypatch):
     """Invoke's cloned Collection honors disabled duplicate checks."""
     from fast_domain.config import config as runtime_config
     from fast_domain.invoke import task
-
-    _reset_task_logs_table()
     monkeypatch.setattr(runtime_config.tasks, "enable_tracking", True)
     monkeypatch.setattr(runtime_config.tasks, "check_duplicate", False)
     monkeypatch.setattr(runtime_config.errorlog, "enable", False)
@@ -215,23 +166,14 @@ def test_cli_collection_uses_runtime_duplicate_setting(monkeypatch):
     TrackedExecutor(cli_collection).execute(("duplicate-task", {}))
 
     assert executions == ["done"]
-    assert _get_task_logs_count() == 2
+    assert get_task_logs_count() == 2
 
 
 def test_executor_tracks_resource_tasks_when_tracking_is_disabled():
     """Resource locks retain TaskLog tracking when ordinary tracking is disabled."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_tracking = False
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_tracking=False)
 
     @task(resource="shared-resource")
     def sample_task(ctx):
@@ -243,7 +185,7 @@ def test_executor_tracks_resource_tasks_when_tracking_is_disabled():
 
     TrackedExecutor(collection).execute(("sample-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "sample-task"
     assert log["status"] == TaskStatus.success.value
 
@@ -252,15 +194,7 @@ def test_executor_persists_structured_result():
     """Executor stores a tracked task's mapping return value."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config()
 
     @task(track=True)
     def summary_task(ctx):
@@ -274,7 +208,7 @@ def test_executor_persists_structured_result():
 
     executor.execute(("summary-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "summary-task"
     assert log["message"] == ""
     assert log["option_json"]["result"] == {"processed": 3, "errors": 0}
@@ -284,15 +218,7 @@ def test_executor_runs_async_task_body():
     """Executor runs an async task body and records its result."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config()
 
     @task(track=True)
     async def summary_task(ctx):
@@ -306,7 +232,7 @@ def test_executor_runs_async_task_body():
 
     executor.execute(("summary-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "summary-task"
     assert log["status"] == TaskStatus.success.value
     assert log["option_json"]["result"] == {"processed": 3, "errors": 0}
@@ -316,15 +242,7 @@ def test_executor_captures_output():
     """Executor captures stdout and stderr."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = True
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_message_logging=True)
 
     @task(track=True)
     def print_task(ctx):
@@ -341,7 +259,7 @@ def test_executor_captures_output():
 
     executor.execute(("print-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert "stdout line" in log["message"]
     assert "stderr line" in log["message"]
 
@@ -349,15 +267,7 @@ def test_executor_captures_output():
 def test_executor_records_bounded_stream_truncation():
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = True
-    config.tasks.max_stored_message_chars = 64
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_message_logging=True, max_stored_message_chars=64)
 
     @task(track=True)
     def noisy_task(ctx):
@@ -370,7 +280,7 @@ def test_executor_records_bounded_stream_truncation():
 
     TrackedExecutor(collection).execute(("noisy-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["option_json"]["output_truncation"] == {
         "max_chars_per_stream": 64,
         "stdout": True,
@@ -382,15 +292,7 @@ def test_executor_records_error():
     """Executor records task errors."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = True
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_message_logging=True)
 
     @task(track=True)
     def failing_task(ctx):
@@ -407,27 +309,19 @@ def test_executor_records_error():
     with pytest.raises(ValueError):
         executor.execute(("failing-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "failing-task"
     assert log["error_type"] == "ValueError"
     assert "before failure" in log["message"]
     assert "ValueError: boom" in log["option_json"]["traceback"]
-    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+    assert log["status"] == TaskStatus.error.value
 
 
 def test_executor_tracks_multi_task_failure_per_task():
     """A later task failure must not mark earlier task logs as error."""
     from fast_domain.invoke import task
 
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = True
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(enable_message_logging=True)
 
     @task(track=True)
     def first_task(ctx):
@@ -468,7 +362,6 @@ def test_executor_tracks_multi_task_failure_per_task():
 
 def test_executor_blocks_duplicate_with_psutil():
     """Executor blocks duplicate execution when psutil confirms the process."""
-    _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
         session.add(
@@ -481,13 +374,7 @@ def test_executor_blocks_duplicate_with_psutil():
             )
         )
 
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = True
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(check_duplicate=True)
 
     from fast_domain.invoke import task
 
@@ -505,12 +392,11 @@ def test_executor_blocks_duplicate_with_psutil():
     with pytest.raises(TaskAlreadyRunningError):
         executor.execute(("duplicate-task", {}))
 
-    assert _get_task_logs_count() == 1
+    assert get_task_logs_count() == 1
 
 
 def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     """Executor blocks active rows when psutil is unavailable."""
-    _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
         session.add(
@@ -525,13 +411,7 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = True
-    config.tasks.block_without_psutil = True
+    config = make_executor_config(check_duplicate=True)
 
     from fast_domain.invoke import task
 
@@ -549,14 +429,13 @@ def test_executor_blocks_without_psutil(monkeypatch: pytest.MonkeyPatch):
     with pytest.raises(TaskAlreadyRunningError):
         executor.execute(("blocked-task", {}))
 
-    assert _get_task_logs_count() == 1
+    assert get_task_logs_count() == 1
 
 
 def test_executor_allows_without_psutil_when_configured(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
     """block_without_psutil=False allows execution with a warning."""
-    _reset_task_logs_table()
 
     with get_reusable_sync_transaction() as session:
         session.add(
@@ -571,13 +450,7 @@ def test_executor_allows_without_psutil_when_configured(
 
     monkeypatch.setattr("fast_domain.invoke.manager.psutil", None)
 
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = True
-    config.tasks.block_without_psutil = False
+    config = make_executor_config(check_duplicate=True, block_without_psutil=False)
 
     from fast_domain.invoke import task
 
@@ -595,17 +468,16 @@ def test_executor_allows_without_psutil_when_configured(
     with caplog.at_level("WARNING"):
         executor.execute(("opt-out-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "opt-out-task"
-    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+    assert log["status"] == TaskStatus.success.value
     assert log["pid"] == os.getpid()
-    assert _get_task_logs_count() == 2
+    assert get_task_logs_count() == 2
     assert any("psutil not installed" in record.message for record in caplog.records)
 
 
 def test_executor_without_collection_config_uses_runtime_config(monkeypatch):
     """Executor falls back to the loaded runtime config when none is attached."""
-    _reset_task_logs_table()
 
     from fast_domain.config import config as runtime_config
 
@@ -636,29 +508,22 @@ def test_executor_without_collection_config_uses_runtime_config(monkeypatch):
     Context()
     executor.execute(("no-config-task", {}))
 
-    log = _get_latest_task_log()
+    log = get_latest_task_log()
     assert log["task_name"] == "no-config-task"
-    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
+    assert log["status"] == TaskStatus.success.value
 
 
 def test_executor_without_task_name():
     """Executor does nothing when no task is requested."""
-    _reset_task_logs_table()
 
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
+    config = make_executor_config()
 
     collection = Collection()
     executor = TrackedExecutor(collection, config=config)
 
     executor.execute()
 
-    assert _get_task_logs_count() == 0
+    assert get_task_logs_count() == 0
 
 
 def test_executor_installs_and_stops_errorlog_capture(monkeypatch):
@@ -670,13 +535,7 @@ def test_executor_installs_and_stops_errorlog_capture(monkeypatch):
         Mock(return_value=logging_capture),
     )
 
-    config = Mock()
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-    config.errorlog = SimpleNamespace(enable=True)
+    config = make_executor_config(errorlog_enable=True)
 
     @task(track=True)
     def sample_task(ctx):
@@ -700,13 +559,7 @@ def test_executor_stops_errorlog_capture_after_task_failure(monkeypatch):
         Mock(return_value=logging_capture),
     )
 
-    config = Mock()
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-    config.errorlog = SimpleNamespace(enable=True)
+    config = make_executor_config(errorlog_enable=True)
 
     @task(track=True)
     def failing_task(ctx):
@@ -724,15 +577,7 @@ def test_executor_stops_errorlog_capture_after_task_failure(monkeypatch):
 
 def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
     from fast_domain.invoke import task
-
-    _reset_error_logs_table()
-    config = Mock()
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-    config.errorlog = ErrorLogConfig(enable=True, flush_interval_seconds=0.01)
+    config = make_executor_config(errorlog=ErrorLogConfig(enable=True, flush_interval_seconds=0.01))
 
     @task(track=True)
     def failing_task(ctx):
@@ -759,17 +604,7 @@ def test_executor_persists_tracked_task_failure_to_error_logs(db_test):
 
 def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
     from fast_domain.invoke import task
-
-    _reset_error_logs_table()
-    _reset_task_logs_table()
-    config = Mock()
-    config.tasks = Mock()
-    config.tasks.enable_tracking = False
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-    config.errorlog = ErrorLogConfig(enable=True, flush_interval_seconds=0.01)
+    config = make_executor_config(enable_tracking=False, errorlog=ErrorLogConfig(enable=True, flush_interval_seconds=0.01))
 
     @task(track=True)
     def failing_task(ctx):
@@ -788,24 +623,16 @@ def test_executor_persists_errorlog_when_tracking_is_disabled(db_test):
         ).all()
 
     assert len(records) == 1
-    assert _get_task_logs_count() == 0
+    assert get_task_logs_count() == 0
 
 
 def test_executor_and_app_share_live_errorlog_capture(db_test, monkeypatch):
     from fast_domain import create_app
     from fast_domain.config import config as app_config
     from fast_domain.invoke import task
-
-    _reset_error_logs_table()
     monkeypatch.setattr(app_config.errorlog, "enable", True)
     monkeypatch.setattr(app_config.errorlog, "flush_interval_seconds", 0.01)
-    config = Mock()
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-    config.errorlog = app_config.errorlog
+    config = make_executor_config(errorlog=app_config.errorlog)
 
     @task
     def server(ctx):

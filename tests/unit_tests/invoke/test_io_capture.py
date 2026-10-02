@@ -10,7 +10,10 @@ from threading import Barrier
 import pytest
 
 from fast_domain.invoke.io_capture import BoundedCaptureWriter, _Tee, capture_io
-from fast_domain.invoke.result_sanitization import truncate_task_message
+from fast_domain.invoke.result_sanitization import (
+    sanitize_task_result,
+    truncate_task_message,
+)
 
 
 class _OriginalStream:
@@ -167,3 +170,15 @@ def test_capture_io_bounds_stdout_and_stderr_independently():
     assert captured.stderr.getvalue().endswith("-tail\n")
     assert len(captured.stdout.getvalue()) == 64
     assert len(captured.stderr.getvalue()) == 64
+
+
+def test_sanitize_task_result_redacts_nested_strings_and_truncates():
+    result = sanitize_task_result(
+        {"token": "secret-token", "nested": {"password": "super-secret"}},
+        max_chars=50,
+    )
+
+    assert result is not None
+    assert result["_truncated"] is True
+    assert "secret-token" not in result["json"]
+    assert "super-secret" not in result["json"]

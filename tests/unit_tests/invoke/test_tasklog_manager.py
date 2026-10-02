@@ -27,30 +27,11 @@ from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.subprocess_runner import mark_task_log_cancelled
 from fast_domain.invoke.tracking import execute_with_task_log
 from fast_domain.redaction import MAX_STORED_TRACEBACK_CHARS
-
-
-def _reset_task_logs_table() -> None:
-    """Reset TaskLog table for testing"""
-    with get_reusable_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-
-
-def _get_latest_task_log() -> Dict[str, object]:
-    """Get the latest TaskLog as a dict"""
-    with get_reusable_sync_transaction() as session:
-        log = session.query(TaskLog).order_by(TaskLog.id.desc()).first()
-        if log is None:
-            return {}
-
-        return {
-            "task_name": log.task_name,
-            "error_type": log.error_type,
-            "message": log.message,
-            "status": log.status,
-            "pid": log.pid,
-            "option_json": log.option_json,
-        }
+from tests.support.invoke import (
+    get_latest_task_log,
+    get_task_logs_count,
+    make_manager,
+)
 
 
 def _get_task_log_datetimes(task_log_id: int) -> Dict[str, Optional[datetime]]:
@@ -65,11 +46,7 @@ def _get_task_log_datetimes(task_log_id: int) -> Dict[str, Optional[datetime]]:
         }
 
 
-def _get_task_logs_count() -> int:
-    """Get total count of TaskLog records"""
-    with get_reusable_sync_transaction() as session:
-        return session.query(TaskLog).count()
-
+pytestmark = pytest.mark.usefixtures("clean_task_logs")
 
 class TestTaskLogDatetimeTimezone:
     """started_at / finished_at がタイムゾーン対応型で定義されていることを確認"""
@@ -90,15 +67,8 @@ class TestTaskLogDatetimeTimezone:
 
     def test_manager_create_sets_started_at_to_utc_aware_datetime(self):
         """manager.create() が started_at に UTC aware datetime を書き込むこと"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         before = datetime.now(timezone.utc)
         task_log_id = manager.create("test_task")
@@ -117,15 +87,8 @@ class TestTaskLogDatetimeTimezone:
 
     def test_manager_finalize_sets_finished_at_to_utc_aware_datetime(self):
         """manager.finalize() が finished_at に UTC aware datetime を書き込むこと"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
 
@@ -149,22 +112,15 @@ class TestTaskLogManagerCreate:
 
     def test_create_basic(self):
         """Create a basic TaskLog"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
 
         assert isinstance(task_log_id, int)
         assert task_log_id > 0
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["task_name"] == "test_task"
         assert log["status"] == TaskStatus.running.value
         assert log["error_type"] == ""
@@ -172,7 +128,7 @@ class TestTaskLogManagerCreate:
     def test_create_propagates_operational_error_without_retry_or_ddl(
         self, monkeypatch
     ):
-        manager = TaskLogManager({"check_duplicate": False})
+        manager = make_manager()
         operational_error = OperationalError(
             "INSERT INTO task_logs", {}, Exception("database is locked")
         )
@@ -190,39 +146,25 @@ class TestTaskLogManagerCreate:
 
     def test_create_duplicate_check_disabled(self):
         """Create should not check for duplicates when check_duplicate=False"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,  # Disabled
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        # Disabled
+        manager = make_manager(check_duplicate=False)
 
         # Create first task
         manager.create("test_task")
         # Create second task with same name (should not raise)
         manager.create("test_task")
 
-        assert _get_task_logs_count() == 2
+        assert get_task_logs_count() == 2
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_create_blocks_another_task_using_the_same_resource(self, mock_psutil):
-        _reset_task_logs_table()
         mock_process = MagicMock()
         mock_process.is_running.return_value = True
         mock_psutil.Process.return_value = mock_process
         mock_psutil.NoSuchProcess = ProcessLookupError
 
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": False,
-                "block_without_psutil": True,
-            }
-        )
+        manager = make_manager()
 
         manager.create("login", resource_keys=("browser-profile",))
 
@@ -231,18 +173,10 @@ class TestTaskLogManagerCreate:
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_create_releases_stale_resource_holder(self, mock_psutil):
-        _reset_task_logs_table()
         mock_psutil.Process.side_effect = ProcessLookupError
         mock_psutil.NoSuchProcess = ProcessLookupError
 
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": False,
-                "block_without_psutil": True,
-            }
-        )
+        manager = make_manager()
 
         old_id = manager.create("login", resource_keys=("browser-profile",))
         new_id = manager.create("crawl", resource_keys=("browser-profile",))
@@ -255,15 +189,8 @@ class TestTaskLogManagerCreate:
 
     def test_create_duplicate_check_enabled_same_task_completes(self):
         """Create allows same task after the previous log is finalized"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
 
         # Create first task and finalize it
         task_log_id = manager.create("test_task")
@@ -273,7 +200,7 @@ class TestTaskLogManagerCreate:
         task_log_id2 = manager.create("test_task")
 
         assert task_log_id != task_log_id2
-        assert _get_task_logs_count() == 2
+        assert get_task_logs_count() == 2
 
         # Verify first one is not running
         with get_reusable_sync_transaction() as session:
@@ -283,14 +210,6 @@ class TestTaskLogManagerCreate:
     @patch("fast_domain.invoke.manager.psutil")
     def test_create_duplicate_check_enabled_running_with_psutil(self, mock_psutil):
         """Create should raise if task is already running (with psutil)"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
 
         # Mock psutil to return a running process
         mock_process = MagicMock()
@@ -298,7 +217,7 @@ class TestTaskLogManagerCreate:
         mock_psutil.Process.return_value = mock_process
         mock_psutil.NoSuchProcess = ProcessLookupError
 
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
 
         # Create first task
         manager.create("test_task")
@@ -310,15 +229,9 @@ class TestTaskLogManagerCreate:
     @patch("fast_domain.invoke.manager.psutil", None)
     def test_create_duplicate_check_enabled_no_psutil_block_true(self):
         """Create should raise when psutil not available and block_without_psutil=True"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,  # Should block
-        }
-        manager = TaskLogManager(settings)
+        # Should block
+        manager = make_manager(check_duplicate=True)
 
         # Create first task
         manager.create("test_task")
@@ -330,15 +243,9 @@ class TestTaskLogManagerCreate:
     @patch("fast_domain.invoke.manager.psutil", None)
     def test_create_duplicate_check_enabled_no_psutil_block_false(self, caplog):
         """Create should warn but succeed when psutil not available and block_without_psutil=False"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": False,  # Should not block
-        }
-        manager = TaskLogManager(settings)
+        # Should not block
+        manager = make_manager(check_duplicate=True, block_without_psutil=False)
 
         # Create first task
         manager.create("test_task")
@@ -347,14 +254,13 @@ class TestTaskLogManagerCreate:
         task_log_id2 = manager.create("test_task")
 
         assert isinstance(task_log_id2, int)
-        assert _get_task_logs_count() == 2
+        assert get_task_logs_count() == 2
 
     @patch("fast_domain.invoke.manager.psutil")
     def test_create_duplicate_check_blocks_active_log_without_pid_or_arq_job_id(
         self, mock_psutil
     ):
         """Create should block active logs whose owner cannot be verified."""
-        _reset_task_logs_table()
 
         with get_reusable_sync_transaction() as session:
             session.add(
@@ -368,27 +274,28 @@ class TestTaskLogManagerCreate:
                 )
             )
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
 
         with pytest.raises(TaskAlreadyRunningError, match="no pid or arq_job_id"):
             manager.create("orphaned_task")
 
         assert mock_psutil.Process.call_count == 0
-        assert _get_task_logs_count() == 1
+        assert get_task_logs_count() == 1
 
-    def test_create_duplicate_check_finalizes_stale_arq_log_and_creates_new(
+    @pytest.mark.parametrize(
+        ("pid", "arq_status"),
+        [
+            pytest.param(0, "not_found", id="missing-pid"),
+            pytest.param(4_000_000, "complete", id="completed-job"),
+            pytest.param(4_000_000, "not_found", id="dead-pid"),
+        ],
+    )
+    def test_create_finalizes_stale_arq_log_and_creates_new(
         self,
         monkeypatch,
+        pid,
+        arq_status,
     ):
-        """A missing arq job should not permanently block a new enqueue."""
-        _reset_task_logs_table()
-
         with get_reusable_sync_transaction() as session:
             session.add(
                 TaskLog(
@@ -396,32 +303,26 @@ class TestTaskLogManagerCreate:
                     status=TaskStatus.running.value,
                     error_type="",
                     message="",
-                    pid=0,
-                    arq_job_id="missing-job",
+                    pid=pid,
+                    arq_job_id="stale-job",
                 )
             )
 
         monkeypatch.setattr(
             "fast_domain.invoke.manager.get_arq_job_statuses",
-            lambda arq_job_ids: {arq_job_id: "not_found" for arq_job_id in arq_job_ids},
+            lambda arq_job_ids: {arq_job_id: arq_status for arq_job_id in arq_job_ids},
         )
+        process = MagicMock(side_effect=ProcessLookupError)
+        monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
 
-        new_task_log_id = manager.create(
-            "arq_task",
-            status=TaskStatus.queued.value,
-        )
+        new_task_log_id = manager.create("arq_task", status=TaskStatus.queued.value)
 
-        assert _get_task_logs_count() == 2
+        process.assert_not_called()
+        assert get_task_logs_count() == 2
         with get_reusable_sync_transaction() as session:
-            old_log = session.query(TaskLog).filter_by(arq_job_id="missing-job").one()
+            old_log = session.query(TaskLog).filter_by(arq_job_id="stale-job").one()
             new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
 
             assert old_log.status == TaskStatus.error.value
@@ -435,7 +336,6 @@ class TestTaskLogManagerCreate:
         mock_psutil,
     ):
         """A missing process should not permanently block a new task."""
-        _reset_task_logs_table()
 
         with get_reusable_sync_transaction() as session:
             session.add(
@@ -452,17 +352,11 @@ class TestTaskLogManagerCreate:
         mock_psutil.Process.side_effect = ProcessLookupError
         mock_psutil.NoSuchProcess = ProcessLookupError
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
 
         new_task_log_id = manager.create("stale_process_task")
 
-        assert _get_task_logs_count() == 2
+        assert get_task_logs_count() == 2
         with get_reusable_sync_transaction() as session:
             old_log = session.query(TaskLog).filter_by(pid=12345).one()
             new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
@@ -474,54 +368,21 @@ class TestTaskLogManagerCreate:
             assert "12345" in old_log.message
             assert new_log.status == TaskStatus.running.value
 
-    def test_create_duplicate_check_blocks_live_arq_log(self, monkeypatch):
-        """A queued arq job should still block duplicate enqueue."""
-        _reset_task_logs_table()
-
-        with get_reusable_sync_transaction() as session:
-            session.add(
-                TaskLog(
-                    task_name="arq_task",
-                    status=TaskStatus.queued.value,
-                    error_type="",
-                    message="",
-                    pid=0,
-                    arq_job_id="queued-job",
-                )
-            )
-
-        monkeypatch.setattr(
-            "fast_domain.invoke.manager.get_arq_job_statuses",
-            lambda arq_job_ids: {arq_job_id: "queued" for arq_job_id in arq_job_ids},
-        )
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        with pytest.raises(TaskAlreadyRunningError, match="queued-job"):
-            manager.create("arq_task", status=TaskStatus.queued.value)
-
-        assert _get_task_logs_count() == 1
-        with get_reusable_sync_transaction() as session:
-            log = session.query(TaskLog).filter_by(arq_job_id="queued-job").one()
-            assert log.status == TaskStatus.queued.value
-            assert log.finished_at is None
-
-    @pytest.mark.parametrize("arq_status", ["queued", "in_progress", "deferred"])
-    @pytest.mark.parametrize("use_resource_guard", [False, True])
-    def test_create_uses_arq_status_when_pid_is_dead(
+    @pytest.mark.parametrize(
+        "arq_status",
+        ["queued", "in_progress", "deferred"],
+        ids=["queued", "in-progress", "deferred"],
+    )
+    @pytest.mark.parametrize("use_resource_guard", [False, True], ids=["task", "resource"])
+    @pytest.mark.parametrize("pid", [0, 4_000_000], ids=["missing-pid", "dead-pid"])
+    def test_create_uses_arq_status_to_determine_task_liveness(
         self,
         monkeypatch,
         arq_status,
         use_resource_guard,
+        pid,
     ):
         """An arq job status remains authoritative when the recorded PID is dead."""
-        _reset_task_logs_table()
         resource_keys = ["shared-resource"] if use_resource_guard else []
 
         with get_reusable_sync_transaction() as session:
@@ -531,7 +392,7 @@ class TestTaskLogManagerCreate:
                     status=TaskStatus.queued.value,
                     error_type="",
                     message="",
-                    pid=4_000_000,
+                    pid=pid,
                     arq_job_id="active-job",
                     resource_keys=resource_keys,
                 )
@@ -543,79 +404,23 @@ class TestTaskLogManagerCreate:
         )
         process = MagicMock(side_effect=ProcessLookupError)
         monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": not use_resource_guard,
-                "block_without_psutil": True,
-            }
-        )
+        manager = make_manager(check_duplicate=not use_resource_guard)
 
-        with pytest.raises(TaskAlreadyRunningError):
+        with pytest.raises(TaskAlreadyRunningError, match="active-job"):
             manager.create(
                 "replacement_task" if use_resource_guard else "arq_task",
                 resource_keys=("shared-resource",) if use_resource_guard else (),
             )
 
         process.assert_not_called()
-        assert _get_task_logs_count() == 1
+        assert get_task_logs_count() == 1
         with get_reusable_sync_transaction() as session:
             log = session.query(TaskLog).filter_by(arq_job_id="active-job").one()
             assert log.status == TaskStatus.queued.value
             assert log.finished_at is None
 
-    @pytest.mark.parametrize("arq_status", ["complete", "not_found"])
-    def test_create_finalizes_stale_arq_log_when_pid_is_dead(
-        self,
-        monkeypatch,
-        arq_status,
-    ):
-        """A finished or missing arq job is stale even when its PID is dead."""
-        _reset_task_logs_table()
-
-        with get_reusable_sync_transaction() as session:
-            session.add(
-                TaskLog(
-                    task_name="arq_task",
-                    status=TaskStatus.running.value,
-                    error_type="",
-                    message="",
-                    pid=4_000_000,
-                    arq_job_id="stale-job",
-                )
-            )
-
-        monkeypatch.setattr(
-            "fast_domain.invoke.manager.get_arq_job_statuses",
-            lambda arq_job_ids: {arq_job_id: arq_status for arq_job_id in arq_job_ids},
-        )
-        process = MagicMock(side_effect=ProcessLookupError)
-        monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": True,
-                "block_without_psutil": True,
-            }
-        )
-
-        new_task_log_id = manager.create("arq_task", status=TaskStatus.queued.value)
-
-        process.assert_not_called()
-        assert _get_task_logs_count() == 2
-        with get_reusable_sync_transaction() as session:
-            old_log = session.query(TaskLog).filter_by(arq_job_id="stale-job").one()
-            new_log = session.query(TaskLog).filter_by(id=new_task_log_id).one()
-            assert old_log.status == TaskStatus.error.value
-            assert old_log.error_type == "StaleArqJob"
-            assert old_log.finished_at is not None
-            assert new_log.status == TaskStatus.queued.value
-
     def test_create_keeps_arq_log_active_when_redis_status_is_unavailable(self, monkeypatch):
         """A failed Redis status lookup must not stale an arq TaskLog."""
-        _reset_task_logs_table()
 
         with get_reusable_sync_transaction() as session:
             session.add(
@@ -635,20 +440,13 @@ class TestTaskLogManagerCreate:
         )
         process = MagicMock(side_effect=ProcessLookupError)
         monkeypatch.setattr("fast_domain.invoke.manager.psutil.Process", process)
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": True,
-                "block_without_psutil": True,
-            }
-        )
+        manager = make_manager(check_duplicate=True)
 
         with pytest.raises(TaskAlreadyRunningError, match="unavailable-job"):
             manager.create("arq_task")
 
         process.assert_not_called()
-        assert _get_task_logs_count() == 1
+        assert get_task_logs_count() == 1
         with get_reusable_sync_transaction() as session:
             log = session.query(TaskLog).filter_by(arq_job_id="unavailable-job").one()
             assert log.status == TaskStatus.running.value
@@ -685,13 +483,7 @@ class TestTaskLogManagerCreate:
             staticmethod(session_scope),
         )
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(check_duplicate=True)
         start = Event()
 
         def create_racing_task():
@@ -716,7 +508,7 @@ class TestTaskLogManagerCreate:
         assert len(logs) == 1
         assert log_statuses == [TaskStatus.running.value]
 
-    @pytest.mark.parametrize("guard_kind", ["task", "resource"])
+    @pytest.mark.parametrize("guard_kind", ["task", "resource"], ids=["task", "resource"])
     def test_concurrent_create_holds_duplicate_guard_through_commit(
         self,
         monkeypatch,
@@ -809,14 +601,7 @@ class TestTaskLogManagerCreate:
             resource_keys = ("serialized-resource",)
             check_duplicate = False
 
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "enable_message_logging": True,
-                "check_duplicate": check_duplicate,
-                "block_without_psutil": True,
-            }
-        )
+        manager = make_manager(check_duplicate=check_duplicate)
 
         original_insert = TaskLogManager._insert_task_log
 
@@ -904,161 +689,111 @@ class TestTaskLogManagerCreate:
 class TestTaskLogManagerUpdateSuccess:
     """Test TaskLogManager.update_success() method"""
 
-    def test_update_success_basic(self):
-        """Update TaskLog on success"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
+    @pytest.mark.parametrize(
+        "outcome",
+        [pytest.param("success", id="success"), pytest.param("error", id="error")],
+    )
+    def test_update_redacts_sensitive_message_values(self, outcome):
+        manager = make_manager()
         task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "Task output message")
+        message = "password=super-secret Authorization: Bearer secret-token"
 
-        log = _get_latest_task_log()
-        assert log["message"] == "Task output message"
-        assert log["error_type"] == ""
+        if outcome == "success":
+            manager.update_success(task_log_id, message)
+        else:
+            try:
+                raise ValueError("Test error message")
+            except ValueError as error:
+                manager.update_error(task_log_id, error, message)
 
-    def test_update_success_empty_message(self):
-        """Update should not update if message is empty"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "")
-
-        log = _get_latest_task_log()
-        assert log["message"] == ""
-
-    def test_update_success_message_logging_disabled(self):
-        """Update should not update message when enable_message_logging=False"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": False,  # Disabled
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "Task output message")
-
-        log = _get_latest_task_log()
-        assert log["message"] == ""
-
-    def test_update_success_redacts_sensitive_message_values(self):
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(
-            task_log_id,
-            "password=super-secret Authorization: Bearer secret-token",
-        )
-
-        stored_message = _get_latest_task_log()["message"]
+        stored_message = get_latest_task_log()["message"]
         assert "super-secret" not in stored_message
         assert "secret-token" not in stored_message
         assert "password=[REDACTED]" in stored_message
         assert "Authorization: Bearer [REDACTED]" in stored_message
 
+    def test_update_success_basic(self):
+        """Update TaskLog on success"""
+
+        manager = make_manager()
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "Task output message")
+
+        log = get_latest_task_log()
+        assert log["message"] == "Task output message"
+        assert log["error_type"] == ""
+
+    def test_update_success_empty_message(self):
+        """Update should not update if message is empty"""
+
+        manager = make_manager()
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "")
+
+        log = get_latest_task_log()
+        assert log["message"] == ""
+
+    def test_update_success_message_logging_disabled(self):
+        """Update should not update message when enable_message_logging=False"""
+
+        # Disabled
+        manager = make_manager(
+            enable_message_logging=False,
+            check_duplicate=False,
+        )
+
+        task_log_id = manager.create("test_task")
+        manager.update_success(task_log_id, "Task output message")
+
+        log = get_latest_task_log()
+        assert log["message"] == ""
+
     def test_update_success_truncates_oversized_message_with_marker(self):
         """Oversized output should be capped before storage."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "max_stored_message_chars": 64,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(max_stored_message_chars=64)
         message = "head-" + ("x" * 100) + "-tail"
 
         task_log_id = manager.create("test_task")
         manager.update_success(task_log_id, message)
 
-        stored_message = _get_latest_task_log()["message"]
+        stored_message = get_latest_task_log()["message"]
         assert len(stored_message) == 64
         assert MESSAGE_TRUNCATED_MARKER in stored_message
         assert stored_message.startswith("head-")
         assert stored_message.endswith("-tail")
         assert stored_message != message
 
-    def test_update_success_uses_default_message_cap(self):
-        """The default cap should be applied when settings omit an override."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+    @pytest.mark.parametrize(
+        "max_stored_message_chars",
+        [
+            pytest.param(None, id="default-setting"),
+            pytest.param(object(), id="invalid-setting"),
+        ],
+    )
+    def test_update_success_uses_default_message_cap(self, max_stored_message_chars):
+        """Missing and invalid cap settings should use the default."""
+        manager = (
+            make_manager()
+            if max_stored_message_chars is None
+            else make_manager(max_stored_message_chars=max_stored_message_chars)
+        )
         message = "x" * (DEFAULT_MAX_STORED_MESSAGE_CHARS + 1)
 
         task_log_id = manager.create("test_task")
         manager.update_success(task_log_id, message)
 
-        stored_message = _get_latest_task_log()["message"]
-        assert len(stored_message) == DEFAULT_MAX_STORED_MESSAGE_CHARS
-        assert MESSAGE_TRUNCATED_MARKER in stored_message
-
-    def test_update_success_uses_default_message_cap_for_invalid_setting(self):
-        """Invalid cap settings should fall back to the default."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "max_stored_message_chars": object(),
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-        message = "x" * (DEFAULT_MAX_STORED_MESSAGE_CHARS + 1)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, message)
-
-        stored_message = _get_latest_task_log()["message"]
+        stored_message = get_latest_task_log()["message"]
         assert manager.max_stored_message_chars == DEFAULT_MAX_STORED_MESSAGE_CHARS
         assert len(stored_message) == DEFAULT_MAX_STORED_MESSAGE_CHARS
         assert MESSAGE_TRUNCATED_MARKER in stored_message
 
     def test_update_success_persists_dict_result(self):
         """A successful mapping return value should be stored in option_json."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": False,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(enable_message_logging=False)
 
         task_log_id = manager.create("test_task")
         manager.update_success(
@@ -1071,7 +806,7 @@ class TestTaskLogManagerUpdateSuccess:
             },
         )
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["message"] == ""
         assert log["option_json"]["result"] == {
             "processed": 2,
@@ -1081,80 +816,59 @@ class TestTaskLogManagerUpdateSuccess:
 
     def test_update_success_persists_to_dict_result(self):
         """A successful object with to_dict() should be stored as a mapping."""
-        _reset_task_logs_table()
 
         class ResultSummary:
             def to_dict(self):
                 return {"processed": 1, "errors": 0}
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
         manager.update_success(task_log_id, "", result=ResultSummary())
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["option_json"]["result"] == {"processed": 1, "errors": 0}
 
-    def test_update_success_ignores_non_mapping_result(self):
-        """Non-mapping return values should not populate option_json."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "", result=["not", "a", "mapping"])
-
-        log = _get_latest_task_log()
-        assert log["option_json"] is None
-
-    def test_update_success_ignores_non_json_serializable_result(self):
-        """Mappings that cannot be serialized as JSON should be ignored."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "", result={"bad": object()})
-
-        log = _get_latest_task_log()
-        assert log["option_json"] is None
-
-    def test_update_success_truncates_oversized_result(self):
-        """Oversized structured results should be capped before storage."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "max_stored_message_chars": 128,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-        result = {"payload": "head-" + ("x" * 200) + "-tail"}
+    @pytest.mark.parametrize(
+        ("result", "max_stored_message_chars"),
+        [
+            pytest.param(
+                ["not", "a", "mapping"],
+                None,
+                id="non-mapping",
+            ),
+            pytest.param(
+                {"bad": object()},
+                None,
+                id="not-json-serializable",
+            ),
+            pytest.param(
+                {"payload": "head-" + ("x" * 200) + "-tail"},
+                128,
+                id="oversized-result",
+            ),
+        ],
+    )
+    def test_update_success_handles_structured_results(
+        self,
+        result,
+        max_stored_message_chars,
+    ):
+        manager = (
+            make_manager()
+            if max_stored_message_chars is None
+            else make_manager(max_stored_message_chars=max_stored_message_chars)
+        )
 
         task_log_id = manager.create("test_task")
         manager.update_success(task_log_id, "", result=result)
 
-        stored_result = _get_latest_task_log()["option_json"]["result"]
+        option_json = get_latest_task_log()["option_json"]
+        if max_stored_message_chars is None:
+            assert option_json is None
+            return
+
+        stored_result = option_json["result"]
         stored_json = json.dumps(
             stored_result,
             ensure_ascii=False,
@@ -1167,13 +881,7 @@ class TestTaskLogManagerUpdateSuccess:
 
 class TestTaskLogManagerExecutionMetadata:
     def test_async_cancellation_marker_survives_child_finalization(self):
-        _reset_task_logs_table()
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
 
         async def cancel_body():
             raise asyncio.CancelledError
@@ -1216,14 +924,7 @@ class TestTaskLogManagerExecutionMetadata:
             assert log.to_dict()["has_error"] is False
 
     def test_records_output_truncation_metadata(self):
-        _reset_task_logs_table()
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "max_stored_message_chars": 64,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager(max_stored_message_chars=64)
         task_log_id = manager.create("test_task")
 
         manager.record_output_truncation(
@@ -1232,62 +933,44 @@ class TestTaskLogManagerExecutionMetadata:
             stderr_truncated=False,
         )
 
-        assert _get_latest_task_log()["option_json"]["output_truncation"] == {
+        assert get_latest_task_log()["option_json"]["output_truncation"] == {
             "max_chars_per_stream": 64,
             "stdout": True,
             "stderr": False,
         }
 
     def test_records_timeout_metadata(self):
-        _reset_task_logs_table()
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
         task_log_id = manager.create("test_task")
 
         manager.record_timeout(task_log_id, 12.5)
 
-        assert _get_latest_task_log()["option_json"]["timeout"] == {
+        assert get_latest_task_log()["option_json"]["timeout"] == {
             "timed_out": True,
             "timeout_seconds": 12.5,
         }
 
     def test_records_cancellation_metadata_without_declared_timeout(self):
         """タイムアウト未宣言のタスクでもキャンセルマーカーは書き込まれる"""
-        _reset_task_logs_table()
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
         task_log_id = manager.create("test_task")
 
         manager.record_cancellation(task_log_id, timed_out=False)
 
-        assert _get_latest_task_log()["option_json"]["cancellation"] == {
+        assert get_latest_task_log()["option_json"]["cancellation"] == {
             "cancelled": True,
             "timed_out": False,
         }
 
     def test_records_cancellation_metadata_alongside_timeout_metadata(self):
         """TimeoutError 経由のキャンセルは timeout ペイロードと共存する"""
-        _reset_task_logs_table()
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
         task_log_id = manager.create("test_task")
 
         manager.record_timeout(task_log_id, 12.5)
         manager.record_cancellation(task_log_id, timed_out=True)
 
-        option_json = _get_latest_task_log()["option_json"]
+        option_json = get_latest_task_log()["option_json"]
         assert option_json["timeout"] == {
             "timed_out": True,
             "timeout_seconds": 12.5,
@@ -1299,7 +982,6 @@ class TestTaskLogManagerExecutionMetadata:
 
     def test_record_cancellation_does_not_clobber_cancel_delivery_lag(self):
         """cancel_delivery_lag ペイロードを上書きせず併存させる"""
-        _reset_task_logs_table()
         base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -1314,12 +996,7 @@ class TestTaskLogManagerExecutionMetadata:
             session.flush()
             task_log_id = log.id
 
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
 
         manager.record_cancel_delivery_lag(
             task_log_id,
@@ -1329,7 +1006,7 @@ class TestTaskLogManagerExecutionMetadata:
         )
         manager.record_cancellation(task_log_id, timed_out=False)
 
-        option_json = _get_latest_task_log()["option_json"]
+        option_json = get_latest_task_log()["option_json"]
         assert option_json[CANCEL_DELIVERY_LAG_OPTION_KEY]["elapsed_seconds"] == 343.0
         assert option_json["cancellation"] == {
             "cancelled": True,
@@ -1337,7 +1014,6 @@ class TestTaskLogManagerExecutionMetadata:
         }
 
     def test_record_cancel_delivery_lag_accepts_naive_observed_at_as_utc(self):
-        _reset_task_logs_table()
         base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -1352,12 +1028,7 @@ class TestTaskLogManagerExecutionMetadata:
             session.flush()
             task_log_id = log.id
 
-        manager = TaskLogManager(
-            {
-                "enable_tracking": True,
-                "check_duplicate": False,
-            }
-        )
+        manager = make_manager()
 
         manager.record_cancel_delivery_lag(
             task_log_id,
@@ -1366,7 +1037,7 @@ class TestTaskLogManagerExecutionMetadata:
             observed_at=datetime(2026, 7, 1, 9, 5, 43),
         )
 
-        payload = _get_latest_task_log()["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
+        payload = get_latest_task_log()["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
         assert payload["elapsed_seconds"] == 343.0
 
 
@@ -1375,15 +1046,8 @@ class TestTaskLogManagerUpdateError:
 
     def test_update_error_basic(self):
         """Update TaskLog on error"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
 
@@ -1392,7 +1056,7 @@ class TestTaskLogManagerUpdateError:
         except ValueError as e:
             manager.update_error(task_log_id, e, "Task output with error")
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["error_type"] == "ValueError"
         assert log["message"] == "Task output with error"
         assert log["option_json"] is not None
@@ -1400,15 +1064,12 @@ class TestTaskLogManagerUpdateError:
 
     def test_update_error_message_logging_disabled(self):
         """Update should not save message when enable_message_logging=False"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": False,  # Disabled
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        # Disabled
+        manager = make_manager(
+            enable_message_logging=False,
+            check_duplicate=False,
+        )
 
         task_log_id = manager.create("test_task")
 
@@ -1417,7 +1078,7 @@ class TestTaskLogManagerUpdateError:
         except ValueError as e:
             manager.update_error(task_log_id, e, "Task output with error")
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["error_type"] == "ValueError"
         assert log["message"] == ""  # Message should be empty
         assert log["option_json"] is not None
@@ -1425,16 +1086,8 @@ class TestTaskLogManagerUpdateError:
 
     def test_update_error_truncates_oversized_message_with_marker(self):
         """Error output should be capped before storage."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "max_stored_message_chars": 64,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager(max_stored_message_chars=64)
         message = "head-" + ("x" * 100) + "-tail"
         task_log_id = manager.create("test_task")
 
@@ -1443,50 +1096,16 @@ class TestTaskLogManagerUpdateError:
         except ValueError as e:
             manager.update_error(task_log_id, e, message)
 
-        stored_message = _get_latest_task_log()["message"]
+        stored_message = get_latest_task_log()["message"]
         assert len(stored_message) == 64
         assert MESSAGE_TRUNCATED_MARKER in stored_message
         assert stored_message.startswith("head-")
         assert stored_message.endswith("-tail")
 
-    def test_update_error_redacts_sensitive_message_values(self):
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-        task_log_id = manager.create("test_task")
-
-        try:
-            raise ValueError("Test error message")
-        except ValueError as e:
-            manager.update_error(
-                task_log_id,
-                e,
-                "password=super-secret Authorization: Bearer secret-token",
-            )
-
-        stored_message = _get_latest_task_log()["message"]
-        assert "super-secret" not in stored_message
-        assert "secret-token" not in stored_message
-        assert "password=[REDACTED]" in stored_message
-        assert "Authorization: Bearer [REDACTED]" in stored_message
-
     def test_update_error_preserves_existing_option_json(self):
         """Update error should preserve existing option_json"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task", option_json={"attempt": 2})
 
@@ -1497,7 +1116,7 @@ class TestTaskLogManagerUpdateError:
             manager.update_error(task_log_id, e, "Output")
 
         # Verify traceback was saved
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert "traceback" in log["option_json"]
         assert log["option_json"]["attempt"] == 2
         traceback_content = log["option_json"]["traceback"]
@@ -1506,15 +1125,8 @@ class TestTaskLogManagerUpdateError:
         assert "ValueError: Test error" in traceback_content
 
     def test_update_error_redacts_sensitive_traceback_values(self):
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
         task_log_id = manager.create("test_task")
 
         try:
@@ -1525,22 +1137,15 @@ class TestTaskLogManagerUpdateError:
         except RuntimeError as e:
             manager.update_error(task_log_id, e, "Output")
 
-        traceback_content = _get_latest_task_log()["option_json"]["traceback"]
+        traceback_content = get_latest_task_log()["option_json"]["traceback"]
         assert "secret-token" not in traceback_content
         assert "super-secret" not in traceback_content
         assert "abc123" not in traceback_content
         assert "[REDACTED]" in traceback_content
 
     def test_update_error_truncates_traceback(self, monkeypatch):
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
         task_log_id = manager.create("test_task")
         monkeypatch.setattr(
             "fast_domain.invoke.manager.traceback.format_exc",
@@ -1549,7 +1154,7 @@ class TestTaskLogManagerUpdateError:
 
         manager.update_error(task_log_id, RuntimeError("boom"), "Output")
 
-        traceback_content = _get_latest_task_log()["option_json"]["traceback"]
+        traceback_content = get_latest_task_log()["option_json"]["traceback"]
         assert len(traceback_content) == MAX_STORED_TRACEBACK_CHARS
         assert traceback_content.endswith("...[traceback truncated]")
 
@@ -1557,7 +1162,6 @@ class TestTaskLogManagerUpdateError:
         self,
         caplog,
     ):
-        _reset_task_logs_table()
         base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -1572,13 +1176,7 @@ class TestTaskLogManagerUpdateError:
             session.flush()
             task_log_id = log.id
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         with caplog.at_level("WARNING", logger="fast_domain.invoke.manager"):
             manager.record_cancel_delivery_lag(
@@ -1588,7 +1186,7 @@ class TestTaskLogManagerUpdateError:
                 observed_at=base + timedelta(seconds=831),
             )
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         payload = log["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
         assert payload == {
             "exception_type": "TimeoutError",
@@ -1602,7 +1200,6 @@ class TestTaskLogManagerUpdateError:
         assert "worker event loop may be starved" in caplog.text
 
     def test_record_cancel_delivery_lag_suppresses_ordinary_jitter(self, caplog):
-        _reset_task_logs_table()
         base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -1617,13 +1214,7 @@ class TestTaskLogManagerUpdateError:
             session.flush()
             task_log_id = log.id
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         with caplog.at_level("WARNING", logger="fast_domain.invoke.manager"):
             manager.record_cancel_delivery_lag(
@@ -1633,7 +1224,7 @@ class TestTaskLogManagerUpdateError:
                 observed_at=base + timedelta(seconds=343),
             )
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         payload = log["option_json"][CANCEL_DELIVERY_LAG_OPTION_KEY]
         assert payload["elapsed_seconds"] == 343.0
         assert payload["late_seconds"] == 43.0
@@ -1644,15 +1235,8 @@ class TestTaskLogManagerUpdateError:
 
 class TestTaskLogManagerSetArqJobId:
     def test_set_arq_job_id_updates_task_log(self):
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
         task_log_id = manager.create("test_task", status=TaskStatus.queued.value)
 
         manager.set_arq_job_id(task_log_id, "job-123")
@@ -1667,79 +1251,48 @@ class TestTaskLogManagerFinalize:
 
     def test_finalize_basic(self):
         """Finalize should set a terminal status"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
-        assert _get_latest_task_log()["status"] == TaskStatus.running.value
+        assert get_latest_task_log()["status"] == TaskStatus.running.value
 
         manager.finalize(task_log_id)
-        assert _get_latest_task_log()["status"] not in {
-            TaskStatus.queued.value,
-            TaskStatus.running.value,
-        }
+        assert get_latest_task_log()["status"] == TaskStatus.success.value
 
     def test_finalize_nonexistent_log(self):
         """Finalize should handle nonexistent log gracefully"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         # Should not raise
         manager.finalize(999)
-        assert _get_task_logs_count() == 0
+        assert get_task_logs_count() == 0
 
     def test_finalize_does_not_overwrite_terminal_error_with_success(self):
         """既に error 確定した TaskLog は success に戻さない"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
         manager.finalize(task_log_id, status=TaskStatus.error.value)
         manager.update_success(task_log_id, "late success output")
         manager.finalize(task_log_id)
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["status"] == TaskStatus.error.value
         assert log["message"] != "late success output"
 
     def test_mark_running_does_not_reopen_terminal_error(self):
         """終端状態の TaskLog は running に戻さない"""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("test_task")
         manager.finalize(task_log_id, status=TaskStatus.error.value)
         manager.mark_running(task_log_id)
 
-        log = _get_latest_task_log()
+        log = get_latest_task_log()
         assert log["status"] == TaskStatus.error.value
 
 
@@ -1748,15 +1301,8 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     def test_get_running_task_names_returns_only_running_tasks(self):
         """Only active TaskLog rows should be returned."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         running_task_id = manager.create("running_task")
         finished_task_id = manager.create("finished_task")
@@ -1771,15 +1317,8 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     def test_get_running_task_names_returns_empty_when_all_tasks_finished(self):
         """No task names should be returned when all logs are finalized."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         task_log_id = manager.create("finished_task")
         manager.finalize(task_log_id)
@@ -1791,15 +1330,8 @@ class TestTaskLogManagerGetRunningTaskNames:
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_clears_stale_records_via_psutil(self, mock_psutil):
         """Stale active records whose process is no longer alive are cleaned up."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         # Create a task log but do NOT finalize it (simulates a crashed process)
         manager.create("stale_task")
@@ -1818,7 +1350,7 @@ class TestTaskLogManagerGetRunningTaskNames:
             from fast_domain.invoke.models import TaskLog as TL
 
             log = session.query(TL).filter_by(task_name="stale_task").first()
-            assert log.status not in {TaskStatus.queued.value, TaskStatus.running.value}
+            assert log.status == TaskStatus.error.value
             assert log.error_type == "StaleTaskProcess"
             assert "stale_task" in log.message
             assert str(log.pid) in log.message
@@ -1826,15 +1358,8 @@ class TestTaskLogManagerGetRunningTaskNames:
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_keeps_alive_processes(self, mock_psutil):
         """Tasks whose process is confirmed alive are returned as running."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         manager.create("alive_task")
 
@@ -1851,15 +1376,8 @@ class TestTaskLogManagerGetRunningTaskNames:
     @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_checks_latest_per_task_only(self, mock_psutil):
         """When a task has multiple running logs, only the latest one is checked."""
-        _reset_task_logs_table()
 
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
+        manager = make_manager()
 
         # Same task name twice -> two running rows in DB
         manager.create("same_task")
@@ -1877,7 +1395,6 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     def test_get_running_task_names_finalizes_stale_arq_log(self, monkeypatch):
         """Missing arq jobs should be omitted and finalized."""
-        _reset_task_logs_table()
 
         with get_reusable_sync_transaction() as session:
             session.add(
@@ -1906,7 +1423,6 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     def test_get_running_task_names_keeps_live_arq_log(self, monkeypatch):
         """Queued arq jobs should still be reported as running."""
-        _reset_task_logs_table()
 
         with get_reusable_sync_transaction() as session:
             session.add(
@@ -1935,7 +1451,6 @@ class TestTaskLogManagerGetRunningTaskNames:
 
     def test_get_running_task_names_finalizes_arq_log_past_its_timeout(self, monkeypatch):
         """ARQ logs past their path-specific timeout are finalized."""
-        _reset_task_logs_table()
         now = datetime.now(timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -1971,7 +1486,6 @@ class TestTaskLogManagerGetRunningTaskNames:
     def test_get_running_task_names_pid_probes_live_cli_log_past_arq_timeout(
         self, mock_psutil
     ):
-        _reset_task_logs_table()
         now = datetime.now(timezone.utc)
 
         with get_reusable_sync_transaction() as session:
@@ -2005,7 +1519,6 @@ class TestTaskLogManagerGetRunningTaskNames:
     def test_get_running_task_names_uses_cron_timeout_for_cron_origin_log(
         self,
     ):
-        _reset_task_logs_table()
         now = datetime.now(timezone.utc)
 
         with get_reusable_sync_transaction() as session:

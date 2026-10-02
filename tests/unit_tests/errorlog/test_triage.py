@@ -2,49 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
-from repom.database import _db_manager, get_reusable_sync_transaction
+from repom.database import get_reusable_sync_transaction
 
-from fast_domain.errorlog.models import ErrorLog
 from fast_domain.errorlog.triage import _fetch_triage_rows, summarize_error_log_groups
-
-
-@pytest.fixture
-def error_logs_table():
-    with _db_manager.get_sync_transaction() as session:
-        ErrorLog.__table__.drop(bind=session.bind, checkfirst=True)
-        ErrorLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with _db_manager.get_sync_transaction() as session:
-        ErrorLog.__table__.drop(bind=session.bind, checkfirst=True)
-
-
-def _seed_error_log(
-    *,
-    message: str = "boom",
-    path: str,
-    route: str,
-    error_type: str = "ValueError",
-    status_code: int = 500,
-) -> int:
-    with get_reusable_sync_transaction() as session:
-        item = ErrorLog(
-            source="request",
-            kind="ERROR",
-            method="GET",
-            path=path,
-            status_code=status_code,
-            error_type=error_type,
-            message=message,
-            traceback="Traceback (most recent call last):\nValueError: boom",
-            request_id="request-id",
-            logger_name="fast_domain.errorlog",
-            context_json={"route": route},
-            occurred_at=datetime.now(timezone.utc),
-        )
-        session.add(item)
-        session.flush()
-        return item.id
+from tests.support.invoke import seed_error_log
 
 
 class _CapturingSession:
@@ -78,10 +39,10 @@ def test_fetch_triage_rows_selects_only_structured_columns():
     assert "traceback" not in selected_columns
 
 
-def test_summarize_error_log_groups_groups_by_composite_key(error_logs_table):
-    id_a1 = _seed_error_log(path="/api/a/1", route="/api/a/{id}")
-    id_a2 = _seed_error_log(path="/api/a/2", route="/api/a/{id}")
-    id_b = _seed_error_log(path="/api/b/1", route="/api/b/{id}", error_type="KeyError")
+def test_summarize_error_log_groups_groups_by_composite_key(clean_error_logs):
+    id_a1 = seed_error_log(path="/api/a/1", route="/api/a/{id}")
+    id_a2 = seed_error_log(path="/api/a/2", route="/api/a/{id}")
+    id_b = seed_error_log(path="/api/b/1", route="/api/b/{id}", error_type="KeyError")
 
     summary = summarize_error_log_groups(window_hours=24)
 
@@ -96,9 +57,9 @@ def test_summarize_error_log_groups_groups_by_composite_key(error_logs_table):
     assert by_route["/api/b/{id}"]["error_type"] == "KeyError"
 
 
-def test_summarize_error_log_groups_caps_representative_ids(error_logs_table):
+def test_summarize_error_log_groups_caps_representative_ids(clean_error_logs):
     for _ in range(7):
-        _seed_error_log(path="/api/a/1", route="/api/a/{id}")
+        seed_error_log(path="/api/a/1", route="/api/a/{id}")
 
     summary = summarize_error_log_groups(window_hours=24, id_limit=3)
 
@@ -107,8 +68,8 @@ def test_summarize_error_log_groups_caps_representative_ids(error_logs_table):
     assert len(group["ids"]) == 3
 
 
-def test_summarize_error_log_groups_accepts_explicit_session(error_logs_table):
-    _seed_error_log(path="/api/a/1", route="/api/a/{id}")
+def test_summarize_error_log_groups_accepts_explicit_session(clean_error_logs):
+    seed_error_log(path="/api/a/1", route="/api/a/{id}")
 
     with get_reusable_sync_transaction() as session:
         summary = summarize_error_log_groups(window_hours=24, session=session)

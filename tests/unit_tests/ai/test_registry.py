@@ -4,26 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from fast_domain.ai import registry
 from fast_domain.ai.registry import (
     ToolDefinition,
-    clear_registry,
     get_registered_tools,
     get_tool,
     mcp_tool,
 )
 
-
-@pytest.fixture(autouse=True)
-def isolated_registry():
-    """Snapshot and restore the module-level registry around each test."""
-    saved = dict(registry._REGISTRY)
-    clear_registry()
-    try:
-        yield
-    finally:
-        registry._REGISTRY.clear()
-        registry._REGISTRY.update(saved)
+pytestmark = pytest.mark.usefixtures("isolated_registry")
 
 
 def test_mcp_tool_yields_tool_definition_with_expected_fields():

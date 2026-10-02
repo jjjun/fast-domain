@@ -10,29 +10,18 @@ import pytest
 
 # The ai feature requires the optional `ai` extra (mcp). Skip the whole module
 # when it is not installed so full-suite collection stays green in a dev
-# checkout without the extra. Install with: uv sync --extra ai
+# checkout without the extra.
 pytest.importorskip("mcp")
 
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
-from fast_domain.ai import registry
 from fast_domain.ai.api import register_ai_tools
-from fast_domain.ai.registry import clear_registry, mcp_tool
+from fast_domain.ai.registry import mcp_tool
 from fast_domain.ai.server import build_mcp_server
 from fast_domain.config import config
 
-
-@pytest.fixture(autouse=True)
-def isolated_registry():
-    """Snapshot and restore the module-level registry around each test."""
-    saved = dict(registry._REGISTRY)
-    clear_registry()
-    try:
-        yield
-    finally:
-        registry._REGISTRY.clear()
-        registry._REGISTRY.update(saved)
+pytestmark = pytest.mark.usefixtures("isolated_registry")
 
 
 async def test_memory_transport_lists_builtin_task_log_tools():

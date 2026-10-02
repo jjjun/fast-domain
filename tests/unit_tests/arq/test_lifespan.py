@@ -13,7 +13,6 @@ from fastapi import FastAPI
 class TestArqLifespan:
     """arq_lifespan のテスト"""
 
-    @pytest.mark.asyncio
     async def test_arq_lifespan_initializes_and_closes_pool(self):
         """lifespan が Pool を初期化・クローズすることを確認"""
         # Mock
@@ -38,39 +37,40 @@ class TestArqLifespan:
                 # Assert: 終了時処理
                 mock_close_redis_pool.assert_called_once()
 
-    @pytest.mark.asyncio
-    async def test_arq_lifespan_raises_on_initialization_error(self):
-        """初期化エラー時に例外が発生することを確認"""
-        # Mock: get_redis_pool がエラーを発生
-        mock_get_redis_pool = AsyncMock(side_effect=Exception("Redis connection failed"))
+    @pytest.mark.parametrize(
+        ("error", "expected_exception", "message"),
+        [
+            pytest.param(
+                Exception("Redis connection failed"),
+                Exception,
+                "Redis connection failed",
+                id="redis-initialization-error",
+            ),
+            pytest.param(
+                ImportError("No module named 'arq'"),
+                ImportError,
+                "No module named 'arq'",
+                id="arq-import-error",
+            ),
+        ],
+    )
+    async def test_arq_lifespan_raises_on_initialization_error(
+        self,
+        error,
+        expected_exception,
+        message,
+    ):
+        mock_get_redis_pool = AsyncMock(side_effect=error)
 
         app = FastAPI()
 
         with patch("fast_domain.arq.dependencies.get_redis_pool", mock_get_redis_pool):
             from fast_domain.arq.lifespan import arq_lifespan
 
-            # Test & Assert: 例外が発生
-            with pytest.raises(Exception, match="Redis connection failed"):
+            with pytest.raises(expected_exception, match=message):
                 async with arq_lifespan(app):
                     pass
 
-    @pytest.mark.asyncio
-    async def test_arq_lifespan_raises_on_import_error(self):
-        """arq がインストールされていない場合に ImportError が発生することを確認"""
-        # Mock: get_redis_pool が ImportError を発生
-        mock_get_redis_pool = AsyncMock(side_effect=ImportError("No module named 'arq'"))
-
-        app = FastAPI()
-
-        with patch("fast_domain.arq.dependencies.get_redis_pool", mock_get_redis_pool):
-            from fast_domain.arq.lifespan import arq_lifespan
-
-            # Test & Assert: ImportError が発生
-            with pytest.raises(ImportError, match="No module named 'arq'"):
-                async with arq_lifespan(app):
-                    pass
-
-    @pytest.mark.asyncio
     async def test_arq_lifespan_does_not_raise_on_close_error(self):
         """クローズ時のエラーは無視されることを確認"""
         # Mock

@@ -1,100 +1,30 @@
 """TaskLogRepository の単体テスト"""
 
-import os
 from datetime import datetime, timezone
 
 import pytest
-from repom.database import DatabaseManager
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
+from tests.support.invoke import seed_pattern_task_logs, seed_sample_task_logs
+
+pytestmark = pytest.mark.usefixtures("clean_task_logs")
 
 
 @pytest.fixture
-def db_manager():
-    """DatabaseManager フィクスチャ"""
-    return DatabaseManager()
+def sample_task_logs(db_test):
+    with db_test() as session:
+        return seed_sample_task_logs(session)
 
 
 @pytest.fixture
-def setup_task_logs_table(db_manager):
-    """TaskLog テーブルをセットアップ"""
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
+def pattern_task_logs(db_test):
+    with db_test() as session:
+        return seed_pattern_task_logs(session)
 
 
 @pytest.fixture
-def sample_task_logs(db_manager, setup_task_logs_table):
-    """サンプルデータを作成"""
-    with db_manager.get_sync_transaction() as session:
-        logs = [
-            TaskLog(
-                task_name="task_a",
-                status=TaskStatus.success.value,
-                error_type="",
-                message="task_a completed",
-                pid=1000,
-            ),
-            TaskLog(
-                task_name="task_a",
-                status=TaskStatus.error.value,
-                error_type="ValueError",
-                message="task_a failed",
-                pid=1001,
-            ),
-            TaskLog(
-                task_name="task_b",
-                status=TaskStatus.running.value,
-                error_type="",
-                message="task_b in progress",
-                pid=os.getpid(),
-            ),
-            TaskLog(
-                task_name="task_c",
-                status=TaskStatus.error.value,
-                error_type="RuntimeError",
-                message="task_c crashed",
-                pid=1003,
-            ),
-        ]
-        for log in logs:
-            session.add(log)
-        session.flush()
-    return logs
-
-
-@pytest.fixture
-def pattern_task_logs(db_manager, setup_task_logs_table):
-    names = [
-        "zoo-media.collect",
-        "prefix-zoo-media.collect",
-        "zoo-media.transcript",
-        "zoo-media",
-        "other.task",
-    ]
-    with db_manager.get_sync_transaction() as session:
-        logs = [
-            TaskLog(
-                task_name=name,
-                status=TaskStatus.success.value,
-                error_type="",
-                message=f"{name} completed",
-                pid=1000,
-            )
-            for name in names
-        ]
-        for log in logs:
-            session.add(log)
-        session.flush()
-    return names
-
-
-@pytest.fixture
-def created_at_task_logs(db_manager, setup_task_logs_table):
+def created_at_task_logs(db_test):
     start = datetime(2026, 6, 24, 0, 0, tzinfo=timezone.utc)
     end = datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)
     rows = [
@@ -117,7 +47,7 @@ def created_at_task_logs(db_manager, setup_task_logs_table):
         ),
     ]
 
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         for task_name, status, created_at in rows:
             session.add(
                 TaskLog(
@@ -134,9 +64,9 @@ def created_at_task_logs(db_manager, setup_task_logs_table):
     return {"start": start, "end": end}
 
 
-def test_find_by_task_name(db_manager, sample_task_logs):
+def test_find_by_task_name(db_test, sample_task_logs):
     """特定タスク名のログを取得 (find() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.task_name == "task_a"],
@@ -144,16 +74,16 @@ def test_find_by_task_name(db_manager, sample_task_logs):
             limit=1000
         )
 
-        assert len(logs) >= 2
+        assert len(logs) == 2
         # セッション内でアクセス
         assert all(log.task_name == "task_a" for log in logs)
         # 降順（最新が先）
         assert logs[0].id > logs[1].id
 
 
-def test_find_by_task_name_with_limit(db_manager, sample_task_logs):
+def test_find_by_task_name_with_limit(db_test, sample_task_logs):
     """limit パラメータのテスト (find() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.task_name == "task_a"],
@@ -165,18 +95,18 @@ def test_find_by_task_name_with_limit(db_manager, sample_task_logs):
         assert logs[0].task_name == "task_a"
 
 
-def test_find_by_task_name_not_found(db_manager, sample_task_logs):
+def test_find_by_task_name_not_found(db_test, sample_task_logs):
     """存在しないタスク名で検索 (find() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(filters=[TaskLog.task_name == "nonexistent"], limit=1000)
 
         assert len(logs) == 0
 
 
-def test_find_latest_by_task_name(db_manager, sample_task_logs):
+def test_find_latest_by_task_name(db_test, sample_task_logs):
     """特定タスク名の最新ログを取得 (find_one() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         log = repo.find_one(
             filters=[TaskLog.task_name == "task_a"],
@@ -188,18 +118,18 @@ def test_find_latest_by_task_name(db_manager, sample_task_logs):
         assert log.error_type == "ValueError"  # 最新のログ
 
 
-def test_find_latest_by_task_name_not_found(db_manager, sample_task_logs):
+def test_find_latest_by_task_name_not_found(db_test, sample_task_logs):
     """存在しないタスク名で最新ログを検索 (find_one() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         log = repo.find_one(filters=[TaskLog.task_name == "nonexistent"])
 
         assert log is None
 
 
-def test_find_running_tasks(db_manager, sample_task_logs):
+def test_find_running_tasks(db_test, sample_task_logs):
     """実行中のタスクを取得"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(filters=[
             TaskLog.status.in_([TaskStatus.queued.value, TaskStatus.running.value])
@@ -211,9 +141,9 @@ def test_find_running_tasks(db_manager, sample_task_logs):
         assert logs[0].status == TaskStatus.running.value
 
 
-def test_find_error_logs(db_manager, sample_task_logs):
+def test_find_error_logs(db_test, sample_task_logs):
     """エラーログのみ取得 (find() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.error_type != ""],
@@ -221,7 +151,7 @@ def test_find_error_logs(db_manager, sample_task_logs):
             limit=1000
         )
 
-        assert len(logs) >= 1
+        assert len(logs) == 2
         # セッション内でアクセス
         assert all(log.error_type is not None for log in logs)
         # エラータイプを確認
@@ -229,9 +159,9 @@ def test_find_error_logs(db_manager, sample_task_logs):
         assert error_types == {"ValueError", "RuntimeError"}
 
 
-def test_find_error_logs_with_limit(db_manager, sample_task_logs):
+def test_find_error_logs_with_limit(db_test, sample_task_logs):
     """エラーログの limit テスト (find() 使用)"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         logs = repo.find(
             filters=[TaskLog.error_type != ""],
@@ -244,10 +174,9 @@ def test_find_error_logs_with_limit(db_manager, sample_task_logs):
 
 
 def test_error_only_filter_includes_status_error_without_error_type(
-    db_manager,
-    setup_task_logs_table,
+    db_test,
 ):
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         status_only = TaskLog(
             task_name="status_only_error",
             status=TaskStatus.error.value,
@@ -279,10 +208,9 @@ def test_error_only_filter_includes_status_error_without_error_type(
 
 
 def test_get_active_by_resource_key_matches_exact_json_array_members(
-    db_manager,
-    setup_task_logs_table,
+    db_test,
 ):
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         single_match = TaskLog(
             task_name="single_match",
             status=TaskStatus.running.value,
@@ -322,10 +250,9 @@ def test_get_active_by_resource_key_matches_exact_json_array_members(
 
 
 def test_to_dict_has_error_excludes_cancellation_marked_log(
-    db_manager,
-    setup_task_logs_table,
+    db_test,
 ):
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         cancelled = TaskLog(
             task_name="cancelled_task",
             status=TaskStatus.error.value,
@@ -348,8 +275,8 @@ def test_to_dict_has_error_excludes_cancellation_marked_log(
         assert genuine_error.to_dict()["has_error"] is True
 
 
-def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_logs):
-    with db_manager.get_sync_transaction() as session:
+def test_task_name_wildcard_pattern_matches_whole_name(db_test, pattern_task_logs):
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             exclude_task_name_patterns=["zoo-media.*"],
@@ -364,8 +291,8 @@ def test_task_name_wildcard_pattern_matches_whole_name(db_manager, pattern_task_
         ]
 
 
-def test_task_name_exact_and_pattern_exclusions_combine(db_manager, pattern_task_logs):
-    with db_manager.get_sync_transaction() as session:
+def test_task_name_exact_and_pattern_exclusions_combine(db_test, pattern_task_logs):
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             exclude_task_names=["other.task"],
@@ -380,8 +307,8 @@ def test_task_name_exact_and_pattern_exclusions_combine(db_manager, pattern_task
         ]
 
 
-def test_created_at_from_includes_lower_bound(db_manager, created_at_task_logs):
-    with db_manager.get_sync_transaction() as session:
+def test_created_at_from_includes_lower_bound(db_test, created_at_task_logs):
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             created_at_from=created_at_task_logs["start"],
@@ -397,8 +324,8 @@ def test_created_at_from_includes_lower_bound(db_manager, created_at_task_logs):
         ]
 
 
-def test_created_at_to_excludes_upper_bound(db_manager, created_at_task_logs):
-    with db_manager.get_sync_transaction() as session:
+def test_created_at_to_excludes_upper_bound(db_test, created_at_task_logs):
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             created_at_to=created_at_task_logs["end"],
@@ -413,8 +340,8 @@ def test_created_at_to_excludes_upper_bound(db_manager, created_at_task_logs):
         ]
 
 
-def test_created_at_range_is_half_open(db_manager, created_at_task_logs):
-    with db_manager.get_sync_transaction() as session:
+def test_created_at_range_is_half_open(db_test, created_at_task_logs):
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             created_at_from=created_at_task_logs["start"],
@@ -430,10 +357,10 @@ def test_created_at_range_is_half_open(db_manager, created_at_task_logs):
 
 
 def test_created_at_range_combines_with_status_filter(
-    db_manager,
+    db_test,
     created_at_task_logs,
 ):
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         repo = TaskLogRepository(session=session)
         params = TaskLogFilterParams(
             status=TaskStatus.error.value,
@@ -457,9 +384,9 @@ def test_task_name_wildcard_to_like_escapes_sql_wildcards():
     )
 
 
-def test_repository_pattern_a(db_manager, setup_task_logs_table):
+def test_repository_pattern_a(db_test):
     """Pattern B（__init__ あり）の動作確認"""
-    with db_manager.get_sync_transaction() as session:
+    with db_test() as session:
         # __init__ で model を指定
         repo = TaskLogRepository(session=session)
 

@@ -1,17 +1,8 @@
 import asyncio
-import json
-import os
-import signal
-import subprocess
-import sys
-import threading
-import time
 from datetime import datetime, timezone
-from pathlib import Path
 from random import Random
 from types import SimpleNamespace
 
-import psutil
 import pytest
 
 from fast_domain.arq.invoke_bridge import (
@@ -30,19 +21,8 @@ from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
-from fast_domain.invoke.subprocess_runner import (
-    InvokeSubprocessError,
-    ProcessIdentity,
-    _run_via_async_subprocess,
-    _run_via_thread_subprocess,
-    execute_task_in_subprocess,
-    get_subprocess_process_group_kwargs,
-    get_task_ref,
-    kill_process_group,
-    kill_windows_process_tree,
-    mark_task_log_cancelled,
-    terminate_process_group,
-)
+from fast_domain.invoke.subprocess_runner import get_task_ref
+from tests.support.invoke import make_fake_task_log_manager, make_tracking_settings
 
 
 @task
@@ -50,13 +30,13 @@ def module_fallback_task(c):
     pass
 
 
-def psutil_stub(process_factory):
-    return SimpleNamespace(
-        Process=process_factory,
-        Error=psutil.Error,
-        NoSuchProcess=psutil.NoSuchProcess,
-        AccessDenied=psutil.AccessDenied,
-    )
+class FakeRedis:
+    def __init__(self):
+        self.calls = []
+
+    async def enqueue_job(self, job_name, **kwargs):
+        self.calls.append({"job_name": job_name, **kwargs})
+        return SimpleNamespace(job_id=kwargs["_job_id"])
 
 
 def test_register_invoke_task_crons_registers_only_tasks_with_metadata():
@@ -216,9 +196,19 @@ def test_register_invoke_task_jobs_does_not_warn_with_arq_job_timeout(caplog):
 @pytest.mark.parametrize(
     ("arq_job", "arq_cron", "warns"),
     [
-        ({}, {"hour": 3}, True),
-        ({"timeout": 900}, {"hour": 3}, False),
-        ({"timeout": 900}, {"hour": 3, "timeout": 1200}, False),
+        pytest.param({}, {"hour": 3}, True, id="cron-without-job-timeout"),
+        pytest.param(
+            {"timeout": 900},
+            {"hour": 3},
+            False,
+            id="job-timeout-used",
+        ),
+        pytest.param(
+            {"timeout": 900},
+            {"hour": 3, "timeout": 1200},
+            False,
+            id="cron-timeout-overrides-job",
+        ),
     ],
 )
 def test_register_invoke_task_crons_warns_for_effective_timeout(
@@ -361,19 +351,11 @@ def test_register_invoke_task_random_skips_invalid_parameters_and_logs_error(cap
     assert "mode must be str, got int" in caplog.text
 
 
-@pytest.mark.asyncio
 async def test_register_invoke_task_random_passes_parameters_to_planner():
     @task(arq_random={"runs": 2, "window": "1d", "parameters": {"mode": "full"}})
     def random_task(c, mode="incremental"):
         pass
 
-    class FakeRedis:
-        def __init__(self):
-            self.calls = []
-
-        async def enqueue_job(self, job_name, **kwargs):
-            self.calls.append({"job_name": job_name, **kwargs})
-            return SimpleNamespace(job_id=kwargs["_job_id"])
 
     registry = WorkerRegistry()
     register_invoke_task_random(
@@ -477,239 +459,174 @@ def test_invoke_runner_falls_back_to_discovery_for_stale_task_ref(monkeypatch):
     assert calls == ["discovery"]
 
 
-@pytest.mark.asyncio
-async def test_create_invoke_cron_task_executes_through_bridge(monkeypatch):
-    @task(track=True, arq_cron={"minute": 0})
-    def cleanup(c):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_option_json,
-    ):
-        assert task_obj is cleanup
-        assert task_name == "ops.cleanup"
-        assert kwargs == {}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        assert task_log_option_json == {"execution_origin": "arq_cron"}
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    runner = create_invoke_cron_task("ops.cleanup", cleanup)
-    result = await runner({})
-
-    assert result["status"] == "success"
-    assert result["stdout"] == "ok"
-    assert result["task_log_id"] == 1
-
-
-@pytest.mark.asyncio
-async def test_create_invoke_job_task_passes_arq_timeout_to_subprocess(monkeypatch):
-    @task(api_enabled=True, arq_job={"timeout": 900})
-    def long_running(c):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_id,
-        timeout_seconds,
-    ):
-        assert task_obj is long_running
-        assert task_name == "ops.long-running"
-        assert kwargs == {}
-        assert require_api_enabled is True
-        assert tracking_mode == "api"
-        assert task_log_id == 123
-        assert timeout_seconds == 900
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=123)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    runner = create_invoke_job_task("ops.long-running", long_running)
-    result = await runner({}, task_log_id=123)
-
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
-async def test_register_invoke_task_crons_passes_parameters_to_runner(monkeypatch):
-    @task(track=True, arq_cron={"minute": 0, "parameters": {"retention_days": 30}})
-    def cleanup(c, retention_days=7):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_option_json,
-    ):
-        assert task_obj is cleanup
-        assert task_name == "ops.cleanup"
-        assert kwargs == {"retention_days": 30}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        assert task_log_option_json == {"execution_origin": "arq_cron"}
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    registry = WorkerRegistry()
-    register_invoke_task_crons(
-        registry,
-        tasks=[("ops.cleanup", cleanup)],
-    )
-
-    result = await registry.cron_jobs[0].func({})
-
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
-async def test_register_invoke_task_crons_passes_resolved_timeout_to_runner(
+@pytest.mark.parametrize(
+    (
+        "runner_kind",
+        "task_options",
+        "call_kwargs",
+        "expected_kwargs",
+        "require_api_enabled",
+        "tracking_mode",
+        "task_log_id",
+        "timeout_seconds",
+        "task_log_option_json",
+        "result_task_log_id",
+    ),
+    [
+        pytest.param(
+            "cron",
+            {"track": True, "arq_cron": {"minute": 0}},
+            {},
+            {},
+            False,
+            "task",
+            None,
+            None,
+            {"execution_origin": "arq_cron"},
+            1,
+            id="cron-task",
+        ),
+        pytest.param(
+            "job",
+            {"api_enabled": True, "arq_job": {"timeout": 900}},
+            {},
+            {},
+            True,
+            "api",
+            123,
+            900,
+            None,
+            123,
+            id="arq-job-timeout",
+        ),
+        pytest.param(
+            "cron_registry",
+            {
+                "track": True,
+                "arq_cron": {"minute": 0, "parameters": {"retention_days": 30}},
+            },
+            {},
+            {"retention_days": 30},
+            False,
+            "task",
+            None,
+            None,
+            {"execution_origin": "arq_cron"},
+            1,
+            id="cron-parameters",
+        ),
+        pytest.param(
+            "cron_registry",
+            {
+                "track": True,
+                "arq_job": {"timeout": 900},
+                "arq_cron": {"minute": 0, "timeout": 1200},
+            },
+            {},
+            {},
+            False,
+            "task",
+            None,
+            1200,
+            {"execution_origin": "arq_cron"},
+            1,
+            id="cron-timeout-override",
+        ),
+        pytest.param(
+            "random",
+            {"track": True, "arq_random": {"runs": 2, "window": "1d"}},
+            {},
+            {},
+            False,
+            "task",
+            None,
+            None,
+            None,
+            2,
+            id="random-task",
+        ),
+        pytest.param(
+            "random",
+            {"track": True, "arq_random": {"runs": 2, "window": "1d"}},
+            {"mode": "full"},
+            {"mode": "full"},
+            False,
+            "task",
+            None,
+            None,
+            None,
+            2,
+            id="random-task-kwargs",
+        ),
+    ],
+)
+async def test_invoke_runners_pass_expected_keyword_arguments(
     monkeypatch,
+    runner_kind,
+    task_options,
+    call_kwargs,
+    expected_kwargs,
+    require_api_enabled,
+    tracking_mode,
+    task_log_id,
+    timeout_seconds,
+    task_log_option_json,
+    result_task_log_id,
 ):
-    @task(
-        track=True,
-        arq_job={"timeout": 900},
-        arq_cron={"minute": 0, "timeout": 1200},
-    )
-    def cleanup(c):
+    @task(**task_options)
+    def sample(c, retention_days=7, mode="incremental"):
         pass
 
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        timeout_seconds,
-        task_log_option_json,
-    ):
-        assert task_obj is cleanup
-        assert task_name == "ops.cleanup"
-        assert kwargs == {}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        assert timeout_seconds == 1200
-        assert task_log_option_json == {"execution_origin": "arq_cron"}
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=1)
+    observed = {}
+
+    async def fake_execute(task_obj, **kwargs):
+        observed.update(task_obj=task_obj, **kwargs)
+        return TaskExecutionResult(
+            status="success",
+            stdout="ok",
+            task_log_id=result_task_log_id,
+        )
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
         fake_execute,
     )
 
-    registry = WorkerRegistry()
-    register_invoke_task_crons(
-        registry,
-        tasks=[("ops.cleanup", cleanup)],
-    )
+    if runner_kind == "cron":
+        runner = create_invoke_cron_task("ops.sample", sample)
+        result = await runner({})
+    elif runner_kind == "job":
+        runner = create_invoke_job_task("ops.sample", sample)
+        result = await runner({}, task_log_id=task_log_id)
+    elif runner_kind == "cron_registry":
+        registry = WorkerRegistry()
+        register_invoke_task_crons(registry, tasks=[("ops.sample", sample)])
+        result = await registry.cron_jobs[0].func({})
+    else:
+        runner = create_invoke_random_task("ops.sample", sample)
+        result = await runner({}, kwargs=call_kwargs)
 
-    result = await registry.cron_jobs[0].func({})
+    expected = {
+        "task_name": "ops.sample",
+        "kwargs": expected_kwargs,
+        "require_api_enabled": require_api_enabled,
+        "tracking_mode": tracking_mode,
+    }
+    if task_log_id is not None:
+        expected["task_log_id"] = task_log_id
+    if timeout_seconds is not None:
+        expected["timeout_seconds"] = timeout_seconds
+    if task_log_option_json is not None:
+        expected["task_log_option_json"] = task_log_option_json
 
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
-async def test_create_invoke_random_task_executes_through_bridge(monkeypatch):
-    @task(track=True, arq_random={"runs": 2, "window": "1d"})
-    def scattered(c):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-    ):
-        assert task_obj is scattered
-        assert task_name == "ops.scattered"
-        assert kwargs == {}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    runner = create_invoke_random_task("ops.scattered", scattered)
-    result = await runner({})
-
+    assert observed.pop("task_obj") is sample
+    assert observed == expected
     assert result["status"] == "success"
     assert result["stdout"] == "ok"
-    assert result["task_log_id"] == 2
+    assert result["task_log_id"] == result_task_log_id
 
 
-@pytest.mark.asyncio
-async def test_create_invoke_random_task_passes_kwargs_to_bridge(monkeypatch):
-    @task(track=True, arq_random={"runs": 2, "window": "1d"})
-    def scattered(c, mode="incremental"):
-        pass
-
-    async def fake_execute(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-    ):
-        assert task_obj is scattered
-        assert task_name == "ops.scattered"
-        assert kwargs == {"mode": "full"}
-        assert require_api_enabled is False
-        assert tracking_mode == "task"
-        return TaskExecutionResult(status="success", stdout="ok", task_log_id=2)
-
-    monkeypatch.setattr(
-        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        fake_execute,
-    )
-
-    runner = create_invoke_random_task("ops.scattered", scattered)
-    result = await runner({}, kwargs={"mode": "full"})
-
-    assert result["status"] == "success"
-
-
-@pytest.mark.asyncio
 async def test_create_invoke_random_planner_enqueues_deferred_jobs():
-    class FakeRedis:
-        def __init__(self):
-            self.calls = []
-
-        async def enqueue_job(self, job_name, **kwargs):
-            self.calls.append({"job_name": job_name, **kwargs})
-            return SimpleNamespace(job_id=kwargs["_job_id"])
 
     redis = FakeRedis()
     planner = create_invoke_random_planner_task(
@@ -737,15 +654,7 @@ async def test_create_invoke_random_planner_enqueues_deferred_jobs():
     assert all(0 <= call["_defer_by"] < 86400 for call in redis.calls)
 
 
-@pytest.mark.asyncio
 async def test_create_invoke_random_planner_enqueues_configured_parameters():
-    class FakeRedis:
-        def __init__(self):
-            self.calls = []
-
-        async def enqueue_job(self, job_name, **kwargs):
-            self.calls.append({"job_name": job_name, **kwargs})
-            return SimpleNamespace(job_id=kwargs["_job_id"])
 
     redis = FakeRedis()
     planner = create_invoke_random_planner_task(
@@ -768,7 +677,6 @@ async def test_create_invoke_random_planner_enqueues_configured_parameters():
     ]
 
 
-@pytest.mark.asyncio
 async def test_create_invoke_random_planner_uses_stable_ids_for_reruns():
     class DedupRedis:
         def __init__(self):
@@ -809,7 +717,6 @@ def test_random_job_and_planner_names_are_separate():
     )
 
 
-@pytest.mark.asyncio
 async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch):
     @task(api_enabled=True)
     def api_task(c):
@@ -818,20 +725,8 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     async def fake_execute(*args, **kwargs):
         raise asyncio.CancelledError()
 
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
 
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    calls = []
+    FakeTaskLogManager, calls = make_fake_task_log_manager()
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
@@ -843,12 +738,7 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
     )
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
-        lambda: {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        },
+        lambda: make_tracking_settings(),
     )
 
     runner = create_invoke_job_task("ops.api-task", api_task)
@@ -861,766 +751,3 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
         ("cancellation", 123, False),
         ("finalize", 123),
     ]
-
-
-def test_subprocess_timeout_records_deterministic_metadata(monkeypatch):
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
-
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
-
-        def record_timeout(self, task_log_id, timeout_seconds):
-            calls.append(("timeout", task_log_id, timeout_seconds))
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    calls = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.TaskLogManager",
-        FakeTaskLogManager,
-    )
-
-    mark_task_log_cancelled(123, asyncio.TimeoutError(), timeout_seconds=12.5)
-
-    assert calls == [
-        (123, "TimeoutError", "Invoke task timed out after 12.5 seconds"),
-        ("cancellation", 123, True),
-        ("timeout", 123, 12.5),
-        ("finalize", 123),
-    ]
-
-
-def test_subprocess_cancellation_records_marker_without_declared_timeout(
-    monkeypatch,
-):
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
-
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    calls = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.TaskLogManager",
-        FakeTaskLogManager,
-    )
-
-    mark_task_log_cancelled(123, asyncio.CancelledError())
-
-    assert calls == [
-        (123, "CancelledError", "Arq invoke job was cancelled"),
-        ("cancellation", 123, False),
-        ("finalize", 123),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_subprocess_runner_uses_private_ipc_directory(
-    monkeypatch,
-    tmp_path,
-):
-    @task
-    def private_ipc_task(c):
-        pass
-
-    private_dir = tmp_path / "invoke-ipc"
-    seen_paths = {}
-
-    def fake_mkdtemp(*, prefix):
-        assert prefix == "fast-domain-invoke-"
-        private_dir.mkdir()
-        return str(private_dir)
-
-    class FakeProcess:
-        returncode = 0
-
-        async def communicate(self):
-            return b"", b""
-
-    async def fake_create_subprocess_exec(*args, **kwargs):
-        input_path = Path(args[args.index("--input") + 1])
-        output_path = Path(args[args.index("--output") + 1])
-        payload = json.loads(input_path.read_text(encoding="utf-8"))
-        task_log_id_path = Path(payload["task_log_id_file"])
-        output_path.write_text(
-            json.dumps(TaskExecutionResult(status="success").to_dict()),
-            encoding="utf-8",
-        )
-        seen_paths.update(
-            {
-                "input": input_path,
-                "task_log_id": task_log_id_path,
-                "output": output_path,
-                "process_group_kwargs": {
-                    key: kwargs[key]
-                    for key in ("creationflags", "start_new_session")
-                    if key in kwargs
-                },
-            }
-        )
-        return FakeProcess()
-
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.tempfile.mkdtemp",
-        fake_mkdtemp,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
-
-    result = await execute_task_in_subprocess(
-        private_ipc_task,
-        task_name="ops.private-ipc-task",
-        kwargs={"secret": "value"},
-        require_api_enabled=False,
-        tracking_mode="task",
-    )
-
-    assert result.status == "success"
-    expected_process_group_kwargs = (
-        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-        if os.name == "nt"
-        else {"start_new_session": True}
-    )
-    assert seen_paths == {
-        "input": private_dir / "input.json",
-        "task_log_id": private_dir / "task-log-id",
-        "output": private_dir / "result.json",
-        "process_group_kwargs": expected_process_group_kwargs,
-    }
-    assert not private_dir.exists()
-
-
-@pytest.mark.asyncio
-async def test_subprocess_runner_falls_back_when_loop_lacks_subprocess(
-    monkeypatch,
-    tmp_path,
-):
-    """Loops without subprocess support (Windows Selector) use the thread path."""
-
-    @task
-    def fallback_task(c):
-        pass
-
-    private_dir = tmp_path / "invoke-ipc"
-
-    def fake_mkdtemp(*, prefix):
-        private_dir.mkdir()
-        return str(private_dir)
-
-    async def fake_create_subprocess_exec(*args, **kwargs):
-        raise NotImplementedError
-
-    class FakeBlockingSubprocessRunner:
-        def __init__(self, command, *, max_chars):
-            self.command = command
-            self.max_chars = max_chars
-
-        def run(self):
-            output_path = Path(self.command[self.command.index("--output") + 1])
-            output_path.write_text(
-                json.dumps(TaskExecutionResult(status="success").to_dict()),
-                encoding="utf-8",
-            )
-            return subprocess.CompletedProcess(self.command, 0, b"", b"")
-
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.tempfile.mkdtemp",
-        fake_mkdtemp,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.BlockingSubprocessRunner",
-        FakeBlockingSubprocessRunner,
-    )
-
-    result = await execute_task_in_subprocess(
-        fallback_task,
-        task_name="ops.fallback-task",
-        kwargs={},
-        require_api_enabled=False,
-        tracking_mode="task",
-    )
-
-    assert result.status == "success"
-    assert not private_dir.exists()
-
-
-@pytest.mark.asyncio
-async def test_subprocess_runner_marks_child_log_on_nonzero_exit(monkeypatch):
-    @task(track=True)
-    def scheduled_task(c):
-        pass
-
-    class FakeProcess:
-        returncode = 137
-
-        async def communicate(self):
-            return b"", b"oom killed"
-
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
-
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    async def fake_create_subprocess_exec(*args, **kwargs):
-        input_path = Path(args[args.index("--input") + 1])
-        payload = json.loads(input_path.read_text(encoding="utf-8"))
-        Path(payload["task_log_id_file"]).write_text("456", encoding="utf-8")
-        return FakeProcess()
-
-    calls = []
-
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.TaskLogManager",
-        FakeTaskLogManager,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
-        lambda: {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        },
-    )
-
-    with pytest.raises(RuntimeError, match="exit=137"):
-        await execute_task_in_subprocess(
-            scheduled_task,
-            task_name="ops.scheduled-task",
-            kwargs={},
-            require_api_enabled=False,
-            tracking_mode="task",
-        )
-
-    assert calls == [
-        (
-            456,
-            "InvokeSubprocessError",
-            "Invoke subprocess failed (exit=137, stdout='', stderr='oom killed')",
-        ),
-        ("finalize", 456),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_thread_subprocess_runner_marks_log_on_cancel(monkeypatch, tmp_path):
-    class FakeBlockingSubprocessRunner:
-        instances = []
-
-        def __init__(self, command, *, max_chars):
-            self.command = command
-            self.max_chars = max_chars
-            self.returncode = None
-            self.started = threading.Event()
-            self.release = threading.Event()
-            FakeBlockingSubprocessRunner.instances.append(self)
-
-        def run(self):
-            self.started.set()
-            self.release.wait(timeout=5)
-            self.returncode = -signal.SIGTERM
-            return subprocess.CompletedProcess(self.command, self.returncode, b"", b"")
-
-        def request_cancellation(self):
-            calls.append(("request_cancellation", self.command))
-            self.release.set()
-
-        def kill(self):
-            calls.append(("kill", self.command))
-            self.release.set()
-
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
-
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
-
-        def record_cancel_delivery_lag(self, task_log_id, exception, timeout_seconds):
-            calls.append(
-                (
-                    "lag",
-                    task_log_id,
-                    type(exception).__name__,
-                    timeout_seconds,
-                )
-            )
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    calls = []
-
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.BlockingSubprocessRunner",
-        FakeBlockingSubprocessRunner,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.TaskLogManager",
-        FakeTaskLogManager,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
-        lambda: {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        },
-    )
-
-    run_task = asyncio.create_task(
-        _run_via_thread_subprocess(
-            [sys.executable, "-c", "pass"],
-            output_path=tmp_path / "result.json",
-            task_log_id=123,
-            task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=30,
-        )
-    )
-
-    while not FakeBlockingSubprocessRunner.instances:
-        await asyncio.sleep(0)
-    await asyncio.to_thread(FakeBlockingSubprocessRunner.instances[0].started.wait, 1)
-
-    run_task.cancel()
-
-    with pytest.raises(asyncio.CancelledError):
-        await run_task
-
-    assert calls == [
-        ("request_cancellation", [sys.executable, "-c", "pass"]),
-        (123, "CancelledError", "Arq invoke job was cancelled"),
-        ("cancellation", 123, False),
-        ("lag", 123, "CancelledError", 30),
-        ("finalize", 123),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_subprocess_runner_terminates_group_and_marks_child_log(
-    monkeypatch,
-):
-    @task(track=True)
-    def scheduled_task(c):
-        pass
-
-    class FakeProcess:
-        pid = 4321
-        returncode = None
-
-        async def communicate(self):
-            raise asyncio.CancelledError()
-
-        async def wait(self):
-            self.returncode = -signal.SIGTERM
-
-    class FakeTaskLogManager:
-        def __init__(self, settings):
-            pass
-
-        def update_error(self, task_log_id, exception, message):
-            calls.append((task_log_id, type(exception).__name__, message))
-
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
-
-        def finalize(self, task_log_id):
-            calls.append(("finalize", task_log_id))
-
-    async def fake_create_subprocess_exec(*args, **kwargs):
-        input_path = Path(args[args.index("--input") + 1])
-        payload = json.loads(input_path.read_text(encoding="utf-8"))
-        Path(payload["task_log_id_file"]).write_text("456", encoding="utf-8")
-        process_kwargs.append(kwargs)
-        return FakeProcess()
-
-    calls = []
-    signalled = []
-    process_kwargs = []
-
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
-        fake_create_subprocess_exec,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.TaskLogManager",
-        FakeTaskLogManager,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
-        lambda: {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        },
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows", lambda: False
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
-        lambda process, sig: signalled.append((process.pid, sig)),
-    )
-
-    with pytest.raises(asyncio.CancelledError):
-        await execute_task_in_subprocess(
-            scheduled_task,
-            task_name="ops.scheduled-task",
-            kwargs={},
-            require_api_enabled=False,
-            tracking_mode="task",
-        )
-
-    assert process_kwargs[0]["start_new_session"] is True
-    assert signalled == [(4321, signal.SIGTERM)]
-    assert calls == [
-        (456, "CancelledError", "Arq invoke job was cancelled"),
-        ("cancellation", 456, False),
-        ("finalize", 456),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_async_subprocess_drains_large_streams_with_bounded_failure_message(
-    tmp_path,
-):
-    command = [
-        sys.executable,
-        "-c",
-        (
-            "import sys; "
-            "sys.stdout.write('o' * 1000000); "
-            "sys.stderr.write('e' * 1000000); "
-            "raise SystemExit(7)"
-        ),
-    ]
-
-    with pytest.raises(InvokeSubprocessError) as exc_info:
-        await _run_via_async_subprocess(
-            command,
-            output_path=tmp_path / "result.json",
-            task_log_id=None,
-            task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=10,
-            max_message_chars=128,
-        )
-
-    message = str(exc_info.value)
-    assert len(message) < 400
-    assert "...[message truncated]..." in message
-    assert "exit=7" in message
-
-
-@pytest.mark.asyncio
-async def test_thread_subprocess_drains_large_streams_with_bounded_failure_message(
-    tmp_path,
-):
-    command = [
-        sys.executable,
-        "-c",
-        (
-            "import sys; "
-            "sys.stdout.write('o' * 1000000); "
-            "sys.stderr.write('e' * 1000000); "
-            "raise SystemExit(7)"
-        ),
-    ]
-
-    with pytest.raises(InvokeSubprocessError) as exc_info:
-        await _run_via_thread_subprocess(
-            command,
-            output_path=tmp_path / "result.json",
-            task_log_id=None,
-            task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=10,
-            max_message_chars=128,
-        )
-
-    message = str(exc_info.value)
-    assert len(message) < 400
-    assert "...[message truncated]..." in message
-    assert "exit=7" in message
-
-
-@pytest.mark.asyncio
-async def test_async_subprocess_timeout_waits_for_process_and_readers(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.CANCELLATION_GRACE_PERIOD_SECONDS",
-        0.2,
-    )
-    started_at = time.monotonic()
-
-    with pytest.raises(asyncio.TimeoutError):
-        await _run_via_async_subprocess(
-            [
-                sys.executable,
-                "-c",
-                "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', \"import signal, time; signal.signal(getattr(signal, 'SIGBREAK', signal.SIGTERM), signal.SIG_IGN); time.sleep(60)\"]); time.sleep(60)",
-            ],
-            output_path=tmp_path / "result.json",
-            task_log_id=None,
-            task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=0.5,
-            max_message_chars=128,
-        )
-
-    assert time.monotonic() - started_at < 10
-
-
-@pytest.mark.asyncio
-async def test_async_subprocess_re_cancellation_closes_process_identity(
-    monkeypatch,
-    tmp_path,
-):
-    class FakeProcess:
-        pid = 4321
-        returncode = None
-
-        async def communicate(self):
-            raise asyncio.CancelledError()
-
-        async def wait(self):
-            self.returncode = 0
-            raise asyncio.CancelledError()
-
-    process_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(),
-        windows_handle=123,
-    )
-    closed_identities = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
-        lambda *args, **kwargs: asyncio.sleep(0, result=FakeProcess()),
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.capture_process_identity",
-        lambda process: process_identity,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.close_process_identity",
-        closed_identities.append,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
-        lambda: False,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
-        lambda process, sig: None,
-    )
-
-    with pytest.raises(asyncio.CancelledError):
-        await _run_via_async_subprocess(
-            [sys.executable, "-c", "pass"],
-            output_path=tmp_path / "result.json",
-            task_log_id=None,
-            task_log_id_path=tmp_path / "task-log-id",
-            timeout_seconds=None,
-        )
-
-    assert closed_identities == [process_identity]
-
-
-def test_windows_process_tree_kill_falls_back_when_identity_capture_failed(
-    monkeypatch,
-):
-    process = SimpleNamespace(pid=4321, returncode=0)
-    child_kills = []
-    kill_time_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(
-            children=lambda recursive: [
-                SimpleNamespace(kill=lambda: child_kills.append(9876))
-            ]
-        ),
-    )
-    taskkill_calls = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
-        lambda: True,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.capture_process_identity",
-        lambda process: kill_time_identity,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.subprocess.run",
-        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
-    )
-
-    kill_process_group(process, None)
-
-    assert len(taskkill_calls) == 1
-    assert child_kills == [9876]
-
-
-def test_windows_process_tree_kill_skips_reused_pid(monkeypatch):
-    class ReusedProcess:
-        def create_time(self):
-            return 200.0
-
-    process = SimpleNamespace(pid=4321, returncode=0)
-    process_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(),
-    )
-    taskkill_calls = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
-        psutil_stub(lambda pid: ReusedProcess()),
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.subprocess.run",
-        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
-    )
-
-    kill_windows_process_tree(process, process_identity)
-
-    assert taskkill_calls == []
-
-
-def test_windows_process_tree_kill_fails_closed_for_access_denied(monkeypatch):
-    class InaccessibleProcess:
-        def create_time(self):
-            raise psutil.AccessDenied(4321)
-
-    process = SimpleNamespace(pid=4321, returncode=0)
-    process_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(),
-    )
-    taskkill_calls = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
-        psutil_stub(lambda pid: InaccessibleProcess()),
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.subprocess.run",
-        lambda *args, **kwargs: taskkill_calls.append((args, kwargs)),
-    )
-
-    kill_windows_process_tree(process, process_identity)
-
-    assert taskkill_calls == []
-
-
-def test_posix_process_group_kill_continues_when_recorded_pid_is_gone(monkeypatch):
-    process = SimpleNamespace(pid=4321, returncode=0)
-    sigkill = 9
-    process_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(),
-    )
-    signals = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
-        lambda: False,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.signal.SIGKILL",
-        sigkill,
-        raising=False,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
-        psutil_stub(lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid))),
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
-        lambda target, sig: signals.append((target.pid, sig)),
-    )
-
-    kill_process_group(process, process_identity)
-
-    assert signals == [(4321, sigkill)]
-
-
-def test_posix_process_group_kill_skips_creation_time_mismatch(monkeypatch):
-    class ReusedProcess:
-        def create_time(self):
-            return 200.0
-
-    process = SimpleNamespace(pid=4321, returncode=0)
-    process_identity = ProcessIdentity(
-        pid=4321,
-        create_time=100.0,
-        process=SimpleNamespace(),
-    )
-    signals = []
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
-        lambda: False,
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
-        psutil_stub(lambda pid: ReusedProcess()),
-    )
-    monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
-        lambda target, sig: signals.append((target.pid, sig)),
-    )
-
-    kill_process_group(process, process_identity)
-
-    assert signals == []
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows-specific process handling")
-@pytest.mark.asyncio
-async def test_windows_process_group_termination_kills_sleeping_child():
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-c",
-        "import time; time.sleep(60)",
-        **get_subprocess_process_group_kwargs(),
-    )
-
-    try:
-        terminate_process_group(process)
-        await asyncio.wait_for(process.wait(), timeout=5)
-        assert process.returncode is not None
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()

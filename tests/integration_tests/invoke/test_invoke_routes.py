@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from repom.database import _db_manager
+from repom.database import _db_manager as shared_db_manager
 
 from fast_domain.arq.invoke_bridge import create_invoke_job_task
 from fast_domain.auth.dependencies import get_current_active_user
@@ -24,8 +24,8 @@ from fast_domain.invoke.service import (
     TaskExecutionResult,
     TaskNotApiEnabledError,
     TaskNotFoundError,
-    execute_task_object,
 )
+from tests.support.invoke import seed_pattern_task_logs, seed_sample_task_logs
 
 
 @task(api_enabled=True)
@@ -49,22 +49,12 @@ async def async_report_pid(c):
 
 
 @pytest.fixture
-def db_manager():
-    return _db_manager
+def global_db_manager():
+    return shared_db_manager
 
 
 @pytest.fixture
-def setup_task_logs_table(db_manager):
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-
-
-@pytest.fixture
-def subprocess_task_log_database(db_manager, monkeypatch, tmp_path):
+def subprocess_task_log_database(global_db_manager, monkeypatch, tmp_path):
     from repom.config import config as repom_config
 
     db_file = "invoke_subprocess.sqlite3"
@@ -78,17 +68,17 @@ def subprocess_task_log_database(db_manager, monkeypatch, tmp_path):
     monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
     monkeypatch.setenv("SQLITE_DB_FILE", db_file)
 
-    db_manager.dispose_sync()
+    global_db_manager.dispose_sync()
     repom_config.sqlite.db_path = str(tmp_path)
     repom_config.sqlite.db_file = db_file
     repom_config.sqlite.use_in_memory_for_tests = False
 
     try:
-        with db_manager.get_sync_transaction() as session:
+        with global_db_manager.get_sync_transaction() as session:
             TaskLog.__table__.create(bind=session.bind, checkfirst=True)
         yield
     finally:
-        db_manager.dispose_sync()
+        global_db_manager.dispose_sync()
         repom_config.sqlite.db_path = original_sqlite["db_path"]
         repom_config.sqlite.db_file = original_sqlite["db_file"]
         repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
@@ -151,53 +141,19 @@ def client(app):
 
 
 @pytest.fixture
-def sample_task_logs(db_manager, setup_task_logs_table):
-    logs_data = [
-        {"task_name": "task_a", "status": TaskStatus.success.value, "error_type": "", "message": "task_a completed", "pid": 1000},
-        {"task_name": "task_a", "status": TaskStatus.error.value, "error_type": "ValueError", "message": "task_a failed", "pid": 1001},
-        {"task_name": "task_b", "status": TaskStatus.running.value, "error_type": "", "message": "task_b in progress", "pid": os.getpid()},
-        {"task_name": "task_c", "status": TaskStatus.error.value, "error_type": "RuntimeError", "message": "task_c crashed", "pid": 1003},
-    ]
-
-    log_ids = []
-    with db_manager.get_sync_transaction() as session:
-        for log_data in logs_data:
-            log = TaskLog(**log_data)
-            session.add(log)
-            session.flush()
-            log_ids.append(log.id)
-
-    return log_ids
+def sample_task_logs(global_db_manager, clean_task_logs):
+    with global_db_manager.get_sync_transaction() as session:
+        return [log.id for log in seed_sample_task_logs(session)]
 
 
 @pytest.fixture
-def task_log_filter_logs(db_manager, setup_task_logs_table):
-    names = [
-        "zoo-media.collect",
-        "prefix-zoo-media.collect",
-        "zoo-media.transcript",
-        "zoo-media",
-        "other.task",
-    ]
-
-    with db_manager.get_sync_transaction() as session:
-        for name in names:
-            session.add(
-                TaskLog(
-                    task_name=name,
-                    status=TaskStatus.success.value,
-                    error_type="",
-                    message=f"{name} completed",
-                    pid=1000,
-                )
-            )
-        session.flush()
-
-    return names
+def task_log_filter_logs(global_db_manager, clean_task_logs):
+    with global_db_manager.get_sync_transaction() as session:
+        return seed_pattern_task_logs(session)
 
 
 @pytest.fixture
-def task_log_range_logs(db_manager, setup_task_logs_table):
+def task_log_range_logs(global_db_manager, clean_task_logs):
     start = datetime(2026, 6, 24, 0, 0, tzinfo=timezone.utc)
     end = datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)
     rows = [
@@ -211,7 +167,7 @@ def task_log_range_logs(db_manager, setup_task_logs_table):
         ("range.after", datetime(2026, 6, 25, 0, 0, tzinfo=timezone.utc)),
     ]
 
-    with db_manager.get_sync_transaction() as session:
+    with global_db_manager.get_sync_transaction() as session:
         for task_name, created_at in rows:
             session.add(
                 TaskLog(
@@ -239,7 +195,7 @@ def test_list_task_logs(client, sample_task_logs):
     assert data["total"] == 4
 
 
-def test_list_task_logs_rejects_long_task_name(client, setup_task_logs_table):
+def test_list_task_logs_rejects_long_task_name(client, clean_task_logs):
     response = client.get("/tasks/logs", params={"task_name": "x" * 257})
 
     assert response.status_code == 422
@@ -259,11 +215,11 @@ def test_list_task_logs_filter_by_task_name(client, sample_task_logs):
 
     assert response.status_code == 200
     data = response.json()
-    assert len(data["items"]) >= 2
+    assert len(data["items"]) == 2
 
 
-def test_task_log_repository_escapes_like_wildcards(db_manager, setup_task_logs_table):
-    with db_manager.get_sync_transaction() as session:
+def test_task_log_repository_escapes_like_wildcards(global_db_manager, clean_task_logs):
+    with global_db_manager.get_sync_transaction() as session:
         session.add_all(
             [
                 TaskLog(
@@ -327,15 +283,15 @@ def test_list_task_logs_filter_by_status(client, sample_task_logs):
 
     assert response.status_code == 200
     data = response.json()
-    assert len(data["items"]) >= 1
+    assert len(data["items"]) == 1
 
 
-def test_list_task_logs_filter_by_error_type(client, sample_task_logs):
+def test_list_task_logs_ignores_unsupported_error_type_parameter(client, sample_task_logs):
     response = client.get("/tasks/logs?error_type=ValueError")
 
     assert response.status_code == 200
     data = response.json()
-    assert len(data["items"]) >= 1
+    assert len(data["items"]) == 4
 
 
 def test_list_task_logs_can_skip_count_query(client, sample_task_logs):
@@ -428,18 +384,18 @@ def test_get_task_log(client, sample_task_logs):
     assert data["item"]["task_name"] == "task_a"
 
 
-def test_get_task_log_not_found(client, setup_task_logs_table):
+def test_get_task_log_not_found(client, clean_task_logs):
     response = client.get("/tasks/logs/99999")
     assert response.status_code == 404
 
 
-def test_list_task_logs_empty(client, setup_task_logs_table):
+def test_list_task_logs_empty(client, clean_task_logs):
     response = client.get("/tasks/logs")
 
     assert response.status_code == 200
     data = response.json()
     assert data["items"] == []
-    assert "count" in data or "total" in data
+    assert "total" in data
 
 
 def test_get_invoke_tasks_returns_list(client):
@@ -501,29 +457,20 @@ def test_get_invoke_tasks_can_skip_running_state(client):
     mock_list.assert_called_once_with(include_running=False)
 
 
-def test_get_invoke_tasks_returns_empty_parameters_for_parameterless_task(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
+@pytest.mark.parametrize(
+    ("metadata", "expected_fields"),
+    [
+        pytest.param(
             TaskMetadata(
                 name="backup",
                 doc="Backup database.",
                 track=True,
                 api_enabled=True,
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    assert response.json()[0]["parameters"] == []
-
-
-def test_get_invoke_tasks_returns_arq_cron_schedule(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
+            ).to_dict(),
+            {"parameters": []},
+            id="parameterless-task",
+        ),
+        pytest.param(
             TaskMetadata(
                 name="backup",
                 api_enabled=True,
@@ -532,54 +479,156 @@ def test_get_invoke_tasks_returns_arq_cron_schedule(client):
                     "minute": 0,
                     "parameters": {"retention_days": 30},
                 },
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data[0]["arq_cron"] == {
-        "hour": 3,
-        "minute": 0,
-        "parameters": {"retention_days": 30},
-    }
-    assert data[0]["arq_random"] is None
-
-
-def test_get_invoke_tasks_returns_arq_random_schedule(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
+            ).to_dict(),
+            {
+                "arq_cron": {
+                    "hour": 3,
+                    "minute": 0,
+                    "parameters": {"retention_days": 30},
+                },
+                "arq_random": None,
+            },
+            id="cron-schedule",
+        ),
+        pytest.param(
             TaskMetadata(
                 name="crawl-feed",
                 api_enabled=True,
                 arq_random={"runs": 5, "window": "1d"},
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data[0]["arq_cron"] is None
-    assert data[0]["arq_random"] == {"runs": 5, "window": "1d"}
-
-
-def test_get_invoke_tasks_returns_expected_outcome_metadata(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
+            ).to_dict(),
+            {"arq_cron": None, "arq_random": {"runs": 5, "window": "1d"}},
+            id="random-schedule",
+        ),
+        pytest.param(
             TaskMetadata(
                 name="backup",
                 api_enabled=True,
                 expected_outcome={"max_duration_sec": 900},
-            ).to_dict()
-        ]
+            ).to_dict(),
+            {"expected_outcome": {"max_duration_sec": 900}},
+            id="expected-outcome",
+        ),
+    ],
+)
+def test_get_invoke_tasks_returns_metadata_payload(client, metadata, expected_fields):
+    with patch(
+        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads",
+        return_value=[metadata],
+    ) as mock_list:
         response = client.get("/tasks")
 
     assert response.status_code == 200
-    assert response.json()[0]["expected_outcome"] == {"max_duration_sec": 900}
+    payload = response.json()[0]
+    for field, expected in expected_fields.items():
+        assert payload[field] == expected
+    mock_list.assert_called_once_with(include_running=True)
+
+
+@pytest.mark.parametrize(
+    (
+        "exception",
+        "task_name",
+        "request_body",
+        "expected_status",
+        "expected_detail",
+        "exception_message_is_hidden",
+    ),
+    [
+        pytest.param(
+            TaskNotFoundError("Task 'nonexistent' not found"),
+            "nonexistent",
+            {"parameters": {}},
+            404,
+            "Task 'nonexistent' not found",
+            False,
+            id="task-not-found",
+        ),
+        pytest.param(
+            TaskNotApiEnabledError("Task 'disabled-task' is not API-enabled"),
+            "disabled-task",
+            {"parameters": {}},
+            403,
+            "Task 'disabled-task' is not API-enabled",
+            False,
+            id="api-disabled",
+        ),
+        pytest.param(
+            TaskRegistryNotReadyError("Task registry has not been built yet"),
+            "backup",
+            {"parameters": {}},
+            503,
+            "Task registry has not been built yet",
+            False,
+            id="registry-not-ready",
+        ),
+        pytest.param(
+            InvalidTaskExecutionParametersError(
+                "Unknown task execution parameter(s): extra. Allowed parameter(s): destination.",
+                unknown_parameters=["extra"],
+                allowed_parameters=["destination"],
+            ),
+            "backup",
+            {"parameters": {"extra": True}},
+            422,
+            "Unknown task execution parameter(s): extra",
+            False,
+            id="unknown-parameter",
+        ),
+        pytest.param(
+            InvalidTaskExecutionParametersError(
+                "Invalid task execution parameter value(s): retries must be int, got str."
+            ),
+            "backup",
+            {"parameters": {"retries": "2"}},
+            422,
+            "retries must be int, got str",
+            False,
+            id="parameter-type-mismatch",
+        ),
+        pytest.param(
+            None,
+            "backup",
+            {"parameters": ["destination"]},
+            422,
+            None,
+            False,
+            id="parameters-must-be-object",
+        ),
+        pytest.param(
+            RuntimeError("Database connection failed"),
+            "backup",
+            {"parameters": {}},
+            500,
+            "Task execution failed",
+            True,
+            id="unexpected-execution-error",
+        ),
+    ],
+)
+def test_post_invoke_tasks_run_maps_errors_to_http_status(
+    client,
+    exception,
+    task_name,
+    request_body,
+    expected_status,
+    expected_detail,
+    exception_message_is_hidden,
+):
+    if exception is None:
+        response = client.post(f"/tasks/{task_name}/run", json=request_body)
+    else:
+        with patch(
+            "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess",
+            side_effect=exception,
+        ) as mock_execute:
+            response = client.post(f"/tasks/{task_name}/run", json=request_body)
+            mock_execute.assert_called_once()
+
+    assert response.status_code == expected_status
+    if expected_detail is not None:
+        assert expected_detail in response.json()["detail"]
+    if exception_message_is_hidden:
+        assert str(exception) not in response.text
 
 
 def test_get_invoke_tasks_returns_503_when_registry_not_ready(client):
@@ -669,10 +718,10 @@ def test_list_task_logs_has_error_field(client, sample_task_logs):
 
 def test_list_task_logs_error_only_includes_status_error_without_type(
     client,
-    db_manager,
-    setup_task_logs_table,
+    global_db_manager,
+    clean_task_logs,
 ):
-    with db_manager.get_sync_transaction() as session:
+    with global_db_manager.get_sync_transaction() as session:
         status_only = TaskLog(
             task_name="status_only_error",
             status=TaskStatus.error.value,
@@ -912,7 +961,6 @@ def test_post_invoke_tasks_run_sync_rejects_exhausted_concurrency_quota(client):
     assert response.json()["detail"] == "quota exhausted"
 
 
-@pytest.mark.asyncio
 async def test_post_invoke_tasks_run_sync_does_not_block_concurrent_requests(
     private_app,
 ):
@@ -1010,32 +1058,15 @@ def test_post_invoke_tasks_run_sync_executes_async_task_body_in_child_process(
     assert child_pid != os.getpid()
 
 
-@pytest.mark.asyncio
 async def test_arq_invoke_job_executes_async_task_body(
-    setup_task_logs_table,
+    clean_task_logs,
     monkeypatch,
+    threaded_run_inline,
 ):
-    async def run_inline(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_id,
-    ):
-        return await asyncio.to_thread(
-            execute_task_object,
-            task_obj,
-            task_name=task_name,
-            kwargs=kwargs,
-            require_api_enabled=require_api_enabled,
-            tracking_mode=tracking_mode,
-        )
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
-        run_inline,
+        threaded_run_inline,
     )
 
     runner = create_invoke_job_task("ops.async-report-pid", async_report_pid)
@@ -1062,93 +1093,32 @@ def test_post_invoke_tasks_run_sync_api_disabled_uses_real_executor(client):
 
 def test_post_invoke_tasks_run_sync_duplicate_uses_real_subprocess(
     client,
-    db_manager,
-    monkeypatch,
-    tmp_path,
+    global_db_manager,
+    subprocess_task_log_database,
 ):
-    from repom.config import config as repom_config
-
-    db_file = "invoke_duplicate.sqlite3"
-    original_sqlite = {
-        "db_path": repom_config.sqlite.db_path,
-        "db_file": repom_config.sqlite.db_file,
-        "use_in_memory_for_tests": repom_config.sqlite.use_in_memory_for_tests,
-    }
-    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:hook_config")
-    monkeypatch.setenv("SQLITE_USE_FILE_DB", "1")
-    monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path))
-    monkeypatch.setenv("SQLITE_DB_FILE", db_file)
-
-    db_manager.dispose_sync()
-    repom_config.sqlite.db_path = str(tmp_path)
-    repom_config.sqlite.db_file = db_file
-    repom_config.sqlite.use_in_memory_for_tests = False
-
-    try:
-        with db_manager.get_sync_transaction() as session:
-            TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-            TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-            session.add(
-                TaskLog(
-                    task_name="ops.duplicate-report",
-                    status=TaskStatus.running.value,
-                    error_type="",
-                    message="already running",
-                    pid=os.getpid(),
-                )
+    with global_db_manager.get_sync_transaction() as session:
+        session.add(
+            TaskLog(
+                task_name="ops.duplicate-report",
+                status=TaskStatus.running.value,
+                error_type="",
+                message="already running",
+                pid=os.getpid(),
             )
-            session.flush()
+        )
+        session.flush()
 
-        with patch(
-            "fast_domain.invoke.service.get_task_by_name",
-            return_value=duplicate_report,
-        ):
-            response = client.post(
-                "/tasks/ops.duplicate-report/run?mode=sync",
-                json={"parameters": {}},
-            )
-    finally:
-        db_manager.dispose_sync()
-        repom_config.sqlite.db_path = original_sqlite["db_path"]
-        repom_config.sqlite.db_file = original_sqlite["db_file"]
-        repom_config.sqlite.use_in_memory_for_tests = original_sqlite[
-            "use_in_memory_for_tests"
-        ]
+    with patch(
+        "fast_domain.invoke.service.get_task_by_name",
+        return_value=duplicate_report,
+    ):
+        response = client.post(
+            "/tasks/ops.duplicate-report/run?mode=sync",
+            json={"parameters": {}},
+        )
 
     assert response.status_code == 409
     assert "Task 'ops.duplicate-report' is already running" in response.json()["detail"]
-
-
-def test_post_invoke_tasks_run_not_found(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = TaskNotFoundError("Task 'nonexistent' not found")
-        response = client.post("/tasks/nonexistent/run", json={"parameters": {}})
-
-    assert response.status_code == 404
-
-
-def test_post_invoke_tasks_run_api_disabled(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = TaskNotApiEnabledError(
-            "Task 'disabled-task' is not API-enabled"
-        )
-        response = client.post("/tasks/disabled-task/run", json={"parameters": {}})
-
-    assert response.status_code == 403
-
-
-def test_post_invoke_tasks_run_returns_503_when_registry_not_ready(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = TaskRegistryNotReadyError("Task registry has not been built yet")
-        response = client.post("/tasks/backup/run", json={"parameters": {}})
-
-    assert response.status_code == 503
 
 
 def test_post_invoke_tasks_run_with_parameters(client):
@@ -1172,51 +1142,6 @@ def test_post_invoke_tasks_run_with_parameters(client):
     assert call_args[0][0] == "backup"
     assert call_args[1]["backup_type"] == "full"
     assert call_args[1]["destination"] == "/backups"
-
-
-def test_post_invoke_tasks_run_unknown_parameter_returns_422(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = InvalidTaskExecutionParametersError(
-            "Unknown task execution parameter(s): extra. Allowed parameter(s): destination.",
-            unknown_parameters=["extra"],
-            allowed_parameters=["destination"],
-        )
-
-        response = client.post(
-            "/tasks/backup/run",
-            json={"parameters": {"extra": True}},
-        )
-
-    assert response.status_code == 422
-    assert "Unknown task execution parameter(s): extra" in response.json()["detail"]
-
-
-def test_post_invoke_tasks_run_type_mismatch_returns_422(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = InvalidTaskExecutionParametersError(
-            "Invalid task execution parameter value(s): retries must be int, got str."
-        )
-
-        response = client.post(
-            "/tasks/backup/run",
-            json={"parameters": {"retries": "2"}},
-        )
-
-    assert response.status_code == 422
-    assert "retries must be int, got str" in response.json()["detail"]
-
-
-def test_post_invoke_tasks_run_rejects_non_object_parameters(client):
-    response = client.post(
-        "/tasks/backup/run",
-        json={"parameters": ["destination"]},
-    )
-
-    assert response.status_code == 422
 
 
 def test_post_invoke_tasks_run_async_forwards_parameters(client):
@@ -1244,15 +1169,3 @@ def test_post_invoke_tasks_run_async_forwards_parameters(client):
     assert call_args[0][0] == "backup"
     assert call_args[1]["backup_type"] == "full"
     assert call_args[1]["destination"] == "/backups"
-
-
-def test_post_invoke_tasks_run_error(client):
-    with patch(
-        "fast_domain.invoke.api.routes.execute_invoke_task_in_subprocess"
-    ) as mock_execute:
-        mock_execute.side_effect = RuntimeError("Database connection failed")
-        response = client.post("/tasks/backup/run", json={"parameters": {}})
-
-    assert response.status_code == 500
-    assert response.json()["detail"] == "Task execution failed"
-    assert "Database connection failed" not in response.text

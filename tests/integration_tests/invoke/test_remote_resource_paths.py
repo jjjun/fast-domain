@@ -86,7 +86,6 @@ async def inline_subprocess(task_obj, **kwargs):
     return service.execute_task_object(task_obj, **kwargs)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("schedule", ["cron", "random"])
 async def test_scheduled_adapters_keep_remote_ownership(
     remote_task,
@@ -105,7 +104,6 @@ async def test_scheduled_adapters_keep_remote_ownership(
     assert_quarantined(postgres_schema)
 
 
-@pytest.mark.asyncio
 async def test_enqueue_then_worker_preserves_same_claim(
     remote_task, postgres_schema, monkeypatch
 ):
@@ -135,7 +133,6 @@ async def test_enqueue_then_worker_preserves_same_claim(
         assert session.scalar(select(RemoteResourceOwnership)).token == token
 
 
-@pytest.mark.asyncio
 async def test_enqueue_failure_releases_unclaimed_remote_resource(
     remote_task, postgres_schema, monkeypatch
 ):
@@ -254,7 +251,6 @@ def test_missing_execution_claimed_keeps_remote_resource_quarantined(
         assert session.scalar(select(RemoteResourceOwnership)).status == "quarantined"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "exception_type", [asyncio.CancelledError, asyncio.TimeoutError]
 )

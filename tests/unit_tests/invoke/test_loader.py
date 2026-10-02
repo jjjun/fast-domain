@@ -31,39 +31,23 @@ class TestLoadTasksFromConfig:
         assert isinstance(collection, Collection)
         assert collection._fast_domain_config is config
 
-    def test_load_tasks_from_config_without_task_packages(self):
+    def test_load_tasks_from_config_without_task_packages(self, monkeypatch):
         """No enabled packages should produce an empty collection."""
         from fast_domain.config import config
+        monkeypatch.setattr(config.tasks, "task_packages", None)
+        monkeypatch.setattr(config.tasks, "enable", False)
+        monkeypatch.setattr(config.auth, "enable", False)
+        monkeypatch.setattr(config.arq, "enable", False)
+        monkeypatch.setattr(config.assets, "enable", False)
+        monkeypatch.setattr(config.info, "enable", False)
+        ns = load_tasks_from_config()
 
-        original_packages = config.tasks.task_packages
-        original_tasks_enable = config.tasks.enable
-        original_auth_enable = config.auth.enable
-        original_arq_enable = config.arq.enable
-        original_assets_enable = config.assets.enable
-        original_info_enable = config.info.enable
-        config.tasks.task_packages = None
-        config.tasks.enable = False
-        config.auth.enable = False
-        config.arq.enable = False
-        config.assets.enable = False
-        config.info.enable = False
+        from invoke import Program
 
-        try:
-            ns = load_tasks_from_config()
+        collection = ns.namespace if isinstance(ns, Program) else ns
 
-            from invoke import Program
-
-            collection = ns.namespace if isinstance(ns, Program) else ns
-
-            assert collection is not None
-            assert len(collection.collections) == 0
-        finally:
-            config.tasks.task_packages = original_packages
-            config.tasks.enable = original_tasks_enable
-            config.auth.enable = original_auth_enable
-            config.arq.enable = original_arq_enable
-            config.assets.enable = original_assets_enable
-            config.info.enable = original_info_enable
+        assert collection is not None
+        assert len(collection.collections) == 0
 
     def test_get_task_packages_auto_includes_assets_auth_arq_and_info_when_enabled(self):
         """hook_config should enable built-in assets/auth/arq/info task packages for fast-domain."""
@@ -87,92 +71,60 @@ class TestLoadTasksFromConfig:
         assert packages.index("fast_domain.invoke.tasks") < packages.index("fast_domain.arq.tasks")
         assert packages.index("fast_domain.tasks") < packages.index("fast_domain.info.tasks")
 
-    def test_assets_tasks_are_registered_under_assets_namespace(self):
+    def test_assets_tasks_are_registered_under_assets_namespace(self, monkeypatch):
         """Assets lifecycle tasks should be discoverable under the assets namespace."""
         from invoke import Program
 
         from fast_domain.config import config
+        monkeypatch.setattr(config.tasks, "task_packages", None)
+        monkeypatch.setattr(config.tasks, "enable", False)
+        monkeypatch.setattr(config.auth, "enable", False)
+        monkeypatch.setattr(config.arq, "enable", False)
+        monkeypatch.setattr(config.info, "enable", False)
+        monkeypatch.setattr(config.assets, "enable", True)
+        ns = load_tasks_from_config()
+        collection = ns.namespace if isinstance(ns, Program) else ns
 
-        original_packages = config.tasks.task_packages
-        original_tasks_enable = config.tasks.enable
-        original_auth_enable = config.auth.enable
-        original_arq_enable = config.arq.enable
-        original_info_enable = config.info.enable
-        original_assets_enable = config.assets.enable
-        config.tasks.task_packages = None
-        config.tasks.enable = False
-        config.auth.enable = False
-        config.arq.enable = False
-        config.info.enable = False
-        config.assets.enable = True
+        assert "assets.purge" in collection.task_names
+        assert "assets.restore" in collection.task_names
+        assert "assets.verify" in collection.task_names
+        assert "assets.link.check-sites" in collection.task_names
+        assert "assets.youtube.sync-thumbnails" in collection.task_names
+        assert "assets.youtube.download" in collection.task_names
 
-        try:
-            ns = load_tasks_from_config()
-            collection = ns.namespace if isinstance(ns, Program) else ns
+        snapshot = _collect_snapshot_from_collection(collection)
+        health_names = {item["name"] for item in snapshot.health_metadata_payload}
+        api_names = {item["name"] for item in snapshot.api_metadata_payload}
+        maintenance_tasks = {
+            "assets.verify-failed",
+            "assets.link.check-sites-failed",
+            "assets.link.sync-screenshots-failed",
+            "assets.youtube.sync-thumbnails-failed",
+        }
+        assert maintenance_tasks <= health_names
+        assert maintenance_tasks.isdisjoint(api_names)
 
-            assert "assets.purge" in collection.task_names
-            assert "assets.restore" in collection.task_names
-            assert "assets.verify" in collection.task_names
-            assert "assets.link.check-sites" in collection.task_names
-            assert "assets.youtube.sync-thumbnails" in collection.task_names
-            assert "assets.youtube.download" in collection.task_names
-
-            snapshot = _collect_snapshot_from_collection(collection)
-            health_names = {item["name"] for item in snapshot.health_metadata_payload}
-            api_names = {item["name"] for item in snapshot.api_metadata_payload}
-            maintenance_tasks = {
-                "assets.verify-failed",
-                "assets.link.check-sites-failed",
-                "assets.link.sync-screenshots-failed",
-                "assets.youtube.sync-thumbnails-failed",
-            }
-            assert maintenance_tasks <= health_names
-            assert maintenance_tasks.isdisjoint(api_names)
-        finally:
-            config.tasks.task_packages = original_packages
-            config.tasks.enable = original_tasks_enable
-            config.auth.enable = original_auth_enable
-            config.arq.enable = original_arq_enable
-            config.info.enable = original_info_enable
-            config.assets.enable = original_assets_enable
-
-    def test_arq_tasks_are_only_registered_under_tasks_namespace(self):
+    def test_arq_tasks_are_only_registered_under_tasks_namespace(self, monkeypatch):
         """Arq worker tasks should not be duplicated at the collection root."""
         from invoke import Program
 
         from fast_domain.config import config
+        monkeypatch.setattr(config.tasks, "task_packages", None)
+        monkeypatch.setattr(config.tasks, "enable", True)
+        monkeypatch.setattr(config.auth, "enable", True)
+        monkeypatch.setattr(config.arq, "enable", True)
+        monkeypatch.setattr(config.info, "enable", True)
+        monkeypatch.setattr(config.assets, "enable", False)
+        ns = load_tasks_from_config()
+        collection = ns.namespace if isinstance(ns, Program) else ns
 
-        original_packages = config.tasks.task_packages
-        original_tasks_enable = config.tasks.enable
-        original_auth_enable = config.auth.enable
-        original_arq_enable = config.arq.enable
-        original_info_enable = config.info.enable
-        original_assets_enable = config.assets.enable
-        config.tasks.task_packages = None
-        config.tasks.enable = True
-        config.auth.enable = True
-        config.arq.enable = True
-        config.info.enable = True
-        config.assets.enable = False
-
-        try:
-            ns = load_tasks_from_config()
-            collection = ns.namespace if isinstance(ns, Program) else ns
-
-            assert "worker-start" not in collection.task_names
-            assert "worker-start-no-cron" not in collection.task_names
-            assert "tasks.worker-start" in collection.task_names
-            assert "tasks.worker-start-no-cron" in collection.task_names
-            assert "tasks.refresh-registry" in collection.task_names
-            assert "tasks.list-cron" in collection.task_names
-            assert "tasks.cleanup-task-logs" in collection.task_names
-        finally:
-            config.tasks.task_packages = original_packages
-            config.tasks.enable = original_tasks_enable
-            config.auth.enable = original_auth_enable
-            config.arq.enable = original_arq_enable
-            config.info.enable = original_info_enable
-            config.assets.enable = original_assets_enable
+        assert "worker-start" not in collection.task_names
+        assert "worker-start-no-cron" not in collection.task_names
+        assert "tasks.worker-start" in collection.task_names
+        assert "tasks.worker-start-no-cron" in collection.task_names
+        assert "tasks.refresh-registry" in collection.task_names
+        assert "tasks.list-cron" in collection.task_names
+        assert "tasks.cleanup-task-logs" in collection.task_names
 
     def test_list_tasks_from_config_returns_namespaced_tasks(self):
         @task

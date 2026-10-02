@@ -36,16 +36,6 @@ def invoke_auth_client(auth_client_factory, invoke_auth_app) -> TestClient:
     )
 
 
-@pytest.fixture
-def setup_task_logs_table():
-    with _db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with _db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-
-
 def test_task_list_requires_admin_authentication(invoke_auth_client: TestClient):
     response = invoke_auth_client.get("/tasks")
     assert response.status_code == 401
@@ -89,7 +79,7 @@ def test_task_list_allows_admin_user(invoke_auth_client: TestClient):
 
 def test_task_logs_require_admin_user(
     invoke_auth_client: TestClient,
-    setup_task_logs_table,
+    clean_task_logs,
 ):
     user_auth = create_test_user_with_role(
         invoke_auth_client,
@@ -120,7 +110,7 @@ def test_task_logs_require_admin_user(
 
 
 def test_task_logs_and_auth_me_leave_no_idle_postgres_transactions(
-    setup_task_logs_table,
+    clean_task_logs,
 ):
     engine = _db_manager.get_sync_engine()
     if engine.dialect.name != "postgresql":

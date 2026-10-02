@@ -640,3 +640,44 @@ def dual_auth_config():
     # Note: enable_bearer と enable_cookie はデフォルトで True なので設定不要
 
     return config
+
+
+@pytest.fixture
+def clean_task_logs(setup_db_manager_tables):
+    from repom.database import get_reusable_sync_transaction
+
+    from fast_domain.invoke.models import TaskLog
+
+    def clear_rows():
+        with get_reusable_sync_transaction() as session:
+            session.query(TaskLog).delete(synchronize_session=False)
+
+    clear_rows()
+    yield
+    clear_rows()
+
+
+@pytest.fixture
+def clean_error_logs(setup_db_manager_tables):
+    from repom.database import get_reusable_sync_transaction
+
+    from fast_domain.errorlog.models import ErrorLog
+
+    def clear_rows():
+        with get_reusable_sync_transaction() as session:
+            session.query(ErrorLog).delete(synchronize_session=False)
+
+    clear_rows()
+    yield
+    clear_rows()
+
+
+@pytest.fixture
+def isolated_registry():
+    from fast_domain.ai import registry
+
+    saved = dict(registry._REGISTRY)
+    registry.clear_registry()
+    yield
+    registry._REGISTRY.clear()
+    registry._REGISTRY.update(saved)

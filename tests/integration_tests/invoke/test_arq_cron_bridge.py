@@ -1,52 +1,19 @@
-import pytest
-from repom.database import _db_manager
-
 from fast_domain.arq.invoke_bridge import register_invoke_task_crons
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.service import execute_task_object
 
 
-@pytest.fixture
-def setup_task_logs_table():
-    with _db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-        TaskLog.__table__.create(bind=session.bind, checkfirst=True)
-    yield
-    with _db_manager.get_sync_transaction() as session:
-        TaskLog.__table__.drop(bind=session.bind, checkfirst=True)
-
-
-@pytest.mark.asyncio
 async def test_invoke_task_cron_registration_executes_and_tracks(
-    setup_task_logs_table,
+    clean_task_logs,
     monkeypatch,
+    run_inline,
 ):
     @task(track=True, arq_cron={"hour": 3, "minute": 15})
     def nightly_cleanup(c):
         print("nightly cleanup")
 
-    async def run_inline(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_id=None,
-        task_log_option_json=None,
-    ):
-        return execute_task_object(
-            task_obj,
-            task_name=task_name,
-            kwargs=kwargs,
-            require_api_enabled=require_api_enabled,
-            tracking_mode=tracking_mode,
-            task_log_id=task_log_id,
-            task_log_option_json=task_log_option_json,
-        )
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
@@ -81,34 +48,15 @@ async def test_invoke_task_cron_registration_executes_and_tracks(
         assert "nightly cleanup" in task_log.message
 
 
-@pytest.mark.asyncio
 async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks(
-    setup_task_logs_table,
+    clean_task_logs,
     monkeypatch,
+    run_inline,
 ):
     @task(track=True, arq_cron={"hour": 3, "minute": 15, "parameters": {"limit": 12}})
     def nightly_cleanup(c, limit=5):
         print(f"nightly cleanup limit={limit}")
 
-    async def run_inline(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_id=None,
-        task_log_option_json=None,
-    ):
-        return execute_task_object(
-            task_obj,
-            task_name=task_name,
-            kwargs=kwargs,
-            require_api_enabled=require_api_enabled,
-            tracking_mode=tracking_mode,
-            task_log_id=task_log_id,
-            task_log_option_json=task_log_option_json,
-        )
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
@@ -135,34 +83,15 @@ async def test_invoke_task_cron_registration_executes_with_parameters_and_tracks
         assert "limit=12" in task_log.message
 
 
-@pytest.mark.asyncio
 async def test_invoke_task_cron_registration_normalizes_system_exit_and_finalizes(
-    setup_task_logs_table,
+    clean_task_logs,
     monkeypatch,
+    run_inline,
 ):
     @task(track=True, arq_cron={"hour": 3, "minute": 15})
     def nightly_cleanup(c):
         raise SystemExit(7)
 
-    async def run_inline(
-        task_obj,
-        *,
-        task_name,
-        kwargs,
-        require_api_enabled,
-        tracking_mode,
-        task_log_id=None,
-        task_log_option_json=None,
-    ):
-        return execute_task_object(
-            task_obj,
-            task_name=task_name,
-            kwargs=kwargs,
-            require_api_enabled=require_api_enabled,
-            tracking_mode=tracking_mode,
-            task_log_id=task_log_id,
-            task_log_option_json=task_log_option_json,
-        )
 
     monkeypatch.setattr(
         "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
