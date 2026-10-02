@@ -3,36 +3,31 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select
-
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 
 
-async def _get_youtube_records_by_asset_item_id(session, asset_item_id: int):
-    stmt = select(AssetItemYoutubeModel).where(
-        AssetItemYoutubeModel.asset_item_id == asset_item_id
-    )
-    result = await session.execute(stmt)
-    return list(result.scalars().all())
-
-
-@pytest.mark.asyncio
-async def test_update_youtube_download_settings(
-    assets_api_client,
-    youtube_metadata_stub,
-    async_db_test,
-) -> None:
-    create_response = assets_api_client.post(
+def _create_youtube_asset(assets_api_client, youtube_metadata_stub, *, title: str) -> int:
+    response = assets_api_client.post(
         "/assets/youtubes",
         json={
-            "title": "Download target",
+            "title": title,
             "youtube_url": youtube_metadata_stub["youtube_url"],
             "note": "",
             "meta": {},
         },
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
+    assert response.status_code == 200
+    return response.json()["item"]["id"]
+
+
+async def test_update_youtube_download_settings(
+    assets_api_client,
+    youtube_metadata_stub,
+    async_db_test,
+    youtube_records_by_asset_item_id,
+) -> None:
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download target"
+    )
 
     response = assets_api_client.patch(
         f"/assets/youtubes/{item_id}/download",
@@ -47,19 +42,19 @@ async def test_update_youtube_download_settings(
     assert item["download_requested"] is True
     assert item["download_mode"] == "audio_only"
 
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, item_id
     )
     assert stored_youtube_records[0].download_requested is True
     assert stored_youtube_records[0].download_mode.value == "audio_only"
 
 
-@pytest.mark.asyncio
 async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.config import config
 
@@ -80,17 +75,9 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
         fake_enqueue,
     )
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Download request target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download request target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     response = assets_api_client.post(
         f"/assets/youtubes/{item_id}/download-request",
@@ -113,7 +100,7 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
     assert item["download_finished_at"] is None
     assert item["download_error"] == ""
 
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, item_id
     )
     stored = stored_youtube_records[0]
@@ -132,12 +119,12 @@ async def test_request_youtube_download_enqueues_task_and_updates_lifecycle(
     assert second_response.status_code == 409
 
 
-@pytest.mark.asyncio
 async def test_request_youtube_download_enqueue_failure_marks_failed_without_queued_job(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.config import config
 
@@ -152,17 +139,9 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
         fake_enqueue,
     )
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Download request enqueue failure target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download request enqueue failure target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     response = assets_api_client.post(
         f"/assets/youtubes/{item_id}/download-request",
@@ -171,7 +150,7 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
 
     assert response.status_code == 503
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     assert stored.download_requested is True
     assert stored.download_status.value == "failed"
@@ -187,12 +166,12 @@ async def test_request_youtube_download_enqueue_failure_marks_failed_without_que
     assert stored.download_progress_updated_at is None
 
 
-@pytest.mark.asyncio
 async def test_update_youtube_download_settings_cancels_queued_job(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
 
@@ -202,20 +181,12 @@ async def test_update_youtube_download_settings_cancels_queued_job(
         abort_job,
     )
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Queued cancel target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Queued cancel target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.QUEUED
@@ -237,7 +208,7 @@ async def test_update_youtube_download_settings_cancels_queued_job(
     abort_job.assert_awaited_once_with("job-cancel")
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     assert stored.download_requested is False
     assert stored.download_status.value == "none"
@@ -245,28 +216,20 @@ async def test_update_youtube_download_settings_cancels_queued_job(
     assert stored.download_arq_job_id is None
 
 
-@pytest.mark.asyncio
 async def test_update_youtube_download_settings_rejects_processing_cancel(
     assets_api_client,
     youtube_metadata_stub,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Processing cancel target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Processing cancel target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.PROCESSING
@@ -283,12 +246,12 @@ async def test_update_youtube_download_settings_rejects_processing_cancel(
     assert "processing" in response.json()["detail"]
 
 
-@pytest.mark.asyncio
 async def test_delete_youtube_download_media_resets_download_state(
     assets_api_client,
     configure_upload_dirs,
     youtube_metadata_stub,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
 
@@ -296,20 +259,12 @@ async def test_delete_youtube_download_media_resets_download_state(
     download_path.parent.mkdir(parents=True, exist_ok=True)
     download_path.write_bytes(b"downloaded media")
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Download delete target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download delete target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.DOWNLOADED
@@ -336,7 +291,7 @@ async def test_delete_youtube_download_media_resets_download_state(
     assert download_path.exists() is False
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     assert stored.download_requested is False
     assert stored.download_status.value == "none"
@@ -344,28 +299,20 @@ async def test_delete_youtube_download_media_resets_download_state(
     assert stored.download_size_bytes == 0
 
 
-@pytest.mark.asyncio
 async def test_delete_youtube_download_media_rejects_processing(
     assets_api_client,
     youtube_metadata_stub,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Download delete processing target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download delete processing target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     stored.download_status = YoutubeDownloadStatus.PROCESSING
     await async_db_test.commit()
@@ -376,32 +323,24 @@ async def test_delete_youtube_download_media_rejects_processing(
     assert "processing" in response.json()["detail"]
 
 
-@pytest.mark.asyncio
 async def test_delete_youtube_download_media_reports_locked_file_without_reset(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
     from fast_domain.assets.services.youtube_download_cleanup import (
         YoutubeDownloadFileDeletionError,
     )
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Download locked delete target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Download locked delete target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     stored.download_requested = True
     stored.download_status = YoutubeDownloadStatus.DOWNLOADED
@@ -425,7 +364,7 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
     assert response.status_code == 409
     assert "could not be deleted" in response.json()["detail"]
     stored = (
-        await _get_youtube_records_by_asset_item_id(async_db_test, item_id)
+        await youtube_records_by_asset_item_id(async_db_test, item_id)
     )[0]
     assert stored.download_requested is True
     assert stored.download_status == YoutubeDownloadStatus.DOWNLOADED
@@ -433,12 +372,12 @@ async def test_delete_youtube_download_media_reports_locked_file_without_reset(
     assert stored.download_size_bytes == 123
 
 
-@pytest.mark.asyncio
 async def test_request_youtube_download_rejects_manual_status(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadStatus
     from fast_domain.config import config
@@ -446,19 +385,11 @@ async def test_request_youtube_download_rejects_manual_status(
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(config.arq, "enable", True)
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Manual download target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Manual download target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, item_id
     )
     stored_youtube_records[0].download_status = YoutubeDownloadStatus.MANUAL
@@ -473,28 +404,20 @@ async def test_request_youtube_download_rejects_manual_status(
     assert "manual" in response.json()["detail"]
 
 
-@pytest.mark.asyncio
 async def test_request_youtube_download_rejects_when_disabled(
     assets_api_client,
     youtube_metadata_stub,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     from fast_domain.config import config
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", False)
 
-    create_response = assets_api_client.post(
-        "/assets/youtubes",
-        json={
-            "title": "Disabled download request target",
-            "youtube_url": youtube_metadata_stub["youtube_url"],
-            "note": "",
-            "meta": {},
-        },
+    item_id = _create_youtube_asset(
+        assets_api_client, youtube_metadata_stub, title="Disabled download request target"
     )
-    assert create_response.status_code == 200
-    item_id = create_response.json()["item"]["id"]
 
     response = assets_api_client.post(
         f"/assets/youtubes/{item_id}/download-request",
@@ -502,7 +425,7 @@ async def test_request_youtube_download_rejects_when_disabled(
     )
 
     assert response.status_code == 409
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, item_id
     )
     assert stored_youtube_records[0].download_status.value == "none"

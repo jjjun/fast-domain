@@ -372,39 +372,6 @@ def test_wait_for_download_status_times_out() -> None:
         )
 
 
-def test_verify_purge_result_accepts_target_file_deleted() -> None:
-    script.verify_purge_result(
-        {
-            "retention_days": 0,
-            "results": [
-                {
-                    "asset_id": 10,
-                    "status": "purged",
-                    "file_deleted": True,
-                }
-            ],
-        },
-        asset_id=10,
-    )
-
-
-def test_verify_purge_result_rejects_missing_file_delete() -> None:
-    with pytest.raises(script.CheckFailure, match="file_deleted=true"):
-        script.verify_purge_result(
-            {
-                "retention_days": 0,
-                "results": [
-                    {
-                        "asset_id": 10,
-                        "status": "purged",
-                        "file_deleted": False,
-                    }
-                ],
-            },
-            asset_id=10,
-        )
-
-
 def test_run_download_delete_round_trip_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
 
@@ -573,33 +540,6 @@ def test_cleanup_asset_after_failure_does_not_require_file_deleted(
         asset_id=10,
         soft_deleted=False,
     )
-
-
-def test_cleanup_asset_still_requires_file_deleted_by_default(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        _asset_e2e_client, "soft_delete_asset", lambda client, *, asset_id: None
-    )
-    monkeypatch.setattr(
-        _asset_e2e_client,
-        "purge_asset",
-        lambda client, *, asset_id: {
-            "retention_days": 0,
-            "results": [
-                {"asset_id": asset_id, "status": "purged", "file_deleted": False}
-            ],
-        },
-    )
-
-    with pytest.raises(ClientCheckFailure, match="file_deleted=true"):
-        _asset_e2e_client.cleanup_asset(
-            object(),
-            asset_id=10,
-            soft_deleted=False,
-            purge=True,
-            keep_on_failure=False,
-        )
 
 
 def test_cleanup_asset_after_failure_respects_keep_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:

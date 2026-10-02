@@ -1,4 +1,3 @@
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -13,23 +12,18 @@ from tests.fixtures.assets import make_test_asset_item
 
 def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
     db_test,
+    fake_session_context,
     monkeypatch,
     tmp_path,
 ):
     from fast_domain.config import config
 
-    original_upload_path = config.files.upload_path
-
-    @contextmanager
-    def fake_session():
-        yield db_test
-
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
-        fake_session,
+        fake_session_context,
     )
 
-    config.files.upload_path = str(tmp_path)
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path))
 
     asset = make_test_asset_item(
         title="stale-link",
@@ -41,10 +35,7 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
     asset.deleted_at = datetime.now() - timedelta(days=5)
     db_test.commit()
 
-    try:
-        result = _execute_purge_assets()
-    finally:
-        config.files.upload_path = original_upload_path
+    result = _execute_purge_assets()
 
     assert result["purged_count"] == 1
     assert result["results"] == [
@@ -59,23 +50,18 @@ def test_execute_purge_assets_purges_soft_deleted_asset_via_task_wiring(
 
 def test_execute_purge_assets_invokes_configured_relation_cleanup(
     db_test,
+    fake_session_context,
     monkeypatch,
 ):
     from fast_domain.config import config
 
     calls = []
-    original_cleanup = config.assets.purge_relation_cleanup
-
-    @contextmanager
-    def fake_transaction():
-        yield db_test
-
     def cleanup(session, asset_id):
         calls.append((session, asset_id))
 
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
-        fake_transaction,
+        fake_session_context,
     )
 
     asset = make_test_asset_item(
@@ -88,12 +74,8 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
     asset.deleted_at = datetime.now() - timedelta(days=5)
     db_test.commit()
 
-    config.assets.purge_relation_cleanup = cleanup
-
-    try:
-        result = _execute_purge_assets(limit=1)
-    finally:
-        config.assets.purge_relation_cleanup = original_cleanup
+    monkeypatch.setattr(config.assets, "purge_relation_cleanup", cleanup)
+    result = _execute_purge_assets(limit=1)
 
     assert result["purged_count"] == 1
     assert len(calls) == 1
@@ -101,21 +83,15 @@ def test_execute_purge_assets_invokes_configured_relation_cleanup(
     assert calls[0][1] == asset.id
 
 
-def test_purge_task_parses_string_numeric_options(db_test, monkeypatch, tmp_path):
+def test_purge_task_parses_string_numeric_options(db_test, fake_session_context, monkeypatch, tmp_path):
     from fast_domain.config import config
-
-    original_upload_path = config.files.upload_path
-
-    @contextmanager
-    def fake_session():
-        yield db_test
 
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
-        fake_session,
+        fake_session_context,
     )
 
-    config.files.upload_path = str(tmp_path)
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path))
 
     purge_target = make_test_asset_item(
         title="purge-target",
@@ -133,10 +109,7 @@ def test_purge_task_parses_string_numeric_options(db_test, monkeypatch, tmp_path
     extra_target.deleted_at = datetime.now() - timedelta(days=1)
     db_test.commit()
 
-    try:
-        result = purge(None, limit="1", retention_days="0")
-    finally:
-        config.files.upload_path = original_upload_path
+    result = purge(None, limit="1", retention_days="0")
 
     assert result["retention_days"] == 0
     assert result["purged_count"] == 1
@@ -144,15 +117,12 @@ def test_purge_task_parses_string_numeric_options(db_test, monkeypatch, tmp_path
 
 def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
     db_test,
+    fake_session_context,
     monkeypatch,
 ):
-    @contextmanager
-    def fake_session():
-        yield db_test
-
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
-        fake_session,
+        fake_session_context,
     )
 
     asset = make_test_asset_item(
@@ -181,15 +151,12 @@ def test_execute_restore_assets_restores_soft_deleted_asset_via_task_wiring(
 
 def test_execute_restore_assets_skips_active_asset(
     db_test,
+    fake_session_context,
     monkeypatch,
 ):
-    @contextmanager
-    def fake_session():
-        yield db_test
-
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_session",
-        fake_session,
+        fake_session_context,
     )
 
     asset = make_test_asset_item(
@@ -213,15 +180,12 @@ def test_execute_restore_assets_skips_active_asset(
 
 def test_list_deleted_assets_returns_deleted_assets_sorted_by_deleted_at_desc(
     db_test,
+    fake_session_context,
     monkeypatch,
 ):
-    @contextmanager
-    def fake_transaction():
-        yield db_test
-
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_transaction",
-        fake_transaction,
+        fake_session_context,
     )
 
     older_asset = make_test_asset_item(
@@ -254,20 +218,12 @@ def test_list_deleted_assets_returns_deleted_assets_sorted_by_deleted_at_desc(
 
 def test_list_deleted_assets_materializes_values_before_transaction_closes(
     db_test,
+    fake_session_context,
     monkeypatch,
 ):
-    @contextmanager
-    def fake_transaction():
-        try:
-            yield db_test
-            db_test.commit()
-        finally:
-            db_test.expunge_all()
-            db_test.close()
-
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle.get_reusable_sync_transaction",
-        fake_transaction,
+        fake_session_context,
     )
 
     asset = make_test_asset_item(

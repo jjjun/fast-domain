@@ -20,6 +20,7 @@ from fast_domain.testing import (
     create_test_user_with_role,
     default_google_profile,
 )
+from tests.support.auth import two_tenant_mounts
 
 
 def _two_mount_app() -> FastAPI:
@@ -57,28 +58,12 @@ def _two_mount_app() -> FastAPI:
     return build_auth_app(extra_routers=[router])
 
 
-def _two_tenant_mounts() -> list[TenantMount]:
-    return [
-        TenantMount(
-            tenant="a",
-            base_path="/a/auth",
-            allow_user_registration=True,
-            allow_user_registration_in_production=True,
-        ),
-        TenantMount(
-            tenant="b",
-            base_path="/b/auth",
-            allow_user_registration=True,
-            allow_user_registration_in_production=True,
-        ),
-    ]
-
 
 def _two_mount_client(auth_client_factory, test_config):
     test_config.auth.enable = True
     test_config.auth.allow_user_registration = True
     test_config.auth.allow_user_registration_in_production = True
-    test_config.auth.tenant_mounts = _two_tenant_mounts()
+    test_config.auth.tenant_mounts = two_tenant_mounts()
 
     app = _two_mount_app()
     return auth_client_factory(app, tenant_mounts=test_config.auth.tenant_mounts)

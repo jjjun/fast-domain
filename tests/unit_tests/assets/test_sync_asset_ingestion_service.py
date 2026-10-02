@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from PIL import Image
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.images import image_bytes
 
 
 def _build_existing_asset(*, asset_id: int = 1):
@@ -206,7 +205,7 @@ def test_download_image_bytes_normalizes_filename_to_detected_jpeg_format():
     )
 
     service = SyncAssetIngestionService(session=Mock())
-    content = _image_bytes("JPEG")
+    content = image_bytes("JPEG")
     response = SimpleNamespace(
         headers={"Content-Type": "image/jpeg"},
         history=[],
@@ -230,7 +229,7 @@ def test_download_image_bytes_uses_detected_format_when_image_content_type_disag
     )
 
     service = SyncAssetIngestionService(session=Mock())
-    content = _image_bytes("JPEG")
+    content = image_bytes("JPEG")
     response = SimpleNamespace(
         headers={"Content-Type": "image/png"},
         history=[],
@@ -352,11 +351,6 @@ _MINIMAL_PNG = (
     b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
-
-def _image_bytes(image_format: str) -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (2, 3), color="red").save(buf, format=image_format)
-    return buf.getvalue()
 
 
 def test_create_or_link_image_from_bytes_persists_source(monkeypatch: pytest.MonkeyPatch):

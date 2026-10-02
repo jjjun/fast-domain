@@ -10,8 +10,8 @@ from fast_domain.auth.api.routes import google as google_routes
 from fast_domain.auth.api.routes.google import GOOGLE_REDIRECT_URI_NOT_ALLOWED
 from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
-    _configured_google_client,
-    _google_identity,
+    configured_google_client,
+    google_identity,
 )
 
 
@@ -19,11 +19,11 @@ def test_google_code_route_is_mounted_only_with_client_secret(
     auth_client_factory,
     test_config,
 ):
-    without_secret = _configured_google_client(auth_client_factory, test_config)
+    without_secret = configured_google_client(auth_client_factory, test_config)
 
     assert without_secret.post("/auth/google/id-token/code", json={}).status_code == 404
 
-    with_secret = _configured_google_client(
+    with_secret = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -42,7 +42,7 @@ def test_google_code_rejects_unlisted_redirect_before_exchange(
     test_config,
     monkeypatch,
 ):
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -76,7 +76,7 @@ async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
     client_secret = "configured-google-client-secret"
     caplog.set_level(logging.DEBUG, logger=google_routes.__name__)
 
-    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(
@@ -88,7 +88,7 @@ async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
             },
         ),
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -143,7 +143,7 @@ def test_google_code_invalid_grant_records_login_failure(
         "fast_domain.auth.api.routes.google.record_login_failure",
         record_failure,
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -184,7 +184,7 @@ def test_google_code_endpoint_unavailable_does_not_record_login_failure(
         "fast_domain.auth.api.routes.google.record_login_failure",
         record_failure,
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -212,12 +212,12 @@ def test_google_code_forwards_code_verifier_only_when_provided(
     google_id_token_verifier,
     code_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={
@@ -246,7 +246,7 @@ def test_google_code_rate_limit_rejects_before_token_exchange(
         monkeypatch,
         lambda _url, _data: httpx.Response(400, json={"error": "invalid_grant"}),
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={

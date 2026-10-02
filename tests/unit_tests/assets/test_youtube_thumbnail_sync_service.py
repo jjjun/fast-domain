@@ -5,46 +5,17 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetType
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.services.youtube_thumbnail_sync_service import (
     YoutubeThumbnailSyncService,
 )
-from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.assets import make_asset_with_youtube, make_youtube_asset
+from tests.fixtures.images import image_bytes
 
 
 class TestThumbnailSyncService:
     """Unit tests for YoutubeThumbnailSyncService."""
 
-    def _make_youtube_asset(self, **youtube_kwargs):
-        defaults = {
-            "id": 1,
-            "video_id": "dQw4w9WgXcQ",
-            "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            "channel_name": "Test Channel",
-            "duration_ms": 120000,
-            "thumbnail_url": "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
-            "thumbnail_storage_path": None,
-            "thumbnail_synced_at": None,
-            "thumbnail_sync_status": "none",
-            "asset_item_id": 1,
-        }
-        defaults.update(youtube_kwargs)
-        return AssetItemYoutubeModel(**defaults)
 
-    def _make_asset_with_youtube(self, youtube_kwargs=None):
-        asset = make_test_asset_item(
-            id=1,
-            title="Test YouTube",
-            type=AssetType.YOUTUBE,
-            storage_path="",
-            size_bytes=0,
-            note="",
-            meta={},
-        )
-        youtube = self._make_youtube_asset(**(youtube_kwargs or {}))
-        asset.youtube = youtube
-        return asset
 
     def test_sync_thumbnail_not_found(self):
         session = Mock()
@@ -61,7 +32,7 @@ class TestThumbnailSyncService:
         ]
 
     def test_sync_thumbnail_skips_manual(self):
-        asset = self._make_asset_with_youtube(
+        asset = make_asset_with_youtube(
             youtube_kwargs={"thumbnail_sync_status": "manual"}
         )
         session = Mock()
@@ -72,13 +43,13 @@ class TestThumbnailSyncService:
         assert result.status == "skipped_manual"
 
     def test_sync_thumbnail_manual_with_force(self, tmp_path):
-        asset = self._make_asset_with_youtube(
+        asset = make_asset_with_youtube(
             youtube_kwargs={"thumbnail_sync_status": "manual"}
         )
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
-        fake_image = self._make_fake_jpeg()
+        fake_image = image_bytes("JPEG", size=(1, 1))
         with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
             with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
@@ -88,7 +59,7 @@ class TestThumbnailSyncService:
         assert asset.youtube.thumbnail_sync_status == "synced"
 
     def test_sync_thumbnail_failed_no_url(self):
-        asset = self._make_asset_with_youtube(
+        asset = make_asset_with_youtube(
             youtube_kwargs={"thumbnail_url": ""}
         )
         session = Mock()
@@ -102,11 +73,11 @@ class TestThumbnailSyncService:
         assert asset.youtube.thumbnail_retry_count == 1
 
     def test_sync_thumbnail_success(self, tmp_path):
-        asset = self._make_asset_with_youtube()
+        asset = make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
-        fake_image = self._make_fake_jpeg()
+        fake_image = image_bytes("JPEG", size=(1, 1))
         with patch.object(service, "_query_by_asset_ids", return_value=[asset.youtube]):
             with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
@@ -120,7 +91,7 @@ class TestThumbnailSyncService:
         assert asset.youtube.thumbnail_retry_count == 0
 
     def test_sync_thumbnail_download_failure(self):
-        asset = self._make_asset_with_youtube()
+        asset = make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=Path("/tmp"))
 
@@ -135,8 +106,8 @@ class TestThumbnailSyncService:
 
     def test_sync_thumbnails_uses_bounded_parallel_download_snapshots(self, monkeypatch, tmp_path):
         youtubes = [
-            self._make_youtube_asset(asset_item_id=1, video_id="vid1"),
-            self._make_youtube_asset(asset_item_id=2, video_id="vid2"),
+            make_youtube_asset(asset_item_id=1, video_id="vid1"),
+            make_youtube_asset(asset_item_id=2, video_id="vid2"),
         ]
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
@@ -172,7 +143,7 @@ class TestThumbnailSyncService:
         import fast_domain.assets.services.youtube_thumbnail_sync_service as thumbnail_sync_module
 
         youtubes = [
-            self._make_youtube_asset(asset_item_id=i, video_id=f"vid{i}")
+            make_youtube_asset(asset_item_id=i, video_id=f"vid{i}")
             for i in range(1, 11)
         ]
         session = Mock()
@@ -220,11 +191,11 @@ class TestThumbnailSyncService:
         download must leave identical persisted state either way."""
         from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 
-        inline_asset = self._make_asset_with_youtube()
-        parallel_asset = self._make_asset_with_youtube()
+        inline_asset = make_asset_with_youtube()
+        parallel_asset = make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
-        fake_image = self._make_fake_jpeg()
+        fake_image = image_bytes("JPEG", size=(1, 1))
 
         with patch.object(service.fetch_client, "fetch", return_value=fake_image):
             with patch.object(service, "_save_thumbnail", return_value="assets/general/thumb.jpg"):
@@ -256,8 +227,8 @@ class TestThumbnailSyncService:
         """A download that yields no image must fail the same way on both paths."""
         from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 
-        inline_asset = self._make_asset_with_youtube()
-        parallel_asset = self._make_asset_with_youtube()
+        inline_asset = make_asset_with_youtube()
+        parallel_asset = make_asset_with_youtube()
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
@@ -280,62 +251,20 @@ class TestThumbnailSyncService:
             == 1
         )
 
-    def _make_fake_jpeg(self) -> bytes:
-        """Create minimal valid JPEG bytes for testing."""
-        from io import BytesIO
-
-        from PIL import Image
-
-        buf = BytesIO()
-        img = Image.new("RGB", (1, 1), color="red")
-        img.save(buf, format="JPEG")
-        return buf.getvalue()
 
 
 class TestSyncThumbnailsMultipleItems:
     """Regression tests for per-item commit with multiple assets (issue #073)."""
 
-    def _make_youtube_asset(self, asset_id: int, video_id: str = "abc123"):
-        asset = make_test_asset_item(
-            id=asset_id,
-            title=f"YouTube {asset_id}",
-            type=AssetType.YOUTUBE,
-            storage_path="",
-            size_bytes=0,
-            note="",
-            meta={},
-        )
-        youtube = AssetItemYoutubeModel(
-            id=asset_id,
-            video_id=video_id,
-            youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-            channel_name="Test Channel",
-            duration_ms=120000,
-            thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
-            thumbnail_storage_path=None,
-            thumbnail_synced_at=None,
-            thumbnail_sync_status="none",
-            asset_item_id=asset_id,
-        )
-        asset.youtube = youtube
-        return asset
 
-    def _make_fake_jpeg(self) -> bytes:
-        from io import BytesIO
-
-        from PIL import Image
-        buf = BytesIO()
-        img = Image.new("RGB", (1, 1), color="red")
-        img.save(buf, format="JPEG")
-        return buf.getvalue()
 
     def test_sync_thumbnails_processes_all_items_when_multiple_asset_ids_given(self, tmp_path):
         """commit() being called per item must not break processing of subsequent items."""
-        youtubes = [self._make_youtube_asset(i, f"vid{i}").youtube for i in range(1, 4)]
+        youtubes = [make_youtube_asset(id=i, asset_item_id=i, video_id=f"vid{i}") for i in range(1, 4)]
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
-        fake_image = self._make_fake_jpeg()
+        fake_image = image_bytes("JPEG", size=(1, 1))
         with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
             with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", side_effect=lambda yt, _: f"assets/youtube/thumb_{yt.video_id}.jpg"):
@@ -346,14 +275,14 @@ class TestSyncThumbnailsMultipleItems:
 
     def test_sync_thumbnails_continues_after_one_item_fails(self, tmp_path):
         """A failed item must not prevent subsequent items from being processed."""
-        youtubes = [self._make_youtube_asset(i, f"vid{i}").youtube for i in range(1, 3)]
+        youtubes = [make_youtube_asset(id=i, asset_item_id=i, video_id=f"vid{i}") for i in range(1, 3)]
         # First item has no thumbnail_url — will fail
         youtubes[0].thumbnail_url = ""
 
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
-        fake_image = self._make_fake_jpeg()
+        fake_image = image_bytes("JPEG", size=(1, 1))
         with patch.object(service, "_query_by_asset_ids", return_value=youtubes):
             with patch.object(service.fetch_client, "fetch", return_value=fake_image):
                 with patch.object(service, "_save_thumbnail", return_value="assets/youtube/thumb.jpg"):
@@ -366,45 +295,18 @@ class TestSyncThumbnailsMultipleItems:
 class TestSaveThumbnailFormat:
     """Extension derivation must match the downloaded image's real format (fast-domain#350)."""
 
-    def _make_youtube_asset(self, video_id: str) -> AssetItemYoutubeModel:
-        return AssetItemYoutubeModel(
-            id=1,
-            video_id=video_id,
-            youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-            thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
-            thumbnail_storage_path=None,
-            asset_item_id=1,
-        )
 
-    def _make_webp_bytes(self) -> bytes:
-        from io import BytesIO
 
-        from PIL import Image
-
-        buf = BytesIO()
-        img = Image.new("RGB", (1, 1), color="blue")
-        img.save(buf, format="WEBP")
-        return buf.getvalue()
-
-    def _make_jpeg_bytes(self) -> bytes:
-        from io import BytesIO
-
-        from PIL import Image
-
-        buf = BytesIO()
-        img = Image.new("RGB", (1, 1), color="red")
-        img.save(buf, format="JPEG")
-        return buf.getvalue()
 
     def test_save_thumbnail_uses_webp_extension_for_webp_bytes(self, monkeypatch, tmp_path):
         monkeypatch.setattr(
             "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.files.upload_path",
             str(tmp_path),
         )
-        youtube = self._make_youtube_asset("webpvideoid")
+        youtube = make_youtube_asset(video_id="webpvideoid")
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
-        webp_bytes = self._make_webp_bytes()
+        webp_bytes = image_bytes("WEBP", size=(1, 1), color="blue")
 
         storage_path = service._save_thumbnail(youtube, webp_bytes)
 
@@ -420,30 +322,30 @@ class TestSaveThumbnailFormat:
             "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.assets.thumbnail_allowed_formats",
             ["JPEG"],
         )
-        youtube = self._make_youtube_asset("webprejectedid")
+        youtube = make_youtube_asset(video_id="webprejectedid")
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
 
         from fast_domain.exceptions import ValidationError
 
         with pytest.raises(ValidationError):
-            service._save_thumbnail(youtube, self._make_webp_bytes())
+            service._save_thumbnail(youtube, image_bytes("WEBP", size=(1, 1), color="blue"))
 
     def test_sync_replaces_stale_extension_file_on_format_change(self, monkeypatch, tmp_path):
         monkeypatch.setattr(
             "fast_domain.assets.services.youtube_thumbnail_sync_service.fast_domain_config.files.upload_path",
             str(tmp_path),
         )
-        youtube = self._make_youtube_asset("formatchangeid")
+        youtube = make_youtube_asset(video_id="formatchangeid")
         old_relative_path = "assets/youtube/yt_thumb_formatchangeid.jpg"
         old_full_path = tmp_path / old_relative_path
         old_full_path.parent.mkdir(parents=True, exist_ok=True)
-        old_full_path.write_bytes(self._make_jpeg_bytes())
+        old_full_path.write_bytes(image_bytes("JPEG", size=(1, 1)))
         youtube.thumbnail_storage_path = old_relative_path
 
         session = Mock()
         service = YoutubeThumbnailSyncService(session=session, upload_root=tmp_path)
-        webp_bytes = self._make_webp_bytes()
+        webp_bytes = image_bytes("WEBP", size=(1, 1), color="blue")
 
         with patch.object(service, "_query_by_asset_ids", return_value=[youtube]):
             with patch.object(service.fetch_client, "fetch", return_value=webp_bytes):

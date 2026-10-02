@@ -5,17 +5,14 @@ import pytest
 
 from fast_domain.egress.httpx_client import _GuardedAsyncBackend, _GuardedSyncBackend
 from fast_domain.egress.url_guard import UnsafeExternalUrlError
-
-
-def _fake_addrinfo(ip: str):
-    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+from tests.fixtures.egress import fake_addrinfo
 
 
 def test_guarded_sync_backend_connects_to_validated_ip(monkeypatch):
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"),
+        lambda *args, **kwargs: fake_addrinfo("93.184.216.34"),
     )
     backend = _GuardedSyncBackend()
     backend.backend = Mock()
@@ -33,7 +30,7 @@ def test_guarded_sync_backend_rejects_rebound_private_ip(monkeypatch):
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda *args, **kwargs: _fake_addrinfo("10.0.0.5"),
+        lambda *args, **kwargs: fake_addrinfo("10.0.0.5"),
     )
     backend = _GuardedSyncBackend()
 
@@ -41,12 +38,11 @@ def test_guarded_sync_backend_rejects_rebound_private_ip(monkeypatch):
         backend.connect_tcp("example.com", 443)
 
 
-@pytest.mark.asyncio
 async def test_guarded_async_backend_connects_to_validated_ip(monkeypatch):
     monkeypatch.setattr(
         socket,
         "getaddrinfo",
-        lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"),
+        lambda *args, **kwargs: fake_addrinfo("93.184.216.34"),
     )
     backend = _GuardedAsyncBackend()
     backend.backend = Mock()

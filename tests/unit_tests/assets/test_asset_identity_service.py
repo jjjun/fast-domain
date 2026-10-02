@@ -5,8 +5,6 @@ import pytest
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
 
-pytestmark = pytest.mark.anyio
-
 
 def test_normalize_url_removes_tracking_fragment_and_normalizes_shape():
     normalized = AssetIdentityService.normalize_url(

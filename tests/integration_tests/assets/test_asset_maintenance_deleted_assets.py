@@ -1,9 +1,7 @@
 from datetime import datetime, timezone
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.link_screenshot_sync_service import (
@@ -14,70 +12,58 @@ from fast_domain.assets.services.youtube_download_service import YoutubeDownload
 from fast_domain.assets.services.youtube_thumbnail_sync_service import (
     YoutubeThumbnailSyncService,
 )
+from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
 
 
-def _make_asset(db_test, *, asset_type: AssetType, identity_key: str, deleted: bool):
-    asset = AssetItemModel(
-        title=identity_key,
-        type=asset_type,
-        identity_type=f"maintenance_{asset_type.value}",
-        identity_key=identity_key,
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-    )
-    db_test.add(asset)
-    db_test.flush()
-
+async def _make_asset(db_test, *, asset_type: AssetType, identity_key: str, deleted: bool):
+    asset_fields = {
+        "identity_type": f"maintenance_{asset_type.value}",
+        "identity_key": identity_key,
+        "deleted_at": datetime.now(timezone.utc) if deleted else None,
+    }
     if asset_type == AssetType.YOUTUBE:
-        video_id = f"v{asset.id:010d}"
-        db_test.add(
-            AssetItemYoutubeModel(
-                asset_item_id=asset.id,
-                video_id=video_id,
-                youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-                thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg",
-                download_requested=True,
-                download_status=YoutubeDownloadStatus.NONE,
-            )
+        video_id = f"v{identity_key[-10:]}"
+        youtube = await persist_youtube_asset(
+            db_test,
+            title=identity_key,
+            video_id=video_id,
+            download_requested=True,
+            download_status=YoutubeDownloadStatus.NONE,
+            youtube_fields={
+                "thumbnail_url": f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg",
+            },
+            asset_fields=asset_fields,
         )
-    else:
-        db_test.add(
-            AssetItemLinkModel(
-                asset_item_id=asset.id,
-                url=f"https://example.com/{identity_key}",
-                link_type="other",
-            )
-        )
-
-    db_test.flush()
-    if deleted:
-        asset.deleted_at = datetime.now(timezone.utc)
-        db_test.flush()
-    return asset
+        return youtube.asset_item
+    link = await persist_link_asset(
+        db_test,
+        title=identity_key,
+        url=f"https://example.com/{identity_key}",
+        asset_fields=asset_fields,
+    )
+    return link.asset_item
 
 
-def test_maintenance_candidates_exclude_soft_deleted_assets(db_test):
-    active_youtube = _make_asset(
+async def test_maintenance_candidates_exclude_soft_deleted_assets(db_test):
+    active_youtube = await _make_asset(
         db_test,
         asset_type=AssetType.YOUTUBE,
         identity_key="active-youtube-maintenance",
         deleted=False,
     )
-    deleted_youtube = _make_asset(
+    deleted_youtube = await _make_asset(
         db_test,
         asset_type=AssetType.YOUTUBE,
         identity_key="deleted-youtube-maintenance",
         deleted=True,
     )
-    active_link = _make_asset(
+    active_link = await _make_asset(
         db_test,
         asset_type=AssetType.LINK,
         identity_key="active-link-maintenance",
         deleted=False,
     )
-    deleted_link = _make_asset(
+    deleted_link = await _make_asset(
         db_test,
         asset_type=AssetType.LINK,
         identity_key="deleted-link-maintenance",
@@ -105,14 +91,14 @@ def test_maintenance_candidates_exclude_soft_deleted_assets(db_test):
     assert deleted_link.id not in {link.asset_item_id for link in screenshot_candidates}
 
 
-def test_explicit_maintenance_ids_skip_soft_deleted_assets(db_test):
-    deleted_youtube = _make_asset(
+async def test_explicit_maintenance_ids_skip_soft_deleted_assets(db_test):
+    deleted_youtube = await _make_asset(
         db_test,
         asset_type=AssetType.YOUTUBE,
         identity_key="deleted-youtube-explicit",
         deleted=True,
     )
-    deleted_link = _make_asset(
+    deleted_link = await _make_asset(
         db_test,
         asset_type=AssetType.LINK,
         identity_key="deleted-link-explicit",

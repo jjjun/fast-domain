@@ -14,7 +14,8 @@ from tests.fixtures.assets import make_test_asset_item
 
 
 class _AssetIngestionLink(BaseModelAuto):
-    __tablename__ = "test_asset_ingestion_links"
+    # Module-level so Base.metadata includes the table before the DB fixture creates it.
+    __tablename__ = "test_fast_domain_asset_ingestion_loop_links"
 
     parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     child_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

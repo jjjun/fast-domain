@@ -5,24 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from fast_domain.scripts import _e2e_process
-from fast_domain.scripts.run_e2e import RunConfig
-
-
-def _config(
-    target: str,
-    *,
-    script_args: list[str] | None = None,
-) -> RunConfig:
-    return RunConfig(
-        target=target,
-        base_url="http://localhost:8111",
-        admin_email="admin@localhost",
-        admin_password="admin123",
-        no_server=True,
-        keep_server_on_failure=False,
-        server_timeout_seconds=1.0,
-        script_args=script_args or [],
-    )
+from tests.fixtures.e2e import make_run_config
 
 
 def test_start_worker_uses_configured_worker_module(monkeypatch, tmp_path) -> None:
@@ -48,7 +31,7 @@ def test_start_worker_uses_configured_worker_module(monkeypatch, tmp_path) -> No
         "fast_domain.arq.worker.WorkerSettings",
     )
 
-    _e2e_process.start_worker(_config("youtube"))
+    _e2e_process.start_worker(make_run_config("youtube"))
 
     assert captured["command"] == [
         _e2e_process.sys.executable,
@@ -76,17 +59,30 @@ def test_wait_for_worker_startup_raises_on_early_exit(tmp_path) -> None:
         _e2e_process.wait_for_worker_startup(Process(), log_path=log_path, grace_seconds=1.0)
 
 
-def test_stop_process_tree_kills_on_windows_for_worker(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("pid", "label"),
+    [
+        pytest.param(456, "arq worker", id="worker"),
+        pytest.param(123, "server", id="server"),
+    ],
+)
+def test_stop_process_tree_kills_on_windows(monkeypatch, pid, label) -> None:
     calls = []
 
     class Process:
-        pid = 456
+        pass
 
-        def poll(self):
-            return 0 if calls else None
+    process = Process()
+    process.pid = pid
 
-        def wait(self, timeout):
-            calls.append(("wait", timeout))
+    def poll():
+        return 0 if calls else None
+
+    def wait(timeout):
+        calls.append(("wait", timeout))
+
+    process.poll = poll
+    process.wait = wait
 
     monkeypatch.setattr(_e2e_process.os, "name", "nt")
     monkeypatch.setattr(
@@ -97,11 +93,11 @@ def test_stop_process_tree_kills_on_windows_for_worker(monkeypatch) -> None:
 
     _e2e_process.stop_process(
         SimpleNamespace(
-            process=Process(), log_file=SimpleNamespace(close=lambda: None), label="arq worker"
+            process=process, log_file=SimpleNamespace(close=lambda: None), label=label
         )
     )
 
-    assert calls[0] == ("run", ["taskkill", "/PID", "456", "/T", "/F"])
+    assert calls[0] == ("run", ["taskkill", "/PID", str(pid), "/T", "/F"])
 
 
 def test_start_server_disables_reload_and_uses_base_url_port(monkeypatch, tmp_path) -> None:
@@ -122,38 +118,10 @@ def test_start_server_disables_reload_and_uses_base_url_port(monkeypatch, tmp_pa
     )
     monkeypatch.setattr(_e2e_process.subprocess, "Popen", fake_popen)
 
-    _e2e_process.start_server(_config("video"))
+    _e2e_process.start_server(make_run_config("video"))
 
     assert captured["env"]["FAST_DOMAIN_DISABLE_RELOAD"] == "1"
     assert captured["env"]["FAST_DOMAIN_SERVER_PORT"] == "8111"
-
-
-def test_stop_process_tree_kills_on_windows_for_server(monkeypatch) -> None:
-    calls = []
-
-    class Process:
-        pid = 123
-
-        def poll(self):
-            return 0 if calls else None
-
-        def wait(self, timeout):
-            calls.append(("wait", timeout))
-
-    monkeypatch.setattr(_e2e_process.os, "name", "nt")
-    monkeypatch.setattr(
-        _e2e_process.subprocess,
-        "run",
-        lambda command, **_kwargs: calls.append(("run", command)),
-    )
-
-    _e2e_process.stop_process(
-        SimpleNamespace(
-            process=Process(), log_file=SimpleNamespace(close=lambda: None), label="server"
-        )
-    )
-
-    assert calls[0] == ("run", ["taskkill", "/PID", "123", "/T", "/F"])
 
 
 def test_wait_for_port_release_returns_false_when_port_remains_listening(monkeypatch) -> None:

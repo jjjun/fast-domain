@@ -1,6 +1,6 @@
 import pytest
 
-from fast_domain.assets.tasks.assets import purge, restore, verify, verify_failed
+from fast_domain.assets.tasks.assets import purge, restore, verify
 
 
 def test_purge_assets_task_exposes_tracking_and_api_flags():
@@ -157,141 +157,16 @@ def test_verify_assets_task_exposes_tracking_and_api_flags():
     assert verify.api_enabled is True
 
 
-def test_verify_assets_task_with_asset_ids_bypasses_balanced(monkeypatch):
-    captured = {}
-
-    def fake_execute_verify_assets(asset_ids=None, *, limit=None, mode="new", source="scheduled"):
-        captured["asset_ids"] = asset_ids
-        captured["source"] = source
-        return {"verified_count": 1}
-
-    monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
-        fake_execute_verify_assets,
-    )
-
-    result = verify.body(None, asset_ids="3,4")
-
-    assert captured["asset_ids"] == [3, 4]
-    assert captured["source"] == "manual"
-    assert result == {"verified_count": 1}
 
 
-def test_verify_assets_task_without_asset_ids_uses_balanced(monkeypatch):
-    captured = {}
-
-    def fake_execute_balanced(*, limit, source="scheduled"):
-        captured["limit"] = limit
-        captured["source"] = source
-        return {"mode": "balanced", "processed_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
-
-    monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
-        fake_execute_balanced,
-    )
-
-    verify.body(None)
-
-    assert captured["limit"] == 100
-    assert captured["source"] == "manual"
 
 
-def test_verify_assets_task_with_explicit_limit_passes_to_balanced(monkeypatch):
-    captured = {}
-
-    def fake_execute_balanced(*, limit, source="scheduled"):
-        captured["limit"] = limit
-        return {"mode": "balanced", "processed_count": 0, "failed_count": 0, "results": [], "requested_ids": []}
-
-    monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.verification._execute_verify_assets_balanced",
-        fake_execute_balanced,
-    )
-
-    verify.body(None, limit=50)
-
-    assert captured["limit"] == 50
 
 
-def test_verify_assets_task_with_explicit_mode_uses_mode_execution(monkeypatch):
-    captured = {}
-
-    def fake_execute_verify_assets(
-        asset_ids=None,
-        *,
-        limit=None,
-        mode="new",
-        source="scheduled",
-        retry_after_days=None,
-        max_retries=None,
-        force=False,
-    ):
-        captured.update({"asset_ids": asset_ids, "mode": mode, "limit": limit, "source": source})
-        return {"mode": mode, "verified_count": 0, "failed_count": 0, "results": []}
-
-    monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
-        fake_execute_verify_assets,
-    )
-
-    result = verify.body(None, mode="stale", limit=25)
-
-    assert captured == {
-        "asset_ids": None,
-        "mode": "stale",
-        "limit": 25,
-        "source": "manual",
-    }
-    assert result["mode"] == "stale"
 
 
-def test_verify_assets_task_rejects_invalid_mode():
-    with pytest.raises(ValueError, match="mode must be one of"):
-        verify.body(None, mode="bogus")
 
 
-def test_verify_failed_uses_failed_mode_with_retry_policy(monkeypatch):
-    captured = {}
-
-    def fake_execute_verify_assets(
-        asset_ids=None,
-        *,
-        limit=None,
-        mode="new",
-        source="scheduled",
-        retry_after_days=None,
-        max_retries=None,
-        force=False,
-    ):
-        captured.update(
-            {
-                "asset_ids": asset_ids,
-                "mode": mode,
-                "limit": limit,
-                "source": source,
-                "retry_after_days": retry_after_days,
-                "max_retries": max_retries,
-                "force": force,
-            }
-        )
-        return {"mode": mode, "failed_count": 0, "results": []}
-
-    monkeypatch.setattr(
-        "fast_domain.assets.tasks.assets.verification._execute_verify_assets",
-        fake_execute_verify_assets,
-    )
-
-    verify_failed.body(None, retry_after_days=5, max_retries=2, force=True)
-
-    assert captured == {
-        "asset_ids": None,
-        "mode": "failed",
-        "limit": 50,
-        "source": "arq-cron",
-        "retry_after_days": 5,
-        "max_retries": 2,
-        "force": True,
-    }
 
 
 def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
@@ -318,7 +193,7 @@ def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
 
 
 def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
-    """_execute_purge_assets must use get_sync_session, not get_reusable_sync_transaction."""
+    """_execute_purge_assets must use get_reusable_sync_session, not get_reusable_sync_transaction."""
     from contextlib import contextmanager
     from unittest.mock import MagicMock, patch
 
@@ -348,7 +223,7 @@ def test_execute_purge_assets_uses_plain_session_not_transaction(monkeypatch):
 
 
 def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
-    """_execute_restore_assets must use get_sync_session, not get_reusable_sync_transaction."""
+    """_execute_restore_assets must use get_reusable_sync_session, not get_reusable_sync_transaction."""
     from contextlib import contextmanager
     from unittest.mock import MagicMock, patch
 
@@ -379,7 +254,7 @@ def test_execute_restore_assets_uses_plain_session_not_transaction(monkeypatch):
 
 
 def test_execute_sync_youtube_thumbnails_uses_plain_session_not_transaction():
-    """_execute_sync_youtube_thumbnails must use get_sync_session, not get_reusable_sync_transaction."""
+    """_execute_sync_youtube_thumbnails must use get_reusable_sync_session, not get_reusable_sync_transaction."""
     from contextlib import contextmanager
     from unittest.mock import MagicMock, patch
 

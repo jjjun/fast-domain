@@ -19,8 +19,8 @@ from fast_domain.auth.google import (
 )
 from fast_domain.auth.models import OAuthAccount, User
 from tests.integration_tests._google_helpers import (
-    _configured_google_client,
-    _google_identity,
+    configured_google_client,
+    google_identity,
 )
 
 
@@ -31,8 +31,8 @@ async def test_first_google_sign_in_links_existing_user(
     async_db_test,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="TEST@test.com")
-    client = _configured_google_client(auth_client_factory, test_config)
+    google_id_token_verifier.return_value = google_identity(email="TEST@test.com")
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -66,8 +66,8 @@ async def test_existing_google_link_is_reused_without_duplicate(
     async_db_test.add(link)
     await async_db_test.commit()
 
-    google_id_token_verifier.return_value = _google_identity(email="new@example.com")
-    client = _configured_google_client(auth_client_factory, test_config)
+    google_id_token_verifier.return_value = google_identity(email="new@example.com")
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -108,8 +108,8 @@ async def test_linked_subject_wins_when_google_email_changes(
     )
     await async_db_test.commit()
 
-    google_id_token_verifier.return_value = _google_identity(email="changed@example.com")
-    client = _configured_google_client(auth_client_factory, test_config)
+    google_id_token_verifier.return_value = google_identity(email="changed@example.com")
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -127,8 +127,8 @@ async def test_unknown_google_email_is_rejected_without_link(
     async_db_test,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="unknown@example.com")
-    client = _configured_google_client(auth_client_factory, test_config)
+    google_id_token_verifier.return_value = google_identity(email="unknown@example.com")
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -165,8 +165,8 @@ async def test_google_sign_in_ignores_matching_link_in_another_tenant(
     )
     await async_db_test.commit()
 
-    google_id_token_verifier.return_value = _google_identity(email="cross-tenant@example.com")
-    client = _configured_google_client(auth_client_factory, test_config)
+    google_id_token_verifier.return_value = google_identity(email="cross-tenant@example.com")
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -180,8 +180,8 @@ async def test_google_signup_creates_verified_user_and_link(
     async_db_test,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="NEW@Example.com")
-    client = _configured_google_client(
+    google_id_token_verifier.return_value = google_identity(email="NEW@Example.com")
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         profile_overrides={
@@ -230,8 +230,8 @@ async def test_google_signup_uses_role_and_display_name_fallbacks(
     expected_role,
     expected_display_name,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="new.user@example.com", name=name)
-    client = _configured_google_client(
+    google_id_token_verifier.return_value = google_identity(email="new.user@example.com", name=name)
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={"default_user_role": "member"},
@@ -258,8 +258,8 @@ async def test_google_signup_repeat_sign_in_does_not_create_duplicates(
     async_db_test,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="repeat@example.com")
-    client = _configured_google_client(
+    google_id_token_verifier.return_value = google_identity(email="repeat@example.com")
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         profile_overrides={"allow_signup": True},
@@ -314,12 +314,12 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
             return None, None
         return await original_resolve(*args, **kwargs)
 
-    google_id_token_verifier.return_value = _google_identity(email="race@example.com")
+    google_id_token_verifier.return_value = google_identity(email="race@example.com")
     monkeypatch.setattr(
         "fast_domain.auth.google_signin.resolve_google_user",
         resolve_after_stale_read,
     )
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         profile_overrides={"allow_signup": True},
@@ -358,10 +358,10 @@ async def test_google_signup_does_not_retry_non_unique_integrity_errors(
     async def fail_commit(_session):
         raise integrity_error
 
-    google_id_token_verifier.return_value = _google_identity(email="failure@example.com")
+    google_id_token_verifier.return_value = google_identity(email="failure@example.com")
     monkeypatch.setattr(google_signin, "resolve_google_user", resolve_no_user)
     monkeypatch.setattr(AsyncSession, "commit", fail_commit)
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         profile_overrides={"allow_signup": True},
@@ -386,7 +386,7 @@ async def test_google_verification_failure_never_creates_signup_user(
     reason,
 ):
     google_id_token_verifier.side_effect = GoogleIdentityError(reason)
-    client = _configured_google_client(
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         profile_overrides={"allow_signup": True},
@@ -413,12 +413,12 @@ async def test_inactive_google_account_is_rejected(
     await async_db_test.commit()
 
     record_failure = AsyncMock()
-    google_id_token_verifier.return_value = _google_identity()
+    google_id_token_verifier.return_value = google_identity()
     monkeypatch.setattr(
         "fast_domain.auth.google_signin.record_login_failure",
         record_failure,
     )
-    client = _configured_google_client(auth_client_factory, test_config)
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -443,7 +443,7 @@ def test_google_identity_error_reason_maps_to_api_response(
     expected_status,
 ):
     google_id_token_verifier.side_effect = GoogleIdentityError(reason)
-    client = _configured_google_client(auth_client_factory, test_config)
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -463,7 +463,7 @@ def test_google_jwks_unavailable_returns_503_without_recording_failure(
         "fast_domain.auth.google_signin.record_login_failure",
         record_failure,
     )
-    client = _configured_google_client(auth_client_factory, test_config)
+    client = configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
@@ -478,8 +478,8 @@ async def test_google_sign_in_matches_login_response_and_sets_cookies(
     test_user,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity()
-    client = _configured_google_client(
+    google_id_token_verifier.return_value = google_identity()
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={"enable_cookie": True, "cookie_secure": False},
@@ -524,8 +524,8 @@ async def test_google_sign_in_rate_limit_returns_retry_after(
     test_config,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email="unknown@example.com")
-    client = _configured_google_client(
+    google_id_token_verifier.return_value = google_identity(email="unknown@example.com")
+    client = configured_google_client(
         auth_client_factory,
         test_config,
         auth_overrides={"login_rate_limit_max_failed_by_ip": 1},

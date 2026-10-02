@@ -1,7 +1,6 @@
 import pytest
 
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
@@ -15,17 +14,7 @@ from fast_domain.assets.services.youtube_download_request import (
     youtube_download_blocking_state,
 )
 from fast_domain.exceptions import ConflictError
-
-
-def _make_youtube(**overrides) -> AssetItemYoutubeModel:
-    defaults = dict(
-        asset_item_id=1,
-        video_id="abc123xyz00",
-        youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
-        download_status=YoutubeDownloadStatus.NONE,
-    )
-    defaults.update(overrides)
-    return AssetItemYoutubeModel(**defaults)
+from tests.fixtures.assets import make_youtube
 
 
 @pytest.mark.parametrize(
@@ -33,14 +22,14 @@ def _make_youtube(**overrides) -> AssetItemYoutubeModel:
     [YoutubeDownloadStatus.QUEUED, YoutubeDownloadStatus.PROCESSING],
 )
 def test_ensure_youtube_download_requestable_rejects_queued_or_processing(status):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     with pytest.raises(ConflictError, match="already queued or processing"):
         ensure_youtube_download_requestable(youtube)
 
 
 def test_ensure_youtube_download_requestable_rejects_manual():
-    youtube = _make_youtube(download_status=YoutubeDownloadStatus.MANUAL)
+    youtube = make_youtube(download_status=YoutubeDownloadStatus.MANUAL)
 
     with pytest.raises(ConflictError, match="manual"):
         ensure_youtube_download_requestable(youtube)
@@ -55,13 +44,13 @@ def test_ensure_youtube_download_requestable_rejects_manual():
     ],
 )
 def test_ensure_youtube_download_requestable_allows_other_statuses(status):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     ensure_youtube_download_requestable(youtube)
 
 
 def test_apply_youtube_download_request_sets_requested_state():
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.FAILED,
         download_error="previous failure",
         download_task_log_id=123,
@@ -87,7 +76,7 @@ def test_apply_youtube_download_request_sets_requested_state():
 
 
 def test_apply_youtube_download_request_keeps_existing_mode_when_not_given():
-    youtube = _make_youtube(download_mode=YoutubeDownloadMode.VIDEO_ONLY)
+    youtube = make_youtube(download_mode=YoutubeDownloadMode.VIDEO_ONLY)
 
     apply_youtube_download_request(youtube, download_mode=None)
 
@@ -95,7 +84,7 @@ def test_apply_youtube_download_request_keeps_existing_mode_when_not_given():
 
 
 def test_ensure_youtube_download_cancellable_rejects_processing():
-    youtube = _make_youtube(download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube = make_youtube(download_status=YoutubeDownloadStatus.PROCESSING)
 
     with pytest.raises(ConflictError, match="cannot be cancelled"):
         ensure_youtube_download_cancellable(youtube)
@@ -106,13 +95,13 @@ def test_ensure_youtube_download_cancellable_rejects_processing():
     [YoutubeDownloadStatus.NONE, YoutubeDownloadStatus.QUEUED],
 )
 def test_ensure_youtube_download_cancellable_allows_other_statuses(status):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     ensure_youtube_download_cancellable(youtube)
 
 
 def test_clear_youtube_download_queue_state_resets_job_bookkeeping():
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.QUEUED,
         download_task_log_id=123,
         download_arq_job_id="job-1",
@@ -143,7 +132,7 @@ def test_clear_youtube_download_queue_state_resets_job_bookkeeping():
     ],
 )
 def test_ensure_youtube_download_deletable_rejects_conflicting_statuses(status, message):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     with pytest.raises(ConflictError, match=message):
         ensure_youtube_download_deletable(youtube)
@@ -158,7 +147,7 @@ def test_ensure_youtube_download_deletable_rejects_conflicting_statuses(status, 
     ],
 )
 def test_ensure_youtube_download_deletable_allows_other_statuses(status):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     ensure_youtube_download_deletable(youtube)
 
@@ -172,7 +161,7 @@ def test_ensure_youtube_download_deletable_allows_other_statuses(status):
     ],
 )
 def test_youtube_download_blocking_state_reports_blocking_statuses(status, state):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     assert youtube_download_blocking_state(youtube) == state
 
@@ -186,13 +175,13 @@ def test_youtube_download_blocking_state_reports_blocking_statuses(status, state
     ],
 )
 def test_youtube_download_blocking_state_returns_none_for_other_statuses(status):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
 
     assert youtube_download_blocking_state(youtube) is None
 
 
 def test_mark_youtube_download_failed_with_retry_bookkeeping():
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.PROCESSING,
         download_progress_percent=55.0,
         download_progress_stage="video",
@@ -213,7 +202,7 @@ def test_mark_youtube_download_failed_with_retry_bookkeeping():
 
 
 def test_mark_youtube_download_failed_permanent_disables_instead_of_retrying():
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.PROCESSING,
         download_retry_count=3,
         download_attempted_at=None,
@@ -231,7 +220,7 @@ def test_mark_youtube_download_failed_permanent_disables_instead_of_retrying():
 
 
 def test_mark_youtube_download_failed_without_retry_bookkeeping_still_resets_progress():
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.QUEUED,
         download_progress_percent=10.0,
         download_progress_stage="audio",

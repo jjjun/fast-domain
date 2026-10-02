@@ -10,16 +10,13 @@ from fast_domain.assets.models.asset_item_link import (
     ScreenshotSyncStatus,
 )
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     ThumbnailSyncStatus,
 )
 from fast_domain.assets.services.asset_image_subresource_service import (
     AssetImageSubresourceService,
 )
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
-from tests.fixtures.assets import make_test_asset_item
-
-pytestmark = pytest.mark.anyio
+from tests.fixtures.assets import make_asset_with_youtube, make_test_asset_item
 
 
 def _build_service(*, asset=None):
@@ -32,19 +29,13 @@ def _build_service(*, asset=None):
     return service, session
 
 
-def _make_youtube_asset(**youtube_overrides) -> tuple:
-    asset = make_test_asset_item(
-        id=1, type=AssetType.YOUTUBE, storage_path="", size_bytes=0, note="", meta={}
+
+
+def _make_asset_and_youtube(**youtube_overrides):
+    asset = make_asset_with_youtube(
+        youtube_kwargs=youtube_overrides,
+        youtube_id=30,
     )
-    youtube_defaults = dict(
-        id=30,
-        asset_item_id=1,
-        video_id="abc123xyz00",
-        youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
-        thumbnail_sync_status=ThumbnailSyncStatus.NONE,
-    )
-    youtube_defaults.update(youtube_overrides)
-    asset.youtube = AssetItemYoutubeModel(**youtube_defaults)
     return asset, asset.youtube
 
 
@@ -70,7 +61,7 @@ async def test_delete_image_subresource_raises_not_found_when_asset_missing():
 
 
 async def test_delete_image_subresource_clears_fields_and_deletes_file(monkeypatch):
-    asset, youtube = _make_youtube_asset(
+    asset, youtube = _make_asset_and_youtube(
         thumbnail_storage_path="assets/youtube/old_thumb.jpg",
         thumbnail_sync_status=ThumbnailSyncStatus.MANUAL,
     )
@@ -149,7 +140,7 @@ def _patch_upload_pipeline(monkeypatch, *, validate_result=None, validate_error=
 
 
 async def test_upload_image_subresource_updates_fields_and_commits(monkeypatch):
-    asset, youtube = _make_youtube_asset(
+    asset, youtube = _make_asset_and_youtube(
         thumbnail_storage_path="assets/youtube/old_thumb.jpg",
     )
     service, session = _build_service(asset=asset)
@@ -193,7 +184,7 @@ async def test_upload_image_subresource_uses_canonical_format_metadata(
     expected_content_type,
 ):
     if subresource == "thumbnail":
-        asset, detail = _make_youtube_asset()
+        asset, detail = _make_asset_and_youtube()
         kwargs = {
             **_SUBRESOURCE_KWARGS,
             "manual_status_value": ThumbnailSyncStatus.MANUAL,
@@ -253,7 +244,7 @@ async def test_upload_image_subresource_uses_canonical_format_metadata(
 
 
 async def test_upload_image_subresource_propagates_validation_error(monkeypatch):
-    asset, youtube = _make_youtube_asset()
+    asset, youtube = _make_asset_and_youtube()
     service, session = _build_service(asset=asset)
     _patch_upload_pipeline(
         monkeypatch, validate_error=ValidationError("Invalid image file")

@@ -1,24 +1,12 @@
-from io import BytesIO
-
 import pytest
-from PIL import Image
+
+from tests.fixtures.images import image_file
 
 
 @pytest.fixture
 def sample_image():
-    img = Image.new("RGB", (100, 100), color="red")
-    img_bytes = BytesIO()
-    img.save(img_bytes, format="PNG")
-    img_bytes.seek(0)
-    return img_bytes
+    return image_file(size=(100, 100))
 
-
-def build_image_bytes(color: str) -> BytesIO:
-    img = Image.new("RGB", (100, 100), color=color)
-    img_bytes = BytesIO()
-    img.save(img_bytes, format="PNG")
-    img_bytes.seek(0)
-    return img_bytes
 
 
 def test_create_image_asset_with_dimensions(assets_api_client, configure_upload_dirs, sample_image):
@@ -124,7 +112,7 @@ def test_create_image_asset_duplicate_title(assets_api_client, configure_upload_
 
     response2 = assets_api_client.post(
         "/assets/images",
-        files={"file": ("test2.png", build_image_bytes("blue"), "image/png")},
+        files={"file": ("test2.png", image_file(size=(100, 100), color="blue"), "image/png")},
         data={
             "title": "Duplicate Title Test",
             "width": 100,

@@ -4,7 +4,6 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
     SiteCheckStatus,
@@ -12,43 +11,13 @@ from fast_domain.assets.models.asset_item_link import (
 from fast_domain.assets.services.link_site_check_service import (
     LinkSiteCheckService,
 )
-from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.assets import make_asset_with_link, make_link_model
 
 
 class TestLinkSiteCheckService:
     """Unit tests for LinkSiteCheckService."""
 
-    def _make_link_model(self, **kwargs):
-        defaults = {
-            "id": 1,
-            "asset_item_id": 1,
-            "url": "https://example.com",
-            "link_type": "other",
-            "site_name": "",
-            "description": "",
-            "site_check_status": SiteCheckStatus.UNKNOWN,
-            "site_checked_at": None,
-            "site_check_http_status": None,
-            "screenshot_storage_path": None,
-            "screenshot_synced_at": None,
-            "screenshot_sync_status": "none",
-        }
-        defaults.update(kwargs)
-        return AssetItemLinkModel(**defaults)
 
-    def _make_asset_with_link(self, link_kwargs=None):
-        asset = make_test_asset_item(
-            id=1,
-            title="Test Link",
-            type=AssetType.LINK,
-            storage_path="",
-            size_bytes=0,
-            note="",
-            meta={},
-        )
-        link = self._make_link_model(**(link_kwargs or {}))
-        asset.link = link
-        return asset
 
     def test_check_site_not_found(self):
         session = Mock()
@@ -76,7 +45,7 @@ class TestLinkSiteCheckService:
         ]
 
     def test_check_site_returns_ok_on_200(self):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkSiteCheckService(session=session)
         repo_mock = Mock()
@@ -95,7 +64,7 @@ class TestLinkSiteCheckService:
         assert asset.link.site_check_retry_count == 0
 
     def test_check_site_returns_redirect_on_301(self):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkSiteCheckService(session=session)
         repo_mock = Mock()
@@ -109,7 +78,7 @@ class TestLinkSiteCheckService:
         assert result.http_status == 301
 
     def test_check_site_returns_error_on_404(self):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkSiteCheckService(session=session)
         repo_mock = Mock()
@@ -123,7 +92,7 @@ class TestLinkSiteCheckService:
         assert result.http_status == 404
 
     def test_check_site_sanitizes_exception_message(self):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkSiteCheckService(session=session)
         repo_mock = Mock()
@@ -142,7 +111,7 @@ class TestLinkSiteCheckService:
         assert "127.0.0.1" not in result.message
 
     def test_check_site_handles_empty_url(self):
-        asset = self._make_asset_with_link(link_kwargs={"url": ""})
+        asset = make_asset_with_link(link_kwargs={"url": ""})
         session = Mock()
         service = LinkSiteCheckService(session=session)
         repo_mock = Mock()
@@ -158,8 +127,8 @@ class TestLinkSiteCheckService:
 
     def test_check_sites_uses_bounded_parallel_fetch(self, monkeypatch):
         links = [
-            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
-            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+            make_link_model(asset_item_id=1, url="https://example.com/1"),
+            make_link_model(asset_item_id=2, url="https://example.com/2"),
         ]
         session = Mock()
         service = LinkSiteCheckService(session=session)

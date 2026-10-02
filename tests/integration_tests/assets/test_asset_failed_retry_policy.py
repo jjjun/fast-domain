@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import pytest
+
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
     AssetType,
@@ -27,6 +29,7 @@ from fast_domain.assets.services.youtube_download_service import YoutubeDownload
 from fast_domain.assets.services.youtube_thumbnail_sync_service import (
     YoutubeThumbnailSyncService,
 )
+from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
 
 
 def _asset(asset_id: int | None, asset_type: AssetType) -> AssetItemModel:
@@ -65,7 +68,7 @@ def _make_verification_failed_asset(
     return asset
 
 
-def _make_link(
+async def _make_retry_link(
     db_test,
     *,
     site_status=SiteCheckStatus.UNKNOWN,
@@ -77,30 +80,22 @@ def _make_link(
     screenshot_retry_count=0,
     screenshot_disabled_at=None,
 ) -> AssetItemLinkModel:
-    asset = _asset(None, AssetType.LINK)
-    db_test.add(asset)
-    db_test.flush()
-    link = AssetItemLinkModel(
-        asset_item_id=asset.id,
-        url=f"https://example.com/{uuid4().hex}",
-        link_type="other",
-        site_name="",
-        description="",
-        site_check_status=site_status,
-        site_check_attempted_at=site_attempted_at,
-        site_check_retry_count=site_retry_count,
-        site_check_disabled_at=site_disabled_at,
-        screenshot_sync_status=screenshot_status,
-        screenshot_attempted_at=screenshot_attempted_at,
-        screenshot_retry_count=screenshot_retry_count,
-        screenshot_disabled_at=screenshot_disabled_at,
+    return await persist_link_asset(
+        db_test,
+        link_fields={
+            "site_check_status": site_status,
+            "site_check_attempted_at": site_attempted_at,
+            "site_check_retry_count": site_retry_count,
+            "site_check_disabled_at": site_disabled_at,
+            "screenshot_sync_status": screenshot_status,
+            "screenshot_attempted_at": screenshot_attempted_at,
+            "screenshot_retry_count": screenshot_retry_count,
+            "screenshot_disabled_at": screenshot_disabled_at,
+        },
     )
-    db_test.add(link)
-    db_test.flush()
-    return link
 
 
-def _make_youtube(
+async def _make_retry_youtube(
     db_test,
     *,
     status=ThumbnailSyncStatus.NONE,
@@ -108,28 +103,19 @@ def _make_youtube(
     retry_count=0,
     disabled_at=None,
 ) -> AssetItemYoutubeModel:
-    asset = _asset(None, AssetType.YOUTUBE)
-    db_test.add(asset)
-    db_test.flush()
-    video_id = uuid4().hex[:11]
-    youtube = AssetItemYoutubeModel(
-        asset_item_id=asset.id,
-        video_id=video_id,
-        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-        channel_name="Test",
-        duration_ms=1000,
-        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
-        thumbnail_sync_status=status,
-        thumbnail_attempted_at=attempted_at,
-        thumbnail_retry_count=retry_count,
-        thumbnail_disabled_at=disabled_at,
+    return await persist_youtube_asset(
+        db_test,
+        youtube_fields={
+            "thumbnail_url": "https://img.youtube.com/vi/test/hqdefault.jpg",
+            "thumbnail_sync_status": status,
+            "thumbnail_attempted_at": attempted_at,
+            "thumbnail_retry_count": retry_count,
+            "thumbnail_disabled_at": disabled_at,
+        },
     )
-    db_test.add(youtube)
-    db_test.flush()
-    return youtube
 
 
-def _make_youtube_download(
+async def _make_retry_youtube_download(
     db_test,
     *,
     status=YoutubeDownloadStatus.NONE,
@@ -138,351 +124,312 @@ def _make_youtube_download(
     disabled_at=None,
     requested=True,
 ) -> AssetItemYoutubeModel:
-    asset = _asset(None, AssetType.YOUTUBE)
-    db_test.add(asset)
-    db_test.flush()
-    video_id = uuid4().hex[:11]
-    youtube = AssetItemYoutubeModel(
-        asset_item_id=asset.id,
-        video_id=video_id,
-        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-        channel_name="Test",
-        duration_ms=1000,
-        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+    return await persist_youtube_asset(
+        db_test,
         download_requested=requested,
         download_status=status,
-        download_attempted_at=attempted_at,
-        download_retry_count=retry_count,
-        download_disabled_at=disabled_at,
+        youtube_fields={
+            "download_attempted_at": attempted_at,
+            "download_retry_count": retry_count,
+            "download_disabled_at": disabled_at,
+        },
     )
-    db_test.add(youtube)
-    db_test.flush()
-    return youtube
 
 
-def test_verification_failed_candidates_respect_retry_policy(db_test):
+@pytest.mark.parametrize(
+    "family",
+    [
+        pytest.param("verification", id="asset-verification"),
+        pytest.param("link-site", id="link-site-check"),
+        pytest.param("link-screenshot", id="link-screenshot"),
+        pytest.param("youtube-thumbnail", id="youtube-thumbnail"),
+        pytest.param("youtube-download", id="youtube-download"),
+    ],
+)
+async def test_failed_candidates_respect_retry_policy(db_test, monkeypatch, family):
+    from types import SimpleNamespace
+
     old = datetime.now(timezone.utc) - timedelta(days=8)
     recent = datetime.now(timezone.utc) - timedelta(days=1)
-    eligible = _make_verification_failed_asset(
-        db_test,
-        attempted_at=old,
-        retry_count=1,
-    )
-    recent_item = _make_verification_failed_asset(
-        db_test,
-        attempted_at=recent,
-        retry_count=1,
-    )
-    maxed = _make_verification_failed_asset(
-        db_test,
-        attempted_at=old,
-        retry_count=5,
-    )
-    disabled = _make_verification_failed_asset(
-        db_test,
-        attempted_at=old,
-        retry_count=1,
-        disabled_at=old,
-    )
+    not_requested_id = None
 
-    service = AssetVerificationService(session=db_test)
-
-    ids = service.list_candidate_ids(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-    )
-    forced_ids = service.list_candidate_ids(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-        force=True,
-    )
-
-    assert ids == [eligible.id]
-    assert {eligible.id, recent_item.id, maxed.id, disabled.id}.issubset(set(forced_ids))
-    assert maxed.verification_disabled_at is None
-
-
-def test_link_site_failed_candidates_respect_retry_policy(db_test):
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    recent = datetime.now(timezone.utc) - timedelta(days=1)
-    eligible = _make_link(
-        db_test,
-        site_status=SiteCheckStatus.ERROR,
-        site_attempted_at=old,
-        site_retry_count=1,
-    )
-    recent_item = _make_link(
-        db_test,
-        site_status=SiteCheckStatus.TIMEOUT,
-        site_attempted_at=recent,
-        site_retry_count=1,
-    )
-    maxed = _make_link(
-        db_test,
-        site_status=SiteCheckStatus.ERROR,
-        site_attempted_at=old,
-        site_retry_count=5,
-    )
-    disabled = _make_link(
-        db_test,
-        site_status=SiteCheckStatus.ERROR,
-        site_attempted_at=old,
-        site_retry_count=1,
-        site_disabled_at=old,
-    )
-
-    service = LinkSiteCheckService(session=db_test)
-
-    ids = [
-        item.asset_item_id
-        for item in service._query_check_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
+    if family == "verification":
+        eligible = _make_verification_failed_asset(
+            db_test, attempted_at=old, retry_count=1
         )
-    ]
-    forced_ids = [
-        item.asset_item_id
-        for item in service._query_check_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-            force=True,
+        recent_item = _make_verification_failed_asset(
+            db_test, attempted_at=recent, retry_count=1
         )
-    ]
-
-    assert ids == [eligible.asset_item_id]
-    assert {
-        eligible.asset_item_id,
-        recent_item.asset_item_id,
-        maxed.asset_item_id,
-        disabled.asset_item_id,
-    }.issubset(set(forced_ids))
-    assert maxed.site_check_disabled_at is None
-
-
-def test_link_screenshot_failed_candidates_respect_retry_policy(db_test):
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    recent = datetime.now(timezone.utc) - timedelta(days=1)
-    eligible = _make_link(
-        db_test,
-        screenshot_status=ScreenshotSyncStatus.FAILED,
-        screenshot_attempted_at=old,
-        screenshot_retry_count=1,
-    )
-    recent_item = _make_link(
-        db_test,
-        screenshot_status=ScreenshotSyncStatus.FAILED,
-        screenshot_attempted_at=recent,
-        screenshot_retry_count=1,
-    )
-    maxed = _make_link(
-        db_test,
-        screenshot_status=ScreenshotSyncStatus.FAILED,
-        screenshot_attempted_at=old,
-        screenshot_retry_count=5,
-    )
-    disabled = _make_link(
-        db_test,
-        screenshot_status=ScreenshotSyncStatus.FAILED,
-        screenshot_attempted_at=old,
-        screenshot_retry_count=1,
-        screenshot_disabled_at=old,
-    )
-
-    service = LinkScreenshotSyncService(session=db_test)
-
-    ids = [
-        item.asset_item_id
-        for item in service._query_sync_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
+        maxed = _make_verification_failed_asset(
+            db_test, attempted_at=old, retry_count=5
         )
-    ]
-    forced_ids = [
-        item.asset_item_id
-        for item in service._query_sync_candidates(
-            mode="failed",
-            retry_after_days=7,
-            max_retries=5,
-            force=True,
+        disabled = _make_verification_failed_asset(
+            db_test, attempted_at=old, retry_count=1, disabled_at=old
         )
-    ]
+        service = AssetVerificationService(session=db_test)
+        candidate_ids = lambda force: service.list_candidate_ids(
+            mode="failed", retry_after_days=7, max_retries=5, force=force
+        )
+        eligible_id = eligible.id
+        excluded_ids = {recent_item.id, maxed.id, disabled.id}
+        maxed_disabled_at = lambda: maxed.verification_disabled_at
+    elif family == "link-site":
+        eligible = await _make_retry_link(
+            db_test,
+            site_status=SiteCheckStatus.ERROR,
+            site_attempted_at=old,
+            site_retry_count=1,
+        )
+        recent_item = await _make_retry_link(
+            db_test,
+            site_status=SiteCheckStatus.TIMEOUT,
+            site_attempted_at=recent,
+            site_retry_count=1,
+        )
+        maxed = await _make_retry_link(
+            db_test,
+            site_status=SiteCheckStatus.ERROR,
+            site_attempted_at=old,
+            site_retry_count=5,
+        )
+        disabled = await _make_retry_link(
+            db_test,
+            site_status=SiteCheckStatus.ERROR,
+            site_attempted_at=old,
+            site_retry_count=1,
+            site_disabled_at=old,
+        )
+        service = LinkSiteCheckService(session=db_test)
+        monkeypatch.setattr(
+            "fast_domain.config.config.assets.site_check_parallelism", 1
+        )
+        monkeypatch.setattr(
+            service,
+            "_check_link_model",
+            lambda link, **_kwargs: SimpleNamespace(asset_id=link.asset_item_id),
+        )
+        candidate_ids = lambda force: [
+            result.asset_id
+            for result in service.check_sites(
+                mode="failed", retry_after_days=7, max_retries=5, force=force
+            )
+        ]
+        eligible_id = eligible.asset_item_id
+        excluded_ids = {
+            recent_item.asset_item_id,
+            maxed.asset_item_id,
+            disabled.asset_item_id,
+        }
+        maxed_disabled_at = lambda: maxed.site_check_disabled_at
+    elif family == "link-screenshot":
+        eligible = await _make_retry_link(
+            db_test,
+            screenshot_status=ScreenshotSyncStatus.FAILED,
+            screenshot_attempted_at=old,
+            screenshot_retry_count=1,
+        )
+        recent_item = await _make_retry_link(
+            db_test,
+            screenshot_status=ScreenshotSyncStatus.FAILED,
+            screenshot_attempted_at=recent,
+            screenshot_retry_count=1,
+        )
+        maxed = await _make_retry_link(
+            db_test,
+            screenshot_status=ScreenshotSyncStatus.FAILED,
+            screenshot_attempted_at=old,
+            screenshot_retry_count=5,
+        )
+        disabled = await _make_retry_link(
+            db_test,
+            screenshot_status=ScreenshotSyncStatus.FAILED,
+            screenshot_attempted_at=old,
+            screenshot_retry_count=1,
+            screenshot_disabled_at=old,
+        )
+        service = LinkScreenshotSyncService(session=db_test)
+        monkeypatch.setattr(
+            "fast_domain.config.config.assets.screenshot_parallelism", 1
+        )
+        monkeypatch.setattr(
+            service,
+            "_sync_screenshot_model",
+            lambda link, **_kwargs: SimpleNamespace(asset_id=link.asset_item_id),
+        )
+        candidate_ids = lambda force: [
+            result.asset_id
+            for result in service.sync_screenshots(
+                mode="failed", retry_after_days=7, max_retries=5, force=force
+            )
+        ]
+        eligible_id = eligible.asset_item_id
+        excluded_ids = {
+            recent_item.asset_item_id,
+            maxed.asset_item_id,
+            disabled.asset_item_id,
+        }
+        maxed_disabled_at = lambda: maxed.screenshot_disabled_at
+    elif family == "youtube-thumbnail":
+        eligible = await _make_retry_youtube(
+            db_test,
+            status=ThumbnailSyncStatus.FAILED,
+            attempted_at=old,
+            retry_count=1,
+        )
+        recent_item = await _make_retry_youtube(
+            db_test,
+            status=ThumbnailSyncStatus.FAILED,
+            attempted_at=recent,
+            retry_count=1,
+        )
+        maxed = await _make_retry_youtube(
+            db_test,
+            status=ThumbnailSyncStatus.FAILED,
+            attempted_at=old,
+            retry_count=5,
+        )
+        disabled = await _make_retry_youtube(
+            db_test,
+            status=ThumbnailSyncStatus.FAILED,
+            attempted_at=old,
+            retry_count=1,
+            disabled_at=old,
+        )
+        service = YoutubeThumbnailSyncService(session=db_test)
+        monkeypatch.setattr(
+            "fast_domain.config.config.assets.thumbnail_sync_parallelism", 1
+        )
+        monkeypatch.setattr(
+            service,
+            "_sync_thumbnail_model",
+            lambda youtube, **_kwargs: SimpleNamespace(
+                asset_id=youtube.asset_item_id
+            ),
+        )
+        candidate_ids = lambda force: [
+            result.asset_id
+            for result in service.sync_thumbnails(
+                mode="failed", retry_after_days=7, max_retries=5, force=force
+            )
+        ]
+        eligible_id = eligible.asset_item_id
+        excluded_ids = {
+            recent_item.asset_item_id,
+            maxed.asset_item_id,
+            disabled.asset_item_id,
+        }
+        maxed_disabled_at = lambda: maxed.thumbnail_disabled_at
+    else:
+        eligible = await _make_retry_youtube_download(
+            db_test,
+            status=YoutubeDownloadStatus.FAILED,
+            attempted_at=old,
+            retry_count=1,
+        )
+        recent_item = await _make_retry_youtube_download(
+            db_test,
+            status=YoutubeDownloadStatus.FAILED,
+            attempted_at=recent,
+            retry_count=1,
+        )
+        maxed = await _make_retry_youtube_download(
+            db_test,
+            status=YoutubeDownloadStatus.FAILED,
+            attempted_at=old,
+            retry_count=5,
+        )
+        disabled = await _make_retry_youtube_download(
+            db_test,
+            status=YoutubeDownloadStatus.FAILED,
+            attempted_at=old,
+            retry_count=1,
+            disabled_at=old,
+        )
+        not_requested = await _make_retry_youtube_download(
+            db_test,
+            status=YoutubeDownloadStatus.FAILED,
+            attempted_at=old,
+            retry_count=1,
+            requested=False,
+        )
+        service = YoutubeDownloadService(session=db_test)
+        monkeypatch.setattr(
+            service,
+            "_download_model",
+            lambda asset_id, **_kwargs: SimpleNamespace(asset_id=asset_id),
+        )
+        candidate_ids = lambda force: [
+            result.asset_id
+            for result in service.download_assets(
+                mode="failed", retry_after_days=7, max_retries=5, force=force
+            )
+        ]
+        eligible_id = eligible.asset_item_id
+        excluded_ids = {
+            recent_item.asset_item_id,
+            maxed.asset_item_id,
+            disabled.asset_item_id,
+        }
+        not_requested_id = not_requested.asset_item_id
+        maxed_disabled_at = lambda: maxed.download_disabled_at
 
-    assert ids == [eligible.asset_item_id]
-    assert {
-        eligible.asset_item_id,
-        recent_item.asset_item_id,
-        maxed.asset_item_id,
-        disabled.asset_item_id,
-    }.issubset(set(forced_ids))
-    assert maxed.screenshot_disabled_at is None
+    ids = candidate_ids(False)
+    forced_ids = candidate_ids(True)
+
+    assert ids == [eligible_id]
+    assert {eligible_id, *excluded_ids}.issubset(set(forced_ids))
+    if not_requested_id is not None:
+        assert not_requested_id not in forced_ids
+    assert maxed_disabled_at() is None
 
 
-def test_youtube_thumbnail_failed_candidates_respect_retry_policy(db_test):
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    recent = datetime.now(timezone.utc) - timedelta(days=1)
-    eligible = _make_youtube(
-        db_test,
-        status=ThumbnailSyncStatus.FAILED,
-        attempted_at=old,
-        retry_count=1,
-    )
-    recent_item = _make_youtube(
-        db_test,
-        status=ThumbnailSyncStatus.FAILED,
-        attempted_at=recent,
-        retry_count=1,
-    )
-    maxed = _make_youtube(
-        db_test,
-        status=ThumbnailSyncStatus.FAILED,
-        attempted_at=old,
-        retry_count=5,
-    )
-    disabled = _make_youtube(
-        db_test,
-        status=ThumbnailSyncStatus.FAILED,
-        attempted_at=old,
-        retry_count=1,
-        disabled_at=old,
-    )
-
-    service = YoutubeThumbnailSyncService(session=db_test)
-
-    ids = service._query_sync_candidates(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-    )
-    forced_ids = service._query_sync_candidates(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-        force=True,
-    )
-
-    assert ids == [eligible.asset_item_id]
-    assert {
-        eligible.asset_item_id,
-        recent_item.asset_item_id,
-        maxed.asset_item_id,
-        disabled.asset_item_id,
-    }.issubset(set(forced_ids))
-    assert maxed.thumbnail_disabled_at is None
-
-
-def test_youtube_download_failed_candidates_respect_retry_policy(db_test):
-    old = datetime.now(timezone.utc) - timedelta(days=8)
-    recent = datetime.now(timezone.utc) - timedelta(days=1)
-    eligible = _make_youtube_download(
-        db_test,
-        status=YoutubeDownloadStatus.FAILED,
-        attempted_at=old,
-        retry_count=1,
-    )
-    recent_item = _make_youtube_download(
-        db_test,
-        status=YoutubeDownloadStatus.FAILED,
-        attempted_at=recent,
-        retry_count=1,
-    )
-    maxed = _make_youtube_download(
-        db_test,
-        status=YoutubeDownloadStatus.FAILED,
-        attempted_at=old,
-        retry_count=5,
-    )
-    disabled = _make_youtube_download(
-        db_test,
-        status=YoutubeDownloadStatus.FAILED,
-        attempted_at=old,
-        retry_count=1,
-        disabled_at=old,
-    )
-    not_requested = _make_youtube_download(
-        db_test,
-        status=YoutubeDownloadStatus.FAILED,
-        attempted_at=old,
-        retry_count=1,
-        requested=False,
-    )
-
-    service = YoutubeDownloadService(session=db_test)
-
-    ids = service._query_download_candidates(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-    )
-    forced_ids = service._query_download_candidates(
-        mode="failed",
-        retry_after_days=7,
-        max_retries=5,
-        force=True,
-    )
-
-    assert ids == [eligible.asset_item_id]
-    assert {
-        eligible.asset_item_id,
-        recent_item.asset_item_id,
-        maxed.asset_item_id,
-        disabled.asset_item_id,
-    }.issubset(set(forced_ids))
-    assert not_requested.asset_item_id not in forced_ids
-    assert maxed.download_disabled_at is None
-
-
-def test_stale_candidates_respect_service_specific_timestamps(db_test, monkeypatch):
+async def test_stale_candidates_respect_service_specific_timestamps(db_test, monkeypatch):
     old = datetime.now(timezone.utc) - timedelta(hours=48)
     recent = datetime.now(timezone.utc) - timedelta(hours=1)
     monkeypatch.setattr("fast_domain.config.config.assets.site_check_stale_after_hours", 24)
     monkeypatch.setattr("fast_domain.config.config.assets.screenshot_stale_after_hours", 24)
     monkeypatch.setattr("fast_domain.config.config.assets.thumbnail_stale_after_hours", 24)
 
-    stale_site = _make_link(
+    stale_site = await _make_retry_link(
         db_test,
         site_status=SiteCheckStatus.OK,
         site_attempted_at=old,
     )
     stale_site.site_checked_at = old
-    recent_site = _make_link(
+    recent_site = await _make_retry_link(
         db_test,
         site_status=SiteCheckStatus.OK,
         site_attempted_at=recent,
     )
     recent_site.site_checked_at = recent
 
-    stale_screenshot = _make_link(
+    stale_screenshot = await _make_retry_link(
         db_test,
         screenshot_status=ScreenshotSyncStatus.SYNCED,
     )
     stale_screenshot.screenshot_synced_at = old
-    recent_screenshot = _make_link(
+    recent_screenshot = await _make_retry_link(
         db_test,
         screenshot_status=ScreenshotSyncStatus.SYNCED,
     )
     recent_screenshot.screenshot_synced_at = recent
-    failed_screenshot = _make_link(
+    failed_screenshot = await _make_retry_link(
         db_test,
         screenshot_status=ScreenshotSyncStatus.FAILED,
     )
     failed_screenshot.screenshot_synced_at = old
 
-    stale_thumbnail = _make_youtube(
+    stale_thumbnail = await _make_retry_youtube(
         db_test,
         status=ThumbnailSyncStatus.SYNCED,
     )
     stale_thumbnail.thumbnail_synced_at = old
-    recent_thumbnail = _make_youtube(
+    recent_thumbnail = await _make_retry_youtube(
         db_test,
         status=ThumbnailSyncStatus.SYNCED,
     )
     recent_thumbnail.thumbnail_synced_at = recent
-    failed_thumbnail = _make_youtube(
+    failed_thumbnail = await _make_retry_youtube(
         db_test,
         status=ThumbnailSyncStatus.FAILED,
     )

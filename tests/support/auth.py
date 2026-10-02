@@ -7,9 +7,27 @@ from fastapi import APIRouter, FastAPI
 from sqlalchemy.exc import IntegrityError
 
 from fast_domain.auth.api.routes import create_auth_router
+from fast_domain.auth.config import TenantMount
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
 from fast_domain.config import config
+
+
+def two_tenant_mounts() -> list[TenantMount]:
+    return [
+        TenantMount(
+            tenant="a",
+            base_path="/a/auth",
+            allow_user_registration=True,
+            allow_user_registration_in_production=True,
+        ),
+        TenantMount(
+            tenant="b",
+            base_path="/b/auth",
+            allow_user_registration=True,
+            allow_user_registration_in_production=True,
+        ),
+    ]
 
 
 def build_auth_app(

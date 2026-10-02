@@ -3,9 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import event
+import pytest
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -13,15 +12,26 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.youtube_download_client import (
-    YoutubeDlpDownloadClient,
     YoutubeDownloadClientResult,
 )
 from fast_domain.assets.services.youtube_download_errors import (
     YoutubeDownloadError,
     YoutubeDownloadFailureKind,
-    sanitize_download_error,
 )
 from fast_domain.assets.services.youtube_download_service import YoutubeDownloadService
+from fast_domain.config import config
+from tests.fixtures.assets import persist_youtube_asset as persist_test_youtube_asset
+from tests.fixtures.filesystem import stub_locked_unlink
+
+
+@pytest.fixture(autouse=True)
+def enable_youtube_download(monkeypatch):
+    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
+
+
+async def _persist_download_youtube_asset(db_test, **kwargs):
+    kwargs.setdefault("download_requested", True)
+    return await persist_test_youtube_asset(db_test, **kwargs)
 
 
 class FakeDownloadClient:
@@ -69,41 +79,6 @@ class FakeDownloadClient:
         return YoutubeDownloadClientResult(download_path=path)
 
 
-def _make_youtube_asset(
-    db_test,
-    *,
-    download_requested: bool = True,
-    download_mode: YoutubeDownloadMode = YoutubeDownloadMode.AUDIO_ONLY,
-    download_status: YoutubeDownloadStatus = YoutubeDownloadStatus.NONE,
-    video_id: str = "abc123xyz00",
-) -> AssetItemYoutubeModel:
-    asset = AssetItemModel(
-        title="YouTube Download",
-        type=AssetType.YOUTUBE,
-        identity_type="youtube_video_id",
-        identity_key=video_id,
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-    )
-    db_test.add(asset)
-    db_test.flush()
-
-    youtube = AssetItemYoutubeModel(
-        asset_item_id=asset.id,
-        video_id=video_id,
-        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-        channel_name="Test",
-        duration_ms=1000,
-        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg",
-        download_requested=download_requested,
-        download_mode=download_mode,
-        download_status=download_status,
-    )
-    db_test.add(youtube)
-    db_test.commit()
-    return youtube
 
 
 def test_youtube_download_service_reports_not_found_for_missing_explicit_id(
@@ -119,15 +94,14 @@ def test_youtube_download_service_reports_not_found_for_missing_explicit_id(
     ]
 
 
-def test_youtube_download_service_stores_audio_file(
+async def test_youtube_download_service_stores_audio_file(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(
+        db_test, download_mode=YoutubeDownloadMode.AUDIO_ONLY
+    )
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
@@ -168,15 +142,12 @@ class SuffixChangingDownloadClient:
         return YoutubeDownloadClientResult(download_path=path)
 
 
-def test_youtube_download_service_creates_new_file_when_container_changes_on_redownload(
+async def test_youtube_download_service_creates_new_file_when_container_changes_on_redownload(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test, download_mode=YoutubeDownloadMode.NORMAL)
+    youtube = await _persist_download_youtube_asset(db_test, download_mode=YoutubeDownloadMode.NORMAL)
     client = SuffixChangingDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
@@ -203,15 +174,12 @@ def test_youtube_download_service_creates_new_file_when_container_changes_on_red
     assert first_path.exists() is False
 
 
-def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_cleans_up(
+async def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_cleans_up(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
 
     captured_output_dirs: list[Path] = []
 
@@ -232,15 +200,12 @@ def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_cleans_
     assert captured_output_dirs[0].exists() is False
 
 
-def test_youtube_download_service_removes_tmp_dir_after_failure(
+async def test_youtube_download_service_removes_tmp_dir_after_failure(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
 
     captured_output_dirs: list[Path] = []
 
@@ -260,15 +225,12 @@ def test_youtube_download_service_removes_tmp_dir_after_failure(
     assert captured_output_dirs[0].exists() is False
 
 
-def test_youtube_download_service_throttles_progress_writes_and_clears_on_success(
+async def test_youtube_download_service_throttles_progress_writes_and_clears_on_success(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
 
     clock_state = {"now": 0.0}
 
@@ -322,15 +284,12 @@ def test_youtube_download_service_throttles_progress_writes_and_clears_on_succes
     assert youtube.download_progress_updated_at is None
 
 
-def test_youtube_download_service_clears_progress_after_failure(
+async def test_youtube_download_service_clears_progress_after_failure(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
 
     service = YoutubeDownloadService(
         session=db_test,
@@ -346,43 +305,16 @@ def test_youtube_download_service_clears_progress_after_failure(
     assert youtube.download_progress_updated_at is None
 
 
-def test_youtube_dlp_command_terminates_options_and_applies_max_filesize(monkeypatch):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp")
-    monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", 1234)
-
-    command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://www.youtube.com/watch?v=abc123xyz00",
-        format_selector="best",
-        output_template="download.%(ext)s",
-        extra_args=["--merge-output-format", "mp4"],
-    )
-
-    assert "--max-filesize" in command
-    assert command[command.index("--max-filesize") + 1] == "1234"
-    assert command[-2:] == ["--", "https://www.youtube.com/watch?v=abc123xyz00"]
 
 
-def test_sanitize_download_error_removes_control_characters_and_truncates():
-    message = "first line\r\nsecond\tline\x00" + ("x" * 3000)
-
-    sanitized = sanitize_download_error(message, max_length=32)
-
-    assert sanitized == "first line second line" + ("x" * 10)
-    assert "\n" not in sanitized
-    assert "\x00" not in sanitized
 
 
-def test_youtube_download_service_skips_when_not_requested(
+async def test_youtube_download_service_skips_when_not_requested(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test, download_requested=False)
+    youtube = await _persist_download_youtube_asset(db_test, download_requested=False)
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
@@ -392,15 +324,12 @@ def test_youtube_download_service_skips_when_not_requested(
     assert client.calls == []
 
 
-def test_youtube_download_service_skips_processing_without_force(
+async def test_youtube_download_service_skips_processing_without_force(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube = await _persist_download_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
     client = FakeDownloadClient()
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
@@ -410,15 +339,12 @@ def test_youtube_download_service_skips_processing_without_force(
     assert client.calls == []
 
 
-def test_youtube_download_service_skips_fresh_processing_even_with_force(
+async def test_youtube_download_service_skips_fresh_processing_even_with_force(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube = await _persist_download_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
     youtube.download_started_at = datetime.now(timezone.utc)
     db_test.commit()
     client = FakeDownloadClient()
@@ -430,16 +356,13 @@ def test_youtube_download_service_skips_fresh_processing_even_with_force(
     assert client.calls == []
 
 
-def test_youtube_download_service_claims_stale_processing_with_force(
+async def test_youtube_download_service_claims_stale_processing_with_force(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(config.assets, "youtube_download_timeout_seconds", 60)
-    youtube = _make_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube = await _persist_download_youtube_asset(db_test, download_status=YoutubeDownloadStatus.PROCESSING)
     # Stale lease bound is youtube_download_timeout_seconds * 4; go well past it.
     youtube.download_started_at = datetime.now(timezone.utc) - timedelta(seconds=60 * 5)
     db_test.commit()
@@ -452,7 +375,7 @@ def test_youtube_download_service_claims_stale_processing_with_force(
     assert len(client.calls) == 1
 
 
-def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
+async def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
     db_test,
     configure_upload_dirs,
     monkeypatch,
@@ -460,10 +383,7 @@ def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
     # A row whose status flips to processing between candidate selection and
     # claim must produce exactly one download and one skipped_processing,
     # never two downloads of the same asset (fast-domain#346).
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
     youtube_id = youtube.asset_item_id
 
     concurrent_results = []
@@ -487,26 +407,23 @@ def test_youtube_download_service_claim_is_atomic_against_concurrent_attempt(
     assert [r.status for r in concurrent_results] == ["skipped_processing"]
 
 
-def test_youtube_download_service_orders_candidates_by_requested_at_then_asset_id(
+async def test_youtube_download_service_orders_candidates_by_requested_at_then_asset_id(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     shared_time = datetime.now(timezone.utc) - timedelta(minutes=10)
 
-    no_requested_at = _make_youtube_asset(db_test, video_id="norequestat")
+    no_requested_at = await _persist_download_youtube_asset(db_test, video_id="norequestat")
     no_requested_at.download_requested_at = None
 
-    tie_a = _make_youtube_asset(db_test, video_id="tievideoaaa")
+    tie_a = await _persist_download_youtube_asset(db_test, video_id="tievideoaaa")
     tie_a.download_requested_at = shared_time
 
-    tie_b = _make_youtube_asset(db_test, video_id="tievideobbb")
+    tie_b = await _persist_download_youtube_asset(db_test, video_id="tievideobbb")
     tie_b.download_requested_at = shared_time
 
-    earliest = _make_youtube_asset(db_test, video_id="earliestreq")
+    earliest = await _persist_download_youtube_asset(db_test, video_id="earliestreq")
     earliest.download_requested_at = shared_time - timedelta(minutes=5)
 
     db_test.commit()
@@ -524,15 +441,12 @@ def test_youtube_download_service_orders_candidates_by_requested_at_then_asset_i
     ]
 
 
-def test_youtube_download_service_records_failure(
+async def test_youtube_download_service_records_failure(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
     youtube_id = youtube.id
 
     service = YoutubeDownloadService(
@@ -551,15 +465,12 @@ def test_youtube_download_service_records_failure(
     assert stored.download_error == "download failed"
 
 
-def test_youtube_download_service_writes_job_log_on_success(
+async def test_youtube_download_service_writes_job_log_on_success(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test, download_mode=YoutubeDownloadMode.AUDIO_ONLY)
+    youtube = await _persist_download_youtube_asset(db_test, download_mode=YoutubeDownloadMode.AUDIO_ONLY)
 
     service = YoutubeDownloadService(session=db_test, download_client=FakeDownloadClient())
     result = service.download_assets(asset_ids=[youtube.asset_item_id], source="api")[0]
@@ -579,15 +490,12 @@ def test_youtube_download_service_writes_job_log_on_success(
     assert job_log.finished_at is not None
 
 
-def test_youtube_download_service_writes_job_log_on_failure_with_sanitized_error(
+async def test_youtube_download_service_writes_job_log_on_failure_with_sanitized_error(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
     secret_message = "redis://user:hunter2@redis.internal:6379 failed po_token=abc123"
 
     service = YoutubeDownloadService(
@@ -610,15 +518,12 @@ def test_youtube_download_service_writes_job_log_on_failure_with_sanitized_error
     assert job_log.detail["retry_count"] == 1
 
 
-def test_youtube_download_service_disables_permanent_failure(
+async def test_youtube_download_service_disables_permanent_failure(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    youtube = _make_youtube_asset(db_test)
+    youtube = await _persist_download_youtube_asset(db_test)
 
     service = YoutubeDownloadService(
         session=db_test,
@@ -641,20 +546,17 @@ def test_youtube_download_service_disables_permanent_failure(
     assert youtube.download_attempted_at is None
 
 
-def test_youtube_download_service_treats_queued_as_new_candidate(
+async def test_youtube_download_service_treats_queued_as_new_candidate(
     db_test,
     configure_upload_dirs,
     monkeypatch,
 ):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    queued = _make_youtube_asset(
+    queued = await _persist_download_youtube_asset(
         db_test,
         download_status=YoutubeDownloadStatus.QUEUED,
         video_id="queued12345",
     )
-    failed = _make_youtube_asset(
+    failed = await _persist_download_youtube_asset(
         db_test,
         download_status=YoutubeDownloadStatus.FAILED,
         video_id="failed12345",
@@ -671,7 +573,7 @@ def test_youtube_download_service_treats_queued_as_new_candidate(
     assert failed.download_status == YoutubeDownloadStatus.FAILED
 
 
-def test_youtube_download_service_deletes_downloaded_media(
+async def test_youtube_download_service_deletes_downloaded_media(
     db_test,
     configure_upload_dirs,
 ):
@@ -681,7 +583,7 @@ def test_youtube_download_service_deletes_downloaded_media(
     audio_path.write_bytes(b"audio")
     video_path.write_bytes(b"video")
 
-    youtube = _make_youtube_asset(
+    youtube = await _persist_download_youtube_asset(
         db_test,
         download_requested=True,
         download_status=YoutubeDownloadStatus.DOWNLOADED,
@@ -722,11 +624,11 @@ def test_youtube_download_service_deletes_downloaded_media(
     assert youtube.download_arq_job_id is None
 
 
-def test_youtube_download_service_delete_is_idempotent_when_file_missing(
+async def test_youtube_download_service_delete_is_idempotent_when_file_missing(
     db_test,
     configure_upload_dirs,
 ):
-    youtube = _make_youtube_asset(
+    youtube = await _persist_download_youtube_asset(
         db_test,
         download_requested=True,
         download_status=YoutubeDownloadStatus.DOWNLOADED,
@@ -747,7 +649,7 @@ def test_youtube_download_service_delete_is_idempotent_when_file_missing(
     assert youtube.download_status == YoutubeDownloadStatus.NONE
 
 
-def test_youtube_download_service_reports_file_delete_error_without_resetting_state(
+async def test_youtube_download_service_reports_file_delete_error_without_resetting_state(
     db_test,
     configure_upload_dirs,
     monkeypatch,
@@ -756,7 +658,7 @@ def test_youtube_download_service_reports_file_delete_error_without_resetting_st
     download_path.parent.mkdir(parents=True, exist_ok=True)
     download_path.write_bytes(b"locked")
 
-    youtube = _make_youtube_asset(
+    youtube = await _persist_download_youtube_asset(
         db_test,
         download_requested=True,
         download_status=YoutubeDownloadStatus.DOWNLOADED,
@@ -787,7 +689,7 @@ def test_youtube_download_service_reports_file_delete_error_without_resetting_st
     assert youtube.download_size_bytes == len(b"locked")
 
 
-def test_youtube_download_service_retries_transient_file_delete_lock(
+async def test_youtube_download_service_retries_transient_file_delete_lock(
     db_test,
     configure_upload_dirs,
     monkeypatch,
@@ -796,7 +698,7 @@ def test_youtube_download_service_retries_transient_file_delete_lock(
     download_path.parent.mkdir(parents=True, exist_ok=True)
     download_path.write_bytes(b"locked")
 
-    youtube = _make_youtube_asset(
+    youtube = await _persist_download_youtube_asset(
         db_test,
         download_requested=True,
         download_status=YoutubeDownloadStatus.DOWNLOADED,
@@ -805,16 +707,12 @@ def test_youtube_download_service_retries_transient_file_delete_lock(
     youtube.download_size_bytes = len(b"locked")
     db_test.commit()
 
-    original_unlink = Path.unlink
-    attempts = {"count": 0}
-
-    def flaky_unlink(self):
-        if self == download_path and attempts["count"] < 2:
-            attempts["count"] += 1
-            raise PermissionError("file is temporarily locked")
-        return original_unlink(self)
-
-    monkeypatch.setattr(Path, "unlink", flaky_unlink)
+    attempts = stub_locked_unlink(
+        monkeypatch,
+        download_path,
+        failures=2,
+        message="file is temporarily locked",
+    )
     monkeypatch.setattr(
         "fast_domain.assets.services.file_delete.time.sleep",
         lambda delay: None,
@@ -826,7 +724,7 @@ def test_youtube_download_service_retries_transient_file_delete_lock(
     db_test.refresh(youtube)
     assert result.status == "deleted"
     assert result.file_deleted is True
-    assert attempts["count"] == 2
+    assert len(attempts) == 2
     assert download_path.exists() is False
     assert youtube.download_requested is False
     assert youtube.download_status == YoutubeDownloadStatus.NONE
@@ -834,21 +732,21 @@ def test_youtube_download_service_retries_transient_file_delete_lock(
     assert youtube.download_size_bytes == 0
 
 
-def test_youtube_download_service_refuses_active_lifecycle_states(
+async def test_youtube_download_service_refuses_active_lifecycle_states(
     db_test,
     configure_upload_dirs,
 ):
-    queued = _make_youtube_asset(
+    queued = await _persist_download_youtube_asset(
         db_test,
         download_status=YoutubeDownloadStatus.QUEUED,
         video_id="queueddel01",
     )
-    processing = _make_youtube_asset(
+    processing = await _persist_download_youtube_asset(
         db_test,
         download_status=YoutubeDownloadStatus.PROCESSING,
         video_id="processdel1",
     )
-    manual = _make_youtube_asset(
+    manual = await _persist_download_youtube_asset(
         db_test,
         download_status=YoutubeDownloadStatus.MANUAL,
         video_id="manualdel01",
@@ -861,21 +759,19 @@ def test_youtube_download_service_refuses_active_lifecycle_states(
     assert service.delete_download(manual.asset_item_id).status == "skipped_manual"
 
 
-def test_youtube_download_service_batch_statement_count_is_bounded(
+async def test_youtube_download_service_batch_statement_count_is_bounded(
     db_test,
     configure_upload_dirs,
     monkeypatch,
+    statement_counter,
 ):
     """A multi-item batch must not re-SELECT (plus the `asset_item` `selectin`
     load) on every later item's commit, and per-item progress writes must not
     multiply that cost further (fast-domain#354).
     """
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     items = 5
     for i in range(items):
-        _make_youtube_asset(db_test, video_id=f"batchvid{i:03d}")
+        await _persist_download_youtube_asset(db_test, video_id=f"batchvid{i:03d}")
 
     clock_state = {"now": 0.0}
 
@@ -904,18 +800,9 @@ def test_youtube_download_service_batch_statement_count_is_bounded(
         progress_clock=fake_clock,
     )
 
-    query_count = 0
-
-    def count_queries(*_args) -> None:
-        nonlocal query_count
-        query_count += 1
-
     engine = db_test.bind
-    event.listen(engine, "before_cursor_execute", count_queries)
-    try:
+    with statement_counter(engine) as counter:
         results = service.download_assets(mode="new", limit=items)
-    finally:
-        event.remove(engine, "before_cursor_execute", count_queries)
 
     assert len(results) == items
     assert all(result.status == "downloaded" for result in results)
@@ -927,4 +814,4 @@ def test_youtube_download_service_batch_statement_count_is_bounded(
     # reload-on-every-write regression would add roughly 2 extra statements
     # per write (and, pre-fix, per later item in the batch too), which this
     # bound has no room for.
-    assert query_count <= 3 + 7 * items + writes_per_item * items
+    assert counter.count <= 3 + 7 * items + writes_per_item * items

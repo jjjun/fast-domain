@@ -13,14 +13,11 @@ from fast_domain.egress.url_guard import (
     validate_external_fetch_url_async,
     validate_external_redirect_url,
 )
-
-
-def _fake_addrinfo(ip: str):
-    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
+from tests.fixtures.egress import fake_addrinfo
 
 
 def test_validate_external_fetch_url_allows_public_host(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: fake_addrinfo("93.184.216.34"))
 
     result = validate_external_fetch_url("https://example.com/path")
 
@@ -33,14 +30,14 @@ def test_validate_external_fetch_url_rejects_loopback_ip():
 
 
 def test_validate_external_fetch_url_rejects_private_dns_result(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("10.0.0.5"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: fake_addrinfo("10.0.0.5"))
 
     with pytest.raises(UnsafeExternalUrlError, match="non-public"):
         validate_external_fetch_url("https://internal.example.test")
 
 
 def test_resolve_external_fetch_ip_returns_public_ip(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: fake_addrinfo("93.184.216.34"))
 
     assert (
         resolve_external_fetch_ip(
@@ -53,7 +50,7 @@ def test_resolve_external_fetch_ip_returns_public_ip(monkeypatch):
 
 
 def test_validate_external_fetch_url_rejects_unlisted_host(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: fake_addrinfo("93.184.216.34"))
 
     with pytest.raises(UnsafeExternalUrlError, match="not allowed"):
         validate_external_fetch_url(
@@ -71,7 +68,7 @@ def test_validate_external_redirect_url_rejects_private_target():
 
 
 def test_validate_external_redirect_url_rejects_unlisted_public_host(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: _fake_addrinfo("93.184.216.34"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: fake_addrinfo("93.184.216.34"))
 
     with pytest.raises(UnsafeExternalUrlError, match="not allowed"):
         validate_external_redirect_url(
@@ -81,7 +78,6 @@ def test_validate_external_redirect_url_rejects_unlisted_public_host(monkeypatch
         )
 
 
-@pytest.mark.anyio
 async def test_async_validation_resolves_once_without_stalling_event_loop(monkeypatch):
     calls = 0
     resolver_entered = threading.Event()
@@ -92,7 +88,7 @@ async def test_async_validation_resolves_once_without_stalling_event_loop(monkey
         calls += 1
         resolver_entered.set()
         release_resolver.wait(timeout=5)
-        return _fake_addrinfo("93.184.216.34")
+        return fake_addrinfo("93.184.216.34")
 
     monkeypatch.setattr(socket, "getaddrinfo", delayed_getaddrinfo)
 

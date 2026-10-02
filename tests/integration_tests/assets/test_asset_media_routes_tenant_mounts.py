@@ -11,23 +11,7 @@ from fast_domain.auth.backend import configure_auth, get_jwt_strategy
 from fast_domain.auth.config import TenantMount
 from fast_domain.auth.models import User
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-
-
-def _two_tenant_mounts() -> list[TenantMount]:
-    return [
-        TenantMount(
-            tenant="a",
-            base_path="/a/auth",
-            allow_user_registration=True,
-            allow_user_registration_in_production=True,
-        ),
-        TenantMount(
-            tenant="b",
-            base_path="/b/auth",
-            allow_user_registration=True,
-            allow_user_registration_in_production=True,
-        ),
-    ]
+from tests.support.auth import two_tenant_mounts
 
 
 def _tenant_media_client(
@@ -80,7 +64,7 @@ async def test_media_routes_accept_any_mount_optional_auth(
     configure_upload_dirs,
     test_config,
 ):
-    tenant_mounts = _two_tenant_mounts()
+    tenant_mounts = two_tenant_mounts()
     client = _tenant_media_client(auth_client_factory, test_config, tenant_mounts)
     authenticated_item_id = await _create_image_asset(
         async_db_test,

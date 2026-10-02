@@ -4,32 +4,24 @@ from sqlalchemy.orm import selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
-from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.assets import persist_link_asset
 
 
 @pytest.fixture
-def link_asset(db_test):
-    asset = make_test_asset_item(
+async def link_asset(db_test):
+    link = await persist_link_asset(
+        db_test,
         title="Official link",
-        type=AssetType.LINK,
-        storage_path="",
-        size_bytes=0,
-        note="Sample link asset",
-    )
-    db_test.add(asset)
-    db_test.flush()
-
-    link = AssetItemLinkModel(
-        asset_item_id=asset.id,
         url="https://example.com",
-        link_type="official_site",
-        site_name="Example Site",
-        description="Sample description",
+        commit=True,
+        link_fields={
+            "link_type": "official_site",
+            "site_name": "Example Site",
+            "description": "Sample description",
+        },
     )
-    db_test.add(link)
-    db_test.commit()
+    return link.asset_item
 
-    return asset
 
 
 def _load_link_asset(db_test, asset_id: int) -> AssetItemModel:
@@ -41,7 +33,7 @@ def _load_link_asset(db_test, asset_id: int) -> AssetItemModel:
     ).scalar_one()
 
 
-def test_link_asset_relationship_persists_fields(db_test, link_asset):
+async def test_link_asset_relationship_persists_fields(db_test, link_asset):
     link_asset = _load_link_asset(db_test, link_asset.id)
     assert link_asset.type == AssetType.LINK
     assert link_asset.title == "Official link"
@@ -52,7 +44,7 @@ def test_link_asset_relationship_persists_fields(db_test, link_asset):
     assert link_asset.link.description == "Sample description"
 
 
-def test_cascade_delete_asset_deletes_link(db_test, link_asset):
+async def test_cascade_delete_asset_deletes_link(db_test, link_asset):
     link_asset = _load_link_asset(db_test, link_asset.id)
     link_id = link_asset.link.id
 
@@ -62,7 +54,7 @@ def test_cascade_delete_asset_deletes_link(db_test, link_asset):
     assert db_test.get(AssetItemLinkModel, link_id) is None
 
 
-def test_update_link_information_persists(db_test, link_asset):
+async def test_update_link_information_persists(db_test, link_asset):
     link_asset = _load_link_asset(db_test, link_asset.id)
     link_asset.link.site_name = "Updated Site"
     link_asset.link.description = "Updated description"

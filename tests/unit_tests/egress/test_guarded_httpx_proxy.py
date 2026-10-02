@@ -28,6 +28,7 @@ from fast_domain.egress.proxy import (
     resolve_egress_proxy,
 )
 from fast_domain.egress.url_guard import UnsafeExternalUrlError
+from tests.fixtures.egress import fake_addrinfo
 
 # --------------------------------------------------------------------------
 # resolve_egress_proxy
@@ -163,8 +164,6 @@ def test_non_ascii_hostname_stays_on_the_error_contract():
 # --------------------------------------------------------------------------
 
 
-def _fake_addrinfo(ip: str):
-    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443))]
 
 
 def test_sync_backend_connects_to_proxy_without_resolving_it(monkeypatch):
@@ -189,7 +188,7 @@ def test_sync_backend_connects_to_proxy_without_resolving_it(monkeypatch):
     ],
 )
 def test_sync_backend_exemption_does_not_widen(monkeypatch, host, port):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: _fake_addrinfo(host))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: fake_addrinfo(host))
     backend = _GuardedSyncBackend(proxy_endpoint=("127.0.0.1", 8888))
     backend.backend = Mock()
 
@@ -198,14 +197,13 @@ def test_sync_backend_exemption_does_not_widen(monkeypatch, host, port):
 
 
 def test_sync_backend_without_proxy_is_unchanged(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: _fake_addrinfo("10.0.0.5"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: fake_addrinfo("10.0.0.5"))
     backend = _GuardedSyncBackend()
 
     with pytest.raises(UnsafeExternalUrlError, match="non-public"):
         backend.connect_tcp("127.0.0.1", 8888)
 
 
-@pytest.mark.asyncio
 async def test_async_backend_connects_to_proxy_without_resolving_it(monkeypatch):
     def explode(*args, **kwargs):
         raise AssertionError("the proxy endpoint must not be resolved by the guard")
@@ -221,9 +219,8 @@ async def test_async_backend_connects_to_proxy_without_resolving_it(monkeypatch)
     assert args[:2] == ("127.0.0.1", 8888)
 
 
-@pytest.mark.asyncio
 async def test_async_backend_exemption_does_not_widen(monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: _fake_addrinfo("10.0.0.5"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: fake_addrinfo("10.0.0.5"))
     backend = _GuardedAsyncBackend(proxy_endpoint=("127.0.0.1", 8888))
 
     with pytest.raises(UnsafeExternalUrlError, match="non-public"):
@@ -341,7 +338,6 @@ def test_guarded_client_routes_through_the_proxy(proxy_config, no_target_dns):
     assert proxy.requests == ["GET http://example.com/pic.png HTTP/1.1"]
 
 
-@pytest.mark.asyncio
 async def test_guarded_async_client_routes_through_the_proxy(proxy_config, no_target_dns):
     with _ProxyStub() as proxy:
         proxy_config(proxy.url)
@@ -395,7 +391,6 @@ def test_required_proxy_raises_before_any_socket(proxy_config):
         build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0)
 
 
-@pytest.mark.asyncio
 async def test_required_proxy_raises_for_async_builder(proxy_config):
     proxy_config(None, required=True)
     with pytest.raises(ProxyRequiredError):

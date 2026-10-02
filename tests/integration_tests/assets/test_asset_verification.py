@@ -1,5 +1,3 @@
-from contextlib import contextmanager
-
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -34,6 +32,7 @@ def test_create_audio_asset_starts_pending_verification(
 
 def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
     db_test,
+    fake_session_context,
     monkeypatch,
     tmp_path,
 ):
@@ -45,24 +44,17 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
     stored_file.parent.mkdir(parents=True, exist_ok=True)
     stored_file.write_bytes(b"fake audio")
 
-    original_upload_path = config.files.upload_path
-    original_audio_verifier = config.assets.audio_metadata_verifier
-
-    @contextmanager
-    def fake_transaction():
-        yield db_test
-
     def fake_audio_verifier(path):
         assert path == stored_file
         return {"duration_ms": 2500}
 
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.verification.get_reusable_sync_transaction",
-        fake_transaction,
+        fake_session_context,
     )
 
-    config.files.upload_path = str(uploads_root)
-    config.assets.audio_metadata_verifier = fake_audio_verifier
+    monkeypatch.setattr(config.files, "upload_path", str(uploads_root))
+    monkeypatch.setattr(config.assets, "audio_metadata_verifier", fake_audio_verifier)
 
     asset = make_test_asset_item(
         title="verify-audio",
@@ -76,11 +68,7 @@ def test_execute_verify_assets_updates_audio_metadata_and_writes_audit_log(
     db_test.add(AssetItemAudioModel(asset_item_id=asset.id, duration_ms=1200))
     db_test.commit()
 
-    try:
-        result = _execute_verify_assets([asset.id], mode="all", source="test")
-    finally:
-        config.files.upload_path = original_upload_path
-        config.assets.audio_metadata_verifier = original_audio_verifier
+    result = _execute_verify_assets([asset.id], mode="all", source="test")
 
     assert result["verified_count"] == 1
     assert result["failed_count"] == 0

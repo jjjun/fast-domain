@@ -1,45 +1,41 @@
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+import pytest
+
 from fast_domain.assets.services.youtube_download_cleanup import (
     YoutubeDownloadVariant,
     storage_path_for,
 )
+from tests.fixtures.assets import make_youtube
 
 
-def _make_youtube(**overrides) -> AssetItemYoutubeModel:
-    defaults = dict(
-        asset_item_id=1,
-        video_id="abc123xyz00",
-        youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
+@pytest.mark.parametrize(
+    ("variant", "storage_field", "storage_path"),
+    [
+        pytest.param(
+            YoutubeDownloadVariant.DOWNLOAD,
+            "download_storage_path",
+            "assets/youtube/combined.mp4",
+            id="download",
+        ),
+        pytest.param(
+            YoutubeDownloadVariant.AUDIO,
+            "download_audio_storage_path",
+            "assets/youtube/audio.m4a",
+            id="audio",
+        ),
+        pytest.param(
+            YoutubeDownloadVariant.VIDEO,
+            "download_video_storage_path",
+            "assets/youtube/video.mp4",
+            id="video",
+        ),
+        pytest.param(YoutubeDownloadVariant.DOWNLOAD, None, None, id="unset-download"),
+    ],
+)
+def test_storage_path_for_download_variant(variant, storage_field, storage_path):
+    youtube = (
+        make_youtube(**{storage_field: storage_path})
+        if storage_field is not None
+        else make_youtube()
     )
-    defaults.update(overrides)
-    return AssetItemYoutubeModel(**defaults)
 
-
-def test_storage_path_for_download_variant():
-    youtube = _make_youtube(download_storage_path="assets/youtube/combined.mp4")
-
-    assert storage_path_for(youtube, YoutubeDownloadVariant.DOWNLOAD) == (
-        "assets/youtube/combined.mp4"
-    )
-
-
-def test_storage_path_for_audio_variant():
-    youtube = _make_youtube(download_audio_storage_path="assets/youtube/audio.m4a")
-
-    assert storage_path_for(youtube, YoutubeDownloadVariant.AUDIO) == (
-        "assets/youtube/audio.m4a"
-    )
-
-
-def test_storage_path_for_video_variant():
-    youtube = _make_youtube(download_video_storage_path="assets/youtube/video.mp4")
-
-    assert storage_path_for(youtube, YoutubeDownloadVariant.VIDEO) == (
-        "assets/youtube/video.mp4"
-    )
-
-
-def test_storage_path_for_returns_none_when_unset():
-    youtube = _make_youtube()
-
-    assert storage_path_for(youtube, YoutubeDownloadVariant.DOWNLOAD) is None
+    assert storage_path_for(youtube, variant) == storage_path

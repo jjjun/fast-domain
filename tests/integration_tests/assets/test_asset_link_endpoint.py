@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 
-import pytest
 from sqlalchemy import select
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -237,7 +236,6 @@ def test_update_link_asset(assets_api_client):
     assert data["item"]["note"] == "Update Note"
 
 
-@pytest.mark.asyncio
 async def test_patch_link_asset_persists_common_fields(
     assets_api_client,
     async_db_test,
@@ -282,7 +280,6 @@ async def test_patch_link_asset_persists_common_fields(
     assert stored_item.visibility.value == "public"
 
 
-@pytest.mark.asyncio
 async def test_patch_active_asset_ignores_matching_soft_deleted_identity(
     assets_api_client,
     async_db_test,
@@ -301,7 +298,6 @@ async def test_patch_active_asset_ignores_matching_soft_deleted_identity(
     assert response.json()["item"]["title"] == "Updated Active Link"
 
 
-@pytest.mark.asyncio
 async def test_put_link_asset_persists_common_fields(
     assets_api_client,
     async_db_test,
@@ -629,7 +625,6 @@ def test_restore_link_asset_rejects_active_item(assets_api_client):
     assert restore_response.json()["detail"] == "Asset item is not deleted"
 
 
-@pytest.mark.asyncio
 async def test_restore_link_asset_conflicts_with_active_duplicate(
     assets_api_client,
     async_db_test,

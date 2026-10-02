@@ -19,61 +19,52 @@ def _user(*, role: str = "user", is_active: bool = True) -> User:
     )
 
 
-def test_public_asset_allows_anonymous_access():
+@pytest.mark.parametrize(
+    ("visibility", "user_role", "is_active", "expected_error"),
+    [
+        pytest.param(AssetVisibility.PUBLIC, None, True, None, id="public-anonymous"),
+        pytest.param(
+            AssetVisibility.AUTHENTICATED,
+            None,
+            True,
+            AuthenticationRequiredError,
+            id="authenticated-requires-login",
+        ),
+        pytest.param(
+            AssetVisibility.AUTHENTICATED,
+            "user",
+            False,
+            AuthenticationRequiredError,
+            id="authenticated-rejects-inactive-user",
+        ),
+        pytest.param(
+            AssetVisibility.AUTHENTICATED, "user", True, None, id="authenticated-user"
+        ),
+        pytest.param(
+            AssetVisibility.ADMIN,
+            None,
+            True,
+            AuthenticationRequiredError,
+            id="admin-requires-login",
+        ),
+        pytest.param(
+            AssetVisibility.ADMIN,
+            "user",
+            True,
+            PermissionDeniedError,
+            id="admin-rejects-user",
+        ),
+        pytest.param(AssetVisibility.ADMIN, "admin", True, None, id="admin-user"),
+    ],
+)
+def test_asset_media_access(visibility, user_role, is_active, expected_error) -> None:
     asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.PUBLIC
+        id=1, storage_path="", size_bytes=0, visibility=visibility
     )
+    user = _user(role=user_role, is_active=is_active) if user_role is not None else None
 
-    ensure_asset_media_access(asset, None)
-
-
-def test_authenticated_asset_requires_login():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.AUTHENTICATED
-    )
-
-    with pytest.raises(AuthenticationRequiredError):
-        ensure_asset_media_access(asset, None)
-
-
-def test_authenticated_asset_rejects_inactive_user():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.AUTHENTICATED
-    )
-
-    with pytest.raises(AuthenticationRequiredError):
-        ensure_asset_media_access(asset, _user(is_active=False))
-
-
-def test_authenticated_asset_allows_active_user():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.AUTHENTICATED
-    )
-
-    ensure_asset_media_access(asset, _user())
-
-
-def test_admin_asset_requires_login():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.ADMIN
-    )
-
-    with pytest.raises(AuthenticationRequiredError):
-        ensure_asset_media_access(asset, None)
-
-
-def test_admin_asset_rejects_non_admin_user():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.ADMIN
-    )
-
-    with pytest.raises(PermissionDeniedError):
-        ensure_asset_media_access(asset, _user(role="user"))
-
-
-def test_admin_asset_allows_admin_user():
-    asset = make_test_asset_item(
-        id=1, storage_path="", size_bytes=0, visibility=AssetVisibility.ADMIN
-    )
-
-    ensure_asset_media_access(asset, _user(role="admin"))
+    if expected_error is None:
+        ensure_asset_media_access(asset, user)
+    else:
+        with pytest.raises(expected_error):
+            ensure_asset_media_access(asset, user)

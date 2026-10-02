@@ -5,23 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from fast_domain.scripts import run_e2e
-
-
-def _config(
-    target: str,
-    *,
-    script_args: list[str] | None = None,
-) -> run_e2e.RunConfig:
-    return run_e2e.RunConfig(
-        target=target,
-        base_url="http://localhost:8111",
-        admin_email="admin@localhost",
-        admin_password="admin123",
-        no_server=True,
-        keep_server_on_failure=False,
-        server_timeout_seconds=1.0,
-        script_args=script_args or [],
-    )
+from tests.fixtures.e2e import make_run_config
 
 
 def test_parser_keeps_video_pass_through_args() -> None:
@@ -35,7 +19,7 @@ def test_parser_keeps_video_pass_through_args() -> None:
 
 
 def test_cases_for_video_passes_common_and_script_args() -> None:
-    cases = run_e2e.cases_for_target(_config("video", script_args=["--cases", "all"]))
+    cases = run_e2e.cases_for_target(make_run_config("video", script_args=["--cases", "all"]))
 
     assert len(cases) == 1
     assert cases[0].name == "video"
@@ -53,28 +37,28 @@ def test_cases_for_video_passes_common_and_script_args() -> None:
 
 
 def test_cases_for_all_runs_video_then_youtube() -> None:
-    cases = run_e2e.cases_for_target(_config("all"))
+    cases = run_e2e.cases_for_target(make_run_config("all"))
 
     assert [case.name for case in cases] == ["video", "youtube"]
 
 
 def test_cases_for_all_rejects_pass_through_args() -> None:
     with pytest.raises(run_e2e.OrchestrationFailure, match="does not accept"):
-        run_e2e.cases_for_target(_config("all", script_args=["--cases", "all"]))
+        run_e2e.cases_for_target(make_run_config("all", script_args=["--cases", "all"]))
 
 
 def test_is_child_help_request_only_matches_single_script_targets() -> None:
-    assert run_e2e.is_child_help_request(_config("video", script_args=["--help"]))
-    assert run_e2e.is_child_help_request(_config("youtube", script_args=["-h"]))
-    assert not run_e2e.is_child_help_request(_config("all", script_args=["--help"]))
-    assert not run_e2e.is_child_help_request(_config("video", script_args=["--cases", "all"]))
+    assert run_e2e.is_child_help_request(make_run_config("video", script_args=["--help"]))
+    assert run_e2e.is_child_help_request(make_run_config("youtube", script_args=["-h"]))
+    assert not run_e2e.is_child_help_request(make_run_config("all", script_args=["--help"]))
+    assert not run_e2e.is_child_help_request(make_run_config("video", script_args=["--cases", "all"]))
 
 
 def test_ensure_admin_user_skips_creation_when_login_succeeds() -> None:
     created: list[tuple[str, str]] = []
 
     run_e2e.ensure_admin_user(
-        _config("video"),
+        make_run_config("video"),
         login_check=lambda *args, **kwargs: True,
         admin_creator=lambda **kwargs: created.append((kwargs["email"], kwargs["password"])),
     )
@@ -87,7 +71,7 @@ def test_ensure_admin_user_creates_after_failed_login() -> None:
     created: list[tuple[str, str]] = []
 
     run_e2e.ensure_admin_user(
-        _config("video"),
+        make_run_config("video"),
         login_check=lambda *args, **kwargs: next(login_results),
         admin_creator=lambda **kwargs: created.append((kwargs["email"], kwargs["password"])),
     )
@@ -98,14 +82,14 @@ def test_ensure_admin_user_creates_after_failed_login() -> None:
 def test_ensure_admin_user_fails_when_login_still_fails_after_creation() -> None:
     with pytest.raises(run_e2e.OrchestrationFailure, match="login still failed"):
         run_e2e.ensure_admin_user(
-            _config("video"),
+            make_run_config("video"),
             login_check=lambda *args, **kwargs: False,
             admin_creator=lambda **kwargs: None,
         )
 
 
 def test_case_needs_arq_worker_true_only_for_youtube() -> None:
-    video_case, youtube_case = run_e2e.cases_for_target(_config("all"))
+    video_case, youtube_case = run_e2e.cases_for_target(make_run_config("all"))
 
     assert not run_e2e.case_needs_arq_worker(video_case)
     assert run_e2e.case_needs_arq_worker(youtube_case)
@@ -142,8 +126,8 @@ def test_run_e2e_cases_starts_worker_only_around_the_youtube_case(monkeypatch) -
         fake_main("youtube"),
     )
 
-    cases = run_e2e.cases_for_target(_config("all"))
-    run_e2e.run_e2e_cases(cases, config=_config("all"), manage_worker=True)
+    cases = run_e2e.cases_for_target(make_run_config("all"))
+    run_e2e.run_e2e_cases(cases, config=make_run_config("all"), manage_worker=True)
 
     assert events == ["run:video", "start_worker", "run:youtube", "stop_worker"]
 
@@ -155,8 +139,8 @@ def test_run_e2e_cases_never_starts_worker_when_manage_worker_is_false(monkeypat
         "fast_domain.scripts.youtube_asset_download_e2e.main", lambda _args: 0
     )
 
-    cases = run_e2e.cases_for_target(_config("youtube"))
-    run_e2e.run_e2e_cases(cases, config=_config("youtube"), manage_worker=False)
+    cases = run_e2e.cases_for_target(make_run_config("youtube"))
+    run_e2e.run_e2e_cases(cases, config=make_run_config("youtube"), manage_worker=False)
 
     assert calls == []
 
@@ -191,7 +175,7 @@ def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys
     monkeypatch.setattr(run_e2e, "ensure_admin_user", lambda _config: None)
     monkeypatch.setattr(run_e2e, "run_e2e_cases", fail_e2e_cases)
     monkeypatch.setattr(run_e2e, "wait_for_port_release", lambda _base_url: True)
-    config = _config("video")
+    config = make_run_config("video")
     config.no_server = False
 
     with pytest.raises(run_e2e.OrchestrationFailure, match="video E2E failed"):

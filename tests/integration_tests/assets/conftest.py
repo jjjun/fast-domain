@@ -1,51 +1,104 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 
 @pytest.fixture(autouse=True)
-def enable_assets_feature():
+def enable_assets_feature(monkeypatch: pytest.MonkeyPatch):
     from fast_domain.config import config
 
-    original_enable = config.assets.enable
-    original_soft_delete_cleanup = config.assets.soft_delete_relation_cleanup
-    original_purge_cleanup = config.assets.purge_relation_cleanup
-    original_audio_verifier = config.assets.audio_metadata_verifier
-    original_video_verifier = config.assets.video_metadata_verifier
-    original_stale_after = config.assets.verification_stale_after_hours
-    config.assets.enable = True
-    config.assets.soft_delete_relation_cleanup = None
-    config.assets.purge_relation_cleanup = None
-    config.assets.audio_metadata_verifier = None
-    config.assets.video_metadata_verifier = None
-    config.assets.verification_stale_after_hours = 24 * 30
-    try:
-        yield
-    finally:
-        config.assets.enable = original_enable
-        config.assets.soft_delete_relation_cleanup = original_soft_delete_cleanup
-        config.assets.purge_relation_cleanup = original_purge_cleanup
-        config.assets.audio_metadata_verifier = original_audio_verifier
-        config.assets.video_metadata_verifier = original_video_verifier
-        config.assets.verification_stale_after_hours = original_stale_after
+    monkeypatch.setattr(config.assets, "enable", True)
+    monkeypatch.setattr(config.assets, "soft_delete_relation_cleanup", None)
+    monkeypatch.setattr(config.assets, "purge_relation_cleanup", None)
+    monkeypatch.setattr(config.assets, "audio_metadata_verifier", None)
+    monkeypatch.setattr(config.assets, "video_metadata_verifier", None)
+    monkeypatch.setattr(config.assets, "verification_stale_after_hours", 24 * 30)
 
 
 @pytest.fixture(scope="session")
 def assets_test_app():
+    from fast_domain import create_app
+    from fast_domain.assets.api import ROUTERS
+
+    return create_app(routers=list(ROUTERS))
+
+
+@pytest.fixture(scope="module")
+def assets_auth_test_app():
+    from fast_domain.assets.api import ROUTERS
     from fast_domain.config import config
+    from tests.support.auth import build_auth_app
 
     original_enable = config.assets.enable
     config.assets.enable = True
     try:
-        from fast_domain import create_app
-        from fast_domain.assets.api import ROUTERS
-
-        return create_app(routers=list(ROUTERS))
+        return build_auth_app(
+            auth_config={"allow_user_registration": True},
+            extra_routers=ROUTERS,
+        )
     finally:
         config.assets.enable = original_enable
+
+
+@pytest.fixture
+def assets_auth_client(auth_client_factory, assets_auth_test_app) -> TestClient:
+    return auth_client_factory(
+        assets_auth_test_app,
+        auth_config={"allow_user_registration": True},
+    )
+
+
+@pytest.fixture
+def fake_session_context(db_test):
+    @contextmanager
+    def fake_session():
+        yield db_test
+
+    return fake_session
+
+
+async def _get_youtube_records_by_asset_item_id(session, asset_item_id: int):
+    from sqlalchemy import select
+
+    from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+
+    result = await session.execute(
+        select(AssetItemYoutubeModel).where(
+            AssetItemYoutubeModel.asset_item_id == asset_item_id
+        )
+    )
+    return result.scalars().all()
+
+
+@pytest.fixture
+def youtube_records_by_asset_item_id():
+    return _get_youtube_records_by_asset_item_id
+
+
+@pytest.fixture
+def statement_counter():
+    @contextmanager
+    def count_statements(engine):
+        class Counter:
+            def __init__(self) -> None:
+                self.count = 0
+
+            def __call__(self, *_args) -> None:
+                self.count += 1
+
+        counter = Counter()
+        event.listen(engine, "before_cursor_execute", counter)
+        try:
+            yield counter
+        finally:
+            event.remove(engine, "before_cursor_execute", counter)
+
+    return count_statements
 
 
 @pytest.fixture(scope="session")
@@ -124,23 +177,3 @@ def link_metadata_stub(monkeypatch: pytest.MonkeyPatch) -> dict:
         AsyncMock(return_value=mock_metadata),
     )
     return mock_metadata
-
-
-@pytest.fixture(autouse=True)
-def _pin_youtube_po_token_provider_disabled(monkeypatch):
-    """Pin the PO Token provider setting so integration tests do not inherit it
-    from the developer's environment.
-
-    `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` reaches
-    `config.assets.youtube_download_po_token_provider_enabled` via
-    `apply_asset_env_overrides` before tests run. Tests that build yt-dlp
-    commands assume the setting is off; with it on, `_build_ytdlp_command`
-    probes the provider server and fails when it is not running. Tests that
-    mean to exercise the enabled path set the attribute to True themselves.
-    The same baseline exists in `tests/unit_tests/conftest.py`.
-    """
-    from fast_domain.config import config
-
-    monkeypatch.setattr(
-        config.assets, "youtube_download_po_token_provider_enabled", False
-    )

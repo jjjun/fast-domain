@@ -5,7 +5,7 @@ from fast_domain.testing import default_google_profile
 from tests.support.auth import build_auth_app
 
 
-def _google_identity(
+def google_identity(
     *,
     subject="google-subject",
     email="test@test.com",
@@ -21,7 +21,7 @@ def _google_identity(
     )
 
 
-def _configured_google_client(
+def configured_google_client(
     auth_client_factory,
     test_config,
     *,
@@ -40,7 +40,7 @@ def _configured_google_client(
     return auth_client_factory(app, auth_config=auth_config)
 
 
-def _configured_google_profile_client(
+def configured_google_profile_client(
     auth_client_factory,
     test_config,
     *,

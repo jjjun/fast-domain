@@ -6,8 +6,6 @@ from fast_domain.assets.services.asset_restore_service import AsyncAssetRestoreS
 from fast_domain.exceptions import ConflictError, ServiceError
 from tests.fixtures.assets import make_test_asset_item
 
-pytestmark = pytest.mark.anyio
-
 
 def _build_restore_service():
     session = Mock()

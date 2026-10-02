@@ -3,8 +3,6 @@ from __future__ import annotations
 import io
 import json
 
-import pytest
-
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
@@ -70,7 +68,6 @@ def _post_video_asset(
     return assets_api_client.post("/assets/videos", files=files, data=data)
 
 
-@pytest.mark.asyncio
 async def test_create_audio_asset_upload(
     assets_api_client,
     configure_upload_dirs,
@@ -99,7 +96,6 @@ async def test_create_audio_asset_upload(
     assert stored_audio_records[0].duration_ms == 1234
 
 
-@pytest.mark.asyncio
 async def test_create_video_asset_upload(
     assets_api_client,
     configure_upload_dirs,
@@ -150,7 +146,6 @@ def test_create_audio_asset_upload_with_group_override(
     assert item["content_url"] == f"/media/assets/{item['id']}"
 
 
-@pytest.mark.asyncio
 async def test_update_audio_asset_allows_title_and_note_only(
     assets_api_client,
     configure_upload_dirs,
@@ -207,7 +202,6 @@ def test_update_audio_asset_rejects_duration_change(
     )
 
 
-@pytest.mark.asyncio
 async def test_update_audio_asset_allows_license_metadata(
     assets_api_client,
     configure_upload_dirs,

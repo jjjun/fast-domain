@@ -1,4 +1,3 @@
-import pytest
 
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 
@@ -22,7 +21,6 @@ def test_is_valid_video_id():
     assert YoutubeStrategy.is_valid_video_id("too-short") is False
 
 
-@pytest.mark.asyncio
 async def test_fetch_metadata_without_api_key():
     strategy = YoutubeStrategy(api_key=None)
 
@@ -37,7 +35,6 @@ async def test_fetch_metadata_without_api_key():
     assert metadata["title"] == ""
 
 
-@pytest.mark.asyncio
 async def test_fetch_metadata_canonicalizes_short_url_without_api_key():
     strategy = YoutubeStrategy(api_key=None)
 

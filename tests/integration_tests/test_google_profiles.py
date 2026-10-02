@@ -7,8 +7,8 @@ from fast_domain.auth.config import GoogleSignupProfile
 from fast_domain.auth.models import User
 from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
-    _configured_google_profile_client,
-    _google_identity,
+    configured_google_profile_client,
+    google_identity,
 )
 
 
@@ -18,11 +18,11 @@ async def test_google_signup_profiles_provision_different_roles(
     async_db_test,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.side_effect = lambda *_args, client_id, **_kwargs: _google_identity(
+    google_id_token_verifier.side_effect = lambda *_args, client_id, **_kwargs: google_identity(
         subject=f"{client_id}-subject",
         email=f"{client_id}@example.com",
     )
-    client = _configured_google_profile_client(
+    client = configured_google_profile_client(
         auth_client_factory,
         test_config,
         profiles=[
@@ -72,8 +72,8 @@ async def test_google_signup_profile_existing_user_keeps_account_role(
     test_user.role = "existing-role"
     await async_db_test.commit()
 
-    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
-    client = _configured_google_profile_client(
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
+    client = configured_google_profile_client(
         auth_client_factory,
         test_config,
         profiles=[
@@ -99,8 +99,8 @@ async def test_google_signup_profile_disabled_signup_allows_existing_user_sign_i
     monkeypatch,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
-    client = _configured_google_profile_client(
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
+    client = configured_google_profile_client(
         auth_client_factory,
         test_config,
         profiles=[
@@ -123,12 +123,12 @@ async def test_google_profile_code_uses_secret_and_redirect_uri_overrides(
     monkeypatch,
     google_id_token_verifier,
 ):
-    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )
-    client = _configured_google_profile_client(
+    client = configured_google_profile_client(
         auth_client_factory,
         test_config,
         profiles=[

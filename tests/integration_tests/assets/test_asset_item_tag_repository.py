@@ -7,7 +7,6 @@ from fast_domain.assets.repositories.asset_item_tag import (
 )
 
 
-@pytest.mark.asyncio
 async def test_asset_item_tag_repository_get_by_ids_returns_requested_tags_and_ignores_unknown_ids(
     async_db_test,
 ):
@@ -25,7 +24,6 @@ async def test_asset_item_tag_repository_get_by_ids_returns_requested_tags_and_i
     assert [tag.id for tag in results] == [second.id, first.id]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("query", "expected_name"),
     [

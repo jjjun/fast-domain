@@ -6,7 +6,6 @@ import pytest
 
 from fast_domain.scripts import _asset_e2e_client
 from fast_domain.scripts import video_asset_verification_e2e as script
-from fast_domain.scripts._asset_e2e_client import parse_json_stdout
 
 
 def test_parse_cases_expands_all_and_deduplicates() -> None:
@@ -161,8 +160,3 @@ def test_cleanup_asset_respects_keep_on_failure(monkeypatch: pytest.MonkeyPatch)
     assert soft_deleted is False
     assert calls == []
 
-
-def test_parse_json_stdout_reads_last_non_empty_json_line() -> None:
-    assert parse_json_stdout('noise\n{"purged_count": 1}\n') == {
-        "purged_count": 1
-    }

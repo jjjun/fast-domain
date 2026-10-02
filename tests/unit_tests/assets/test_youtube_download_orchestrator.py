@@ -6,7 +6,6 @@ import pytest
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
@@ -29,22 +28,11 @@ from fast_domain.exceptions import (
     ServiceUnavailableError,
 )
 from fast_domain.invoke.service import TaskNotFoundError
-from tests.fixtures.assets import make_test_asset_item
-
-pytestmark = pytest.mark.anyio
+from tests.fixtures.assets import make_test_asset_item, make_youtube
 
 _ORCHESTRATOR = "fast_domain.assets.services.youtube_download_orchestrator"
 
 
-def _make_youtube(**overrides) -> AssetItemYoutubeModel:
-    defaults = dict(
-        asset_item_id=1,
-        video_id="abc123xyz00",
-        youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
-        download_status=YoutubeDownloadStatus.NONE,
-    )
-    defaults.update(overrides)
-    return AssetItemYoutubeModel(**defaults)
 
 
 def _make_asset(youtube):
@@ -97,7 +85,7 @@ async def test_request_download_raises_not_found_when_asset_missing(monkeypatch)
 async def test_request_download_raises_conflict_when_already_queued(monkeypatch):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)
-    youtube = _make_youtube(download_status=YoutubeDownloadStatus.QUEUED)
+    youtube = make_youtube(download_status=YoutubeDownloadStatus.QUEUED)
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -110,7 +98,7 @@ async def test_request_download_marks_failed_and_raises_unavailable_on_enqueue_t
 ):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)
-    youtube = _make_youtube()
+    youtube = make_youtube()
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -133,7 +121,7 @@ async def test_request_download_marks_failed_and_raises_unavailable_on_other_enq
 ):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)
-    youtube = _make_youtube()
+    youtube = make_youtube()
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -155,7 +143,7 @@ async def test_request_download_redacts_credentialed_url_and_token_from_client_m
 ):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)
-    youtube = _make_youtube()
+    youtube = make_youtube()
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -183,7 +171,7 @@ async def test_request_download_redacts_credentialed_url_and_token_from_client_m
 async def test_request_download_success_returns_result_and_updates_asset(monkeypatch):
     monkeypatch.setattr(fast_domain_config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(fast_domain_config.arq, "enable", True)
-    youtube = _make_youtube()
+    youtube = make_youtube()
     asset = _make_asset(youtube)
     _patch_asset_item_service(monkeypatch, asset)
     session = _make_session()
@@ -214,7 +202,7 @@ async def test_request_download_success_returns_result_and_updates_asset(monkeyp
 
 
 async def test_update_download_settings_rejects_processing_cancel(monkeypatch):
-    youtube = _make_youtube(download_status=YoutubeDownloadStatus.PROCESSING)
+    youtube = make_youtube(download_status=YoutubeDownloadStatus.PROCESSING)
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -225,7 +213,7 @@ async def test_update_download_settings_rejects_processing_cancel(monkeypatch):
 
 
 async def test_update_download_settings_cancels_queued_download(monkeypatch):
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.QUEUED,
         download_task_log_id=1,
         download_arq_job_id="job-1",
@@ -265,7 +253,7 @@ async def test_update_download_settings_cancels_queued_download(monkeypatch):
 async def test_update_download_settings_cancel_raises_conflict_when_abort_returns_false(
     monkeypatch,
 ):
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.QUEUED,
         download_arq_job_id="job-1",
     )
@@ -283,7 +271,7 @@ async def test_update_download_settings_cancel_raises_conflict_when_abort_return
 async def test_update_download_settings_cancel_raises_unavailable_when_abort_raises(
     monkeypatch,
 ):
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.QUEUED,
         download_arq_job_id="job-1",
     )
@@ -310,7 +298,7 @@ async def test_update_download_settings_cancel_raises_unavailable_when_abort_rai
     ],
 )
 async def test_delete_download_rejects_conflicting_statuses(monkeypatch, status, message):
-    youtube = _make_youtube(download_status=status)
+    youtube = make_youtube(download_status=status)
     _patch_asset_item_service(monkeypatch, _make_asset(youtube))
     session = _make_session()
 
@@ -319,7 +307,7 @@ async def test_delete_download_rejects_conflicting_statuses(monkeypatch, status,
 
 
 async def test_delete_download_propagates_file_deletion_failure_as_conflict(monkeypatch):
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.DOWNLOADED,
         download_storage_path="assets/youtube/locked.mp4",
     )
@@ -346,7 +334,7 @@ async def test_delete_download_runs_file_deletion_off_the_event_loop(
     download_path.write_bytes(b"video")
     monkeypatch.setattr(fast_domain_config.files, "upload_path", str(upload_root))
 
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.DOWNLOADED,
         download_storage_path="youtube/download.mp4",
     )
@@ -374,7 +362,7 @@ async def test_delete_download_runs_file_deletion_off_the_event_loop(
 
 
 async def test_delete_download_success_resets_state_and_returns_result(monkeypatch):
-    youtube = _make_youtube(
+    youtube = make_youtube(
         download_status=YoutubeDownloadStatus.DOWNLOADED,
         download_storage_path="assets/youtube/download.mp4",
         download_requested=True,

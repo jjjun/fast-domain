@@ -1,26 +1,16 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
 
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.strategies import StrategyFactory
 
 
-async def _get_youtube_records_by_asset_item_id(session, asset_item_id: int):
-    stmt = select(AssetItemYoutubeModel).where(
-        AssetItemYoutubeModel.asset_item_id == asset_item_id
-    )
-    result = await session.execute(stmt)
-    return list(result.scalars().all())
-
-
-@pytest.mark.asyncio
 async def test_create_youtube_asset(
     assets_api_client,
     youtube_metadata_stub,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     mock_metadata = youtube_metadata_stub
 
@@ -55,18 +45,18 @@ async def test_create_youtube_asset(
     assert stored_item is not None
     assert stored_item.type.value == "youtube"
 
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, stored_item.id
     )
     assert stored_youtube_records
     assert stored_youtube_records[0].video_id == mock_metadata["video_id"]
 
 
-@pytest.mark.asyncio
 async def test_create_youtube_asset_accepts_short_url_with_share_query(
     assets_api_client,
     monkeypatch: pytest.MonkeyPatch,
     async_db_test,
+    youtube_records_by_asset_item_id,
 ) -> None:
     monkeypatch.setattr(StrategyFactory, "_strategies", {})
     monkeypatch.setattr(
@@ -96,7 +86,7 @@ async def test_create_youtube_asset_accepts_short_url_with_share_query(
     stored_item = await repo.get_by("title", "Short YouTube Video", single=True)
     assert stored_item is not None
 
-    stored_youtube_records = await _get_youtube_records_by_asset_item_id(
+    stored_youtube_records = await youtube_records_by_asset_item_id(
         async_db_test, stored_item.id
     )
     assert stored_youtube_records

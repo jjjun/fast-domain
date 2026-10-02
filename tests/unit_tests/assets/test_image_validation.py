@@ -8,12 +8,7 @@ from fast_domain.assets.services.image_validation import (
     validate_image_bytes,
 )
 from fast_domain.exceptions import ValidationError
-
-
-def _png_bytes(width: int, height: int) -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (width, height), color="red").save(buf, format="PNG")
-    return buf.getvalue()
+from tests.fixtures.images import png_bytes
 
 
 @pytest.mark.skipif(not features.check("avif"), reason="Pillow lacks libavif support")
@@ -28,7 +23,7 @@ def test_validate_image_bytes_accepts_avif():
 
 
 def test_validate_image_bytes_returns_format_and_size():
-    image_format, size = validate_image_bytes(_png_bytes(2, 3))
+    image_format, size = validate_image_bytes(png_bytes(size=(2, 3)))
 
     assert image_format == "PNG"
     assert size == (2, 3)
@@ -36,7 +31,7 @@ def test_validate_image_bytes_returns_format_and_size():
 
 def test_validate_image_bytes_rejects_disallowed_format():
     with pytest.raises(ValidationError, match="Image format"):
-        validate_image_bytes(_png_bytes(1, 1), allowed_formats=["JPEG"])
+        validate_image_bytes(png_bytes(size=(1, 1)), allowed_formats=["JPEG"])
 
 
 def test_validate_image_bytes_rejects_pixel_count_over_limit(monkeypatch):
@@ -45,7 +40,7 @@ def test_validate_image_bytes_rejects_pixel_count_over_limit(monkeypatch):
     monkeypatch.setattr(config.assets, "image_max_pixels", 1)
 
     with pytest.raises(ValidationError, match="max pixel"):
-        validate_image_bytes(_png_bytes(2, 1))
+        validate_image_bytes(png_bytes(size=(2, 1)))
 
 
 @pytest.mark.parametrize(

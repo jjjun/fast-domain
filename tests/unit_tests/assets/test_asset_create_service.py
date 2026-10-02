@@ -11,8 +11,6 @@ from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.exceptions import ServiceError, ValidationError
 from tests.fixtures.assets import make_test_asset_item
 
-pytestmark = pytest.mark.anyio
-
 
 def _build_asset():
     asset = make_test_asset_item(

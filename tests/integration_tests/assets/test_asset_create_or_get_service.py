@@ -12,10 +12,8 @@ from fast_domain.assets.models.asset_item import (
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     YoutubeDownloadMode,
 )
 from fast_domain.assets.services.asset_create_service import AssetCreateService
@@ -24,8 +22,7 @@ from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.config import config
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
-
-pytestmark = pytest.mark.anyio
+from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
 
 _MINIMAL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03"
@@ -35,7 +32,7 @@ _MINIMAL_PNG = (
 )
 
 
-def _add_youtube_asset(
+async def _add_youtube_asset(
     db_test,
     *,
     video_id: str,
@@ -43,37 +40,28 @@ def _add_youtube_asset(
     source: str = "first-domain",
     deleted: bool = False,
 ) -> AssetItemModel:
-    asset = AssetItemModel(
+    youtube = await persist_youtube_asset(
+        db_test,
         title=title,
-        type=AssetType.YOUTUBE,
-        identity_type="video_id",
-        identity_key=video_id,
-        meta={"existing": True},
-        storage_path="",
-        size_bytes=0,
-        note="existing note",
-        verification_status=AssetVerificationStatus.NOT_REQUIRED,
-        visibility=AssetVisibility.AUTHENTICATED,
-        source=source,
-    )
-    if deleted:
-        asset.deleted_at = datetime.now(timezone.utc)
-    db_test.add(asset)
-    db_test.flush()
-    asset.youtube = AssetItemYoutubeModel(
-        asset_item_id=asset.id,
         video_id=video_id,
-        youtube_url=f"https://www.youtube.com/watch?v={video_id}",
-        channel_name="Existing Channel",
-        duration_ms=1000,
-        thumbnail_url=f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+        asset_fields={
+            "identity_type": "video_id",
+            "meta": {"existing": True},
+            "note": "existing note",
+            "verification_status": AssetVerificationStatus.NOT_REQUIRED,
+            "visibility": AssetVisibility.AUTHENTICATED,
+            "source": source,
+            "deleted_at": datetime.now(timezone.utc) if deleted else None,
+        },
+        youtube_fields={
+            "channel_name": "Existing Channel",
+            "thumbnail_url": f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg",
+        },
     )
-    db_test.add(asset.youtube)
-    db_test.flush()
-    return asset
+    return youtube.asset_item
 
 
-def _add_link_asset(
+async def _add_link_asset(
     db_test,
     *,
     url: str,
@@ -81,36 +69,31 @@ def _add_link_asset(
     source: str = "first-domain",
 ) -> AssetItemModel:
     identity_type, identity_key = AssetIdentityService.build_link_identity(url)
-    asset = AssetItemModel(
-        title=title,
-        type=AssetType.LINK,
-        identity_type=identity_type,
-        identity_key=identity_key,
-        meta={"existing": True},
-        storage_path="",
-        size_bytes=0,
-        note="existing note",
-        verification_status=AssetVerificationStatus.NOT_REQUIRED,
-        visibility=AssetVisibility.AUTHENTICATED,
-        source=source,
-    )
-    db_test.add(asset)
-    db_test.flush()
-    asset.link = AssetItemLinkModel(
-        asset_item_id=asset.id,
+    link = await persist_link_asset(
+        db_test,
         url=url,
-        link_type="news",
-        site_name="Existing Site",
-        description="Existing description",
+        title=title,
+        asset_fields={
+            "identity_type": identity_type,
+            "identity_key": identity_key,
+            "meta": {"existing": True},
+            "note": "existing note",
+            "verification_status": AssetVerificationStatus.NOT_REQUIRED,
+            "visibility": AssetVisibility.AUTHENTICATED,
+            "source": source,
+        },
+        link_fields={
+            "link_type": "news",
+            "site_name": "Existing Site",
+            "description": "Existing description",
+        },
     )
-    db_test.add(asset.link)
-    db_test.flush()
-    return asset
+    return link.asset_item
 
 
 async def test_find_existing_asset_filters_type_and_deleted_rows(db_test):
-    active = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
-    _add_youtube_asset(db_test, video_id="Tvx-jhw2WJY", deleted=True)
+    active = await _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    await _add_youtube_asset(db_test, video_id="Tvx-jhw2WJY", deleted=True)
     db_test.commit()
 
     found = AssetIdentityService.find_existing_asset(
@@ -143,7 +126,7 @@ async def test_get_or_create_youtube_asset_reuses_active_asset_without_source_ov
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    existing = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    existing = await _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
     db_test.commit()
     metadata_mock = AsyncMock()
     monkeypatch.setattr(YoutubeStrategy, "fetch_metadata_async", metadata_mock)
@@ -318,7 +301,7 @@ async def test_get_or_create_youtube_asset_reuses_existing_asset_with_prefetched
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    existing = _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    existing = await _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
     db_test.commit()
     fetch_mock = AsyncMock(side_effect=AssertionError("metadata fetch should be skipped"))
     monkeypatch.setattr(YoutubeStrategy, "fetch_metadata_async", fetch_mock)
@@ -341,7 +324,7 @@ async def test_get_or_create_youtube_asset_creates_when_only_deleted_duplicate_e
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ", deleted=True)
+    await _add_youtube_asset(db_test, video_id="dQw4w9WgXcQ", deleted=True)
     db_test.commit()
     monkeypatch.setattr(
         YoutubeStrategy,
@@ -380,7 +363,7 @@ async def test_get_or_create_link_asset_reuses_active_asset_without_source_overw
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    existing = _add_link_asset(db_test, url="https://example.com/news?utm_source=x")
+    existing = await _add_link_asset(db_test, url="https://example.com/news?utm_source=x")
     db_test.commit()
     metadata_mock = AsyncMock()
     monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", metadata_mock)
@@ -495,7 +478,7 @@ async def test_get_or_create_link_asset_reuses_existing_asset_with_prefetched_me
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    existing = _add_link_asset(db_test, url="https://example.com/news")
+    existing = await _add_link_asset(db_test, url="https://example.com/news")
     db_test.commit()
     fetch_mock = AsyncMock(side_effect=AssertionError("metadata fetch should be skipped"))
     monkeypatch.setattr(LinkStrategy, "fetch_metadata_async", fetch_mock)

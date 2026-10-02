@@ -25,7 +25,6 @@ def proxy_required_but_missing(monkeypatch):
     )
 
 
-@pytest.mark.asyncio
 async def test_link_strategy_does_not_return_fallback_metadata(
     proxy_required_but_missing, fake_public_dns
 ):
@@ -35,7 +34,6 @@ async def test_link_strategy_does_not_return_fallback_metadata(
         await LinkStrategy().fetch_metadata_async(url="https://example.com/")
 
 
-@pytest.mark.asyncio
 async def test_youtube_strategy_does_not_return_fallback_metadata(
     proxy_required_but_missing, fake_public_dns
 ):

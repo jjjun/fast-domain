@@ -1,30 +1,16 @@
 from __future__ import annotations
 
-from io import BytesIO
-
-import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from fast_domain.assets.models.asset_item import (
-    AssetItemModel,
-    AssetType,
     AssetVisibility,
 )
-from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
     YoutubeDownloadStatus,
 )
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-
-
-def _build_png_bytes(color: str = "red") -> BytesIO:
-    image = Image.new("RGB", (32, 32), color=color)
-    image_bytes = BytesIO()
-    image.save(image_bytes, format="PNG")
-    image_bytes.seek(0)
-    return image_bytes
+from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
+from tests.fixtures.images import image_file
 
 
 def _create_image_asset(
@@ -40,7 +26,7 @@ def _create_image_asset(
         "POST",
         "/assets/images",
         token,
-        files={"file": ("poster.png", _build_png_bytes(color), "image/png")},
+        files={"file": ("poster.png", image_file(size=(32, 32), color=color), "image/png")},
         data={
             "title": title,
             "width": "32",
@@ -54,33 +40,6 @@ def _create_image_asset(
     return response.json()["item"]
 
 
-@pytest.fixture(scope="module")
-def asset_media_test_app():
-    from fast_domain.config import config
-
-    original_assets_enable = config.assets.enable
-    config.assets.enable = True
-
-    try:
-        from fast_domain.assets.api import ROUTERS
-        from tests.support.auth import build_auth_app
-
-        return build_auth_app(
-            auth_config={"allow_user_registration": True},
-            extra_routers=ROUTERS,
-        )
-    finally:
-        config.assets.enable = original_assets_enable
-
-
-@pytest.fixture
-def asset_media_client(auth_client_factory, asset_media_test_app):
-    return auth_client_factory(
-        asset_media_test_app,
-        auth_config={"allow_user_registration": True},
-    )
-
-
 async def _create_youtube_download_asset(
     async_db_test,
     *,
@@ -88,35 +47,20 @@ async def _create_youtube_download_asset(
     visibility: AssetVisibility,
     storage_path: str,
 ) -> int:
-    asset = AssetItemModel(
+    youtube = await persist_youtube_asset(
+        async_db_test,
         title=title,
-        type=AssetType.YOUTUBE,
-        identity_type="youtube_video_id",
-        identity_key=f"{title}-id",
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-        visibility=visibility,
+        video_id=f"{title}-id",
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+        asset_fields={"visibility": visibility},
+        youtube_fields={
+            "thumbnail_url": "",
+            "download_storage_path": storage_path,
+            "download_size_bytes": 5,
+        },
     )
-    async_db_test.add(asset)
-    await async_db_test.flush()
-    async_db_test.add(
-        AssetItemYoutubeModel(
-            asset_item_id=asset.id,
-            video_id="abc123xyz00",
-            youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
-            channel_name="Test",
-            duration_ms=1000,
-            thumbnail_url="",
-            download_requested=True,
-            download_status=YoutubeDownloadStatus.DOWNLOADED,
-            download_storage_path=storage_path,
-            download_size_bytes=5,
-        )
-    )
-    await async_db_test.commit()
-    return asset.id
+    return youtube.asset_item_id
 
 
 async def _create_youtube_thumbnail_asset(
@@ -126,32 +70,14 @@ async def _create_youtube_thumbnail_asset(
     visibility: AssetVisibility,
     storage_path: str,
 ) -> int:
-    asset = AssetItemModel(
+    youtube = await persist_youtube_asset(
+        async_db_test,
         title=title,
-        type=AssetType.YOUTUBE,
-        identity_type="youtube_video_id",
-        identity_key=f"{title}-id",
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-        visibility=visibility,
+        video_id=f"{title}-id",
+        asset_fields={"visibility": visibility},
+        youtube_fields={"thumbnail_url": "", "thumbnail_storage_path": storage_path},
     )
-    async_db_test.add(asset)
-    await async_db_test.flush()
-    async_db_test.add(
-        AssetItemYoutubeModel(
-            asset_item_id=asset.id,
-            video_id="abc123xyz00",
-            youtube_url="https://www.youtube.com/watch?v=abc123xyz00",
-            channel_name="Test",
-            duration_ms=1000,
-            thumbnail_url="",
-            thumbnail_storage_path=storage_path,
-        )
-    )
-    await async_db_test.commit()
-    return asset.id
+    return youtube.asset_item_id
 
 
 async def _create_link_screenshot_asset(
@@ -161,38 +87,21 @@ async def _create_link_screenshot_asset(
     visibility: AssetVisibility,
     storage_path: str,
 ) -> int:
-    asset = AssetItemModel(
+    link = await persist_link_asset(
+        async_db_test,
         title=title,
-        type=AssetType.LINK,
-        identity_type="url",
-        identity_key=f"https://example.com/{title}",
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-        visibility=visibility,
+        url=f"https://example.com/{title}",
+        asset_fields={"visibility": visibility},
+        link_fields={"screenshot_storage_path": storage_path},
     )
-    async_db_test.add(asset)
-    await async_db_test.flush()
-    async_db_test.add(
-        AssetItemLinkModel(
-            asset_item_id=asset.id,
-            url=f"https://example.com/{title}",
-            link_type="official_site",
-            site_name="Example",
-            description="",
-            screenshot_storage_path=storage_path,
-        )
-    )
-    await async_db_test.commit()
-    return asset.id
+    return link.asset_item_id
 
 
 def test_media_asset_public_allows_unauthenticated_cookie_access(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
 ):
-    client = asset_media_client
+    client = assets_auth_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -216,10 +125,10 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
 
 
 def test_media_asset_honors_conditional_and_range_requests(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
 ):
-    client = asset_media_client
+    client = assets_auth_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -267,10 +176,10 @@ def test_media_asset_honors_conditional_and_range_requests(
 
 
 def test_media_asset_authenticated_requires_logged_in_cookie(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
 ):
-    client = asset_media_client
+    client = assets_auth_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -307,10 +216,10 @@ def test_media_asset_authenticated_requires_logged_in_cookie(
 
 
 def test_media_asset_admin_forbids_non_admin_cookie(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
 ):
-    client = asset_media_client
+    client = assets_auth_client
 
     admin_auth = create_test_user_with_role(
         client,
@@ -346,7 +255,7 @@ def test_media_asset_admin_forbids_non_admin_cookie(
 
 
 async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
     async_db_test,
 ):
@@ -370,7 +279,7 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
         storage_path="assets/link/screen.png",
     )
 
-    client = asset_media_client
+    client = assets_auth_client
 
     client.cookies.clear()
     public_response = client.get(f"/media/assets/{public_thumbnail_id}/thumbnail")
@@ -388,7 +297,7 @@ async def test_thumbnail_and_screenshot_cache_control_respects_asset_visibility(
 
 
 async def test_mutable_media_returns_updated_bytes_after_overwrite(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
     async_db_test,
 ):
@@ -401,7 +310,7 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
         visibility=AssetVisibility.PUBLIC,
         storage_path="assets/link/screen.png",
     )
-    client = asset_media_client
+    client = assets_auth_client
 
     initial_response = client.get(f"/media/assets/{screenshot_id}/screenshot")
     assert initial_response.status_code == 200
@@ -416,7 +325,7 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
 
 
 async def test_youtube_download_media_public_allows_file_download(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
     async_db_test,
 ):
@@ -424,7 +333,7 @@ async def test_youtube_download_media_public_allows_file_download(
     download_path.parent.mkdir(parents=True, exist_ok=True)
     download_path.write_bytes(b"video")
 
-    client = asset_media_client
+    client = assets_auth_client
 
     item_id = await _create_youtube_download_asset(
         async_db_test,
@@ -444,14 +353,14 @@ async def test_youtube_download_media_public_allows_file_download(
 
 
 async def test_youtube_download_media_out_of_root_storage_path_returns_403(
-    asset_media_client,
+    assets_auth_client,
     configure_upload_dirs,
     async_db_test,
 ):
     outside_path = configure_upload_dirs.parent / "outside.mp4"
     outside_path.write_bytes(b"video")
 
-    client = asset_media_client
+    client = assets_auth_client
 
     item_id = await _create_youtube_download_asset(
         async_db_test,

@@ -1,35 +1,21 @@
 from __future__ import annotations
 
-from uuid import uuid4
-
-import pytest
-
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
+from tests.fixtures.assets import persist_youtube_asset
 
 
-def _asset() -> AssetItemModel:
-    suffix = uuid4().hex
-    return AssetItemModel(
-        title=f"Asset {suffix}",
-        type=AssetType.YOUTUBE,
-        identity_type="test_asset_id",
-        identity_key=f"test:{suffix}",
-        meta={},
-        storage_path="",
-        size_bytes=0,
-        note="",
-        source="test",
-    )
+async def _asset(async_db_test) -> AssetItemModel:
+    youtube = await persist_youtube_asset(async_db_test)
+    return youtube.asset_item
 
 
-@pytest.mark.asyncio
 async def test_list_job_logs_filters_by_asset_item_id_and_kind(
     assets_api_client,
     async_db_test,
 ) -> None:
-    asset_a = _asset()
-    asset_b = _asset()
+    asset_a = await _asset(async_db_test)
+    asset_b = await _asset(async_db_test)
     async_db_test.add_all([asset_a, asset_b])
     await async_db_test.flush()
 
@@ -80,12 +66,11 @@ async def test_list_job_logs_filters_by_asset_item_id_and_kind(
     assert {item["asset_item_id"] for item in body["items"]} == {asset_a.id, asset_b.id}
 
 
-@pytest.mark.asyncio
 async def test_list_job_logs_orders_newest_first_by_default(
     assets_api_client,
     async_db_test,
 ) -> None:
-    asset = _asset()
+    asset = await _asset(async_db_test)
     async_db_test.add(asset)
     await async_db_test.flush()
 
@@ -109,12 +94,11 @@ async def test_list_job_logs_orders_newest_first_by_default(
     assert ids == [second.id, first.id]
 
 
-@pytest.mark.asyncio
 async def test_list_job_logs_pagination_and_include_count(
     assets_api_client,
     async_db_test,
 ) -> None:
-    asset = _asset()
+    asset = await _asset(async_db_test)
     async_db_test.add(asset)
     await async_db_test.flush()
 

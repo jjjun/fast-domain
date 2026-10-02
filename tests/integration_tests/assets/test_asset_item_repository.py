@@ -15,7 +15,6 @@ from fast_domain.assets.repositories.asset_item import (
 from tests.fixtures.assets import make_test_asset_item
 
 
-@pytest.mark.asyncio
 async def test_asset_item_repository_get_by_id_refreshes_existing_instance(async_db_test):
     asset = make_test_asset_item(
         title="Original title",
@@ -66,7 +65,6 @@ def test_sync_asset_item_repository_get_by_id_refreshes_existing_instance(db_tes
     assert refreshed.title == "Updated title"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("read_method", ["get_by_id", "find", "get_by_identity"])
 async def test_asset_item_repository_preserves_pending_mutation_before_read(
     async_db_test,
@@ -131,7 +129,6 @@ def test_sync_asset_item_repository_preserves_pending_mutation_before_read(
     assert db_test.get(AssetItemModel, asset.id).title == "Pending edit"
 
 
-@pytest.mark.asyncio
 async def test_asset_item_repository_detail_options_refresh_identity_map(async_db_test):
     asset = make_test_asset_item(
         title="Asset",
@@ -209,7 +206,6 @@ def test_sync_asset_item_repository_get_by_identity_refreshes_existing_instance(
     assert refreshed.title == "Updated title"
 
 
-@pytest.mark.asyncio
 async def test_asset_item_repository_get_by_ids_includes_soft_deleted_with_tag_joinedload(
     async_db_test,
 ):

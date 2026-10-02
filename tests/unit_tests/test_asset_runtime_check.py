@@ -68,7 +68,7 @@ def test_ensure_runtime_hook_env_replaces_default_project_hook(monkeypatch) -> N
     assert _ensure_runtime_hook_env() == DEFAULT_RUNTIME_CONFIG_HOOK
 
 
-def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
+def _runtime_case_shows_ffprobe_resolution(monkeypatch, capsys):
     from fast_domain.assets.manual_tests import asset_runtime_check
 
     fake_config = SimpleNamespace(
@@ -136,7 +136,7 @@ def test_print_runtime_info_shows_ffprobe_resolution(monkeypatch, capsys):
     assert "ffprobe_version     : ffprobe version 8.1" in out
 
 
-def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
+def _runtime_case_shows_ytdlp_version(monkeypatch, capsys):
     from fast_domain.assets.manual_tests import asset_runtime_check
 
     fake_config = SimpleNamespace(
@@ -183,7 +183,7 @@ def test_print_runtime_info_shows_ytdlp_version(monkeypatch, capsys):
     assert "yt_dlp_version      : 2026.07.01" in capsys.readouterr().out
 
 
-def test_print_runtime_info_as_json(monkeypatch, capsys):
+def _runtime_case_formats_output_as_json(monkeypatch, capsys):
     from fast_domain.assets.manual_tests import asset_runtime_check
     from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
@@ -231,171 +231,19 @@ def test_print_runtime_info_as_json(monkeypatch, capsys):
     }
 
 
-def test_runtime_info_requires_discovered_bgutil_provider(monkeypatch):
-    from fast_domain.config import config
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_runtime_tool_info",
-        lambda **spec: runtime_tools.RuntimeToolInfo(
-            name=spec["name"], configured_binary="tool", resolved_path="/tool", available=True, status="ok"
-        ),
-    )
-    monkeypatch.setattr(runtime_tools, "_discover_bgutil_http_provider", lambda: None)
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_bgutil_provider_info",
-        lambda: runtime_tools.RuntimeToolInfo(
-            name="bgutil-ytdlp-pot-provider-server",
-            configured_binary="http://127.0.0.1:4416",
-            resolved_path=None,
-            available=True,
-            status="ok",
-            normalized_version="1.3.2",
-        ),
-    )
-
-    info = runtime_tools.collect_youtube_download_info()
-
-    assert info.status == "unavailable"
-    plugin = next(tool for tool in info.tools if tool.name == "bgutil-ytdlp-pot-provider")
-    assert plugin.status == "unavailable"
-    assert "did not discover" in plugin.error
 
 
-def test_bgutil_provider_discovery_loads_plugins_once(monkeypatch, capsys):
-    from yt_dlp import globals as yt_dlp_globals
-    from yt_dlp import plugins
-
-    from fast_domain.info import runtime_tools
-
-    load_calls = 0
-
-    def load_all_plugins():
-        nonlocal load_calls
-        load_calls += 1
-        yt_dlp_globals.all_plugins_loaded.value = True
-
-    monkeypatch.setattr(yt_dlp_globals.all_plugins_loaded, "value", False)
-    monkeypatch.setattr(plugins, "load_all_plugins", load_all_plugins)
-
-    runtime_tools._discover_bgutil_http_provider()
-    runtime_tools._discover_bgutil_http_provider()
-
-    assert load_calls == 1
-    assert capsys.readouterr().err == ""
 
 
-def test_runtime_info_requires_matching_discovered_bgutil_provider_version(monkeypatch):
-    from fast_domain.config import config
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
-    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_runtime_tool_info",
-        lambda **spec: runtime_tools.RuntimeToolInfo(
-            name=spec["name"], configured_binary="tool", resolved_path="/tool", available=True, status="ok"
-        ),
-    )
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_python_package_info",
-        lambda *, name: runtime_tools.RuntimeToolInfo(
-            name=name, configured_binary=name, resolved_path=None, available=True, status="ok"
-        ),
-    )
-    monkeypatch.setattr(
-        runtime_tools,
-        "_discover_bgutil_http_provider",
-        lambda: type("Provider", (), {"PROVIDER_VERSION": "1.2.0"}),
-    )
-    monkeypatch.setattr(
-        runtime_tools,
-        "_collect_bgutil_provider_info",
-        lambda: runtime_tools.RuntimeToolInfo(
-            name="bgutil-ytdlp-pot-provider-server",
-            configured_binary="http://127.0.0.1:4416",
-            resolved_path=None,
-            available=True,
-            status="ok",
-            normalized_version="1.3.2",
-        ),
-    )
-
-    info = runtime_tools.collect_youtube_download_info()
-
-    assert info.status == "unavailable"
-    plugin = next(tool for tool in info.tools if tool.name == "bgutil-ytdlp-pot-provider")
-    assert plugin.status == "version_mismatch"
-    assert "Discovered provider version" in plugin.error
 
 
-def test_bgutil_provider_info_reports_unreachable_server(monkeypatch):
-    import httpx
-
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(
-        runtime_tools.httpx,
-        "get",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(httpx.ConnectError("offline")),
-    )
-
-    info = runtime_tools._collect_bgutil_provider_info()
-
-    assert info.status == "unavailable"
-    assert info.error == "Provider health check failed: ConnectError"
 
 
-def test_bgutil_provider_info_reports_server_version_mismatch(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(
-        runtime_tools.httpx,
-        "get",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: {"version": "1.2.0"},
-        ),
-    )
-
-    info = runtime_tools._collect_bgutil_provider_info()
-
-    assert info.status == "version_mismatch"
-    assert info.normalized_version == "1.2.0"
 
 
-def test_bgutil_provider_info_redacts_base_url_userinfo(monkeypatch):
-    from fast_domain.config import config
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(
-        config.assets,
-        "youtube_download_po_token_provider_base_url",
-        "http://user:secret@127.0.0.1:4416",
-    )
-    monkeypatch.setattr(
-        runtime_tools.httpx,
-        "get",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            raise_for_status=lambda: None,
-            json=lambda: {"version": "1.3.2"},
-        ),
-    )
-
-    info = runtime_tools._collect_bgutil_provider_info()
-
-    assert info.configured_binary == "http://***@127.0.0.1:4416"
-    assert "user" not in info.configured_binary
-    assert "secret" not in info.configured_binary
 
 
-def test_print_runtime_info_reports_verification_and_youtube_ffprobe(monkeypatch, capsys):
+def _runtime_case_reports_both_ffprobe_tools(monkeypatch, capsys):
     from fast_domain.assets.manual_tests import asset_runtime_check
 
     runtime = SimpleNamespace(
@@ -445,6 +293,22 @@ def test_print_runtime_info_reports_verification_and_youtube_ffprobe(monkeypatch
     assert "ffprobe_binary      : verify-ffprobe" in out
     assert "yt_ffprobe_binary   : youtube-ffprobe" in out
     assert "yt-dlp is 111 days old; update it before YouTube downloads" in out
+
+
+@pytest.mark.parametrize(
+    "runtime_case",
+    [
+        pytest.param(
+            _runtime_case_shows_ffprobe_resolution,
+            id="verification-ffprobe-resolution",
+        ),
+        pytest.param(_runtime_case_shows_ytdlp_version, id="youtube-dlp-version"),
+        pytest.param(_runtime_case_formats_output_as_json, id="json-output"),
+        pytest.param(_runtime_case_reports_both_ffprobe_tools, id="both-ffprobe-tools"),
+    ],
+)
+def test_print_runtime_info(monkeypatch, capsys, runtime_case):
+    runtime_case(monkeypatch, capsys)
 
 
 def test_collect_assets_filters_non_file_backed(monkeypatch):

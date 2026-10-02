@@ -1,28 +1,37 @@
 from __future__ import annotations
 
-from io import BytesIO
-
-from PIL import Image
+import pytest
 from repom.database import get_reusable_sync_transaction
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from fast_domain.assets.models.asset_item import AssetItemModel
-from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.services.sync_asset_ingestion_service import (
     SyncAssetIngestionService,
 )
+from tests.fixtures.images import png_bytes
 
 
-def _build_png_bytes(*, color: str = "red") -> bytes:
-    image = Image.new("RGB", (24, 16), color=color)
-    buffer = BytesIO()
-    image.save(buffer, format="PNG")
-    return buffer.getvalue()
+@pytest.fixture
+def clean_sync_ingestion_assets():
+    asset_ids = []
+    yield asset_ids
+    with get_reusable_sync_transaction() as session:
+        for asset_id in asset_ids:
+            asset = session.get(AssetItemModel, asset_id)
+            if asset is not None:
+                session.query(AssetItemImageModel).filter_by(
+                    asset_item_id=asset_id
+                ).delete(synchronize_session=False)
+                session.delete(asset)
 
 
-def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_dirs):
-    image_bytes = _build_png_bytes()
+def test_create_or_link_image_from_bytes_reuses_existing_asset(
+    configure_upload_dirs,
+    clean_sync_ingestion_assets,
+):
+    image_bytes = png_bytes(size=(24, 16))
 
     with get_reusable_sync_transaction() as session:
         service = SyncAssetIngestionService(session=session)
@@ -35,6 +44,8 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
         )
         created_id = created.id
         created_storage_path = created.storage_path
+        created_identity_key = created.identity_key
+        clean_sync_ingestion_assets.append(created_id)
 
     with get_reusable_sync_transaction() as session:
         service = SyncAssetIngestionService(session=session)
@@ -44,8 +55,11 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
             group="anime",
             source="ani_dani",
         )
-        repo = SyncAssetItemRepository(AssetItemModel, session=session)
-        rows = repo.find(limit=10)
+        rows = session.execute(
+            select(AssetItemModel).where(
+                AssetItemModel.identity_key == created_identity_key
+            )
+        ).scalars().all()
         reused_id = reused.id
         reused_storage_path = reused.storage_path
         first_row_meta = rows[0].meta
@@ -57,8 +71,11 @@ def test_create_or_link_image_from_bytes_reuses_existing_asset(configure_upload_
     assert first_row_meta["source_domain"] == "ani_dani"
 
 
-def test_create_or_link_image_from_bytes_persists_group_and_dimensions(configure_upload_dirs):
-    image_bytes = _build_png_bytes(color="blue")
+def test_create_or_link_image_from_bytes_persists_group_and_dimensions(
+    configure_upload_dirs,
+    clean_sync_ingestion_assets,
+):
+    image_bytes = png_bytes(size=(24, 16), color="blue")
 
     with get_reusable_sync_transaction() as session:
         service = SyncAssetIngestionService(session=session)
@@ -70,6 +87,7 @@ def test_create_or_link_image_from_bytes_persists_group_and_dimensions(configure
             source="ani_dani",
         )
         asset_id = asset.id
+        clean_sync_ingestion_assets.append(asset_id)
 
     with get_reusable_sync_transaction() as session:
         stored = session.execute(

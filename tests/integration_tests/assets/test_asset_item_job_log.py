@@ -5,17 +5,16 @@ from unittest.mock import patch
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.models.asset_item_job_log import AssetItemJobLogModel
 from fast_domain.assets.models.asset_item_link import (
-    AssetItemLinkModel,
     SiteCheckStatus,
 )
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,
 )
 from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
-from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.assets import persist_link_asset
 
 
 class _FakeCaptureClient:
@@ -23,35 +22,22 @@ class _FakeCaptureClient:
         return b"png bytes"
 
 
-def _make_link_asset(db_test, **link_overrides) -> AssetItemModel:
-    asset = make_test_asset_item(
+async def _make_link_asset(db_test, **link_overrides) -> AssetItemModel:
+    link = await persist_link_asset(
+        db_test,
         title="Link asset",
-        type=AssetType.LINK,
-        storage_path="",
-        size_bytes=0,
-        note="",
+        link_fields={"url": "https://example.com", **link_overrides},
     )
-    db_test.add(asset)
-    db_test.flush()
-
-    link_defaults = dict(
-        asset_item_id=asset.id,
-        url="https://example.com",
-        link_type="other",
-    )
-    link_defaults.update(link_overrides)
-    db_test.add(AssetItemLinkModel(**link_defaults))
-    db_test.commit()
-    return asset
+    return link.asset_item
 
 
-def test_link_screenshot_sync_writes_job_log_on_success(
+async def test_link_screenshot_sync_writes_job_log_on_success(
     db_test, configure_upload_dirs, monkeypatch
 ):
     from fast_domain.config import config
 
     monkeypatch.setattr(config.assets, "screenshot_enabled", True)
-    asset = _make_link_asset(db_test)
+    asset = await _make_link_asset(db_test)
 
     service = LinkScreenshotSyncService(session=db_test, capture_client=_FakeCaptureClient())
     result = service.sync_screenshot(asset.id, source="cron")
@@ -63,8 +49,8 @@ def test_link_screenshot_sync_writes_job_log_on_success(
     assert job_log.source == "cron"
 
 
-def test_link_site_check_writes_job_log_with_http_status(db_test):
-    asset = _make_link_asset(db_test)
+async def test_link_site_check_writes_job_log_with_http_status(db_test):
+    asset = await _make_link_asset(db_test)
 
     service = LinkSiteCheckService(session=db_test)
     with patch.object(service, "_fetch_status", return_value=(200, SiteCheckStatus.OK)):
@@ -78,8 +64,8 @@ def test_link_site_check_writes_job_log_with_http_status(db_test):
     assert job_log.detail["http_status"] == 200
 
 
-def test_link_site_check_writes_failed_job_log_for_error_status(db_test):
-    asset = _make_link_asset(db_test)
+async def test_link_site_check_writes_failed_job_log_for_error_status(db_test):
+    asset = await _make_link_asset(db_test)
 
     service = LinkSiteCheckService(session=db_test)
     with patch.object(service, "_fetch_status", return_value=(500, SiteCheckStatus.ERROR)):
@@ -93,7 +79,7 @@ def test_link_site_check_writes_failed_job_log_for_error_status(db_test):
     assert job_log.detail["http_status"] == 500
 
 
-def test_cascade_delete_asset_deletes_job_logs():
+async def test_cascade_delete_asset_deletes_job_logs():
     # job_logs relies on passive_deletes / the DB's ON DELETE CASCADE (same as
     # verification_logs), which SQLite only enforces when foreign_keys is
     # turned on for the connection, and that setting cannot be flipped back
@@ -117,7 +103,7 @@ def test_cascade_delete_asset_deletes_job_logs():
     try:
         Base.metadata.create_all(bind=engine)
         with Session(engine) as session:
-            asset = _make_link_asset(session)
+            asset = await _make_link_asset(session)
             service = LinkSiteCheckService(session=session)
             with patch.object(
                 service, "_fetch_status", return_value=(200, SiteCheckStatus.OK)

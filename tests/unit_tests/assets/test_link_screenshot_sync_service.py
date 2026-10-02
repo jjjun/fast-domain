@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
-from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
     ScreenshotSyncStatus,
@@ -16,7 +15,7 @@ from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.assets.services.link_screenshot_sync_service import (
     LinkScreenshotSyncService,
 )
-from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.assets import make_asset_with_link, make_link_model
 
 
 class _FakeScreenshotResponse:
@@ -78,37 +77,7 @@ class _InjectedCaptureClient:
 class TestLinkScreenshotSyncService:
     """Unit tests for LinkScreenshotSyncService."""
 
-    def _make_link_model(self, **kwargs):
-        defaults = {
-            "id": 1,
-            "asset_item_id": 1,
-            "url": "https://example.com",
-            "link_type": "other",
-            "site_name": "",
-            "description": "",
-            "site_check_status": "unknown",
-            "site_checked_at": None,
-            "site_check_http_status": None,
-            "screenshot_storage_path": None,
-            "screenshot_synced_at": None,
-            "screenshot_sync_status": ScreenshotSyncStatus.NONE,
-        }
-        defaults.update(kwargs)
-        return AssetItemLinkModel(**defaults)
 
-    def _make_asset_with_link(self, link_kwargs=None):
-        asset = make_test_asset_item(
-            id=1,
-            title="Test Link",
-            type=AssetType.LINK,
-            storage_path="",
-            size_bytes=0,
-            note="",
-            meta={},
-        )
-        link = self._make_link_model(**(link_kwargs or {}))
-        asset.link = link
-        return asset
 
     def test_sync_screenshot_not_found(self):
         session = Mock()
@@ -141,8 +110,8 @@ class TestLinkScreenshotSyncService:
         monkeypatch,
     ):
         links = [
-            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
-            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+            make_link_model(asset_item_id=1, url="https://example.com/1"),
+            make_link_model(asset_item_id=2, url="https://example.com/2"),
         ]
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
@@ -193,7 +162,7 @@ class TestLinkScreenshotSyncService:
         assert [result.status for result in results] == ["synced", "synced"]
 
     def test_sync_screenshot_uses_injected_capture_client(self, tmp_path):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         capture_client = _InjectedCaptureClient()
         service = LinkScreenshotSyncService(
@@ -216,7 +185,7 @@ class TestLinkScreenshotSyncService:
         assert capture_client.inputs == [("https://example.com", None)]
 
     def test_sync_screenshot_skips_manual_without_force(self):
-        asset = self._make_asset_with_link(
+        asset = make_asset_with_link(
             link_kwargs={"screenshot_sync_status": ScreenshotSyncStatus.MANUAL}
         )
         session = Mock()
@@ -229,7 +198,7 @@ class TestLinkScreenshotSyncService:
         assert result.status == "skipped_manual"
 
     def test_sync_screenshot_skipped_when_disabled(self):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
         repo_mock = Mock()
@@ -245,7 +214,7 @@ class TestLinkScreenshotSyncService:
         assert result.status == "skipped_disabled"
 
     def test_sync_screenshot_handles_empty_url(self):
-        asset = self._make_asset_with_link(link_kwargs={"url": ""})
+        asset = make_asset_with_link(link_kwargs={"url": ""})
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=Path("/tmp"))
         repo_mock = Mock()
@@ -265,7 +234,7 @@ class TestLinkScreenshotSyncService:
         assert asset.link.screenshot_retry_count == 1
 
     def test_sync_screenshot_success(self, tmp_path):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
         repo_mock = Mock()
@@ -291,8 +260,8 @@ class TestLinkScreenshotSyncService:
 
     def test_sync_screenshots_reuses_browser_for_batch(self, tmp_path, monkeypatch):
         links = [
-            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
-            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+            make_link_model(asset_item_id=1, url="https://example.com/1"),
+            make_link_model(asset_item_id=2, url="https://example.com/2"),
         ]
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
@@ -324,8 +293,8 @@ class TestLinkScreenshotSyncService:
         monkeypatch,
     ):
         links = [
-            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
-            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+            make_link_model(asset_item_id=1, url="https://example.com/1"),
+            make_link_model(asset_item_id=2, url="https://example.com/2"),
         ]
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
@@ -375,8 +344,8 @@ class TestLinkScreenshotSyncService:
         monkeypatch,
     ):
         links = [
-            self._make_link_model(asset_item_id=1, url="https://example.com/1"),
-            self._make_link_model(asset_item_id=2, url="https://example.com/2"),
+            make_link_model(asset_item_id=1, url="https://example.com/1"),
+            make_link_model(asset_item_id=2, url="https://example.com/2"),
         ]
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
@@ -427,7 +396,7 @@ class TestLinkScreenshotSyncService:
         monkeypatch,
     ):
         links = [
-            self._make_link_model(
+            make_link_model(
                 asset_item_id=1,
                 screenshot_sync_status=ScreenshotSyncStatus.MANUAL,
             )
@@ -447,7 +416,7 @@ class TestLinkScreenshotSyncService:
         assert results[0].status == "skipped_manual"
 
     def test_sync_screenshot_failed_on_capture_error(self, tmp_path):
-        asset = self._make_asset_with_link()
+        asset = make_asset_with_link()
         session = Mock()
         service = LinkScreenshotSyncService(session=session, upload_root=tmp_path)
         repo_mock = Mock()

@@ -5,8 +5,6 @@ import pytest
 
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 
-pytestmark = pytest.mark.anyio
-
 
 @pytest.fixture
 def link_strategy():
