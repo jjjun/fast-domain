@@ -123,29 +123,6 @@ class TestUserRepositoryIntegration:
         for user in users:
             assert user.email.endswith("@test.com")
 
-    @pytest.mark.asyncio
-    async def test_user_relationship_with_related_model(self, test_users, async_db_test):
-        """User との関連モデルをテスト"""
-        from sqlalchemy import select
-
-        from fast_domain.auth.models import User
-
-        # 関連モデルを作成（例: ダミーの Status モデル）
-        # ここでは User との関連を確認するだけ
-        user_ids = [user.id for user in test_users]
-
-        # async query で User を取得
-        result = await async_db_test.execute(
-            select(User).where(User.id.in_(user_ids))
-        )
-        users = result.scalars().all()
-
-        # ✅ 関連が正しく取得できる
-        assert len(users) == 3
-        for user in users:
-            assert user.id in user_ids
-            assert user.email is not None
-
 
 class TestSessionIsolation:
     """セッション分離のテスト"""

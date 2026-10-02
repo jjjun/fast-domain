@@ -82,3 +82,23 @@ class TestRedisBootstrapLifespan:
             with pytest.raises(RuntimeError, match="bootstrap failed"):
                 async with redis_bootstrap_lifespan(app):
                     pass
+
+    def test_ensure_redis_running_propagates_runtime_error(self):
+        """repom.ensure_running が RuntimeError を投げたらそのまま伝搬する。"""
+        with patch(
+            "repom.redis.manage.ensure_running",
+            side_effect=RuntimeError("Failed to start Redis via Docker"),
+        ):
+            original_enable = config.arq.enable
+            original_auto_start = config.arq.redis_docker_auto_start
+            try:
+                config.arq.enable = True
+                config.arq.redis_docker_auto_start = True
+
+                from fast_domain.arq.bootstrap import ensure_redis_running
+
+                with pytest.raises(RuntimeError, match="Failed to start Redis"):
+                    ensure_redis_running()
+            finally:
+                config.arq.enable = original_enable
+                config.arq.redis_docker_auto_start = original_auto_start

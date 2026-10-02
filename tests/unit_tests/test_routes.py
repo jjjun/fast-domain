@@ -133,7 +133,7 @@ def test_router_discovery_with_import_failures(tmp_path, caplog):
 
         routers = discover_routers()
 
-        assert len(routers) >= 0
+        assert len(routers) == 1
         assert any("Failed to import" in record.message for record in caplog.records)
     finally:
         config.router_paths = original_paths

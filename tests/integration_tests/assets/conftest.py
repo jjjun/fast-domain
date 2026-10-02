@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -86,34 +85,6 @@ def configure_upload_dirs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pa
     monkeypatch.setattr(config.files, "upload_file_path", None)
     monkeypatch.setattr(config.files, "upload_asset_path", None)
     return uploads_root
-
-
-@pytest.fixture
-def stub_task_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    task_file = tmp_path / "task_list.json"
-    task_file.write_text(
-        json.dumps(
-            [
-                {
-                    "task_name": "sample_task",
-                    "module_path": "tests.sample_task",
-                    "enabled_api_access": True,
-                    "is_hidden": False,
-                    "tags": ["cron"],
-                    "description": "Sample task for API tests",
-                }
-            ],
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
-
-    try:
-        import routes.task as task_module
-
-        monkeypatch.setattr(task_module, "TASK_LIST_JSONFILE_PATH", str(task_file), raising=False)
-    except ModuleNotFoundError:
-        pass
 
 
 @pytest.fixture

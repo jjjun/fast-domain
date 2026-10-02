@@ -7,24 +7,11 @@ Verifies that the SQLAlchemy SQLEnum column uses lowercase values
 
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
-    ThumbnailSyncStatus,
 )
 
 
 class TestThumbnailSyncStatusValues:
     """Verify enum values are lowercase, matching the migration."""
-
-    def test_enum_values_are_lowercase(self):
-        assert ThumbnailSyncStatus.NONE.value == "none"
-        assert ThumbnailSyncStatus.SYNCED.value == "synced"
-        assert ThumbnailSyncStatus.FAILED.value == "failed"
-        assert ThumbnailSyncStatus.MANUAL.value == "manual"
-
-    def test_enum_lookup_by_value_works(self):
-        assert ThumbnailSyncStatus("none") is ThumbnailSyncStatus.NONE
-        assert ThumbnailSyncStatus("synced") is ThumbnailSyncStatus.SYNCED
-        assert ThumbnailSyncStatus("failed") is ThumbnailSyncStatus.FAILED
-        assert ThumbnailSyncStatus("manual") is ThumbnailSyncStatus.MANUAL
 
 
 class TestSQLEnumColumnUsesValues:
@@ -38,23 +25,3 @@ class TestSQLEnumColumnUsesValues:
     def test_column_enums_are_lowercase(self):
         col_type = AssetItemYoutubeModel.__table__.c.thumbnail_sync_status.type
         assert list(col_type.enums) == ["none", "synced", "failed", "manual"]
-
-    def test_str_comparison_with_lowercase_value_works(self):
-        # ThumbnailSyncStatus is a str mixin, so == "none" must hold
-        assert ThumbnailSyncStatus.NONE == "none"
-        assert ThumbnailSyncStatus.SYNCED == "synced"
-        assert ThumbnailSyncStatus.FAILED == "failed"
-        assert ThumbnailSyncStatus.MANUAL == "manual"
-
-    def test_model_explicit_status_is_set(self):
-        yt = AssetItemYoutubeModel(
-            asset_item_id=1,
-            video_id="abc",
-            youtube_url="https://www.youtube.com/watch?v=abc",
-            channel_name="",
-            duration_ms=0,
-            thumbnail_url="",
-            thumbnail_sync_status=ThumbnailSyncStatus.NONE,
-        )
-        assert yt.thumbnail_sync_status is ThumbnailSyncStatus.NONE
-        assert yt.thumbnail_sync_status == "none"

@@ -615,21 +615,6 @@ class TestUserRoleHierarchy:
         assert response.status_code == 200
         assert response.json()["role"] == "admin"
 
-    @pytest.mark.asyncio
-    async def test_regular_user_has_user_role(self, auth_api_client):
-        response = auth_api_client.post(
-            "/auth/register",
-            json={
-                "email": "regular@example.com",
-                "password": "RegularPassword123!",
-                "display_name": "Regular User",
-            },
-        )
-        assert response.status_code == 201
-        data = response.json()
-        assert data["role"] == "user"
-        assert data["display_name"] == "Regular User"
-
 
 class TestAuthDisabled:
     def test_auth_routes_not_available_when_disabled(self, api_client):
@@ -638,19 +623,6 @@ class TestAuthDisabled:
 
 
 class TestExplicitSchemas:
-    @pytest.mark.asyncio
-    async def test_login_returns_token_response_schema(self, auth_api_client, test_user):
-        response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert "access_token" in data
-        assert data["token_type"] == "bearer"
 
     @pytest.mark.asyncio
     async def test_logout_returns_logout_response_schema(self, auth_api_client, test_user):

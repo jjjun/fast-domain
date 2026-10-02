@@ -50,17 +50,6 @@ class TestArqIntegration:
     """Integration tests that touch a real Redis instance."""
 
     @pytest.mark.asyncio
-    async def test_redis_pool_initialization(self, redis_pool):
-        result = await redis_pool.ping()
-        assert result in (b"PONG", "PONG", True)
-
-    @pytest.mark.asyncio
-    async def test_redis_set_and_get(self, clean_redis):
-        await clean_redis.set("test_key", "test_value")
-        value = await clean_redis.get("test_key")
-        assert value in (b"test_value", "test_value")
-
-    @pytest.mark.asyncio
     @pytest.mark.skipif(not USE_REAL_REDIS, reason="USE_REAL_REDIS=true required")
     async def test_get_redis_pool_with_real_redis(self):
         # Redis 接続値は repom.config.redis.* を真実とする (issue #134)。

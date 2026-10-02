@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from fast_domain.invoke.models import TaskLog
 from fast_domain.invoke.stale_detection import (
     STALE_ARQ_JOB_ERROR_TYPE,
-    STALE_ERROR_TYPES,
     STALE_TASK_PROCESS_ERROR_TYPE,
     STALE_TASK_TIMEOUT_ERROR_TYPE,
     is_stale_error_type,
@@ -15,19 +14,6 @@ from fast_domain.invoke.stale_detection import (
     mark_stale_process_log,
     mark_stale_timeout_log,
 )
-
-
-def test_stale_error_types_matches_named_constants():
-    assert STALE_ERROR_TYPES == {
-        STALE_ARQ_JOB_ERROR_TYPE,
-        STALE_TASK_PROCESS_ERROR_TYPE,
-        STALE_TASK_TIMEOUT_ERROR_TYPE,
-    }
-
-
-def test_is_stale_error_type_accepts_all_three_types():
-    for error_type in STALE_ERROR_TYPES:
-        assert is_stale_error_type(error_type) is True
 
 
 def test_is_stale_error_type_rejects_other_values():

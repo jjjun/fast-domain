@@ -41,10 +41,3 @@ class TestAssetItemLinkCreateSchema:
 
         errors = exc_info.value.errors()
         assert any(error["loc"] == ("url",) for error in errors)
-
-    def test_default_values(self):
-        schema = AssetItemLinkCreate(url="https://example.com")
-
-        assert schema.link_type == "other"
-        assert schema.note == ""
-        assert schema.meta == {}

@@ -13,7 +13,7 @@ from repom import BaseRepository
 from repom.database import Base, _db_manager
 from sqlalchemy import Column, Integer, String
 
-from fast_domain.dependencies import async_find_and_serialize, find_and_serialize
+from fast_domain.dependencies import find_and_serialize
 from fast_domain.repom import build_order_by_query_depends
 
 # ========================================
@@ -174,19 +174,3 @@ class TestListEndpointPatternA:
 
 class TestAsyncFindAndSerializePatternA:
     """async_find_and_serialize のテスト（Pattern A/B）"""
-
-    @pytest.mark.skip(reason="BaseRepository is sync-only. AsyncBaseRepository is required for async operations.")
-    @pytest.mark.asyncio
-    async def test_async_pattern_a_without_session_fails(self, db_test):
-        """Pattern A: async で session=None でエラーが発生することを確認"""
-        result = await async_find_and_serialize(
-            ItemRepositoryPatternA,
-            filter_params={},
-            pagination={'page': 1, 'page_size': 10},
-            order_params={},
-            session=None
-        )
-        # 修正後は get_async_db_session() が自動的に使われるので成功する
-        assert result is not None
-        assert 'items' in result
-        assert 'total' in result

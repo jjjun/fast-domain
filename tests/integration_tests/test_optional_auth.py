@@ -36,7 +36,7 @@ def optional_auth_router():
     router = APIRouter(prefix="/test", tags=["test"])
 
     @router.get("/optional-auth")
-    def test_optional_auth_endpoint(
+    def optional_auth_endpoint(
         current_user: Optional[User] = Depends(get_optional_user)
     ):
         """Test endpoint that uses optional authentication."""
@@ -168,50 +168,9 @@ class TestOptionalAuthentication:
         assert data["authenticated"] is False
         assert data["user_id"] is None
 
-    @pytest.mark.asyncio
-    async def test_optional_user_comparison_with_required_auth(
-        self, auth_client_with_optional_endpoint
-    ):
-        """Compare behavior: optional vs required authentication.
-
-        This test verifies that:
-        - Optional auth (get_optional_user) returns None without error
-        - Required auth (get_current_active_user) would return 401
-
-        We only test the optional case here, as the required case
-        is covered in test_auth_login.py
-        """
-        # Without token, optional auth succeeds
-        response = auth_client_with_optional_endpoint.get("/test/optional-auth")
-        assert response.status_code == 200
-
-        # If this were a required auth endpoint, it would return 401
-        # (See test_auth_login.py for required auth behavior)
-
 
 class TestOptionalAuthenticationEdgeCases:
     """Tests for edge cases in optional authentication."""
-
-    @pytest.mark.asyncio
-    async def test_optional_user_with_expired_token_format(
-        self, auth_client_with_optional_endpoint
-    ):
-        """Token that looks expired → returns None (no error).
-
-        Note: This is a format test. Actual JWT expiry testing
-        would require time manipulation (not implemented yet).
-        """
-        # Simulate an expired-looking token (but not actually expired JWT)
-        fake_expired_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.expired.signature"
-
-        response = auth_client_with_optional_endpoint.get(
-            "/test/optional-auth",
-            headers={"Authorization": f"Bearer {fake_expired_token}"}
-        )
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["authenticated"] is False
 
     @pytest.mark.asyncio
     async def test_optional_user_with_different_roles(

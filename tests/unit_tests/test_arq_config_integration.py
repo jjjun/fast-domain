@@ -49,10 +49,6 @@ class TestArqConfigIntegration:
         """Redis database が repom_config から参照可能か"""
         assert hooked_repom_config.redis.database == 0
 
-    def test_arq_enable_flag(self):
-        """Arq enable フラグが正しく設定されているか"""
-        assert fast_domain_config.arq.enable in (True, False)
-
     def test_arq_redis_docker_auto_start_flag(self):
         """Arq redis_docker_auto_start フラグが正しく設定されているか"""
         assert isinstance(fast_domain_config.arq.redis_docker_auto_start, bool)

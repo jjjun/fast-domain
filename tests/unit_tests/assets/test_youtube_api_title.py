@@ -48,23 +48,3 @@ async def test_fetch_metadata_canonicalizes_short_url_without_api_key():
     assert metadata is not None
     assert metadata["video_id"] == "Tvx-jhw2WJY"
     assert metadata["youtube_url"] == "https://www.youtube.com/watch?v=Tvx-jhw2WJY"
-
-
-@pytest.mark.asyncio
-@pytest.mark.skip(reason="Requires a real YouTube API key and network access")
-async def test_fetch_metadata_with_api_key():
-    from fast_domain.config import config
-
-    if not config.assets.youtube_api_key:
-        pytest.skip("YouTube API key not configured")
-
-    strategy = YoutubeStrategy(api_key=config.assets.youtube_api_key)
-    metadata = await strategy.fetch_metadata_async(
-        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-    )
-
-    assert metadata is not None
-    assert metadata["video_id"] == "dQw4w9WgXcQ"
-    assert metadata["title"] != ""
-    assert metadata["channel_name"] != ""
-    assert metadata["duration_ms"] > 0

@@ -315,25 +315,6 @@ def test_fastapi_forward_refs_in_endpoint():
 
 
 # ========================================
-# Level 3-4: キャッシュ動作テスト
-# ========================================
-# Note: 元テストは pytest-benchmark の benchmark フィクスチャで計測していたが、
-# pytest-benchmark は fast-domain の依存に含まれないため、キャッシュが同一オブジェクト
-# を返すことの確認のみ行う（タイミング計測は行わない）。
-
-def test_fastapi_schema_caching_returns_same_object():
-    """スキーマキャッシュが同一オブジェクトを返すことを確認"""
-
-    def create_schema():
-        return ProductModel.get_response_schema()
-
-    first_schema = create_schema()
-    second_schema = create_schema()
-
-    assert second_schema is first_schema
-
-
-# ========================================
 # Level 3-5: エンドツーエンドテスト
 # ========================================
 

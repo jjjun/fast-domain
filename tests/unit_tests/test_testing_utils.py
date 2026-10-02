@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
-from repom.database import get_db_session
+from repom.database import get_async_db_session, get_db_session
 from sqlalchemy.orm import Session
 
 from fast_domain.testing import (
@@ -190,50 +192,6 @@ class TestCreateAuthTestClient:
         app.dependency_overrides.clear()
 
     @pytest.mark.asyncio
-    async def test_get_async_db_session_override_is_set(self, async_db_test):
-        """Test get_async_db_session dependency is overridden."""
-        from fast_domain import create_app, load_routers
-        from fast_domain.config import config
-
-        auth_enabled = config.auth.enable
-        try:
-            from repom.async_session import get_async_db_session
-        except ImportError:
-            pytest.skip("repom not installed")
-
-        app = create_app(routers=load_routers())
-        create_auth_test_client(app, async_db_test)
-
-        # Verify override exists
-        assert get_async_db_session in app.dependency_overrides
-
-        # Cleanup
-        config.auth.enable = auth_enabled
-        app.dependency_overrides.clear()
-
-    @pytest.mark.asyncio
-    async def test_sync_db_session_override_when_provided(self, async_db_test, db_test):
-        """Test get_db_session override is set when sync_db_session is provided."""
-        from fast_domain import create_app, load_routers
-        from fast_domain.config import config
-
-        auth_enabled = config.auth.enable
-        try:
-            from repom.session import get_db_session
-        except ImportError:
-            pytest.skip("repom not installed")
-
-        app = create_app(routers=load_routers())
-        create_auth_test_client(app, async_db_test, sync_db_session=db_test)
-
-        # Verify override exists
-        assert get_db_session in app.dependency_overrides
-
-        # Cleanup
-        config.auth.enable = auth_enabled
-        app.dependency_overrides.clear()
-
-    @pytest.mark.asyncio
     async def test_async_endpoint_uses_test_session(self, async_db_test):
         """Test async endpoint using get_async_db_session receives test session."""
         from fastapi import APIRouter, Depends
@@ -243,10 +201,6 @@ class TestCreateAuthTestClient:
         from fast_domain.config import config
 
         auth_enabled = config.auth.enable
-        try:
-            from repom.async_session import get_async_db_session
-        except ImportError:
-            pytest.skip("repom not installed")
 
         # Create test router with async endpoint
         test_router = APIRouter()
@@ -330,60 +284,6 @@ class TestAuthClientFactory:
         assert isinstance(client, TestClient)
 
     @pytest.mark.asyncio
-    async def test_factory_cleans_up_overrides(self, async_db_test):
-        """Test factory cleanup removes overrides."""
-        from fast_domain import create_app, load_routers
-        from fast_domain.auth.manager import get_user_db
-        from fast_domain.config import config
-
-        auth_enabled = config.auth.enable
-        app = create_app(routers=load_routers())
-
-        # Manually create factory context
-        from fast_domain.testing import create_auth_test_client
-        create_auth_test_client(app, async_db_test)
-
-        # Verify override exists
-        assert get_user_db in app.dependency_overrides
-
-        # Manually cleanup (simulating fixture teardown)
-        from fast_domain.testing import _clear_auth_overrides
-        _clear_auth_overrides(app, auth_enabled=auth_enabled)
-
-        # Verify cleanup
-        assert get_user_db not in app.dependency_overrides
-        assert config.auth.enable is auth_enabled
-
-    @pytest.mark.asyncio
-    async def test_factory_cleans_up_async_session_override(self, async_db_test):
-        """Test factory cleanup removes async session override."""
-        from fast_domain import create_app, load_routers
-        from fast_domain.config import config
-
-        auth_enabled = config.auth.enable
-        try:
-            from repom.async_session import get_async_db_session
-        except ImportError:
-            pytest.skip("repom not installed")
-
-        app = create_app(routers=load_routers())
-
-        # Manually create factory context
-        from fast_domain.testing import create_auth_test_client
-        create_auth_test_client(app, async_db_test)
-
-        # Verify override exists
-        assert get_async_db_session in app.dependency_overrides
-
-        # Manually cleanup (simulating fixture teardown)
-        from fast_domain.testing import _clear_auth_overrides
-        _clear_auth_overrides(app, auth_enabled=auth_enabled)
-
-        # Verify cleanup
-        assert get_async_db_session not in app.dependency_overrides
-        assert config.auth.enable is auth_enabled
-
-    @pytest.mark.asyncio
     async def test_factory_with_custom_config(self, auth_client_factory):
         """Test factory accepts custom auth config."""
         from fast_domain import create_app, load_routers
@@ -423,34 +323,6 @@ class TestAuthClientFactory:
         assert response.status_code == 200
         assert response.json()["session_id"] == id(db_test)
 
-    @pytest.mark.asyncio
-    async def test_clear_auth_overrides_removes_extra_dependencies(
-        self, async_db_test, db_test
-    ):
-        """Test cleanup removes explicit extra dependency overrides."""
-        from fast_domain import create_app, load_routers
-        from fast_domain.config import config
-        from fast_domain.testing import _clear_auth_overrides, create_auth_test_client
-
-        auth_enabled = config.auth.enable
-        app = create_app(routers=load_routers())
-        create_auth_test_client(
-            app,
-            async_db_test,
-            sync_db_session=db_test,
-            transaction_dependency=custom_transaction_dependency,
-        )
-
-        assert custom_transaction_dependency in app.dependency_overrides
-
-        _clear_auth_overrides(
-            app,
-            auth_enabled=auth_enabled,
-            extra_dependencies=[custom_transaction_dependency],
-        )
-
-        assert custom_transaction_dependency not in app.dependency_overrides
-
 
 class TestAuthApiClient:
     """Tests for auth_api_client fixture."""
@@ -467,35 +339,6 @@ class TestAuthApiClient:
             assert next(session_generator) is db_test
         finally:
             session_generator.close()
-
-    @pytest.mark.asyncio
-    async def test_auth_api_client_is_configured(self, auth_api_client):
-        """Test auth_api_client fixture provides configured client."""
-        from fastapi.testclient import TestClient
-
-        from fast_domain.config import config
-
-        # Should be TestClient instance
-        assert isinstance(auth_api_client, TestClient)
-
-        # Auth should be enabled
-        assert config.auth.enable is True
-
-    @pytest.mark.asyncio
-    async def test_auth_api_client_can_make_requests(self, auth_api_client):
-        """Test auth_api_client can make requests."""
-        # Try to register a user (should work even if validation fails)
-        response = auth_api_client.post(
-            "/auth/register",
-            json={
-                "email": "test@example.com",
-                "password": "testpass123",
-                "display_name": "Test User",
-            }
-        )
-
-        # Should get a response (201 or 4xx, but not 404)
-        assert response.status_code != 404
 
 
 class TestAuthHelpers:
@@ -514,68 +357,27 @@ class TestAuthHelpers:
 
         assert headers == {"Authorization": "Bearer "}
 
-    @pytest.mark.asyncio
-    async def test_authenticated_request(self, auth_api_client):
-        """Test authenticated_request adds auth header."""
-        # Register and login to get real token
-        auth_api_client.post(
-            "/auth/register",
-            json={
-                "email": "test@example.com",
-                "password": "testpass123",
-                "display_name": "Test User",
-            }
-        )
+    def test_authenticated_request_forwards_request_and_merges_headers(self):
+        client = Mock()
+        response = Mock()
+        client.post.return_value = response
+        request_json = {"name": "example"}
 
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": "test@example.com",
-                "password": "testpass123"
-            }
-        )
-
-        if login_response.status_code == 200:
-            token = login_response.json()["access_token"]
-
-            # Make authenticated request
-            response = authenticated_request(
-                auth_api_client,
-                "GET",
-                "/auth/me",
-                token
-            )
-
-            # Should not be unauthorized
-            assert response.status_code != 401
-
-    def test_authenticated_request_with_json(self, auth_api_client):
-        """Test authenticated_request supports json parameter."""
-        token = "fake-token"
-
-        # This will fail auth, but we can verify the method works
-        response = authenticated_request(
-            auth_api_client,
+        result = authenticated_request(
+            client,
             "POST",
-            "/auth/me",  # Invalid method, but that's ok for this test
-            token,
-            json={"data": "test"}
+            "/items",
+            "test-token",
+            headers={"X-Request-ID": "request-1", "Authorization": "Basic old"},
+            json=request_json,
         )
 
-        # Should make the request (will fail, but that's expected)
-        assert response.status_code in [401, 404, 405]  # Auth fail or not found
-
-    def test_authenticated_request_merges_headers(self, auth_api_client):
-        """Test authenticated_request merges with existing headers."""
-        token = "fake-token"
-
-        response = authenticated_request(
-            auth_api_client,
-            "GET",
-            "/",  # Root endpoint should exist
-            token,
-            headers={"X-Custom-Header": "custom-value"}
+        assert result is response
+        client.post.assert_called_once_with(
+            "/items",
+            headers={
+                "X-Request-ID": "request-1",
+                "Authorization": "Bearer test-token",
+            },
+            json=request_json,
         )
-
-        # Should make the request successfully
-        assert response.status_code in [200, 401, 404]

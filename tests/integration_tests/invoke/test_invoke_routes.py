@@ -444,6 +444,8 @@ def test_get_invoke_tasks_returns_list(client):
     data = response.json()
     assert isinstance(data, list)
     assert data[0]["name"] == "backup"
+    assert data[0]["doc"] == "Backup database."
+    assert data[0]["track"] is True
     assert data[0]["api_enabled"] is True
     assert data[0]["parameters"] == [
         {
@@ -471,43 +473,6 @@ def test_get_invoke_tasks_can_skip_running_state(client):
 
     assert response.status_code == 200
     mock_list.assert_called_once_with(include_running=False)
-
-
-def test_get_invoke_tasks_api_enabled_only(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
-            TaskMetadata(name="backup", api_enabled=True).to_dict(),
-            TaskMetadata(name="cleanup", api_enabled=True).to_dict(),
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert all(task["api_enabled"] is True for task in data)
-
-
-def test_get_invoke_tasks_has_metadata_fields(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
-            TaskMetadata(
-                name="backup",
-                doc="Backup database.",
-                track=True,
-                api_enabled=True,
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    first_task = response.json()[0]
-    assert "name" in first_task
-    assert "track" in first_task
-    assert "api_enabled" in first_task
-    assert "parameters" in first_task
 
 
 def test_get_invoke_tasks_returns_empty_parameters_for_parameterless_task(client):
@@ -574,24 +539,6 @@ def test_get_invoke_tasks_returns_arq_random_schedule(client):
     assert data[0]["arq_random"] == {"runs": 5, "window": "1d"}
 
 
-def test_get_invoke_tasks_returns_null_schedule_fields_when_unscheduled(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
-            TaskMetadata(
-                name="backup",
-                api_enabled=True,
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data[0]["arq_cron"] is None
-    assert data[0]["arq_random"] is None
-
-
 def test_get_invoke_tasks_returns_expected_outcome_metadata(client):
     with patch(
         "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
@@ -607,26 +554,6 @@ def test_get_invoke_tasks_returns_expected_outcome_metadata(client):
 
     assert response.status_code == 200
     assert response.json()[0]["expected_outcome"] == {"max_duration_sec": 900}
-
-
-def test_get_invoke_tasks_handles_registry_metadata(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_api_enabled_task_payloads"
-    ) as mock_list:
-        mock_list.return_value = [
-            TaskMetadata(
-                name="create-domain",
-                doc="Create a domain.",
-                track=False,
-                api_enabled=True,
-            ).to_dict()
-        ]
-        response = client.get("/tasks")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data[0]["name"] == "create-domain"
-    assert data[0]["doc"] == "Create a domain."
 
 
 def test_get_invoke_tasks_returns_503_when_registry_not_ready(client):

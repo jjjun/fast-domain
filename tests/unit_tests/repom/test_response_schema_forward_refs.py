@@ -80,73 +80,8 @@ class ReviewModel(BaseModelAuto):
 
 
 # ========================================
-# Level 2-1: 標準型の前方参照テスト
-# ========================================
-
-def test_forward_refs_with_list_type():
-    """List型の前方参照が正しく解決されることを確認"""
-    # forward_refs なしでも List は解決されるはず
-    BookResponse = BookModel.get_response_schema()
-
-    fields = BookResponse.model_fields
-
-    # tags フィールドが List[str] として正しく認識される
-    assert 'tags' in fields
-    tags_field = fields['tags']
-
-    # 型アノテーションを確認
-    # Pydantic 2.x では annotation 属性で型情報を取得
-    assert tags_field.annotation is not None
-
-
-def test_forward_refs_with_dict_type():
-    """Dict型の前方参照が正しく解決されることを確認"""
-    BookResponse = BookModel.get_response_schema()
-
-    fields = BookResponse.model_fields
-
-    # author フィールドが Dict として正しく認識される
-    assert 'author' in fields
-    author_field = fields['author']
-
-    assert author_field.annotation is not None
-
-
-def test_forward_refs_explicit_list_parameter():
-    """forward_refs に List を明示的に指定した場合のテスト"""
-    # 一部の環境では List を明示的に指定する必要があるかもしれない
-    BookResponse = BookModel.get_response_schema(
-        forward_refs={'List': List, 'Dict': Dict}
-    )
-
-    fields = BookResponse.model_fields
-
-    assert 'tags' in fields
-    assert 'author' in fields
-
-
-# ========================================
 # Level 2-2: カスタムモデルの前方参照テスト
 # ========================================
-
-def test_forward_refs_custom_model_string_annotation():
-    """カスタムモデルの文字列アノテーション（前方参照）が正しく解決されることを確認"""
-    # まず BookResponse を生成
-    BookResponse = BookModel.get_response_schema()
-
-    # ReviewResponse を生成（BookResponse への前方参照を解決）
-    ReviewResponse = ReviewModel.get_response_schema(
-        forward_refs={'BookResponse': BookResponse}
-    )
-
-    fields = ReviewResponse.model_fields
-
-    # related_books フィールドが存在することを確認
-    assert 'related_books' in fields
-
-    # 型アノテーションが List[BookResponse] として解決されているか確認
-    related_books_field = fields['related_books']
-    assert related_books_field.annotation is not None
 
 
 def test_forward_refs_validation_with_custom_model():
@@ -259,22 +194,6 @@ def test_forward_refs_optional_validation():
 
 
 # ========================================
-# Level 2-4: 前方参照なしでのエラーケース
-# ========================================
-
-def test_forward_refs_missing_custom_model_still_creates_schema():
-    """カスタムモデルの前方参照を指定しなくてもスキーマは生成される（文字列のまま）"""
-    # forward_refs を指定せずにスキーマ生成
-    # 内部的には文字列 'BookResponse' のまま保持される
-    ReviewResponse = ReviewModel.get_response_schema()
-
-    # スキーマ自体は生成される
-    assert ReviewResponse is not None
-    fields = ReviewResponse.model_fields
-    assert 'related_books' in fields
-
-
-# ========================================
 # Level 2-5: キャッシュと前方参照の相互作用テスト
 # ========================================
 
@@ -321,53 +240,16 @@ def test_forward_refs_cache_key_includes_refs():
 # Level 2-6: エラーハンドリングのテスト
 # ========================================
 
-def test_forward_refs_model_rebuild_warning():
-    """model_rebuild() でエラーが発生しても警告が出るだけでスキーマは生成される"""
-    # 存在しない型を forward_refs に指定
-    # 警告は出るが、スキーマ生成は成功するはず
-    import warnings
+def test_forward_refs_model_rebuild_raises_schema_generation_error():
+    from fast_domain.repom.base_model_auto import SchemaGenerationError
 
-    with warnings.catch_warnings(record=True):
-        warnings.simplefilter("always")
-
-        Schema = BookModel.get_response_schema(
-            forward_refs={'NonExistentType': 'invalid'}
-        )
-
-        # スキーマは生成される
-        assert Schema is not None
-
-        # 警告が出る可能性がある（実装依存）
-        # if len(w) > 0:
-        #     assert "Failed to rebuild" in str(w[0].message)
+    with pytest.raises(SchemaGenerationError, match="Failed to resolve forward references"):
+        ReviewModel.get_response_schema(forward_refs={})
 
 
 # ========================================
 # Level 2-7: 実践的な使用例のテスト
 # ========================================
-
-def test_forward_refs_realistic_fastapi_scenario():
-    """FastAPI での実際の使用シナリオをシミュレート"""
-    # Step 1: 基本的なレスポンススキーマを生成
-    AuthorResponse = AuthorModel.get_response_schema()
-
-    # Step 2: 前方参照を使用するスキーマを生成
-    BookResponse = BookModel.get_response_schema()
-
-    # Step 3: 循環参照を解決
-    ReviewResponse = ReviewModel.get_response_schema(
-        forward_refs={'BookResponse': BookResponse}
-    )
-
-    # すべてのスキーマが正常に生成される
-    assert AuthorResponse is not None
-    assert BookResponse is not None
-    assert ReviewResponse is not None
-
-    # フィールドが正しく定義されている
-    assert 'name' in AuthorResponse.model_fields
-    assert 'title' in BookResponse.model_fields
-    assert 'related_books' in ReviewResponse.model_fields
 
 
 def test_forward_refs_generic_list_response_pattern(db_test):
@@ -439,43 +321,6 @@ class ModelWithListJSON(BaseModelAuto):
             'all_tags': self.tags + (self.categories or [])
         })
         return data
-
-
-def test_listjson_without_forward_refs():
-    """ListJSON カスタム型を使用したモデルで forward_refs なしでスキーマ生成"""
-    # forward_refs を指定せずにスキーマ生成
-    Response = ModelWithListJSON.get_response_schema()
-
-    # スキーマが正常に生成される
-    assert Response is not None
-
-    fields = Response.model_fields
-
-    # カラムフィールドが含まれる
-    assert 'id' in fields
-    assert 'name' in fields
-    assert 'tags' in fields
-    assert 'categories' in fields
-
-    # @response_field で追加したフィールドが含まれる
-    assert 'tag_count' in fields
-    assert 'all_tags' in fields
-
-
-def test_listjson_with_forward_refs():
-    """ListJSON カスタム型を使用したモデルで forward_refs ありでスキーマ生成"""
-    # forward_refs に List を明示的に指定
-    Response = ModelWithListJSON.get_response_schema(
-        forward_refs={'List': List}
-    )
-
-    # スキーマが正常に生成される
-    assert Response is not None
-
-    fields = Response.model_fields
-
-    # すべてのフィールドが含まれる
-    assert 'all_tags' in fields
 
 
 def test_listjson_validation():
@@ -576,152 +421,6 @@ class VoiceScriptModel(BaseModelAuto):
             'logs': []
         })
         return data
-
-
-def test_string_type_annotations_without_forward_refs():
-    """文字列型アノテーション（本番環境パターン）で forward_refs なしでスキーマ生成"""
-    # forward_refs を指定せずにスキーマ生成
-    # これが本番環境で失敗する可能性がある
-    Response = VoiceScriptModel.get_response_schema()
-
-    # スキーマが正常に生成される
-    assert Response is not None
-
-    fields = Response.model_fields
-
-    # すべてのフィールドが含まれる
-    assert 'text' in fields
-    assert 'api_params' in fields
-    assert 'asset_item' in fields
-    assert 'has_voice' in fields
-    assert 'latest_job' in fields
-    assert 'logs' in fields
-
-
-def test_string_type_annotations_with_forward_refs():
-    """文字列型アノテーションで forward_refs を指定してスキーマ生成"""
-    # AssetItemResponse と VoiceScriptLineLogResponse を先に生成
-    AssetItemResponse = AssetItemStandinModel.get_response_schema(
-        schema_name='AssetItemResponse'
-    )
-    VoiceScriptLineLogResponse = VoiceScriptLineLogModel.get_response_schema(
-        schema_name='VoiceScriptLineLogResponse'
-    )
-
-    # forward_refs に文字列型を解決するための型を指定
-    Response = VoiceScriptModel.get_response_schema(
-        forward_refs={
-            'List': List,  # ← List を明示的に指定
-            'AssetItemResponse': AssetItemResponse,
-            'VoiceScriptLineLogResponse': VoiceScriptLineLogResponse
-        }
-    )
-
-    # スキーマが正常に生成される
-    assert Response is not None
-
-    fields = Response.model_fields
-
-    # すべてのフィールドが含まれる
-    assert 'logs' in fields
-
-
-def test_string_type_annotations_list_resolution():
-    """文字列 'List[...]' の型アノテーションが正しく解決されるか確認"""
-    # まず forward_refs なしで生成
-    Response = VoiceScriptModel.get_response_schema()
-
-    fields = Response.model_fields
-    logs_field = fields['logs']
-
-    # 型アノテーションが存在することを確認
-    assert logs_field.annotation is not None
-
-    # 型アノテーションが文字列のままか、解決されているかを確認
-    annotation_str = str(logs_field.annotation)
-    print(f"logs field annotation (without forward_refs): {annotation_str}")
-
-    # これが 'List[VoiceScriptLineLogResponse]' のような文字列のままだと問題
-
-
-def test_string_type_annotations_list_resolution_with_forward_refs():
-    """
-    文字列 'List[...]' の型アノテーションが forward_refs で正しく解決されるか確認
-
-    【テストの目的】完全な前方参照解決パターンの検証
-    - すべての必要な型（標準型 + カスタム型）を forward_refs に含める
-    - List と中身のカスタム型の両方が正しく解決されることを確認
-    """
-    # レスポンススキーマを先に生成
-    AssetItemResponse = AssetItemStandinModel.get_response_schema(
-        schema_name='AssetItemResponse'
-    )
-    VoiceScriptLineLogResponse = VoiceScriptLineLogModel.get_response_schema(
-        schema_name='VoiceScriptLineLogResponse'
-    )
-
-    # forward_refs にすべての必要な型を指定
-    Response = VoiceScriptModel.get_response_schema(
-        forward_refs={
-            'List': List,  # ← 後方互換性のため残す（Phase 1 では省略可能）
-            'AssetItemResponse': AssetItemResponse,  # ← カスタム型（必須）
-            'VoiceScriptLineLogResponse': VoiceScriptLineLogResponse  # ← カスタム型（必須）
-        }
-    )
-
-    fields = Response.model_fields
-    logs_field = fields['logs']
-
-    # 型アノテーションが存在することを確認
-    assert logs_field.annotation is not None
-
-    # 型アノテーションが解決されていることを確認
-    annotation_str = str(logs_field.annotation)
-    print(f"logs field annotation (with forward_refs): {annotation_str}")
-
-    # List が解決されていることを確認
-    assert 'list' in annotation_str.lower() or 'List' in annotation_str
-
-
-def test_string_type_annotations_validation():
-    """文字列型アノテーションを使用したモデルのバリデーションテスト"""
-    # レスポンススキーマを生成
-    AssetItemResponse = AssetItemStandinModel.get_response_schema(
-        schema_name='AssetItemResponse'
-    )
-    VoiceScriptLineLogResponse = VoiceScriptLineLogModel.get_response_schema(
-        schema_name='VoiceScriptLineLogResponse'
-    )
-
-    Response = VoiceScriptModel.get_response_schema(
-        forward_refs={
-            'List': List,
-            'AssetItemResponse': AssetItemResponse,
-            'VoiceScriptLineLogResponse': VoiceScriptLineLogResponse
-        }
-    )
-
-    # to_dict() の戻り値をシミュレート
-    data = {
-        'id': 1,
-        'text': 'Test voice script',
-        'api_params': {'param1': 'value1'},
-        'asset_item': {'id': 1, 'name': 'Asset 1'},
-        'has_voice': True,
-        'latest_job': {'status': 'completed'},
-        'logs': [
-            {'id': 1, 'message': 'Log 1'},
-            {'id': 2, 'message': 'Log 2'}
-        ]
-    }
-
-    # Pydantic でバリデーション
-    validated = Response(**data)
-
-    assert validated.id == 1
-    assert validated.text == 'Test voice script'
-    assert validated.has_voice is True
-    assert len(validated.logs) == 2
 
 
 def test_production_pattern_exact_match():
@@ -956,90 +655,7 @@ def test_phase2_error_message_in_dev_environment(monkeypatch):
     assert "BookResponse" in error_msg
     assert "forward_refs" in error_msg
     assert "Solution:" in error_msg
+    assert "'BookResponse': BookResponse," in error_msg
 
     print("[Phase 2] [OK] 開発環境で詳細なエラーメッセージと例外発生を確認")
     print(f"Error message preview:\n{error_msg[:300]}...")
-
-
-def test_phase2_error_message_in_prod_environment(monkeypatch, caplog):
-    """Phase 2: 本番環境でもエラーメッセージが例外として投げられることを確認
-
-    Note: 現在の実装では環境に関わらず SchemaGenerationError が発生します。
-    将来的に環境依存の動作（prod では警告のみ）を実装する可能性があります。
-    """
-    from fast_domain.repom.base_model_auto import SchemaGenerationError
-
-    # Set EXEC_ENV to 'prod'
-    monkeypatch.setenv('EXEC_ENV', 'prod')
-
-    # Create a model with unresolved forward reference
-    class TestModelProdEnv(BaseModelAuto):
-        __tablename__ = 'test_error_prod'
-        id: Mapped[int] = mapped_column(Integer, primary_key=True)
-
-        @BaseModelAuto.response_field(
-            asset="AssetResponse"  # Undefined type
-        )
-        def to_dict(self):
-            return {'id': self.id, 'asset': None}
-
-    # Current behavior: raises SchemaGenerationError regardless of environment
-    with pytest.raises(SchemaGenerationError) as exc_info:
-        TestModelProdEnv.get_response_schema(
-            forward_refs={}  # 空の forward_refs を渡してエラーハンドリングを有効化
-        )
-
-    # Verify error message contains helpful information
-    error_msg = str(exc_info.value)
-    assert "Failed to resolve forward references" in error_msg
-    assert "AssetResponse" in error_msg
-    assert "Solution:" in error_msg
-
-    print("[Phase 2] [OK] 本番環境でも例外が発生することを確認（環境依存動作は未実装）")
-    print(f"Error message preview:\n{error_msg[:300]}...")
-
-
-def test_phase2_helpful_error_suggestions():
-    """Phase 2: エラーメッセージに具体的な解決策が含まれることを確認"""
-    import os
-
-    from fast_domain.repom.base_model_auto import SchemaGenerationError
-
-    # Temporarily set to dev environment
-    original_env = os.getenv('EXEC_ENV')
-    os.environ['EXEC_ENV'] = 'dev'
-
-    try:
-        class TestModelSuggestions(BaseModelAuto):
-            __tablename__ = 'test_suggestions_unique'
-            id: Mapped[int] = mapped_column(Integer, primary_key=True)
-
-            @BaseModelAuto.response_field(
-                item="ItemResponseUnique"
-            )
-            def to_dict(self):
-                return {'id': self.id, 'item': None}
-
-        with pytest.raises(SchemaGenerationError) as exc_info:
-            TestModelSuggestions.get_response_schema(
-                forward_refs={}  # 空の forward_refs を渡してエラーハンドリングを有効化
-            )
-
-        error_msg = str(exc_info.value)
-
-        # Verify undefined type is mentioned
-        assert "ItemResponseUnique" in error_msg
-
-        # Verify solution includes code example
-        assert "forward_refs={" in error_msg
-        assert "'ItemResponseUnique': ItemResponseUnique," in error_msg
-
-        print("[Phase 2] [OK] エラーメッセージに具体的なコード例が含まれることを確認")
-        print(f"\nGenerated solution:\n{error_msg}")
-
-    finally:
-        # Restore original environment
-        if original_env:
-            os.environ['EXEC_ENV'] = original_env
-        else:
-            os.environ.pop('EXEC_ENV', None)

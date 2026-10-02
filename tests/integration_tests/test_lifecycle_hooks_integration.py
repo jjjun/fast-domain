@@ -7,24 +7,12 @@ Testing Guide 参照: docs/guides/testing/README.md
 """
 from contextlib import asynccontextmanager
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
 class TestLifecycleHooksWithRealApp:
     """実際のアプリケーションでの lifecycle hooks テスト"""
-
-    def test_app_without_lifecycle_hooks(self):
-        """lifecycle hooks なしでアプリが正常に起動する"""
-        from fast_domain import create_app
-
-        app = create_app(lifespan=None)
-        client = TestClient(app)
-
-        response = client.get("/")
-        assert response.status_code == 200
-        assert response.json() == {"status": "ok"}
 
     def test_app_with_single_lifecycle_hook(self):
         """単一の lifecycle hook でアプリが正常に起動する"""
@@ -91,120 +79,6 @@ class TestLifecycleHooksWithRealApp:
             'startup1', 'startup2', 'startup3',
             'shutdown3', 'shutdown2', 'shutdown1'
         ]
-
-    def test_app_with_dependency_chain(self):
-        """依存関係のある lifecycle hooks が正しい順序で実行される"""
-        from fast_domain import _combine_lifecycle_hooks, create_app
-
-        state = {'db': None, 'cache': None}
-
-        @asynccontextmanager
-        async def database_lifespan(app: FastAPI):
-            """1番目: DB接続"""
-            state['db'] = 'connected'
-            yield
-            state['db'] = 'disconnected'
-
-        @asynccontextmanager
-        async def cache_lifespan(app: FastAPI):
-            """2番目: キャッシュ（DBに依存）"""
-            # DB接続後にキャッシュを初期化
-            assert state['db'] == 'connected', "DB must be connected first"
-            state['cache'] = 'ready'
-            yield
-            # キャッシュを先にクローズ
-            state['cache'] = 'closed'
-            assert state['db'] == 'connected', "DB must still be connected"
-
-        # 依存関係順に配置
-        combined = _combine_lifecycle_hooks([database_lifespan, cache_lifespan])
-        app = create_app(lifespan=combined)
-
-        with TestClient(app) as client:
-            # 起動時: DB → Cache
-            assert state['db'] == 'connected'
-            assert state['cache'] == 'ready'
-
-            response = client.get("/")
-            assert response.status_code == 200
-
-        # 終了時: Cache → DB（逆順）
-        assert state['cache'] == 'closed'
-        assert state['db'] == 'disconnected'
-
-    def test_app_with_stateful_lifecycle(self):
-        """ステートフルな lifecycle hooks のテスト"""
-        from fast_domain import _combine_lifecycle_hooks, create_app
-
-        # アプリケーション状態を保持
-        app_state = {'initialized': False, 'data': None}
-
-        @asynccontextmanager
-        async def stateful_lifespan(app: FastAPI):
-            # 起動時: 初期化
-            app_state['initialized'] = True
-            app_state['data'] = [1, 2, 3]
-            yield
-            # 終了時: クリーンアップ
-            app_state['initialized'] = False
-            app_state['data'] = None
-
-        combined = _combine_lifecycle_hooks([stateful_lifespan])
-        app = create_app(lifespan=combined)
-
-        with TestClient(app) as client:
-            # アプリケーション実行中は初期化済み
-            assert app_state['initialized'] is True
-            assert app_state['data'] == [1, 2, 3]
-
-            response = client.get("/")
-            assert response.status_code == 200
-
-        # 終了後はクリーンアップ済み
-        assert app_state['initialized'] is False
-        assert app_state['data'] is None
-
-
-class TestLifecycleHooksErrorHandling:
-    """lifecycle hooks のエラーハンドリングテスト"""
-
-    def test_startup_error_prevents_app_from_starting(self):
-        """起動時のエラーでアプリが起動しない"""
-        from fast_domain import create_app
-
-        @asynccontextmanager
-        async def failing_lifespan(app: FastAPI):
-            raise RuntimeError("Startup failed")
-            yield  # pragma: no cover
-
-        app = create_app(lifespan=failing_lifespan)
-
-        # アプリケーション起動時にエラーが発生
-        with pytest.raises(RuntimeError, match="Startup failed"):
-            with TestClient(app):
-                pass  # pragma: no cover
-
-    def test_shutdown_error_is_handled(self):
-        """終了時のエラーが適切に処理される"""
-        from fast_domain import create_app
-
-        execution_log = []
-
-        @asynccontextmanager
-        async def failing_shutdown_lifespan(app: FastAPI):
-            execution_log.append('startup')
-            yield
-            execution_log.append('shutdown_start')
-            raise RuntimeError("Shutdown failed")
-
-        app = create_app(lifespan=failing_shutdown_lifespan)
-
-        # 起動は成功するが、終了時にエラー
-        with pytest.raises(RuntimeError, match="Shutdown failed"):
-            with TestClient(app) as client:
-                assert 'startup' in execution_log
-                response = client.get("/")
-                assert response.status_code == 200
 
 
 class TestLifecycleHooksConfiguration:

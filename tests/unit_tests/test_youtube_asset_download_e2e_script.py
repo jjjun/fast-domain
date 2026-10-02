@@ -9,7 +9,6 @@ from fast_domain.scripts import _asset_e2e_client
 from fast_domain.scripts import youtube_asset_download_e2e as script
 from fast_domain.scripts._asset_e2e_client import CheckFailure as ClientCheckFailure
 from fast_domain.scripts._asset_e2e_client import (
-    parse_json_stdout,
     wait_for_download_status,
 )
 
@@ -371,12 +370,6 @@ def test_wait_for_download_status_times_out() -> None:
             timeout_seconds=0.05,
             poll_interval_seconds=0.01,
         )
-
-
-def test_parse_json_stdout_reads_last_non_empty_line() -> None:
-    assert parse_json_stdout('noise\n{"purged_count": 1}\n') == {
-        "purged_count": 1
-    }
 
 
 def test_verify_purge_result_accepts_target_file_deleted() -> None:

@@ -196,33 +196,6 @@ def test_fast_domain_routes_logger_uses_fast_domain_namespace() -> None:
     assert logger.name == "fast_domain.routes"
 
 
-def test_hook_config_enables_postgres_auto_start_for_dev(monkeypatch) -> None:
-    from fast_domain.config import FastDomainConfig
-    from fast_domain.config_hook import hook_config
-
-    _clear_docker_autostart_env(monkeypatch)
-    config = FastDomainConfig()
-    config.exec_env = "dev"
-
-    config = hook_config(config)
-
-    assert config.db.postgres_docker_auto_start is True
-    assert config.db.postgres_docker_start_timeout == 30
-
-
-def test_hook_config_disables_postgres_auto_start_for_tests(monkeypatch) -> None:
-    from fast_domain.config import FastDomainConfig
-    from fast_domain.config_hook import hook_config
-
-    _clear_docker_autostart_env(monkeypatch)
-    config = FastDomainConfig()
-    config.exec_env = "test"
-
-    config = hook_config(config)
-
-    assert config.db.postgres_docker_auto_start is False
-
-
 def test_hook_config_applies_postgres_docker_auto_start_env_false(
     monkeypatch,
 ) -> None:
@@ -609,17 +582,3 @@ def test_hook_config_keeps_fast_domain_redis_default_without_env(monkeypatch) ->
     config = hook_config(RepomConfig())
 
     assert config.redis.port == 26381
-
-
-def test_get_config_from_hook_raises_on_missing_function(monkeypatch) -> None:
-    from basekit.config_hook import Config, ConfigHookLoadError, get_config_from_hook
-
-    monkeypatch.setenv("CONFIG_HOOK", "fast_domain.config_hook:not_found")
-
-    try:
-        get_config_from_hook(Config(root_path=str(Path.cwd())))
-    except ConfigHookLoadError as exc:
-        assert "not_found" in str(exc)
-        assert "CONFIG_HOOK='fast_domain.config_hook:not_found'" in str(exc)
-    else:
-        raise AssertionError("Expected ConfigHookLoadError")

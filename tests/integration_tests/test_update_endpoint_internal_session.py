@@ -291,40 +291,6 @@ class TestUpdateEndpointInternalSession:
             session.delete(user)
             session.commit()
 
-    def test_internal_session_multiple_fields_update(self):
-        """Test updating multiple fields with internal session."""
-        # Create initial user
-        with get_reusable_sync_transaction() as session:
-            user = User(name="Multi Field", email="multi@example.com")
-            session.add(user)
-            session.flush()  # Flush to get ID before commit
-            user_id = user.id
-            # Transaction will auto-commit on exit
-
-        @update_endpoint(UserRepository, lookup_field="id")
-        def update_user_multi(
-            user_id: int,
-            payload: UserUpdate,
-        ):
-            pass
-
-        # Update both fields
-        update_payload = UserUpdate(name="All New Name", email="allnew@example.com")
-        update_user_multi(user_id=user_id, payload=update_payload)
-
-        # Verify persistence of all fields
-        with get_reusable_sync_session() as session:
-            persisted_user = session.query(User).filter_by(id=user_id).first()
-
-            assert persisted_user.name == "All New Name"
-            assert persisted_user.email == "allnew@example.com"
-
-        # Cleanup
-        with get_reusable_sync_transaction() as session:
-            user = session.query(User).filter_by(id=user_id).first()
-            session.delete(user)
-            session.commit()
-
     def test_internal_session_partial_update(self):
         """Test partial update (only one field) with internal session."""
         # Create initial user

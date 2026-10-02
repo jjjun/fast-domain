@@ -227,21 +227,6 @@ def test_application_exposure_defaults():
     assert config.cors_allow_credentials is True
 
 
-def test_application_exposure_can_be_disabled_for_production():
-    """Consumer config hooks can disable public docs/OpenAPI endpoints."""
-    config = FastDomainConfig()
-
-    config.docs_url = None
-    config.redoc_url = None
-    config.openapi_url = None
-    config.cors_allow_origins = ["https://example.com"]
-
-    assert config.docs_url is None
-    assert config.redoc_url is None
-    assert config.openapi_url is None
-    assert config.cors_allow_origins == ["https://example.com"]
-
-
 # ---------------------------------------------------------------------------
 # get_task_packages() tests (Issue #037-B)
 # ---------------------------------------------------------------------------

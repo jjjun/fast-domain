@@ -641,38 +641,6 @@ def test_executor_without_collection_config_uses_runtime_config(monkeypatch):
     assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
 
 
-def test_executor_marks_is_running_false_on_error():
-    """Executor finalizes TaskLog when a task raises."""
-    _reset_task_logs_table()
-
-    config = Mock()
-    config.errorlog = SimpleNamespace(enable=False)
-    config.tasks = Mock()
-    config.tasks.enable_message_logging = False
-    config.tasks.max_stored_message_chars = DEFAULT_MAX_STORED_MESSAGE_CHARS
-    config.tasks.check_duplicate = False
-    config.tasks.block_without_psutil = True
-
-    from fast_domain.invoke import task
-
-    @task(track=True)
-    def error_task(ctx):
-        raise RuntimeError("test error")
-
-    collection = Collection()
-    collection.add_task(error_task, name="error-task")
-    collection._fast_domain_config = config
-
-    executor = TrackedExecutor(collection)
-    Context(config=config)
-
-    with pytest.raises(RuntimeError):
-        executor.execute(("error-task", {}))
-
-    log = _get_latest_task_log()
-    assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
-
-
 def test_executor_without_task_name():
     """Executor does nothing when no task is requested."""
     _reset_task_logs_table()

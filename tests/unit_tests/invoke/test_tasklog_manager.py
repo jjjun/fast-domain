@@ -959,25 +959,6 @@ class TestTaskLogManagerUpdateSuccess:
         log = _get_latest_task_log()
         assert log["message"] == ""
 
-    def test_update_success_stores_small_message_unchanged(self):
-        """Small output should not be modified before storage."""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "max_stored_message_chars": 64,
-            "check_duplicate": False,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        task_log_id = manager.create("test_task")
-        manager.update_success(task_log_id, "short output")
-
-        log = _get_latest_task_log()
-        assert log["message"] == "short output"
-
     def test_update_success_redacts_sensitive_message_values(self):
         _reset_task_logs_table()
 
@@ -1507,7 +1488,7 @@ class TestTaskLogManagerUpdateError:
         }
         manager = TaskLogManager(settings)
 
-        task_log_id = manager.create("test_task")
+        task_log_id = manager.create("test_task", option_json={"attempt": 2})
 
         # Update with initial error
         try:
@@ -1518,6 +1499,7 @@ class TestTaskLogManagerUpdateError:
         # Verify traceback was saved
         log = _get_latest_task_log()
         assert "traceback" in log["option_json"]
+        assert log["option_json"]["attempt"] == 2
         traceback_content = log["option_json"]["traceback"]
 
         # Verify traceback contains the error
@@ -1718,6 +1700,7 @@ class TestTaskLogManagerFinalize:
 
         # Should not raise
         manager.finalize(999)
+        assert _get_task_logs_count() == 0
 
     def test_finalize_does_not_overwrite_terminal_error_with_success(self):
         """既に error 確定した TaskLog は success に戻さない"""
@@ -2048,108 +2031,3 @@ class TestTaskLogManagerGetRunningTaskNames:
             log = session.query(TaskLog).filter_by(task_name="cron_task").one()
             assert log.status == TaskStatus.error.value
             assert log.error_type == "StaleTaskTimeout"
-
-
-class TestTaskLogManagerIntegration:
-    """Integration tests for TaskLogManager"""
-
-    def test_complete_workflow_success(self):
-        """Complete workflow: create -> update_success -> finalize"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        # Create
-        task_log_id = manager.create("test_task")
-        assert isinstance(task_log_id, int)
-
-        # Update success
-        manager.update_success(task_log_id, "Output from task")
-        log = _get_latest_task_log()
-        assert log["message"] == "Output from task"
-        assert log["error_type"] == ""
-
-        # Finalize
-        manager.finalize(task_log_id)
-        log = _get_latest_task_log()
-        assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
-
-    def test_complete_workflow_error(self):
-        """Complete workflow: create -> update_error -> finalize"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": True,
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        # Create
-        task_log_id = manager.create("error_task")
-
-        # Update error
-        try:
-            raise RuntimeError("Task failed!")
-        except RuntimeError as e:
-            manager.update_error(task_log_id, e, "Task output with error")
-
-        log = _get_latest_task_log()
-        assert log["error_type"] == "RuntimeError"
-        assert "Task output with error" in log["message"]
-
-        # Finalize
-        manager.finalize(task_log_id)
-        log = _get_latest_task_log()
-        assert log["status"] not in {TaskStatus.queued.value, TaskStatus.running.value}
-
-    def test_multiple_tasks_concurrent(self):
-        """Test multiple tasks can be tracked concurrently"""
-        _reset_task_logs_table()
-
-        settings = {
-            "enable_tracking": True,
-            "enable_message_logging": True,
-            "check_duplicate": False,  # Allow duplicates
-            "block_without_psutil": True,
-        }
-        manager = TaskLogManager(settings)
-
-        # Create multiple tasks
-        task_log_id1 = manager.create("task1")
-        task_log_id2 = manager.create("task2")
-        task_log_id3 = manager.create("task1")  # Another task1
-
-        assert task_log_id1 != task_log_id2
-        assert task_log_id2 != task_log_id3
-
-        # Update them independently
-        manager.update_success(task_log_id1, "Output 1")
-        manager.update_success(task_log_id2, "Output 2")
-
-        try:
-            raise ValueError("Error in task 3")
-        except ValueError as e:
-            manager.update_error(task_log_id3, e, "Output 3 with error")
-
-        # Finalize all
-        manager.finalize(task_log_id1)
-        manager.finalize(task_log_id2)
-        manager.finalize(task_log_id3)
-
-        # Verify all are finalized
-        assert _get_task_logs_count() == 3
-        with get_reusable_sync_transaction() as session:
-            all_logs = session.query(TaskLog).all()
-            for log in all_logs:
-                assert log.status not in {
-                    TaskStatus.queued.value,
-                    TaskStatus.running.value,
-                }

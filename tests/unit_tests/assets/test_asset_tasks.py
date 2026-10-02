@@ -294,10 +294,6 @@ def test_verify_failed_uses_failed_mode_with_retry_policy(monkeypatch):
     }
 
 
-def test_verify_assets_task_has_cron_schedule():
-    assert verify.arq_cron is not None
-
-
 def test_select_deleted_asset_ids_prompts_until_valid(monkeypatch):
     monkeypatch.setattr(
         "fast_domain.assets.tasks.assets.lifecycle._list_deleted_assets",

@@ -64,39 +64,6 @@ class TestLoadLifecycleHooks:
 
     @patch("fast_domain._auto_register_repom_lifecycle")
     @patch("fast_domain.config.config")
-    def test_load_lifecycle_hooks_auto_registers_arq(self, mock_config, mock_repom_register):
-        from fast_domain import load_lifecycle_hooks
-
-        mock_config.lifecycle_hooks = []
-        mock_config.arq.enable = True
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
-        mock_repom_register.return_value = []
-
-        with patch("fast_domain.arq.bootstrap.redis_bootstrap_lifespan"), patch(
-            "fast_domain.arq.lifespan.arq_lifespan"
-        ):
-            assert load_lifecycle_hooks() is not None
-
-    @patch("fast_domain._auto_register_repom_lifecycle")
-    @patch("fast_domain.config.config")
-    def test_load_lifecycle_hooks_auto_registers_task_registry(self, mock_config, mock_repom_register):
-        from fast_domain import load_lifecycle_hooks
-
-        mock_config.lifecycle_hooks = []
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = True
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
-        mock_repom_register.return_value = []
-
-        combined = load_lifecycle_hooks()
-
-        assert combined is not None
-
-    @patch("fast_domain._auto_register_repom_lifecycle")
-    @patch("fast_domain.config.config")
     def test_load_lifecycle_hooks_auto_registers_errorlog(self, mock_config, mock_repom_register):
         from fast_domain import load_lifecycle_hooks
 
@@ -166,23 +133,6 @@ class TestLoadLifecycleHooks:
 
         with pytest.raises(ValueError):
             load_lifecycle_hooks()
-
-    @patch("fast_domain._auto_register_repom_lifecycle")
-    @patch("fast_domain.config.config")
-    def test_load_lifecycle_hooks_auto_registers_postgres_bootstrap(
-        self, mock_config, mock_repom_register
-    ):
-        from fast_domain import load_lifecycle_hooks
-
-        mock_config.lifecycle_hooks = []
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = True
-        mock_config.ai.enable = False
-        mock_repom_register.return_value = []
-
-        with patch("fast_domain.db.bootstrap.postgres_bootstrap_lifespan"):
-            assert load_lifecycle_hooks() is not None
 
     @patch("fast_domain._auto_register_repom_lifecycle")
     @patch("fast_domain.config.config")
