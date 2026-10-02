@@ -275,14 +275,11 @@ def test_hook_config_rejects_invalid_docker_auto_start_bool(monkeypatch) -> None
     _clear_docker_autostart_env(monkeypatch)
     monkeypatch.setenv("FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START", "sometimes")
 
-    try:
+    with pytest.raises(
+        ValueError,
+        match="FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START must be a boolean value",
+    ):
         hook_config(FastDomainConfig())
-    except ValueError as exc:
-        assert "FAST_DOMAIN_POSTGRES_DOCKER_AUTO_START must be a boolean value" in str(
-            exc
-        )
-    else:
-        raise AssertionError("Expected ValueError")
 
 
 def test_hook_config_rejects_invalid_docker_auto_start_timeout(monkeypatch) -> None:
@@ -292,14 +289,11 @@ def test_hook_config_rejects_invalid_docker_auto_start_timeout(monkeypatch) -> N
     _clear_docker_autostart_env(monkeypatch)
     monkeypatch.setenv("FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT", "0")
 
-    try:
+    with pytest.raises(
+        ValueError,
+        match="FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT must be a positive integer",
+    ):
         hook_config(FastDomainConfig())
-    except ValueError as exc:
-        assert "FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT must be a positive integer" in str(
-            exc
-        )
-    else:
-        raise AssertionError("Expected ValueError")
 
 
 def test_docker_autostart_env_overrides_ignore_repom_config(monkeypatch) -> None:
@@ -462,14 +456,11 @@ def test_hook_config_rejects_invalid_uvicorn_tuning_env(monkeypatch) -> None:
     _clear_server_env(monkeypatch)
     monkeypatch.setenv("FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY", "0")
 
-    try:
+    with pytest.raises(
+        ValueError,
+        match="FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY must be greater than 0",
+    ):
         hook_config(FastDomainConfig())
-    except ValueError as exc:
-        assert "FAST_DOMAIN_UVICORN_LIMIT_CONCURRENCY must be greater than 0" in str(
-            exc
-        )
-    else:
-        raise AssertionError("Expected ValueError")
 
 
 def test_hook_config_applies_repom_database_env_overrides(monkeypatch) -> None:

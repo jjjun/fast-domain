@@ -4,8 +4,59 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+def _configure_disabled_lifecycle_features(mock_config):
+    mock_config.lifecycle_hooks = []
+    mock_config.arq.enable = False
+    mock_config.tasks.enable = False
+    mock_config.db.postgres_docker_auto_start = False
+    mock_config.ai.enable = False
+
+
+def _recording_lifespan(execution_order, hook_number):
+    @asynccontextmanager
+    async def lifespan(app):
+        execution_order.append(f"startup{hook_number}")
+        yield
+        execution_order.append(f"shutdown{hook_number}")
+
+    return lifespan
+
+
+def _shutdown_recording_lifespan(exit_order, hook_number):
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        exit_order.append(f"hook{hook_number}")
+
+    return lifespan
+
+
+class RecordingContextManager:
+    def __init__(self):
+        self.aexit_args = None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self.aexit_args = (exc_type, exc, tb)
+        return False
+
+
+class FailingExitContextManager:
+    def __init__(self, execution_order):
+        self.execution_order = execution_order
+
+    async def __aenter__(self):
+        self.execution_order.append("startup2")
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self.execution_order.append("shutdown2")
+        raise ValueError("exit boom")
+
+
 class TestAutoRegisterRepomLifecycle:
-    @pytest.mark.asyncio
     async def test_repom_lifecycle_disposes_engines_on_shutdown(self):
         from fastapi import FastAPI
 
@@ -21,7 +72,6 @@ class TestAutoRegisterRepomLifecycle:
 
             mock_dispose_all.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_repom_lifecycle_disposed_when_later_hook_fails_at_startup(self):
         """repom lifespan の後続 hook が起動失敗しても dispose_all は必ず1回呼ばれる"""
         from fastapi import FastAPI
@@ -53,11 +103,7 @@ class TestLoadLifecycleHooks:
     def test_load_lifecycle_hooks_empty(self, mock_config, mock_repom_register):
         from fast_domain import load_lifecycle_hooks
 
-        mock_config.lifecycle_hooks = []
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
+        _configure_disabled_lifecycle_features(mock_config)
         mock_repom_register.return_value = []
 
         assert load_lifecycle_hooks() is None
@@ -67,11 +113,7 @@ class TestLoadLifecycleHooks:
     def test_load_lifecycle_hooks_auto_registers_errorlog(self, mock_config, mock_repom_register):
         from fast_domain import load_lifecycle_hooks
 
-        mock_config.lifecycle_hooks = []
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
+        _configure_disabled_lifecycle_features(mock_config)
         mock_config.errorlog.enable = True
         mock_repom_register.return_value = []
 
@@ -83,11 +125,8 @@ class TestLoadLifecycleHooks:
     def test_load_lifecycle_hooks_single(self, mock_config, mock_import):
         from fast_domain import load_lifecycle_hooks
 
+        _configure_disabled_lifecycle_features(mock_config)
         mock_config.lifecycle_hooks = ["test.module:test_func"]
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
 
         mock_module = MagicMock()
         mock_module.test_func = MagicMock()
@@ -96,7 +135,6 @@ class TestLoadLifecycleHooks:
         assert load_lifecycle_hooks() is not None
         mock_import.assert_called_once_with("test.module")
 
-    @pytest.mark.asyncio
     @patch("fast_domain._auto_register_repom_lifecycle")
     @patch("fast_domain.config.config")
     async def test_load_lifecycle_hooks_repom_factory_fails_at_startup(
@@ -107,11 +145,8 @@ class TestLoadLifecycleHooks:
 
         from fast_domain import load_lifecycle_hooks
 
+        _configure_disabled_lifecycle_features(mock_config)
         mock_config.lifecycle_hooks = ["repom.database:get_lifespan_manager"]
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
         mock_repom_register.return_value = []
 
         combined = load_lifecycle_hooks()
@@ -125,11 +160,8 @@ class TestLoadLifecycleHooks:
     def test_load_lifecycle_hooks_invalid_format(self, mock_config):
         from fast_domain import load_lifecycle_hooks
 
+        _configure_disabled_lifecycle_features(mock_config)
         mock_config.lifecycle_hooks = ["invalid"]
-        mock_config.arq.enable = False
-        mock_config.tasks.enable = False
-        mock_config.db.postgres_docker_auto_start = False
-        mock_config.ai.enable = False
 
         with pytest.raises(ValueError):
             load_lifecycle_hooks()
@@ -147,11 +179,10 @@ class TestLoadLifecycleHooks:
         arq_lifespan = MagicMock()
         task_lifespan = MagicMock()
 
-        mock_config.lifecycle_hooks = []
+        _configure_disabled_lifecycle_features(mock_config)
         mock_config.arq.enable = True
         mock_config.tasks.enable = True
         mock_config.db.postgres_docker_auto_start = True
-        mock_config.ai.enable = False
         mock_repom_register.return_value = [repom_lifespan]
 
         with patch(
@@ -184,7 +215,6 @@ class TestLoadLifecycleHooks:
 
 
 class TestCombineLifecycleHooks:
-    @pytest.mark.asyncio
     async def test_combine_lifecycle_hooks_multiple_order(self):
         from fastapi import FastAPI
 
@@ -192,17 +222,8 @@ class TestCombineLifecycleHooks:
 
         execution_order = []
 
-        @asynccontextmanager
-        async def lifespan1(app: FastAPI):
-            execution_order.append("startup1")
-            yield
-            execution_order.append("shutdown1")
-
-        @asynccontextmanager
-        async def lifespan2(app: FastAPI):
-            execution_order.append("startup2")
-            yield
-            execution_order.append("shutdown2")
+        lifespan1 = _recording_lifespan(execution_order, 1)
+        lifespan2 = _recording_lifespan(execution_order, 2)
 
         combined = _combine_lifecycle_hooks([lifespan1, lifespan2])
 
@@ -211,7 +232,6 @@ class TestCombineLifecycleHooks:
 
         assert execution_order == ["startup1", "startup2", "shutdown2", "shutdown1"]
 
-    @pytest.mark.asyncio
     async def test_hook_call_raising_typeerror_is_called_once(self):
         """hook 自身の呼び出しが TypeError を発生させても再試行せず、そのまま伝播する"""
         from fastapi import FastAPI
@@ -233,7 +253,6 @@ class TestCombineLifecycleHooks:
 
         assert call_count == 1
 
-    @pytest.mark.asyncio
     async def test_third_hook_failing_on_enter_unwinds_earlier_hooks_in_reverse(self):
         """3番目の hook が __aenter__ で失敗した場合、2番目→1番目の順で exit が実行される
 
@@ -245,17 +264,8 @@ class TestCombineLifecycleHooks:
 
         execution_order = []
 
-        @asynccontextmanager
-        async def lifespan1(app: FastAPI):
-            execution_order.append("startup1")
-            yield
-            execution_order.append("shutdown1")
-
-        @asynccontextmanager
-        async def lifespan2(app: FastAPI):
-            execution_order.append("startup2")
-            yield
-            execution_order.append("shutdown2")
+        lifespan1 = _recording_lifespan(execution_order, 1)
+        lifespan2 = _recording_lifespan(execution_order, 2)
 
         @asynccontextmanager
         async def failing_lifespan3(app: FastAPI):
@@ -273,7 +283,6 @@ class TestCombineLifecycleHooks:
             "startup1", "startup2", "startup3", "shutdown2", "shutdown1"
         ]
 
-    @pytest.mark.asyncio
     async def test_exception_at_yield_reaches_every_hook_exit_in_reverse(self):
         """combined lifespan の yield で発生した例外は hook には渡らず、全 hook の
         exit (cleanup) が逆順で必ず実行され、元の例外がそのまま伝播する
@@ -286,15 +295,8 @@ class TestCombineLifecycleHooks:
 
         exit_order = []
 
-        @asynccontextmanager
-        async def lifespan1(app: FastAPI):
-            yield
-            exit_order.append("hook1")
-
-        @asynccontextmanager
-        async def lifespan2(app: FastAPI):
-            yield
-            exit_order.append("hook2")
+        lifespan1 = _shutdown_recording_lifespan(exit_order, 1)
+        lifespan2 = _shutdown_recording_lifespan(exit_order, 2)
 
         combined = _combine_lifecycle_hooks([lifespan1, lifespan2])
 
@@ -304,7 +306,6 @@ class TestCombineLifecycleHooks:
 
         assert exit_order == ["hook2", "hook1"]
 
-    @pytest.mark.asyncio
     async def test_zero_arg_and_app_hooks_work_two_arg_hook_fails_contract(self):
         """引数なし/app 引数の hook は動作し、2引数を要求する hook は契約違反で失敗する
 
@@ -342,24 +343,12 @@ class TestCombineLifecycleHooks:
             "startup_zero", "startup_app", "shutdown_app", "shutdown_zero"
         ]
 
-    @pytest.mark.asyncio
     async def test_class_based_hook_aexit_receives_no_exc_info_on_startup_failure(self):
         """後続 hook が起動失敗しても、先に entered した class-based hook の
         __aexit__ には例外情報が渡らない ((None, None, None) で呼ばれる)"""
         from fastapi import FastAPI
 
         from fast_domain import _combine_lifecycle_hooks
-
-        class RecordingContextManager:
-            def __init__(self):
-                self.aexit_args = None
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                self.aexit_args = (exc_type, exc, tb)
-                return False
 
         recorder = RecordingContextManager()
 
@@ -379,24 +368,12 @@ class TestCombineLifecycleHooks:
 
         assert recorder.aexit_args == (None, None, None)
 
-    @pytest.mark.asyncio
     async def test_class_based_hook_aexit_receives_no_exc_info_at_yield(self):
         """combined lifespan の yield で例外が発生しても、class-based hook の
         __aexit__ には例外情報が渡らない ((None, None, None) で呼ばれる)"""
         from fastapi import FastAPI
 
         from fast_domain import _combine_lifecycle_hooks
-
-        class RecordingContextManager:
-            def __init__(self):
-                self.aexit_args = None
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                self.aexit_args = (exc_type, exc, tb)
-                return False
 
         recorder = RecordingContextManager()
 
@@ -411,7 +388,6 @@ class TestCombineLifecycleHooks:
 
         assert recorder.aexit_args == (None, None, None)
 
-    @pytest.mark.asyncio
     async def test_hook_aexit_error_does_not_stop_earlier_cleanup_and_propagates_on_normal_shutdown(
         self,
     ):
@@ -423,23 +399,10 @@ class TestCombineLifecycleHooks:
 
         execution_order = []
 
-        @asynccontextmanager
-        async def lifespan1(app: FastAPI):
-            execution_order.append("startup1")
-            yield
-            execution_order.append("shutdown1")
-
-        class FailingExitContextManager:
-            async def __aenter__(self):
-                execution_order.append("startup2")
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                execution_order.append("shutdown2")
-                raise ValueError("exit boom")
+        lifespan1 = _recording_lifespan(execution_order, 1)
 
         def failing_exit_hook(app):
-            return FailingExitContextManager()
+            return FailingExitContextManager(execution_order)
 
         combined = _combine_lifecycle_hooks([lifespan1, failing_exit_hook])
 
@@ -449,7 +412,6 @@ class TestCombineLifecycleHooks:
 
         assert execution_order == ["startup1", "startup2", "shutdown2", "shutdown1"]
 
-    @pytest.mark.asyncio
     async def test_hook_aexit_error_does_not_stop_earlier_cleanup_startup_error_wins(self):
         """startup 失敗時は、途中の hook の __aexit__ が例外を送出してもログのみに
         留まり、元の startup error がそのまま伝播する。cleanup 自体も止まらない"""
@@ -459,23 +421,10 @@ class TestCombineLifecycleHooks:
 
         execution_order = []
 
-        @asynccontextmanager
-        async def lifespan1(app: FastAPI):
-            execution_order.append("startup1")
-            yield
-            execution_order.append("shutdown1")
-
-        class FailingExitContextManager:
-            async def __aenter__(self):
-                execution_order.append("startup2")
-                return self
-
-            async def __aexit__(self, exc_type, exc, tb):
-                execution_order.append("shutdown2")
-                raise ValueError("exit boom")
+        lifespan1 = _recording_lifespan(execution_order, 1)
 
         def failing_exit_hook(app):
-            return FailingExitContextManager()
+            return FailingExitContextManager(execution_order)
 
         @asynccontextmanager
         async def failing_startup_hook(app: FastAPI):

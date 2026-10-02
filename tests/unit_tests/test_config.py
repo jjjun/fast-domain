@@ -9,6 +9,35 @@ from fast_domain.config import FastDomainConfig
 from fast_domain.feature_registry import FeatureDeclaration
 
 
+@pytest.fixture
+def bare_config():
+    config = FastDomainConfig()
+    config.tasks.enable = False
+    config.tasks.task_packages = None
+    config.arq.enable = False
+    config.assets.enable = False
+    config.info.enable = False
+    config.auth.enable = False
+    config.model_locations = []
+    return config
+
+
+def _enable_assets(config):
+    config.assets.enable = True
+
+
+def _enable_auth(config):
+    config.auth.enable = True
+
+
+def _enable_arq(config):
+    config.arq.enable = True
+
+
+def _enable_info(config):
+    config.info.enable = True
+
+
 def test_config_initialization():
     """Test basic config initialization."""
     config = FastDomainConfig()
@@ -228,142 +257,86 @@ def test_application_exposure_defaults():
 
 
 # ---------------------------------------------------------------------------
-# get_task_packages() tests (Issue #037-B)
+# get_task_packages() behavior
 # ---------------------------------------------------------------------------
 
 
-def test_get_task_packages_returns_empty_when_nothing_configured():
+def test_get_task_packages_returns_empty_when_nothing_configured(bare_config):
     """Nothing enabled and no manual packages → empty list."""
-    config = FastDomainConfig()
-    config.tasks.enable = False
-    config.tasks.task_packages = None
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
-    config.auth.enable = False
+    config = bare_config
 
     result = config.get_task_packages()
     assert result == []
 
 
-def test_get_task_packages_manual_package_takes_priority():
+def test_get_task_packages_manual_package_takes_priority(bare_config):
     """Manual task_packages appear first, feature auto-additions come after."""
-    config = FastDomainConfig()
+    config = bare_config
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
-    config.auth.enable = False
 
     result = config.get_task_packages()
     assert result[0] == "myapp.tasks"
 
 
-def test_get_task_packages_does_not_include_assets_tasks_by_default():
+def test_get_task_packages_does_not_include_assets_tasks_by_default(bare_config):
     """Assets task package should stay disabled until the feature is enabled."""
-    config = FastDomainConfig()
-    config.tasks.enable = False
-    config.tasks.task_packages = None
-    config.arq.enable = False
-    config.info.enable = False
-    config.auth.enable = False
+    config = bare_config
 
     result = config.get_task_packages()
     assert result == []
 
 
-def test_get_task_packages_includes_assets_tasks_when_enabled():
-    """assets.enable=True → assets.task_packages is auto-appended."""
-    config = FastDomainConfig()
-    config.tasks.enable = True
-    config.tasks.task_packages = None
-    config.arq.enable = False
-    config.assets.enable = True
-    config.info.enable = False
-    config.auth.enable = False
+@pytest.mark.parametrize(
+    ("enable_feature", "tasks_enabled", "expected_package"),
+    [
+        pytest.param(_enable_assets, True, "fast_domain.assets.tasks", id="assets"),
+        pytest.param(_enable_auth, False, "fast_domain.auth.tasks", id="auth"),
+        pytest.param(_enable_arq, False, "fast_domain.arq.tasks", id="arq"),
+        pytest.param(_enable_info, False, "fast_domain.info.tasks", id="info"),
+    ],
+)
+def test_get_task_packages_includes_enabled_feature_tasks(
+    bare_config,
+    enable_feature,
+    tasks_enabled,
+    expected_package,
+):
+    config = bare_config
+    config.tasks.enable = tasks_enabled
+    enable_feature(config)
 
     result = config.get_task_packages()
-    assert "fast_domain.assets.tasks" in result
+    assert expected_package in result
 
 
-def test_get_task_packages_includes_auth_tasks_when_enabled():
-    """auth.enable=True -> fast_domain.auth.tasks is auto-appended."""
-    config = FastDomainConfig()
-    config.tasks.enable = False
-    config.tasks.task_packages = None
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
-    config.auth.enable = True
-
-    result = config.get_task_packages()
-    assert "fast_domain.auth.tasks" in result
-
-
-def test_get_task_packages_includes_arq_tasks_when_enabled():
-    """arq.enable=True → fast_domain.arq.tasks is auto-appended."""
-    config = FastDomainConfig()
-    config.tasks.task_packages = None
-    config.arq.enable = True
-    config.assets.enable = False
-    config.info.enable = False
-    config.auth.enable = False
-
-    result = config.get_task_packages()
-    assert "fast_domain.arq.tasks" in result
-
-
-def test_get_task_packages_includes_info_tasks_when_enabled():
-    """info.enable=True → fast_domain.info.tasks is auto-appended."""
-    config = FastDomainConfig()
-    config.tasks.task_packages = None
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = True
-    config.auth.enable = False
-
-    result = config.get_task_packages()
-    assert "fast_domain.info.tasks" in result
-
-
-def test_get_task_packages_deduplicates():
+def test_get_task_packages_deduplicates(bare_config):
     """If a package appears in both manual and auto, it is not duplicated."""
-    config = FastDomainConfig()
+    config = bare_config
     config.tasks.enable = True
     config.tasks.task_packages = ["fast_domain.assets.tasks"]
-    config.arq.enable = False
     config.assets.enable = True
-    config.info.enable = False
-    config.auth.enable = False
 
     result = config.get_task_packages()
     assert result.count("fast_domain.assets.tasks") == 1
 
 
-def test_get_task_packages_assets_custom_path_is_respected():
+def test_get_task_packages_assets_custom_path_is_respected(bare_config):
     """config.assets.task_packages override is reflected in get_task_packages()."""
-    config = FastDomainConfig()
-    config.tasks.task_packages = None
-    config.arq.enable = False
+    config = bare_config
     config.assets.enable = True
     config.assets.task_packages = "myapp.assets.tasks"
-    config.info.enable = False
-    config.auth.enable = False
 
     result = config.get_task_packages()
     assert "myapp.assets.tasks" in result
     assert "fast_domain.assets.tasks" not in result
 
 
-def test_get_arq_definition_packages_uses_feature_declared_packages():
-    config = FastDomainConfig()
+def test_get_arq_definition_packages_uses_feature_declared_packages(bare_config):
+    config = bare_config
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
-    config.arq.enable = False
     config.assets.enable = True
-    config.info.enable = False
-    config.auth.enable = False
 
     result = config.get_arq_definition_packages()
 
@@ -371,22 +344,18 @@ def test_get_arq_definition_packages_uses_feature_declared_packages():
     assert "myapp.tasks.arq_defs" not in result
 
 
-def test_get_arq_definition_packages_uses_assets_override():
-    config = FastDomainConfig()
+def test_get_arq_definition_packages_uses_assets_override(bare_config):
+    config = bare_config
     config.assets.enable = True
     config.assets.arq_definition_packages = "myapp.assets.arq_defs"
-    config.info.enable = False
-    config.auth.enable = False
-    config.tasks.enable = False
-    config.arq.enable = False
 
     result = config.get_arq_definition_packages()
 
     assert result == ["myapp.assets.arq_defs"]
 
 
-def test_get_arq_definition_packages_manual_packages_take_priority():
-    config = FastDomainConfig()
+def test_get_arq_definition_packages_manual_packages_take_priority(bare_config):
+    config = bare_config
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
     config.assets.enable = True
@@ -398,14 +367,11 @@ def test_get_arq_definition_packages_manual_packages_take_priority():
     assert "fast_domain.assets.arq.arq_defs" in result
 
 
-def test_get_arq_task_packages_tracks_task_packages():
-    config = FastDomainConfig()
+def test_get_arq_task_packages_tracks_task_packages(bare_config):
+    config = bare_config
     config.tasks.enable = True
     config.tasks.task_packages = ["myapp.tasks"]
     config.assets.enable = True
-    config.auth.enable = False
-    config.info.enable = False
-    config.arq.enable = False
 
     result = config.get_arq_task_packages()
 
@@ -414,72 +380,63 @@ def test_get_arq_task_packages_tracks_task_packages():
 
 
 # ---------------------------------------------------------------------------
-# get_model_locations() tests (Issue #037-C)
+# get_model_locations() behavior
 # ---------------------------------------------------------------------------
 
 
-def test_get_model_locations_returns_manual_only_when_features_disabled():
-    config = FastDomainConfig()
+def test_get_model_locations_returns_manual_only_when_features_disabled(bare_config):
+    config = bare_config
     config.model_locations = ["myapp.models"]
-    config.auth.enable = False
-    config.tasks.enable = False
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
 
     result = config.get_model_locations()
     assert result == ["myapp.models"]
 
 
-def test_get_model_locations_includes_auth_and_invoke_when_enabled():
-    config = FastDomainConfig()
-    config.model_locations = []
+def test_get_model_locations_includes_auth_and_invoke_when_enabled(bare_config):
+    config = bare_config
     config.auth.enable = True
     config.tasks.enable = True
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
 
     result = config.get_model_locations()
     assert "fast_domain.auth" in result
     assert "fast_domain.invoke" in result
 
 
-def test_get_model_locations_does_not_include_assets_by_default():
-    config = FastDomainConfig()
-    config.model_locations = []
-    config.auth.enable = False
-    config.tasks.enable = False
-    config.arq.enable = False
-    config.info.enable = False
+@pytest.mark.parametrize(
+    ("assets_enabled", "model_location", "expected", "unexpected"),
+    [
+        pytest.param(False, None, None, "fast_domain.assets", id="disabled"),
+        pytest.param(
+            True,
+            "myapp.assets.models",
+            "myapp.assets.models",
+            "fast_domain.assets",
+            id="custom-location",
+        ),
+    ],
+)
+def test_get_model_locations_resolves_assets_feature_path(
+    bare_config,
+    assets_enabled,
+    model_location,
+    expected,
+    unexpected,
+):
+    config = bare_config
+    config.assets.enable = assets_enabled
+    if model_location is not None:
+        config.assets.model_location = model_location
 
     result = config.get_model_locations()
-    assert "fast_domain.assets" not in result
+    if expected is not None:
+        assert expected in result
+    assert unexpected not in result
 
 
-def test_get_model_locations_uses_assets_custom_model_location():
-    config = FastDomainConfig()
-    config.model_locations = []
-    config.auth.enable = False
-    config.tasks.enable = False
-    config.arq.enable = False
-    config.assets.enable = True
-    config.assets.model_location = "myapp.assets.models"
-    config.info.enable = False
-
-    result = config.get_model_locations()
-    assert "myapp.assets.models" in result
-    assert "fast_domain.assets" not in result
-
-
-def test_get_model_locations_deduplicates_manual_and_feature_locations():
-    config = FastDomainConfig()
+def test_get_model_locations_deduplicates_manual_and_feature_locations(bare_config):
+    config = bare_config
     config.model_locations = ["fast_domain.auth"]
     config.auth.enable = True
-    config.tasks.enable = False
-    config.arq.enable = False
-    config.assets.enable = False
-    config.info.enable = False
 
     result = config.get_model_locations()
     assert result.count("fast_domain.auth") == 1

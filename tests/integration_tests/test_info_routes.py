@@ -13,6 +13,8 @@ from fast_domain.assets.models.asset_item import (
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
 
+pytestmark = pytest.mark.usefixtures("clear_info_service_caches")
+
 
 @pytest.fixture
 def info_api_client(db_test, async_db_test) -> TestClient:
@@ -36,15 +38,6 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     finally:
         if hasattr(app, "dependency_overrides"):
             app.dependency_overrides.clear()
-
-
-@pytest.fixture(autouse=True)
-def clear_info_service_caches():
-    from fast_domain.info.cache import reset_info_caches
-
-    reset_info_caches()
-    yield
-    reset_info_caches()
 
 
 async def test_get_info_returns_runtime_information(

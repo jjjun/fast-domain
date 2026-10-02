@@ -110,6 +110,15 @@ def production_password_helper():
     return _get_password_helper_cached()
 
 
+@pytest.fixture
+def clear_info_service_caches():
+    from fast_domain.info.cache import reset_info_caches
+
+    reset_info_caches()
+    yield
+    reset_info_caches()
+
+
 @pytest.fixture(scope="session")
 def rsa_key_pair():
     from cryptography.hazmat.primitives import serialization

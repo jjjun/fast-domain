@@ -13,31 +13,21 @@ from fast_domain.routes import (
 )
 
 
-def test_discover_routers_empty():
-    """Test discover_routers with no effective router paths."""
+@pytest.fixture
+def bare_config(monkeypatch):
     from fast_domain.config import config
 
-    original_paths = config.router_paths
-    original_auth_enable = config.auth.enable
-    original_tasks_enable = config.tasks.enable
-    original_assets_enable = config.assets.enable
-    original_info_enable = config.info.enable
-    try:
-        config.router_paths = None
-        config.auth.enable = False
-        config.tasks.enable = False
-        config.assets.enable = False
-        config.info.enable = False
+    monkeypatch.setattr(config, "router_paths", None)
+    monkeypatch.setattr(config.auth, "enable", False)
+    monkeypatch.setattr(config.tasks, "enable", False)
+    monkeypatch.setattr(config.assets, "enable", False)
+    monkeypatch.setattr(config.info, "enable", False)
+    return config
 
-        routers = discover_routers()
 
-        assert routers == ()
-    finally:
-        config.router_paths = original_paths
-        config.auth.enable = original_auth_enable
-        config.tasks.enable = original_tasks_enable
-        config.assets.enable = original_assets_enable
-        config.info.enable = original_info_enable
+def test_discover_routers_empty(bare_config):
+    """Test discover_routers with no effective router paths."""
+    assert discover_routers() == ()
 
 
 def test_iter_router_attributes_with_router():
@@ -101,10 +91,8 @@ def test_validate_router_invalid():
         _validate_router(module, invalid_router)
 
 
-def test_router_discovery_with_import_failures(tmp_path, caplog):
+def test_router_discovery_with_import_failures(tmp_path, caplog, bare_config, monkeypatch):
     """Ensure import failures are logged but do not block other routers."""
-    from fast_domain.config import config
-
     package_dir = tmp_path / "failing_routes"
     package_dir.mkdir()
     (package_dir / "__init__.py").write_text("", encoding="utf-8")
@@ -114,47 +102,31 @@ def test_router_discovery_with_import_failures(tmp_path, caplog):
     )
     (package_dir / "bad.py").write_text("raise ImportError('boom')\n", encoding="utf-8")
 
-    sys.path.insert(0, str(tmp_path))
-    original_paths = config.router_paths
-    original_auth_enable = config.auth.enable
-    original_tasks_enable = config.tasks.enable
-    original_assets_enable = config.assets.enable
-    original_info_enable = config.info.enable
-    original_allowed_prefixes = config.allowed_package_prefixes
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(bare_config, "router_paths", [package_dir.name])
+    monkeypatch.setattr(
+        bare_config,
+        "allowed_package_prefixes",
+        bare_config.allowed_package_prefixes | {package_dir.name},
+    )
+    caplog.set_level("ERROR", logger="fast_domain")
 
-    try:
-        config.router_paths = [package_dir.name]
-        config.auth.enable = False
-        config.tasks.enable = False
-        config.assets.enable = False
-        config.info.enable = False
-        config.allowed_package_prefixes = config.allowed_package_prefixes | {package_dir.name}
-        caplog.set_level("ERROR", logger="fast_domain")
+    routers = discover_routers()
 
-        routers = discover_routers()
-
-        assert len(routers) == 1
-        assert any("Failed to import" in record.message for record in caplog.records)
-    finally:
-        config.router_paths = original_paths
-        config.auth.enable = original_auth_enable
-        config.tasks.enable = original_tasks_enable
-        config.assets.enable = original_assets_enable
-        config.info.enable = original_info_enable
-        config.allowed_package_prefixes = original_allowed_prefixes
-        sys.path.remove(str(tmp_path))
-        for module_name in (
-            package_dir.name,
-            f"{package_dir.name}.good",
-            f"{package_dir.name}.bad",
-        ):
-            sys.modules.pop(module_name, None)
+    assert len(routers) == 1
+    assert any("Failed to import" in record.message for record in caplog.records)
+    for module_name in (
+        package_dir.name,
+        f"{package_dir.name}.good",
+        f"{package_dir.name}.bad",
+    ):
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
 
 
-def test_discover_routers_deduplicates_same_router_from_package_and_routes_module(tmp_path):
+def test_discover_routers_deduplicates_same_router_from_package_and_routes_module(
+    tmp_path, bare_config, monkeypatch
+):
     """The same APIRouter exposed via package __init__ and routes.py should be included once."""
-    from fast_domain.config import config
-
     package_dir = tmp_path / "dup_routes"
     package_dir.mkdir()
     (package_dir / "__init__.py").write_text(
@@ -166,35 +138,16 @@ def test_discover_routers_deduplicates_same_router_from_package_and_routes_modul
         encoding="utf-8",
     )
 
-    sys.path.insert(0, str(tmp_path))
-    original_paths = config.router_paths
-    original_auth_enable = config.auth.enable
-    original_tasks_enable = config.tasks.enable
-    original_assets_enable = config.assets.enable
-    original_info_enable = config.info.enable
-    original_allowed_prefixes = config.allowed_package_prefixes
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(bare_config, "router_paths", [package_dir.name])
+    monkeypatch.setattr(
+        bare_config,
+        "allowed_package_prefixes",
+        bare_config.allowed_package_prefixes | {package_dir.name},
+    )
 
-    try:
-        config.router_paths = [package_dir.name]
-        config.auth.enable = False
-        config.tasks.enable = False
-        config.assets.enable = False
-        config.info.enable = False
-        config.allowed_package_prefixes = config.allowed_package_prefixes | {package_dir.name}
+    routers = discover_routers()
 
-        routers = discover_routers()
-
-        assert len(routers) == 1
-    finally:
-        config.router_paths = original_paths
-        config.auth.enable = original_auth_enable
-        config.tasks.enable = original_tasks_enable
-        config.assets.enable = original_assets_enable
-        config.info.enable = original_info_enable
-        config.allowed_package_prefixes = original_allowed_prefixes
-        sys.path.remove(str(tmp_path))
-        for module_name in (
-            package_dir.name,
-            f"{package_dir.name}.routes",
-        ):
-            sys.modules.pop(module_name, None)
+    assert len(routers) == 1
+    for module_name in (package_dir.name, f"{package_dir.name}.routes"):
+        monkeypatch.delitem(sys.modules, module_name, raising=False)

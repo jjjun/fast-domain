@@ -11,15 +11,16 @@ Note:
     uv run pytest tests/unit_tests/repom/test_response_schema_fastapi.py -v
 """
 
-from typing import Generic, List, TypeVar
+from typing import List
 
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel as PydanticBaseModel
 from sqlalchemy import Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fast_domain.repom import BaseModelAuto
+from fast_domain.schemas import GenericListResponse
+from tests.unit_tests.repom._models import CategoryModel
 
 # ========================================
 # テスト用モデル定義
@@ -61,14 +62,8 @@ class ProductModel(BaseModelAuto):
 # ProductResponse をモジュールレベルで生成（FastAPIの推奨パターン）
 ProductResponse = ProductModel.get_response_schema()
 
-# Generic List Response
-T = TypeVar('T')
 
-
-class GenericListResponse(PydanticBaseModel, Generic[T]):
-    """汎用リストレスポンス"""
-    items: List[T]
-    total: int
+class PaginatedProductListResponse(GenericListResponse[ProductResponse]):
     page: int = 1
     page_size: int = 10
 
@@ -112,14 +107,14 @@ def create_test_app() -> FastAPI:
                 return product
         return None
 
-    @router.get("/products", response_model=GenericListResponse[ProductResponse])
+    @router.get("/products", response_model=PaginatedProductListResponse)
     def get_products(page: int = 1, page_size: int = 10):
         """商品リストを取得（Generic List Response パターン）"""
         return {
             'items': mock_products,
             'total': len(mock_products),
             'page': page,
-            'page_size': page_size
+            'page_size': page_size,
         }
 
     @router.get("/products_simple", response_model=List[ProductResponse])
@@ -264,25 +259,6 @@ def test_fastapi_response_validation_error():
 # Level 3-3: 複雑な前方参照のFastAPIテスト
 # ========================================
 
-class CategoryModel(BaseModelAuto):
-    """カテゴリモデル"""
-    __tablename__ = 'categories'
-    __table_args__ = {'extend_existing': True}
-
-    use_id = True
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-
-    @BaseModelAuto.response_field(
-        products=List['ProductResponse']  # 前方参照
-    )
-    def to_dict(self):
-        data = super().to_dict()
-        data.update({
-            'products': []  # 簡略化
-        })
-        return data
-
-
 def test_fastapi_forward_refs_in_endpoint():
     """前方参照を使用したスキーマがFastAPIで正しく動作することを確認"""
     # ProductResponse を先に生成
@@ -320,11 +296,6 @@ def test_fastapi_forward_refs_in_endpoint():
 
 def test_fastapi_end_to_end_with_database(db_test):
     """実際のデータベースと連携したエンドツーエンドテスト"""
-    from repom import BaseRepository
-
-    # リポジトリを作成
-    BaseRepository(ProductModel)
-
     # データを作成
     product = ProductModel(name='Test Product', price=1500, stock=20)
     db_test.add(product)

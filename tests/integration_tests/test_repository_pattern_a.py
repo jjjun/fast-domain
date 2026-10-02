@@ -3,7 +3,7 @@
 Pattern A: __init__ なし、モデルを Generic から自動推論（推奨パターン）
 Pattern B: 明示的な __init__（非推奨パターン）
 
-このテストは fast-domain-session-management-issue.md で報告された問題を検証します。
+Pattern A and Pattern B both work with repository helpers and CRUD decorators.
 """
 
 import pytest
@@ -46,6 +46,15 @@ class ItemRepositoryPatternB(BaseRepository[ItemModel]):
         super().__init__(ItemModel, session)
 
 
+@pytest.fixture(autouse=True)
+def setup_test_table(db_test):
+    ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
+    ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
+    yield
+    ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
+    ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
+
+
 # ========================================
 # Tests: dependencies.py - find_and_serialize
 # ========================================
@@ -53,52 +62,28 @@ class ItemRepositoryPatternB(BaseRepository[ItemModel]):
 class TestFindAndSerializePatternA:
     """find_and_serialize のテスト（Pattern A/B）"""
 
-    @pytest.fixture(autouse=True)
-    def setup_test_table(self, db_test):
-        """ItemModel のテーブルを作成"""
-        ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
-        ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
-        yield
-        ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
-        ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
-
-    def test_pattern_a_without_session_fails(self, db_test):
-        """Pattern A: session=None でエラーが発生することを確認（修正前の動作）"""
-        # 修正前は get_db_session() が呼ばれないため、session=None でエラーになる
+    @pytest.mark.parametrize(
+        ("repository_class", "with_session"),
+        [
+            (ItemRepositoryPatternA, False),
+            (ItemRepositoryPatternA, True),
+            (ItemRepositoryPatternB, False),
+        ],
+        ids=(
+            "pattern-a-without-session",
+            "pattern-a-with-session",
+            "pattern-b-without-session",
+        ),
+    )
+    def test_find_and_serialize_supports_repository_patterns(
+        self, db_test, repository_class, with_session
+    ):
         result = find_and_serialize(
-            ItemRepositoryPatternA,
+            repository_class,
             filter_params=None,
             pagination={'offset': 0, 'limit': 10},
             order_params={},
-            session=None
-        )
-        # 修正後は get_db_session() が自動的に使われるので成功する
-        assert result is not None
-        assert 'items' in result
-        assert 'total' in result
-
-    def test_pattern_a_with_session_works(self, db_test):
-        """Pattern A: session を渡せば動作することを確認"""
-        session = db_test
-        result = find_and_serialize(
-            ItemRepositoryPatternA,
-            filter_params=None,
-            pagination={'offset': 0, 'limit': 10},
-            order_params={},
-            session=session
-        )
-        assert result is not None
-        assert 'items' in result
-        assert 'total' in result
-
-    def test_pattern_b_without_session_works(self, db_test):
-        """Pattern B: session=None でも動作することを確認"""
-        result = find_and_serialize(
-            ItemRepositoryPatternB,
-            filter_params=None,
-            pagination={'offset': 0, 'limit': 10},
-            order_params={},
-            session=None
+            session=db_test if with_session else None,
         )
         assert result is not None
         assert 'items' in result
@@ -112,61 +97,32 @@ class TestFindAndSerializePatternA:
 class TestListEndpointPatternA:
     """list_endpoint のテスト（Pattern A/B）"""
 
-    @pytest.fixture(autouse=True)
-    def setup_test_table(self, db_test):
-        """ItemModel のテーブルを作成"""
-        ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
-        ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
-        yield
-        ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
-        ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
-
-    def test_list_endpoint_pattern_a_without_session_fails(self, db_test):
-        """Pattern A: session=None でエラーが発生することを確認"""
+    @pytest.mark.parametrize(
+        "repository_class",
+        [ItemRepositoryPatternA, ItemRepositoryPatternB],
+        ids=("pattern-a", "pattern-b"),
+    )
+    def test_list_endpoint_supports_repository_patterns(self, repository_class):
         from fast_domain.dependencies import pagination_params
         from fast_domain.endpoints import list_endpoint
 
         app = FastAPI()
 
         @app.get("/items")
-        @list_endpoint(ItemRepositoryPatternA)
+        @list_endpoint(repository_class)
         def read_items(
             pagination: dict = Depends(pagination_params),
-            order_params: dict = Depends(build_order_by_query_depends(ItemRepositoryPatternA)),
+            order_params: dict = Depends(build_order_by_query_depends(repository_class)),
         ):
             pass
 
         client = TestClient(app)
         response = client.get("/items")
 
-        # 修正後は成功するはず
         assert response.status_code == 200
         data = response.json()
         assert 'items' in data
         assert 'total' in data
-
-    def test_list_endpoint_pattern_b_without_session_works(self, db_test):
-        """Pattern B: session=None でも動作することを確認"""
-        from fast_domain.dependencies import pagination_params
-        from fast_domain.endpoints import list_endpoint
-
-        app = FastAPI()
-
-        @app.get("/items")
-        @list_endpoint(ItemRepositoryPatternB)
-        def read_items(
-            pagination: dict = Depends(pagination_params),
-            order_params: dict = Depends(build_order_by_query_depends(ItemRepositoryPatternB)),
-        ):
-            pass
-
-        client = TestClient(app)
-        response = client.get("/items")
-        assert response.status_code == 200
-        data = response.json()
-        assert 'items' in data
-        assert 'total' in data
-
 
 # ========================================
 # Tests: async_find_and_serialize

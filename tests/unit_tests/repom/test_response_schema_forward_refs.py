@@ -11,6 +11,7 @@ from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fast_domain.repom import BaseModelAuto
+from fast_domain.schemas import GenericListResponse
 
 # ========================================
 # テスト用モデル定義
@@ -80,7 +81,7 @@ class ReviewModel(BaseModelAuto):
 
 
 # ========================================
-# Level 2-2: カスタムモデルの前方参照テスト
+# カスタムモデルの前方参照テスト
 # ========================================
 
 
@@ -109,7 +110,7 @@ def test_forward_refs_validation_with_custom_model():
 
 
 # ========================================
-# Level 2-3: 複雑な前方参照のテスト
+# 複雑な前方参照のテスト
 # ========================================
 
 class ComplexModel(BaseModelAuto):
@@ -194,7 +195,7 @@ def test_forward_refs_optional_validation():
 
 
 # ========================================
-# Level 2-5: キャッシュと前方参照の相互作用テスト
+# キャッシュと前方参照の相互作用テスト
 # ========================================
 
 def test_forward_refs_different_refs_create_different_cache():
@@ -237,7 +238,7 @@ def test_forward_refs_cache_key_includes_refs():
 
 
 # ========================================
-# Level 2-6: エラーハンドリングのテスト
+# エラーハンドリングのテスト
 # ========================================
 
 def test_forward_refs_model_rebuild_raises_schema_generation_error():
@@ -248,23 +249,12 @@ def test_forward_refs_model_rebuild_raises_schema_generation_error():
 
 
 # ========================================
-# Level 2-7: 実践的な使用例のテスト
+# GenericListResponse の使用例
 # ========================================
 
 
 def test_forward_refs_generic_list_response_pattern(db_test):
     """GenericListResponse パターン（FastAPI で一般的）のテスト"""
-    from typing import Generic, TypeVar
-
-    from pydantic import BaseModel as PydanticBaseModel
-
-    T = TypeVar('T')
-
-    class GenericListResponse(PydanticBaseModel, Generic[T]):
-        """Type-safe response for list endpoints."""
-        items: List[T]
-        total: int | None = None
-
     # BookResponse を生成
     BookResponse = BookModel.get_response_schema()
 
@@ -294,7 +284,7 @@ def test_forward_refs_generic_list_response_pattern(db_test):
 
 
 # ========================================
-# Level 2-8: カスタム型（ListJSON）のテスト
+# カスタム型（ListJSON）のテスト
 # ========================================
 
 class ModelWithListJSON(BaseModelAuto):
@@ -370,7 +360,7 @@ def test_listjson_type_annotation_resolution():
 
 
 # ========================================
-# Level 2-9: 文字列型アノテーションのテスト（本番環境の問題を再現）
+# 本番環境の文字列型アノテーションを再現するテスト
 # ========================================
 
 class AssetItemStandinModel(BaseModelAuto):
@@ -423,15 +413,20 @@ class VoiceScriptModel(BaseModelAuto):
         return data
 
 
-def test_production_pattern_exact_match():
-    """本番環境と完全に同じパターンのテスト（全ての forward_refs を指定）"""
-    # 本番環境と同じ順序でスキーマを生成
-    AssetItemResponse = AssetItemStandinModel.get_response_schema(
+@pytest.fixture
+def voice_script_related_responses():
+    asset_response = AssetItemStandinModel.get_response_schema(
         schema_name='AssetItemResponse'
     )
-    VoiceScriptLineLogResponse = VoiceScriptLineLogModel.get_response_schema(
+    log_response = VoiceScriptLineLogModel.get_response_schema(
         schema_name='VoiceScriptLineLogResponse'
     )
+    return asset_response, log_response
+
+
+def test_voice_script_response_resolves_all_declared_types(voice_script_related_responses):
+    """本番環境と完全に同じパターンのテスト（全ての forward_refs を指定）"""
+    AssetItemResponse, VoiceScriptLineLogResponse = voice_script_related_responses
 
     # 本番環境と同じパターン
     VoiceScriptLineResponse = VoiceScriptModel.get_response_schema(
@@ -489,31 +484,25 @@ def test_production_pattern_exact_match():
 
 
 # =============================================================================
-# Level 2-10: Phase 1 改善効果の確認
+# Built-in typing annotations resolve without forward refs
 # =============================================================================
 
-def test_phase1_improvement_list_no_longer_required():
-    """Phase 1 改善: forward_refs に List を含めなくても動作することを確認"""
-    # レスポンススキーマを先に生成
-    AssetItemResponse = AssetItemStandinModel.get_response_schema(
-        schema_name='AssetItemResponse'
-    )
-    VoiceScriptLineLogResponse = VoiceScriptLineLogModel.get_response_schema(
-        schema_name='VoiceScriptLineLogResponse'
-    )
+def test_list_type_resolves_without_explicit_forward_ref(voice_script_related_responses):
+    """List resolves without being included in forward_refs."""
+    AssetItemResponse, VoiceScriptLineLogResponse = voice_script_related_responses
 
     # ⭐ forward_refs に List を含めない（カスタム型だけ）
     VoiceScriptLineResponse = VoiceScriptModel.get_response_schema(
         schema_name='VoiceScriptLineResponse',
         forward_refs={
-            # 'List': List,  # ← Phase 1 で不要になった！
             'AssetItemResponse': AssetItemResponse,
             'VoiceScriptLineLogResponse': VoiceScriptLineLogResponse
         }
-    )    # 型アノテーションを確認
+    )
+    # 型アノテーションを確認
     logs_field = VoiceScriptLineResponse.model_fields['logs']
     annotation_str = str(logs_field.annotation)
-    print(f"[Phase 1] logs field annotation: {annotation_str}")
+    print(f"[List forward ref] logs field annotation: {annotation_str}")
 
     # List が正しく解決されていることを確認
     assert 'typing.List' in annotation_str or 'list[' in annotation_str
@@ -535,11 +524,11 @@ def test_phase1_improvement_list_no_longer_required():
 
     validated = VoiceScriptLineResponse(**data)
     assert len(validated.logs) == 2
-    print("[Phase 1] [OK] List を forward_refs に含めずに動作成功！")
+    print("[List forward ref] [OK] List resolves without an explicit forward ref.")
 
 
-def test_phase1_improvement_dict_no_longer_required():
-    """Phase 1 改善: forward_refs に Dict を含めなくても動作することを確認"""
+def test_dict_type_resolves_without_explicit_forward_ref():
+    """Dict resolves without being included in forward_refs."""
     class ConfigModel(BaseModelAuto):
         __tablename__ = 'test_config_phase1'
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -551,24 +540,25 @@ def test_phase1_improvement_dict_no_longer_required():
                 'id': self.id,
                 'name': self.name,
             }
-            result.update(self._get_extra_response_fields())
             result['settings'] = {'theme': 'dark', 'lang': 'ja'}
-            return result    # ⭐ forward_refs に Dict を含めない
+            return result
+
+    # forward_refs に Dict を含めない
     ConfigResponse = ConfigModel.get_response_schema()
 
     # 型アノテーションを確認
     settings_field = ConfigResponse.model_fields['settings']
     annotation_str = str(settings_field.annotation)
-    print(f"[Phase 1] settings field annotation: {annotation_str}")
+    print(f"[Dict forward ref] settings field annotation: {annotation_str}")
 
     # Dict が正しく解決されていることを確認
     assert 'Dict' in annotation_str or 'dict[' in annotation_str
 
-    print("[Phase 1] [OK] Dict を forward_refs に含めずに動作成功！")
+    print("[Dict forward ref] [OK] Dict resolves without an explicit forward ref.")
 
 
-def test_phase1_improvement_optional_no_longer_required():
-    """Phase 1 改善: forward_refs に Optional を含めなくても動作することを確認"""
+def test_optional_type_resolves_without_explicit_forward_ref():
+    """Optional resolves without being included in forward_refs."""
     class ItemModel(BaseModelAuto):
         __tablename__ = 'test_item_phase1'
         id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -580,52 +570,53 @@ def test_phase1_improvement_optional_no_longer_required():
                 'id': self.id,
                 'name': self.name,
             }
-            result.update(self._get_extra_response_fields())
             result['description'] = None
-            return result    # ⭐ forward_refs に Optional を含めない
+            return result
+
+    # forward_refs に Optional を含めない
     ItemResponse = ItemModel.get_response_schema()
 
     # 型アノテーションを確認
     desc_field = ItemResponse.model_fields['description']
     annotation_str = str(desc_field.annotation)
-    print(f"[Phase 1] description field annotation: {annotation_str}")
+    print(f"[Optional forward ref] description field annotation: {annotation_str}")
 
     # Optional が正しく解決されていることを確認
     assert 'Optional' in annotation_str or 'None' in annotation_str
 
-    print("[Phase 1] [OK] Optional を forward_refs に含めずに動作成功！")
+    print("[Optional forward ref] [OK] Optional resolves without an explicit forward ref.")
 
 
 # ====================================================================================
-# Level 2-11: Phase 2 Error Message Improvement Tests
+# Actionable errors for undefined forward refs
 # ====================================================================================
 
-def test_phase2_extract_undefined_types():
-    """Phase 2: extract_undefined_types() ヘルパー関数のテスト"""
+def test_extract_undefined_types_from_error_message():
+    """Extract undefined types from schema-generation errors."""
     from fast_domain.repom.base_model_auto import _extract_undefined_types
 
     # Test case 1: Single undefined type
     error_msg = "name 'BookResponse' is not defined"
     result = _extract_undefined_types(error_msg)
     assert result == {'BookResponse'}
-    print(f"[Phase 2] [OK] 単一の未定義型を検出: {result}")
+    print(f"[Undefined types] [OK] 単一の未定義型を検出: {result}")
 
     # Test case 2: Multiple undefined types
     error_msg = "name 'AssetItemResponse' is not defined, name 'LogResponse' is not defined"
     result = _extract_undefined_types(error_msg)
     assert 'AssetItemResponse' in result
     assert 'LogResponse' in result
-    print(f"[Phase 2] [OK] 複数の未定義型を検出: {result}")
+    print(f"[Undefined types] [OK] 複数の未定義型を検出: {result}")
 
     # Test case 3: No undefined types
     error_msg = "Some other error"
     result = _extract_undefined_types(error_msg)
     assert result == set()
-    print(f"[Phase 2] [OK] 未定義型なしを正しく処理: {result}")
+    print(f"[Undefined types] [OK] 未定義型なしを正しく処理: {result}")
 
 
-def test_phase2_error_message_in_dev_environment(monkeypatch):
-    """Phase 2: 開発環境でエラーメッセージが例外として投げられることを確認"""
+def test_unresolved_forward_ref_error_explains_how_to_fix_it(monkeypatch):
+    """An unresolved forward ref includes actionable guidance in development."""
     from fast_domain.repom.base_model_auto import SchemaGenerationError
 
     # Set EXEC_ENV to 'dev'
@@ -657,5 +648,5 @@ def test_phase2_error_message_in_dev_environment(monkeypatch):
     assert "Solution:" in error_msg
     assert "'BookResponse': BookResponse," in error_msg
 
-    print("[Phase 2] [OK] 開発環境で詳細なエラーメッセージと例外発生を確認")
+    print("[Schema error] [OK] 開発環境で詳細なエラーメッセージと例外発生を確認")
     print(f"Error message preview:\n{error_msg[:300]}...")

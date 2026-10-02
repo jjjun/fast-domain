@@ -2,6 +2,7 @@ import inspect
 from collections.abc import AsyncIterator
 from typing import get_type_hints
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.responses import Response
@@ -61,12 +62,8 @@ def test_sse_event_json_leaves_string_data_untouched():
 def test_format_sse_event_rejects_multiline_id():
     event = SSEEvent(data="payload", id="one\ntwo")
 
-    try:
+    with pytest.raises(ValueError, match="SSE id field must be a single line"):
         format_sse_event(event)
-    except ValueError as exc:
-        assert str(exc) == "SSE id field must be a single line"
-    else:
-        raise AssertionError("Expected ValueError for multiline SSE id")
 
 
 def test_sse_response_signature_hides_concrete_event_source_response():

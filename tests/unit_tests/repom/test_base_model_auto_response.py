@@ -5,6 +5,7 @@ from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fast_domain.repom import BaseModelAuto
+from tests.unit_tests.repom._models import CategoryModel  # noqa: F401
 
 
 class ResponseTestModel(BaseModelAuto):
@@ -16,13 +17,6 @@ class ResponseTestModel(BaseModelAuto):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     email: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     category_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey('categories.id'), nullable=True)
-
-
-class CategoryModel(BaseModelAuto):
-    """外部キー参照用のカテゴリモデル"""
-    __tablename__ = 'categories'
-
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class SensitiveFKModel(BaseModelAuto):
@@ -44,16 +38,6 @@ class SensitiveFKModel(BaseModelAuto):
             'description': '所有者ID（システム設定）'
         }
     )
-
-
-class UserModel(BaseModelAuto):
-    """外部キー参照用のユーザーモデル"""
-    # Note: repom の元テストは 'users' を使っていたが、fast-domain の
-    # tests/fixtures/test_models/user.py が同名テーブルを別スキーマで
-    # 定義しているため、共有 MetaData での衝突を避けて別名にしている。
-    __tablename__ = 'repom_response_users'
-
-    username: Mapped[str] = mapped_column(String(100), nullable=False)
 
 
 class ExplicitExcludeModel(BaseModelAuto):

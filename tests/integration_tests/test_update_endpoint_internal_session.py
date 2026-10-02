@@ -3,12 +3,6 @@
 This test module validates whether update_endpoint correctly persists
 data to the database when using internal session mode (no session parameter).
 
-Issue Context:
-- fast-domain-internal-session-tracking.md reports that internal session
-  mode fails to persist changes to the database
-- state.modified becomes False after update_model_fields()
-- External session mode (with session parameter) works correctly
-
 Test Strategy:
 - Uses the real database for internal session tests
 - Uses db_test fixture for external session tests
@@ -25,7 +19,8 @@ from typing import Optional
 from uuid import uuid4
 
 import pytest
-from fastapi import APIRouter, HTTPException
+import pytest_asyncio
+from fastapi import HTTPException
 from pydantic import BaseModel
 from repom import AsyncBaseRepository
 from repom.database import (
@@ -64,66 +59,93 @@ class AsyncAssetItemTagRepository(AsyncBaseRepository[AssetItemTagModel]):
     pass
 
 
-# Create test router
-router = APIRouter()
+@pytest.fixture
+def create_shared_user():
+    user_ids = []
+
+    def create_user(**values):
+        with get_reusable_sync_transaction() as session:
+            user = User(**values)
+            session.add(user)
+            session.flush()
+            user_id = user.id
+            user_ids.append(user_id)
+        return user_id
+
+    yield create_user
+
+    if user_ids:
+        with get_reusable_sync_transaction() as session:
+            users = session.query(User).filter(User.id.in_(user_ids)).all()
+            for user in users:
+                session.delete(user)
+
+
+@pytest.fixture
+def cleanup_sync_asset_tags():
+    tag_ids = []
+    yield tag_ids.extend
+
+    if tag_ids:
+        with get_reusable_sync_transaction() as session:
+            tags = session.query(AssetItemTagModel).filter(
+                AssetItemTagModel.id.in_(tag_ids)
+            ).all()
+            for tag in tags:
+                session.delete(tag)
+
+
+@pytest_asyncio.fixture
+async def cleanup_async_asset_tags():
+    tag_ids = []
+    yield tag_ids.extend
+
+    if tag_ids:
+        async with get_reusable_async_session() as session:
+            for tag_id in tag_ids:
+                tag = await session.get(AssetItemTagModel, tag_id)
+                if tag is not None:
+                    await session.delete(tag)
+            await session.commit()
 
 
 class TestUpdateEndpointInternalSession:
     """Tests for update_endpoint with internal session mode."""
 
-    def test_internal_session_persists_changes(self):
+    def test_internal_session_persists_changes(self, create_shared_user):
         """Test that internal session mode persists changes to database.
 
-        This test verifies the issue reported in fast-domain-internal-session-tracking.md:
         - Create a user in the shared database (not db_test)
         - Update via endpoint WITHOUT session parameter (internal session)
         - Verify changes are persisted in database
 
         Note: We use the public transaction helper to write to the shared database.
         """
-        user_id = None
+        user_id = create_shared_user(
+            name="Original Name",
+            email="original@example.com",
+        )
 
-        # Create the initial user in the shared database used by the internal session.
-        with get_reusable_sync_transaction() as session:
-            user = User(name="Original Name", email="original@example.com")
-            session.add(user)
-            session.flush()  # Flush to get ID
-            user_id = user.id
-            # Transaction will auto-commit on exit
+        @update_endpoint(UserRepository, lookup_field="id")
+        def update_user_internal(
+            user_id: int,
+            payload: UserUpdate,
+        ):
+            """Update user with internal session (no session param)"""
+            pass
 
-        try:
-            # Define endpoint WITHOUT session parameter (internal session mode)
-            @update_endpoint(UserRepository, lookup_field="id")
-            def update_user_internal(
-                user_id: int,
-                payload: UserUpdate,
-            ):
-                """Update user with internal session (no session param)"""
-                pass
+        update_payload = UserUpdate(name="Updated Name", email="updated@example.com")
+        result = update_user_internal(user_id=user_id, payload=update_payload)
 
-            # Execute update
-            update_payload = UserUpdate(name="Updated Name", email="updated@example.com")
-            result = update_user_internal(user_id=user_id, payload=update_payload)
+        assert result["item"]["name"] == "Updated Name"
+        assert result["item"]["email"] == "updated@example.com"
 
-            # Verify result contains updated data
-            assert result["item"]["name"] == "Updated Name"
-            assert result["item"]["email"] == "updated@example.com"
+        with get_reusable_sync_session() as session:
+            persisted_user = session.query(User).filter_by(id=user_id).first()
 
-            # ⭐ Critical: Verify changes are ACTUALLY persisted in database
-            with get_reusable_sync_session() as session:
-                persisted_user = session.query(User).filter_by(id=user_id).first()
-
-                # 🔍 THIS IS THE KEY TEST: Are changes actually in the database?
-                assert persisted_user is not None, "User should exist in database"
-                assert persisted_user.name == "Updated Name", f"Name should be persisted, but got: {persisted_user.name}"
-                assert persisted_user.email == "updated@example.com", f"Email should be persisted, but got: {persisted_user.email}"
-        finally:
-            # Cleanup
-            if user_id is not None:
-                with get_reusable_sync_transaction() as session:
-                    user = session.query(User).filter_by(id=user_id).first()
-                    if user:
-                        session.delete(user)
+            assert persisted_user is not None, "User should exist in database"
+            assert persisted_user.name == "Updated Name", f"Name should be persisted, but got: {persisted_user.name}"
+            assert persisted_user.email == "updated@example.com", f"Email should be persisted, but got: {persisted_user.email}"
 
     def test_external_session_persists_changes(self, db_test):
         """Test that external session mode persists changes to database.
@@ -165,7 +187,9 @@ class TestUpdateEndpointInternalSession:
         assert persisted_user.name == "Updated Name External"
         assert persisted_user.email == "updated.ext@example.com"
 
-    def test_external_session_duplicate_unique_value_returns_400_and_preserves_row(self):
+    def test_external_session_duplicate_unique_value_returns_400_and_preserves_row(
+        self, cleanup_sync_asset_tags
+    ):
         suffix = uuid4().hex
         existing = AssetItemTagModel(name=f"existing-{suffix}")
         target = AssetItemTagModel(name=f"target-{suffix}")
@@ -174,6 +198,7 @@ class TestUpdateEndpointInternalSession:
             session.commit()
             target_id = target.id
             existing_id = existing.id
+        cleanup_sync_asset_tags((target_id, existing_id))
 
         @update_endpoint(
             SyncAssetItemTagRepository,
@@ -195,15 +220,9 @@ class TestUpdateEndpointInternalSession:
 
         assert exc_info.value.status_code == 400
         assert exc_info.value.detail == "AssetItemTagModel with this name already exists"
-        with get_reusable_sync_session() as session:
-            persisted_target = session.get(AssetItemTagModel, target_id)
-            session.delete(persisted_target)
-            session.delete(session.get(AssetItemTagModel, existing_id))
-            session.commit()
 
-    @pytest.mark.asyncio
     async def test_async_external_session_duplicate_unique_value_returns_400_and_preserves_row(
-        self,
+        self, cleanup_async_asset_tags
     ):
         async_engine = await _db_manager.get_async_engine()
         async with async_engine.begin() as connection:
@@ -217,6 +236,7 @@ class TestUpdateEndpointInternalSession:
             await session.commit()
             target_id = target.id
             existing_id = existing.id
+        cleanup_async_asset_tags((target_id, existing_id))
 
         @update_endpoint(
             AsyncAssetItemTagRepository,
@@ -238,25 +258,12 @@ class TestUpdateEndpointInternalSession:
 
         assert exc_info.value.status_code == 400
         assert exc_info.value.detail == "AssetItemTagModel with this name already exists"
-        async with get_reusable_async_session() as session:
-            persisted_target = await session.get(AssetItemTagModel, target_id)
-            await session.delete(persisted_target)
-            persisted_existing = await session.get(AssetItemTagModel, existing_id)
-            await session.delete(persisted_existing)
-            await session.commit()
-
-    def test_internal_session_with_result_param(self):
+    def test_internal_session_with_result_param(self, create_shared_user):
         """Test internal session with Optional Result Pattern.
 
         This tests whether using _updated_result parameter affects persistence.
         """
-        # Create initial user
-        with get_reusable_sync_transaction() as session:
-            user = User(name="Original", email="original@example.com")
-            session.add(user)
-            session.flush()  # Flush to get ID before commit
-            user_id = user.id
-            # Transaction will auto-commit on exit
+        user_id = create_shared_user(name="Original", email="original@example.com")
 
         # Define endpoint with _updated_result
         @update_endpoint(UserRepository, lookup_field="id")
@@ -285,22 +292,10 @@ class TestUpdateEndpointInternalSession:
             assert persisted_user.name == "Updated With Result"
             assert persisted_user.email == "result@example.com"
 
-        # Cleanup
-        with get_reusable_sync_transaction() as session:
-            user = session.query(User).filter_by(id=user_id).first()
-            session.delete(user)
-            session.commit()
-
-    def test_internal_session_partial_update(self):
+    def test_internal_session_partial_update(self, create_shared_user):
         """Test partial update (only one field) with internal session."""
-        # Create initial user
-        with get_reusable_sync_transaction() as session:
-            user = User(name="Partial Test", email="partial@example.com")
-            session.add(user)
-            session.flush()  # Flush to get ID before commit
-            user_id = user.id
-            original_email = user.email
-            # Transaction will auto-commit on exit
+        original_email = "partial@example.com"
+        user_id = create_shared_user(name="Partial Test", email=original_email)
 
         @update_endpoint(UserRepository, lookup_field="id")
         def update_user_partial(
@@ -319,9 +314,3 @@ class TestUpdateEndpointInternalSession:
 
             assert persisted_user.name == "Only Name Changed"
             assert persisted_user.email == original_email  # Should remain unchanged
-
-        # Cleanup
-        with get_reusable_sync_transaction() as session:
-            user = session.query(User).filter_by(id=user_id).first()
-            session.delete(user)
-            session.commit()
