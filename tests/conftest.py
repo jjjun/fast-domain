@@ -67,7 +67,8 @@ def block_external_network(request, monkeypatch):
         return original_getaddrinfo(host, *args, **kwargs)
 
     def check_socket_address(sock, address):
-        if sock.family == socket.AF_UNIX:
+        # socket.AF_UNIX is not defined on Windows.
+        if sock.family == getattr(socket, "AF_UNIX", None):
             return
         host = address[0] if isinstance(address, tuple) and address else address
         check_host(host)
