@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
-import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from repom.database import get_async_db_session, get_db_session
 from sqlalchemy.orm import Session
@@ -312,24 +311,17 @@ class TestAuthClientFactory:
 class TestAuthApiClient:
     """Tests for auth_api_client fixture."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="shipped auth_api_client fixture does not match its registration example in src/fast_domain/testing/auth.py",
-    )
     def test_auth_api_client_doc_examples(self, auth_api_client):
         registration = auth_api_client.post(
             "/auth/register",
             json={
                 "email": "fixture-example@example.com",
                 "password": "password123",
+                "display_name": "Fixture Example",
             },
         )
         assert registration.status_code == 201
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="shipped auth_api_client fixture does not match its create_test_user_with_role example in src/fast_domain/testing/auth.py",
-    )
     def test_auth_api_client_create_test_user_doc_example(self, auth_api_client):
         auth_data = create_test_user_with_role(auth_api_client)
 

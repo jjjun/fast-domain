@@ -47,7 +47,7 @@ def create_test_client(
         app: FastAPI application instance.
         db_session: Test database session (typically repom's ``db_test``).
         session_dependency: Dependency function to override. Defaults to
-            ``repom.session.get_db_session``.
+            ``repom.database.get_db_session``.
 
     Returns:
         Configured ``TestClient`` instance.

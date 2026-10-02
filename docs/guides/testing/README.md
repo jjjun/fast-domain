@@ -119,8 +119,9 @@ On teardown the factory clears the dependency overrides it installed and
 restores `config.auth` to the value it had when the fixture started.
 
 `auth_api_client` builds a bare `FastAPI()` app with only the auth router, not
-the default `fast_domain.app`; use `auth_client_factory` with your own app to
-test other routers.
+the default `fast_domain.app`, and enables user registration for its test app
+so its documented registration and user-creation examples work. Use
+`auth_client_factory` with your own app to test other routers.
 
 Helper functions:
 

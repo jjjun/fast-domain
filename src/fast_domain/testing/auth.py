@@ -219,31 +219,23 @@ def create_auth_test_client(
     # Override get_async_db_session for async business logic endpoints
     # Note: async_db_session is always provided (required parameter)
     # so we always override get_async_db_session
-    try:
-        from repom.database import get_async_db_session
+    from repom.database import get_async_db_session
 
-        async def override_get_async_db_session():
-            yield async_db_session
+    async def override_get_async_db_session():
+        yield async_db_session
 
-        app.dependency_overrides[get_async_db_session] = override_get_async_db_session
-    except ImportError:
-        # repom is not installed; skip async session override
-        pass
+    app.dependency_overrides[get_async_db_session] = override_get_async_db_session
 
     # Override get_db_session if sync_db_session is provided
     # This is essential for sync/async mixed environments (e.g., SQLite)
     # to avoid "database is locked" errors
     if sync_db_session is not None:
-        try:
-            from repom.database import get_db_session
+        from repom.database import get_db_session
 
-            def override_get_db_session():
-                yield sync_db_session
+        def override_get_db_session():
+            yield sync_db_session
 
-            app.dependency_overrides[get_db_session] = override_get_db_session
-        except ImportError:
-            # repom is not installed; skip sync session override
-            pass
+        app.dependency_overrides[get_db_session] = override_get_db_session
 
         if transaction_dependency is not None:
             def override_get_db_transaction():
@@ -262,11 +254,12 @@ def _clear_auth_overrides(
     extra_dependencies: Optional[list[GenericDependency]] = None,
 ) -> None:
     """Clear authentication-related dependency overrides and config."""
+    from repom.database import get_async_db_session, get_db_session
+
+    from fast_domain.auth.manager import get_user_db
     from fast_domain.config import config
 
     try:
-        # Clear get_user_db override
-        from fast_domain.auth.manager import get_user_db
         if app.dependency_overrides.get(get_user_db):
             del app.dependency_overrides[get_user_db]
     except Exception:
@@ -275,20 +268,18 @@ def _clear_auth_overrides(
 
     # Clear get_async_db_session override if it was set
     try:
-        from repom.database import get_async_db_session
         if app.dependency_overrides.get(get_async_db_session):
             del app.dependency_overrides[get_async_db_session]
-    except (ImportError, Exception):
-        # repom not installed or other error; safe to ignore
+    except Exception:
+        # Clearing overrides should never break tests
         pass
 
     # Clear get_db_session override if it was set
     try:
-        from repom.database import get_db_session
         if app.dependency_overrides.get(get_db_session):
             del app.dependency_overrides[get_db_session]
-    except (ImportError, Exception):
-        # repom not installed or other error; safe to ignore
+    except Exception:
+        # Clearing overrides should never break tests
         pass
 
     for dependency in extra_dependencies or []:
@@ -399,10 +390,10 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
     """Pytest fixture: Authenticated ``TestClient`` for a bare auth-only app.
 
     This is the most convenient fixture for authenticated testing. It enables
-    authentication and builds a bare ``FastAPI()`` app that includes only the
-    auth router; it does not use the default ``fast_domain.app`` or
-    ``config.router_paths``. Use ``auth_client_factory`` with your own app to
-    test other routers.
+    authentication and user registration, then builds a bare ``FastAPI()`` app
+    that includes only the auth router; it does not use the default
+    ``fast_domain.app`` or ``config.router_paths``. Use ``auth_client_factory``
+    with your own app to test other routers.
 
     Args:
         async_db_test: Async test database session (auto-provided by pytest).
@@ -418,7 +409,8 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
                 "/auth/register",
                 json={
                     "email": "test@example.com",
-                    "password": "password123"
+                    "password": "password123",
+                    "display_name": "Test User",
                 }
             )
             assert response.status_code == 201
@@ -442,6 +434,7 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
 
     # Enable auth before creating app
     config.auth.enable = True
+    config.auth.allow_user_registration = True
 
     # Create app and manually include auth routes
     app = FastAPI()
@@ -452,4 +445,7 @@ def auth_api_client(async_db_test: AsyncSession, auth_client_factory):  # type: 
     auth_router = create_auth_router()
     app.include_router(auth_router)
 
-    return auth_client_factory(app)
+    return auth_client_factory(
+        app,
+        auth_config={"allow_user_registration": True},
+    )

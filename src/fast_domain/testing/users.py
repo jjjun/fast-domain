@@ -286,17 +286,15 @@ async def create_db_test_users(
     email_domain: str = "test.com",
     tenant: Optional[str] = None,
 ) -> list:
-    """Repository から参照可能なテストユーザーを作成
+    """非同期セッションにテストユーザーを作成
 
-    この関数で作成されたユーザーは、Repository の db_test セッションから
-    正しく参照できます。
-
-    `create_test_user_with_role()` は API リクエスト経由でユーザーを作成するため、
-    別のセッションで処理され、Repository からは参照できません。
-    Repository から User を参照する必要がある場合は、この関数を使用してください。
+    認証ルートが使う async_db_test セッションにユーザーを作成します。
+    db_test は別のデータベースなので、sync セッションを使う route からは
+    このユーザーを参照できません。認証ルートでログインするユーザーは
+    async_db_test に作成してください。
 
     Args:
-        session: 非同期DBセッション（async_db_test）
+        session: 非同期DBセッション（通常は async_db_test）
         count: 作成するユーザー数（デフォルト: 3）
         role: ユーザーロール（デフォルト: "user"）
         password: パスワード（デフォルト: "password123"）
@@ -315,21 +313,15 @@ async def create_db_test_users(
 
             @pytest_asyncio.fixture
             async def test_users(async_db_test):
-                '''Repository から参照可能な3人のテストユーザー'''
                 return await create_db_test_users(async_db_test)
 
-            @pytest.mark.asyncio
-            async def test_user_relationship(test_users, db_test):
-                '''User との関連をテスト'''
-                from your_project.repositories import UserStatusRepository
-
-                repo = UserStatusRepository(db_test)
-                statuses = repo.find_with_user()
-
-                # ✅ user が正しく取得できる
-                for status in statuses:
-                    assert status.user is not None
-                    assert status.user.email.endswith("@test.com")
+            def test_login_with_created_user(auth_api_client, test_users):
+                user = test_users[0]
+                response = auth_api_client.post(
+                    "/auth/login",
+                    data={"username": user.email, "password": "password123"},
+                )
+                assert response.status_code == 200
 
         カスタマイズ例::
 
@@ -353,12 +345,13 @@ async def create_db_test_users(
                 )
 
     Note:
-        - API エンドポイントのテストには `create_test_user_with_role()` を使用
-        - Repository から User 参照が必要な場合にこの関数を使用
+        - 認証ルートでログインするユーザーは async_db_test に作成
+        - sync の db_test に作成したユーザーは認証ルートからログインできません
         - 詳細は docs/guides/testing/README.md を参照
 
     See Also:
-        - create_test_user_with_role: API テスト用のユーザー作成
+        - create_db_test_users_sync: sync セッション用のユーザー作成
+        - create_test_user_with_role: API 経由のユーザー登録とログイン
         - authenticated_request: 認証付きリクエストの実行
     """
     try:
@@ -417,11 +410,12 @@ def create_db_test_users_sync(
     email_domain: str = "test.com",
     tenant: Optional[str] = None,
 ) -> list:
-    """Repository から参照可能なテストユーザーを作成（同期版）
+    """sync セッションにテストユーザーを作成（同期版）
 
-    auth_client_factory と組み合わせて使用する場合はこの関数を使用してください。
-    sync session でユーザーを作成するため、auth_client_factory の
-    ビジネスロジック用セッション (db_test) と同一トランザクション内で動作します。
+    sync の db_test セッションにユーザーを作成します。認証ルートは
+    async_db_test を使うため、この関数で作成したユーザーはログインできません。
+    認証ルートでログインするユーザーは、create_db_test_users() を
+    async_db_test に対して使用してください。
 
     Args:
         session: 同期DBセッション（db_test）
@@ -439,19 +433,17 @@ def create_db_test_users_sync(
         ImportError: fast_domain.auth が利用できない場合
 
     Examples:
-        基本的な使用方法（auth_client_factory と互換）::
+        sync repository 用ユーザーの作成::
 
             @pytest.fixture
-            def test_users(db_test):
-                '''auth_client_factory と互換性のあるテストユーザー'''
+            def sync_users(db_test):
                 return create_db_test_users_sync(db_test, count=3)
 
-            def test_user_relationship(auth_api_client, test_users, sample_video):
-                '''Sync session で全データを作成'''
-                response = auth_api_client.get(
-                    f"/videos/{sample_video.id}/user_statuses"
-                )
-                assert response.status_code == 200  # ✅ 正常動作
+            def test_user_is_in_sync_session(db_test, sync_users):
+                from fast_domain.auth.models import User
+
+                user = sync_users[0]
+                assert db_test.get(User, user.id) is user
 
         カスタマイズ例::
 
@@ -475,13 +467,14 @@ def create_db_test_users_sync(
                 )
 
     Note:
-        - **auth_client_factory と組み合わせる場合はこの関数を使用**
-        - auth_client_factory_async と組み合わせる場合は create_db_test_users() を使用
+        - 認証ルートでログインするユーザーの作成には使用しない
+        - sync route 用のユーザーは db_test に、この関数で作成
+        - 認証ルート用のユーザーは async_db_test に create_db_test_users() で作成
         - 詳細は docs/guides/testing/README.md と docs/guides/testing/async_testing.md を参照
 
     See Also:
-        - create_db_test_users: Async 版（auth_client_factory_async 用）
-        - create_test_user_with_role: API テスト用のユーザー作成
+        - create_db_test_users: Async 版（認証ルートでログインするユーザー用）
+        - create_test_user_with_role: API 経由のユーザー登録とログイン
     """
     try:
         from fast_domain.auth.manager import get_password_helper
