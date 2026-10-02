@@ -4,6 +4,7 @@ import threading
 import time
 from contextlib import contextmanager
 from hashlib import sha256
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -11,6 +12,7 @@ import repom.database
 from sqlalchemy.exc import OperationalError
 
 from fast_domain.errorlog.capture import ErrorLogCapture
+from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.errorlog.models import ErrorLog
 
 
@@ -43,6 +45,32 @@ def test_capture_request_exception_enqueues_sanitized_payload(monkeypatch):
     assert payload["request_id"] == "request-id"
     assert payload["message"] == "password=[REDACTED]"
     assert "plain" not in payload["traceback"]
+
+
+def test_capture_payload_building_handles_repeated_incomplete_secret_prefixes(monkeypatch):
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(ErrorLogConfig())
+    text = "x-" * (256 * 1024 // 2)
+
+    try:
+        started = perf_counter()
+        payload = capture._payload(
+            source="internal",
+            kind="error",
+            method=None,
+            path=None,
+            status_code=None,
+            error_type="RuntimeError",
+            message=text,
+            tb=None,
+            request_id=None,
+        )
+        elapsed = perf_counter() - started
+    finally:
+        capture.stop()
+
+    assert payload["message"] == text
+    assert elapsed < 2
 
 
 def test_capture_prunes_expired_dedup_entries(monkeypatch):

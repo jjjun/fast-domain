@@ -1,6 +1,13 @@
 from time import perf_counter
 
-from fast_domain.redaction import redact_sensitive_text, sanitize_traceback
+import pytest
+
+from fast_domain.errorlog.config import ErrorLogConfig
+from fast_domain.redaction import (
+    DEFAULT_SECRET_KEY_PATTERN,
+    redact_sensitive_text,
+    sanitize_traceback,
+)
 
 
 def test_redact_sensitive_text_masks_headers_keys_and_private_keys(monkeypatch):
@@ -19,6 +26,52 @@ def test_redact_sensitive_text_masks_headers_keys_and_private_keys(monkeypatch):
     assert "plain-text" not in redacted
     assert "environment-secret" not in redacted
     assert "BEGIN PRIVATE KEY" not in redacted
+
+
+def test_redact_sensitive_text_preserves_secret_header_key_outputs():
+    assert redact_sensitive_text("X-Api-Key: v") == "X-Api-Key: [REDACTED]"
+    assert redact_sensitive_text("x-auth-token=v") == "x-auth-token=[REDACTED]"
+    assert redact_sensitive_text("my-x-secret: v") == "my-x-secret: [REDACTED]"
+    assert redact_sensitive_text("my-x-custom-key: v") == "my-x-custom-key: [REDACTED]"
+    assert redact_sensitive_text("ax-key=1") == "ax-key=[REDACTED]"
+    assert redact_sensitive_text("foo_x-key: v") == "foo_x-key: [REDACTED]"
+    assert redact_sensitive_text("9x-key:v") == "9x-key:[REDACTED]"
+    assert redact_sensitive_text("-----X-KEY=value") == "-----X-KEY=[REDACTED]"
+    assert redact_sensitive_text("api_key=v") == "api_key=[REDACTED]"
+
+
+def test_errorlog_secret_key_pattern_uses_redaction_default():
+    assert ErrorLogConfig().secret_key_pattern == DEFAULT_SECRET_KEY_PATTERN
+
+
+def test_redact_sensitive_text_handles_explicit_default_secret_pattern_quickly():
+    text = "x-" * (256 * 1024 // 2)
+    settings_pattern = ErrorLogConfig().secret_key_pattern
+    started = perf_counter()
+
+    redacted = redact_sensitive_text(
+        text,
+        secret_key_pattern=settings_pattern,
+        extra_patterns=(),
+        environment_secret_keys=(),
+    )
+
+    assert redacted == text
+    assert perf_counter() - started < 2
+
+
+def test_redact_sensitive_text_preserves_complete_and_incomplete_pem_outputs():
+    complete = "before\n-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----\nafter"
+    incomplete = "before\n-----BEGIN PRIVATE KEY-----\nsecret"
+
+    assert redact_sensitive_text(complete) == "before\n[REDACTED PEM]\nafter"
+    assert redact_sensitive_text(incomplete) == incomplete
+
+
+def test_redact_sensitive_text_preserves_exact_sql_block_output():
+    assert redact_sensitive_text("prefix [SQL: SELECT 1]") == "prefix [SQL: REDACTED]"
+    assert redact_sensitive_text("[parameters: {'bio': 'see [1]', 'secret': 'value'}]") == "[parameters: REDACTED]"
+    assert redact_sensitive_text("prefix [SQL: SELECT 1]\r\nnext") == "prefix [SQL: REDACTED]\r\nnext"
 
 
 def test_sanitize_traceback_truncates_after_redaction():
@@ -111,3 +164,71 @@ def test_redact_sensitive_text_handles_long_unbroken_runs_quickly():
     assert redact_sensitive_text(text + "@") == text + "@"
 
     assert perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param(
+            "repeated x prefixes",
+            "x-" * (64 * 1024 // 2),
+            id="repeated-x-prefixes",
+        ),
+        pytest.param(
+            "repeated incomplete PEM headers",
+            "-----BEGIN KEY-----" * (256 * 1024 // 19),
+            id="repeated-incomplete-pem-headers",
+        ),
+        pytest.param(
+            "repeated SQL tokens on one line",
+            "[SQL:" * (256 * 1024 // 5),
+            id="repeated-sql-tokens-one-line",
+        ),
+        pytest.param(
+            "repeated parameters tokens on one line",
+            "[parameters:" * (256 * 1024 // 12),
+            id="repeated-parameters-tokens-one-line",
+        ),
+        pytest.param(
+            "long x prefix value",
+            "x-" + "a" * (64 * 1024),
+            id="long-x-prefix-value",
+        ),
+        pytest.param(
+            "repeated authorization headers",
+            "authorization " * (64 * 1024 // 14),
+            id="repeated-authorization-headers",
+        ),
+        pytest.param(
+            "long argon2 value",
+            "$argon2" + "a" * (64 * 1024),
+            id="long-argon2-value",
+        ),
+        pytest.param(
+            "repeated api key tokens",
+            "api_key" * (64 * 1024 // 7),
+            id="repeated-api-key-tokens",
+        ),
+        pytest.param(
+            "repeated incomplete email-like values",
+            "a@1" * (64 * 1024 // 3),
+            id="repeated-incomplete-email-values",
+        ),
+        pytest.param(
+            "repeated incomplete email domains",
+            "a@" + "b." * (64 * 1024 // 2),
+            id="repeated-incomplete-email-domains",
+        ),
+        pytest.param(
+            "repeated SQL tokens on separate lines",
+            "[SQL:\n" * (64 * 1024 // 6),
+            id="repeated-sql-tokens-separate-lines",
+        ),
+    ],
+)
+def test_redact_sensitive_text_handles_reported_scaling_inputs_quickly(name, text):
+    started = perf_counter()
+
+    redact_sensitive_text(text)
+
+    assert perf_counter() - started < 2, name

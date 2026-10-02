@@ -7,8 +7,9 @@ import re
 from collections.abc import Iterable
 
 MAX_STORED_TRACEBACK_CHARS = 8192
-_DEFAULT_SECRET_KEY_PATTERN = r"password|passwd|pwd|token|secret|api[_-]?key|x-[\w-]*(?:token|secret|key)"
-_PEM_PATTERN = re.compile(r"-----BEGIN [^-]*?(?:PRIVATE KEY|KEY)-----.*?-----END [^-]*?(?:PRIVATE KEY|KEY)-----", re.DOTALL)
+DEFAULT_SECRET_KEY_PATTERN = r"password|passwd|pwd|token|secret|api[_-]?key|(?<![\w-])(?=[\w-]*x-)[\w-]*(?:token|secret|key)"
+_PEM_BEGIN_PATTERN = re.compile(r"-----BEGIN [^-]*?(?:PRIVATE KEY|KEY)-----")
+_PEM_END_PATTERN = re.compile(r"-----END [^-]*?(?:PRIVATE KEY|KEY)-----")
 # Value-shaped rules: password hashes and email addresses carry no preceding "key: value"
 # marker (they surface bare inside SQLAlchemy [parameters: ...] blocks or a DETAIL line), so
 # they need dedicated patterns.
@@ -16,14 +17,50 @@ _ARGON2_HASH_PATTERN = re.compile(r"\$argon2[a-z0-9]*\$[^\s'\"]+")
 _BCRYPT_HASH_PATTERN = re.compile(r"\$2[aby]\$[^\s'\"]+")
 _SCRYPT_HASH_PATTERN = re.compile(r"\$scrypt\$[^\s'\"]+")
 _EMAIL_PATTERN = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-# SQLAlchemy renders each of these on its own line (see StatementError._sql_message), so
-# anchoring to end-of-line/end-of-string is safe. Anchoring here also matters for
-# correctness: a non-greedy "[parameters:.*?]" stops at the FIRST "]", so a bound value
+
+
+def _redact_pem_blocks(text: str) -> str:
+    parts: list[str] = []
+    cursor = 0
+    while begin := _PEM_BEGIN_PATTERN.search(text, cursor):
+        end = _PEM_END_PATTERN.search(text, begin.end())
+        if end is None:
+            break
+        parts.append(text[cursor : begin.start()])
+        parts.append("[REDACTED PEM]")
+        cursor = end.end()
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+# SQLAlchemy renders each block on its own line (see StatementError._sql_message), so
+# each line can be checked once for an opener and a closing bracket. The final bracket is
+# used because a non-greedy "[parameters:.*?]" stops at the FIRST "]", so a bound value
 # containing a literal "]" (or a "[REDACTED]" injected by an earlier substitution) would
-# truncate the match and leave the rest of the block unredacted. These two patterns are
-# therefore applied before any other substitution runs.
-_SQL_STATEMENT_BLOCK_PATTERN = re.compile(r"\[SQL:.*\](?=\r?\n|\Z)")
-_SQL_PARAMETERS_BLOCK_PATTERN = re.compile(r"\[parameters:.*\](?=\r?\n|\Z)")
+# truncate the match and leave the rest of the block unredacted. Apply these blocks
+# before keyword and value substitutions run.
+def _redact_sql_blocks(text: str, opening_token: str, replacement: str) -> str:
+    parts: list[str] = []
+    line_start = 0
+    while line_start < len(text):
+        newline = text.find("\n", line_start)
+        line_end = len(text) if newline == -1 else newline
+        line = text[line_start:line_end]
+        content_end = len(line)
+        if newline != -1 and line.endswith("\r"):
+            content_end -= 1
+        opening = line.find(opening_token)
+        if opening >= 0 and content_end > 0 and line[content_end - 1] == "]":
+            parts.append(line[:opening])
+            parts.append(replacement)
+            parts.append(line[content_end:])
+        else:
+            parts.append(line)
+        if newline == -1:
+            break
+        parts.append("\n")
+        line_start = newline + 1
+    return "".join(parts)
 
 
 def redact_sensitive_text(
@@ -41,12 +78,13 @@ def redact_sensitive_text(
             settings = config.errorlog
         except Exception:
             settings = None
-        secret_key_pattern = secret_key_pattern or getattr(settings, "secret_key_pattern", _DEFAULT_SECRET_KEY_PATTERN)
+        if not secret_key_pattern:
+            secret_key_pattern = getattr(settings, "secret_key_pattern", DEFAULT_SECRET_KEY_PATTERN)
         extra_patterns = extra_patterns if extra_patterns is not None else getattr(settings, "redact_patterns", ())
         environment_secret_keys = environment_secret_keys if environment_secret_keys is not None else getattr(settings, "environment_secret_keys", ())
-    redacted = _PEM_PATTERN.sub("[REDACTED PEM]", text)
-    redacted = _SQL_STATEMENT_BLOCK_PATTERN.sub("[SQL: REDACTED]", redacted)
-    redacted = _SQL_PARAMETERS_BLOCK_PATTERN.sub("[parameters: REDACTED]", redacted)
+    redacted = _redact_pem_blocks(text)
+    redacted = _redact_sql_blocks(redacted, "[SQL:", "[SQL: REDACTED]")
+    redacted = _redact_sql_blocks(redacted, "[parameters:", "[parameters: REDACTED]")
     redacted = re.sub(
         r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\r\n]+)",
         r"\1\2[REDACTED]",

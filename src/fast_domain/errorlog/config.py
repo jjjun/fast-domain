@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from fast_domain.redaction import DEFAULT_SECRET_KEY_PATTERN
+
 
 @dataclass
 class ErrorLogConfig:
@@ -14,6 +16,6 @@ class ErrorLogConfig:
     dedup_key_strategy: str = "message"
     dedup_max_entries: int = 1000
     capture_logger_prefixes: list[str] = field(default_factory=lambda: ["fast_domain"])
-    secret_key_pattern: str = "password|passwd|pwd|token|secret|api[_-]?key|x-[\\w-]*(?:token|secret|key)"
+    secret_key_pattern: str = DEFAULT_SECRET_KEY_PATTERN
     redact_patterns: list[str] = field(default_factory=list)
     environment_secret_keys: list[str] = field(default_factory=list)
