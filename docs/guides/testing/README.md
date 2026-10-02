@@ -218,6 +218,11 @@ uv run ruff check src tests --no-cache
 uv run pytest
 ```
 
+CI runs this job on both `ubuntu-latest` and `windows-latest`. A test that
+asserts POSIX-only behavior (file modes, signals) must carry
+`pytest.mark.skipif(os.name == "nt", reason=...)`; a Windows-only test uses
+`skipif(os.name != "nt", ...)`.
+
 ## Common Commands
 
 Fast local runs (no coverage, no `htmlcov`):
