@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+import pytest
 from repom.config import RepomConfig
 from repom.postgres.config import PgAdminConfig, PostgresConfig
 from repom.redis.config import RedisConfig
@@ -59,6 +60,20 @@ def _statuses(results):
     return {result.label: result.status for result in results}
 
 
+@pytest.fixture
+def set_auth_config(monkeypatch):
+    def _set_auth_config(auth, *, data_path=None):
+        config_stub = SimpleNamespace(auth=auth)
+        if data_path is not None:
+            config_stub.data_path = data_path
+        monkeypatch.setattr(
+            "fast_domain.security_check.checks.auth.fast_domain_config",
+            config_stub,
+        )
+
+    return _set_auth_config
+
+
 def test_ai_mcp_check_reports_production_failure(monkeypatch):
     monkeypatch.setattr(
         "fast_domain.security_check.checks.ai.fast_domain_config",
@@ -82,12 +97,9 @@ def test_fast_domain_checks_skip_outside_production(monkeypatch):
     assert check_auth_flags(_context(is_prod=False)) == []
 
 
-def test_auth_checks_reuse_production_safety_validation(monkeypatch):
+def test_auth_checks_reuse_production_safety_validation(monkeypatch, set_auth_config):
     auth = AuthConfig(enable=True, secret_key=None)
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_production_safety(_context())
 
@@ -95,16 +107,13 @@ def test_auth_checks_reuse_production_safety_validation(monkeypatch):
     assert "secret_key" in results[0].detail
 
 
-def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch):
+def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=False,
         cookie_secure=False,
         allow_user_registration=True,
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     statuses = _statuses(check_auth_flags(_context()))
 
@@ -114,7 +123,7 @@ def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch):
     assert statuses["google signup profiles"] == "PASS"
 
 
-def test_auth_flags_skip_when_auth_extra_is_unavailable(monkeypatch):
+def test_auth_flags_skip_when_auth_extra_is_unavailable(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=False,
         secret_key="prod-secret",
@@ -122,10 +131,7 @@ def test_auth_flags_skip_when_auth_extra_is_unavailable(monkeypatch):
         private_key="private-key",
         public_key="public-key",
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth.extra_is_available",
         lambda _extra: False,
@@ -148,7 +154,7 @@ def test_auth_flags_skip_when_auth_extra_is_unavailable(monkeypatch):
     ]
 
 
-def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch):
+def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch, set_auth_config):
     """A tenant_mounts-only registration issue must not fail the global label (#369)."""
     auth = AuthConfig(
         enable=True,
@@ -159,17 +165,14 @@ def test_auth_flags_registration_label_only_reflects_the_global_flag(monkeypatch
             TenantMount(tenant="a", base_path="/a/auth", allow_user_registration=True),
         ],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     statuses = _statuses(check_auth_flags(_context()))
 
     assert statuses["allow_user_registration is False"] == "PASS"
 
 
-def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch):
+def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
@@ -177,10 +180,7 @@ def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch):
         allow_user_registration=True,
         allow_user_registration_in_production=True,
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_flags(_context())
 
@@ -190,7 +190,7 @@ def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch):
     assert all(result.label != "allow_user_registration is False" for result in results)
 
 
-def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch):
+def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch, set_auth_config):
     """A samesite=none-only cookie issue must not fail the production-secure label (#369)."""
     auth = AuthConfig(
         enable=True,
@@ -200,10 +200,7 @@ def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkey
         cookie_secure=False,
         allow_user_registration=False,
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
     ctx = SecurityCheckContext(exec_env=None, is_prod=True, root_path=Path.cwd())
 
     statuses = _statuses(check_auth_flags(ctx))
@@ -211,7 +208,7 @@ def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkey
     assert statuses["auth.cookie_secure is True"] == "PASS"
 
 
-def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
+def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch, set_auth_config):
     path = "/auth/google/id-token"
     auth = AuthConfig(
         enable=True,
@@ -226,10 +223,7 @@ def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
             ),
         ],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_flags(_context())
     statuses = _statuses(results)
@@ -242,7 +236,7 @@ def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch):
     assert "visitor" in signup_result.detail
 
 
-def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
+def test_auth_flags_enumerate_google_signup_profiles(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
@@ -256,10 +250,7 @@ def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
             ),
         ],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_flags(_context())
     profile_result = next(
@@ -274,35 +265,29 @@ def test_auth_flags_enumerate_google_signup_profiles(monkeypatch):
     assert "product-user" in profile_result.detail
 
 
-def test_auth_tenant_mounts_check_passes_with_no_mounts_configured(monkeypatch):
+def test_auth_tenant_mounts_check_passes_with_no_mounts_configured(monkeypatch, set_auth_config):
     auth = AuthConfig(enable=True, secret_key="prod-secret")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_tenant_mounts(_context())
 
     assert results == [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
 
 
-def test_auth_tenant_mounts_check_passes_when_mounts_are_isolated(monkeypatch):
+def test_auth_tenant_mounts_check_passes_when_mounts_are_isolated(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
         tenant_mounts=[TenantMount(tenant="a", base_path="/a/auth")],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_tenant_mounts(_context())
 
     assert results == [pass_result(AUTH_TENANT_MOUNTS_LABEL)]
 
 
-def test_auth_tenant_mounts_check_warns_outside_production_on_duplicate_audience(monkeypatch):
+def test_auth_tenant_mounts_check_warns_outside_production_on_duplicate_audience(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
@@ -311,10 +296,7 @@ def test_auth_tenant_mounts_check_warns_outside_production_on_duplicate_audience
             TenantMount(tenant="a", base_path="/a/auth", audience="shared-audience"),
         ],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_tenant_mounts(_context(is_prod=False))
 
@@ -322,7 +304,7 @@ def test_auth_tenant_mounts_check_warns_outside_production_on_duplicate_audience
     assert "pairwise disjoint" in results[0].detail
 
 
-def test_auth_tenant_mounts_check_fails_in_production_on_duplicate_cookie_name(monkeypatch):
+def test_auth_tenant_mounts_check_fails_in_production_on_duplicate_cookie_name(monkeypatch, set_auth_config):
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
@@ -331,10 +313,7 @@ def test_auth_tenant_mounts_check_fails_in_production_on_duplicate_cookie_name(m
             TenantMount(tenant="a", base_path="/a/auth", cookie_name="shared_cookie"),
         ],
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth),
-    )
+    set_auth_config(auth)
 
     results = check_auth_tenant_mounts(_context(is_prod=True))
 
@@ -342,12 +321,24 @@ def test_auth_tenant_mounts_check_fails_in_production_on_duplicate_cookie_name(m
     assert "cookie_name values must be unique" in results[0].detail
 
 
-def test_auth_key_files_check_skips_when_algorithm_is_not_asymmetric(monkeypatch):
-    auth = AuthConfig(enable=True, algorithm="HS256")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path="C:/tmp/does-not-matter"),
-    )
+@pytest.mark.parametrize(
+    "auth",
+    [
+        pytest.param(
+            AuthConfig(enable=True, algorithm="HS256"),
+            id="symmetric-algorithm",
+        ),
+        pytest.param(
+            AuthConfig(enable=False, algorithm="RS256"),
+            id="auth-disabled",
+        ),
+    ],
+)
+def test_auth_key_files_check_skips_when_auth_or_algorithm_disables_checks(
+    set_auth_config,
+    auth,
+):
+    set_auth_config(auth, data_path="C:/tmp/does-not-matter")
 
     results = check_auth_key_files(_context())
 
@@ -355,25 +346,9 @@ def test_auth_key_files_check_skips_when_algorithm_is_not_asymmetric(monkeypatch
     assert "skipped" in results[0].detail
 
 
-def test_auth_key_files_check_skips_when_auth_is_disabled(monkeypatch):
-    auth = AuthConfig(enable=False, algorithm="RS256")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path="C:/tmp/does-not-matter"),
-    )
-
-    results = check_auth_key_files(_context())
-
-    assert _statuses(results) == {"auth key files": "PASS"}
-    assert "skipped" in results[0].detail
-
-
-def test_auth_key_files_check_fails_on_missing_files_in_production(monkeypatch, tmp_path):
+def test_auth_key_files_check_fails_on_missing_files_in_production(monkeypatch, tmp_path, set_auth_config):
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context(is_prod=True))
 
@@ -382,13 +357,10 @@ def test_auth_key_files_check_fails_on_missing_files_in_production(monkeypatch, 
 
 
 def test_auth_key_files_check_warns_on_missing_files_outside_production(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context(is_prod=False))
 
@@ -398,7 +370,7 @@ def test_auth_key_files_check_warns_on_missing_files_outside_production(
 
 
 def test_auth_key_files_check_fails_on_bad_pem_header_outside_production(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     key_dir = tmp_path / "secrets" / "auth"
     key_dir.mkdir(parents=True)
@@ -406,10 +378,7 @@ def test_auth_key_files_check_fails_on_bad_pem_header_outside_production(
     (key_dir / "test-key-public.pem").write_text("-----BEGIN PUBLIC KEY-----\n")
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context(is_prod=False))
 
@@ -417,7 +386,7 @@ def test_auth_key_files_check_fails_on_bad_pem_header_outside_production(
 
 
 def test_auth_key_files_check_warns_when_keys_are_inline_and_files_are_missing(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     auth = AuthConfig(
         enable=True,
@@ -426,10 +395,7 @@ def test_auth_key_files_check_warns_when_keys_are_inline_and_files_are_missing(
         private_key="-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
         public_key="-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n",
     )
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
@@ -448,17 +414,14 @@ def _write_key_pair(tmp_path):
     return private_path, public_path
 
 
-def test_auth_key_files_check_fails_on_bad_pem_header(monkeypatch, tmp_path):
+def test_auth_key_files_check_fails_on_bad_pem_header(monkeypatch, tmp_path, set_auth_config):
     key_dir = tmp_path / "secrets" / "auth"
     key_dir.mkdir(parents=True)
     (key_dir / "test-key-private.pem").write_text("not a pem file")
     (key_dir / "test-key-public.pem").write_text("-----BEGIN PUBLIC KEY-----\n")
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
@@ -466,14 +429,11 @@ def test_auth_key_files_check_fails_on_bad_pem_header(monkeypatch, tmp_path):
     assert "does not look like a PEM private key" in results[0].detail
 
 
-def test_auth_key_files_check_passes_with_correct_permissions(monkeypatch, tmp_path):
+def test_auth_key_files_check_passes_with_correct_permissions(monkeypatch, tmp_path, set_auth_config):
     private_path, _public_path = _write_key_pair(tmp_path)
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
     monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth._posix_mode",
@@ -485,7 +445,7 @@ def test_auth_key_files_check_passes_with_correct_permissions(monkeypatch, tmp_p
     assert results == [pass_result("auth key files")]
 
 
-def test_generated_key_pair_passes_file_check_with_group_umask(monkeypatch, tmp_path):
+def test_generated_key_pair_passes_file_check_with_group_umask(monkeypatch, tmp_path, set_auth_config):
     key_dir = tmp_path / "secrets" / "auth"
     previous_umask = os.umask(0o002)
     try:
@@ -498,24 +458,18 @@ def test_generated_key_pair_passes_file_check_with_group_umask(monkeypatch, tmp_
         assert key_pair.public_key_path.stat().st_mode & 0o777 == 0o644
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
     assert results[0].status == "PASS"
 
 
-def test_auth_key_files_check_fails_on_world_readable_private_key(monkeypatch, tmp_path):
+def test_auth_key_files_check_fails_on_world_readable_private_key(monkeypatch, tmp_path, set_auth_config):
     _write_key_pair(tmp_path)
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
     monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth._posix_mode",
@@ -528,14 +482,11 @@ def test_auth_key_files_check_fails_on_world_readable_private_key(monkeypatch, t
     assert "group or other" in results[0].detail
 
 
-def test_auth_key_files_check_fails_on_group_writable_public_key(monkeypatch, tmp_path):
+def test_auth_key_files_check_fails_on_group_writable_public_key(monkeypatch, tmp_path, set_auth_config):
     private_path, _public_path = _write_key_pair(tmp_path)
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
     monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", True)
     monkeypatch.setattr(
         "fast_domain.security_check.checks.auth._posix_mode",
@@ -548,14 +499,11 @@ def test_auth_key_files_check_fails_on_group_writable_public_key(monkeypatch, tm
     assert "must not be writable by group" in results[0].detail
 
 
-def test_auth_key_files_check_skips_permission_checks_on_non_posix(monkeypatch, tmp_path):
+def test_auth_key_files_check_skips_permission_checks_on_non_posix(monkeypatch, tmp_path, set_auth_config):
     _write_key_pair(tmp_path)
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
     monkeypatch.setattr("fast_domain.security_check.checks.auth._IS_POSIX", False)
 
     results = check_auth_key_files(_context())
@@ -578,15 +526,12 @@ def _write_token_secret(tmp_path, *, mode: int):
 
 
 def test_auth_key_files_check_fails_on_world_readable_token_secret_with_hs256(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     _write_token_secret(tmp_path, mode=0o644)
 
     auth = AuthConfig(enable=True, algorithm="HS256")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
@@ -598,15 +543,12 @@ def test_auth_key_files_check_fails_on_world_readable_token_secret_with_hs256(
 
 
 def test_auth_key_files_check_ignores_token_secret_with_correct_permissions(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     _write_token_secret(tmp_path, mode=0o600)
 
     auth = AuthConfig(enable=True, algorithm="HS256")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
@@ -616,7 +558,7 @@ def test_auth_key_files_check_ignores_token_secret_with_correct_permissions(
 
 
 def test_auth_key_files_check_reports_token_secret_finding_alongside_pem_pass(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, set_auth_config
 ):
     private_path, public_path = _write_key_pair(tmp_path)
     private_path.chmod(0o600)
@@ -624,10 +566,7 @@ def test_auth_key_files_check_reports_token_secret_finding_alongside_pem_pass(
     _write_token_secret(tmp_path, mode=0o644)
 
     auth = AuthConfig(enable=True, algorithm="RS256", key_id="test-key")
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.auth.fast_domain_config",
-        SimpleNamespace(auth=auth, data_path=str(tmp_path)),
-    )
+    set_auth_config(auth, data_path=str(tmp_path))
 
     results = check_auth_key_files(_context())
 
@@ -697,30 +636,19 @@ def test_repom_checks_preserve_credential_and_infrastructure_outcomes(monkeypatc
     assert statuses["SQLAlchemy echo logging is disabled"] == "WARN"
 
 
-def test_postgres_credentials_check_reports_historical_default_as_weak(monkeypatch):
-    """repom's PostgresConfig default moved to CHANGE_ME; repom_dev must stay flagged (#389)."""
-    repom_config = RepomConfig(postgres=PostgresConfig(password="repom_dev"))
-    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
-
-    statuses = _statuses(check_postgres_credentials(_context()))
-
-    assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
-
-
-def test_postgres_credentials_check_reports_change_me_placeholder_as_weak(monkeypatch):
-    repom_config = RepomConfig(postgres=PostgresConfig(password="CHANGE_ME"))
-    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
-
-    statuses = _statuses(check_postgres_credentials(_context()))
-
-    assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
-
-
-def test_postgres_credentials_check_reports_lowercase_change_me_as_weak(monkeypatch):
+@pytest.mark.parametrize(
+    "password",
+    [
+        pytest.param("repom_dev", id="historical-repom-default"),
+        pytest.param("CHANGE_ME", id="uppercase-placeholder"),
+        pytest.param("change_me", id="lowercase-placeholder"),
+    ],
+)
+def test_postgres_credentials_check_reports_weak_password(monkeypatch, password):
     """.env.example files ship the placeholder lowercased (e.g. mine-py's
     change_me); the comparison must catch it too, not just the exact
     CHANGE_ME casing (#391)."""
-    repom_config = RepomConfig(postgres=PostgresConfig(password="change_me"))
+    repom_config = RepomConfig(postgres=PostgresConfig(password=password))
     monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
 
     statuses = _statuses(check_postgres_credentials(_context()))
@@ -728,26 +656,18 @@ def test_postgres_credentials_check_reports_lowercase_change_me_as_weak(monkeypa
     assert statuses["PostgreSQL password is not weak/default"] == "FAIL"
 
 
-def test_pgadmin_check_reports_historical_default_and_placeholder_as_weak(monkeypatch):
-    historical_default = RepomConfig(pgadmin=PgAdminConfig(password="admin"))
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.repom.repom_config", historical_default
-    )
-    assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
-
-    change_me_placeholder = RepomConfig(pgadmin=PgAdminConfig(password="CHANGE_ME"))
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.repom.repom_config", change_me_placeholder
-    )
-    assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
-
-
-def test_pgadmin_check_reports_lowercase_change_me_as_weak(monkeypatch):
+@pytest.mark.parametrize(
+    "password",
+    [
+        pytest.param("admin", id="historical-default"),
+        pytest.param("CHANGE_ME", id="uppercase-placeholder"),
+        pytest.param("change_me", id="lowercase-placeholder"),
+    ],
+)
+def test_pgadmin_check_reports_weak_password(monkeypatch, password):
     """Same lowercase-placeholder gap as postgres, for pgAdmin (#391)."""
-    lowercase_change_me = RepomConfig(pgadmin=PgAdminConfig(password="change_me"))
-    monkeypatch.setattr(
-        "fast_domain.security_check.checks.repom.repom_config", lowercase_change_me
-    )
+    repom_config = RepomConfig(pgadmin=PgAdminConfig(password=password))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
     assert _statuses(check_pgadmin(_context()))["pgAdmin password is not default"] == "FAIL"
 
 

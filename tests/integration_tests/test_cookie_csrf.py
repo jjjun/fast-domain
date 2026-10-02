@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
-
 import pytest
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends
 
 from fast_domain.auth.backend import current_active_user
 from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
@@ -16,31 +14,28 @@ from fast_domain.testing import authenticated_request, create_test_user_with_rol
 @pytest.fixture(scope="module")
 def csrf_test_app():
     from fast_domain import configure_middleware
-    from fast_domain.auth.api.routes import create_auth_router
     from fast_domain.config import config
+    from tests.support.auth import build_auth_app
 
-    original_auth = deepcopy(config.auth)
     original_cors_allow_origins = config.cors_allow_origins
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-    config.auth.csrf_trusted_origins = ["https://app.example.test"]
     config.cors_allow_origins = ["https://app.example.test"]
 
-    app = FastAPI()
     try:
-        configure_middleware(app)
-        app.include_router(create_auth_router())
-
         router = APIRouter()
 
         @router.post("/mutate")
         async def mutate(_: User = Depends(current_active_user)):
             return {"ok": True}
 
-        app.include_router(router)
-        return app
+        return build_auth_app(
+            auth_config={
+                "allow_user_registration": True,
+                "csrf_trusted_origins": ["https://app.example.test"],
+            },
+            extra_routers=[router],
+            middleware=configure_middleware,
+        )
     finally:
-        config.auth = original_auth
         config.cors_allow_origins = original_cors_allow_origins
 
 

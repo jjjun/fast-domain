@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
@@ -24,11 +23,6 @@ from fast_domain.testing import (
 
 
 def _two_mount_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
-
     router = APIRouter()
 
     @router.get("/protected/a")
@@ -58,8 +52,9 @@ def _two_mount_app() -> FastAPI:
 
         return StreamingResponse(body(), media_type="text/event-stream")
 
-    app.include_router(router)
-    return app
+    from tests.support.auth import build_auth_app
+
+    return build_auth_app(extra_routers=[router])
 
 
 def _two_tenant_mounts() -> list[TenantMount]:
@@ -179,44 +174,32 @@ def test_resolve_stream_auth_user_rejects_default_tenant_token_for_other_mount(
     assert allowed.status_code == 200
 
 
-def test_resolve_stream_auth_user_falls_back_to_cookie_when_bearer_is_invalid(
-    auth_client_factory, test_config
+def test_auth_falls_back_to_cookie_when_bearer_is_invalid(
+    auth_client_factory,
+    test_config,
 ):
     client = _two_mount_client(auth_client_factory, test_config)
     a_auth = create_test_user_with_role(
         client,
-        email="stream-cookie-fallback@example.com",
+        email="tenant-cookie-fallback@example.com",
         tenant="a",
     )
     client.cookies.set("a_access_token", a_auth["access_token"])
 
-    response = client.get(
+    stream_response = client.get(
         "/stream/a",
         headers={"Authorization": "Bearer invalid-token"},
     )
 
-    assert response.status_code == 200
-    assert "stream-cookie-fallback@example.com" in response.text
-
-
-def test_optional_user_any_mount_falls_back_to_cookie_when_bearer_is_invalid(
-    auth_client_factory, test_config
-):
-    client = _two_mount_client(auth_client_factory, test_config)
-    a_auth = create_test_user_with_role(
-        client,
-        email="media-cookie-fallback@example.com",
-        tenant="a",
-    )
-    client.cookies.set("a_access_token", a_auth["access_token"])
-
-    response = client.get(
+    optional_user_response = client.get(
         "/protected/any-mount",
         headers={"Authorization": "Bearer invalid-token"},
     )
 
-    assert response.status_code == 200
-    assert response.json() == {"email": "media-cookie-fallback@example.com"}
+    assert stream_response.status_code == 200
+    assert "tenant-cookie-fallback@example.com" in stream_response.text
+    assert optional_user_response.status_code == 200
+    assert optional_user_response.json() == {"email": "tenant-cookie-fallback@example.com"}
 
 
 def _csrf_client_for_tenant_a(
@@ -227,7 +210,7 @@ def _csrf_client_for_tenant_a(
     enable_default_registration=False,
 ):
     from fast_domain import configure_middleware
-    from fast_domain.auth.api.routes import create_auth_router
+    from tests.support.auth import build_auth_app
 
     test_config.auth.enable = True
     if enable_default_registration:
@@ -243,11 +226,11 @@ def _csrf_client_for_tenant_a(
     ]
     monkeypatch.setattr(test_config.auth, "csrf_trusted_origins", ["https://app.example.test"])
 
-    app = FastAPI()
-    configure_middleware(app)
-    app.include_router(create_auth_router())
-    if extra_router is not None:
-        app.include_router(extra_router)
+    extra_routers = [extra_router] if extra_router is not None else []
+    app = build_auth_app(
+        extra_routers=extra_routers,
+        middleware=configure_middleware,
+    )
 
     return auth_client_factory(app, tenant_mounts=test_config.auth.tenant_mounts)
 
@@ -420,42 +403,39 @@ def test_csrf_on_mount_own_path_pins_to_resolved_mount_ignoring_other_mounts_tok
     assert ok.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_google_signup_profile_provisions_and_links_per_tenant(
-    auth_client_factory, test_config, async_db_test, monkeypatch
+    auth_client_factory, test_config, async_db_test, google_id_token_verifier
 ):
-    async def verify(*_args, **_kwargs):
-        return GoogleIdentity(
-            subject="shared-google-subject",
-            email="shared-google@example.com",
-            email_verified=True,
-            hd=None,
-            name="Shared User",
-            picture=None,
-        )
+    google_id_token_verifier.return_value = GoogleIdentity(
+        subject="shared-google-subject",
+        email="shared-google@example.com",
+        email_verified=True,
+        hd=None,
+        name="Shared User",
+        picture=None,
+    )
 
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    from tests.support.auth import build_auth_app
 
-    from fast_domain.auth.api.routes import create_auth_router
-
-    test_config.auth.enable = True
-    test_config.auth.google_client_id = "global-client-id"
-    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
-    test_config.auth.google_signup_profiles = [
-        default_google_profile(allow_signup=True),
-        GoogleSignupProfile(
-            path="/a/auth/google",
-            allow_signup=True,
-            tenant="a",
-        ),
-    ]
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+    auth_config = {
+        "enable_cookie": False,
+        "google_client_id": "global-client-id",
+        "tenant_mounts": tenant_mounts,
+        "google_signup_profiles": [
+            default_google_profile(allow_signup=True),
+            GoogleSignupProfile(
+                path="/a/auth/google",
+                allow_signup=True,
+                tenant="a",
+            ),
+        ],
+    }
+    app = build_auth_app(auth_config=auth_config)
     client = auth_client_factory(
         app,
-        auth_config={"enable_cookie": False},
-        tenant_mounts=test_config.auth.tenant_mounts,
+        auth_config=auth_config,
+        tenant_mounts=tenant_mounts,
     )
 
     default_response = client.post("/auth/google/id-token", json={"id_token": "credential"})

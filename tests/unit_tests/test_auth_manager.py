@@ -18,7 +18,6 @@ def _auth_secret(test_config):
     test_config.auth.secret_key = "test-auth-manager-secret"
 
 
-@pytest.mark.asyncio
 async def test_create_binds_tenant_from_manager_when_schema_tenant_omitted(async_db_test):
     user_manager = await get_user_manager_for("acme")(session=async_db_test)
     user_create = UserCreate(
@@ -33,7 +32,6 @@ async def test_create_binds_tenant_from_manager_when_schema_tenant_omitted(async
     assert user.tenant == "acme"
 
 
-@pytest.mark.asyncio
 async def test_create_rejects_explicit_tenant_disagreeing_with_binding(async_db_test):
     user_manager = await get_user_manager_for("acme")(session=async_db_test)
     user_create = UserCreate(
@@ -48,7 +46,6 @@ async def test_create_rejects_explicit_tenant_disagreeing_with_binding(async_db_
         await user_manager.create(user_create)
 
 
-@pytest.mark.asyncio
 async def test_tenant_scoped_user_database_rejects_mismatched_create_dict(async_db_test):
     user_db = TenantScopedUserDatabase(async_db_test, User, "acme")
 

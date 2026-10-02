@@ -1,18 +1,8 @@
 """Shared fixtures and client builders for the Google sign-in test modules."""
 
-import pytest
-from fastapi import FastAPI
-
 from fast_domain.auth.google import GoogleIdentity
-from fast_domain.auth.rate_limit import reset_login_rate_limit_store
 from fast_domain.testing import default_google_profile
-
-
-@pytest.fixture(autouse=True)
-def reset_rate_limit_store():
-    reset_login_rate_limit_store()
-    yield
-    reset_login_rate_limit_store()
+from tests.support.auth import build_auth_app
 
 
 def _google_identity(
@@ -38,8 +28,6 @@ def _configured_google_client(
     auth_overrides=None,
     profile_overrides=None,
 ):
-    from fast_domain.auth.api.routes import create_auth_router
-
     profile = default_google_profile(**(profile_overrides or {}))
     auth_config = {
         "secret_key": "google-auth-test-secret-with-32-bytes",
@@ -48,12 +36,7 @@ def _configured_google_client(
         "enable_cookie": False,
         **(auth_overrides or {}),
     }
-    test_config.auth.enable = True
-    for key, value in auth_config.items():
-        setattr(test_config.auth, key, value)
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    app = build_auth_app(auth_config=auth_config)
     return auth_client_factory(app, auth_config=auth_config)
 
 
@@ -64,8 +47,6 @@ def _configured_google_profile_client(
     profiles,
     auth_overrides=None,
 ):
-    from fast_domain.auth.api.routes import create_auth_router
-
     auth_config = {
         "secret_key": "google-auth-test-secret-with-32-bytes",
         "google_client_id": "global-google-client-id",
@@ -73,10 +54,5 @@ def _configured_google_profile_client(
         "enable_cookie": False,
         **(auth_overrides or {}),
     }
-    test_config.auth.enable = True
-    for key, value in auth_config.items():
-        setattr(test_config.auth, key, value)
-
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    app = build_auth_app(auth_config=auth_config)
     return auth_client_factory(app, auth_config=auth_config)

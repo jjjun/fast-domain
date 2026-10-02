@@ -46,7 +46,6 @@ class _FakeVersionedUserManager:
         return self._user
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_writes_configured_claims():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -79,7 +78,6 @@ async def test_jwt_strategy_writes_configured_claims():
     assert "exp" in payload
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_rejects_wrong_audience():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -102,7 +100,6 @@ async def test_jwt_strategy_rejects_wrong_audience():
     assert user is None
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_rejects_expired_token():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -158,7 +155,6 @@ def test_public_key_to_jwk_rejects_private_key_material(rsa_key_pair):
         public_key_to_jwk(private_pem, algorithm="RS256", key_id="test-key")
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_writes_token_with_matching_expiration_metadata():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -180,7 +176,6 @@ async def test_jwt_strategy_writes_token_with_matching_expiration_metadata():
     assert metadata["expires_in"] > 0
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_writes_token_version_claim():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -196,7 +191,6 @@ async def test_jwt_strategy_writes_token_version_claim():
     assert payload["token_version"] == "v1"
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_accepts_matching_token_version():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,
@@ -212,7 +206,6 @@ async def test_jwt_strategy_accepts_matching_token_version():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_rejects_stale_token_version():
     """Regression test for issue #387: a token minted for a deleted user must not
     authenticate as whichever account later reuses the same row/id, because that
@@ -232,7 +225,6 @@ async def test_jwt_strategy_rejects_stale_token_version():
     assert result is None
 
 
-@pytest.mark.asyncio
 async def test_jwt_strategy_rejects_token_missing_version_claim():
     strategy = FastDomainJWTStrategy(
         secret=TEST_SECRET,

@@ -56,29 +56,20 @@ def _create_image_asset(
 
 @pytest.fixture(scope="module")
 def asset_media_test_app():
-    from copy import deepcopy
-
-    from fastapi import FastAPI
-
     from fast_domain.config import config
 
-    original_auth = deepcopy(config.auth)
     original_assets_enable = config.assets.enable
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
     config.assets.enable = True
 
     try:
         from fast_domain.assets.api import ROUTERS
-        from fast_domain.auth.api.routes import create_auth_router
+        from tests.support.auth import build_auth_app
 
-        app = FastAPI()
-        app.include_router(create_auth_router())
-        for router in ROUTERS:
-            app.include_router(router)
-        return app
+        return build_auth_app(
+            auth_config={"allow_user_registration": True},
+            extra_routers=ROUTERS,
+        )
     finally:
-        config.auth = original_auth
         config.assets.enable = original_assets_enable
 
 

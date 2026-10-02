@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 
 import jwt
 import pytest
-from fastapi import FastAPI
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,22 +21,17 @@ from fast_domain.auth.models import OAuthAccount, User
 from tests.integration_tests._google_helpers import (
     _configured_google_client,
     _google_identity,
-    reset_rate_limit_store,  # noqa: F401
 )
 
 
-@pytest.mark.asyncio
 async def test_first_google_sign_in_links_existing_user(
     auth_client_factory,
     test_config,
     test_user,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="TEST@test.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="TEST@test.com")
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -55,13 +49,12 @@ async def test_first_google_sign_in_links_existing_user(
     assert links[0].last_login_at is not None
 
 
-@pytest.mark.asyncio
 async def test_existing_google_link_is_reused_without_duplicate(
     auth_client_factory,
     test_config,
     test_user,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
     link = OAuthAccount(
         user_id=test_user.id,
@@ -73,10 +66,7 @@ async def test_existing_google_link_is_reused_without_duplicate(
     async_db_test.add(link)
     await async_db_test.commit()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="new@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="new@example.com")
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -91,13 +81,12 @@ async def test_existing_google_link_is_reused_without_duplicate(
     assert links[0].email == "new@example.com"
 
 
-@pytest.mark.asyncio
 async def test_linked_subject_wins_when_google_email_changes(
     auth_client_factory,
     test_config,
     test_user,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
     other_user = User(
         email="changed@example.com",
@@ -119,10 +108,7 @@ async def test_linked_subject_wins_when_google_email_changes(
     )
     await async_db_test.commit()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="changed@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="changed@example.com")
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -135,17 +121,13 @@ async def test_linked_subject_wins_when_google_email_changes(
     assert token_payload["sub"] == str(test_user.id)
 
 
-@pytest.mark.asyncio
 async def test_unknown_google_email_is_rejected_without_link(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="unknown@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="unknown@example.com")
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -157,12 +139,11 @@ async def test_unknown_google_email_is_rejected_without_link(
     ) == 0
 
 
-@pytest.mark.asyncio
 async def test_google_sign_in_ignores_matching_link_in_another_tenant(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
     other_tenant_user = User(
         email="cross-tenant@example.com",
@@ -184,10 +165,7 @@ async def test_google_sign_in_ignores_matching_link_in_another_tenant(
     )
     await async_db_test.commit()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="cross-tenant@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="cross-tenant@example.com")
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -196,17 +174,13 @@ async def test_google_sign_in_ignores_matching_link_in_another_tenant(
     assert response.json() == {"detail": "GOOGLE_ACCOUNT_NOT_REGISTERED"}
 
 
-@pytest.mark.asyncio
 async def test_google_signup_creates_verified_user_and_link(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="NEW@Example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="NEW@Example.com")
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -239,7 +213,6 @@ async def test_google_signup_creates_verified_user_and_link(
     assert links[0].email == "new@example.com"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("signup_role", "name", "expected_role", "expected_display_name"),
     [
@@ -251,16 +224,13 @@ async def test_google_signup_uses_role_and_display_name_fallbacks(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
     signup_role,
     name,
     expected_role,
     expected_display_name,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="new.user@example.com", name=name)
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="new.user@example.com", name=name)
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -282,17 +252,13 @@ async def test_google_signup_uses_role_and_display_name_fallbacks(
     assert user.display_name == expected_display_name
 
 
-@pytest.mark.asyncio
 async def test_google_signup_repeat_sign_in_does_not_create_duplicates(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="repeat@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="repeat@example.com")
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -310,12 +276,12 @@ async def test_google_signup_repeat_sign_in_does_not_create_duplicates(
     ) == 1
 
 
-@pytest.mark.asyncio
 async def test_google_signup_recovers_when_concurrent_request_wins(
     auth_client_factory,
     test_config,
     async_db_test,
     monkeypatch,
+    google_id_token_verifier,
 ):
     winner = User(
         email="race@example.com",
@@ -338,9 +304,6 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
     await async_db_test.commit()
     async_db_test.expunge_all()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="race@example.com")
-
     original_resolve = google_signin.resolve_google_user
     calls = 0
 
@@ -351,7 +314,7 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
             return None, None
         return await original_resolve(*args, **kwargs)
 
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="race@example.com")
     monkeypatch.setattr(
         "fast_domain.auth.google_signin.resolve_google_user",
         resolve_after_stale_read,
@@ -375,15 +338,12 @@ async def test_google_signup_recovers_when_concurrent_request_wins(
     await async_db_test.commit()
 
 
-@pytest.mark.asyncio
 async def test_google_signup_does_not_retry_non_unique_integrity_errors(
     auth_client_factory,
     test_config,
     monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="failure@example.com")
-
     calls = 0
 
     async def resolve_no_user(*_args, **_kwargs):
@@ -398,7 +358,7 @@ async def test_google_signup_does_not_retry_non_unique_integrity_errors(
     async def fail_commit(_session):
         raise integrity_error
 
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="failure@example.com")
     monkeypatch.setattr(google_signin, "resolve_google_user", resolve_no_user)
     monkeypatch.setattr(AsyncSession, "commit", fail_commit)
     client = _configured_google_client(
@@ -414,7 +374,6 @@ async def test_google_signup_does_not_retry_non_unique_integrity_errors(
     assert calls == 1
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "reason",
     [GOOGLE_EMAIL_NOT_VERIFIED, GOOGLE_DOMAIN_NOT_ALLOWED],
@@ -423,13 +382,10 @@ async def test_google_verification_failure_never_creates_signup_user(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
     reason,
 ):
-    async def verify(*_args, **_kwargs):
-        raise GoogleIdentityError(reason)
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.side_effect = GoogleIdentityError(reason)
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -445,22 +401,19 @@ async def test_google_verification_failure_never_creates_signup_user(
     ) == 0
 
 
-@pytest.mark.asyncio
 async def test_inactive_google_account_is_rejected(
     auth_client_factory,
     test_config,
     test_user,
     async_db_test,
     monkeypatch,
+    google_id_token_verifier,
 ):
     test_user.is_active = False
     await async_db_test.commit()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity()
-
     record_failure = AsyncMock()
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity()
     monkeypatch.setattr(
         "fast_domain.auth.google_signin.record_login_failure",
         record_failure,
@@ -485,14 +438,11 @@ async def test_inactive_google_account_is_rejected(
 def test_google_identity_error_reason_maps_to_api_response(
     auth_client_factory,
     test_config,
-    monkeypatch,
+    google_id_token_verifier,
     reason,
     expected_status,
 ):
-    async def verify(*_args, **_kwargs):
-        raise GoogleIdentityError(reason)
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.side_effect = GoogleIdentityError(reason)
     client = _configured_google_client(auth_client_factory, test_config)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -505,12 +455,10 @@ def test_google_jwks_unavailable_returns_503_without_recording_failure(
     auth_client_factory,
     test_config,
     monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
-
     record_failure = AsyncMock()
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.side_effect = GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
     monkeypatch.setattr(
         "fast_domain.auth.google_signin.record_login_failure",
         record_failure,
@@ -524,17 +472,13 @@ def test_google_jwks_unavailable_returns_503_without_recording_failure(
     record_failure.assert_not_awaited()
 
 
-@pytest.mark.asyncio
 async def test_google_sign_in_matches_login_response_and_sets_cookies(
     auth_client_factory,
     test_config,
     test_user,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity()
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity()
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -565,12 +509,9 @@ def test_google_route_is_absent_without_a_configured_profile(
     auth_client_factory,
     test_config,
 ):
-    from fast_domain.auth.api.routes import create_auth_router
+    from tests.support.auth import build_auth_app
 
-    test_config.auth.enable = True
-    test_config.auth.secret_key = "google-auth-test-secret-with-32-bytes"
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    app = build_auth_app(auth_config={"secret_key": "google-auth-test-secret-with-32-bytes"})
     client = auth_client_factory(app)
 
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
@@ -578,16 +519,12 @@ def test_google_route_is_absent_without_a_configured_profile(
     assert response.status_code == 404
 
 
-@pytest.mark.asyncio
 async def test_google_sign_in_rate_limit_returns_retry_after(
     auth_client_factory,
     test_config,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email="unknown@example.com")
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email="unknown@example.com")
     client = _configured_google_client(
         auth_client_factory,
         test_config,

@@ -3,16 +3,18 @@
 Repository から User を参照するテストケースを検証。
 """
 
-import pytest
 import pytest_asyncio
 
-from fast_domain.testing import create_db_test_users, create_db_test_users_sync
+from fast_domain.testing import (
+    create_db_test_users,
+    create_db_test_users_sync,
+    create_test_user_with_role,
+)
 
 
 class TestCreateDbTestUsers:
     """create_db_test_users() のテスト"""
 
-    @pytest.mark.asyncio
     async def test_create_default_users(self, async_db_test):
         """デフォルトパラメータでユーザーを作成"""
         users = await create_db_test_users(async_db_test)
@@ -30,7 +32,6 @@ class TestCreateDbTestUsers:
             assert user.is_verified is True
             assert user.hashed_password is not None
 
-    @pytest.mark.asyncio
     async def test_create_custom_count(self, async_db_test):
         """カスタムユーザー数で作成"""
         users = await create_db_test_users(async_db_test, count=5)
@@ -40,7 +41,6 @@ class TestCreateDbTestUsers:
             assert user.id is not None
             assert user.email.endswith("@test.com")
 
-    @pytest.mark.asyncio
     async def test_create_admin_users(self, async_db_test):
         """管理者ユーザーを作成"""
         users = await create_db_test_users(
@@ -55,7 +55,6 @@ class TestCreateDbTestUsers:
             assert user.email == f"admin{i}@test.com"
             assert user.role == "admin"
 
-    @pytest.mark.asyncio
     async def test_create_custom_domain(self, async_db_test):
         """カスタムドメインで作成"""
         users = await create_db_test_users(
@@ -68,7 +67,6 @@ class TestCreateDbTestUsers:
         for user in users:
             assert user.email.endswith("@example.com")
 
-    @pytest.mark.asyncio
     async def test_create_lowercases_mixed_case_email(self, async_db_test):
         """mixed-case の prefix / domain でも小文字で保存される"""
         users = await create_db_test_users(
@@ -83,7 +81,6 @@ class TestCreateDbTestUsers:
             "mixed_user2@example.com",
         ]
 
-    @pytest.mark.asyncio
     async def test_password_is_hashed(self, async_db_test):
         """パスワードがハッシュ化されている"""
         users = await create_db_test_users(
@@ -95,7 +92,7 @@ class TestCreateDbTestUsers:
         user = users[0]
         # ハッシュ化されているので、プレーンテキストとは異なる
         assert user.hashed_password != "mypassword123"
-        # argon2 または bcrypt のハッシュ形式
+        # argon2 のハッシュ形式
         assert len(user.hashed_password) > 50
 
 
@@ -107,7 +104,6 @@ class TestUserRepositoryIntegration:
         """Repository から参照可能なテストユーザー"""
         return await create_db_test_users(async_db_test, count=3)
 
-    @pytest.mark.asyncio
     async def test_users_are_accessible_from_async_query(self, test_users, async_db_test):
         """async query から User が参照できる"""
         from sqlalchemy import select
@@ -127,7 +123,6 @@ class TestUserRepositoryIntegration:
 class TestSessionIsolation:
     """セッション分離のテスト"""
 
-    @pytest.mark.asyncio
     async def test_users_rollback_after_test(self, async_db_test):
         """テスト終了後、ユーザーがロールバックされる"""
         from sqlalchemy import select
@@ -149,7 +144,6 @@ class TestSessionIsolation:
 
         # テスト終了後は自動的にロールバックされる（次のテストで確認）
 
-    @pytest.mark.asyncio
     async def test_users_were_rolled_back(self, async_db_test):
         """前のテストのユーザーがロールバックされている"""
         from sqlalchemy import select
@@ -185,7 +179,6 @@ class TestMultipleTestUsersFixtures:
             email_prefix="user",
         )
 
-    @pytest.mark.asyncio
     async def test_multiple_user_groups(self, admin_users, regular_users, async_db_test):
         """複数のユーザーグループを同時に使用"""
         from sqlalchemy import select
@@ -294,7 +287,7 @@ class TestCreateDbTestUsersSync:
         user = users[0]
         # ハッシュ化されているので、プレーンテキストとは異なる
         assert user.hashed_password != "mypassword123"
-        # argon2 または bcrypt のハッシュ形式
+        # argon2 のハッシュ形式
         assert len(user.hashed_password) > 50
 
     def test_users_accessible_from_same_session(self, db_test):
@@ -311,3 +304,34 @@ class TestCreateDbTestUsersSync:
         assert len(all_users) == 3
         for user in all_users:
             assert user.email.endswith("@test.com")
+
+
+
+def test_create_test_user_with_role_lowercases_email_for_direct_insert(shared_auth_api_client):
+    auth_data = create_test_user_with_role(
+        shared_auth_api_client,
+        email="Direct@Example.com",
+        password="SecurePassword123!",
+        role="admin",
+    )
+
+    assert auth_data["user"]["email"] == "direct@example.com"
+    assert auth_data["access_token"] is not None
+
+    lower_case_login = shared_auth_api_client.post(
+        "/auth/login",
+        data={"username": "direct@example.com", "password": "SecurePassword123!"},
+    )
+    assert lower_case_login.status_code == 200
+
+
+def test_create_test_user_with_role_direct_inserts_into_explicit_tenant(shared_auth_api_client):
+    created = create_test_user_with_role(
+        shared_auth_api_client,
+        email="explicit-tenant-helper@example.com",
+        role="user",
+        tenant="acme",
+    )
+
+    assert created["user"]["tenant"] == "acme"
+    assert created["access_token"] is None

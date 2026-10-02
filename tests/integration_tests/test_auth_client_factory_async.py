@@ -3,7 +3,6 @@
 auth_client_factory_async と create_db_test_users() の組み合わせをテスト。
 """
 
-import pytest
 import pytest_asyncio
 
 from fast_domain.testing import create_db_test_users
@@ -93,7 +92,6 @@ class TestAuthClientFactoryAsyncWithAsyncData:
             email_prefix="user",
         )
 
-    @pytest.mark.asyncio
     async def test_multiple_user_groups_accessible(
         self, auth_api_client_async, admin_users, regular_users, async_db_test
     ):

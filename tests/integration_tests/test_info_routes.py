@@ -19,10 +19,9 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     from repom.database import get_async_db_session
 
     from fast_domain import create_app
-    from fast_domain.auth.dependencies import get_current_active_user
-    from fast_domain.auth.models import User
     from fast_domain.info.api.routes import router as info_router
     from fast_domain.testing import create_test_client
+    from tests.support.auth import install_admin_user_override
 
     app = create_app(routers=[info_router])
     client = create_test_client(app, db_test)
@@ -30,21 +29,8 @@ def info_api_client(db_test, async_db_test) -> TestClient:
     async def override_get_async_db_session():
         yield async_db_test
 
-    async def override_get_current_active_user():
-        return User(
-            id=1,
-            email="admin@example.com",
-            hashed_password="hashed",
-            role="admin",
-            tenant="default",
-            display_name="Admin User",
-            is_active=True,
-            is_verified=True,
-            is_superuser=False,
-        )
-
     app.dependency_overrides[get_async_db_session] = override_get_async_db_session
-    app.dependency_overrides[get_current_active_user] = override_get_current_active_user
+    install_admin_user_override(app)
     try:
         yield client
     finally:
@@ -61,7 +47,6 @@ def clear_info_service_caches():
     reset_info_caches()
 
 
-@pytest.mark.asyncio
 async def test_get_info_returns_runtime_information(
     info_api_client,
     async_db_test,
@@ -165,7 +150,6 @@ async def test_get_info_returns_runtime_information(
         config.files.upload_asset_path = original_upload_asset_path
 
 
-@pytest.mark.asyncio
 async def test_get_info_can_skip_assets_filesystem_scan(
     info_api_client,
     async_db_test,
@@ -207,7 +191,6 @@ async def test_get_info_can_skip_assets_filesystem_scan(
     assert "logical_total_size_bytes" not in data["assets"]
 
 
-@pytest.mark.asyncio
 async def test_get_info_accepts_include_database_size_query(info_api_client):
     response = info_api_client.get("/info?include_database_size=false")
 
@@ -252,7 +235,6 @@ def test_get_info_fds_returns_file_descriptor_breakdown(
     assert data["connections_by_local_port"] == {"8110": 3}
 
 
-@pytest.mark.asyncio
 async def test_get_info_uses_response_cache_for_identical_queries(
     info_api_client,
     monkeypatch: pytest.MonkeyPatch,
@@ -308,7 +290,6 @@ async def test_get_info_uses_response_cache_for_identical_queries(
     )
 
 
-@pytest.mark.asyncio
 async def test_get_info_separates_response_cache_by_query_parameters(
     info_api_client,
     monkeypatch: pytest.MonkeyPatch,

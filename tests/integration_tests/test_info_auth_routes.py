@@ -13,24 +13,13 @@ def info_auth_client(auth_client_factory, info_auth_app) -> TestClient:
 
 @pytest.fixture(scope="module")
 def info_auth_app():
-    from copy import deepcopy
-
-    from fastapi import FastAPI
-
-    from fast_domain.auth.api.routes import create_auth_router
-    from fast_domain.config import config
     from fast_domain.info.api.routes import router as info_router
+    from tests.support.auth import build_auth_app
 
-    original_auth = deepcopy(config.auth)
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-    app = FastAPI()
-    try:
-        app.include_router(create_auth_router())
-        app.include_router(info_router)
-        return app
-    finally:
-        config.auth = original_auth
+    return build_auth_app(
+        auth_config={"allow_user_registration": True},
+        extra_routers=[info_router],
+    )
 
 
 def test_info_requires_admin_authentication(info_auth_client: TestClient):

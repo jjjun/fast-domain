@@ -6,33 +6,23 @@ Uses Transaction Rollback pattern for test isolation.
 
 import pytest
 
+from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.models import User
 
 
+@pytest.fixture(autouse=True)
+def enable_auth(test_config):
+    test_config.auth.enable = True
+    test_config.auth.secret_key = "test-secret-key"
+
+
+@pytest.mark.usefixtures("clear_users")
 class TestCreateAdminUser:
     """create_admin_user() 関数の統合テスト"""
-
-    @pytest.fixture(autouse=True)
-    def clear_users(self, db_test):
-        """各テスト前に User テーブルをクリア
-
-        Note: これは `get_session()` import によって db.test.sqlite3 ファイルから
-              以前のテスト実行データが見えてしまう問題を回避するため。
-              Transaction Rollback は正しく動作するが、ファイルレベルでは
-              以前のデータが残っている。
-        """
-        # テスト前にすべてのUserを削除（Transaction Rollback で自動的にロールバックされる）
-        db_test.query(User).delete()
-        db_test.commit()
-        yield
 
     def test_create_admin_user_success(self, db_test, test_config):
         """管理者ユーザーが正常に作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        # 認証を有効化
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         # ユーザー作成（db_test session を渡す）
         create_admin_user(
@@ -54,43 +44,45 @@ class TestCreateAdminUser:
         assert user.is_verified is True
         assert user.hashed_password != "testpass123"  # パスワードはハッシュ化されている
 
-    def test_create_admin_user_rejects_default_password_in_every_environment(
-        self, db_test, test_config
+    @pytest.mark.parametrize(
+        ("password", "error_type", "message"),
+        [
+            pytest.param(
+                "admin123",
+                AuthProductionConfigError,
+                "default admin password",
+                id="default-password",
+            ),
+            pytest.param(
+                "short",
+                ValueError,
+                "at least 8 characters",
+                id="short-password",
+            ),
+            pytest.param(
+                "",
+                RuntimeError,
+                "admin password is required",
+                id="empty-password",
+            ),
+        ],
+    )
+    def test_create_admin_user_rejects_invalid_password(
+        self,
+        db_test,
+        password,
+        error_type,
+        message,
     ):
-        from fast_domain.auth.config import AuthProductionConfigError
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
-
-        with pytest.raises(AuthProductionConfigError, match="default admin password"):
-            create_admin_user(password="admin123", session=db_test)
-
-    def test_create_admin_user_rejects_short_password(self, db_test, test_config):
-        from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
-
-        with pytest.raises(ValueError, match="at least 8 characters"):
-            create_admin_user(password="short", session=db_test)
-
-    def test_create_admin_user_rejects_empty_password(self, db_test, test_config):
-        from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
-
-        with pytest.raises(RuntimeError, match="admin password is required"):
-            create_admin_user(password="", session=db_test)
+        with pytest.raises(error_type, match=message):
+            create_admin_user(password=password, session=db_test)
 
     def test_create_admin_user_with_default_values(self, db_test, test_config):
         """デフォルト値でユーザーが作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
-        # 認証を有効化
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
         test_config.auth.default_admin_password = "test-admin-password"
 
         # デフォルト値でユーザー作成
@@ -113,10 +105,6 @@ class TestCreateAdminUser:
         from fast_domain.auth.manager import get_password_helper
         from fast_domain.auth.models import User
         from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        # 認証を有効化
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         # 既存ユーザーを作成
         password_helper = get_password_helper()
@@ -148,9 +136,6 @@ class TestCreateAdminUser:
         """既存メールと大文字小文字違いでも重複として検出される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
-
         create_admin_user(
             email="foo@example.com",
             password="password123",
@@ -174,9 +159,6 @@ class TestCreateAdminUser:
         """tenant を省略すると config.auth.tenant で作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
-
         create_admin_user(
             email="default-tenant-admin@example.com",
             password="testpass123",
@@ -193,9 +175,6 @@ class TestCreateAdminUser:
     def test_create_admin_user_rejects_non_default_tenant(self, db_test, test_config):
         """admin ロールは既定テナント以外では作成できない"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         with pytest.raises(ValueError) as exc_info:
             create_admin_user(
@@ -214,8 +193,6 @@ class TestCreateAdminUser:
         """重複チェックは tenant 単位で行われ、別 tenant の同一 email は許容される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         create_admin_user(
             email="shared@example.com",
@@ -274,8 +251,6 @@ class TestCreateAdminUser:
         from fast_domain.auth.scripts.create_admin import create_admin_user
 
         monkeypatch.setattr(test_config, "exec_env", "prod")
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
         test_config.auth.cookie_secure = True
         test_config.auth.allow_user_registration = False
         test_config.auth.default_admin_password = "admin123"
@@ -288,10 +263,6 @@ class TestCreateAdminUser:
     def test_create_admin_user_with_custom_role(self, db_test, test_config):
         """カスタムロールでユーザーが作成される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        # 認証を有効化
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         # カスタムロールでユーザー作成
         create_admin_user(
@@ -312,10 +283,6 @@ class TestCreateAdminUser:
     def test_create_admin_user_password_is_hashed(self, db_test, test_config):
         """パスワードが正しくハッシュ化される"""
         from fast_domain.auth.scripts.create_admin import create_admin_user
-
-        # 認証を有効化
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
 
         # ユーザー作成
         plain_password = "MySecretPassword123!"
@@ -345,15 +312,9 @@ class TestCreateAdminUser:
         assert updated_hash is None
 
 
+@pytest.mark.usefixtures("clear_users")
 class TestCreateAdminUserSync:
     """create_admin_user_sync() 関数の統合テスト"""
-
-    @pytest.fixture(autouse=True)
-    def clear_users(self, db_test):
-        """各テスト前に User テーブルをクリア"""
-        db_test.query(User).delete()
-        db_test.commit()
-        yield
 
     def test_create_admin_user_sync_skips_duplicate_successfully(
         self,
@@ -364,8 +325,6 @@ class TestCreateAdminUserSync:
     ):
         from fast_domain.auth.scripts import create_admin
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
         test_config.auth.tenant = "default"
         test_config.auth.default_admin_email = "admin@localhost"
         test_config.auth.default_admin_password = "test-admin-password"
@@ -411,8 +370,6 @@ class TestCreateAdminUserSync:
     ):
         from fast_domain.auth.scripts import create_admin
 
-        test_config.auth.enable = True
-        test_config.auth.secret_key = "test-secret-key"
         test_config.auth.tenant = "default"
         test_config.auth.default_admin_email = "admin@localhost"
         test_config.auth.default_admin_password = "test-admin-password"

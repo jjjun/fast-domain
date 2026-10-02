@@ -6,7 +6,7 @@ import threading
 
 import anyio
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import Request
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from repom.database import _db_manager, get_reusable_sync_session
@@ -21,19 +21,9 @@ from tests.factories import UserFactory
 
 @pytest.fixture(scope="module")
 def stream_auth_app():
-    from copy import deepcopy
+    from tests.support.auth import build_auth_app
 
-    from fast_domain.auth.api.routes import create_auth_router
-    from fast_domain.config import config
-
-    original_auth = deepcopy(config.auth)
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-    app = FastAPI()
-    try:
-        app.include_router(create_auth_router())
-    finally:
-        config.auth = original_auth
+    app = build_auth_app(auth_config={"allow_user_registration": True})
 
     @app.get("/stream/admin")
     async def stream_admin(request: Request):
@@ -155,10 +145,9 @@ def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
 
     stop_stream = threading.Event()
 
-    app = FastAPI()
-    from fast_domain.auth.api.routes import create_auth_router
+    from tests.support.auth import build_auth_app
 
-    app.include_router(create_auth_router())
+    app = build_auth_app()
 
     @app.get("/stream/held")
     async def stream_held(request: Request):

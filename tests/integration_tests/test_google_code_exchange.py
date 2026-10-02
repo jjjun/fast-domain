@@ -12,7 +12,6 @@ from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
     _configured_google_client,
     _google_identity,
-    reset_rate_limit_store,  # noqa: F401
 )
 
 
@@ -66,20 +65,18 @@ def test_google_code_rejects_unlisted_redirect_before_exchange(
     assert requests == []
 
 
-@pytest.mark.asyncio
 async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
     auth_client_factory,
     test_config,
     test_user,
     monkeypatch,
+    google_id_token_verifier,
     caplog,
 ):
     client_secret = "configured-google-client-secret"
     caplog.set_level(logging.DEBUG, logger=google_routes.__name__)
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email=test_user.email)
-
+    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(
@@ -91,7 +88,6 @@ async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
             },
         ),
     )
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
     client = _configured_google_client(
         auth_client_factory,
         test_config,
@@ -213,16 +209,14 @@ def test_google_code_forwards_code_verifier_only_when_provided(
     test_config,
     test_user,
     monkeypatch,
+    google_id_token_verifier,
     code_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email=test_user.email)
-
+    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
     client = _configured_google_client(
         auth_client_factory,
         test_config,

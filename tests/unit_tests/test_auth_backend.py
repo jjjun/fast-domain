@@ -54,7 +54,6 @@ def test_configure_auth_syncs_stable_dependency_signatures(test_config):
     )
 
 
-@pytest.mark.asyncio
 async def test_current_user_dependency_caches_signature_parameters(monkeypatch):
     async def dependency(jwtbearer: str):
         return jwtbearer
@@ -76,7 +75,6 @@ async def test_current_user_dependency_caches_signature_parameters(monkeypatch):
     assert calls == [dependency]
 
 
-@pytest.mark.asyncio
 async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypatch):
     async def dependency(jwtbearer: str):
         return jwtbearer
@@ -88,7 +86,6 @@ async def test_current_user_dependency_filters_stale_keyword_arguments(monkeypat
     assert result == "token"
 
 
-@pytest.mark.asyncio
 async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
     test_config, monkeypatch, async_db_test, rsa_key_pair
 ):
@@ -212,6 +209,51 @@ def test_get_current_active_user_for_returns_stable_dependency(test_config):
 
     assert first is second
     assert backend.get_current_optional_user_for("a") is backend.get_current_optional_user_for("a")
+
+
+def test_get_current_active_user_for_syncs_signature_on_first_use(
+    test_config, monkeypatch
+):
+    monkeypatch.setattr(backend, "_auth_backends", [])
+    monkeypatch.setattr(backend, "_fastapi_users", None)
+    monkeypatch.setattr(backend, "_current_user_dependency", None)
+    monkeypatch.setattr(backend, "_current_active_user_dependency", None)
+    monkeypatch.setattr(backend, "_current_optional_user_dependency", None)
+    monkeypatch.setattr(backend, "_jwt_strategy_cache", {})
+    monkeypatch.setattr(backend, "_dependency_parameter_cache", {})
+    monkeypatch.setattr(backend, "_mount_registry", {})
+    monkeypatch.setattr(backend, "_default_tenant_name", None)
+    monkeypatch.setattr(backend, "_stable_tenant_active_user", {})
+    monkeypatch.setattr(backend, "_stable_tenant_optional_user", {})
+    monkeypatch.setattr(
+        backend.current_user,
+        "__signature__",
+        inspect.signature(backend.current_user),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        backend.current_active_user,
+        "__signature__",
+        inspect.signature(backend.current_active_user),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        backend.current_user_optional,
+        "__signature__",
+        inspect.signature(backend.current_user_optional),
+        raising=False,
+    )
+
+    test_config.auth.secret_key = "first-use-dependency-signature-test-secret"
+    test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
+    backend.configure_auth()
+
+    assert "a" not in backend._stable_tenant_active_user
+    mount = backend.get_auth_mount("a")
+    dependency = backend.get_current_active_user_for("a")
+
+    assert backend._stable_tenant_active_user["a"] is dependency
+    assert inspect.signature(dependency) == inspect.signature(mount.current_active_user)
 
 
 def test_get_current_active_user_for_signature_resyncs_after_reconfigure(test_config):

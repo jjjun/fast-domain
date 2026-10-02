@@ -1,6 +1,5 @@
 """Unit tests for auth login rate limiting."""
 
-import pytest
 from starlette.requests import Request
 
 from fast_domain.auth.config import AuthConfig
@@ -12,7 +11,6 @@ from fast_domain.auth.rate_limit import (
     check_login_rate_limit,
     record_login_failure,
     record_login_success,
-    reset_login_rate_limit_store,
 )
 
 
@@ -50,14 +48,6 @@ def _config(**overrides) -> AuthConfig:
     return config
 
 
-@pytest.fixture(autouse=True)
-def reset_rate_limit_store():
-    reset_login_rate_limit_store()
-    yield
-    reset_login_rate_limit_store()
-
-
-@pytest.mark.asyncio
 async def test_failed_attempts_block_after_threshold():
     config = _config()
     subject = build_login_rate_limit_subject(
@@ -80,7 +70,6 @@ async def test_failed_attempts_block_after_threshold():
     assert decision.blocked_keys == ("email_ip",)
 
 
-@pytest.mark.asyncio
 async def test_success_clears_email_ip_counter():
     config = _config()
     subject = build_login_rate_limit_subject(
@@ -102,7 +91,6 @@ async def test_success_clears_email_ip_counter():
     assert decision is not None
 
 
-@pytest.mark.asyncio
 async def test_google_success_does_not_clear_password_login_ip_counter():
     config = _config(login_rate_limit_max_failed_by_ip=1)
     request = _request()
@@ -155,7 +143,6 @@ def test_forwarded_for_header_can_be_trusted_explicitly():
     assert subject.client_ip == "203.0.113.10"
 
 
-@pytest.mark.asyncio
 async def test_memory_store_sweeps_expired_entries_on_increment():
     now = 0.0
 
@@ -172,7 +159,6 @@ async def test_memory_store_sweeps_expired_entries_on_increment():
     assert await store.get("active") is not None
 
 
-@pytest.mark.asyncio
 async def test_memory_store_evicts_oldest_entries_above_limit():
     store = InMemoryLoginRateLimitStore(max_entries=2)
 
@@ -212,7 +198,6 @@ class _FakeRedis:
         self.ttls.pop(key, None)
 
 
-@pytest.mark.asyncio
 async def test_redis_store_increment_sets_ttl_atomically():
     fake_redis = _FakeRedis()
     store = RedisLoginRateLimitStore("redis://example")

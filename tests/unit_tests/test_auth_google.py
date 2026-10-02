@@ -82,7 +82,6 @@ def make_token(*, claims=None, algorithm="RS256", kid=KEY_ID, key=PRIVATE_KEY):
     )
 
 
-@pytest.mark.asyncio
 async def test_valid_token_returns_google_identity(auth_config, stub_jwks):
     identity = await verify_google_id_token(
         make_token(),
@@ -98,7 +97,6 @@ async def test_valid_token_returns_google_identity(auth_config, stub_jwks):
     assert stub_jwks() == 1
 
 
-@pytest.mark.asyncio
 async def test_client_id_override_controls_audience_validation(
     auth_config,
     stub_jwks,
@@ -114,7 +112,6 @@ async def test_client_id_override_controls_audience_validation(
     assert identity.subject == "google-subject"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("claim", "value"),
     [
@@ -136,7 +133,6 @@ async def test_invalid_standard_claims_are_rejected(
         )
 
 
-@pytest.mark.asyncio
 async def test_none_and_hs256_algorithms_are_rejected(auth_config, stub_jwks):
     none_token = jwt.encode(
         make_claims(),
@@ -156,7 +152,6 @@ async def test_none_and_hs256_algorithms_are_rejected(auth_config, stub_jwks):
     assert stub_jwks() == 0
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("email_verified", [False, None])
 async def test_unverified_or_missing_email_verification_is_rejected(
     auth_config,
@@ -173,7 +168,6 @@ async def test_unverified_or_missing_email_verification_is_rejected(
         await verify_google_id_token(make_token(claims=claims), auth_config=auth_config)
 
 
-@pytest.mark.asyncio
 async def test_disallowed_hosted_domain_is_rejected(auth_config, stub_jwks):
     auth_config.google_allowed_domains = ["allowed.example"]
 
@@ -181,7 +175,6 @@ async def test_disallowed_hosted_domain_is_rejected(auth_config, stub_jwks):
         await verify_google_id_token(make_token(), auth_config=auth_config)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("token_nonce", [None, "wrong-nonce"])
 async def test_required_nonce_must_be_present_and_match(
     auth_config,
@@ -200,7 +193,6 @@ async def test_required_nonce_must_be_present_and_match(
         )
 
 
-@pytest.mark.asyncio
 async def test_configured_nonce_requirement_requires_expected_nonce(
     auth_config,
     stub_jwks,
@@ -211,7 +203,6 @@ async def test_configured_nonce_requirement_requires_expected_nonce(
         await verify_google_id_token(make_token(), auth_config=auth_config)
 
 
-@pytest.mark.asyncio
 async def test_unknown_kid_refresh_is_rate_limited(auth_config, monkeypatch):
     calls = 0
 
@@ -231,7 +222,6 @@ async def test_unknown_kid_refresh_is_rate_limited(auth_config, monkeypatch):
     assert calls == 2
 
 
-@pytest.mark.asyncio
 async def test_concurrent_verification_uses_single_jwks_fetch(auth_config, monkeypatch):
     calls = 0
 
@@ -255,7 +245,6 @@ async def test_concurrent_verification_uses_single_jwks_fetch(auth_config, monke
     assert calls == 1
 
 
-@pytest.mark.asyncio
 async def test_jwks_transport_failure_is_reported_as_unavailable(
     auth_config,
     monkeypatch,
@@ -269,7 +258,6 @@ async def test_jwks_transport_failure_is_reported_as_unavailable(
         await verify_google_id_token(make_token(), auth_config=auth_config)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("payload", [{}, {"keys": []}, "invalid"])
 async def test_invalid_jwks_payload_is_reported_as_unavailable(
     auth_config,

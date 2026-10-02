@@ -1,7 +1,6 @@
 """Integration tests for per-mount Google signup profiles."""
 
 import httpx
-import pytest
 from sqlalchemy import select
 
 from fast_domain.auth.config import GoogleSignupProfile
@@ -10,24 +9,19 @@ from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
     _configured_google_profile_client,
     _google_identity,
-    reset_rate_limit_store,  # noqa: F401
 )
 
 
-@pytest.mark.asyncio
 async def test_google_signup_profiles_provision_different_roles(
     auth_client_factory,
     test_config,
     async_db_test,
-    monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, client_id, **_kwargs):
-        return _google_identity(
-            subject=f"{client_id}-subject",
-            email=f"{client_id}@example.com",
-        )
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.side_effect = lambda *_args, client_id, **_kwargs: _google_identity(
+        subject=f"{client_id}-subject",
+        email=f"{client_id}@example.com",
+    )
     client = _configured_google_profile_client(
         auth_client_factory,
         test_config,
@@ -67,21 +61,18 @@ async def test_google_signup_profiles_provision_different_roles(
     }
 
 
-@pytest.mark.asyncio
 async def test_google_signup_profile_existing_user_keeps_account_role(
     auth_client_factory,
     test_config,
     test_user,
     async_db_test,
     monkeypatch,
+    google_id_token_verifier,
 ):
     test_user.role = "existing-role"
     await async_db_test.commit()
 
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email=test_user.email)
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
     client = _configured_google_profile_client(
         auth_client_factory,
         test_config,
@@ -101,17 +92,14 @@ async def test_google_signup_profile_existing_user_keeps_account_role(
     assert test_user.role == "existing-role"
 
 
-@pytest.mark.asyncio
 async def test_google_signup_profile_disabled_signup_allows_existing_user_sign_in(
     auth_client_factory,
     test_config,
     test_user,
     monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email=test_user.email)
-
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
+    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
     client = _configured_google_profile_client(
         auth_client_factory,
         test_config,
@@ -128,21 +116,18 @@ async def test_google_signup_profile_disabled_signup_allows_existing_user_sign_i
     assert response.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_google_profile_code_uses_secret_and_redirect_uri_overrides(
     auth_client_factory,
     test_config,
     test_user,
     monkeypatch,
+    google_id_token_verifier,
 ):
-    async def verify(*_args, **_kwargs):
-        return _google_identity(email=test_user.email)
-
+    google_id_token_verifier.return_value = _google_identity(email=test_user.email)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
     )
-    monkeypatch.setattr("fast_domain.auth.api.routes.google.verify_google_id_token", verify)
     client = _configured_google_profile_client(
         auth_client_factory,
         test_config,

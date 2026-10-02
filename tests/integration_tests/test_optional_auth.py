@@ -25,7 +25,7 @@ import pytest
 from fastapi import APIRouter, Depends
 
 from fast_domain.auth.backend import get_jwt_strategy
-from fast_domain.auth.dependencies import get_optional_user
+from fast_domain.auth.dependencies import get_optional_user, require_any_role
 from fast_domain.auth.models import User
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
@@ -68,7 +68,6 @@ def auth_client_with_optional_endpoint(private_auth_api_client, optional_auth_ro
 class TestOptionalAuthentication:
     """Tests for optional authentication using get_optional_user."""
 
-    @pytest.mark.asyncio
     async def test_optional_user_with_valid_token(self, auth_client_with_optional_endpoint):
         """Valid token → returns User object."""
         # Create user and login
@@ -94,7 +93,6 @@ class TestOptionalAuthentication:
         assert data["email"] == "optauth@example.com"
         assert data["role"] == "user"
 
-    @pytest.mark.asyncio
     async def test_optional_user_without_token(self, auth_client_with_optional_endpoint):
         """No token → returns None (no error)."""
         response = auth_client_with_optional_endpoint.get("/test/optional-auth")
@@ -106,12 +104,21 @@ class TestOptionalAuthentication:
         assert data["email"] is None
         assert data["role"] is None
 
-    @pytest.mark.asyncio
-    async def test_optional_user_with_invalid_token(self, auth_client_with_optional_endpoint):
-        """Invalid token → returns None (no error)."""
+    @pytest.mark.parametrize(
+        "authorization",
+        [
+            pytest.param("Bearer invalid-token-12345", id="invalid-bearer-token"),
+            pytest.param("NotBearer malformed", id="malformed-authorization"),
+        ],
+    )
+    async def test_optional_user_with_invalid_or_malformed_token(
+        self,
+        auth_client_with_optional_endpoint,
+        authorization,
+    ):
         response = auth_client_with_optional_endpoint.get(
             "/test/optional-auth",
-            headers={"Authorization": "Bearer invalid-token-12345"}
+            headers={"Authorization": authorization},
         )
 
         assert response.status_code == 200
@@ -121,20 +128,6 @@ class TestOptionalAuthentication:
         assert data["email"] is None
         assert data["role"] is None
 
-    @pytest.mark.asyncio
-    async def test_optional_user_with_malformed_token(self, auth_client_with_optional_endpoint):
-        """Malformed token → returns None (no error)."""
-        response = auth_client_with_optional_endpoint.get(
-            "/test/optional-auth",
-            headers={"Authorization": "NotBearer malformed"}
-        )
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["authenticated"] is False
-        assert data["user_id"] is None
-
-    @pytest.mark.asyncio
     async def test_optional_user_with_inactive_user_returns_none(
         self,
         auth_client_with_optional_endpoint,
@@ -172,24 +165,17 @@ class TestOptionalAuthentication:
 class TestOptionalAuthenticationEdgeCases:
     """Tests for edge cases in optional authentication."""
 
-    @pytest.mark.asyncio
-    async def test_optional_user_with_different_roles(
+    def test_optional_user_with_different_roles(
         self, auth_client_with_optional_endpoint
     ):
-        """Users with different roles can all use optional auth.
-
-        Note: This test creates users with 'user' role only because
-        create_test_user_with_role has a known issue with setting custom roles.
-        The important part is verifying that optional auth works for authenticated users.
-        """
-        # Test with multiple users (all with 'user' role)
-        for i in range(3):
+        """Users with different roles can all use optional auth."""
+        for role in ("user", "admin", "editor"):
             # Create user
             auth_data = create_test_user_with_role(
                 auth_client_with_optional_endpoint,
-                email=f"testuser{i}@example.com",
+                email=f"testuser-{role}@example.com",
                 password="password123",
-                role="user"  # Using 'user' role to avoid role-setting issues
+                role=role,
             )
 
             # Verify authenticated request works
@@ -200,16 +186,16 @@ class TestOptionalAuthenticationEdgeCases:
                 auth_data["access_token"]
             )
 
-            assert response.status_code == 200, f"Failed for user {i}"
+            assert response.status_code == 200, f"Failed for role {role}"
             data = response.json()
-            assert data["authenticated"] is True, f"Failed for user {i}"
-            assert data["email"] == f"testuser{i}@example.com", f"Failed for user {i}"
+            assert data["authenticated"] is True, f"Failed for role {role}"
+            assert data["email"] == f"testuser-{role}@example.com", f"Failed for role {role}"
+            assert data["role"] == role
 
 
 class TestOptionalAuthUseCases:
     """Tests for real-world use cases of optional authentication."""
 
-    @pytest.mark.asyncio
     async def test_public_items_with_personalization(
         self, auth_client_with_optional_endpoint
     ):
@@ -265,3 +251,41 @@ class TestOptionalAuthUseCases:
         assert data2["personalized"] is True
         assert "favorites" in data2
         assert len(data2["favorites"]) > 0
+
+
+async def test_require_any_role_rejects_inactive_allowed_user(
+    private_auth_api_client,
+    async_db_test,
+):
+    router = APIRouter()
+
+    @router.get("/test/visitor")
+    async def visitor_endpoint(
+        user: User = Depends(require_any_role("visitor")),
+    ):
+        return {"user_id": user.id}
+
+    private_auth_api_client.app.include_router(router)
+    inactive_user = User(
+        email="inactive-visitor@example.com",
+        hashed_password="not-used",
+        role="visitor",
+        tenant="default",
+        display_name="Inactive Visitor",
+        is_active=False,
+        is_verified=True,
+        is_superuser=False,
+    )
+    async_db_test.add(inactive_user)
+    await async_db_test.commit()
+    await async_db_test.refresh(inactive_user)
+    token = await get_jwt_strategy().write_token(inactive_user)
+
+    response = authenticated_request(
+        private_auth_api_client,
+        "GET",
+        "/test/visitor",
+        token,
+    )
+
+    assert response.status_code == 401

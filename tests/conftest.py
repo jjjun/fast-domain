@@ -14,6 +14,7 @@ os.environ['EXEC_ENV'] = 'test'
 # fmt: off
 from repom.testing import create_async_test_fixtures, create_test_fixtures
 
+from fast_domain.testing import api_client, auth_api_client  # noqa: F401
 from fast_domain.testing.fixtures import (  # noqa: F401
     auth_client_factory,
     test_client_factory,
@@ -340,30 +341,6 @@ def test_config():
         setattr(config, key, value)
 
 
-@pytest.fixture
-def api_client(db_test):
-    """API統合テスト用のTestClient
-
-    fast_domain アプリケーションの TestClient を提供。
-    db_test が自動的に override されます。
-
-    Usage:
-        def test_endpoint(api_client):
-            response = api_client.get("/some/endpoint")
-            assert response.status_code == 200
-    """
-    from fast_domain import app
-    from fast_domain.testing import create_test_client
-
-    # create_test_client を使って db_test override した TestClient を作成
-    client = create_test_client(app, db_test)
-    yield client
-
-    # クリーンアップ（dependency overrides を削除）
-    if hasattr(app, 'dependency_overrides'):
-        app.dependency_overrides.clear()
-
-
 # --- Authentication Test Fixtures ---
 
 
@@ -428,27 +405,9 @@ async def admin_user(async_db_test):
 
 @pytest.fixture(scope="session")
 def auth_test_app():
-    from fastapi import FastAPI
+    from tests.support.auth import build_auth_app
 
-    from fast_domain.config import config
-
-    original_auth = deepcopy(config.auth)
-    # Enable auth before creating app
-    config.auth.enable = True
-    config.auth.allow_user_registration = True
-
-    try:
-        # Create app and manually include auth routes
-        app = FastAPI()
-
-        # create_auth_router() は既に prefix="/auth" を設定しているので
-        # ここでは prefix を指定しない
-        from fast_domain.auth.api.routes import create_auth_router
-        auth_router = create_auth_router()
-        app.include_router(auth_router)
-        return app
-    finally:
-        config.auth = original_auth
+    return build_auth_app(auth_config={"allow_user_registration": True})
 
 
 @pytest.fixture(scope="session")
@@ -457,33 +416,9 @@ def openapi_schema(auth_test_app):
 
 
 @pytest.fixture
-def auth_api_client(test_config, auth_test_app, auth_client_factory):  # noqa: F811 - pytest fixture injection, not a redefinition
-    """認証付きデフォルトアプリクライアント
-
-    fast_domainのデフォルトアプリに認証機能を有効化したTestClient。
-    最も使用頻度の高いauth testing用fixture。
-
-    Usage:
-        def test_register(auth_api_client):
-            response = auth_api_client.post(
-                "/auth/register",
-                json={"email": "test@example.com", "password": "pass123"}
-            )
-            assert response.status_code == 201
-
-        def test_protected_endpoint(auth_api_client):
-            from fast_domain.testing import create_test_user_with_role
-            auth_data = create_test_user_with_role(auth_api_client)
-
-            from fast_domain.testing import authenticated_request
-            response = authenticated_request(
-                auth_api_client,
-                "GET",
-                "/auth/me",
-                auth_data["access_token"]
-            )
-            assert response.status_code == 200
-    """
+def shared_auth_api_client(test_config, auth_test_app, auth_client_factory):  # noqa: F811 - pytest fixture injection
+    test_config.auth.enable = True
+    test_config.auth.allow_user_registration = True
     return auth_client_factory(
         auth_test_app,
         auth_config={"allow_user_registration": True},
@@ -492,18 +427,60 @@ def auth_api_client(test_config, auth_test_app, auth_client_factory):  # noqa: F
 
 @pytest.fixture
 def private_auth_api_client(test_config, auth_client_factory):  # noqa: F811 - pytest fixture injection
-    from fastapi import FastAPI
-
-    from fast_domain.auth.api.routes import create_auth_router
+    from tests.support.auth import build_auth_app
 
     test_config.auth.enable = True
     test_config.auth.allow_user_registration = True
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    auth_config = {"allow_user_registration": True}
+    app = build_auth_app(auth_config=auth_config)
     return auth_client_factory(
         app,
-        auth_config={"allow_user_registration": True},
+        auth_config=auth_config,
     )
+
+
+@pytest.fixture
+def admin_token(shared_auth_api_client, admin_user):
+    from tests.support.auth import login_for_user
+
+    return login_for_user(shared_auth_api_client, admin_user.email, "adminpass123")
+
+
+@pytest.fixture
+def user_token(shared_auth_api_client, test_user):
+    from tests.support.auth import login_for_user
+
+    return login_for_user(shared_auth_api_client, test_user.email, "testpass123")
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limit_store():
+    from fast_domain.auth.rate_limit import reset_login_rate_limit_store
+
+    reset_login_rate_limit_store()
+    yield
+    reset_login_rate_limit_store()
+
+
+@pytest.fixture
+def clear_users(db_test):
+    from fast_domain.auth.models import User
+
+    db_test.query(User).delete()
+    db_test.commit()
+    yield
+
+
+@pytest.fixture
+def google_id_token_verifier(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    verifier = AsyncMock()
+    monkeypatch.setattr(
+        "fast_domain.auth.api.routes.google.verify_google_id_token",
+        verifier,
+    )
+    return verifier
 
 
 @pytest.fixture
@@ -563,7 +540,8 @@ def auth_client_factory_async(async_db_test):
     from fast_domain.testing import _clear_auth_overrides, create_auth_test_client
 
     created_apps: list[FastAPI] = []
-    auth_enabled = config.auth.enable
+    original_auth = deepcopy(config.auth)
+    auth_enabled = original_auth.enable
 
     def _factory(
         app: FastAPI,
@@ -583,6 +561,7 @@ def auth_client_factory_async(async_db_test):
     def _teardown() -> None:
         for app in created_apps:
             _clear_auth_overrides(app, auth_enabled=auth_enabled)
+        config.auth = original_auth
 
     try:
         yield _factory
@@ -616,11 +595,10 @@ def dual_auth_config():
     """Bearer + Cookie 両方を有効化した認証設定（セッション全体で1回）
 
     この fixture は autouse=True により、全テスト実行前に自動的に実行されます。
-    認証バックエンドはモジュールインポート時に生成されるため、
-    pytest セッション開始時に設定することで、以降のテストで有効になります。
+    configure_auth() が runtime に認証バックエンドを設定するため、
+    テスト用の認証設定を各アプリの生成前に適用します。
 
     Note:
-        - fast-domain v0.2.0+ では Bearer と Cookie がデフォルトで有効
         - このfixture は主にテスト用の Cookie 設定をカスタマイズするために使用
         - scope="session" により、全テスト実行前に1度だけ設定される
         - autouse=True により、明示的に指定しなくても自動実行される

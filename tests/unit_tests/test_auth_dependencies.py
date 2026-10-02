@@ -34,7 +34,6 @@ def _tenant_user(tenant: str, role: str = "user") -> User:
     )
 
 
-@pytest.mark.asyncio
 async def test_get_optional_user_any_mount_returns_none_without_token(async_db_test):
     request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
 
@@ -43,7 +42,6 @@ async def test_get_optional_user_any_mount_returns_none_without_token(async_db_t
     assert result is None
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_allows_listed_role():
     user = _user("visitor")
 
@@ -52,7 +50,6 @@ async def test_require_any_role_allows_listed_role():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_denies_unlisted_role():
     dependency = require_any_role("visitor")
 
@@ -65,7 +62,6 @@ async def test_require_any_role_denies_unlisted_role():
     )
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_normalizes_surrounding_whitespace():
     user = _user(" visitor ")
 
@@ -74,7 +70,6 @@ async def test_require_any_role_normalizes_surrounding_whitespace():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_allows_admin_by_default():
     user = _user("admin")
 
@@ -83,7 +78,6 @@ async def test_require_any_role_allows_admin_by_default():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_can_disable_implicit_admin_access():
     dependency = require_any_role("visitor", include_admin=False)
 
@@ -93,7 +87,6 @@ async def test_require_any_role_can_disable_implicit_admin_access():
     assert exc_info.value.status_code == 403
 
 
-@pytest.mark.asyncio
 async def test_require_any_role_allows_explicit_admin_in_strict_mode():
     user = _user("admin")
 
@@ -110,7 +103,6 @@ def test_require_any_role_rejects_empty_effective_allowlist():
         require_any_role(include_admin=False)
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_allows_matching_tenant_user():
     dependency = require_tenant("a")
     user = _tenant_user("a")
@@ -120,7 +112,6 @@ async def test_require_tenant_allows_matching_tenant_user():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_rejects_foreign_tenant_user():
     """The tenant check is a redundant safety net independent of audience validation.
 
@@ -140,7 +131,6 @@ async def test_require_tenant_rejects_foreign_tenant_user():
     assert exc_info.value.detail == "TENANT_MISMATCH"
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_normalizes_tenant_name():
     dependency = require_tenant(" a ")
     user = _tenant_user("a")
@@ -150,7 +140,6 @@ async def test_require_tenant_normalizes_tenant_name():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_role_allows_listed_role():
     dependency = require_tenant_role("a", "editor")
     user = _tenant_user("a", role="editor")
@@ -160,7 +149,6 @@ async def test_require_tenant_role_allows_listed_role():
     assert result is user
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_role_denies_unlisted_role():
     dependency = require_tenant_role("a", "editor")
     user = _tenant_user("a", role="user")
@@ -171,7 +159,6 @@ async def test_require_tenant_role_denies_unlisted_role():
     assert exc_info.value.status_code == 403
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_role_does_not_allow_admin_by_default():
     dependency = require_tenant_role("a", "editor")
     user = _tenant_user("a", role="admin")
@@ -182,7 +169,6 @@ async def test_require_tenant_role_does_not_allow_admin_by_default():
     assert exc_info.value.status_code == 403
 
 
-@pytest.mark.asyncio
 async def test_require_tenant_role_can_include_admin():
     dependency = require_tenant_role("a", "editor", include_admin=True)
     user = _tenant_user("a", role="admin")

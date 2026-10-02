@@ -7,6 +7,8 @@ import pytest
 from fast_domain.auth.manager import get_password_helper
 from fast_domain.auth.models import User
 
+pytestmark = pytest.mark.usefixtures("clear_users")
+
 
 def _create_user(
     db_test, *, email: str, password: str, role: str = "user", tenant: str = "default"
@@ -24,13 +26,6 @@ def _create_user(
     db_test.add(user)
     db_test.flush()
     return user
-
-
-@pytest.fixture(autouse=True)
-def clear_users(db_test):
-    db_test.query(User).delete()
-    db_test.commit()
-    yield
 
 
 @pytest.fixture

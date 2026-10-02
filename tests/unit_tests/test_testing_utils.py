@@ -12,6 +12,7 @@ from fast_domain.testing import (
     authenticated_request,
     create_auth_test_client,
     create_test_client,
+    create_test_user_with_role,
     get_auth_headers,
     test_client_factory,
 )
@@ -137,7 +138,6 @@ class TestApiClientFixture:
 class TestCreateAuthTestClient:
     """Tests for create_auth_test_client function."""
 
-    @pytest.mark.asyncio
     async def test_creates_client_with_auth_enabled(self, async_db_test):
         """Test that auth is enabled in created client."""
         from fast_domain.config import config
@@ -153,7 +153,6 @@ class TestCreateAuthTestClient:
         # Cleanup
         config.auth.enable = auth_enabled
 
-    @pytest.mark.asyncio
     async def test_custom_auth_config(self, async_db_test):
         """Test custom auth config is applied."""
         from fast_domain.config import config
@@ -171,7 +170,6 @@ class TestCreateAuthTestClient:
         # Cleanup
         config.auth.enable = auth_enabled
 
-    @pytest.mark.asyncio
     async def test_get_user_db_override_is_set(self, async_db_test):
         """Test get_user_db dependency is overridden."""
         from fast_domain.auth.manager import get_user_db
@@ -188,7 +186,6 @@ class TestCreateAuthTestClient:
         config.auth.enable = auth_enabled
         app.dependency_overrides.clear()
 
-    @pytest.mark.asyncio
     async def test_async_endpoint_uses_test_session(self, async_db_test):
         """Test async endpoint using get_async_db_session receives test session."""
         from fastapi import APIRouter, Depends
@@ -225,7 +222,6 @@ class TestCreateAuthTestClient:
         config.auth.enable = auth_enabled
         app.dependency_overrides.clear()
 
-    @pytest.mark.asyncio
     async def test_transaction_dependency_override_when_provided(
         self, async_db_test, db_test
     ):
@@ -266,7 +262,6 @@ class TestCreateAuthTestClient:
 class TestAuthClientFactory:
     """Tests for auth_client_factory fixture."""
 
-    @pytest.mark.asyncio
     async def test_factory_creates_auth_client(self, auth_client_factory):
         """Test factory creates authenticated client."""
         app = _build_app()
@@ -276,7 +271,6 @@ class TestAuthClientFactory:
         from fastapi.testclient import TestClient
         assert isinstance(client, TestClient)
 
-    @pytest.mark.asyncio
     async def test_factory_with_custom_config(self, auth_client_factory):
         """Test factory accepts custom auth config."""
         from fast_domain.config import config
@@ -289,7 +283,6 @@ class TestAuthClientFactory:
 
         assert config.auth.access_token_expire_minutes == 120
 
-    @pytest.mark.asyncio
     async def test_factory_accepts_transaction_dependency(
         self, auth_client_factory, db_test
     ):
@@ -319,7 +312,35 @@ class TestAuthClientFactory:
 class TestAuthApiClient:
     """Tests for auth_api_client fixture."""
 
-    @pytest.mark.asyncio
+    @pytest.mark.xfail(
+        strict=True,
+        reason="shipped auth_api_client fixture does not match its registration example in src/fast_domain/testing/auth.py",
+    )
+    def test_auth_api_client_doc_examples(self, auth_api_client):
+        registration = auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "fixture-example@example.com",
+                "password": "password123",
+            },
+        )
+        assert registration.status_code == 201
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="shipped auth_api_client fixture does not match its create_test_user_with_role example in src/fast_domain/testing/auth.py",
+    )
+    def test_auth_api_client_create_test_user_doc_example(self, auth_api_client):
+        auth_data = create_test_user_with_role(auth_api_client)
+
+        response = authenticated_request(
+            auth_api_client,
+            "GET",
+            "/auth/me",
+            auth_data["access_token"],
+        )
+        assert response.status_code == 200
+
     async def test_auth_api_client_uses_db_test_session(
         self, auth_api_client, db_test
     ):

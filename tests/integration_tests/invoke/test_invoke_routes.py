@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 from repom.database import _db_manager as shared_db_manager
 
 from fast_domain.arq.invoke_bridge import create_invoke_job_task
-from fast_domain.auth.dependencies import get_current_active_user
-from fast_domain.auth.models import User
 from fast_domain.invoke import task
 from fast_domain.invoke.api.routes import create_task_router
 from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
@@ -25,6 +23,7 @@ from fast_domain.invoke.service import (
     TaskNotApiEnabledError,
     TaskNotFoundError,
 )
+from tests.support.auth import install_admin_user_override
 from tests.support.invoke import seed_pattern_task_logs, seed_sample_task_logs
 
 
@@ -89,26 +88,8 @@ def subprocess_task_log_database(global_db_manager, monkeypatch, tmp_path):
 def _build_invoke_app():
     app = FastAPI()
     app.include_router(create_task_router())
-
-    _install_current_user_override(app)
+    install_admin_user_override(app)
     return app
-
-
-def _install_current_user_override(app):
-    async def override_get_current_active_user():
-        return User(
-            id=1,
-            email="admin@example.com",
-            hashed_password="hashed",
-            role="admin",
-            tenant="default",
-            display_name="Admin User",
-            is_active=True,
-            is_verified=True,
-            is_superuser=False,
-        )
-
-    app.dependency_overrides[get_current_active_user] = override_get_current_active_user
 
 
 @pytest.fixture(scope="module")
@@ -118,7 +99,7 @@ def _shared_app():
 
 @pytest.fixture
 def app(_shared_app):
-    _install_current_user_override(_shared_app)
+    install_admin_user_override(_shared_app)
     yield _shared_app
     _shared_app.dependency_overrides.clear()
 

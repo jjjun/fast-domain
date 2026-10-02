@@ -1,31 +1,28 @@
 """Integration tests for login, logout, cookies, /me, and profile endpoints."""
 
+from dataclasses import replace
 from datetime import datetime
 
 import jwt
 import pytest
-from fastapi import FastAPI
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
+from tests.support.auth import raise_integrity_error
 
 
 def _configured_auth_client(auth_client_factory, test_config, auth_config: dict):
-    from fast_domain.auth.api.routes import create_auth_router
+    from tests.support.auth import build_auth_app
 
     auth_config = {**auth_config, "allow_user_registration": True}
-    test_config.auth.enable = True
-    for key, value in auth_config.items():
-        setattr(test_config.auth, key, value)
+    test_config.auth = replace(test_config.auth, **{"enable": True, **auth_config})
 
-    app = FastAPI()
-    app.include_router(create_auth_router())
+    app = build_auth_app(auth_config=auth_config)
     return auth_client_factory(app, auth_config=auth_config)
 
 
 class TestAuthenticationEndpoints:
-    @pytest.mark.asyncio
-    async def test_register_user(self, auth_api_client, test_user):
-        response = auth_api_client.post(
+    async def test_register_user(self, shared_auth_api_client):
+        response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "newuser@example.com",
@@ -41,11 +38,9 @@ class TestAuthenticationEndpoints:
         assert data["display_name"] == "New User"
         assert data["bio"] == "New user bio."
         assert "id" in data
-        assert test_user.email == "test@test.com"
 
-    @pytest.mark.asyncio
-    async def test_register_requires_display_name(self, auth_api_client):
-        response = auth_api_client.post(
+    async def test_register_requires_display_name(self, shared_auth_api_client):
+        response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "missing-name@example.com",
@@ -54,9 +49,8 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 422
 
-    @pytest.mark.asyncio
-    async def test_register_duplicate_email_fails(self, auth_api_client, test_user):
-        response = auth_api_client.post(
+    async def test_register_duplicate_email_fails(self, shared_auth_api_client, test_user):
+        response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": test_user.email,
@@ -66,20 +60,17 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 400
 
-    @pytest.mark.asyncio
     async def test_register_duplicate_email_race_is_reported_as_already_exists(
-        self, auth_api_client, monkeypatch
+        self, shared_auth_api_client, monkeypatch
     ):
-        from sqlalchemy.exc import IntegrityError
-
         from fast_domain.auth.manager import TenantScopedUserDatabase
 
-        async def raise_integrity_error(self, create_dict):
-            raise IntegrityError("INSERT INTO auth_users ...", {}, Exception("UNIQUE constraint failed"))
+        async def fail_create(self, create_dict):
+            raise_integrity_error("UNIQUE constraint failed")
 
-        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", fail_create)
 
-        response = auth_api_client.post(
+        response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "racing-user@example.com",
@@ -90,25 +81,20 @@ class TestAuthenticationEndpoints:
         assert response.status_code == 400
         assert response.json()["detail"] == "REGISTER_USER_ALREADY_EXISTS"
 
-    @pytest.mark.asyncio
     async def test_register_non_unique_integrity_error_is_not_reported_as_already_exists(
-        self, auth_api_client, monkeypatch
+        self, shared_auth_api_client, monkeypatch
     ):
         from sqlalchemy.exc import IntegrityError
 
         from fast_domain.auth.manager import TenantScopedUserDatabase
 
-        async def raise_integrity_error(self, create_dict):
-            raise IntegrityError(
-                "INSERT INTO auth_users ...",
-                {},
-                Exception("NOT NULL constraint failed: auth_users.token_version"),
-            )
+        async def fail_create(self, create_dict):
+            raise_integrity_error("NOT NULL constraint failed: auth_users.token_version")
 
-        monkeypatch.setattr(TenantScopedUserDatabase, "create", raise_integrity_error)
+        monkeypatch.setattr(TenantScopedUserDatabase, "create", fail_create)
 
         with pytest.raises(IntegrityError):
-            auth_api_client.post(
+            shared_auth_api_client.post(
                 "/auth/register",
                 json={
                     "email": "not-null-race@example.com",
@@ -117,9 +103,8 @@ class TestAuthenticationEndpoints:
                 },
             )
 
-    @pytest.mark.asyncio
-    async def test_register_lowercases_email_and_allows_login_with_either_case(self, auth_api_client):
-        register_response = auth_api_client.post(
+    async def test_register_lowercases_email_and_allows_login_with_either_case(self, shared_auth_api_client):
+        register_response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "Foo@Example.com",
@@ -130,21 +115,20 @@ class TestAuthenticationEndpoints:
         assert register_response.status_code == 201
         assert register_response.json()["email"] == "foo@example.com"
 
-        mixed_case_login = auth_api_client.post(
+        mixed_case_login = shared_auth_api_client.post(
             "/auth/login",
             data={"username": "Foo@Example.com", "password": "SecurePassword123!"},
         )
         assert mixed_case_login.status_code == 200
 
-        lower_case_login = auth_api_client.post(
+        lower_case_login = shared_auth_api_client.post(
             "/auth/login",
             data={"username": "foo@example.com", "password": "SecurePassword123!"},
         )
         assert lower_case_login.status_code == 200
 
-    @pytest.mark.asyncio
-    async def test_register_duplicate_email_fails_case_insensitively(self, auth_api_client):
-        first = auth_api_client.post(
+    async def test_register_duplicate_email_fails_case_insensitively(self, shared_auth_api_client):
+        first = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "Case@Example.com",
@@ -154,7 +138,7 @@ class TestAuthenticationEndpoints:
         )
         assert first.status_code == 201
 
-        second = auth_api_client.post(
+        second = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "case@example.com",
@@ -164,31 +148,8 @@ class TestAuthenticationEndpoints:
         )
         assert second.status_code == 400
 
-    def test_create_test_user_with_role_lowercases_email_for_direct_insert(
-        self, auth_api_client
-    ):
-        # A non-default role takes the direct-insert path, which bypasses the
-        # manager. create_test_user_with_role logs in with the raw address, so a
-        # row stored unnormalized fails here with LOGIN_BAD_CREDENTIALS.
-        auth_data = create_test_user_with_role(
-            auth_api_client,
-            email="Direct@Example.com",
-            password="SecurePassword123!",
-            role="admin",
-        )
-
-        assert auth_data["user"]["email"] == "direct@example.com"
-        assert auth_data["access_token"] is not None
-
-        lower_case_login = auth_api_client.post(
-            "/auth/login",
-            data={"username": "direct@example.com", "password": "SecurePassword123!"},
-        )
-        assert lower_case_login.status_code == 200
-
-    @pytest.mark.asyncio
-    async def test_register_ignores_admin_role_input(self, auth_api_client):
-        response = auth_api_client.post(
+    async def test_register_ignores_admin_role_input(self, shared_auth_api_client):
+        response = shared_auth_api_client.post(
             "/auth/register",
             json={
                 "email": "role-escalation@example.com",
@@ -201,9 +162,8 @@ class TestAuthenticationEndpoints:
         data = response.json()
         assert data["role"] == "user"
 
-    @pytest.mark.asyncio
-    async def test_login_with_valid_credentials(self, auth_api_client, test_user):
-        response = auth_api_client.post(
+    async def test_login_with_valid_credentials(self, shared_auth_api_client, test_user):
+        response = shared_auth_api_client.post(
             "/auth/login",
             data={
                 "username": test_user.email,
@@ -215,9 +175,8 @@ class TestAuthenticationEndpoints:
         assert "access_token" in data
         assert data["token_type"] == "bearer"
 
-    @pytest.mark.asyncio
-    async def test_login_with_invalid_credentials_fails(self, auth_api_client):
-        response = auth_api_client.post(
+    async def test_login_with_invalid_credentials_fails(self, shared_auth_api_client):
+        response = shared_auth_api_client.post(
             "/auth/login",
             data={
                 "username": "nonexistent@example.com",
@@ -226,32 +185,26 @@ class TestAuthenticationEndpoints:
         )
         assert response.status_code == 400
 
-    @pytest.mark.asyncio
-    async def test_get_current_user_with_valid_token(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
+    async def test_get_current_user_with_valid_token(self, shared_auth_api_client, test_user, user_token):
+        token = user_token
 
-        response = authenticated_request(auth_api_client, "GET", "/auth/me", token)
+        response = authenticated_request(shared_auth_api_client, "GET", "/auth/me", token)
         assert response.status_code == 200
         data = response.json()
         assert data["email"] == test_user.email
         assert data["display_name"] == test_user.display_name
+        assert data["tenant"] == "default"
+        assert "avatar_url" in data
         assert "bio" in data
+        assert "is_superuser" not in data
+        assert "is_verified" not in data
 
-    @pytest.mark.asyncio
-    async def test_get_current_user_without_token_fails(self, auth_api_client):
-        response = auth_api_client.get("/auth/me")
+    async def test_get_current_user_without_token_fails(self, shared_auth_api_client):
+        response = shared_auth_api_client.get("/auth/me")
         assert response.status_code == 401
 
 
 class TestAccessTokenContract:
-    @pytest.mark.asyncio
     async def test_login_response_exposes_expiration_metadata(
         self,
         auth_client_factory,
@@ -297,7 +250,6 @@ class TestAccessTokenContract:
         assert data["expires_in"] >= 60 * 60 - 5
         assert int(expires_at.timestamp()) == payload["exp"]
 
-    @pytest.mark.asyncio
     async def test_login_token_includes_configured_client_validation_claims(
         self,
         auth_client_factory,
@@ -340,7 +292,6 @@ class TestAccessTokenContract:
         assert response.status_code == 200
         assert response.json()["email"] == "claim-user@example.com"
 
-    @pytest.mark.asyncio
     async def test_rs256_token_validates_with_public_key_and_jwks(
         self,
         auth_client_factory,
@@ -437,7 +388,6 @@ class TestAccessTokenContract:
 
         assert "config.auth.public_key" in str(exc_info.value)
 
-    @pytest.mark.asyncio
     async def test_rs256_me_without_credentials_returns_401_not_500(
         self,
         auth_client_factory,
@@ -482,9 +432,6 @@ class TestAccessTokenContract:
 class TestLoginRateLimitContract:
     @staticmethod
     def _rate_limited_client(auth_client_factory, test_config):
-        from fast_domain.auth.rate_limit import reset_login_rate_limit_store
-
-        reset_login_rate_limit_store()
         return _configured_auth_client(
             auth_client_factory,
             test_config,
@@ -588,81 +535,38 @@ class TestLoginRateLimitContract:
 
 
 class TestUserRoleHierarchy:
-    @pytest.mark.asyncio
-    async def test_admin_can_access_admin_endpoint(self, auth_api_client, admin_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": admin_user.email,
-                "password": "adminpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
+    async def test_admin_can_access_current_user_endpoint(
+        self, shared_auth_api_client, admin_user, admin_token
+    ):
+        token = admin_token
 
-        response = authenticated_request(auth_api_client, "GET", "/auth/me", token)
+        response = authenticated_request(shared_auth_api_client, "GET", "/auth/me", token)
         assert response.status_code == 200
         assert response.json()["role"] == "admin"
 
 
 class TestAuthDisabled:
-    def test_auth_routes_not_available_when_disabled(self, api_client):
+    def test_auth_me_requires_authentication_on_default_app(self, api_client):
         response = api_client.get("/auth/me")
         assert response.status_code == 401
 
 
 class TestExplicitSchemas:
 
-    @pytest.mark.asyncio
-    async def test_logout_returns_logout_response_schema(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
+    async def test_logout_returns_logout_response_schema(self, shared_auth_api_client, test_user, user_token):
+        token = user_token
 
-        response = authenticated_request(auth_api_client, "POST", "/auth/logout", token)
+        response = authenticated_request(shared_auth_api_client, "POST", "/auth/logout", token)
         assert response.status_code == 200
         data = response.json()
         assert data["success"] is True
         assert data["message"] == "Successfully logged out"
 
-    @pytest.mark.asyncio
-    async def test_me_returns_me_response_schema(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
-
-        response = authenticated_request(auth_api_client, "GET", "/auth/me", token)
-        assert response.status_code == 200
-        data = response.json()
-        assert "display_name" in data
-        assert "avatar_url" in data
-        assert "bio" in data
-        assert data["display_name"] == test_user.display_name
-        assert "is_superuser" not in data
-        assert "is_verified" not in data
-
-    @pytest.mark.asyncio
-    async def test_profile_endpoint_updates_display_name_avatar_and_bio(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
+    async def test_profile_endpoint_updates_display_name_avatar_and_bio(self, shared_auth_api_client, test_user, user_token):
+        token = user_token
 
         response = authenticated_request(
-            auth_api_client,
+            shared_auth_api_client,
             "PATCH",
             "/auth/profile",
             token,
@@ -678,76 +582,42 @@ class TestExplicitSchemas:
         assert data["avatar_url"] == "https://example.com/updated.png"
         assert data["bio"] == "Updated user bio."
 
-        me_response = authenticated_request(auth_api_client, "GET", "/auth/me", token)
+        me_response = authenticated_request(shared_auth_api_client, "GET", "/auth/me", token)
         assert me_response.status_code == 200
         me_data = me_response.json()
         assert me_data["display_name"] == "Updated User"
         assert me_data["avatar_url"] == "https://example.com/updated.png"
         assert me_data["bio"] == "Updated user bio."
 
-    @pytest.mark.asyncio
-    async def test_profile_endpoint_rejects_null_display_name(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
-
+    @pytest.mark.parametrize(
+        ("payload", "expected_status", "response_field"),
+        [
+            pytest.param({"display_name": None}, 422, None, id="null-display-name"),
+            pytest.param({"bio": "   "}, 200, "bio", id="blank-bio"),
+            pytest.param(
+                {"display_name": "Nul\x00Name"},
+                400,
+                None,
+                id="nul-display-name",
+            ),
+        ],
+    )
+    async def test_profile_endpoint_validates_profile_updates(
+        self,
+        shared_auth_api_client,
+        user_token,
+        payload,
+        expected_status,
+        response_field,
+    ):
         response = authenticated_request(
-            auth_api_client,
+            shared_auth_api_client,
             "PATCH",
             "/auth/profile",
-            token,
-            json={"display_name": None},
+            user_token,
+            json=payload,
         )
 
-        assert response.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_profile_endpoint_trims_blank_bio_to_null(self, auth_api_client, test_user):
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
-
-        response = authenticated_request(
-            auth_api_client,
-            "PATCH",
-            "/auth/profile",
-            token,
-            json={"bio": "   "},
-        )
-
-        assert response.status_code == 200
-        assert response.json()["bio"] is None
-
-    @pytest.mark.asyncio
-    async def test_profile_endpoint_rejects_display_name_with_nul_byte(self, auth_api_client, test_user):
-        """Regression test for issue #388: normalize_display_name() rejecting a NUL
-        byte must surface as 400, not an unhandled 500, since update_profile() calls
-        it directly on request input outside any prior try/except."""
-        login_response = auth_api_client.post(
-            "/auth/login",
-            data={
-                "username": test_user.email,
-                "password": "testpass123",
-            },
-        )
-        token = login_response.json()["access_token"]
-
-        response = authenticated_request(
-            auth_api_client,
-            "PATCH",
-            "/auth/profile",
-            token,
-            json={"display_name": "Nul\x00Name"},
-        )
-
-        assert response.status_code == 400
+        assert response.status_code == expected_status
+        if response_field is not None:
+            assert response.json()[response_field] is None
