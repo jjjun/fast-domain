@@ -1,3 +1,4 @@
+import os
 import stat
 from io import StringIO
 from types import SimpleNamespace
@@ -419,6 +420,13 @@ def _configure_postgres_secret_generation(monkeypatch, tmp_path):
     return env_file, original_env
 
 
+def _assert_backup_is_owner_only(backup):
+    # Windows cannot express an owner-only mode, so os.chmod(path, 0o600) leaves 0o666.
+    if os.name == "nt":
+        return
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
 def test_postgres_rotate_credentials_task_persists_new_env_secret(
     monkeypatch, tmp_path
 ):
@@ -439,7 +447,7 @@ def test_postgres_rotate_credentials_task_persists_new_env_secret(
     )
     backup = env_file.with_name(".env.bak")
     assert backup.read_text(encoding="utf-8") == original_env
-    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    _assert_backup_is_owner_only(backup)
 
 
 def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_path):
@@ -457,4 +465,4 @@ def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_p
     )
     backup = env_file.with_name(".env.bak")
     assert backup.read_text(encoding="utf-8") == original_env
-    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    _assert_backup_is_owner_only(backup)

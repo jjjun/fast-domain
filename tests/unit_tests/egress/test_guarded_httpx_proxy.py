@@ -375,9 +375,10 @@ def test_dead_proxy_fails_instead_of_egressing_directly(proxy_config, no_target_
         dead_url = proxy.url
     # The stub is now closed, so the proxy endpoint refuses connections. Prove
     # that here so a future regression in _ProxyStub teardown fails with a
-    # clear message instead of a silent 200 further down.
+    # clear message instead of a silent 200 further down. The timeout is long
+    # because Windows takes about 2 s to refuse a loopback connection.
     with pytest.raises(ConnectionRefusedError):
-        socket.create_connection(("127.0.0.1", proxy.port), timeout=1.0)
+        socket.create_connection(("127.0.0.1", proxy.port), timeout=5.0)
     proxy_config(dead_url)
 
     with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=5.0) as client:

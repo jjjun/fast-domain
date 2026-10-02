@@ -1,5 +1,7 @@
 """repom 関連の汎用タスク（データベース操作、マイグレーション、バックアップなど）"""
 
+from pathlib import Path
+
 from invoke import Exit
 from repom.config import config as repom_config
 from repom.exec_env import is_prod_exec_env
@@ -109,7 +111,7 @@ def _exec_reset_migration(c, message="init", execute=False, ini=None):
         print("No destructive work was performed.")
         raise Exit(code=1) from None
 
-    config_path = ini or f"{repom_config.root_path}/alembic.ini"
+    config_path = ini or str(Path(repom_config.root_path) / "alembic.ini")
     if not execute:
         _print_reset_migration_plan(config_path, target, message)
         return

@@ -525,6 +525,7 @@ def _write_token_secret(tmp_path, *, mode: int):
     return secret_path
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
 def test_auth_key_files_check_fails_on_world_readable_token_secret_with_hs256(
     monkeypatch, tmp_path, set_auth_config
 ):
@@ -557,6 +558,7 @@ def test_auth_key_files_check_ignores_token_secret_with_correct_permissions(
     ]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")
 def test_auth_key_files_check_reports_token_secret_finding_alongside_pem_pass(
     monkeypatch, tmp_path, set_auth_config
 ):
