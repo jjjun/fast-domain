@@ -344,12 +344,18 @@ def _find_triage_warnings(
     overdue_margin: timedelta = DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN,
 ) -> list[dict[str, Any]]:
     warnings: list[dict[str, Any]] = []
-    stuck_logs = [
+    in_flight_logs = [
         log
         for log in logs
         if log.status in {TaskStatus.queued.value, TaskStatus.running.value}
-        and _log_age_exceeds(log, window_end, stuck_threshold)
     ]
+    stuck_logs: list[TaskLog] = []
+    pending_logs: list[TaskLog] = []
+    for log in in_flight_logs:
+        if _log_age_exceeds(log, window_end, stuck_threshold):
+            stuck_logs.append(log)
+        else:
+            pending_logs.append(log)
     if stuck_logs:
         warnings.append(_triage_warning("stuck_task_log", stuck_logs))
 
@@ -385,14 +391,16 @@ def _find_triage_warnings(
                 )
             )
         successes = [log for log in logs if log.status == TaskStatus.success.value]
-        if len(successes) != expected:
-            warnings.append(
-                _triage_warning(
-                    "cron_success_count_mismatch",
-                    logs,
-                    count=abs(expected - len(successes)),
-                )
+        observed = len(successes) + len(pending_logs)
+        delta = observed - expected
+        if delta != 0:
+            warning = _triage_warning(
+                "cron_success_count_mismatch",
+                logs,
+                count=abs(delta),
             )
+            warning.update(expected=expected, observed=observed, delta=delta)
+            warnings.append(warning)
 
     interval = min_cron_interval(arq_cron)
     if interval is not None and logs:

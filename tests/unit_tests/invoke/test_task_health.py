@@ -70,6 +70,24 @@ def _add_log(
     return log
 
 
+def _add_hourly_cron_successes(
+    session,
+    task_name: str,
+    now: datetime,
+) -> list[TaskLog]:
+    current_hour = now.replace(minute=0, second=0, microsecond=0)
+    return [
+        _add_log(
+            session,
+            task_name,
+            status=TaskStatus.success.value,
+            started_at=current_hour - timedelta(hours=hours_ago),
+            duration_sec=1,
+        )
+        for hours_ago in range(23, 0, -1)
+    ]
+
+
 def test_task_health_aggregates_recent_logs(db_test):
     base = datetime(2026, 7, 1, 9, 0, tzinfo=timezone.utc)
     with db_test() as session:
@@ -613,7 +631,130 @@ def test_task_log_triage_reports_missing_cron_runs_and_success_mismatch(
         "type": "cron_success_count_mismatch",
         "count": 3,
         "log_ids": [failed_id],
+        "expected": 3,
+        "observed": 0,
+        "delta": -3,
     }
+
+
+def test_task_log_triage_credits_in_flight_cron_run_at_window_end(db_test):
+    now = datetime(2026, 7, 1, 10, 0, 2, tzinfo=timezone.utc)
+    with db_test() as session:
+        _add_hourly_cron_successes(session, "alpha.run", now)
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.running.value,
+            started_at=now - timedelta(seconds=1),
+            duration_sec=None,
+        )
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            stuck_threshold_minutes=60,
+            now=now,
+        )
+
+    warning_types = {warning["type"] for warning in items[0]["warnings"]}
+    assert "cron_success_count_mismatch" not in warning_types
+    assert "missing_cron_runs" not in warning_types
+    assert "stuck_task_log" not in warning_types
+
+
+def test_task_log_triage_does_not_credit_finished_cron_failure(db_test):
+    now = datetime(2026, 7, 1, 10, 0, 2, tzinfo=timezone.utc)
+    with db_test() as session:
+        _add_hourly_cron_successes(session, "alpha.run", now)
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.error.value,
+            started_at=now - timedelta(seconds=1),
+            duration_sec=1,
+            error_type="RuntimeError",
+        )
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    mismatch = warnings["cron_success_count_mismatch"]
+    assert mismatch["count"] == 1
+    assert mismatch["expected"] == 24
+    assert mismatch["observed"] == 23
+    assert mismatch["delta"] == -1
+    assert "missing_cron_runs" not in warnings
+
+
+def test_task_log_triage_does_not_credit_stuck_cron_run(db_test):
+    now = datetime(2026, 7, 1, 10, 0, 2, tzinfo=timezone.utc)
+    with db_test() as session:
+        _add_hourly_cron_successes(session, "alpha.run", now)
+        stuck = _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.running.value,
+            started_at=now - timedelta(minutes=60, seconds=1),
+            duration_sec=None,
+        )
+        stuck_id = stuck.id
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            stuck_threshold_minutes=60,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    assert warnings["stuck_task_log"]["log_ids"] == [stuck_id]
+    mismatch = warnings["cron_success_count_mismatch"]
+    assert mismatch["count"] == 1
+    assert mismatch["expected"] == 24
+    assert mismatch["observed"] == 23
+    assert mismatch["delta"] == -1
+
+
+def test_task_log_triage_reports_extra_manual_cron_success_as_long(db_test):
+    now = datetime(2026, 7, 1, 10, 0, 2, tzinfo=timezone.utc)
+    with db_test() as session:
+        _add_hourly_cron_successes(session, "alpha.run", now)
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now.replace(second=0, microsecond=0),
+            duration_sec=1,
+        )
+        _add_log(
+            session,
+            "alpha.run",
+            status=TaskStatus.success.value,
+            started_at=now.replace(hour=9, minute=30, second=0, microsecond=0),
+            duration_sec=1,
+        )
+
+        items = build_task_log_triage(
+            session,
+            task_payloads=[{"name": "alpha.run", "arq_cron": {"minute": 0}}],
+            window_hours=24,
+            now=now,
+        )
+
+    warnings = {warning["type"]: warning for warning in items[0]["warnings"]}
+    mismatch = warnings["cron_success_count_mismatch"]
+    assert mismatch["count"] == 1
+    assert mismatch["expected"] == 24
+    assert mismatch["observed"] == 25
+    assert mismatch["delta"] == 1
+    assert "missing_cron_runs" not in warnings
 
 
 def test_task_log_triage_reports_stale_finalization_for_all_three_error_types(

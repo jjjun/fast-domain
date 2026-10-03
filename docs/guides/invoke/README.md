@@ -286,7 +286,10 @@ entries (some warning types add further fields):
   [Periodic stale TaskLog reconciliation](./tracked_task.md#periodic-stale-tasklog-reconciliation)),
   carrying `error_type` alongside `type`/`count`/`log_ids`.
 - `missing_cron_runs` / `cron_success_count_mismatch`: derived from
-  `arq_cron` via `expected_cron_firings`.
+  `arq_cron` via `expected_cron_firings`. Non-stuck `queued`/`running` logs
+  count as pending successes in the success comparison. The
+  `cron_success_count_mismatch` warning adds `expected`, `observed`, and signed
+  `delta` (`observed - expected`; negative is short, positive is long).
 - `scheduled_run_overdue`: the newest log for a task with `arq_cron` is older
   than `min_cron_interval(arq_cron)` plus `overdue_margin` (default 15
   minutes). Not raised when `arq_cron` is absent or there are no logs in the
