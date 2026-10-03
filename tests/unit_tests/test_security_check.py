@@ -641,6 +641,55 @@ def test_repom_checks_preserve_credential_and_infrastructure_outcomes(monkeypatc
 @pytest.mark.parametrize(
     "password",
     [
+        pytest.param(None, id="unset"),
+        pytest.param("", id="empty"),
+        pytest.param("  ", id="whitespace-only"),
+    ],
+)
+def test_redis_check_warns_when_password_is_unset_or_blank(monkeypatch, password):
+    repom_config = RepomConfig(redis=RedisConfig(password=password))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    results = check_redis(_context())
+
+    assert _statuses(results) == {"Redis password is set": "WARN"}
+
+
+@pytest.mark.parametrize("password", ["CHANGE_ME", "change_me"])
+def test_redis_check_fails_on_weak_password(monkeypatch, password):
+    repom_config = RepomConfig(redis=RedisConfig(password=password))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    statuses = _statuses(check_redis(_context()))
+
+    assert statuses == {
+        "Redis password is set": "PASS",
+        "Redis password is not weak/default": "FAIL",
+    }
+
+
+def test_redis_check_passes_with_strong_password(monkeypatch):
+    repom_config = RepomConfig(redis=RedisConfig(password="4f2c8d1a6b9e3f7c0a5d8e2b1c4f6a9d"))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    statuses = _statuses(check_redis(_context()))
+
+    assert statuses == {
+        "Redis password is set": "PASS",
+        "Redis password is not weak/default": "PASS",
+    }
+
+
+def test_redis_check_skips_outside_production(monkeypatch):
+    repom_config = RepomConfig(redis=RedisConfig(password=None))
+    monkeypatch.setattr("fast_domain.security_check.checks.repom.repom_config", repom_config)
+
+    assert check_redis(_context(is_prod=False)) == []
+
+
+@pytest.mark.parametrize(
+    "password",
+    [
         pytest.param("repom_dev", id="historical-repom-default"),
         pytest.param("CHANGE_ME", id="uppercase-placeholder"),
         pytest.param("change_me", id="lowercase-placeholder"),

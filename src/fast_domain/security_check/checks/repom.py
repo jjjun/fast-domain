@@ -1,6 +1,5 @@
 from repom.config import config as repom_config
 from repom.postgres.config import PgAdminConfig, PostgresConfig
-from repom.redis.config import RedisConfig
 
 from fast_domain.security_check.context import (
     SecurityCheckContext,
@@ -103,7 +102,8 @@ def check_pgadmin(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
 def check_redis(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     if not ctx.is_prod:
         return []
-    if RedisConfig().password is None and repom_config.redis.password is None:
+    password = repom_config.redis.password or ""
+    if not password.strip():
         return [
             warn_result(
                 "Redis password is set",
@@ -113,4 +113,15 @@ def check_redis(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
                 ),
             )
         ]
-    return [pass_result("Redis password is set")]
+    results = [pass_result("Redis password is set")]
+    weak_passwords = {"CHANGE_ME", "repom_dev", "redis", "password", "admin"}
+    if password.lower() in {value.lower() for value in weak_passwords}:
+        results.append(
+            fail_result(
+                "Redis password is not weak/default",
+                "Use a production secret and rotate with repom.redis.rotate-password.",
+            )
+        )
+    else:
+        results.append(pass_result("Redis password is not weak/default"))
+    return results

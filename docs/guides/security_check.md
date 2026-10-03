@@ -169,7 +169,7 @@ Result: 3 PASS / 0 WARN / 0 FAIL
 |----------------|------|----------|
 | `check_postgres_credentials` (`checks.repom`) | PostgreSQL の user が repom 既定でないこと、password が弱くない / 既定でないこと (16 文字未満は `WARN`) | 実行しない |
 | `check_pgadmin` (`checks.repom`) | pgAdmin container が無効であること、pgAdmin の password が既定でないこと | 実行しない |
-| `check_redis` (`checks.repom`) | Redis に password が設定されていること (未設定は `WARN`) | 実行しない |
+| `check_redis` (`checks.repom`) | Redis に password が設定されていること (空または空白のみは未設定として `WARN`、弱い既定値は `FAIL`) | 実行しない |
 | `check_ai_mcp` (`checks.ai`) | `config.ai.enable` が `False` であること | 実行しない |
 | `check_auth_production_safety` (`checks.auth`) | `config.auth.validate_production_safety()` が通ること | 実行する |
 | `check_auth_key_files` (`checks.auth`) | RS* 鍵ファイルと `token-secret.key` の配置・権限 ([Auth Guide](./auth/README.md) を参照) | 実行する |
