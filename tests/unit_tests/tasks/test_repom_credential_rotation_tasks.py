@@ -405,19 +405,35 @@ def _configure_postgres_secret_generation(monkeypatch, tmp_path):
         "get_init_dir",
         lambda _manager: init_dir,
     )
+    compose_calls: list[dict] = []
+
+    # Mirror repom's keyword-only signatures so a contract change fails here
+    # instead of being swallowed by **kwargs.
+    def fake_generate_docker_compose(
+        *,
+        validate_credentials: bool = True,
+        postgres_password: str | None = None,
+        postgres_user: str | None = None,
+    ):
+        compose_calls.append(
+            {"postgres_password": postgres_password, "postgres_user": postgres_user}
+        )
+        return SimpleNamespace(write_to_file=lambda _path: None)
+
+    def fake_generate_init_sql(*, postgres_user: str | None = None) -> str:
+        return "-- test\n"
+
     monkeypatch.setattr(
-        postgres_manage,
-        "generate_docker_compose",
-        lambda: SimpleNamespace(write_to_file=lambda _path: None),
+        postgres_manage, "generate_docker_compose", fake_generate_docker_compose
     )
-    monkeypatch.setattr(postgres_manage, "generate_init_sql", lambda: "-- test\n")
+    monkeypatch.setattr(postgres_manage, "generate_init_sql", fake_generate_init_sql)
     monkeypatch.setattr(postgres_manage, "generate_pgadmin_servers_json", lambda: {})
     monkeypatch.setattr(
         postgres_credentials,
         "run_masked_command",
         lambda *_args, **_kwargs: None,
     )
-    return env_file, original_env
+    return env_file, original_env, compose_calls
 
 
 def _assert_backup_is_owner_only(backup):
@@ -430,7 +446,7 @@ def _assert_backup_is_owner_only(backup):
 def test_postgres_rotate_credentials_task_persists_new_env_secret(
     monkeypatch, tmp_path
 ):
-    env_file, original_env = _configure_postgres_secret_generation(
+    env_file, original_env, compose_calls = _configure_postgres_secret_generation(
         monkeypatch, tmp_path
     )
 
@@ -445,13 +461,22 @@ def test_postgres_rotate_credentials_task_persists_new_env_secret(
         'POSTGRES_PASSWORD="postgres-new-secret"\n'
         'PGADMIN_DEFAULT_PASSWORD="pgadmin-old-secret"\n'
     )
+    # Both the pre-rotation validation and the post-rotation regeneration must
+    # build the compose model from the new secret, never the old one.
+    assert compose_calls
+    assert {tuple(call.items()) for call in compose_calls} == {
+        (
+            ("postgres_password", "postgres-new-secret"),
+            ("postgres_user", repom_config.postgres.user),
+        )
+    }
     backup = env_file.with_name(".env.bak")
     assert backup.read_text(encoding="utf-8") == original_env
     _assert_backup_is_owner_only(backup)
 
 
 def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_path):
-    env_file, original_env = _configure_postgres_secret_generation(
+    env_file, original_env, compose_calls = _configure_postgres_secret_generation(
         monkeypatch, tmp_path
     )
 
@@ -463,6 +488,11 @@ def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_p
         'POSTGRES_PASSWORD="postgres-old-secret"\n'
         'PGADMIN_DEFAULT_PASSWORD="pgadmin-new-secret"\n'
     )
+    # A pgAdmin rotation regenerates compose with the unchanged PostgreSQL secret.
+    assert compose_calls
+    assert {call["postgres_password"] for call in compose_calls} == {
+        "postgres-old-secret"
+    }
     backup = env_file.with_name(".env.bak")
     assert backup.read_text(encoding="utf-8") == original_env
     _assert_backup_is_owner_only(backup)
