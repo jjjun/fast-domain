@@ -17,6 +17,11 @@ _ARGON2_HASH_PATTERN = re.compile(r"\$argon2[a-z0-9]*\$[^\s'\"]+")
 _BCRYPT_HASH_PATTERN = re.compile(r"\$2[aby]\$[^\s'\"]+")
 _SCRYPT_HASH_PATTERN = re.compile(r"\$scrypt\$[^\s'\"]+")
 _EMAIL_PATTERN = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_QUERY_CREDENTIAL_PATTERN = re.compile(
+    r"(?i)([?&#](?:key|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token"
+    r"|id[_-]?token|token|client[_-]?secret|secret|password|passwd|pwd|sig|signature"
+    r"|x-amz-signature|x-amz-security-token|x-goog-signature)=)[^&#\s'\"<>]+"
+)
 
 
 def _redact_pem_blocks(text: str) -> str:
@@ -90,8 +95,9 @@ def redact_sensitive_text(
         r"\1\2[REDACTED]",
         redacted,
     )
+    redacted = _QUERY_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]", redacted)
     key_pattern = re.compile(
-        rf"(?i)((?:{secret_key_pattern})\s*[:=]\s*)(['\"]?)([^'\"\s,;}}]+)(['\"]?)"
+        rf"(?i)((?:{secret_key_pattern})\s*[:=]\s*)(['\"]?)(?!\[REDACTED\])([^'\"\s,;}}]+)(['\"]?)"
     )
     redacted = key_pattern.sub(r"\1\2[REDACTED]\4", redacted)
     redacted = _ARGON2_HASH_PATTERN.sub("[REDACTED]", redacted)

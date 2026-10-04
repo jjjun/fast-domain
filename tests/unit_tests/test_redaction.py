@@ -40,6 +40,54 @@ def test_redact_sensitive_text_preserves_secret_header_key_outputs():
     assert redact_sensitive_text("api_key=v") == "api_key=[REDACTED]"
 
 
+def test_redact_sensitive_text_masks_query_credentials_and_preserves_url_structure():
+    assert redact_sensitive_text(
+        "<HttpError 403 when requesting https://api.example.test/videos?key=SECRET&part=snippet>"
+    ) == "<HttpError 403 when requesting https://api.example.test/videos?key=[REDACTED]&part=snippet>"
+    assert redact_sensitive_text(
+        "<HttpError 403 when requesting https://api.example.test/videos?part=snippet&id=abc&key=SECRET&alt=json>"
+    ) == "<HttpError 403 when requesting https://api.example.test/videos?part=snippet&id=abc&key=[REDACTED]&alt=json>"
+    assert redact_sensitive_text("https://api.example.test/?api_key=SECRET&part=snippet") == (
+        "https://api.example.test/?api_key=[REDACTED]&part=snippet"
+    )
+
+
+def test_redact_sensitive_text_keeps_query_parameters_after_redaction():
+    assert redact_sensitive_text("https://example.test/?access_token=SECRET&id=abc#frag") == (
+        "https://example.test/?access_token=[REDACTED]&id=abc#frag"
+    )
+    assert redact_sensitive_text("https://example.test/?X-Amz-Signature=SECRET&a=1") == (
+        "https://example.test/?X-Amz-Signature=[REDACTED]&a=1"
+    )
+    assert redact_sensitive_text("https://example.test/#access_token=SECRET&state=s") == (
+        "https://example.test/#access_token=[REDACTED]&state=s"
+    )
+
+
+def test_redact_sensitive_text_query_credentials_apply_with_custom_secret_pattern():
+    assert redact_sensitive_text(
+        "https://example.test/?key=SECRET&part=snippet",
+        secret_key_pattern="credential",
+        extra_patterns=(),
+        environment_secret_keys=(),
+    ) == "https://example.test/?key=[REDACTED]&part=snippet"
+
+
+def test_redact_sensitive_text_does_not_treat_plain_key_names_as_query_credentials():
+    assert redact_sensitive_text("/p?cache_key=1&primary_key=2&monkey=3") == (
+        "/p?cache_key=1&primary_key=2&monkey=3"
+    )
+    assert redact_sensitive_text("key=foo") == "key=foo"
+
+
+def test_sanitize_traceback_masks_query_credentials():
+    traceback_text = "Traceback: <HttpError 403 when requesting https://api.example.test/?key=SECRET&alt=json>"
+
+    assert sanitize_traceback(traceback_text) == (
+        "Traceback: <HttpError 403 when requesting https://api.example.test/?key=[REDACTED]&alt=json>"
+    )
+
+
 def test_errorlog_secret_key_pattern_uses_redaction_default():
     assert ErrorLogConfig().secret_key_pattern == DEFAULT_SECRET_KEY_PATTERN
 
@@ -208,6 +256,16 @@ def test_redact_sensitive_text_handles_long_unbroken_runs_quickly():
             "repeated api key tokens",
             "api_key" * (64 * 1024 // 7),
             id="repeated-api-key-tokens",
+        ),
+        pytest.param(
+            "long query credential value",
+            "&key=" + "a" * (64 * 1024),
+            id="long-query-credential-value",
+        ),
+        pytest.param(
+            "repeated incomplete query credentials",
+            "?key" * (64 * 1024 // 4),
+            id="repeated-incomplete-query-credentials",
         ),
         pytest.param(
             "repeated incomplete email-like values",

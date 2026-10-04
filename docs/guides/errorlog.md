@@ -50,6 +50,24 @@ On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.
 
+## Redaction
+
+Captured messages and tracebacks use the shared text redaction helpers. By
+default, they mask authorization values, private-key blocks, SQL and parameter
+blocks, password hashes, email addresses, and values for sensitive key names
+such as `password`, `token`, `secret`, and `api_key`. Credential-bearing URL
+query and fragment parameters are also masked, including `key`, API keys,
+access and refresh tokens, client secrets, and signatures. The parameter name
+and surrounding URL parameters remain readable.
+
+`config.errorlog.secret_key_pattern` controls the default key-name matching,
+`config.errorlog.redact_patterns` adds regular-expression patterns, and
+`config.errorlog.environment_secret_keys` lists environment variable names
+whose values should be masked. The URL credential parameter rule is always
+applied, including when `secret_key_pattern` is customized. Invoke and TaskLog
+redaction reads these same `config.errorlog` settings even when error-log
+capture is disabled.
+
 ## Authentication requirement
 
 Enabling error log capture requires `config.auth.enable = True`. `create_app()`
