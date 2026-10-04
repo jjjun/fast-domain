@@ -10,10 +10,19 @@ from repom.database import get_reusable_async_session, get_reusable_sync_session
 from repom.repositories import BaseRepository, create_repository_instance
 from sqlalchemy.orm import Session
 
+from fast_domain.exceptions import ValidationError
+
 # Mirrors repom's BaseRepository.max_limit default so pagination_params rejects
 # oversized pages with a 422 instead of letting repo.find() raise ValueError,
 # which FastAPI would otherwise surface as an unhandled 500.
 MAX_PAGE_SIZE = BaseRepository.max_limit
+
+
+class _UseModelAllowlist:
+    pass
+
+
+_DEFAULT_ALLOWED_FIELDS = _UseModelAllowlist()
 
 
 def update_model_fields(
@@ -21,16 +30,28 @@ def update_model_fields(
     update: BaseModel,
     array_fields: Iterable[str] | None = None,
     exclude_fields: Iterable[str] | None = None,
+    *,
+    allowed_fields: Iterable[str] | None | _UseModelAllowlist = _DEFAULT_ALLOWED_FIELDS,
 ) -> None:
     """Update a SQLAlchemy model instance from a Pydantic update object."""
 
     update_data = update.model_dump(exclude_unset=True)
     array_fields = set(array_fields or [])
     exclude_fields = set(exclude_fields or [])
+    update_data = {
+        field: value for field, value in update_data.items() if field not in exclude_fields
+    }
+
+    if allowed_fields is _DEFAULT_ALLOWED_FIELDS:
+        allowed_fields = getattr(type(model), "updatable_fields", None)
+
+    if allowed_fields is not None:
+        rejected_fields = set(update_data) - set(allowed_fields)
+        if rejected_fields:
+            field_list = ", ".join(sorted(rejected_fields))
+            raise ValidationError(f"Fields are not allowed to be updated: {field_list}")
 
     for field, value in update_data.items():
-        if field in exclude_fields:
-            continue
         setattr(model, field, value)
 
 

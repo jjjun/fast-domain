@@ -18,6 +18,7 @@ from fast_domain.endpoints import (
     read_endpoint,
     update_endpoint,
 )
+from fast_domain.exceptions import ValidationError
 from tests.unit_tests.endpoints._helpers import (
     TaskCreate,
     TaskFilterParams,
@@ -549,6 +550,52 @@ async def test_update_passes_array_fields(crud_mode, mock_model):
 
     update_fields.assert_called_once()
     assert update_fields.call_args.kwargs["array_fields"] == ["tags"]
+
+
+async def test_update_passes_allowed_fields(crud_mode, mock_model):
+    crud_mode.repository.get_by.return_value = mock_model
+
+    @update_endpoint(crud_mode.repository_class, allowed_fields={"title"})
+    @crud_mode.endpoint
+    def endpoint(task_id: int, payload: TaskUpdate):
+        pass
+
+    with patch("fast_domain.endpoints.update.update_model_fields") as update_fields:
+        await crud_mode.invoke(
+            endpoint,
+            task_id=1,
+            payload=TaskUpdate(title="Updated Task"),
+        )
+
+    assert update_fields.call_args.kwargs["allowed_fields"] == {"title"}
+
+
+async def test_update_allowed_field_error_maps_to_unprocessable_entity(
+    crud_mode, mock_model
+):
+    crud_mode.repository.get_by.return_value = mock_model
+    session = crud_mode.session_factory()
+
+    @update_endpoint(crud_mode.repository_class)
+    @crud_mode.endpoint
+    def endpoint(task_id: int, payload: TaskUpdate, session=None):
+        pass
+
+    with patch(
+        "fast_domain.endpoints.update.update_model_fields",
+        side_effect=ValidationError("Fields are not allowed to be updated: internal"),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await crud_mode.invoke(
+                endpoint,
+                task_id=1,
+                payload=TaskUpdate(title="Updated Task"),
+                session=session,
+            )
+
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == "Fields are not allowed to be updated: internal"
+    crud_mode.assert_not_called(session.commit)
 
 
 async def test_update_runs_pre_save_validator(crud_mode, mock_model):

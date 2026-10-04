@@ -8,13 +8,16 @@ import warnings
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from fast_domain.dependencies import (
     MAX_PAGE_SIZE,
     find_and_serialize,
     pagination_params,
+    update_model_fields,
 )
 from fast_domain.endpoints import list_endpoint
+from fast_domain.exceptions import ValidationError
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
 from fast_domain.invoke.schemas import TaskLogResponse
@@ -22,6 +25,105 @@ from fast_domain.repom import build_order_by_query_depends
 from fast_domain.schemas import GenericListResponse
 
 pytestmark = pytest.mark.usefixtures("clean_task_logs")
+
+
+class _UpdateFields(BaseModel):
+    name: str | None = None
+    internal: str | None = None
+
+
+class _UpdateTarget:
+    def __init__(self):
+        self.name = "original name"
+        self.internal = "original internal"
+
+
+class _AllowlistedUpdateTarget(_UpdateTarget):
+    updatable_fields = {"name"}
+
+
+class _UnrestrictedUpdateTarget(_UpdateTarget):
+    updatable_fields = None
+
+
+def test_update_model_fields_rejects_disallowed_fields_before_mutating_model():
+    model = _AllowlistedUpdateTarget()
+
+    with pytest.raises(ValidationError, match="internal"):
+        update_model_fields(model, _UpdateFields(name="updated", internal="secret"))
+
+    assert model.name == "original name"
+    assert model.internal == "original internal"
+
+
+def test_update_model_fields_accepts_allowlisted_fields():
+    model = _AllowlistedUpdateTarget()
+
+    update_model_fields(model, _UpdateFields(name="updated"))
+
+    assert model.name == "updated"
+    assert model.internal == "original internal"
+
+
+def test_update_model_fields_without_class_allowlist_keeps_existing_behavior():
+    model_without_attribute = _UpdateTarget()
+    model_with_none_allowlist = _UnrestrictedUpdateTarget()
+    update = _UpdateFields(name="updated", internal="updated internal")
+
+    update_model_fields(model_without_attribute, update)
+    update_model_fields(model_with_none_allowlist, update)
+
+    for model in (model_without_attribute, model_with_none_allowlist):
+        assert model.name == "updated"
+        assert model.internal == "updated internal"
+
+
+def test_update_model_fields_explicit_allowlist_replaces_class_allowlist():
+    model = _AllowlistedUpdateTarget()
+
+    update_model_fields(
+        model,
+        _UpdateFields(internal="updated internal"),
+        allowed_fields={"internal"},
+    )
+
+    assert model.name == "original name"
+    assert model.internal == "updated internal"
+
+
+def test_update_model_fields_can_opt_out_of_allowlist():
+    model = _AllowlistedUpdateTarget()
+
+    update_model_fields(
+        model,
+        _UpdateFields(internal="updated internal"),
+        allowed_fields=None,
+    )
+
+    assert model.internal == "updated internal"
+
+
+def test_update_model_fields_exclusions_are_applied_before_allowlist_check():
+    model = _AllowlistedUpdateTarget()
+
+    update_model_fields(
+        model,
+        _UpdateFields(name="updated", internal="updated internal"),
+        exclude_fields={"name", "internal"},
+    )
+
+    assert model.name == "original name"
+    assert model.internal == "original internal"
+
+
+def test_update_model_fields_ignores_instance_allowlist_attribute():
+    model = _AllowlistedUpdateTarget()
+    model.updatable_fields = {"internal"}
+
+    with pytest.raises(ValidationError, match="internal"):
+        update_model_fields(model, _UpdateFields(internal="updated internal"))
+
+    assert model.internal == "original internal"
 
 
 def test_pagination_params_defaults_include_a_limit():

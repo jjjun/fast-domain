@@ -12,6 +12,29 @@
 | `exclude_fields` | `Iterable[str]` | `None` | 更新から除外するフィールド |
 | `pre_save_validator` | `Callable` | `None` | 保存前カスタムバリデーション関数 |
 | `unique_fields` | `list[str]` | `None` | ユニーク制約違反時のエラーメッセージに使うフィールド名 |
+| `allowed_fields` | `Iterable[str] \| None` | `type(model).updatable_fields` | 更新可能フィールドの許可リスト。`None` は制限を無効にする |
+
+## 更新可能フィールドの制限
+
+`allowed_fields` を省略すると、更新対象モデルのクラス属性 `updatable_fields` を使います。
+属性がない場合、または値が `None` の場合は許可リストによる制限を行わず、従来どおりペイロードのフィールドを更新します。
+デコレータに `allowed_fields` を指定するとクラス属性の値を置き換えます。`allowed_fields=None` は許可リストの制限を明示的に無効にします。
+
+有効な許可リストにないフィールドがリクエストに含まれると、`422` を返し、モデルのフィールドは更新しません。
+`exclude_fields` は許可リストの検査より先に適用されるため、許可リスト外でも除外対象のフィールドは無視されます。
+
+```python
+class User(BaseModel):
+    updatable_fields = {"name"}
+
+
+@update_endpoint(UserRepository)
+def update_user(user_id: int, payload: UserUpdate):
+    pass
+```
+
+`BaseModelAuto.get_update_schema()` の `info={"in_update": False}` は生成スキーマからフィールドを除外します。
+`allowed_fields` は実際の更新処理で受け付けるフィールドを制限し、`exclude_fields` はデコレータ単位で更新対象をさらに狭めます。
 
 **パラメータの宣言順序**: エンドポイント関数の **先頭のパラメータ** の値が `lookup_field` の検索値になり、
 それ以降で **最初に見つかった `BaseModel` 引数** が更新ペイロードとして使われます。

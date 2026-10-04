@@ -20,7 +20,8 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from repom import AsyncBaseRepository
 from repom.database import (
@@ -111,6 +112,51 @@ async def cleanup_async_asset_tags():
 
 class TestUpdateEndpointInternalSession:
     """Tests for update_endpoint with internal session mode."""
+
+    def test_model_allowlist_persists_allowed_patch_and_rejects_other_fields(
+        self, create_shared_user, monkeypatch
+    ):
+        monkeypatch.setattr(User, "updatable_fields", {"name"}, raising=False)
+        user_id = create_shared_user(
+            name="Original Name",
+            email="original@example.com",
+        )
+
+        router = APIRouter()
+
+        @router.patch("/users/{user_id}")
+        @update_endpoint(UserRepository, lookup_field="id")
+        def update_user(user_id: int, payload: UserUpdate):
+            pass
+
+        app = FastAPI()
+        app.include_router(router)
+        client = TestClient(app)
+
+        response = client.patch(
+            f"/users/{user_id}",
+            json={"name": "Allowed Name"},
+        )
+
+        assert response.status_code == 200
+
+        with get_reusable_sync_session() as session:
+            persisted_user = session.query(User).filter_by(id=user_id).first()
+            assert persisted_user.name == "Allowed Name"
+            assert persisted_user.email == "original@example.com"
+
+        response = client.patch(
+            f"/users/{user_id}",
+            json={"email": "blocked@example.com"},
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"] == "Fields are not allowed to be updated: email"
+
+        with get_reusable_sync_session() as session:
+            persisted_user = session.query(User).filter_by(id=user_id).first()
+            assert persisted_user.name == "Allowed Name"
+            assert persisted_user.email == "original@example.com"
 
     def test_internal_session_persists_changes(self, create_shared_user):
         """Test that internal session mode persists changes to database.

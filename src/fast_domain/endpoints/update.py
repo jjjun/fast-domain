@@ -6,8 +6,12 @@ from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 
-from fast_domain.dependencies import update_model_fields
-from fast_domain.exceptions import is_unique_violation
+from fast_domain.dependencies import (
+    _DEFAULT_ALLOWED_FIELDS,
+    _UseModelAllowlist,
+    update_model_fields,
+)
+from fast_domain.exceptions import ValidationError, is_unique_violation
 
 from .base import (
     _call_pre_save_validator,
@@ -32,6 +36,7 @@ def update_endpoint(
     exclude_fields: Iterable[str] | None = None,
     pre_save_validator: Callable[[Any, BaseModel, Any], Any] | None = None,
     unique_fields: list[str] | None = None,
+    allowed_fields: Iterable[str] | None | _UseModelAllowlist = _DEFAULT_ALLOWED_FIELDS,
 ):
     """Update endpoint decorator with automatic fetching, updating, and validation."""
 
@@ -54,12 +59,16 @@ def update_endpoint(
             model: Any,
             model_update: BaseModel,
         ) -> None:
-            update_model_fields(
-                model,
-                model_update,
-                array_fields=array_fields,
-                exclude_fields=exclude_fields,
-            )
+            try:
+                update_model_fields(
+                    model,
+                    model_update,
+                    array_fields=array_fields,
+                    exclude_fields=exclude_fields,
+                    allowed_fields=allowed_fields,
+                )
+            except ValidationError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
 
             _call_pre_save_validator(pre_save_validator, model, model_update, repo)
 
@@ -68,12 +77,16 @@ def update_endpoint(
             model: Any,
             model_update: BaseModel,
         ) -> None:
-            update_model_fields(
-                model,
-                model_update,
-                array_fields=array_fields,
-                exclude_fields=exclude_fields,
-            )
+            try:
+                update_model_fields(
+                    model,
+                    model_update,
+                    array_fields=array_fields,
+                    exclude_fields=exclude_fields,
+                    allowed_fields=allowed_fields,
+                )
+            except ValidationError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
 
             await _call_pre_save_validator_async(pre_save_validator, model, model_update, repo)
 
