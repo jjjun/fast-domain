@@ -105,6 +105,33 @@ def test_token_from_mount_a_is_rejected_by_other_mounts(auth_client_factory, tes
     assert admin_route.status_code == 401
 
 
+async def test_logout_all_rejects_token_from_another_tenant_mount(
+    auth_client_factory,
+    test_config,
+    async_db_test,
+):
+    client = _two_mount_client(auth_client_factory, test_config)
+    b_auth = create_test_user_with_role(
+        client,
+        email="logout-all-b@example.com",
+        tenant="b",
+    )
+    client.cookies.clear()
+    user = await async_db_test.get(User, b_auth["user"]["id"])
+    original_token_version = user.token_version
+
+    rejected = authenticated_request(
+        client,
+        "POST",
+        "/a/auth/logout-all",
+        b_auth["access_token"],
+    )
+
+    await async_db_test.refresh(user)
+    assert rejected.status_code == 401
+    assert user.token_version == original_token_version
+
+
 def test_default_tenant_admin_token_is_rejected_by_require_tenant(auth_client_factory, test_config):
     client = _two_mount_client(auth_client_factory, test_config)
     admin_auth = create_test_user_with_role(client, email="admin@example.com", role="admin")

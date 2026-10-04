@@ -146,6 +146,7 @@ async def verify_google_id_token(
     auth_config: AuthConfig,
     expected_nonce: str | None = None,
     client_id: str | None = None,
+    require_nonce: bool | None = None,
 ) -> GoogleIdentity:
     """Verify a Google ID token and return its accepted identity claims."""
     subject: str | None = None
@@ -189,7 +190,10 @@ async def verify_google_id_token(
         if allowed_domains and (hd is None or hd.lower() not in allowed_domains):
             raise GoogleIdentityError(GOOGLE_DOMAIN_NOT_ALLOWED)
 
-        if auth_config.google_require_nonce and expected_nonce is None:
+        effective_require_nonce = (
+            auth_config.google_require_nonce if require_nonce is None else require_nonce
+        )
+        if effective_require_nonce and expected_nonce is None:
             raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)
         if expected_nonce is not None:
             nonce = _optional_string(claims, "nonce")

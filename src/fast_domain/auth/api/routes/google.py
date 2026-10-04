@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -35,6 +36,7 @@ from fast_domain.auth.schemas import (
 logger = logging.getLogger(__name__)
 
 GOOGLE_CODE_INVALID = "GOOGLE_CODE_INVALID"
+GOOGLE_PKCE_REQUIRED = "GOOGLE_PKCE_REQUIRED"
 GOOGLE_REDIRECT_URI_NOT_ALLOWED = "GOOGLE_REDIRECT_URI_NOT_ALLOWED"
 GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE = "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE"
 
@@ -48,8 +50,15 @@ def create_google_router(
     client_id: str,
     client_secret: str | None = None,
     allowed_redirect_uris: list[str] | None = None,
+    require_pkce: bool | None = None,
+    require_nonce: bool | None = None,
 ) -> APIRouter:
-    """Create Google ID token and optional authorization-code sign-in routes."""
+    """Create Google ID token and optional authorization-code sign-in routes.
+
+    ``require_pkce`` / ``require_nonce`` left as ``None`` fall back to the
+    global ``google_require_pkce`` / ``google_require_nonce`` at request time,
+    so a caller that omits them never silently disables a global requirement.
+    """
     router = APIRouter()
 
     @router.post(
@@ -89,6 +98,7 @@ def create_google_router(
                 auth_config=auth_config,
                 expected_nonce=payload.nonce,
                 client_id=client_id,
+                require_nonce=require_nonce,
             )
         except GoogleIdentityError as exc:
             await raise_google_identity_error(
@@ -151,6 +161,18 @@ def create_google_router(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_REDIRECT_URI_NOT_ALLOWED,
                 )
+            effective_require_pkce = (
+                auth_config.google_require_pkce if require_pkce is None else require_pkce
+            )
+            if effective_require_pkce and (
+                payload.code_verifier is None
+                or re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", payload.code_verifier) is None
+            ):
+                await record_login_failure(rate_limit_subject, auth_config)
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=GOOGLE_PKCE_REQUIRED,
+                )
             exchange_data = {
                 "grant_type": "authorization_code",
                 "code": payload.code,
@@ -210,6 +232,7 @@ def create_google_router(
                     auth_config=auth_config,
                     expected_nonce=payload.nonce,
                     client_id=client_id,
+                    require_nonce=require_nonce,
                 )
             except GoogleIdentityError as exc:
                 await raise_google_identity_error(
@@ -233,6 +256,7 @@ def create_google_router(
 
 __all__ = [
     "GOOGLE_CODE_INVALID",
+    "GOOGLE_PKCE_REQUIRED",
     "GOOGLE_REDIRECT_URI_NOT_ALLOWED",
     "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE",
     "create_google_router",

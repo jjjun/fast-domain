@@ -13,11 +13,17 @@ fast-domain を Next.js + TypeScript から利用する際の認証・認可連�
 
 - `POST /auth/login`
 - `POST /auth/logout`
+- `POST /auth/logout-all`（全端末の access token を revoke）
 - `GET /auth/csrf`（cookie 認証時のみ。[CSRF](#csrf-cookie-認証) を参照）
 - `POST /auth/register`（`config.auth.allow_user_registration=True` の場合のみ
   マウント。既定値は `False`）
 - `GET /auth/me`
 - `PATCH /auth/profile`
+
+`POST /auth/logout` は client の auth / CSRF cookie を消すだけで、access token は
+revoke しません。`POST /auth/logout-all` は認証が必要で、その user の全端末の
+access token（呼び出しに使った token を含む）を revoke します。実行後は再 login が
+必要です。
 
 admin 用:
 
@@ -72,7 +78,7 @@ admin 用:
 
 複数テナントを配信する場合、既定マウント (`/auth`, cookie 名 `access_token`)
 に加えて `config.auth.tenant_mounts` で追加マウントを構成できます。各マウント
-は独自の login/logout/csrf/me/profile パスと cookie 名を持ちます。register は
+は独自の login/logout/logout-all/csrf/me/profile パスと cookie 名を持ちます。register は
 そのマウントで登録が許可されている場合に限りマウントされます（既定マウントの
 `config.auth.allow_user_registration` は `False`。既定のパスと cookie 名は
 `{base_path}/login` などと `{tenant}_access_token` / `{tenant}_csrf_token`）。
@@ -104,8 +110,9 @@ auth cookie を持たないリクエストと `GET` などの safe method は対
 3. CSRF 検証を通過した状態変更リクエストは、endpoint が `4xx` を返す場合も
    レスポンスヘッダー `X-CSRF-Token` に置き換え用 token が返ります。成功・失敗に
    かかわらず新しい値を保持し、次のリクエストから使ってください
-4. `POST /auth/logout` も token が必須ですが、auth cookie を消すため
-   置き換え用の token は返りません
+4. `POST /auth/logout` と `POST /auth/logout-all` も token が必須です。どちらも
+   cookie を消すため置き換え用の token は返りません。`/logout` は cookie のみを
+   消し、`/logout-all` は全端末の access token を revoke します
 5. token の期限切れ（`csrf_token_ttl_seconds`、既定 900 秒）や、ページ再読み込み後に
    token が手元にない場合は、auth cookie を付けて `GET /auth/csrf` から取り直します。
    cookie を付けずに Bearer だけで認証されたリクエストは `400` になります

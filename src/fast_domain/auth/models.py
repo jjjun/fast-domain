@@ -23,6 +23,11 @@ class UserRole(str, Enum):
     USER = "user"
 
 
+def generate_token_version() -> str:
+    """Return a fresh marker for the user's current token generation."""
+    return secrets.token_urlsafe(24)
+
+
 class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     """Default authentication user model."""
 
@@ -49,7 +54,7 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
     # afterward -- whether or not it reuses the deleted row's id -- gets a fresh random
     # value here, so a token minted before the delete can never match again.
     token_version: Mapped[str] = mapped_column(
-        String(length=64), nullable=False, default=lambda: secrets.token_urlsafe(24)
+        String(length=64), nullable=False, default=generate_token_version
     )
     display_name: Mapped[str] = mapped_column(String(length=100), nullable=False)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(length=500), nullable=True, default=None)
@@ -72,6 +77,11 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         if isinstance(required_role, UserRole):
             required_role = required_role.value
         return role_satisfies(self.role, required_role)
+
+
+def revoke_user_tokens(user: User) -> None:
+    """Invalidate every token issued for ``user`` by rotating its version."""
+    user.token_version = generate_token_version()
 
 
 class OAuthAccount(RepomBase):

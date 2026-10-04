@@ -203,6 +203,20 @@ async def test_configured_nonce_requirement_requires_expected_nonce(
         await verify_google_id_token(make_token(), auth_config=auth_config)
 
 
+async def test_profile_nonce_requirement_overrides_global_setting(
+    auth_config,
+    stub_jwks,
+):
+    auth_config.google_require_nonce = False
+
+    with pytest.raises(GoogleIdentityError, match=GOOGLE_ID_TOKEN_INVALID):
+        await verify_google_id_token(
+            make_token(),
+            auth_config=auth_config,
+            require_nonce=True,
+        )
+
+
 async def test_unknown_kid_refresh_is_rate_limited(auth_config, monkeypatch):
     calls = 0
 

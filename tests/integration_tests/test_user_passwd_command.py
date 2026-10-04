@@ -48,6 +48,7 @@ def test_reset_user_password_updates_existing_user_hash(db_test, auth_enabled):
 
     user = _create_user(db_test, email="user@example.com", password="old-password")
     old_hash = user.hashed_password
+    old_token_version = user.token_version
 
     reset_user_password(
         email="user@example.com",
@@ -59,6 +60,7 @@ def test_reset_user_password_updates_existing_user_hash(db_test, auth_enabled):
     assert user.hashed_password != "new-password"
     assert user.hashed_password != old_hash
     assert user.hashed_password.startswith("$argon2")
+    assert user.token_version != old_token_version
 
     helper = get_password_helper()
     old_valid, _ = helper.verify_and_update("old-password", user.hashed_password)

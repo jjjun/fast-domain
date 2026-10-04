@@ -7,7 +7,10 @@ import httpx
 import pytest
 
 from fast_domain.auth.api.routes import google as google_routes
-from fast_domain.auth.api.routes.google import GOOGLE_REDIRECT_URI_NOT_ALLOWED
+from fast_domain.auth.api.routes.google import (
+    GOOGLE_PKCE_REQUIRED,
+    GOOGLE_REDIRECT_URI_NOT_ALLOWED,
+)
 from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
     configured_google_client,
@@ -235,6 +238,169 @@ def test_google_code_forwards_code_verifier_only_when_provided(
     assert ("code_verifier" in requests[0][1]) is (code_verifier is not None)
     if code_verifier is not None:
         assert requests[0][1]["code_verifier"] == code_verifier
+
+
+@pytest.mark.parametrize(
+    "code_verifier",
+    [None, "v" * 42, "v" * 42 + "/"],
+    ids=["missing", "too-short", "invalid-character"],
+)
+def test_google_code_requires_valid_pkce_before_exchange(
+    auth_client_factory,
+    test_config,
+    monkeypatch,
+    code_verifier,
+):
+    record_failure = AsyncMock()
+    monkeypatch.setattr(google_routes, "record_login_failure", record_failure)
+    requests = mock_google_token_endpoint(
+        monkeypatch,
+        lambda _url, _data: httpx.Response(200, json={"id_token": "unused"}),
+    )
+    client = configured_google_client(
+        auth_client_factory,
+        test_config,
+        auth_overrides={
+            "google_allowed_redirect_uris": ["https://app.example.com/callback"],
+        },
+        profile_overrides={
+            "client_secret": "google-client-secret",
+            "require_pkce": True,
+        },
+    )
+    payload = {"code": "code", "redirect_uri": "https://app.example.com/callback"}
+    if code_verifier is not None:
+        payload["code_verifier"] = code_verifier
+
+    response = client.post("/auth/google/id-token/code", json=payload)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": GOOGLE_PKCE_REQUIRED}
+    assert requests == []
+    record_failure.assert_awaited_once()
+
+
+def test_google_code_forwards_valid_verifier_when_pkce_is_required(
+    auth_client_factory,
+    test_config,
+    test_user,
+    monkeypatch,
+    google_id_token_verifier,
+):
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
+    requests = mock_google_token_endpoint(
+        monkeypatch,
+        lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
+    )
+    client = configured_google_client(
+        auth_client_factory,
+        test_config,
+        auth_overrides={
+            "google_allowed_redirect_uris": ["https://app.example.com/callback"],
+        },
+        profile_overrides={
+            "client_secret": "google-client-secret",
+            "require_pkce": True,
+        },
+    )
+    code_verifier = "v" * 43
+
+    response = client.post(
+        "/auth/google/id-token/code",
+        json={
+            "code": "code",
+            "redirect_uri": "https://app.example.com/callback",
+            "code_verifier": code_verifier,
+        },
+    )
+
+    assert response.status_code == 200
+    assert requests[0][1]["code_verifier"] == code_verifier
+
+
+def test_google_code_pkce_can_be_overridden_per_profile(
+    auth_client_factory,
+    test_config,
+    monkeypatch,
+    test_user,
+    google_id_token_verifier,
+):
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
+    requests = mock_google_token_endpoint(
+        monkeypatch,
+        lambda _url, _data: httpx.Response(200, json={"id_token": "google-id-token"}),
+    )
+    client = configured_google_client(
+        auth_client_factory,
+        test_config,
+        auth_overrides={
+            "google_require_pkce": True,
+            "google_allowed_redirect_uris": ["https://app.example.com/callback"],
+        },
+        profile_overrides={
+            "client_secret": "google-client-secret",
+            "require_pkce": False,
+        },
+    )
+
+    response = client.post(
+        "/auth/google/id-token/code",
+        json={"code": "code", "redirect_uri": "https://app.example.com/callback"},
+    )
+
+    assert response.status_code == 200
+    assert "code_verifier" not in requests[0][1]
+
+
+def test_google_router_without_require_flags_follows_global_settings(
+    auth_client_factory,
+    test_config,
+    monkeypatch,
+    google_id_token_verifier,
+):
+    from fast_domain.auth.backend import get_auth_mount
+    from tests.support.auth import build_auth_app
+
+    google_id_token_verifier.return_value = google_identity()
+    requests = mock_google_token_endpoint(
+        monkeypatch,
+        lambda _url, _data: httpx.Response(200, json={"id_token": "unused"}),
+    )
+    auth_config = {
+        "secret_key": "google-auth-test-secret-with-32-bytes",
+        "google_client_id": "google-client-id",
+        "google_require_pkce": True,
+        "google_require_nonce": True,
+        "enable_cookie": False,
+    }
+    app = build_auth_app(auth_config=auth_config)
+    client = auth_client_factory(app, auth_config=auth_config)
+    # A direct caller that omits require_pkce / require_nonce must not disable
+    # the global requirements.
+    app.include_router(
+        google_routes.create_google_router(
+            get_auth_mount(),
+            path="/custom/google",
+            allow_signup=False,
+            signup_role="user",
+            client_id="google-client-id",
+            client_secret="google-client-secret",
+            allowed_redirect_uris=["https://app.example.com/callback"],
+        )
+    )
+
+    response = client.post(
+        "/custom/google/code",
+        json={"code": "code", "redirect_uri": "https://app.example.com/callback"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": GOOGLE_PKCE_REQUIRED}
+    assert requests == []
+
+    client.post("/custom/google", json={"id_token": "google-id-token"})
+
+    assert google_id_token_verifier.await_args.kwargs["require_nonce"] is None
 
 
 def test_google_code_rate_limit_rejects_before_token_exchange(

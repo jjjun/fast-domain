@@ -70,6 +70,10 @@ class AuthMount:
         return self.settings.logout_endpoint
 
     @property
+    def logout_all_endpoint(self) -> str:
+        return self.settings.logout_all_endpoint
+
+    @property
     def token_url(self) -> str:
         return self.settings.token_url
 

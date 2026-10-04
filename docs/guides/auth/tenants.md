@@ -91,24 +91,29 @@ silently sharing a cookie or audience between tenants.
 
 ## Routes Mounted Per Tenant
 
-For the default mount, nothing changes: `POST /auth/login`, `POST
-/auth/logout`, `GET /auth/csrf`, `POST /auth/register` (when allowed), `GET
-/auth/me`, `PATCH /auth/profile`, the admin API, and any Google signup
-profiles mounted on this tenant all work exactly as documented in the
+The default mount exposes `POST /auth/login`, `POST /auth/logout`,
+authenticated `POST /auth/logout-all`, `GET /auth/csrf`, `POST /auth/register`
+(when allowed), `GET /auth/me`, `PATCH /auth/profile`, the admin API, and any
+Google signup profiles mounted on this tenant, as documented in the
 [Authentication Guide](./README.md).
 
-For each `TenantMount`, fast-domain mounts the same login/logout, CSRF,
+For each `TenantMount`, fast-domain mounts the same login/logout/logout-all, CSRF,
 profile, and (when `allow_user_registration=True`) register routes under that
 mount's `base_path`:
 
 ```text
 POST   {base_path}/login
 POST   {base_path}/logout
+POST   {base_path}/logout-all   (authenticated; revokes all user tokens)
 GET    {base_path}/csrf
 POST   {base_path}/register   (only when the mount allows registration)
 GET    {base_path}/me
 PATCH  {base_path}/profile
 ```
+
+`/logout` only clears cookies. `/logout-all` rotates the authenticated user's
+`token_version`, revoking all outstanding tokens across devices, including the
+token used for that request.
 
 The admin API is intentionally asymmetric: `POST|GET|PATCH|DELETE
 /auth/admin/users*` exists only on the default mount, never under a

@@ -31,6 +31,7 @@ Main endpoints:
 
 - `POST /auth/login`
 - `POST /auth/logout`
+- `POST /auth/logout-all` (authenticated; revokes all access tokens for the user)
 - `GET /auth/csrf` (cookie authentication only; see
   [CSRF Protection](#csrf-protection-for-cookie-authentication))
 - `POST /auth/register` (mounted only when
@@ -41,6 +42,11 @@ Main endpoints:
 - `GET /auth/admin/users`
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
+
+`POST /auth/logout` only clears the caller's auth and CSRF cookies. It does not
+revoke the access token. `POST /auth/logout-all` requires authentication,
+rotates the user's `token_version`, and revokes every outstanding token for
+that user across all devices, including the token used to call it.
 
 `GET /auth/admin/users` accepts `limit` (default 100, max 1000), `offset`
 (default 0), and the optional `tenant` filter described under
@@ -289,7 +295,8 @@ Default token claims:
   delete removes the `User` row outright, so any account created afterward --
   whether or not it reuses the deleted row's id -- gets a fresh random value,
   and `read_token()` rejects a token whose `token_version` no longer matches
-  the current row. Applying migration `z1b3d5f7a9c2` (issue #387), which
+  the current row. Logout-all and operator password resets rotate this marker.
+  Applying migration `z1b3d5f7a9c2` (issue #387), which
   backfills this column, invalidates every access token issued before the
   upgrade -- all logged-in users are signed out and must log in again.
 
@@ -312,14 +319,14 @@ only. Authorization remains based on the database `User.role`; a role claim can
 stay stale until the token expires.
 
 Local JWT validation can reject malformed, expired, wrong-audience, or
-wrong-issuer tokens without calling the API. It cannot detect logout,
-inactive users, or role changes after token issuance. Use `/auth/me` when the
-client needs the current server-side auth state.
+wrong-issuer tokens without calling the API. It cannot detect logout-all,
+password resets, inactive users, or role changes after token issuance. Use
+`/auth/me` when the client needs the current server-side auth state.
 
 Server-side validation (any request that reaches `read_token()`, including
-`/auth/me`) does detect account deletion: the `token_version` claim check
-above fails closed once the row backing a token is deleted, independent of
-`exp`.
+`/auth/me`) detects account deletion, logout-all, and password resets: the
+`token_version` claim check above fails closed once the row is deleted or its
+version is rotated, independent of `exp`.
 
 ## Login Rate Limit Contract
 
@@ -408,6 +415,7 @@ def hook_config(config):
     config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
     config.auth.google_allowed_domains = ["example.com"]
     config.auth.google_require_nonce = True
+    config.auth.google_require_pkce = True
     config.auth.google_jwks_url = "https://www.googleapis.com/oauth2/v3/certs"
     config.auth.google_jwks_cache_seconds = 3600
     config.auth.google_signup_profiles = [
@@ -427,11 +435,13 @@ deployment declares one profile per mount instead, optionally on different
 tenants (see [Google Sign-In Per Tenant](./tenants.md#google-sign-in-per-tenant)).
 
 The profile `client_id` overrides `google_client_id` for that mount. When it is
-unset, the global client ID is used. Shared domain, nonce, JWKS, cookie, CSRF,
-JWT, and rate-limit settings still come from `auth`. Every signup-enabled
-profile needs its own `allow_signup_in_production=True` in production, and its
-effective signup role must not be admin-equivalent. `signup_role` selects the
-new user's role. When it is unset, it falls back to the global
+unset, the global client ID is used. `GoogleSignupProfile.require_nonce` and
+`require_pkce` can override the corresponding global settings for one profile;
+otherwise `google_require_nonce` and `google_require_pkce` apply. Shared domain,
+JWKS, cookie, CSRF, JWT, and rate-limit settings still come from `auth`. Every
+signup-enabled profile needs its own `allow_signup_in_production=True` in
+production, and its effective signup role must not be admin-equivalent.
+`signup_role` selects the new user's role. When it is unset, it falls back to the global
 `config.auth.default_user_role`, not to the mounted tenant's
 `TenantMount.default_user_role`; set `signup_role` explicitly on a tenant
 profile whose default role differs from the global one.
@@ -442,7 +452,9 @@ route them through a proxy.
 
 `google_allowed_domains=[]` accepts accounts without an `hd` restriction.
 `google_require_nonce=True` requires the caller to provide the expected nonce
-and requires the token claim to match it. Every profile requires a usable
+and requires the token claim to match it. A profile's `require_nonce=True`
+enables this check only for that profile; `False` disables it there even when
+the global setting is enabled. Every profile requires a usable
 effective `client_id`, and Google sign-in requires an HTTPS `google_jwks_url`
 in every environment.
 
@@ -545,6 +557,13 @@ for PKCE, and optional `nonce`. Redirect URIs must exactly match the effective
 allowlist before any outbound request. Production code-route mounts require a
 non-empty allowlist and HTTPS token endpoint.
 
+Set `google_require_pkce=True` globally or `require_pkce=True` on a profile to
+require a verifier matching RFC 7636 (`[A-Za-z0-9._~-]{43,128}`). The verifier
+is checked before contacting Google. This catches clients that omit PKCE and
+protects app-initiated flows whose authorization code is intercepted, but it
+does not stop an attacker-crafted authorization URL because the attacker can
+supply their own challenge. The default is `False` for compatibility.
+
 Only the returned ID token is used. Access and refresh tokens are never stored,
 logged, or returned, and the route never requests offline access. The same
 client-IP rate limit runs before the exchange. Invalid codes return
@@ -552,6 +571,9 @@ client-IP rate limit runs before the exchange. Invalid codes return
 `GOOGLE_REDIRECT_URI_NOT_ALLOWED`, and token endpoint network or 5xx failures
 return `GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE` without incrementing the failure
 counter.
+
+When PKCE is required, a missing or malformed verifier returns
+`GOOGLE_PKCE_REQUIRED` without contacting Google.
 
 Tests can fake authorization-code exchanges with
 `fast_domain.testing.mock_google_token_endpoint(monkeypatch, handler)`. The
@@ -1118,18 +1140,11 @@ one is decided and turned into an issue. Remove an item when it lands.
    with a foreign-key error depending on the domain. Mobile app store
    policies require in-app account deletion. A deactivate-then-purge policy
    with a domain hook is the likely shape.
-3. **No session revocation on password change.** Access tokens are plain
-   JWTs (7 days in the main deployment). `is_active=False` takes effect on
-   the next request, and account deletion is now covered by the
-   `token_version` claim (see "Default token claims" above; issue #387), but
-   a password change does not invalidate previously issued tokens. Options:
-   short access tokens with a refresh token, or bumping `token_version` on
-   password change too.
-4. **Registration is unprotected when enabled.** Login rate limiting does not
+3. **Registration is unprotected when enabled.** Login rate limiting does not
    cover `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals
    whether an email is registered. Consumer mounts that allow registration
    need a registration rate limit and a non-enumerating response.
-5. **No audit trail for platform admin actions.** `/auth/admin/users*` does
+4. **No audit trail for platform admin actions.** `/auth/admin/users*` does
    not log role changes, deactivation, or deletion. The error log feature is a
    possible sink.
 

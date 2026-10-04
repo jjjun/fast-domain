@@ -54,6 +54,8 @@ def create_auth_router() -> APIRouter:
                 client_id=profile.effective_client_id(auth_config),
                 client_secret=profile.effective_client_secret(auth_config),
                 allowed_redirect_uris=profile.effective_allowed_redirect_uris(auth_config),
+                require_pkce=profile.effective_require_pkce(auth_config),
+                require_nonce=profile.effective_require_nonce(auth_config),
             ),
             tags=["Authentication"],
         )

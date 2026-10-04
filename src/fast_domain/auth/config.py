@@ -96,6 +96,7 @@ class AuthConfig:
     google_allowed_redirect_uris: list[str] = field(default_factory=list)
     google_allowed_domains: list[str] = field(default_factory=list)
     google_require_nonce: bool = field(default=False)
+    google_require_pkce: bool = field(default=False)
     google_jwks_url: str = field(default="https://www.googleapis.com/oauth2/v3/certs")
     google_jwks_cache_seconds: int = field(default=3600)
     google_signup_profiles: list[GoogleSignupProfile] = field(default_factory=list)

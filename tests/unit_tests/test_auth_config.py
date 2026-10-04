@@ -9,6 +9,7 @@ import pytest
 from fast_domain.auth.config import (
     AuthConfig,
     AuthProductionConfigError,
+    GoogleSignupProfile,
     TenantMount,
 )
 
@@ -17,6 +18,19 @@ def test_auth_default_tenant_is_default():
     config = AuthConfig()
 
     assert config.tenant == "default"
+
+
+def test_google_profile_security_requirements_fall_back_to_auth_config():
+    auth = AuthConfig(google_require_nonce=True, google_require_pkce=True)
+    profile = GoogleSignupProfile(path="/auth/google", allow_signup=False)
+
+    assert profile.effective_require_nonce(auth) is True
+    assert profile.effective_require_pkce(auth) is True
+
+    profile.require_nonce = False
+    profile.require_pkce = False
+    assert profile.effective_require_nonce(auth) is False
+    assert profile.effective_require_pkce(auth) is False
 
 
 def test_login_rate_limit_is_enabled_by_default():

@@ -54,7 +54,7 @@ def _set_password_in_session(
 ) -> None:
     """Set a user's hashed password in the given session."""
     from fast_domain.auth.manager import get_password_helper, validate_password_for_role
-    from fast_domain.auth.models import User
+    from fast_domain.auth.models import User, revoke_user_tokens
 
     user = session.execute(
         select(User).where(User.email == email, User.tenant == tenant)
@@ -64,6 +64,7 @@ def _set_password_in_session(
 
     validate_password_for_role(password, user.role, auth_config, exec_env)
     user.hashed_password = get_password_helper().hash(password)
+    revoke_user_tokens(user)
     session.flush()
 
     print("User password updated successfully!")

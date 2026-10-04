@@ -188,6 +188,7 @@ def test_configure_auth_builds_mount_registry_for_tenant_mounts(test_config):
     assert tenant_mount.csrf_cookie_name == "a_csrf_token"
     assert tenant_mount.login_endpoint == "/a/auth/login"
     assert tenant_mount.logout_endpoint == "/a/auth/logout"
+    assert tenant_mount.logout_all_endpoint == "/a/auth/logout-all"
     assert tenant_mount.token_url == "a/auth/login"
 
 

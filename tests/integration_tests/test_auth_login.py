@@ -203,6 +203,58 @@ class TestAuthenticationEndpoints:
         response = shared_auth_api_client.get("/auth/me")
         assert response.status_code == 401
 
+    async def test_logout_all_revokes_existing_tokens_and_allows_a_new_login(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "secret_key": "logout-all-test-secret-with-at-least-32-bytes",
+                "enable_cookie": False,
+            },
+        )
+        auth_data = create_test_user_with_role(
+            client,
+            email="logout-all@example.com",
+            password="password123",
+        )
+
+        logout = authenticated_request(
+            client,
+            "POST",
+            "/auth/logout-all",
+            auth_data["access_token"],
+        )
+
+        assert logout.status_code == 200
+        assert logout.json() == {
+            "success": True,
+            "message": "Successfully logged out everywhere",
+        }
+        revoked = authenticated_request(
+            client,
+            "GET",
+            "/auth/me",
+            auth_data["access_token"],
+        )
+        assert revoked.status_code == 401
+
+        new_login = client.post(
+            "/auth/login",
+            data={"username": "logout-all@example.com", "password": "password123"},
+        )
+        assert new_login.status_code == 200
+        new_token = new_login.json()["access_token"]
+        assert authenticated_request(client, "GET", "/auth/me", new_token).status_code == 200
+
+    async def test_logout_all_requires_authentication(self, shared_auth_api_client):
+        response = shared_auth_api_client.post("/auth/logout-all")
+
+        assert response.status_code == 401
+
 
 class TestAccessTokenContract:
     async def test_login_response_exposes_expiration_metadata(
@@ -561,6 +613,13 @@ class TestExplicitSchemas:
         data = response.json()
         assert data["success"] is True
         assert data["message"] == "Successfully logged out"
+        still_valid = authenticated_request(
+            shared_auth_api_client,
+            "GET",
+            "/auth/me",
+            token,
+        )
+        assert still_valid.status_code == 200
 
     async def test_profile_endpoint_updates_display_name_avatar_and_bio(self, shared_auth_api_client, test_user, user_token):
         token = user_token

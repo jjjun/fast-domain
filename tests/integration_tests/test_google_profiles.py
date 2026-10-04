@@ -4,6 +4,7 @@ import httpx
 from sqlalchemy import select
 
 from fast_domain.auth.config import GoogleSignupProfile
+from fast_domain.auth.google import GOOGLE_ID_TOKEN_INVALID, GoogleIdentityError
 from fast_domain.auth.models import User
 from fast_domain.testing import mock_google_token_endpoint
 from tests.integration_tests._google_helpers import (
@@ -59,6 +60,48 @@ async def test_google_signup_profiles_provision_different_roles(
         "first-client@example.com": "first-role",
         "second-client@example.com": "second-role",
     }
+
+
+async def test_google_profiles_apply_nonce_requirement_independently(
+    auth_client_factory,
+    test_config,
+    test_user,
+    google_id_token_verifier,
+):
+    async def verify_without_nonce(_token, *, require_nonce, expected_nonce, **_kwargs):
+        if require_nonce and expected_nonce is None:
+            raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)
+        return google_identity(email=test_user.email)
+
+    google_id_token_verifier.side_effect = verify_without_nonce
+    client = configured_google_profile_client(
+        auth_client_factory,
+        test_config,
+        profiles=[
+            GoogleSignupProfile(
+                path="/required/auth/google",
+                allow_signup=False,
+                require_nonce=True,
+            ),
+            GoogleSignupProfile(
+                path="/optional/auth/google",
+                allow_signup=False,
+                require_nonce=False,
+            ),
+        ],
+        auth_overrides={"google_require_nonce": False},
+    )
+
+    required = client.post("/required/auth/google", json={"id_token": "credential"})
+    optional = client.post("/optional/auth/google", json={"id_token": "credential"})
+
+    assert required.status_code == 400
+    assert required.json() == {"detail": GOOGLE_ID_TOKEN_INVALID}
+    assert optional.status_code == 200
+    assert [call.kwargs["require_nonce"] for call in google_id_token_verifier.await_args_list] == [
+        True,
+        False,
+    ]
 
 
 async def test_google_signup_profile_existing_user_keeps_account_role(

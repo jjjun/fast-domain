@@ -5,6 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from repom.database import get_async_db_session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import (
@@ -17,6 +19,7 @@ from fast_domain.auth.backend import (
 )
 from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
+from fast_domain.auth.models import User, revoke_user_tokens
 from fast_domain.auth.rate_limit import (
     build_login_rate_limit_subject,
     build_rate_limit_response,
@@ -107,6 +110,27 @@ def create_login_router(mount: AuthMount) -> APIRouter:
         clear_csrf_cookie(response, mount)
 
         return LogoutResponse(success=True, message="Successfully logged out")
+
+    @router.post(
+        "/logout-all",
+        response_model=LogoutResponse,
+        status_code=status.HTTP_200_OK,
+        responses={401: {"model": ErrorResponse, "description": "Not authenticated"}},
+        summary="Logout everywhere",
+        description="Revokes every access token for the authenticated user and clears auth cookies.",
+    )
+    async def logout_all(
+        response: Response,
+        user: User = Depends(mount.current_active_user),
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> LogoutResponse:
+        revoke_user_tokens(user)
+        session.add(user)
+        await session.commit()
+        clear_auth_cookie(response, mount)
+        clear_csrf_cookie(response, mount)
+
+        return LogoutResponse(success=True, message="Successfully logged out everywhere")
 
     return router
 

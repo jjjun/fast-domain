@@ -29,6 +29,8 @@ class GoogleSignupProfile:
     allowed_redirect_uris: list[str] | None = None
     allow_signup_in_production: bool = False
     tenant: str | None = None
+    require_pkce: bool | None = None
+    require_nonce: bool | None = None
 
     def effective_client_id(self, auth: "AuthConfig") -> str | None:
         return self.client_id if self.client_id is not None else auth.google_client_id
@@ -52,6 +54,12 @@ class GoogleSignupProfile:
 
     def effective_tenant(self, auth: "AuthConfig") -> str:
         return self.tenant if self.tenant is not None else auth.tenant
+
+    def effective_require_pkce(self, auth: "AuthConfig") -> bool:
+        return self.require_pkce if self.require_pkce is not None else auth.google_require_pkce
+
+    def effective_require_nonce(self, auth: "AuthConfig") -> bool:
+        return self.require_nonce if self.require_nonce is not None else auth.google_require_nonce
 
 
 @dataclass
@@ -114,6 +122,10 @@ class ResolvedAuthMount:
     @property
     def logout_endpoint(self) -> str:
         return f"{self.base_path}/logout"
+
+    @property
+    def logout_all_endpoint(self) -> str:
+        return f"{self.base_path}/logout-all"
 
     @property
     def me_endpoint(self) -> str:

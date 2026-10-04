@@ -145,6 +145,37 @@ def test_cookie_logout_requires_csrf_token(
     assert CSRF_HEADER_NAME not in response.headers
 
 
+def test_cookie_logout_all_requires_csrf_and_does_not_reissue_csrf_cookie(
+    auth_client_factory,
+    monkeypatch,
+    csrf_test_app,
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
+    auth_data = create_test_user_with_role(
+        client,
+        email="csrf-logout-all@example.com",
+        role="admin",
+    )
+
+    missing_token = client.post(
+        "/auth/logout-all",
+        headers={"Origin": "https://app.example.test"},
+    )
+    assert missing_token.status_code == 403
+
+    response = client.post(
+        "/auth/logout-all",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+
+    assert response.status_code == 200
+    assert CSRF_HEADER_NAME not in response.headers
+    assert client.cookies.get("csrf_token") is None
+
+
 def test_cookie_csrf_tokens_expire_and_cannot_be_replayed(
     auth_client_factory, monkeypatch, csrf_test_app
 ):
