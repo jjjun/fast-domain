@@ -570,6 +570,69 @@ async def test_update_passes_allowed_fields(crud_mode, mock_model):
     assert update_fields.call_args.kwargs["allowed_fields"] == {"title"}
 
 
+@pytest.mark.parametrize(
+    ("allowlist_kind", "warn_expected"),
+    [
+        ("missing", True),
+        ("declared", False),
+        ("explicit", False),
+        ("explicit_none", False),
+    ],
+)
+async def test_update_allowlist_warning_matches_configuration(
+    crud_mode, caplog, allowlist_kind, warn_expected
+):
+    class Model:
+        def __init__(self):
+            self.title = "Original Task"
+
+        def to_dict(self):
+            return {"title": self.title}
+
+    if allowlist_kind == "declared":
+        Model.updatable_fields = {"title"}
+
+    model = Model()
+    crud_mode.repository.get_by.return_value = model
+    session = crud_mode.session_factory()
+    decorator_options = {}
+    if allowlist_kind == "explicit":
+        decorator_options["allowed_fields"] = {"title"}
+    elif allowlist_kind == "explicit_none":
+        decorator_options["allowed_fields"] = None
+
+    @update_endpoint(crud_mode.repository_class, **decorator_options)
+    @crud_mode.endpoint
+    def endpoint(task_id: int, payload: TaskUpdate, session=None):
+        pass
+
+    with caplog.at_level("WARNING", logger="fast_domain.dependencies"):
+        first_result = await crud_mode.invoke(
+            endpoint,
+            task_id=1,
+            payload=TaskUpdate(title="Updated Task"),
+            session=session,
+        )
+        second_result = await crud_mode.invoke(
+            endpoint,
+            task_id=1,
+            payload=TaskUpdate(title="Updated Again"),
+            session=session,
+        )
+
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name == "fast_domain.dependencies"
+    ]
+    assert len(warnings) == int(warn_expected)
+    if warn_expected:
+        assert "Model" in warnings[0].message
+        assert "updatable_fields" in warnings[0].message
+    assert first_result["item"]["title"] == "Updated Task"
+    assert second_result["item"]["title"] == "Updated Again"
+
+
 async def test_update_allowed_field_error_maps_to_unprocessable_entity(
     crud_mode, mock_model
 ):

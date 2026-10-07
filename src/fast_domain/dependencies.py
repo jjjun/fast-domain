@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from typing import Any, Callable, Dict, Iterable, List, Mapping
 
 from fastapi import Query
@@ -17,12 +19,30 @@ from fast_domain.exceptions import ValidationError
 # which FastAPI would otherwise surface as an unhandled 500.
 MAX_PAGE_SIZE = BaseRepository.max_limit
 
+logger = logging.getLogger(__name__)
+
 
 class _UseModelAllowlist:
     pass
 
 
 _DEFAULT_ALLOWED_FIELDS = _UseModelAllowlist()
+_UPDATE_ALLOWLIST_WARNING_LOCK = threading.Lock()
+_MODELS_WARNED_ABOUT_UPDATE_ALLOWLIST: set[type] = set()
+
+
+def _warn_about_missing_update_allowlist(model_class: type) -> None:
+    with _UPDATE_ALLOWLIST_WARNING_LOCK:
+        if model_class in _MODELS_WARNED_ABOUT_UPDATE_ALLOWLIST:
+            return
+        _MODELS_WARNED_ABOUT_UPDATE_ALLOWLIST.add(model_class)
+
+    logger.warning(
+        "Model %s has no updatable_fields; update endpoints using the default "
+        "will accept every model field. Declare updatable_fields on the model "
+        "to restrict updates.",
+        model_class.__name__,
+    )
 
 
 def update_model_fields(
@@ -43,7 +63,14 @@ def update_model_fields(
     }
 
     if allowed_fields is _DEFAULT_ALLOWED_FIELDS:
-        allowed_fields = getattr(type(model), "updatable_fields", None)
+        model_class = type(model)
+        try:
+            allowed_fields = model_class.updatable_fields
+        except AttributeError:
+            allowed_fields = None
+
+        if allowed_fields is None:
+            _warn_about_missing_update_allowlist(model_class)
 
     if allowed_fields is not None:
         rejected_fields = set(update_data) - set(allowed_fields)
