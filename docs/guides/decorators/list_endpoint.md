@@ -188,7 +188,7 @@ def read_tasks(
     pass
 ```
 
-**注意**: `repo.find()` は `offset` / `limit` / `order_by` / `options` / `apply_order_by` のほか、`filters` と `include_deleted` も受け取ります。`query_modifier` で `filters` または `include_deleted` を設定すると取得アイテムには反映されますが、`include_count=True` の `total` は `filter_params` だけで数えるため、件数とアイテムが一致しなくなることがあります。件数を含める場合はこれらを `query_modifier` で設定しないでください。これら以外の未対応キー（例: `query_params["archived"] = False`）は無視され、絞り込みにはなりません。絞り込みは次節の `filter_params`（`FilterParams` と `field_to_column`）で行います。
+**注意**: `repo.find()` は `offset` / `limit` / `order_by` / `options` / `apply_order_by` のほか、`filters` と `include_deleted` も受け取ります。`query_modifier` で `filters` または `include_deleted` を設定すると、取得アイテムと `include_count=True` の `total` の両方に同じ条件が適用されます。これら以外の未対応キー（例: `query_params["archived"] = False`）は無視され、絞り込みにはなりません。絞り込みは次節の `filter_params`（`FilterParams` と `field_to_column`）で行います。
 
 ### フィルタパラメータの定義
 
@@ -230,7 +230,7 @@ class TaskRepository(BaseRepository[Task]):
 - `include_count=True` の `total` も同じフィルタで数えられます
 - 単純な範囲比較は `repom.repositories` の `gte_column` / `gt_column` / `lte_column` / `lt_column` を `field_to_column` に指定できます。OR などの複雑な条件は、リポジトリの `_build_filters()` をオーバーライドします
   （repom の `docs/guides/repository/repository_filter_params_guide.md`、`submod/repom` が存在する場合）
-- fast-domain の汎用 list path（`src/fast_domain/dependencies.py`）は `repo.find(params=...)` と（`include_count=True` の場合）`repo.count_by_params(...)` を呼び出すため、未対応の非 `None` フィールドによる `ValueError` が表面化します。各フィルタフィールドに `field_to_column` を設定するか、リポジトリの `_build_filters()` を上書きしてください。
+- fast-domain の汎用 list path（`src/fast_domain/dependencies.py`）は `repo.find(params=...)` を呼び出し、`include_count=True` の場合は `filter_params` と同じ `params` で総件数を数えます。`query_modifier` が `filters` または `include_deleted` を設定した場合はその条件も件数に適用し、それ以外の場合は `repo.count_by_params(...)` を呼び出します。未対応の非 `None` フィールドによる `ValueError` が表面化した場合は、各フィルタフィールドに `field_to_column` を設定するか、リポジトリの `_build_filters()` を上書きしてください。
 - `as_query_depends()` 内の Pydantic バリデーションで値が不正と判定された場合は `422` を返します。
 
 ### リクエストごとの `include_count` 上書き

@@ -10,8 +10,10 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+import fast_domain.dependencies as dependencies
 from fast_domain.dependencies import (
     MAX_PAGE_SIZE,
+    async_find_and_serialize,
     find_and_serialize,
     pagination_params,
     update_model_fields,
@@ -196,6 +198,139 @@ def test_find_and_serialize_empty_page_preserves_count(db_test):
         )
 
     assert result == {"total": 1, "items": []}
+
+
+class _ScopedCountRepository:
+    records = [
+        {"id": 1, "allowed": True, "deleted": False},
+        {"id": 2, "allowed": False, "deleted": False},
+        {"id": 3, "allowed": True, "deleted": True},
+        {"id": 4, "allowed": False, "deleted": True},
+    ]
+
+    def __init__(self):
+        self.count_calls = []
+        self.count_by_params_calls = []
+
+    @staticmethod
+    def _matching_records(filters=None, include_deleted=False):
+        return [
+            record
+            for record in _ScopedCountRepository.records
+            if (include_deleted or not record["deleted"])
+            and all(predicate(record) for predicate in filters or [])
+        ]
+
+    def find(
+        self,
+        *,
+        params=None,
+        filters=None,
+        include_deleted=False,
+        offset=0,
+        limit=None,
+        **query_params,
+    ):
+        records = self._matching_records(filters, include_deleted)
+        return records[offset : offset + limit]
+
+    def count(self, *, params=None, filters=None, include_deleted=False):
+        self.count_calls.append((params, filters, include_deleted))
+        return len(self._matching_records(filters, include_deleted))
+
+    def count_by_params(self, params=None):
+        self.count_by_params_calls.append(params)
+        return 23
+
+
+class _AsyncScopedCountRepository(_ScopedCountRepository):
+    async def find(self, **query_params):
+        return super().find(**query_params)
+
+    async def count(self, *, params=None, filters=None, include_deleted=False):
+        return super().count(
+            params=params,
+            filters=filters,
+            include_deleted=include_deleted,
+        )
+
+    async def count_by_params(self, params=None):
+        return super().count_by_params(params)
+
+
+@pytest.fixture(params=("sync", "async"), ids=("sync", "async"))
+def scoped_count_finder(request, monkeypatch):
+    is_async = request.param == "async"
+    repository = (
+        _AsyncScopedCountRepository() if is_async else _ScopedCountRepository()
+    )
+    monkeypatch.setattr(
+        dependencies,
+        "create_repository_instance",
+        lambda repository_class, session: repository,
+    )
+
+    async def find(**kwargs):
+        finder = async_find_and_serialize if is_async else find_and_serialize
+        result = finder(
+            type(repository),
+            None,
+            {"offset": 0, "limit": 10},
+            {"order_by": None},
+            include_count=True,
+            session=object(),
+            **kwargs,
+        )
+        return await result if is_async else result
+
+    return repository, find
+
+
+def _is_allowed(record):
+    return record["allowed"]
+
+
+async def test_find_and_serialize_counts_query_modifier_filters(scoped_count_finder):
+    repository, find = scoped_count_finder
+
+    def add_filter(query_params, repo):
+        query_params["filters"] = [_is_allowed]
+
+    result = await find(query_modifier=add_filter)
+
+    assert result["total"] == len(result["items"]) == 1
+    assert repository.count_calls == [(None, [_is_allowed], False)]
+    assert repository.count_by_params_calls == []
+
+
+async def test_find_and_serialize_counts_query_modifier_include_deleted(
+    scoped_count_finder,
+):
+    repository, find = scoped_count_finder
+
+    def include_deleted(query_params, repo):
+        query_params["include_deleted"] = True
+
+    result = await find(query_modifier=include_deleted)
+
+    assert result["total"] == len(result["items"]) == 4
+    assert repository.count_calls == [(None, None, True)]
+    assert repository.count_by_params_calls == []
+
+
+async def test_find_and_serialize_uses_count_by_params_without_query_modifier_scope(
+    scoped_count_finder,
+):
+    repository, find = scoped_count_finder
+
+    def add_options(query_params, repo):
+        query_params["options"] = []
+
+    result = await find(query_modifier=add_options)
+
+    assert result["total"] == 23
+    assert repository.count_by_params_calls == [None]
+    assert repository.count_calls == []
 
 
 def _build_task_logs_app() -> FastAPI:

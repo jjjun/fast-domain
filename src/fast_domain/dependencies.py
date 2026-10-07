@@ -172,7 +172,14 @@ def _find_and_serialize_with_repo(
         query_modifier(query_params, repo)
 
     if include_count and total is None:
-        total = repo.count_by_params(filter_params)
+        if "filters" in query_params or "include_deleted" in query_params:
+            total = repo.count(
+                params=filter_params,
+                filters=query_params.get("filters"),
+                include_deleted=query_params.get("include_deleted", False),
+            )
+        else:
+            total = repo.count_by_params(filter_params)
 
     records = repo.find(params=filter_params, **query_params)
     return serialize_records(records, total, record_modifier)
@@ -235,7 +242,14 @@ async def _async_find_and_serialize_with_repo(
         query_modifier(query_params, repo)
 
     if include_count and total is None:
-        total = await repo.count_by_params(filter_params)
+        if "filters" in query_params or "include_deleted" in query_params:
+            total = await repo.count(
+                params=filter_params,
+                filters=query_params.get("filters"),
+                include_deleted=query_params.get("include_deleted", False),
+            )
+        else:
+            total = await repo.count_by_params(filter_params)
 
     records = await repo.find(params=filter_params, **query_params)
     return serialize_records(records, total, record_modifier)
