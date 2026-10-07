@@ -308,11 +308,13 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 
 > Issuekit reference:
 > Reviewer and date:
+> Agent / model / tools:
 > Exact revision:
 > Review mode: full / change-focused
 > Scope and changed entry points:
 > Effective config and resolved inventory:
 > Python / OS / installed extras:
+> Input-control assumptions: caller / operator / consumer extension / external service / worker queue / filesystem
 > Tenants and auth transports tested:
 > HTTP / CLI / stdio paths tested:
 > Egress: direct / proxy / consumer override:
@@ -321,8 +323,10 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 > Commands and actual exit results:
 > IDs checked and status:
 > Omitted IDs and reason:
+> Checklist feedback and resulting changes:
 > Findings issuekit references:
 > Unresolved decisions: owner / issuekit reference / revisit condition
+> Follow-up candidates: local fix / dependency proposal / unresolved owner decision
 > Remaining limitations:
 >
 > Per-ID results:
@@ -334,6 +338,8 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 > Verification method:
 > Evidence (revision, command or request, outcome):
 > Fake/live service and environment:
+> Observation classification: policy drift / hardening suggestion / validated vulnerability
+> Impact factors (no fixed severity label): reachability, required privileges, affected data/action, confidentiality/integrity/availability impact, blast radius, uncertainty
 > Omitted coverage or uncertainty:
 
 ## Review triggers and maintenance
@@ -385,3 +391,10 @@ basekit 0.7.1, fastapi-users 15.0.5, and arq 0.28.0. The repom submodule was at
 `9b24e388062239d686f6d0e890a72bbb82bd2bf0` (repom package version 0.1.0). Recheck these
 versions against `uv.lock` and the actual environment during each assessment; this baseline does
 not state that those dependencies were security-audited.
+
+## 更新履歴
+
+### 2026-10-08 — レビュー記録テンプレート
+
+- pilot の準備で不足が分かった agent/model/tools と入力主体の前提欄を追加しました。
+- 観察事項の分類、固定 severity label を使わない影響要素、checklist feedback、follow-up 候補の記録欄を追加しました。
