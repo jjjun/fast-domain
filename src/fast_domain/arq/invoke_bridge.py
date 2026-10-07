@@ -11,6 +11,7 @@ from invoke import Task
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
     normalize_scheduled_task_parameters,
+    normalize_task_execution_parameters,
 )
 from fast_domain.invoke.loader import list_tasks_from_packages
 from fast_domain.invoke.schedule import (
@@ -20,9 +21,11 @@ from fast_domain.invoke.schedule import (
     get_window_start_cron,
     parse_window_seconds,
 )
+from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
     execute_task_in_subprocess,
     mark_task_log_cancelled,
+    mark_task_log_failed,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,9 +54,33 @@ def _create_invoke_subprocess_runner(
         kwargs: dict | None = None,
         task_log_id: int | None = None,
     ):
+        if accepts_kwargs:
+            try:
+                subprocess_input_kwargs = normalize_task_execution_parameters(
+                    task_obj,
+                    kwargs,
+                )
+            except InvalidTaskExecutionParametersError as exc:
+                if task_log_id is not None:
+                    mark_task_log_failed(task_log_id, exc)
+                else:
+                    logger.warning(
+                        "Rejected invalid parameters for invoke task %s: %s",
+                        task_name,
+                        exc,
+                    )
+                return TaskExecutionResult(
+                    status="error",
+                    error_type=type(exc).__name__,
+                    error_message=str(exc),
+                    task_log_id=task_log_id,
+                ).to_dict()
+        else:
+            subprocess_input_kwargs = dict(kwargs or {})
+
         subprocess_kwargs = {
             "task_name": task_name,
-            "kwargs": dict(kwargs or {}),
+            "kwargs": subprocess_input_kwargs,
             "require_api_enabled": require_api_enabled,
             "tracking_mode": tracking_mode,
         }

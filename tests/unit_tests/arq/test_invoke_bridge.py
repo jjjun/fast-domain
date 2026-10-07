@@ -19,6 +19,7 @@ from fast_domain.arq.invoke_bridge import (
 )
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
+from fast_domain.invoke.execution_parameters import normalize_scheduled_task_parameters
 from fast_domain.invoke.invoke_runner import _resolve_task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import get_task_ref
@@ -751,3 +752,199 @@ async def test_create_invoke_job_task_marks_task_log_error_on_cancel(monkeypatch
         ("cancellation", 123, False),
         ("finalize", 123),
     ]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_message"),
+    [
+        pytest.param(
+            {"unknown": "sensitive-value"},
+            (
+                "Unknown task execution parameter(s): unknown. "
+                "Allowed parameter(s): count."
+            ),
+            id="unknown-parameter",
+        ),
+        pytest.param(
+            {"count": "sensitive-value"},
+            "Invalid task execution parameter value(s): count must be int, got str.",
+            id="invalid-type",
+        ),
+        pytest.param(
+            ["count"],
+            "Task execution parameters must be a JSON object.",
+            id="non-object-parameters",
+        ),
+    ],
+)
+async def test_create_invoke_job_task_rejects_invalid_parameters_without_running_task(
+    monkeypatch, kwargs, expected_message
+):
+    @task(api_enabled=True)
+    def api_task(c, count: int = 1):
+        pass
+
+    execution_calls = []
+    task_logs = {}
+
+    class FakeTaskLogManager:
+        def __init__(self, settings):
+            pass
+
+        def update_error(self, task_log_id, exception, message):
+            task_logs[task_log_id] = {
+                "error_type": type(exception).__name__,
+                "message": message,
+            }
+
+        def finalize(self, task_log_id):
+            task_logs[task_log_id]["status"] = "error"
+
+    async def fake_execute(task_obj, **subprocess_kwargs):
+        execution_calls.append((task_obj, subprocess_kwargs))
+        return TaskExecutionResult(status="success", task_log_id=123)
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.TaskLogManager",
+        FakeTaskLogManager,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.get_task_tracking_settings",
+        lambda: make_tracking_settings(),
+    )
+
+    runner = create_invoke_job_task("ops.api-task", api_task)
+
+    result = await runner({}, task_log_id=123, kwargs=kwargs)
+
+    assert execution_calls == []
+    assert result["status"] == "error"
+    assert result["error_type"] == "InvalidTaskExecutionParametersError"
+    assert result["error_message"] == expected_message
+    assert "sensitive-value" not in result["error_message"]
+    assert task_logs == {
+        123: {
+            "error_type": "InvalidTaskExecutionParametersError",
+            "message": expected_message,
+            "status": "error",
+        }
+    }
+
+
+async def test_create_invoke_job_task_forwards_valid_parameters_unchanged(monkeypatch):
+    @task(api_enabled=True)
+    def api_task(c, count: int = 1, mode: str = "incremental"):
+        pass
+
+    kwargs = {"count": 3, "mode": "full"}
+    observed = {}
+
+    async def fake_execute(task_obj, **subprocess_kwargs):
+        observed.update(task_obj=task_obj, **subprocess_kwargs)
+        return TaskExecutionResult(status="success", task_log_id=123)
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+
+    runner = create_invoke_job_task("ops.api-task", api_task)
+
+    result = await runner({}, task_log_id=123, kwargs=kwargs)
+
+    assert observed["task_obj"] is api_task
+    assert observed["kwargs"] == kwargs
+    assert kwargs == {"count": 3, "mode": "full"}
+    assert result["status"] == "success"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_message"),
+    [
+        pytest.param(
+            {"unknown": "sensitive-value"},
+            (
+                "Unknown task execution parameter(s): unknown. "
+                "Allowed parameter(s): count."
+            ),
+            id="unknown-parameter",
+        ),
+        pytest.param(
+            {"count": "sensitive-value"},
+            "Invalid task execution parameter value(s): count must be int, got str.",
+            id="invalid-type",
+        ),
+    ],
+)
+async def test_create_invoke_random_task_rejects_invalid_parameters_without_running_task(
+    monkeypatch, caplog, kwargs, expected_message
+):
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def random_task(c, count: int = 1):
+        pass
+
+    execution_calls = []
+
+    async def fake_execute(task_obj, **subprocess_kwargs):
+        execution_calls.append((task_obj, subprocess_kwargs))
+        return TaskExecutionResult(status="success")
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+
+    runner = create_invoke_random_task("ops.random-task", random_task)
+
+    with caplog.at_level("WARNING", logger="fast_domain.arq.invoke_bridge"):
+        result = await runner({}, kwargs=kwargs)
+
+    assert execution_calls == []
+    assert result["status"] == "error"
+    assert result["error_type"] == "InvalidTaskExecutionParametersError"
+    assert result["error_message"] == expected_message
+    assert "sensitive-value" not in result["error_message"]
+    assert "ops.random-task" in caplog.text
+    assert expected_message in caplog.text
+
+
+async def test_create_invoke_random_task_forwards_scheduled_parameters_unchanged(
+    monkeypatch,
+):
+    arq_random = {
+        "runs": 1,
+        "window": "1d",
+        "parameters": {"count": 3, "mode": "full"},
+    }
+
+    @task(arq_random=arq_random)
+    def random_task(c, count: int = 1, mode: str = "incremental"):
+        pass
+
+    kwargs = normalize_scheduled_task_parameters(
+        random_task,
+        arq_random,
+        "arq_random",
+    )
+    observed = {}
+
+    async def fake_execute(task_obj, **subprocess_kwargs):
+        observed.update(task_obj=task_obj, **subprocess_kwargs)
+        return TaskExecutionResult(status="success")
+
+    monkeypatch.setattr(
+        "fast_domain.arq.invoke_bridge.execute_task_in_subprocess",
+        fake_execute,
+    )
+
+    runner = create_invoke_random_task("ops.random-task", random_task)
+
+    result = await runner({}, kwargs=kwargs)
+
+    assert observed["task_obj"] is random_task
+    assert observed["kwargs"] == kwargs == {"count": 3, "mode": "full"}
+    assert result["status"] == "success"

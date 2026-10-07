@@ -190,6 +190,12 @@ def backup(c, destination="/tmp/backup"):
 登録は `invoke_bridge.py` の `register_invoke_task_jobs()` が行います。
 job 名は `invoke_task:{task_name}` の命名規則です。
 
+The worker validates queued kwargs for on-demand and random jobs against the
+same task parameter contract as the HTTP API before starting the subprocess.
+Invalid on-demand parameters mark the TaskLog as failed; invalid parameters in
+either job type return an error result without retrying the job. Random planner
+parameters are also validated from schedule metadata during worker registration.
+
 長時間 task では、on-demand job 用の Arq metadata を明示できます。
 
 ```python
