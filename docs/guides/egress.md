@@ -36,6 +36,7 @@ egress profile at initialization.
 | Asset URL fetches and screenshots | `assets` | Yes | Yes |
 | YouTube metadata and thumbnails | `assets` | Yes | Yes |
 | `yt-dlp` media downloads | `assets` | N/A | Yes, through child environment |
+| Stored-media `ffprobe` verification | None | N/A | No; input protocol is limited to local files |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
 
@@ -51,8 +52,11 @@ child (or the `ffmpeg`/node processes it spawns) the full API/worker process
 environment. It copies only an allowlist of operationally necessary variables
 (`PATH`, locale and CA-bundle variables, temp-dir variables, and similar) plus
 the profile's proxy variables when one is configured, so database URLs, auth
-secrets, and API keys never reach the child's process tree. Callers that need
-another named variable to pass through can request it with `extra_keys=`.
+secrets, and API keys never reach the child's process tree. The shared
+`build_subprocess_env` helper uses the same allowlist and omits all proxy
+settings; ffprobe verification and runtime tool version checks use this helper.
+Callers that need another named variable to pass through can request it with
+`extra_keys=`.
 
 When a profile proxy is resolved, yt-dlp receives it through the child
 environment's proxy variables; proxy credentials are never put on the command
@@ -62,6 +66,13 @@ hosts cannot bypass the proxy. Every yt-dlp invocation also uses
 `--no-proxy` or override fast-domain's egress route. The download flow
 configures yt-dlp through fast-domain settings and command-line options; it
 does not rely on user or system config files.
+
+Stored-media ffprobe runs use `-protocol_whitelist file`, a child environment
+without proxy settings, a 30-second timeout, a 4 MiB stdout limit, and a 4 KiB
+stderr limit. Exceeding the stdout limit fails verification and terminates the
+child. The yt-dlp client keeps at most 1,000 non-progress stdout lines and
+2,000 stderr lines for failure diagnostics; each retained line is limited to
+4,096 characters.
 
 Non-HTTP infrastructure connections, including PostgreSQL, Redis (including
 `auth.login_rate_limit_redis_url`), and arq, are outside the egress model and

@@ -15,7 +15,10 @@ from fast_domain.egress.config import (
     EgressProfile,
 )
 from fast_domain.egress.httpx_client import build_routed_httpx_client
-from fast_domain.egress.subprocess_env import build_subprocess_egress_env
+from fast_domain.egress.subprocess_env import (
+    build_subprocess_egress_env,
+    build_subprocess_env,
+)
 
 
 def test_init_merges_legacy_assets_required_field_and_mirrors_it() -> None:
@@ -107,6 +110,25 @@ def test_subprocess_egress_env_allowlists_the_parent_environment(monkeypatch) ->
 
     assert "FAST_DOMAIN_TEST_SECRET" not in environment
     assert "PATH" in environment
+
+
+def test_subprocess_env_omits_secrets_and_proxy_settings_but_keeps_windows_keys():
+    environment = build_subprocess_env(
+        base={
+            "PATH": r"C:\Windows\System32",
+            "SYSTEMROOT": r"C:\Windows",
+            "TEMP": r"C:\Temp",
+            "FAST_DOMAIN_TEST_SECRET": "super-secret",
+            "HTTP_PROXY": "http://proxy:8888",
+            "NO_PROXY": "*",
+        }
+    )
+
+    assert environment == {
+        "PATH": r"C:\Windows\System32",
+        "SYSTEMROOT": r"C:\Windows",
+        "TEMP": r"C:\Temp",
+    }
 
 
 def test_subprocess_egress_env_carries_proxy_vars_without_the_full_base(

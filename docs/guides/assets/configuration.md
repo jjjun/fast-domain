@@ -159,7 +159,7 @@ AssetConfig(
 : Age threshold used by `verify_assets(mode="stale")` when operators want periodic rechecks.
 
 `verification_ffprobe_binary`
-: Binary name or absolute path used by the built-in audio/video verifier when project callbacks are not supplied.
+: Binary name or absolute path used by the built-in audio/video verifier when project callbacks are not supplied. Stored files are probed with local-file-only input protocols, an allowlisted child environment without proxy settings, a 30-second timeout, and bounded stdout/stderr output. See the [egress subprocess environment](../egress.md#subprocess-environment).
 
 `failed_retry_after_days`
 : Default retry window for failed asset maintenance tasks. A failed record is eligible for automatic retry only when it has never been attempted or the last attempt is at least this many days old. The default applies uniformly to verification, link site checks, link screenshots, YouTube thumbnails, and YouTube downloads.
@@ -488,7 +488,9 @@ The `yt-dlp` child process does not inherit the full worker environment: it
 receives an allowlisted copy (`PATH`, locale and CA-bundle variables, and
 similar) plus the resolved assets proxy variables, so secrets such as the
 database URL or auth keys are never exposed to it or to the `ffmpeg`/node
-processes it spawns. When a proxy is resolved, yt-dlp receives it through the
+processes it spawns. Fast-domain keeps at most 1,000 non-progress stdout lines
+and 2,000 stderr lines for failure diagnostics, with each line limited to
+4,096 characters. When a proxy is resolved, yt-dlp receives it through the
 child environment's proxy variables; proxy credentials are never put on the
 command line. Ambient `NO_PROXY` / `no_proxy` are omitted so matching hosts
 cannot bypass the proxy. Every yt-dlp invocation uses `--ignore-config`, so

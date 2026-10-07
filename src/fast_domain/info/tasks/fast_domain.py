@@ -8,6 +8,7 @@ import subprocess
 from importlib import resources
 from pathlib import Path
 
+from fast_domain.egress.subprocess_env import build_subprocess_env
 from fast_domain.info.cli import display_info
 from fast_domain.invoke import task
 
@@ -63,6 +64,7 @@ def win_setup(c, project_root: str | None = None, profile_path: str | None = Non
         check=False,
         text=True,
         capture_output=True,
+        env=build_subprocess_env(),
     )
 
     if completed.stdout:

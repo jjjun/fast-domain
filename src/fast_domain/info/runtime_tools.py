@@ -14,6 +14,7 @@ import httpx
 
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import redact_proxy_url
+from fast_domain.egress.subprocess_env import build_subprocess_env
 from fast_domain.info import cache
 from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
 
@@ -104,6 +105,7 @@ def _collect_runtime_tool_info(
             text=True,
             timeout=timeout_seconds,
             check=False,
+            env=build_subprocess_env(),
         )
     except subprocess.TimeoutExpired:
         return RuntimeToolInfo(

@@ -3,6 +3,32 @@ from types import SimpleNamespace
 import pytest
 
 
+def test_runtime_tool_version_check_uses_allowlisted_environment(monkeypatch):
+    from fast_domain.info import runtime_tools
+
+    monkeypatch.setenv("FAST_DOMAIN_TEST_SECRET", "sentinel-secret")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy:8888")
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffprobe")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stdout="ffprobe version 8.1", stderr="")
+
+    monkeypatch.setattr(runtime_tools.subprocess, "run", fake_run)
+
+    info = runtime_tools._collect_runtime_tool_info(
+        name="ffprobe",
+        configured_binary="ffprobe",
+        version_args=["-version"],
+    )
+
+    assert info.status == "ok"
+    environment = calls[0][1]["env"]
+    assert "FAST_DOMAIN_TEST_SECRET" not in environment
+    assert "HTTP_PROXY" not in environment
+
+
 @pytest.fixture(autouse=True)
 def clear_youtube_download_info_cache():
     from fast_domain.info.cache import reset_info_caches

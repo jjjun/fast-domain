@@ -38,6 +38,20 @@ _ALLOWED_ENV_KEYS = frozenset(
         "PYTHONUTF8",
     }
 )
+_PROXY_ENV_KEYS = frozenset(
+    {
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "FTP_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "ftp_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    }
+)
 
 
 def _allowlisted_env(
@@ -45,6 +59,18 @@ def _allowlisted_env(
 ) -> dict[str, str]:
     keys = _ALLOWED_ENV_KEYS | set(extra_keys)
     return {key: value for key, value in source.items() if key in keys}
+
+
+def build_subprocess_env(
+    base: Mapping[str, str] | None = None,
+    *,
+    extra_keys: Iterable[str] = (),
+) -> dict[str, str]:
+    """Build an allowlisted child environment without any proxy settings."""
+    environment = _allowlisted_env(os.environ if base is None else base, extra_keys)
+    for key in _PROXY_ENV_KEYS:
+        environment.pop(key, None)
+    return environment
 
 
 def build_subprocess_egress_env(

@@ -25,10 +25,24 @@ class FakeStream:
 
     def __init__(self, lines):
         self._iter = iter(lines)
+        self._remainder = ""
         self.closed = False
 
     def __iter__(self):
         return self._iter
+
+    def readline(self, size=-1):
+        line = self._remainder
+        if not line:
+            try:
+                line = next(self._iter)
+            except StopIteration:
+                return ""
+        self._remainder = ""
+        if size >= 0 and len(line) > size:
+            self._remainder = line[size:]
+            return line[:size]
+        return line
 
     def close(self):
         self.closed = True
@@ -81,12 +95,20 @@ class BoomStream:
         self._boom_after = boom_after
         self._exc = exc
         self.closed = False
+        self._line_iterator = iter(self)
 
     def __iter__(self):
         for index, line in enumerate(self._lines):
             if index == self._boom_after:
                 raise self._exc
             yield line
+
+    def readline(self, size=-1):
+        try:
+            line = next(self._line_iterator)
+        except StopIteration:
+            return ""
+        return line if size < 0 else line[:size]
 
     def close(self):
         self.closed = True
@@ -363,6 +385,46 @@ def test_run_and_find_output_classifies_untruncated_combined_output(tmp_path):
             )
 
     assert error.value.kind == YoutubeDownloadFailureKind.GVS_FORBIDDEN
+
+
+def test_run_and_find_output_bounds_non_progress_stdout_lines(monkeypatch, tmp_path):
+    from fast_domain.assets.services import youtube_download_client
+
+    monkeypatch.setattr(youtube_download_client, "_STDOUT_LINES_MAXLEN", 2)
+    lines = ["old diagnostic", "middle diagnostic", "latest diagnostic"]
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(stdout_lines=lines, returncode=1),
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert "old diagnostic" not in str(error.value)
+    assert "middle diagnostic" in str(error.value)
+    assert "latest diagnostic" in str(error.value)
+
+
+def test_run_and_find_output_truncates_stored_stdout_lines(monkeypatch, tmp_path):
+    from fast_domain.assets.services import youtube_download_client
+
+    monkeypatch.setattr(youtube_download_client, "_OUTPUT_LINE_MAX_LENGTH", 32)
+    line = "diagnostic: " + "x" * 1000
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        return_value=FakePopen(stdout_lines=[line], returncode=1),
+    ):
+        with pytest.raises(RuntimeError) as error:
+            YoutubeDlpDownloadClient()._run_and_find_output(
+                ["yt-dlp"],
+                temp_dir=tmp_path,
+                prefix="download",
+            )
+
+    assert str(error.value) == line[:32]
 
 
 def test_run_and_find_output_excludes_progress_lines_from_failure_classification(tmp_path):

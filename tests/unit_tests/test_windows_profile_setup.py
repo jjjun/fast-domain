@@ -25,6 +25,8 @@ def test_win_setup_skips_non_windows(monkeypatch):
 
 
 def test_win_setup_invokes_bundled_installer(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("FAST_DOMAIN_TEST_SECRET", "sentinel-secret")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy:8888")
     project_root = tmp_path / "project"
     project_root.mkdir()
     profile_path = tmp_path / "Microsoft.PowerShell_profile.ps1"
@@ -65,11 +67,15 @@ def test_win_setup_invokes_bundled_installer(monkeypatch, tmp_path, capsys):
         "-ProfilePath",
         str(profile_path),
     ]
-    assert kwargs == {
+    assert {
+        key: value for key, value in kwargs.items() if key != "env"
+    } == {
         "check": False,
         "text": True,
         "capture_output": True,
     }
+    assert "FAST_DOMAIN_TEST_SECRET" not in kwargs["env"]
+    assert "HTTP_PROXY" not in kwargs["env"]
     assert result["installed"] is True
     assert result["project_root"] == str(project_root.resolve())
     assert result["installer"] == str(installer_path)

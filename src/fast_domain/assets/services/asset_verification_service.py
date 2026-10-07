@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
+import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from fast_domain.assets.models.asset_item import (
@@ -25,7 +27,13 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_success,
 )
 from fast_domain.config import config as fast_domain_config
+from fast_domain.egress.subprocess_env import build_subprocess_env
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
+
+_FFPROBE_TIMEOUT_SECONDS = 30
+_FFPROBE_STDOUT_MAX_BYTES = 4 * 1024 * 1024
+_FFPROBE_STDERR_MAX_BYTES = 4096
+_FFPROBE_READ_CHUNK_BYTES = 64 * 1024
 
 _VERIFIABLE_FIELDS: dict[AssetType, list[str]] = {
     AssetType.AUDIO: ["duration_ms"],
@@ -33,6 +41,20 @@ _VERIFIABLE_FIELDS: dict[AssetType, list[str]] = {
 }
 
 logger = logging.getLogger(__name__)
+
+
+def _read_limited_subprocess_output(
+    stream,
+    sink: bytearray,
+    limit: int,
+    exceeded: threading.Event | None,
+) -> None:
+    while chunk := stream.read(_FFPROBE_READ_CHUNK_BYTES):
+        remaining = limit - len(sink)
+        if len(chunk) > remaining and exceeded is not None:
+            exceeded.set()
+        if remaining > 0:
+            sink.extend(chunk[:remaining])
 
 
 @dataclass
@@ -278,6 +300,8 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             fast_domain_config.assets.verification_ffprobe_binary,
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file",
             "-print_format",
             "json",
             "-show_format",
@@ -285,24 +309,74 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             str(file_path),
         ]
         try:
-            completed = subprocess.run(
+            process = subprocess.Popen(
                 command,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=30,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=build_subprocess_env(),
             )
         except FileNotFoundError as exc:
             raise ValidationError(
                 f"ffprobe binary not found: {fast_domain_config.assets.verification_ffprobe_binary}"
             ) from exc
-        except subprocess.CalledProcessError as exc:
-            raise ValidationError(exc.stderr.strip() or "ffprobe failed") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise ValidationError("ffprobe timed out") from exc
+
+        stdout = bytearray()
+        stderr = bytearray()
+        stdout_exceeded = threading.Event()
+        stdout_thread = threading.Thread(
+            target=_read_limited_subprocess_output,
+            args=(
+                process.stdout,
+                stdout,
+                _FFPROBE_STDOUT_MAX_BYTES,
+                stdout_exceeded,
+            ),
+            daemon=True,
+        )
+        stderr_thread = threading.Thread(
+            target=_read_limited_subprocess_output,
+            args=(process.stderr, stderr, _FFPROBE_STDERR_MAX_BYTES, None),
+            daemon=True,
+        )
+        stdout_thread.start()
+        stderr_thread.start()
+
+        deadline = monotonic() + _FFPROBE_TIMEOUT_SECONDS
+        timed_out = False
+        try:
+            while True:
+                if stdout_exceeded.is_set():
+                    break
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                try:
+                    returncode = process.wait(timeout=min(remaining, 0.05))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            stdout_thread.join()
+            stderr_thread.join()
+            process.stdout.close()
+            process.stderr.close()
+
+        if timed_out:
+            raise ValidationError("ffprobe timed out")
+        if stdout_exceeded.is_set():
+            raise ValidationError(
+                f"ffprobe stdout exceeded {_FFPROBE_STDOUT_MAX_BYTES} byte limit"
+            )
+        if returncode != 0:
+            stderr_message = stderr.decode("utf-8", errors="replace").strip()
+            raise ValidationError(stderr_message or "ffprobe failed")
 
         try:
-            return json.loads(completed.stdout or "{}")
+            return json.loads(stdout.decode("utf-8", errors="replace") or "{}")
         except json.JSONDecodeError as exc:
             raise ValidationError("ffprobe returned invalid JSON") from exc
 

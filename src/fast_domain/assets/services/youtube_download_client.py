@@ -2,8 +2,10 @@
 
 `_run_and_find_output` bounds the memory it keeps for a run: the stdout queue
 holds at most `_STDOUT_QUEUE_MAXSIZE` lines (progress lines are dropped,
-best-effort, once it is full) and `stderr_lines` keeps only the most recent
-`_STDERR_LINES_MAXLEN` lines.
+best-effort, once it is full), failure diagnostics keep at most
+`_STDOUT_LINES_MAXLEN` non-progress stdout lines and `_STDERR_LINES_MAXLEN`
+stderr lines, and each retained line is capped at `_OUTPUT_LINE_MAX_LENGTH`
+characters.
 """
 
 from __future__ import annotations
@@ -47,7 +49,9 @@ PROGRESS_TEMPLATE_ARG = (
 # Bounds for the in-memory buffers `_run_and_find_output` keeps for a single
 # yt-dlp run (fast-domain#348).
 _STDOUT_QUEUE_MAXSIZE = 1000
+_STDOUT_LINES_MAXLEN = 1000
 _STDERR_LINES_MAXLEN = 2000
+_OUTPUT_LINE_MAX_LENGTH = 4096
 
 
 @dataclass
@@ -305,7 +309,7 @@ class YoutubeDlpDownloadClient:
                 f"yt-dlp binary not found: {cfg.youtube_download_ytdlp_binary}"
             ) from exc
 
-        stdout_lines: list[str] = []
+        stdout_lines: deque[str] = deque(maxlen=_STDOUT_LINES_MAXLEN)
         stderr_lines: deque[str] = deque(maxlen=_STDERR_LINES_MAXLEN)
         stdout_queue: queue.Queue[str | None] = queue.Queue(maxsize=_STDOUT_QUEUE_MAXSIZE)
         stdout_errors: list[Exception] = []
@@ -339,7 +343,7 @@ class YoutubeDlpDownloadClient:
                     break
                 percent = _parse_progress_percent(line)
                 if percent is None:
-                    stdout_lines.append(line.rstrip("\n"))
+                    stdout_lines.append(_bounded_output_line(line.rstrip("\n")))
                 elif on_progress is not None:
                     try:
                         on_progress(percent, stage)
@@ -413,14 +417,14 @@ def _drain_to_queue(
     being lost in this daemon thread, so the consumer can re-raise it.
     """
     try:
-        for line in stream:
+        for line in _iter_bounded_lines(stream):
             if line.startswith(PROGRESS_LINE_PREFIX):
                 try:
                     output_queue.put_nowait(line)
                 except queue.Full:
                     pass
             else:
-                output_queue.put(line)
+                output_queue.put(_bounded_output_line(line))
     except Exception as exc:
         errors.append(exc)
     finally:
@@ -430,10 +434,24 @@ def _drain_to_queue(
 def _drain_to_list(stream, sink: deque[str]) -> None:
     """Collect every line from `stream` into `sink`, in order."""
     try:
-        for line in stream:
-            sink.append(line)
+        for line in _iter_bounded_lines(stream):
+            sink.append(_bounded_output_line(line))
     except Exception:
         logger.warning("Failed to read yt-dlp stderr", exc_info=True)
+
+
+def _bounded_output_line(line: str) -> str:
+    return line[:_OUTPUT_LINE_MAX_LENGTH]
+
+
+def _iter_bounded_lines(stream):
+    while line := stream.readline(_OUTPUT_LINE_MAX_LENGTH + 1):
+        bounded_line = line[:_OUTPUT_LINE_MAX_LENGTH]
+        while len(line) > _OUTPUT_LINE_MAX_LENGTH and not line.endswith("\n"):
+            line = stream.readline(_OUTPUT_LINE_MAX_LENGTH + 1)
+            if not line:
+                break
+        yield bounded_line
 
 
 def _parse_progress_percent(line: str) -> float | None:
