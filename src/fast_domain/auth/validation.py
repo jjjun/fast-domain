@@ -170,9 +170,9 @@ def _collect_tenant_issues(auth: "AuthConfig") -> list[ConfigIssue]:
 
 
 def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
-    """Unique tenant names, base_path, audiences, cookie and csrf cookie names."""
+    """Unique tenant names, base_path, audiences, and effective cookie names."""
     issues: list[ConfigIssue] = []
-    mount_descriptors: list[tuple[str, str, str, frozenset[str], str, str]] = []
+    mount_descriptors: list[tuple[str, str, str, frozenset[str], str, str, str]] = []
 
     try:
         default_tenant_name = normalize_tenant(auth.tenant or "")
@@ -187,6 +187,7 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                 _audience_set(auth.access_token_audience),
                 auth.cookie_name,
                 auth.csrf_cookie_name,
+                auth.login_device_cookie_name,
             )
         )
 
@@ -205,6 +206,7 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                 _audience_set(mount.effective_audience()),
                 mount.effective_cookie_name(),
                 mount.effective_csrf_cookie_name(),
+                mount.effective_login_device_cookie_name(),
             )
         )
 
@@ -212,7 +214,15 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     seen_base_paths: list[tuple[str, str]] = []
     seen_audiences: list[tuple[str, frozenset[str]]] = []
     seen_cookie_fields: dict[str, tuple[str, str]] = {}
-    for label, tenant_name, base_path, audience_set, cookie_name, csrf_cookie_name in mount_descriptors:
+    for (
+        label,
+        tenant_name,
+        base_path,
+        audience_set,
+        cookie_name,
+        csrf_cookie_name,
+        login_device_cookie_name,
+    ) in mount_descriptors:
         if tenant_name in seen_tenant_names:
             issues.append(
                 ConfigIssue(
@@ -255,6 +265,7 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
         for field_name, cookie_field_value in (
             ("cookie_name", cookie_name),
             ("csrf_cookie_name", csrf_cookie_name),
+            ("login_device_cookie_name", login_device_cookie_name),
         ):
             other = seen_cookie_fields.get(cookie_field_value)
             if other is not None:
@@ -272,7 +283,7 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                     issues.append(
                         ConfigIssue(
                             "tenant_mounts",
-                            "config.auth effective cookie_name and csrf_cookie_name "
+                            f"config.auth effective {other_field_name} and {field_name} "
                             "values must not collide, since browsers share one cookie "
                             f"namespace per host: {cookie_field_value!r} is used by "
                             f"both {other_label} {other_field_name} and {label} "
@@ -290,6 +301,18 @@ def _collect_csrf_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     if auth.csrf_token_ttl_seconds > 0:
         return []
     return [ConfigIssue("csrf", "config.auth.csrf_token_ttl_seconds must be greater than zero")]
+
+
+def _collect_login_device_cookie_issues(auth: "AuthConfig") -> list[ConfigIssue]:
+    """The login device cookie lifetime must be positive when enabled."""
+    if not auth.login_device_cookie_enabled or auth.login_device_cookie_max_age_seconds > 0:
+        return []
+    return [
+        ConfigIssue(
+            "login_device_cookie",
+            "config.auth.login_device_cookie_max_age_seconds must be greater than zero",
+        )
+    ]
 
 
 def _collect_transport_issues(auth: "AuthConfig") -> list[ConfigIssue]:
@@ -552,6 +575,7 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
     issues.extend(_collect_tenant_issues(auth))
     issues.extend(_collect_tenant_mount_issues(auth))
     issues.extend(_collect_csrf_issues(auth))
+    issues.extend(_collect_login_device_cookie_issues(auth))
     issues.extend(_collect_transport_issues(auth))
     issues.extend(_collect_login_rate_limit_issues(auth))
     issues.extend(_collect_secret_and_key_issues(auth))

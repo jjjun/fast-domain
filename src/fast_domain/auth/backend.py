@@ -54,6 +54,10 @@ class AuthMount:
         return self.settings.csrf_cookie_name
 
     @property
+    def login_device_cookie_name(self) -> str:
+        return self.settings.login_device_cookie_name
+
+    @property
     def allow_user_registration(self) -> bool:
         return self.settings.allow_user_registration
 
@@ -219,6 +223,23 @@ def apply_login_cookie(response: Response, token: str, mount: AuthMount) -> None
         httponly=auth_config.cookie_httponly,
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
+    )
+
+
+def apply_login_device_cookie(response: Response, token: str, mount: AuthMount) -> None:
+    """Set the password-login device cookie for one auth mount."""
+    auth_config = load_auth_runtime().auth
+    if not auth_config.login_device_cookie_enabled:
+        return
+
+    response.set_cookie(
+        key=mount.login_device_cookie_name,
+        value=token,
+        max_age=auth_config.login_device_cookie_max_age_seconds,
+        httponly=True,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+        path=mount.login_endpoint,
     )
 
 

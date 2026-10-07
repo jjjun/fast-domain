@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hmac
+import json
 import logging
+import secrets
+import time
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -23,6 +29,8 @@ logger = logging.getLogger(__name__)
 
 
 LOGIN_RATE_LIMIT_KEY_PREFIX = "auth:login:failed"
+LOGIN_DEVICE_TOKEN_VERSION = 1
+LOGIN_DEVICE_TOKEN_DOMAIN = b"fast-domain:login-device:v1"
 
 
 @dataclass(frozen=True)
@@ -111,18 +119,37 @@ def build_ip_login_rate_limit_subject(
 async def check_login_rate_limit(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
+    *,
+    device_nonce_hash: str | None = None,
 ) -> LoginRateLimitDecision | None:
     """Return a block decision before password verification when limits are hit."""
 
     if not config.login_rate_limit_enabled:
         return None
 
+    if not config.login_device_cookie_enabled:
+        device_nonce_hash = None
     store = _get_store(config)
     retry_after = 0
     blocked_keys: list[str] = []
+    device_bucket = _device_bucket(device_nonce_hash, config)
+    device_counter = await store.get(device_bucket.key) if device_bucket else None
+    device_cookie_exempts_email = bool(
+        device_bucket is not None
+        and (device_counter is None or device_counter.count < device_bucket.limit)
+    )
 
-    for bucket in _buckets(subject, config):
-        counter = await store.get(bucket.key)
+    for bucket in _buckets(
+        subject,
+        config,
+        include_email=not device_cookie_exempts_email,
+        device_nonce_hash=device_nonce_hash,
+    ):
+        counter = (
+            device_counter
+            if bucket.key_type == "device"
+            else await store.get(bucket.key)
+        )
         if counter is None or counter.count < bucket.limit:
             continue
         retry_after = max(retry_after, counter.retry_after)
@@ -145,14 +172,18 @@ async def check_login_rate_limit(
 async def record_login_failure(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
+    *,
+    device_nonce_hash: str | None = None,
 ) -> None:
     """Record a failed credential attempt after authentication rejects it."""
 
     if not config.login_rate_limit_enabled:
         return
 
+    if not config.login_device_cookie_enabled:
+        device_nonce_hash = None
     store = _get_store(config)
-    for bucket in _buckets(subject, config):
+    for bucket in _buckets(subject, config, device_nonce_hash=device_nonce_hash):
         counter = await store.increment(bucket.key, config.login_rate_limit_window_seconds)
         if counter.count >= bucket.limit:
             logger.info(
@@ -184,9 +215,16 @@ async def record_login_success(
 def _buckets(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
+    *,
+    include_email: bool = True,
+    device_nonce_hash: str | None = None,
 ) -> tuple[LoginRateLimitBucket, ...]:
     buckets: list[LoginRateLimitBucket] = []
-    if config.login_rate_limit_max_failed_by_email > 0 and subject.email_hash:
+    if (
+        include_email
+        and config.login_rate_limit_max_failed_by_email > 0
+        and subject.email_hash
+    ):
         buckets.append(
             LoginRateLimitBucket(
                 key_type="email",
@@ -207,7 +245,119 @@ def _buckets(
     if email_ip_bucket is not None:
         buckets.append(email_ip_bucket)
 
+    device_bucket = _device_bucket(device_nonce_hash, config)
+    if device_bucket is not None:
+        buckets.append(device_bucket)
+
     return tuple(buckets)
+
+
+def _device_bucket(
+    device_nonce_hash: str | None,
+    config: AuthConfig,
+) -> LoginRateLimitBucket | None:
+    if config.login_rate_limit_max_failed_by_device <= 0 or device_nonce_hash is None:
+        return None
+    return LoginRateLimitBucket(
+        key_type="device",
+        key=f"{LOGIN_RATE_LIMIT_KEY_PREFIX}:device:{device_nonce_hash}",
+        limit=config.login_rate_limit_max_failed_by_device,
+    )
+
+
+def issue_login_device_token(
+    subject: LoginRateLimitSubject,
+    config: AuthConfig,
+    tenant: str,
+) -> str | None:
+    """Issue a signed device cookie token after a successful password login."""
+    if not config.login_device_cookie_enabled or subject.email_hash is None:
+        return None
+
+    payload = {
+        "version": LOGIN_DEVICE_TOKEN_VERSION,
+        "tenant": tenant,
+        "email_hash": subject.email_hash,
+        "nonce": secrets.token_urlsafe(32),
+        "issued_at": int(time.time()),
+    }
+    encoded_payload = _urlsafe_encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signature = hmac.new(
+        _login_device_signing_key(config),
+        encoded_payload.encode("ascii"),
+        sha256,
+    ).digest()
+    return f"{encoded_payload}.{_urlsafe_encode(signature)}"
+
+
+def validate_login_device_token(
+    token: str | None,
+    subject: LoginRateLimitSubject,
+    config: AuthConfig,
+    tenant: str,
+) -> str | None:
+    """Return the nonce hash when a device token is valid for this login."""
+    if (
+        not config.login_device_cookie_enabled
+        or not token
+        or subject.email_hash is None
+        or config.login_device_cookie_max_age_seconds <= 0
+    ):
+        return None
+
+    try:
+        encoded_payload, encoded_signature = token.split(".", 1)
+        payload_bytes = _urlsafe_decode(encoded_payload)
+        signature = _urlsafe_decode(encoded_signature)
+        expected_signature = hmac.new(
+            _login_device_signing_key(config),
+            encoded_payload.encode("ascii"),
+            sha256,
+        ).digest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return None
+        payload = json.loads(payload_bytes)
+    except (ValueError, TypeError, UnicodeError, binascii.Error):
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    if (
+        type(payload.get("version")) is not int
+        or payload["version"] != LOGIN_DEVICE_TOKEN_VERSION
+    ):
+        return None
+    if payload.get("tenant") != tenant or payload.get("email_hash") != subject.email_hash:
+        return None
+
+    nonce = payload.get("nonce")
+    issued_at = payload.get("issued_at")
+    if not isinstance(nonce, str) or not nonce or type(issued_at) is not int:
+        return None
+    age_seconds = int(time.time()) - issued_at
+    if age_seconds < 0 or age_seconds > config.login_device_cookie_max_age_seconds:
+        return None
+
+    return sha256(nonce.encode("utf-8")).hexdigest()
+
+
+def _login_device_signing_key(config: AuthConfig) -> bytes:
+    secret = config.secret_key or config.private_key
+    if not secret:
+        raise RuntimeError("Login device cookies require configured authentication key material")
+    return hmac.new(secret.encode("utf-8"), LOGIN_DEVICE_TOKEN_DOMAIN, sha256).digest()
+
+
+def _urlsafe_encode(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _urlsafe_decode(value: str) -> bytes:
+    encoded = value.encode("ascii")
+    padded = encoded + b"=" * (-len(encoded) % 4)
+    return base64.b64decode(padded, altchars=b"-_", validate=True)
 
 
 def _email_ip_bucket(
@@ -254,7 +404,9 @@ __all__ = [
     "build_ip_login_rate_limit_subject",
     "build_login_rate_limit_subject",
     "check_login_rate_limit",
+    "issue_login_device_token",
     "record_login_failure",
     "record_login_success",
     "reset_login_rate_limit_store",
+    "validate_login_device_token",
 ]

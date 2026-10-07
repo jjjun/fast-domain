@@ -13,6 +13,7 @@ from fast_domain.auth.backend import (
     AuthMount,
     apply_csrf_cookie,
     apply_login_cookie,
+    apply_login_device_cookie,
     clear_auth_cookie,
     clear_csrf_cookie,
     get_jwt_strategy,
@@ -24,8 +25,10 @@ from fast_domain.auth.rate_limit import (
     build_login_rate_limit_subject,
     build_rate_limit_response,
     check_login_rate_limit,
+    issue_login_device_token,
     record_login_failure,
     record_login_success,
+    validate_login_device_token,
 )
 from fast_domain.auth.schemas import (
     ErrorResponse,
@@ -66,19 +69,33 @@ def create_login_router(mount: AuthMount) -> APIRouter:
             auth_config,
             mount.tenant,
         )
+        device_nonce_hash = validate_login_device_token(
+            request.cookies.get(mount.login_device_cookie_name),
+            rate_limit_subject,
+            auth_config,
+            mount.tenant,
+        )
         rate_limit_decision = await check_login_rate_limit(
             rate_limit_subject,
             auth_config,
+            device_nonce_hash=device_nonce_hash,
         )
         if rate_limit_decision is not None:
             return build_rate_limit_response(rate_limit_decision, auth_config)
 
         user = await user_manager.authenticate(form_data)
         if user is None or not user.is_active:
-            await record_login_failure(rate_limit_subject, auth_config)
+            await record_login_failure(
+                rate_limit_subject,
+                auth_config,
+                device_nonce_hash=device_nonce_hash,
+            )
             raise HTTPException(status_code=400, detail="LOGIN_BAD_CREDENTIALS")
 
         await record_login_success(rate_limit_subject, auth_config)
+        device_token = issue_login_device_token(rate_limit_subject, auth_config, mount.tenant)
+        if device_token is not None:
+            apply_login_device_cookie(response, device_token, mount)
         strategy = get_jwt_strategy(mount.tenant)
         if isinstance(strategy, FastDomainJWTStrategy):
             token, expiration_metadata = await strategy.write_token_with_metadata(user)

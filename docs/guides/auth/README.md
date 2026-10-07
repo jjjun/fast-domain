@@ -342,6 +342,9 @@ def hook_config(config):
     config.auth.login_rate_limit_max_failed_by_email = 10
     config.auth.login_rate_limit_max_failed_by_ip = 50
     config.auth.login_rate_limit_max_failed_by_email_ip = 5
+    config.auth.login_rate_limit_max_failed_by_device = 5
+    config.auth.login_device_cookie_enabled = True
+    config.auth.login_device_cookie_max_age_seconds = 2592000
     return config
 ```
 
@@ -350,6 +353,7 @@ Configured limits use fixed-window counters for failed credential attempts:
 - email
 - client IP
 - email + client IP
+- device cookie
 
 The email and email + IP counters are scoped per tenant: the tenant of the mount
 being logged in to is part of the hashed key, so the same email failing on two
@@ -360,6 +364,32 @@ failures against one mount count toward the IP limit on all of them.
 The block check runs before password verification. Failed credential attempts
 are recorded after authentication rejects the login. Malformed login requests
 continue to use FastAPI validation and are not counted as credential failures.
+
+After a successful password login, fast-domain issues a signed device cookie by
+default, regardless of `config.auth.enable_cookie`. The default cookie name is
+`login_device_cookie`; `TenantMount.login_device_cookie_name` can override the
+name for an additional mount, whose default is `{tenant}_login_device_cookie`.
+The cookie is `HttpOnly`, uses `config.auth.cookie_secure` and
+`config.auth.cookie_samesite`, is scoped to that mount's login route, and has a
+30-day lifetime by default. `config.auth.login_device_cookie_enabled=True` by
+default; setting it to `False` disables both issuance and use.
+`config.auth.login_device_cookie_max_age_seconds` sets its lifetime.
+
+The token contains its version, tenant, a hash of the tenant-scoped normalized
+email used by the email bucket, a random nonce, and its issue time. It does not
+contain the email or user ID. A valid token skips only that email bucket while
+its device counter is below `config.auth.login_rate_limit_max_failed_by_device`
+(default 5); IP, email+IP, and device limits still apply before password
+verification. Failed attempts continue incrementing the email, IP, and email+IP
+counters as well as the valid device's counter. Once the device limit is
+reached, its cookie no longer exempts the email bucket until the counter window
+expires. A new device remains subject to the email bucket.
+
+The device cookie only changes rate limiting; it never authenticates a request
+or triggers a database lookup before password verification. It is not tied to
+the user's token version, so logout-all and password reset do not revoke it.
+Bearer-only clients that do not retain cookies receive no exemption. Google
+sign-in remains IP-limited and does not use the device cookie.
 
 When a limit is reached, `POST /auth/login` returns HTTP `429` with:
 

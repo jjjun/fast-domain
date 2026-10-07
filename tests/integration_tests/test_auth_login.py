@@ -585,6 +585,179 @@ class TestLoginRateLimitContract:
         )
         assert blocked_response.status_code == 429
 
+    def test_device_cookie_exempts_email_bucket_until_its_device_limit(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "enable_cookie": False,
+                "cookie_secure": True,
+                "cookie_samesite": "strict",
+                "login_rate_limit_enabled": True,
+                "login_rate_limit_store": "memory",
+                "login_rate_limit_window_seconds": 60,
+                "login_rate_limit_max_failed_by_email": 2,
+                "login_rate_limit_max_failed_by_ip": 100,
+                "login_rate_limit_max_failed_by_email_ip": 100,
+                "login_rate_limit_trust_forwarded_for": True,
+            },
+        )
+        registration = client.post(
+            "/auth/register",
+            json={
+                "email": "device-login@example.com",
+                "password": "password123",
+                "display_name": "Device Login",
+            },
+        )
+        assert registration.status_code == 201
+        initial_login = client.post(
+            "/auth/login",
+            data={"username": "device-login@example.com", "password": "password123"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        )
+
+        assert initial_login.status_code == 200
+        device_cookie = client.cookies.get("login_device_cookie")
+        device_cookie_header = next(
+            (
+                value
+                for value in initial_login.headers.get_list("set-cookie")
+                if value.startswith("login_device_cookie=")
+            ),
+            None,
+        )
+
+        client.cookies.clear()
+        for forwarded_for in ("203.0.113.11", "203.0.113.12"):
+            failure = client.post(
+                "/auth/login",
+                data={"username": "device-login@example.com", "password": "wrong"},
+                headers={"X-Forwarded-For": forwarded_for},
+            )
+            assert failure.status_code == 400
+
+        without_device = client.post(
+            "/auth/login",
+            data={"username": "device-login@example.com", "password": "password123"},
+            headers={"X-Forwarded-For": "203.0.113.13"},
+        )
+        assert without_device.status_code == 429
+
+        device_headers = {"X-Forwarded-For": "203.0.113.14"}
+        if device_cookie is not None:
+            device_headers["Cookie"] = f"login_device_cookie={device_cookie}"
+        with_device = client.post(
+            "/auth/login",
+            data={"username": "device-login@example.com", "password": "password123"},
+            headers=device_headers,
+        )
+        assert with_device.status_code == 200
+        assert device_cookie is not None
+        assert device_cookie_header is not None
+        assert "HttpOnly" in device_cookie_header
+        assert "Path=/auth/login" in device_cookie_header
+        assert "SameSite=strict" in device_cookie_header
+        assert "Secure" in device_cookie_header
+        assert "Max-Age=2592000" in device_cookie_header
+        updated_device_cookie_header = next(
+            value
+            for value in with_device.headers.get_list("set-cookie")
+            if value.startswith("login_device_cookie=")
+        )
+        updated_device_cookie = updated_device_cookie_header.split(";", 1)[0].partition("=")[2]
+        assert updated_device_cookie != device_cookie
+
+        for _ in range(5):
+            failed_password = client.post(
+                "/auth/login",
+                data={"username": "device-login@example.com", "password": "wrong"},
+                headers={
+                    "X-Forwarded-For": "203.0.113.15",
+                    "Cookie": f"login_device_cookie={updated_device_cookie}",
+                },
+            )
+            assert failed_password.status_code == 400
+        after_device_limit = client.post(
+            "/auth/login",
+            data={"username": "device-login@example.com", "password": "password123"},
+            headers={
+                "X-Forwarded-For": "203.0.113.16",
+                "Cookie": f"login_device_cookie={updated_device_cookie}",
+            },
+        )
+        assert after_device_limit.status_code == 429
+        assert after_device_limit.json()["detail"] == without_device.json()["detail"]
+        assert "retry_after" in after_device_limit.json()
+        assert "retry-after" in after_device_limit.headers
+
+    def test_device_cookie_is_tenant_scoped_and_mount_names_differ(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        from tests.support.auth import two_tenant_mounts
+
+        tenant_mounts = two_tenant_mounts()
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "secret_key": "tenant-device-login-test-secret-with-more-than-32-bytes",
+                "login_rate_limit_enabled": True,
+                "login_rate_limit_store": "memory",
+                "login_rate_limit_window_seconds": 60,
+                "login_rate_limit_max_failed_by_email": 1,
+                "login_rate_limit_max_failed_by_ip": 100,
+                "login_rate_limit_max_failed_by_email_ip": 100,
+                "login_rate_limit_max_failed_by_device": 2,
+                "login_rate_limit_trust_forwarded_for": True,
+                "tenant_mounts": tenant_mounts,
+            },
+        )
+        create_test_user_with_role(
+            client,
+            email="tenant-device@example.com",
+            password="password-a",
+            tenant="a",
+        )
+        tenant_a_device_cookie = client.cookies.get("a_login_device_cookie")
+        assert tenant_a_device_cookie is not None
+
+        create_test_user_with_role(
+            client,
+            email="tenant-device@example.com",
+            password="password-b",
+            tenant="b",
+        )
+        assert client.cookies.get("b_login_device_cookie") is not None
+        assert "a_login_device_cookie" != "b_login_device_cookie"
+
+        client.cookies.clear()
+        failed_tenant_b_login = client.post(
+            "/b/auth/login",
+            data={"username": "tenant-device@example.com", "password": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        )
+        assert failed_tenant_b_login.status_code == 400
+
+        client.cookies.set(
+            "b_login_device_cookie",
+            tenant_a_device_cookie,
+            path="/b/auth/login",
+        )
+        tenant_b_with_tenant_a_cookie = client.post(
+            "/b/auth/login",
+            data={"username": "tenant-device@example.com", "password": "password-b"},
+            headers={"X-Forwarded-For": "203.0.113.21"},
+        )
+
+        assert tenant_b_with_tenant_a_cookie.status_code == 429
+
 
 class TestUserRoleHierarchy:
     async def test_admin_can_access_current_user_endpoint(

@@ -77,6 +77,7 @@ class TenantMount:
     audience: str | list[str] | None = None
     cookie_name: str | None = None
     csrf_cookie_name: str | None = None
+    login_device_cookie_name: str | None = None
     default_user_role: str | None = None
     allow_user_registration: bool = False
     allow_user_registration_in_production: bool = False
@@ -92,6 +93,13 @@ class TenantMount:
             self.csrf_cookie_name
             if self.csrf_cookie_name is not None
             else f"{self.tenant}_csrf_token"
+        )
+
+    def effective_login_device_cookie_name(self) -> str:
+        return (
+            self.login_device_cookie_name
+            if self.login_device_cookie_name is not None
+            else f"{self.tenant}_login_device_cookie"
         )
 
     def effective_default_user_role(self, auth: "AuthConfig") -> str:
@@ -111,6 +119,7 @@ class ResolvedAuthMount:
     audience: str | list[str]
     cookie_name: str
     csrf_cookie_name: str
+    login_device_cookie_name: str
     allow_user_registration: bool
     allow_user_registration_in_production: bool
     default_user_role: str
@@ -157,6 +166,7 @@ def resolve_default_mount(auth: "AuthConfig") -> ResolvedAuthMount:
         audience=auth.access_token_audience,
         cookie_name=auth.cookie_name,
         csrf_cookie_name=auth.csrf_cookie_name,
+        login_device_cookie_name=auth.login_device_cookie_name,
         allow_user_registration=auth.allow_user_registration,
         allow_user_registration_in_production=auth.allow_user_registration_in_production,
         default_user_role=auth.default_user_role,
@@ -171,6 +181,7 @@ def resolve_tenant_mount(auth: "AuthConfig", mount: TenantMount) -> ResolvedAuth
         audience=mount.effective_audience(),
         cookie_name=mount.effective_cookie_name(),
         csrf_cookie_name=mount.effective_csrf_cookie_name(),
+        login_device_cookie_name=mount.effective_login_device_cookie_name(),
         allow_user_registration=mount.allow_user_registration,
         allow_user_registration_in_production=mount.allow_user_registration_in_production,
         default_user_role=mount.effective_default_user_role(auth),

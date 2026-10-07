@@ -1,16 +1,25 @@
 """Unit tests for auth login rate limiting."""
 
+import base64
+import hashlib
+import hmac
+import json
+
 from starlette.requests import Request
 
+from fast_domain.auth import rate_limit
 from fast_domain.auth.config import AuthConfig
+from fast_domain.auth.csrf import issue_csrf_token
 from fast_domain.auth.rate_limit import (
     InMemoryLoginRateLimitStore,
     RedisLoginRateLimitStore,
     build_ip_login_rate_limit_subject,
     build_login_rate_limit_subject,
     check_login_rate_limit,
+    issue_login_device_token,
     record_login_failure,
     record_login_success,
+    validate_login_device_token,
 )
 
 
@@ -89,6 +98,173 @@ async def test_success_clears_email_ip_counter():
     decision = await check_login_rate_limit(subject, config)
 
     assert decision is not None
+
+
+def _device_token_with_payload(token: str, config: AuthConfig, **updates: object) -> str:
+    encoded_payload, _encoded_signature = token.split(".", 1)
+    padding = "=" * (-len(encoded_payload) % 4)
+    payload = json.loads(base64.urlsafe_b64decode(encoded_payload + padding))
+    payload.update(updates)
+    encoded_payload = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    ).rstrip(b"=").decode("ascii")
+    signing_key = hmac.new(
+        (config.secret_key or config.private_key).encode("utf-8"),
+        rate_limit.LOGIN_DEVICE_TOKEN_DOMAIN,
+        hashlib.sha256,
+    ).digest()
+    signature = hmac.new(signing_key, encoded_payload.encode("ascii"), hashlib.sha256).digest()
+    encoded_signature = base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+    return f"{encoded_payload}.{encoded_signature}"
+
+
+def test_login_device_token_round_trip_and_rejects_wrong_tenant_or_email():
+    config = _config(secret_key="login-device-test-secret")
+    subject = build_login_rate_limit_subject(
+        _request(), "USER@example.com", config, "default"
+    )
+    token = issue_login_device_token(subject, config, "default")
+
+    assert token is not None
+    nonce_hash = validate_login_device_token(token, subject, config, "default")
+    encoded_payload = token.split(".", 1)[0]
+    payload = json.loads(
+        base64.urlsafe_b64decode(encoded_payload + "=" * (-len(encoded_payload) % 4))
+    )
+    assert set(payload) == {"version", "tenant", "email_hash", "nonce", "issued_at"}
+    assert nonce_hash == hashlib.sha256(payload["nonce"].encode("utf-8")).hexdigest()
+    assert validate_login_device_token(token, subject, config, "another-tenant") is None
+
+    other_email_subject = build_login_rate_limit_subject(
+        _request(), "other@example.com", config, "default"
+    )
+    assert validate_login_device_token(token, other_email_subject, config, "default") is None
+
+
+def test_login_device_token_rejects_tampering_and_wrong_version():
+    config = _config(secret_key="login-device-test-secret")
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+    token = issue_login_device_token(subject, config, "default")
+    assert token is not None
+
+    signature = token.rsplit(".", 1)[1]
+    tampered_signature = ("A" if signature[0] != "A" else "B") + signature[1:]
+    assert validate_login_device_token(
+        f"{token.rsplit('.', 1)[0]}.{tampered_signature}", subject, config, "default"
+    ) is None
+
+    wrong_version = _device_token_with_payload(token, config, version=2)
+    assert validate_login_device_token(wrong_version, subject, config, "default") is None
+
+
+def test_login_device_token_rejects_expired_tokens(monkeypatch):
+    config = _config(
+        secret_key="login-device-test-secret",
+        login_device_cookie_max_age_seconds=60,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+    monkeypatch.setattr(rate_limit.time, "time", lambda: 1000)
+    token = issue_login_device_token(subject, config, "default")
+
+    monkeypatch.setattr(rate_limit.time, "time", lambda: 1061)
+    assert validate_login_device_token(token, subject, config, "default") is None
+
+
+def test_csrf_token_is_not_a_login_device_token(test_config):
+    test_config.auth.secret_key = "login-device-test-secret"
+    config = _config(secret_key="login-device-test-secret")
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+
+    csrf_token = issue_csrf_token("auth-cookie")
+
+    assert validate_login_device_token(csrf_token, subject, config, "default") is None
+
+
+async def test_valid_device_cookie_skips_only_email_bucket():
+    config = _config(
+        login_rate_limit_max_failed_by_email=1,
+        login_rate_limit_max_failed_by_ip=1,
+        login_rate_limit_max_failed_by_email_ip=1,
+        login_rate_limit_max_failed_by_device=2,
+        login_rate_limit_trust_forwarded_for=True,
+    )
+    first_subject = build_login_rate_limit_subject(
+        _request(forwarded_for="203.0.113.1"), "user@example.com", config, "default"
+    )
+    device_subject = build_login_rate_limit_subject(
+        _request(forwarded_for="203.0.113.2"), "user@example.com", config, "default"
+    )
+    await record_login_failure(first_subject, config)
+
+    assert await check_login_rate_limit(device_subject, config, device_nonce_hash="device-hash") is None
+    await record_login_failure(
+        device_subject, config, device_nonce_hash="device-hash"
+    )
+    decision = await check_login_rate_limit(
+        device_subject, config, device_nonce_hash="device-hash"
+    )
+
+    assert decision is not None
+    assert decision.blocked_keys == ("ip", "email_ip")
+
+
+async def test_device_limit_removes_email_bucket_exemption():
+    config = _config(
+        login_rate_limit_max_failed_by_email=1,
+        login_rate_limit_max_failed_by_email_ip=0,
+        login_rate_limit_max_failed_by_device=2,
+        login_rate_limit_trust_forwarded_for=True,
+    )
+    attacker_subject = build_login_rate_limit_subject(
+        _request(forwarded_for="203.0.113.1"), "user@example.com", config, "default"
+    )
+    device_subject = build_login_rate_limit_subject(
+        _request(forwarded_for="203.0.113.2"), "user@example.com", config, "default"
+    )
+    await record_login_failure(attacker_subject, config)
+
+    assert await check_login_rate_limit(
+        device_subject, config, device_nonce_hash="device-hash"
+    ) is None
+    await record_login_failure(device_subject, config, device_nonce_hash="device-hash")
+    assert await check_login_rate_limit(
+        device_subject, config, device_nonce_hash="device-hash"
+    ) is None
+    await record_login_failure(device_subject, config, device_nonce_hash="device-hash")
+    decision = await check_login_rate_limit(
+        device_subject, config, device_nonce_hash="device-hash"
+    )
+
+    assert decision is not None
+    assert decision.blocked_keys == ("email", "device")
+
+
+async def test_disabled_device_cookie_ignores_cookie_and_preserves_email_limit():
+    config = _config(
+        secret_key="login-device-test-secret",
+        login_rate_limit_max_failed_by_email=1,
+        login_device_cookie_enabled=False,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+    token = issue_login_device_token(subject, config, "default")
+
+    assert token is None
+    await record_login_failure(subject, config)
+    assert validate_login_device_token("any-cookie-value", subject, config, "default") is None
+    decision = await check_login_rate_limit(
+        subject, config, device_nonce_hash="device-hash"
+    )
+
+    assert decision is not None
+    assert decision.blocked_keys == ("email",)
 
 
 async def test_google_success_does_not_clear_password_login_ip_counter():

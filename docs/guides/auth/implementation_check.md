@@ -362,6 +362,7 @@ Main verified behaviors:
 9. auth JWT ops tasks expose safe status, diagnostics, and explicit RS256 key generation
 10. login rate limiting returns `429` with `Retry-After` after configured failed credential attempts
 11. successful login clears the email+IP rate limit counter without clearing broader counters
+12. a valid password-login device cookie skips only the email bucket while its per-device limit remains available
 
 ## Access Token Contract Notes
 
@@ -386,6 +387,9 @@ Main verified behaviors:
 - Malformed login requests remain validation errors and are not counted as credential failures.
 - Client IP comes from `request.client.host` unless `auth.login_rate_limit_trust_forwarded_for=True`.
 - `X-Forwarded-For` should be trusted only behind a proxy that sanitizes it.
+- Successful password login issues a tenant-scoped, signed device cookie by default; it is independent of Cookie auth and can be disabled with `auth.login_device_cookie_enabled=False`.
+- The cookie exempts only its matching tenant and normalized email from the email bucket while `auth.login_rate_limit_max_failed_by_device` is below its limit; IP, email+IP, and device counters still apply.
+- The cookie never authenticates users and survives logout-all and password reset; Bearer-only clients that do not retain it receive no exemption.
 
 ## Feature Declaration
 
