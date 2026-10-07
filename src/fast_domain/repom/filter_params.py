@@ -7,12 +7,25 @@ repom (repom commit 911f155) because repom itself never imports fastapi.
 """
 
 import inspect
+import types
+from typing import Annotated, ClassVar, Union, get_args, get_origin
 
 import repom
 from annotated_types import MaxLen
 from fastapi import Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+
+
+def _is_list_type(field_type: object) -> bool:
+    origin = get_origin(field_type)
+    if origin is list:
+        return True
+    if origin is Annotated:
+        return _is_list_type(get_args(field_type)[0])
+    if origin in (Union, types.UnionType):
+        return any(_is_list_type(argument) for argument in get_args(field_type))
+    return False
 
 
 class FilterParams(repom.FilterParams):
@@ -33,6 +46,8 @@ class FilterParams(repom.FilterParams):
             items = repo.find(params=filters, limit=10)
             return items
     """
+    _max_query_list_items: ClassVar[int] = 100
+
     # セキュリティ: クエリパラメータとして公開しないフィールド
     _excluded_from_query: set = set()
 
@@ -105,7 +120,11 @@ class FilterParams(repom.FilterParams):
                 ),
                 None,
             )
-            if max_length is not None:
+            if _is_list_type(field_type):
+                query_options["max_length"] = (
+                    max_length if max_length is not None else cls._max_query_list_items
+                )
+            elif max_length is not None:
                 query_options["max_length"] = max_length
             query_param = Query(default_value, **query_options)
 

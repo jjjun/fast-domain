@@ -263,4 +263,15 @@ def read_tasks(
 
 ---
 
+### List-valued query filter limits
+
+`FilterParams.as_query_depends()` limits list-valued query filters to 100 items by default. Override `_max_query_list_items` on a subclass to choose a different maximum:
+
+```python
+class SmallTaskFilterParams(FilterParams):
+    _max_query_list_items = 25
+```
+
+A list field's `Field(max_length=...)` constraint takes precedence over this class default. The limit counts repeated values for that query parameter. Scalar query fields are unaffected.
+
 **最終更新**: 2026-09-29
