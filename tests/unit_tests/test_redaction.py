@@ -73,6 +73,57 @@ def test_redact_sensitive_text_query_credentials_apply_with_custom_secret_patter
     ) == "https://example.test/?key=[REDACTED]&part=snippet"
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:secret@db.example.com/path?mode=fast",
+        "https://user:secret@db.example.com:5432/path?mode=fast",
+        "https://user:secret@redis/path?mode=fast",
+        "https://user:secret@localhost:5432/path?mode=fast",
+        "https://user:secret@127.0.0.1/path?mode=fast",
+        "https://user:secret@127.0.0.1:5432/path?mode=fast",
+        "https://user:secret@[::1]/path?mode=fast",
+        "https://user:secret@[::1]:5432/path?mode=fast",
+    ],
+)
+def test_redact_sensitive_text_masks_url_userinfo_for_all_host_forms(url):
+    assert redact_sensitive_text(url) == url.replace(":secret@", ":[REDACTED]@")
+
+
+def test_redact_sensitive_text_masks_percent_encoded_url_password():
+    assert redact_sensitive_text("https://user:p%40ss%3Aword@redis/path") == (
+        "https://user:[REDACTED]@redis/path"
+    )
+
+
+def test_redact_sensitive_text_masks_url_userinfo_without_password():
+    assert redact_sensitive_text("https://bearer-token@redis:6379/path") == (
+        "https://[REDACTED]@redis:6379/path"
+    )
+
+
+def test_redact_sensitive_text_url_userinfo_rule_applies_with_custom_secret_pattern():
+    assert redact_sensitive_text(
+        "https://user:secret@redis/path",
+        secret_key_pattern="credential",
+        extra_patterns=(),
+        environment_secret_keys=(),
+    ) == "https://user:[REDACTED]@redis/path"
+
+
+def test_sanitize_traceback_masks_url_userinfo():
+    assert sanitize_traceback("Traceback: failed to connect to https://user:secret@localhost:5432/db") == (
+        "Traceback: failed to connect to https://user:[REDACTED]@localhost:5432/db"
+    )
+
+
+def test_redact_sensitive_text_preserves_query_credential_and_plain_email_behavior():
+    assert redact_sensitive_text("https://redis/?password=secret&mode=fast") == (
+        "https://redis/?password=[REDACTED]&mode=fast"
+    )
+    assert redact_sensitive_text("contact user@example.com") == "contact [REDACTED]"
+
+
 def test_redact_sensitive_text_does_not_treat_plain_key_names_as_query_credentials():
     assert redact_sensitive_text("/p?cache_key=1&primary_key=2&monkey=3") == (
         "/p?cache_key=1&primary_key=2&monkey=3"

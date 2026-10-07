@@ -59,6 +59,7 @@ such as `password`, `token`, `secret`, and `api_key`. Credential-bearing URL
 query and fragment parameters are also masked, including `key`, API keys,
 access and refresh tokens, client secrets, and signatures. The parameter name
 and surrounding URL parameters remain readable.
+Credentials in URL userinfo are also masked while the rest of the URL remains readable.
 
 `config.errorlog.secret_key_pattern` controls the default key-name matching,
 `config.errorlog.redact_patterns` adds regular-expression patterns, and

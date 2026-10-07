@@ -17,11 +17,36 @@ _ARGON2_HASH_PATTERN = re.compile(r"\$argon2[a-z0-9]*\$[^\s'\"]+")
 _BCRYPT_HASH_PATTERN = re.compile(r"\$2[aby]\$[^\s'\"]+")
 _SCRYPT_HASH_PATTERN = re.compile(r"\$scrypt\$[^\s'\"]+")
 _EMAIL_PATTERN = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_URL_AUTHORITY_PATTERN = re.compile(
+    r'''(?<![A-Za-z0-9+.-])(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)(?P<authority>[^\s/?#<>"']+)'''
+)
 _QUERY_CREDENTIAL_PATTERN = re.compile(
     r"(?i)([?&#](?:key|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token"
     r"|id[_-]?token|token|client[_-]?secret|secret|password|passwd|pwd|sig|signature"
     r"|x-amz-signature|x-amz-security-token|x-goog-signature)=)[^&#\s'\"<>]+"
 )
+
+
+def redact_url_userinfo(
+    text: str,
+    *,
+    replacement: str = "[REDACTED]",
+    preserve_username: bool = True,
+) -> str:
+    """Mask URL userinfo while retaining the scheme, host, and URL suffix."""
+
+    def redact_authority(match: re.Match[str]) -> str:
+        userinfo, separator, host = match.group("authority").rpartition("@")
+        if not separator or not host:
+            return match.group(0)
+        if preserve_username:
+            username, password_separator, _ = userinfo.partition(":")
+            masked_userinfo = f"{username}:{replacement}" if password_separator else replacement
+        else:
+            masked_userinfo = replacement
+        return f"{match.group('scheme')}{masked_userinfo}@{host}"
+
+    return _URL_AUTHORITY_PATTERN.sub(redact_authority, text)
 
 
 def _redact_pem_blocks(text: str) -> str:
@@ -95,6 +120,7 @@ def redact_sensitive_text(
         r"\1\2[REDACTED]",
         redacted,
     )
+    redacted = redact_url_userinfo(redacted)
     redacted = _QUERY_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]", redacted)
     key_pattern = re.compile(
         rf"(?i)((?:{secret_key_pattern})\s*[:=]\s*)(['\"]?)(?!\[REDACTED\])([^'\"\s,;}}]+)(['\"]?)"
