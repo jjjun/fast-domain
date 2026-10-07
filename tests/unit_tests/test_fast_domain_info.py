@@ -188,6 +188,27 @@ def test_display_info_with_arq_disabled(monkeypatch, capsys):
     assert "Redis Status      : Not enabled" in out
 
 
+async def test_redis_connection_reports_production_policy_failure(monkeypatch):
+    from repom.config import config as repom_config
+
+    import fast_domain.arq.dependencies as dependencies
+    from fast_domain.config import config
+    from fast_domain.info import cli
+
+    monkeypatch.setattr(config.arq, "enable", True)
+    monkeypatch.setattr(repom_config, "exec_env", "production")
+    monkeypatch.setattr(repom_config.redis, "host", "redis.example.test")
+    monkeypatch.setattr(repom_config.redis, "allow_insecure_remote", False)
+    monkeypatch.setattr(dependencies, "_redis_pool", None)
+    create_pool = AsyncMock()
+    monkeypatch.setattr("arq.create_pool", create_pool)
+
+    status = await cli._test_redis_connection()
+
+    assert status.startswith("Failed: A non-local Redis host is not allowed in prod")
+    create_pool.assert_not_awaited()
+
+
 def test_display_info_as_json(monkeypatch, capsys):
     from fast_domain.info import cli
 

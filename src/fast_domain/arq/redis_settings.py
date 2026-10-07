@@ -6,7 +6,7 @@ def build_redis_settings():
     from arq.connections import RedisSettings
     from repom.config import config as repom_config
 
-    connection_kwargs = repom_config.redis.connection_kwargs()
+    connection_kwargs = repom_config.redis_connection_kwargs()
     return RedisSettings(
         host=connection_kwargs["host"],
         port=connection_kwargs["port"],

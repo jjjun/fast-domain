@@ -47,6 +47,16 @@ uv run invoke tasks.worker-start-no-cron
 worker module の正準値は `fast_domain.arq.worker.WorkerSettings` です。
 既定では cron 有効で起動し、止めたい場合のみ `tasks.worker-start-no-cron` を使います。
 
+## Redis Connection Policy
+
+ARQ worker, pool, and stale-job reconciliation connections use
+`repom_config.redis_connection_kwargs()`. In production (`EXEC_ENV=prod` or
+`production`), a non-local Redis host is rejected unless
+`REDIS_ALLOW_INSECURE_REMOTE=true` is set. repom does not configure Redis TLS,
+so enable this opt-in only when a tunnel or private network protects the
+transport; Redis AUTH still crosses that transport in plaintext. Local Redis
+hosts and non-production environments do not require the opt-in.
+
 ## 関連資料
 
 - [Guides Index](../README.md)

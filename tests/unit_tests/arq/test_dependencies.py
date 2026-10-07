@@ -34,6 +34,9 @@ class TestGetRedisPool:
                     database=0,
                     password="",
                 )
+                mock_repom_config.redis_connection_kwargs.return_value = (
+                    mock_repom_config.redis.connection_kwargs()
+                )
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings") as mock_redis_settings:
@@ -70,6 +73,9 @@ class TestGetRedisPool:
                     port=6379,
                     database=0,
                     password="redis-secret",
+                )
+                mock_repom_config.redis_connection_kwargs.return_value = (
+                    mock_repom_config.redis.connection_kwargs()
                 )
 
                 with patch("arq.create_pool", mock_create_pool):
@@ -128,6 +134,9 @@ class TestGetRedisPool:
                     database=0,
                     password=None,
                 )
+                mock_repom_config.redis_connection_kwargs.return_value = (
+                    mock_repom_config.redis.connection_kwargs()
+                )
 
                 with patch("arq.create_pool", mock_create_pool):
                     with patch("arq.connections.RedisSettings"):
@@ -139,6 +148,30 @@ class TestGetRedisPool:
         assert mock_create_pool.call_count == 1
         assert pools == [created_pools[0]] * 10
 
+        deps._redis_pool = None
+
+    async def test_get_redis_pool_propagates_redis_policy_error(self):
+        import fast_domain.arq.dependencies as deps
+
+        deps._redis_pool = None
+        mock_create_pool = AsyncMock()
+
+        with patch("fast_domain.config.config") as mock_fd_config:
+            mock_fd_config.arq.enable = True
+
+            with patch("repom.config.config") as mock_repom_config:
+                mock_repom_config.redis_connection_kwargs.side_effect = ValueError(
+                    "REDIS_ALLOW_INSECURE_REMOTE=true is required"
+                )
+
+                with patch("arq.create_pool", mock_create_pool):
+                    with pytest.raises(
+                        ValueError,
+                        match="REDIS_ALLOW_INSECURE_REMOTE=true",
+                    ):
+                        await deps.get_redis_pool()
+
+        mock_create_pool.assert_not_awaited()
         deps._redis_pool = None
 
     async def test_get_redis_pool_raises_import_error_when_arq_not_installed(self):

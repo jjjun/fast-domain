@@ -44,8 +44,13 @@ def get_arq_job_statuses(arq_job_ids: Iterable[str]) -> dict[str, str | None]:
         )
         from redis import Redis
         from repom.config import config as repom_config
+    except Exception as exc:
+        logger.warning("Failed to reconcile arq jobs; trusting TaskLog state: %s", exc)
+        return {job_id: None for job_id in job_ids}
 
-        redis = Redis(**repom_config.redis.connection_kwargs())
+    connection_kwargs = repom_config.redis_connection_kwargs()
+    try:
+        redis = Redis(**connection_kwargs)
         try:
             with redis.pipeline(transaction=True) as pipeline:
                 for job_id in job_ids:
