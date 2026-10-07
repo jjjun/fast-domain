@@ -103,3 +103,19 @@ Required policy:
 Dependabot is configured in `.github/dependabot.yml` for the `uv` package
 ecosystem so alerts and version update pull requests are based on the active uv
 manifest and lock.
+
+GitHub Actions are also configured for weekly Dependabot updates so pinned
+action commit SHAs stay current. The shared `.claude/settings.json` does not
+allow unattended Dependabot alert dismissal. Operators who want to dismiss
+stale alerts without a prompt can add this repository-scoped rule to their own
+untracked `.claude/settings.local.json`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X PATCH repos/jjjun/fast-domain/dependabot/alerts/*)"
+    ]
+  }
+}
+```
