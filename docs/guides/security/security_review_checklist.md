@@ -1,0 +1,387 @@
+# fast-domain セキュリティレビュー チェックリスト
+
+このチェックリストは fast-domain の変更・構成を繰り返し確認するための手順です。
+セキュリティ認証や安全性の保証ではありません。記載した guide、実装、テストは
+証拠の入口であり、それだけで制御の有効性を証明しません。
+
+リポジトリ全体のレビュー方針は [SECURITY.md](../../../SECURITY.md) を参照してください。
+fast-domain の実装事実は、各項目に示す既存 guide と実装を基準にします。
+submod/repom は別リポジトリであり、独自の SECURITY.md がそのソースを対象にします。
+このリポジトリの root policy は fast-domain における repom の利用を対象にします。
+
+## 結果の状態
+
+すべての ID に次のいずれかを記録します。
+
+- `未確認 (unchecked)`: まだレビューしていない。初期状態。
+- `確認済み (verified)`: 対象 revision と記録した証拠で確認した。
+- `要対応 (action required)`: 具体的な不備、または要修正の証拠がある。
+- `保留 (deferred)`: 判断に必要な決定や環境がなく、再確認条件を記録した。
+- `該当なし (not applicable)`: 対象 revision の機能・経路に該当しないことを証拠で確認した。
+
+`確認済み` はレビュー項目を調べたという意味であり、機能全体の安全性を認定する
+ものではありません。`該当なし` には理由と確認証拠を付けます。`保留` には担当者、
+issuekit 参照、再確認条件を必ず付けます。
+
+各 ID の記録形式:
+
+> 結果: `未確認` / 証拠: —
+
+## レビューワークフロー
+
+### 全体レビュー
+
+1. SECURITY.md の境界、owner-confirmed decisions、既知の制限を読む。
+2. 対象の exact revision、lockfile、OS、Python、導入 extra、実行構成を記録する。
+3. config hook と環境変数の適用後に `get_router_paths()`、
+   `get_task_packages()`、`get_arq_task_packages()`、
+   `get_model_locations()`、`get_arq_definition_packages()` の結果を収集する。
+4. `create_app()` に手動で渡す router、直接 include される router、ASGI `Mount`、
+   tenant mount、Google sign-in profile、API 公開 task、CLI/stdio entry point も列挙する。
+5. `INV-01` から `DEL-01` まで全 ID を確認し、各項目に結果と証拠を記録する。
+6. attacker-controlled request、DB 値、Redis job 引数、外部応答、ファイル path、
+   subprocess 引数が、権限チェックと副作用までどう流れるかを追う。
+7. 固定サービスを使うテストと実サービスを使う検証を区別し、実行した command と
+   exit result を記録する。未確認の経路、制限、未解決決定も列挙する。
+8. 記録済みの結果、finding、再現情報は fast-domain issuekit に保存する。
+   この checklist や他の repository 文書には未修正 finding の題名、severity、
+   詳細、再現手順を書かない。
+
+### 変更範囲に絞ったレビュー
+
+1. 変更ファイルから HTTP route、task、model、設定、外部接続、ファイル、
+   subprocess、ログ、依存契約まで影響経路をたどる。
+2. 影響する ID と、その依存先の ID を確認する。全 ID を確認しない場合は、
+   対象外 ID と省略理由を明記する。
+3. 共通 code、設定順序、認証境界、公開 contract、dependency が変わる変更では、
+   全体レビューへ広げる。
+4. 変更対象のテストに加えて、その route/worker/CLI の到達経路と consumer 側の
+   effective configuration を確認する。
+
+## 入口と実行環境
+
+この repository をレビューした revision `c292366442dd4274107d8d3fe145cf315b0765dd`
+(2026-10-07) では、import 後の effective config は auth、tasks、arq、assets、info を
+有効にし、ai と errorlog を無効にしていました。resolved router package は auth、
+invoke、assets、info、task package と arq task package は auth、fast_domain.tasks、
+invoke、arq、assets、info、model location は auth、invoke、assets、Arq definition
+package は assets でした。この時点の `create_app(routers=load_routers())` は 9 router
+を登録し、auth 有効時に直接 include される `/files/upload`、root `/`、FastAPI docs
+route も持ち、ASGI `Mount` はありませんでした。
+
+これはその checkout の観測値です。consumer hook、環境変数、追加 router、ASGI mount、
+tenant、extra、deployment で入口は変わります。現行 guide と source を確認し、各
+レビューでは必ず実際の値を取り直してください。feature declaration の生値だけで
+route/task/model の inventory を作らないでください。
+
+## 安定 ID と確認項目
+
+### INV-01 — 実際の入口と登録内容
+
+- 性質: feature 解決結果、手動 router、直 include、ASGI mount、task/CLI/stdio の入口を漏れなく把握する。
+- 対象面: `CONFIG_HOOK` 適用後の app、worker、consumer extension。
+- 根拠: `docs/guides/config_hook.md`、`docs/guides/feature/feature_declaration_guide.md`、`src/fast_domain/config.py`、`src/fast_domain/feature_registry.py`、`src/fast_domain/__init__.py`、`src/fast_domain/routes.py`、`tests/unit_tests/test_routes.py`。
+- 確認方法: 各 `get_*` の実値、`create_app()` route table、`Mount`、手動 include、FastAPI docs/OpenAPI route、task registry と worker registry を収集し、設定 hook と環境を記録する。
+- 結果: `未確認` / 証拠: —
+
+### CFG-01 — effective config と fail-closed 起動
+
+- 性質: 生 config だけで判断せず、dotenv、`CONFIG_HOOK`、env override、`config.init()` 後の値と起動検証を確認する。敏感な HTTP feature は利用可能な認証なしに起動しない。
+- 対象面: auth、AI MCP、task admin、errorlog、CORS、docs/OpenAPI、proxy、trusted proxy。
+- 根拠: `docs/guides/config_hook.md`、`docs/guides/production.md`、`src/fast_domain/config.py`、`src/fast_domain/config_hook.py`、`src/fast_domain/__init__.py`、`tests/unit_tests/test_config_hook_standalone.py`。
+- 確認方法: startup で適用される各 override を特定し、起動拒否と有効設定を検証する。CORS の credential/origin、HTTPS cookie、forwarded header の信頼元、docs route の公開範囲を個別に見る。
+- 結果: `未確認` / 証拠: —
+
+### AUTH-01 — JWT 検証、期限、失効
+
+- 性質: JWT の署名、許可 algorithm、issuer/audience、expiry、user status を検証し、logout-all、password reset、削除による失効を確認する。Cookie と Bearer transport が互いを弱めない。JWT role claim は認可の根拠にしない。
+- 対象面: Bearer、Cookie、JWKS、全ての protected API。
+- 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/backend.py`、`src/fast_domain/auth/models.py`、`src/fast_domain/auth/manager.py`、`tests/unit_tests/test_auth_jwt.py`、`tests/integration_tests/test_cookie_auth.py`。
+- 確認方法: valid/expired/wrong-audience/wrong-issuer token、inactive/deleted user、token-version rotation、Bearer と Cookie の優先順位を確認する。
+- 結果: `未確認` / 証拠: —
+
+### AUTH-02 — Cookie、CSRF、browser origin
+
+- 性質: Cookie を伴う unsafe request が CSRF 保護を通り、Bearer token があるだけで Cookie の CSRF 条件を回避しない。forwarded origin は信頼された proxy が client header を除去して再設定する場合だけ使う。
+- 対象面: Cookie login/logout、CSRF middleware、credentialed CORS、reverse proxy。
+- 根拠: `docs/guides/auth/README.md`、`docs/guides/production.md`、`src/fast_domain/auth/csrf.py`、`src/fast_domain/auth/middleware.py`、`tests/integration_tests/test_cookie_auth.py`、`tests/integration_tests/test_auth_tenant_mounts.py`。
+- 確認方法: trusted/untrusted Origin、Referer、missing/wrong/expired CSRF token、auth Cookie と Bearer の併用、forwarded header の有無を分けて確認する。
+- 結果: `未確認` / 証拠: —
+
+### AUTH-03 — role と privilege escalation
+
+- 性質: 公開登録、Google signup、profile、admin user operations が利用者入力で admin role を付与せず、特権 API がDB上の roleを検査する。
+- 対象面: user create/update、role normalization、admin route。
+- 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/roles.py`、`src/fast_domain/auth/normalization.py`、`src/fast_domain/auth/api/routes/`、`tests/integration_tests/test_auth_admin_api.py`、`tests/unit_tests/test_auth_normalization.py`。
+- 確認方法: public registration と Google signup の role、admin create/update、境界値・空白・不可視文字を確認し、user response に不要な privilege field が出ないことを検証する。
+- 結果: `未確認` / 証拠: —
+
+### TEN-01 — tenant identity と business record scope
+
+- 性質: mount ごとの audience、cookie 名、user lookup が分離される。tenant auth だけでは business record の query scope が自動で追加されないため、各 tenant-owned operation が自分の predicate を維持する。
+- 対象面: auth mounts、Google profile、stream auth、tenant router、consumer CRUD。
+- 根拠: `docs/guides/auth/tenants.md`、`src/fast_domain/auth/mounts.py`、`src/fast_domain/auth/streaming.py`、`src/fast_domain/auth/dependencies.py`、`tests/integration_tests/test_auth_tenant_mounts.py`。
+- 確認方法: tenant A token/cookie を tenant B route に送る。audience、cookie、user manager lookup、stream helper、各 business query の tenant predicate を別々に確認する。
+- 結果: `未確認` / 証拠: —
+
+### AUTH-04 — login resource limit
+
+- 性質: password login と Google sign-in の失敗が設定された email、IP、email+IP limit に従う。production multi-process で共有 store を選ぶ。
+- 対象面: `/auth/login`、Google sign-in、rate-limit store、trusted client IP。
+- 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/rate_limit.py`、`src/fast_domain/auth/rate_limit_store.py`、`tests/unit_tests/test_auth_rate_limit.py`、`tests/unit_tests/test_auth_google.py`。
+- 確認方法: tenant、email/IP key、success reset、unknown client IP、proxy trust、memory/Redis backend を分け、429 と retry 情報を確認する。
+- 結果: `未確認` / 証拠: —
+
+### AUTH-05 — streaming authentication
+
+- 性質: stream 開始前に正しい tenant と role を確認し、長い stream の間 auth DB session を保持しない。stream error は documented public contract を越えて internal detail を送らない。
+- 対象面: SSE、long polling、stream authentication helper、consumer stream handler。
+- 根拠: `docs/guides/sse.md`、`docs/guides/auth/README.md`、`src/fast_domain/auth/streaming.py`、`tests/integration_tests/test_streaming_auth.py`、`tests/unit_tests/test_sse.py`。
+- 確認方法: anonymous、wrong tenant、inactive、wrong role、valid Bearer/Cookie を試し、stream start 前の HTTP status と session lifecycle を確認する。post-start error の出力も見る。
+- 結果: `未確認` / 証拠: —
+
+### CRUD-01 — authorization predicate と object scope
+
+- 性質: caller-supplied authorization predicate を list/read/create/update/delete と repository bridge が保持し、id が指定できる operation で object-level authorization を実施する。tenant identity は domain query の代わりにならない。
+- 対象面: CRUD decorators、repository、`fast_domain.repom`。
+- 根拠: `docs/guides/decorators/README.md`、`docs/guides/repom/README.md`、`src/fast_domain/endpoints/`、`src/fast_domain/repom/`、`tests/unit_tests/endpoints/test_crud_decorators_matrix.py`、`tests/integration_tests/test_read_endpoint_internal_session_relationships.py`。
+- 確認方法: unauthorized object id、tenant predicate、custom filter、bulk operation を追い、read/write/delete のどの段階で認可されるか検証する。
+- 結果: `未確認` / 証拠: —
+
+### CRUD-02 — update allowlist と response field
+
+- 性質: update payload は明示した allowlist に制限し、secret/internal field を response schema や related-object serialization から漏らさない。
+- 対象面: `update_endpoint`、`BaseModelAuto`、Pydantic schema、response serializer。
+- 根拠: `docs/guides/decorators/update_endpoint.md`、`docs/guides/repom/base_model_auto_guide.md`、`src/fast_domain/endpoints/update.py`、`tests/unit_tests/endpoints/`、`tests/unit_tests/repom/`。
+- 確認方法: privilege/status/tenant/ownership field を payload に加え、許可・拒否・無視と response field を確認する。`allowed_fields=None` の経路を含める。
+- 結果: `未確認` / 証拠: —
+
+### CRUD-03 — query cost と pagination
+
+- 性質: request-controlled filtering、sorting、search、offset、limit、list size が resource exhaustion に至らない。repository max limit や omitted limit の実際の挙動を確認する。
+- 対象面: CRUD list、FilterParams、order_by、count/query helpers。
+- 根拠: `docs/guides/decorators/list_endpoint.md`、`docs/guides/repom/README.md`、`src/fast_domain/dependencies.py`、`src/fast_domain/repom/`、`tests/unit_tests/endpoints/`。
+- 確認方法: 既定値、上限、境界外値、sort/filter field allowlist、large IN/collection、count query を確認する。consumer override の違いを記録する。
+- 結果: `未確認` / 証拠: —
+
+### FILE-01 — upload validation と path containment
+
+- 性質: upload は認可、streaming size cap、extension/MIME/header validation を通り、group と保存・削除 path は configured root 内に留まる。
+- 対象面: `/files/upload`、asset upload、storage helper、cleanup。
+- 根拠: `docs/guides/files/README.md`、`docs/guides/assets/README.md`、`src/fast_domain/files/`、`src/fast_domain/assets/services/`、`tests/integration_tests/test_file_upload_routes.py`、`tests/unit_tests/assets/test_storage_helpers.py`。
+- 確認方法: anonymous/non-admin/admin、oversize、extension/MIME/header mismatch、traversal、absolute path、partial upload cleanup を確認する。
+- 結果: `未確認` / 証拠: —
+
+### ASSET-01 — admin mutations と media visibility
+
+- 性質: asset 管理 API と media read API の権限を分け、public/authenticated/admin visibility を確認する。tenant token は自動的に admin にならない。
+- 対象面: asset CRUD/tag/download/thumbnail/screenshot、media endpoints、tenant auth mounts。
+- 根拠: `docs/guides/assets/README.md`、`docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/api/`、`src/fast_domain/assets/services/asset_media_access.py`、`tests/integration_tests/assets/test_asset_auth_routes.py`、`tests/integration_tests/assets/test_asset_media_routes.py`、`tests/integration_tests/assets/test_asset_media_routes_tenant_mounts.py`。
+- 確認方法: visibility ごとに anonymous、regular user、admin、別 tenant のCookie/Bearerを比較する。response が storage path を公開しないことも見る。
+- 結果: `未確認` / 証拠: —
+
+### ASSET-02 — cleanup、purge、explicit targets
+
+- 性質: soft-delete、restore、purge、download deletion が正しい authorization と target ownership の下で実行され、外部 path や別 asset の file を消さない。
+- 対象面: purge service/task、restore、manual asset_ids、cleanup registry。
+- 根拠: `docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/cleanup.py`、`src/fast_domain/assets/services/`、`src/fast_domain/assets/tasks/`、`tests/integration_tests/assets/test_asset_purge_service.py`、`tests/integration_tests/assets/test_asset_purge_task.py`。
+- 確認方法: wrong owner/path、missing/deleted asset、explicit IDs、relation cleanup、purge option と file ownership を追う。task API/worker から誰が実行できるかも確認する。
+- 結果: `未確認` / 証拠: —
+
+### EGRESS-01 — URL admission、DNS、redirect
+
+- 性質: user-controlled URL は許可 scheme/host と address policy を通り、redirect 先も検証される。direct connection では検証した IP への connect と hostname/TLS identity の維持を確認する。
+- 対象面: asset ingestion、link metadata/site check、YouTube metadata/thumbnail、screenshot。
+- 根拠: `docs/guides/egress.md`、`docs/guides/assets/configuration.md`、`src/fast_domain/egress/url_guard.py`、`src/fast_domain/egress/httpx_client.py`、`tests/unit_tests/egress/`。
+- 確認方法: localhost、private/link-local/metadata address、DNS answer change、redirect to private target、allowlist、HTTP/HTTPS、timeouts/response caps を個別に試す。
+- 結果: `未確認` / 証拠: —
+
+### EGRESS-02 — proxy profile と coverage exception
+
+- 性質: direct と proxy の経路、必須 proxy fail-closed、ambient proxy の影響、route-only client、guard を迂回する consumer callback/session を正しく区別する。
+- 対象面: assets/auth profile、Auth doctor JWKS probe、yt-dlp、Playwright、consumer fetcher injection。
+- 根拠: `docs/guides/egress.md`、`docs/guides/assets/configuration.md`、`src/fast_domain/egress/`、`tests/unit_tests/egress/test_guarded_httpx_proxy.py`、`tests/unit_tests/assets/test_proxy_required_propagation.py`。
+- 確認方法: profile 無/有、proxy missing/unreachable/407、direct fallback、redirect、Chromium out-of-band traffic、injected client/fetcher を比較する。proxy DNS/address policy の owner も記録する。
+- 結果: `未確認` / 証拠: —
+
+### PROC-01 — subprocess arguments、environment、limits
+
+- 性質: request-derived values は shell/code injection を起こさず、child environment に不要な secret を渡さない。外部 tool は timeout、output/response size、proxy、credentials の扱いを持つ。
+- 対象面: invoke runner、yt-dlp/ffmpeg/Node、E2E CLI scripts。
+- 根拠: `docs/guides/invoke/README.md`、`docs/guides/egress.md`、`src/fast_domain/invoke/subprocess_runner.py`、`src/fast_domain/egress/subprocess_env.py`、`src/fast_domain/scripts/`、`tests/unit_tests/invoke/test_subprocess_runner.py`。
+- 確認方法: argv boundary、option injection、shell quoting、env allowlist、timeouts/kill behavior、captured output cap、credentials in args/logs を追う。E2E scripts は network と subprocess を使う tool として別評価する。
+- 結果: `未確認` / 証拠: —
+
+### INVOKE-01 — Invoke API と task selection
+
+- 性質: HTTP から実行できる task は明示的に `api_enabled` で登録され、privileged API routes は admin auth を要求する。request parameter は untrusted として扱う。
+- 対象面: task registry、sync/async execution、task logs、CLI。
+- 根拠: `docs/guides/invoke/README.md`、`src/fast_domain/invoke/registry.py`、`src/fast_domain/invoke/service.py`、`src/fast_domain/invoke/api/routes.py`、`tests/integration_tests/invoke/test_invoke_auth_routes.py`。
+- 確認方法: non-api task lookup/run、unauthenticated/non-admin/admin、sync timeout/concurrency quota、async enqueue、consumer task parameters、CLI-only route boundary を確認する。
+- 結果: `未確認` / 証拠: —
+
+### INFO-01 — diagnostic information disclosure
+
+- 性質: info/fd endpoints の認可と返却情報が運用契約を越えて secret、internal path、connection peer、sensitive details を公開しない。
+- 対象面: `/info`、`/info/fds`、CLI diagnostics、runtime tool probe。
+- 根拠: `docs/guides/info/README.md`、`src/fast_domain/info/`、`tests/integration_tests/test_info_auth_routes.py`、`tests/integration_tests/test_info_routes.py`。
+- 確認方法: route auth、config/path/DB/runtime fields、error text、cache、admin response を inspect し、実際に返る値を fixture と deployment config で確認する。
+- 結果: `未確認` / 証拠: —
+
+### AI-01 — HTTP MCP、stdio、tool data
+
+- 性質: HTTP MCP mount は admin guard と startup auth validation を維持する。stdio はローカル OS trust boundary として扱い、configured tool packages と raw logs を untrusted data とする。
+- 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools。
+- 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/unit_tests/ai/`。
+- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。
+- 結果: `未確認` / 証拠: —
+
+### ARQ-01 — worker registry と Redis job arguments
+
+- 性質: worker が有効な definition/task package のみ登録し、invoke bridge が task name と `api_enabled` 契約を維持する。Redis job arguments は Redis write access を持つ actor が変え得る入力として検証する。
+- 対象面: worker build、cron/random/on-demand jobs、asset jobs、invoke bridge。
+- 根拠: `docs/guides/arq/arq_integration.md`、`docs/guides/arq/arq_registry_and_defs.md`、`src/fast_domain/arq/`、`tests/unit_tests/arq/test_worker_builder.py`、`tests/unit_tests/arq/test_invoke_bridge.py`、`tests/integration_tests/invoke/test_arq_cron_bridge.py`。
+- 確認方法: resolved worker functions、task parameters、retries/timeouts、cron/no-cron mode、direct enqueue job arguments を確認し、worker privileges と job source を記録する。
+- 結果: `未確認` / 証拠: —
+
+### ARQ-02 — Redis connection boundary
+
+- 性質: API と worker の Redis 接続が実 deployment の authentication、TLS、network reachability、credential rotation assumptions と一致する。
+- 対象面: repom Redis config を使う Arq pool/worker、Redis Docker/bootstrap。
+- 根拠: `docs/guides/arq/README.md`、`docs/guides/arq/arq_integration.md`、`docs/guides/arq/redis_docker.md`、`src/fast_domain/arq/`、repom の独立した `SECURITY.md` と Redis config/docs。
+- 確認方法: effective Redis URL/host/port/password/TLS、network ACL、API/worker service identity、rotation後の restart を deployment config で確認する。repom source はここで変更しない。
+- 結果: `未確認` / 証拠: —
+
+### ERR-01 — exception response と stream error
+
+- 性質: public exception response は安全な message contract を守り、internal path/SQL/provider payload/secret/traceback を返さない。SSE post-start error は別途確認する。
+- 対象面: exception handlers、HTTP routes、SSE、API error capture。
+- 根拠: `docs/guides/exception_handlers.md`、`docs/guides/sse.md`、`src/fast_domain/exception_handlers.py`、`src/fast_domain/sse/`、`tests/unit_tests/test_exception_handlers.py`、`tests/integration_tests/test_streaming_auth.py`。
+- 確認方法: stock `create_app()` が exception handlers を自動登録しない点を含め、consumer 登録、public exception text、handled 4xx/5xx、stream start 前後を検証する。
+- 結果: `未確認` / 証拠: —
+
+### LOG-01 — secret redaction
+
+- 性質: persisted TaskLog/ErrorLog、traceback、URL、exception text から設定対象 secret が redact される。redaction 設定と capture 経路を確認する。
+- 対象面: request/error capture、invoke output、worker、CLI。
+- 根拠: `docs/guides/errorlog.md`、`src/fast_domain/redaction.py`、`src/fast_domain/errorlog/`、`src/fast_domain/invoke/result_sanitization.py`、`tests/unit_tests/test_redaction.py`、`tests/unit_tests/errorlog/`。
+- 確認方法: representative secret forms、URL credentials、custom patterns、environment secrets、truncation、capture disabled/enabled を使って stored/output value を確認する。
+- 結果: `未確認` / 証拠: —
+
+### LOG-02 — untrusted log content for agents
+
+- 性質: secret redaction と third-party instruction quarantine は別制御であり、agent-facing raw log は quarantine wrapper 付きで untrusted data として扱われる。
+- 対象面: `agent_safe`、MCP logs、consumer agent integrations。
+- 根拠: `docs/guides/ai/README.md`、`docs/guides/errorlog.md`、`src/fast_domain/agent_safe.py`、`src/fast_domain/invoke/views.py`、`src/fast_domain/errorlog/views.py`、`tests/unit_tests/test_agent_safe.py`。
+- 確認方法: safe view と raw view を比較し、redaction 前後、wrapper boundary、downstream prompt/data handling を確認する。
+- 結果: `未確認` / 証拠: —
+
+### SEC-01 — production configuration checks
+
+- 性質: `fast_domain.security_check` の 13 built-in checks が何を確認し、何を見ないかを正確に扱う。consumer が WARN/FAIL をどう扱うか明示する。
+- 対象面: auth/CORS/docs/Redis/DB/docker/screenshot config checks。
+- 根拠: `docs/guides/security_check.md`、`docs/guides/production.md`、`src/fast_domain/security_check/runner.py`、`tests/unit_tests/test_security_check.py`。
+- 確認方法: runner が結果を返すだけで自動的に CI/deploy を止めない点を確認し、consumer の実際の caller exit policy を別に調べる。
+- 結果: `未確認` / 証拠: —
+
+### DEP-01 — dependency advisory coverage
+
+- 性質: installed-environment audit、full-lock audit、final deployment image audit を区別し、advisory audit を source review と混同しない。
+- 対象面: `uv.lock`、pip-audit workflow、consumer image。
+- 根拠: `docs/guides/dependency_audit.md`、`.github/workflows/dependency-audit.yml`、`pyproject.toml`、`uv.lock`。
+- 確認方法: exact lock/export、all extras/dev、marker stripping、audit count、skipped local/Git packages、allowlist dates、final image drift を確認する。
+- 結果: `未確認` / 証拠: —
+
+### DEL-01 — delivery、agent config、E2E tooling
+
+- 性質: CI、pre-commit、MCP/agent 設定、E2E tool の trust boundary と package inclusion を区別する。developer-only 設定が runtime deployment に誤って混入しない。
+- 対象面: `.github/workflows/`、`.mcp.json`、`.claude/settings.json`、`.codex/config.toml`、`.pre-commit-config.yaml`、`src/fast_domain/scripts/`。
+- 根拠: `.github/workflows/test.yml`、`.github/workflows/dependency-audit.yml`、`pyproject.toml` の Hatch wheel 設定と `project.scripts`、`src/fast_domain/scripts/`。
+- 確認方法: CI permission/secrets/trigger、agent command/env、subprocess/network destinations、E2E credentials、wheel/sdist inclusion を確認する。root config は package の外だが、`src/fast_domain/scripts/` は package に含まれ、`e2e` entry point があるため「未出荷」と仮定しない。
+- 結果: `未確認` / 証拠: —
+
+## 記録テンプレート
+
+以下を埋めた記録は issuekit に保存します。repository にレビュー結果や reproduction details を残さないでください。
+issuekit の本文と append は英語 ASCII のみを受け付けるため、結果の状態は `unchecked` /
+`verified` / `action required` / `deferred` / `not applicable` の英語表記で記入します。
+
+> Issuekit reference:
+> Reviewer and date:
+> Exact revision:
+> Review mode: full / change-focused
+> Scope and changed entry points:
+> Effective config and resolved inventory:
+> Python / OS / installed extras:
+> Tenants and auth transports tested:
+> HTTP / CLI / stdio paths tested:
+> Egress: direct / proxy / consumer override:
+> Evidence type: static / dynamic / both
+> Services: fake / local real / remote real (identify which):
+> Commands and actual exit results:
+> IDs checked and status:
+> Omitted IDs and reason:
+> Findings issuekit references:
+> Unresolved decisions: owner / issuekit reference / revisit condition
+> Remaining limitations:
+>
+> Per-ID results:
+>
+> ID:
+> Result:
+> Property and affected entry point:
+> Source/guide/test references:
+> Verification method:
+> Evidence (revision, command or request, outcome):
+> Fake/live service and environment:
+> Omitted coverage or uncertainty:
+
+## Review triggers and maintenance
+
+次の変更では影響する ID を再確認します。影響が共有境界に及ぶ場合は全体レビューを行います。
+
+- authentication、tenant identity、role、session、CSRF
+- router、ASGI mount、公開 task/tool、public response contract
+- upload、media visibility、delete/purge、storage path
+- outbound HTTP、proxy/DNS、browser、subprocess、worker
+- error response、logs、diagnostic output
+- deployment assumptions、effective config、dependency/lockfile
+- CI、agent configuration、package/build contents
+
+定期実行や scheduled automation は設けません。追加の確認項目や方針変更の提案は
+fast-domain issuekit で扱い、変更は通常の review を通します。owner が決めていない
+判断は推測で埋めず、unresolved decisions に担当者、issuekit reference、再確認条件を
+記録します。ID は一度公開したら再利用・付け替えず、新規項目を追加します。
+
+## 未解決の判断
+
+### UNRES-01 — severity label/scale
+
+- 未決事項: owner は severity cap を設けないと決定したが、固定の severity label/scale は指定していない。
+- 担当者: repository owner。
+- issuekit reference: `fast-domain#484` (pilot。この判断は `fast-domain#483` で未決として記録)。
+- 再確認条件: pilot assessment が findings に固定 severity labels を付ける前。
+- 暫定扱い: severity scale を追加しない。issuekit に reachability、必要権限、影響する data/action、confidentiality/integrity/availability impact、blast radius、uncertainty を記録する。
+
+## 外部参照
+
+2026-10-07 に確認。FastAPI の live documentation は特定 release に固定されていないため、
+framework behavior は対象 lockfile、source、tests と照合します。OWASP は coverage prompt
+であり、security certification や severity scale ではありません。
+
+- [FastAPI OAuth2/JWT tutorial](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
+- [FastAPI OAuth2 scopes](https://fastapi.tiangolo.com/advanced/security/oauth2-scopes/)
+- [FastAPI CORS](https://fastapi.tiangolo.com/tutorial/cors/)
+- [FastAPI behind a proxy](https://fastapi.tiangolo.com/advanced/behind-a-proxy/)
+- [FastAPI security policy](https://github.com/fastapi/fastapi/security/policy) (upstream project policy, not fast-domain reporting guidance)
+- [OWASP ASVS](https://owasp.org/projects/asvs), stable version 5.0.0 on the access date. This checklist makes no one-to-one ASVS requirement claim; when a review maps a requirement, record its versioned ID such as `v5.0.0-x.y.z`.
+- [OWASP API Security Top 10 2023](https://api-security.owasp.org/editions/2023/en/0x10-api-security-risks/) for API coverage prompts.
+
+## Reviewed revision and dependency baseline
+
+Baseline checked on 2026-10-07 at revision `c292366442dd4274107d8d3fe145cf315b0765dd`.
+The active uv environment reported FastAPI 0.136.3, Starlette 1.3.1, Pydantic 2.13.4,
+basekit 0.7.1, fastapi-users 15.0.5, and arq 0.28.0. The repom submodule was at
+`9b24e388062239d686f6d0e890a72bbb82bd2bf0` (repom package version 0.1.0). Recheck these
+versions against `uv.lock` and the actual environment during each assessment; this baseline does
+not state that those dependencies were security-audited.

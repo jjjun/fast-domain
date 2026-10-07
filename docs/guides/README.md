@@ -8,6 +8,8 @@
 - [Production Guide](./production.md)
 - [Security Check Guide](./security_check.md)
 - [Dependency Audit Guide](./dependency_audit.md)
+- [Security Policy](../../SECURITY.md)
+- [Security Review Checklist](./security/security_review_checklist.md)
 - [Installation Extras](./installation.md)
 - [Migrations Guide](./migrations.md)
 

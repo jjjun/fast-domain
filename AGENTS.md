@@ -16,6 +16,15 @@ feature 構成、設定名、読み順、推奨運用は、まず
 
 - `docs/guides/README.md`
 
+### セキュリティレビューを行うとき
+
+- `SECURITY.md`
+- `docs/guides/security/security_review_checklist.md`
+
+対象に応じた既存 guide、実装、テストを確認します。設定 check、依存監査、テスト結果は
+ソースコードのセキュリティレビューを代替しません。レビュー結果、脆弱性の詳細、
+再現手順は issuekit に記録し、未修正の詳細をリポジトリ文書に残しません。
+
 ### テストを書くとき
 
 必ず最初に:
