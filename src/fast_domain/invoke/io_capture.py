@@ -26,6 +26,7 @@ from fast_domain.redaction import (
     PEM_END_PATTERN,
     SQL_BLOCK_OPENERS,
     get_secret_key_pattern,
+    has_default_secret_key_marker,
     redact_truncated_text,
     sensitive_assignment_prefix,
 )
@@ -155,51 +156,41 @@ class _DroppedPrefixRedactionTracker:
             and not pending_sensitive_quote
         ):
             prefix = text[:boundary]
-            if self._sensitive_key_pattern_is_default:
-                lower_text = text.lower()
-                has_sensitive_marker = any(
-                    marker in lower_text for marker in _DEFAULT_CONSTRUCT_MARKERS
+            has_sensitive_marker = (
+                not self._sensitive_key_pattern_is_default
+                or has_default_secret_key_marker(text)
+            )
+            if has_sensitive_marker:
+                pending_sensitive_quote = (
+                    self._sensitive_assignment_prefix_pattern.search(prefix)
+                    is not None
                 )
-                if has_sensitive_marker:
-                    pending_sensitive_quote = (
-                        self._sensitive_assignment_prefix_pattern.search(prefix)
-                        is not None
-                    )
-                    cursor = 0
-                    while not pending_sensitive_value and not pending_sensitive_quote:
-                        opening = self._find_sensitive_value_opening(text, cursor)
-                        if opening is None:
-                            break
-                        if opening.start() < boundary < opening.end():
-                            pending_sensitive_quote = (
-                                self._sensitive_assignment_prefix_pattern.search(
-                                    prefix
-                                )
-                                is not None
-                            )
-                            pending_sensitive_value = not pending_sensitive_quote
-                        cursor = opening.end()
-                if (
-                    not pending_sensitive_value
-                    and not pending_sensitive_quote
-                    and "x-" in lower_text
-                ):
-                    trailing_key = re.search(r"[\w-]+$", text[:boundary])
-                    pending_sensitive_value = trailing_key is not None and (
-                        "x-" in trailing_key.group().lower()
-                    )
-            else:
-                opening = self._sensitive_value_pattern.search(text)
-                pending_sensitive_value = opening is not None and (
-                    opening.start() < boundary < opening.end()
-                )
-                if not pending_sensitive_value:
-                    pending_sensitive_quote = (
-                        self._sensitive_assignment_prefix_pattern.search(
-                            prefix
+                cursor = 0
+                while not pending_sensitive_value and not pending_sensitive_quote:
+                    opening = self._find_sensitive_value_opening(text, cursor)
+                    if opening is None:
+                        break
+                    if opening.start() < boundary < opening.end():
+                        pending_sensitive_quote = (
+                            self._sensitive_assignment_prefix_pattern.search(prefix)
+                            is not None
                         )
-                        is not None
-                    )
+                        pending_sensitive_value = not pending_sensitive_quote
+                        break
+                    cursor = opening.end()
+
+            if (
+                self._sensitive_key_pattern_is_default
+                and not pending_sensitive_value
+                and not pending_sensitive_quote
+                and ("x" in text or "X" in text)
+                and _X_DASH_PATTERN.search(text) is not None
+            ):
+                trailing_key = re.search(r"[\w-]+$", prefix)
+                pending_sensitive_value = (
+                    trailing_key is not None
+                    and _X_DASH_PATTERN.search(trailing_key.group()) is not None
+                )
 
         prefix = text[:boundary]
         sql_line = state.sql_line
@@ -213,7 +204,8 @@ class _DroppedPrefixRedactionTracker:
                     break
 
         pem_block = state.pem_block or (
-            _PEM_BEGIN_PREFIX_PATTERN.search(prefix) is not None
+            PEM_BEGIN_MARKER in prefix
+            and _PEM_BEGIN_PREFIX_PATTERN.search(prefix) is not None
         )
         return _OpenConstructState(
             quoted_value=state.quoted_value,
@@ -239,8 +231,16 @@ class _DroppedPrefixRedactionTracker:
             return True
 
         if self._sensitive_key_pattern_is_default:
-            lowered_text = text.lower()
-            return any(marker in lowered_text for marker in _DEFAULT_CONSTRUCT_MARKERS)
+            if text.isascii():
+                lowered_text = text.lower()
+                return any(
+                    marker in lowered_text for marker in _DEFAULT_CONSTRUCT_MARKERS
+                )
+            return (
+                has_default_secret_key_marker(text)
+                or PEM_BEGIN_MARKER in text
+                or any(opener in text for opener in SQL_BLOCK_OPENERS)
+            )
 
         if (
             self._sensitive_value_pattern.search(text) is not None

@@ -26,6 +26,7 @@ from fast_domain.invoke.manager import (
     TaskLogManager,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.result_sanitization import sanitize_task_message
 from fast_domain.invoke.subprocess_runner import mark_task_log_cancelled
 from fast_domain.invoke.tracking import execute_with_task_log
 from fast_domain.redaction import MAX_STORED_TRACEBACK_CHARS
@@ -882,6 +883,69 @@ class TestTaskLogManagerUpdateSuccess:
 
 
 class TestTaskLogManagerExecutionMetadata:
+    @pytest.mark.parametrize("chunked", [False, True])
+    @pytest.mark.parametrize("stream_name", ["stdout", "stderr"])
+    @pytest.mark.parametrize(
+        ("key", "prior_assignments", "secret_key_pattern"),
+        [
+            (
+                "session_id",
+                'session_id="first" session_id="second" ',
+                r"session[_-]?id",
+            ),
+            ("pa\u017f\u017fword", "", None),
+        ],
+    )
+    def test_issue507_boundary_values_are_redacted_before_persistence(
+        self,
+        monkeypatch,
+        chunked,
+        stream_name,
+        key,
+        prior_assignments,
+        secret_key_pattern,
+    ):
+        if secret_key_pattern is not None:
+            monkeypatch.setattr(
+                config.errorlog,
+                "secret_key_pattern",
+                secret_key_pattern,
+            )
+
+        manager = make_manager()
+        sentinel = "ISSUE507_PERSISTENCE_SYNTHETIC_SECRET_SENTINEL"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        construct = f'{key}="' + (" " * 9000) + sentinel + '"'
+        output = (
+            ("p" * 70_000)
+            + prior_assignments
+            + construct
+            + ("s" * (tail_chars + 257 - len(construct)))
+        )
+        assert sentinel not in sanitize_task_message(output)
+
+        def task_callable():
+            stream = sys.stderr if stream_name == "stderr" else sys.stdout
+            if chunked:
+                for offset in range(0, len(output), 701):
+                    stream.write(output[offset : offset + 701])
+            else:
+                stream.write(output)
+
+        outcome = execute_with_task_log(
+            task_name="issue507_capture_redaction_regression",
+            task_callable=task_callable,
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
     def test_tail_cut_inside_a_long_quoted_secret_is_redacted_before_persistence(self):
         manager = make_manager()
         sentinel = "issue505-long-quoted-secret"

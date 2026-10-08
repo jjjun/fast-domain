@@ -13,8 +13,8 @@ MAX_STORED_TRACEBACK_CHARS = 8192
 DEFAULT_SECRET_KEY_NAMES_PATTERN = r"password|passwd|pwd|token|secret|api[_-]?key"
 DEFAULT_X_HEADER_SECRET_KEY_PATTERN = r"(?<![\w-])(?=[\w-]*x-)[\w-]*(?:token|secret|key)"
 DEFAULT_SECRET_KEY_PATTERN = f"{DEFAULT_SECRET_KEY_NAMES_PATTERN}|{DEFAULT_X_HEADER_SECRET_KEY_PATTERN}"
-# Lowercase substrings, at least one of which occurs in every key DEFAULT_SECRET_KEY_PATTERN
-# matches. Callers use them as a cheap prefilter, so keep them in step with the pattern.
+# Markers present in every key DEFAULT_SECRET_KEY_PATTERN matches. Callers use them as a
+# cheap prefilter, so keep them in step with the case-insensitive pattern.
 DEFAULT_SECRET_KEY_MARKERS = (
     "password",
     "passwd",
@@ -26,6 +26,27 @@ DEFAULT_SECRET_KEY_MARKERS = (
     "api-key",
     "x-",
 )
+_DEFAULT_SECRET_KEY_MARKER_PATTERN = re.compile(
+    "|".join(re.escape(marker) for marker in DEFAULT_SECRET_KEY_MARKERS),
+    re.IGNORECASE,
+)
+# Every character that re.IGNORECASE treats as equal to a marker's first letter, listed
+# literally because a case-insensitive class is measurably slower on the capture hot path.
+# test_default_secret_key_marker_initials_cover_every_case_folded_initial checks this list
+# against all cased Unicode characters, so it fails if the markers change without it.
+_DEFAULT_SECRET_KEY_MARKER_INITIAL_PATTERN = re.compile("[pPtTsSaAxXſ]")
+
+
+def has_default_secret_key_marker(text: str) -> bool:
+    """Return whether text contains a marker using the default rule's case folding."""
+    if text.isascii():
+        lowered_text = text.lower()
+        return any(marker in lowered_text for marker in DEFAULT_SECRET_KEY_MARKERS)
+    if _DEFAULT_SECRET_KEY_MARKER_INITIAL_PATTERN.search(text) is None:
+        return False
+    return _DEFAULT_SECRET_KEY_MARKER_PATTERN.search(text) is not None
+
+
 PEM_BEGIN_MARKER = "-----BEGIN "
 PEM_END_MARKER = "-----END "
 PEM_BEGIN_PATTERN = re.compile(rf"{PEM_BEGIN_MARKER}[^-]*?(?:PRIVATE KEY|KEY)-----")

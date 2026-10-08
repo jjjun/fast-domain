@@ -1,10 +1,12 @@
 import json
 import random
 import re
+import sys
 from time import perf_counter
 
 import pytest
 
+import fast_domain.redaction as redaction_module
 from fast_domain.config import config
 from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.invoke.result_sanitization import sanitize_task_result
@@ -13,6 +15,7 @@ from fast_domain.redaction import (
     DEFAULT_SECRET_KEY_NAMES_PATTERN,
     DEFAULT_SECRET_KEY_PATTERN,
     DEFAULT_X_HEADER_SECRET_KEY_PATTERN,
+    has_default_secret_key_marker,
     redact_sensitive_text,
     sanitize_traceback,
 )
@@ -39,6 +42,59 @@ def test_default_secret_key_markers_occur_in_every_text_the_default_pattern_matc
     assert len(matched) > 1000
     for sample in matched:
         assert any(marker in sample.lower() for marker in DEFAULT_SECRET_KEY_MARKERS), sample
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("pa\u017f\u017fword", True),
+        ("ap\u0131key", True),
+        ("to\u212aen", True),
+        ("\u017fecret", True),
+        ("PASSWORD", True),
+        ("diagnostic", False),
+    ],
+)
+def test_default_secret_key_marker_prefilter_matches_regex_case_folding(text, expected):
+    assert has_default_secret_key_marker(text) is expected
+
+
+def test_default_secret_key_marker_initials_cover_every_case_folded_initial():
+    # The prefilter's literal initial-character class must accept exactly the characters
+    # that re.IGNORECASE equates with some marker's first letter. Only cased characters
+    # can be case-equivalent to an ASCII letter, so scan those.
+    initials = sorted({marker[0] for marker in DEFAULT_SECRET_KEY_MARKERS})
+    case_folded = re.compile("[" + "".join(map(re.escape, initials)) + "]", re.IGNORECASE)
+    literal = redaction_module._DEFAULT_SECRET_KEY_MARKER_INITIAL_PATTERN
+
+    mismatches = []
+    for code_point in range(sys.maxunicode + 1):
+        char = chr(code_point)
+        if char.lower() == char and char.upper() == char:
+            continue
+        if (case_folded.fullmatch(char) is None) is not (literal.fullmatch(char) is None):
+            mismatches.append(ascii(char))
+
+    assert mismatches == []
+
+
+def test_default_secret_key_marker_prefilter_never_rejects_a_case_folded_marker():
+    # Non-ASCII text takes the initial-character shortcut; it must accept every spelling
+    # that the case-insensitive marker regex accepts, including folded first letters.
+    marker_regex = re.compile(
+        "|".join(re.escape(marker) for marker in DEFAULT_SECRET_KEY_MARKERS), re.IGNORECASE
+    )
+    folds = ["ſ", "ı", "İ", "K", "ß", "µ"]
+    samples = []
+    for marker in DEFAULT_SECRET_KEY_MARKERS:
+        for index in range(len(marker)):
+            for fold in folds + [marker[index].upper()]:
+                samples.append("日本 " + marker[:index] + fold + marker[index + 1 :])
+
+    for sample in samples:
+        assert has_default_secret_key_marker(sample) is (
+            marker_regex.search(sample) is not None
+        ), ascii(sample)
 
 
 def test_redact_sensitive_text_masks_headers_keys_and_private_keys(monkeypatch):

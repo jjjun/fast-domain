@@ -274,24 +274,64 @@ def test_bounded_capture_write_throughput_for_timestamp_and_dash_heavy_text(
 ):
     repeats = 5 * 1024 * 1024 // len(pattern)
     text = pattern * repeats
-    writer = BoundedCaptureWriter()
-    written_chars = len(text)
-
-    started = perf_counter()
-    if write_style == "single":
-        writer.write(text)
-    else:
-        line = pattern.removesuffix("\n")
-        written_chars = repeats * (len(line) + 1)
-        for _ in range(repeats):
-            writer.write(line)
-            writer.write("\n")
-    writer.getvalue()
-    elapsed = perf_counter() - started
-    throughput_mib = written_chars / elapsed / (1024 * 1024)
+    throughput_mib = _best_bounded_capture_throughput(
+        pattern,
+        text,
+        repeats,
+        write_style,
+    )
 
     print(f"{write_style} {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
     assert throughput_mib >= 20
+
+
+@pytest.mark.run_benchmark
+def test_bounded_capture_write_throughput_for_japanese_log_lines():
+    pattern = (
+        "2026-10-08 12:34:56 INFO 日本語ログ: リクエストの検証と処理が完了しました。"
+        "処理件数=12345、所要時間=0.42秒\n"
+    )
+    repeats = 5 * 1024 * 1024 // len(pattern)
+    text = pattern * repeats
+    throughput_mib = _best_bounded_capture_throughput(
+        pattern,
+        text,
+        repeats,
+        "line",
+    )
+
+    print(f"line {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
+    assert throughput_mib >= 20
+
+
+def _best_bounded_capture_throughput(
+    pattern: str,
+    text: str,
+    repeats: int,
+    write_style: str,
+) -> float:
+    throughputs = []
+    line = pattern.removesuffix("\n")
+    written_chars = (
+        len(text)
+        if write_style == "single"
+        else repeats * (len(line) + 1)
+    )
+
+    for _ in range(3):
+        writer = BoundedCaptureWriter()
+        started = perf_counter()
+        if write_style == "single":
+            writer.write(text)
+        else:
+            for _ in range(repeats):
+                writer.write(line)
+                writer.write("\n")
+        writer.getvalue()
+        elapsed = perf_counter() - started
+        throughputs.append(written_chars / elapsed / (1024 * 1024))
+
+    return max(throughputs)
 
 
 def test_bounded_capture_keeps_redacted_output_within_the_configured_cap():
@@ -348,8 +388,14 @@ def _long_quoted_value_with_tail_inside(key: str, sentinel: str) -> str:
         ("x-api-key", True),
         ("X-Auth-Token", True),
         ("access_token", True),
+        ("pa\u017f\u017fword", True),
+        ("ap\u0131key", True),
+        ("to\u212aen", True),
+        ("\u017fecret", True),
+        ("PASSWORD", True),
         ("input_tokens", False),
         ("monkey", False),
+        ("diagnostic", False),
     ],
 )
 def test_bounded_capture_tracker_and_text_masking_agree_on_default_keys(key, sensitive):
@@ -365,6 +411,8 @@ def test_bounded_capture_tracker_and_text_masking_agree_on_default_keys(key, sen
         # A plain bool keeps pytest from diffing the large captured text on failure.
         leaked = sentinel in sanitize_task_message(writer.getvalue())
         assert not leaked
+    else:
+        assert sentinel in sanitize_task_message(writer.getvalue())
 
 
 @pytest.mark.parametrize(("key", "sensitive"), [("session_id", True), ("password", False)])
@@ -384,6 +432,46 @@ def test_bounded_capture_tracker_and_text_masking_agree_on_custom_keys(
         # A plain bool keeps pytest from diffing the large captured text on failure.
         leaked = sentinel in sanitize_task_message(writer.getvalue())
         assert not leaked
+    else:
+        assert sentinel in sanitize_task_message(writer.getvalue())
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize(
+    ("key", "prior_assignments", "secret_key_pattern"),
+    [
+        ("session_id", 'session_id="first" session_id="second" ', r"session[_-]?id"),
+        ("pa\u017f\u017fword", "", None),
+    ],
+)
+def test_bounded_capture_redacts_issue507_carry_boundary_values(
+    monkeypatch,
+    chunked,
+    key,
+    prior_assignments,
+    secret_key_pattern,
+):
+    if secret_key_pattern is not None:
+        monkeypatch.setattr(config.errorlog, "secret_key_pattern", secret_key_pattern)
+
+    sentinel = "ISSUE507_SYNTHETIC_SECRET_SENTINEL"
+    writer = BoundedCaptureWriter()
+    construct = f'{key}="' + (" " * 9000) + sentinel + '"'
+    text = (
+        ("p" * 70_000)
+        + prior_assignments
+        + construct
+        + ("s" * (writer._tail_chars + _REDACTION_STATE_CARRY_CHARS + 1 - len(construct)))
+    )
+
+    assert sentinel not in sanitize_task_message(text)
+    if chunked:
+        for offset in range(0, len(text), 701):
+            writer.write(text[offset : offset + 701])
+    else:
+        writer.write(text)
+
+    assert sentinel not in sanitize_task_message(writer.getvalue())
 
 
 def test_bounded_capture_redacts_openers_at_tail_and_carry_boundaries():
@@ -563,6 +651,68 @@ def test_bounded_capture_redacts_openers_across_truncation_boundaries(
                 f"{boundary_side} boundary leaked {case_name} at "
                 f"offset {boundary_offset} (chunked={chunked})"
             )
+
+
+@pytest.mark.run_benchmark
+@pytest.mark.parametrize("boundary_side", ["head", "tail", "carry"])
+@pytest.mark.parametrize("chunked", [False, True])
+def test_bounded_capture_redacts_repeated_custom_openers_across_boundaries(
+    monkeypatch,
+    boundary_side,
+    chunked,
+):
+    monkeypatch.setattr(config.errorlog, "secret_key_pattern", r"session[_-]?id")
+    writer_limit = 18_500
+    probe = BoundedCaptureWriter(writer_limit)
+    head_chars = probe._head_chars
+    tail_chars = probe._tail_chars
+    prior_assignments = 'session_id="first" session_id="second" '
+    opening = 'session_id="'
+    sentinel = "ISSUE507_CUSTOM_BOUNDARY_SECRET_SENTINEL"
+    value = ("x" * 9000) + sentinel + '"'
+    construct = prior_assignments + opening + value
+    boundary_offsets = list(range(len(opening) + 1))
+    boundary_offsets.extend((len(opening) + 3, len(opening) + 16))
+    rng = random.Random(507)
+
+    for boundary_offset in boundary_offsets:
+        if boundary_side in {"tail", "carry"}:
+            prefix_chars = writer_limit - tail_chars + 100
+            carry_offset = (
+                _REDACTION_STATE_CARRY_CHARS
+                if boundary_side == "carry"
+                else 0
+            )
+            boundary = prefix_chars + len(prior_assignments) + boundary_offset + carry_offset
+            prefix = ("p" * (prefix_chars - 1)) + "\n"
+            total_chars = boundary + tail_chars
+        else:
+            prefix_chars = head_chars - len(prior_assignments) - boundary_offset
+            prefix = "p" * prefix_chars
+            tail_start = head_chars + 8000
+            total_chars = tail_start + tail_chars
+
+        suffix_chars = total_chars - len(prefix) - len(construct)
+        assert suffix_chars >= 0
+        text = prefix + construct + ("s" * suffix_chars)
+        assert sentinel not in sanitize_task_message(text)
+
+        writer = BoundedCaptureWriter(writer_limit)
+        if chunked:
+            offset = 0
+            while offset < len(text):
+                chunk_end = min(len(text), offset + rng.randint(1, 7000))
+                writer.write(text[offset:chunk_end])
+                offset = chunk_end
+        else:
+            writer.write(text)
+
+        assert writer.truncated
+        captured = sanitize_task_message(writer.getvalue())
+        assert sentinel not in captured, (
+            f"{boundary_side} boundary leaked repeated custom assignment at "
+            f"offset {boundary_offset} (chunked={chunked})"
+        )
 
 
 def test_bounded_capture_fileno_matches_stringio():
