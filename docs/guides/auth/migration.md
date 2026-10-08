@@ -82,6 +82,11 @@ automatic data migration for this cleanup. Reclaimed users lose password
 login, while their existing Google link continues to provide Google login.
 An operator can restore password login with `reset_user_password()`.
 
+Expect the counts to include accounts that operators created through
+`POST /auth/admin/users` and whose owners later signed in with Google. Those
+accounts start unverified, so they qualify, and reclaiming them is intended:
+the admin-set password was never proof that the owner controls the email.
+
 ## Schema Migrations
 
 These auth revisions chain in this order and are applied by the normal alembic

@@ -129,6 +129,13 @@ The admin API is a platform API rather than a tenant API:
   bound to it via `get_user_manager_for(tenant)` so the `(tenant, email)`
   uniqueness check and the admin-password guard apply inside that tenant. A
   duplicate `(tenant, email)` returns `400 USER_ALREADY_EXISTS`.
+- Accounts created by `POST /auth/admin/users` start with `is_verified=False`:
+  an admin cannot prove that the end user owns the email. The account's first
+  Google sign-in therefore reclaims it (see [Google Sign-In](#google-sign-in)),
+  and the password the admin set stops working. For an account meant for Google
+  sign-in, have its owner sign in with Google instead of the initial password;
+  restore password login afterwards with `reset_user_password()` if it is still
+  needed.
 - `PATCH /auth/admin/users/{user_id}` does not accept `tenant`; sending it is
   a `422`. Tenant is immutable on an account — moving an account between
   tenants means creating a new account in the target tenant.
@@ -539,8 +546,10 @@ existing subject link or, on first sign-in, by tenant and email—fast-domain
 reclaims the account: it rotates `token_version`, replaces its password with a
 random secret, and marks it verified before issuing a token. Existing password
 login stops working and previously issued access tokens are revoked. An
-operator can restore password login with `reset_user_password()`. A verified
-local account signs in without changing its password or token version.
+operator can restore password login with `reset_user_password()`. This
+includes accounts created through `POST /auth/admin/users`, which start
+unverified. A verified local account signs in without changing its password or
+token version.
 `allow_signup` controls new account creation; it does not prevent reclaiming an
 existing account.
 
