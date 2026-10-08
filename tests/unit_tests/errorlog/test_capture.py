@@ -47,6 +47,35 @@ def test_capture_request_exception_enqueues_sanitized_payload(monkeypatch):
     assert "plain" not in payload["traceback"]
 
 
+def test_capture_request_exception_redacts_quoted_json_credentials(monkeypatch):
+    settings = SimpleNamespace(
+        queue_size=10,
+        batch_size=10,
+        flush_interval_seconds=1,
+        dedup_window_seconds=0,
+        secret_key_pattern="password|token",
+        redact_patterns=[],
+        environment_secret_keys=[],
+    )
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(settings)
+    try:
+        try:
+            raise RuntimeError('{"password": "exception-secret"}')
+        except RuntimeError as exc:
+            capture.capture_request_exception(
+                {"method": "GET", "path": "/private", "route": None},
+                "request-id",
+                exc,
+            )
+        payload = capture.queue.get_nowait()
+    finally:
+        capture.stop()
+
+    assert payload["message"] == '{"password": "[REDACTED]"}'
+    assert "exception-secret" not in payload["traceback"]
+
+
 def test_capture_payload_building_handles_repeated_incomplete_secret_prefixes(monkeypatch):
     monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
     capture = ErrorLogCapture(ErrorLogConfig())

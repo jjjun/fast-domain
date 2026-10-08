@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -7,11 +8,15 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from repom.database import get_reusable_sync_transaction
 
+from fast_domain.ai.tools.task_logs import get_task_log
 from fast_domain.arq.invoke_bridge import create_invoke_job_task
+from fast_domain.config import config
 from fast_domain.invoke import task
 from fast_domain.invoke.api.routes import create_task_router
 from fast_domain.invoke.execution_parameters import InvalidTaskExecutionParametersError
+from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.registry import TaskRegistryNotReadyError
@@ -329,6 +334,80 @@ def test_get_task_log(client, sample_task_logs):
     data = response.json()
     assert data["item"]["id"] == sample_task_logs[0]
     assert data["item"]["task_name"] == "task_a"
+
+
+def test_update_success_redacts_sensitive_result_in_api_and_mcp_raw_views(
+    client,
+    clean_task_logs,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        "password|token|secret|api[_-]?key|credential",
+    )
+    manager = TaskLogManager(
+        {
+            "enable_tracking": True,
+            "enable_message_logging": False,
+            "check_duplicate": False,
+            "block_without_psutil": True,
+        }
+    )
+    task_log_id = manager.create("result.redaction")
+    result = {
+        "token": "top-level-token-secret",
+        "password": 123456,
+        "credential": {"value": "custom-pattern-secret"},
+        "nested": {
+            "password": [{"api_key": "nested-list-secret"}],
+            "status": "kept",
+        },
+        "records": [
+            {"secret": {"value": "list-mapping-secret"}, "name": "kept"},
+            {"count": 2},
+        ],
+        "unrelated": ["kept", {"count": 3}],
+    }
+
+    manager.update_success(task_log_id, "", result=result)
+
+    with get_reusable_sync_transaction() as session:
+        stored_option_json = session.get(TaskLog, task_log_id).option_json
+
+    expected_result = {
+        "token": "[REDACTED]",
+        "password": "[REDACTED]",
+        "credential": "[REDACTED]",
+        "nested": {
+            "password": "[REDACTED]",
+            "status": "kept",
+        },
+        "records": [
+            {"secret": "[REDACTED]", "name": "kept"},
+            {"count": 2},
+        ],
+        "unrelated": ["kept", {"count": 3}],
+    }
+    assert stored_option_json["result"] == expected_result
+
+    api_response = client.get(f"/tasks/logs/{task_log_id}")
+    assert api_response.status_code == 200
+    assert api_response.json()["item"]["option_json"]["result"] == expected_result
+
+    mcp_result = get_task_log({"log_id": task_log_id, "include_raw": True})
+    raw_option_json = mcp_result["raw"]["option_json"]
+    assert "[REDACTED]" in raw_option_json
+    secrets = (
+        "top-level-token-secret",
+        "custom-pattern-secret",
+        "nested-list-secret",
+        "list-mapping-secret",
+    )
+    for secret in secrets:
+        assert secret not in json.dumps(stored_option_json)
+        assert secret not in api_response.text
+        assert secret not in raw_option_json
 
 
 def test_get_task_log_not_found(client, clean_task_logs):

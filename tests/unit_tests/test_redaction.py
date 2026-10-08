@@ -1,8 +1,11 @@
+import json
 from time import perf_counter
 
 import pytest
 
+from fast_domain.config import config
 from fast_domain.errorlog.config import ErrorLogConfig
+from fast_domain.invoke.result_sanitization import sanitize_task_result
 from fast_domain.redaction import (
     DEFAULT_SECRET_KEY_PATTERN,
     redact_sensitive_text,
@@ -341,3 +344,117 @@ def test_redact_sensitive_text_handles_reported_scaling_inputs_quickly(name, tex
     redact_sensitive_text(text)
 
     assert perf_counter() - started < 2, name
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('{"password": "json-secret"}', '{"password": "[REDACTED]"}'),
+        ("{'token': 'repr-secret'}", "{'token': '[REDACTED]'}"),
+        ('{"password"  :  "spaced-secret"}', '{"password"  :  "[REDACTED]"}'),
+        ("{'password' : \"mixed-secret\"}", "{'password' : \"[REDACTED]\"}"),
+        (
+            r'{"password": "value with \"escaped\" quotes"}',
+            '{"password": "[REDACTED]"}',
+        ),
+        (
+            r"{'password': 'value with \'escaped\' quotes'}",
+            "{'password': '[REDACTED]'}",
+        ),
+        ('password = "quoted-secret"', 'password = "[REDACTED]"'),
+    ],
+)
+def test_redact_sensitive_text_masks_quoted_sensitive_key_values(text, expected):
+    assert redact_sensitive_text(text) == expected
+
+
+def test_redact_sensitive_text_masks_quoted_custom_sensitive_key_values():
+    assert redact_sensitive_text(
+        "{'credential' : 'custom-secret'}",
+        secret_key_pattern="credential",
+        extra_patterns=(),
+        environment_secret_keys=(),
+    ) == "{'credential' : '[REDACTED]'}"
+
+
+def test_redact_sensitive_text_handles_adversarial_escaped_quotes_quickly():
+    text = '"password":"' + r'\"' * 100_000
+    started = perf_counter()
+
+    redact_sensitive_text(text)
+
+    assert perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "is_sensitive"),
+    [
+        ("access_token", "access-value", True),
+        ("api_key", "api-value", True),
+        ("x-api-key", "x-api-value", True),
+        ("password", "password-value", True),
+        ("user_password", "user-password-value", True),
+        ("input_tokens", 1200, False),
+        ("token_count", 3, False),
+        ("tokens_used", 4, False),
+        ("password_hint", "diagnostic-value", False),
+    ],
+)
+def test_structured_and_text_key_redaction_have_matching_suffix_semantics(
+    key,
+    value,
+    is_sensitive,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        DEFAULT_SECRET_KEY_PATTERN,
+    )
+
+    structured_value = sanitize_task_result({key: value})[key]
+    text_value = json.loads(redact_sensitive_text(json.dumps({key: value})))[key]
+    expected_value = "[REDACTED]" if is_sensitive else value
+
+    assert structured_value == expected_value
+    assert text_value == expected_value
+    if not is_sensitive:
+        assert type(structured_value) is type(value)
+
+
+def test_custom_secret_key_pattern_has_matching_structured_and_text_semantics(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        "credential|session[_-]?id",
+    )
+    result = {
+        "service_credential": "credential-value",
+        "session-id": "session-value",
+        "credential_hint": "diagnostic-value",
+    }
+
+    structured_result = sanitize_task_result(result)
+    text_result = json.loads(redact_sensitive_text(json.dumps(result)))
+
+    assert structured_result == {
+        "service_credential": "[REDACTED]",
+        "session-id": "[REDACTED]",
+        "credential_hint": "diagnostic-value",
+    }
+    assert text_result == structured_result
+
+
+def test_nested_user_password_is_masked_by_structured_and_text_paths(monkeypatch):
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        DEFAULT_SECRET_KEY_PATTERN,
+    )
+    result = {"user": {"user_password": "nested-password-value"}}
+    expected = {"user": {"user_password": "[REDACTED]"}}
+
+    assert sanitize_task_result(result) == expected
+    assert json.loads(redact_sensitive_text(json.dumps(result))) == expected

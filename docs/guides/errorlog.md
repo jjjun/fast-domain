@@ -69,6 +69,17 @@ applied, including when `secret_key_pattern` is customized. Invoke and TaskLog
 redaction reads these same `config.errorlog` settings even when error-log
 capture is disabled.
 
+Structured task results and text key-value pairs use the same key rule:
+`secret_key_pattern` must match at the end of a key, case-insensitively. In text,
+quoted key names and whitespace around the separator are supported. Values
+under matching structured keys are replaced with `"[REDACTED]"` regardless of
+their type, including in nested mappings and lists. Other result values retain
+their types and recurse through the structure. Text redaction recognizes quoted
+values in JSON and Python representations, including escaped quotes inside
+values. With the default pattern, names such as `input_tokens`, `token_count`,
+`tokens_used`, and `password_hint` remain readable because the sensitive word
+does not occur at the end of the key.
+
 ## Authentication requirement
 
 Enabling error log capture requires `config.auth.enable = True`. `create_app()`

@@ -2,10 +2,11 @@
 
 import json
 import logging
+import re
 from collections.abc import Mapping as MappingABC
 from typing import Any
 
-from fast_domain.redaction import redact_sensitive_text
+from fast_domain.redaction import get_secret_key_pattern, redact_sensitive_text
 
 DEFAULT_MAX_STORED_MESSAGE_CHARS = 65536
 MESSAGE_TRUNCATED_MARKER = "\n...[message truncated]...\n"
@@ -52,7 +53,11 @@ def sanitize_task_result(
     if mapped is None:
         return None
 
-    sanitized = _sanitize_json_strings(mapped)
+    sensitive_key_pattern = re.compile(
+        rf"(?:{get_secret_key_pattern()})$",
+        re.IGNORECASE,
+    )
+    sanitized = _sanitize_json_values(mapped, sensitive_key_pattern)
     try:
         result_json = _compact_json(sanitized)
     except (TypeError, ValueError):
@@ -76,15 +81,22 @@ def normalize_max_stored_message_chars(value: Any) -> int:
         return DEFAULT_MAX_STORED_MESSAGE_CHARS
 
 
-def _sanitize_json_strings(value: Any) -> Any:
+def _sanitize_json_values(value: Any, sensitive_key_pattern: re.Pattern[str]) -> Any:
     if isinstance(value, str):
         return redact_sensitive_text(value)
     if isinstance(value, list):
-        return [_sanitize_json_strings(item) for item in value]
+        return [_sanitize_json_values(item, sensitive_key_pattern) for item in value]
     if isinstance(value, tuple):
-        return [_sanitize_json_strings(item) for item in value]
+        return [_sanitize_json_values(item, sensitive_key_pattern) for item in value]
     if isinstance(value, MappingABC):
-        return {key: _sanitize_json_strings(item) for key, item in value.items()}
+        return {
+            key: (
+                "[REDACTED]"
+                if isinstance(key, str) and sensitive_key_pattern.search(key.strip())
+                else _sanitize_json_values(item, sensitive_key_pattern)
+            )
+            for key, item in value.items()
+        }
     return value
 
 

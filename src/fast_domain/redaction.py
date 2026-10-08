@@ -49,6 +49,19 @@ def redact_url_userinfo(
     return _URL_AUTHORITY_PATTERN.sub(redact_authority, text)
 
 
+def get_secret_key_pattern(secret_key_pattern: str | None = None) -> str:
+    """Return the configured sensitive-key pattern, falling back to the default."""
+    if secret_key_pattern:
+        return secret_key_pattern
+    try:
+        from fast_domain.config import config
+
+        settings = config.errorlog
+    except Exception:
+        settings = None
+    return getattr(settings, "secret_key_pattern", DEFAULT_SECRET_KEY_PATTERN)
+
+
 def _redact_pem_blocks(text: str) -> str:
     parts: list[str] = []
     cursor = 0
@@ -101,6 +114,7 @@ def redact_sensitive_text(
     environment_secret_keys: Iterable[str] | None = None,
 ) -> str:
     """Mask credentials, private keys, configured patterns, and environment values."""
+    settings = None
     if secret_key_pattern is None or extra_patterns is None or environment_secret_keys is None:
         try:
             from fast_domain.config import config
@@ -108,10 +122,11 @@ def redact_sensitive_text(
             settings = config.errorlog
         except Exception:
             settings = None
-        if not secret_key_pattern:
-            secret_key_pattern = getattr(settings, "secret_key_pattern", DEFAULT_SECRET_KEY_PATTERN)
         extra_patterns = extra_patterns if extra_patterns is not None else getattr(settings, "redact_patterns", ())
         environment_secret_keys = environment_secret_keys if environment_secret_keys is not None else getattr(settings, "environment_secret_keys", ())
+    secret_key_pattern = get_secret_key_pattern(
+        secret_key_pattern or getattr(settings, "secret_key_pattern", None)
+    )
     redacted = _redact_pem_blocks(text)
     redacted = _redact_sql_blocks(redacted, "[SQL:", "[SQL: REDACTED]")
     redacted = _redact_sql_blocks(redacted, "[parameters:", "[parameters: REDACTED]")
@@ -123,9 +138,22 @@ def redact_sensitive_text(
     redacted = redact_url_userinfo(redacted)
     redacted = _QUERY_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]", redacted)
     key_pattern = re.compile(
-        rf"(?i)((?:{secret_key_pattern})\s*[:=]\s*)(['\"]?)(?!\[REDACTED\])([^'\"\s,;}}]+)(['\"]?)"
+        rf"(?i)(?P<prefix>['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*)"
+        r"(?:(?P<quoted_value>(?P<value_quote>['\"])(?!\[REDACTED\])"
+        r"(?:\\.|(?!(?P=value_quote))[^\\])*(?P=value_quote))"
+        r"|(?P<bare_value>(?!\[REDACTED\])[^'\"\s,;}}]+))"
     )
-    redacted = key_pattern.sub(r"\1\2[REDACTED]\4", redacted)
+
+    def redact_key_value(match: re.Match[str]) -> str:
+        quoted_value = match.group("quoted_value")
+        if quoted_value is None:
+            value = "[REDACTED]"
+        else:
+            quote = match.group("value_quote")
+            value = f"{quote}[REDACTED]{quote}"
+        return f"{match.group('prefix')}{value}"
+
+    redacted = key_pattern.sub(redact_key_value, redacted)
     redacted = _ARGON2_HASH_PATTERN.sub("[REDACTED]", redacted)
     redacted = _BCRYPT_HASH_PATTERN.sub("[REDACTED]", redacted)
     redacted = _SCRYPT_HASH_PATTERN.sub("[REDACTED]", redacted)
