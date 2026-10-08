@@ -7,6 +7,7 @@ import pytest
 import fast_domain.config as config_module
 from fast_domain.config import FastDomainConfig
 from fast_domain.feature_registry import FeatureDeclaration
+from fast_domain.files.config import FileConfig
 
 
 @pytest.fixture
@@ -190,6 +191,23 @@ def test_upload_paths():
     assert anime_asset_path is not None
     assert "assets" in anime_asset_path
     assert "anime" in anime_asset_path
+
+
+def test_request_body_limit_defaults_to_file_limit_plus_overhead():
+    settings = FileConfig(max_file_size=123)
+
+    assert settings.max_request_body_bytes is None
+    assert settings.get_max_request_body_bytes() == 123 + 1024 * 1024
+
+
+def test_request_body_limit_can_be_disabled_and_rejects_negative_values():
+    settings = FileConfig(max_request_body_bytes=0)
+
+    assert settings.get_max_request_body_bytes() is None
+
+    settings.max_request_body_bytes = -1
+    with pytest.raises(ValueError, match="max_request_body_bytes must not be negative"):
+        settings.get_max_request_body_bytes()
 
 
 def test_server_port_validation():

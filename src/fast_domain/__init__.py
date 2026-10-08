@@ -67,6 +67,13 @@ def configure_middleware(app) -> None:
         expose_headers=expose_headers,
     )
 
+    from fast_domain.request_body_limit import RequestBodyLimitMiddleware
+
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=config.files.get_max_request_body_bytes(),
+    )
+
 
 def include_routers(app, routers: Iterable) -> None:
     """Register a sequence of routers with the FastAPI application."""

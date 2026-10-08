@@ -15,6 +15,8 @@ class FileConfig:
     upload_asset_path: str | None = field(default=None)
     default_group: str = field(default="general")
     max_file_size: int = field(default=50 * 1024 * 1024)
+    # None uses max_file_size plus 1 MiB; zero disables the request-body cap.
+    max_request_body_bytes: int | None = field(default=None)
     allowed_extensions: set[str] = field(
         default_factory=lambda: {
             ".jpg",
@@ -61,6 +63,15 @@ class FileConfig:
         if data_path is None:
             return None
         return str(Path(data_path) / "uploads")
+
+    def get_max_request_body_bytes(self) -> int | None:
+        if self.max_request_body_bytes is None:
+            return self.max_file_size + 1024 * 1024
+        if self.max_request_body_bytes == 0:
+            return None
+        if self.max_request_body_bytes < 0:
+            raise ValueError("max_request_body_bytes must not be negative")
+        return self.max_request_body_bytes
 
     @staticmethod
     def normalize_upload_kind(upload_kind: str) -> str:

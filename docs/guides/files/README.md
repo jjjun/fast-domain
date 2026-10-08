@@ -104,8 +104,24 @@ working while preventing deletes outside upload storage.
 Generic uploads use:
 
 - `config.files.max_file_size` (default 50 MiB)
+- `config.files.max_request_body_bytes` (default: `max_file_size` plus 1 MiB)
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
+
+`create_app()` installs an ASGI request-body limit middleware for every HTTP
+route. It counts received body bytes before FastAPI parses multipart, JSON, or
+other request bodies, and returns `413` as soon as the configured limit is
+exceeded. Multipart boundaries and form fields count toward the total, as do
+all files in a request. The per-file `max_file_size` check remains in place as
+a second check after parsing.
+
+Set `config.files.max_request_body_bytes` to a positive integer for an explicit
+total request-body cap. `None` uses `config.files.max_file_size + 1 MiB`, which
+allows room for ordinary multipart framing around a single maximum-sized file.
+Set it to `0` to disable the application-level request-body cap; negative
+values are invalid. A reverse proxy or ingress body-size cap is still
+recommended so oversized requests can be rejected before reaching the Python
+worker.
 
 Content validation uses lightweight header sniffing for common binary formats:
 

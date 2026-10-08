@@ -97,6 +97,21 @@ For production, prefer setting both:
 - The service manager fd limit, for example systemd `LimitNOFILE`, above that
   calculated budget.
 
+## Request Body Size Limits
+
+`create_app()` enforces `config.files.max_request_body_bytes` in ASGI middleware
+before route handlers parse request bodies. The default is
+`config.files.max_file_size + 1 MiB` (51 MiB with the default 50 MiB per-file
+limit). The total includes multipart framing, form fields, and every file in
+the request. Set a positive value to choose another total limit, or set `0` to
+disable the application-level cap; `None` keeps the derived default. Existing
+per-file upload checks remain active.
+
+Configure a reverse-proxy or ingress request-size cap as well. It can reject an
+oversized upload before the request reaches the Python worker; keep its limit
+at least as high as the application limit when requests accepted by the app
+must also pass the proxy.
+
 ## Docs And OpenAPI Exposure
 
 The default app keeps development-friendly docs endpoints enabled:
