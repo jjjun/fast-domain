@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import random
 import sys
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from time import perf_counter
@@ -257,81 +258,141 @@ def test_bounded_capture_keeps_substantial_head_and_tail_of_single_line_json():
     assert len(captured) > 40000
 
 
-@pytest.mark.run_benchmark
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        "2026-10-08 12:34:56 INFO request completed\n",
-        "| 2026-10-08 12:34:56 | INFO | request completed |\n",
-        "2026-10-08 ------------------------------\n",
-        "-" * 128,
-    ],
+_TIMESTAMP_AND_DASH_PATTERNS = [
+    "2026-10-08 12:34:56 INFO request completed\n",
+    "| 2026-10-08 12:34:56 | INFO | request completed |\n",
+    "2026-10-08 ------------------------------\n",
+    "-" * 128,
+]
+_JAPANESE_LOG_LINE = (
+    "2026-10-08 12:34:56 INFO 日本語ログ: リクエストの検証と処理が完了しました。"
+    "処理件数=12345、所要時間=0.42秒\n"
 )
-@pytest.mark.parametrize("write_style", ["single", "line"])
-def test_bounded_capture_write_throughput_for_timestamp_and_dash_heavy_text(
+# Line-style capture is checked against _ReferenceCaptureWriter measured back to back in
+# the same run, using the median of the per-round ratios, so machine load cancels out.
+# On the Windows dev machine the median ratio is about 0.45 for ASCII log lines, 0.34 for
+# Japanese lines, and 0.27 for all-dash lines, which scan for PEM markers at every
+# position; it stayed there while absolute throughput dropped by half under load. The
+# 5-30x slowdowns these benchmarks exist to catch (fast-domain#501, #505) push it far
+# below these floors.
+_MIN_LINE_THROUGHPUT_RATIO = 0.2
+_MIN_ALL_DASH_LINE_THROUGHPUT_RATIO = 0.12
+
+
+@pytest.mark.run_benchmark
+@pytest.mark.parametrize("pattern", _TIMESTAMP_AND_DASH_PATTERNS)
+def test_bounded_capture_single_write_throughput_for_timestamp_and_dash_heavy_text(
     pattern,
-    write_style,
 ):
     repeats = 5 * 1024 * 1024 // len(pattern)
     text = pattern * repeats
-    throughput_mib = _best_bounded_capture_throughput(
-        pattern,
-        text,
-        repeats,
-        write_style,
-    )
+    throughputs = []
+    for _ in range(3):
+        writer = BoundedCaptureWriter()
+        started = perf_counter()
+        writer.write(text)
+        writer.getvalue()
+        throughputs.append(len(text) / (perf_counter() - started) / (1024 * 1024))
+    throughput_mib = max(throughputs)
 
-    print(f"{write_style} {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
+    print(f"single {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
+    # A single large write runs at about 60 MiB/s, so this absolute floor has a wide margin.
     assert throughput_mib >= 20
 
 
 @pytest.mark.run_benchmark
-def test_bounded_capture_write_throughput_for_japanese_log_lines():
-    pattern = (
-        "2026-10-08 12:34:56 INFO 日本語ログ: リクエストの検証と処理が完了しました。"
-        "処理件数=12345、所要時間=0.42秒\n"
+@pytest.mark.parametrize(
+    ("pattern", "min_ratio"),
+    [
+        *[(pattern, _MIN_LINE_THROUGHPUT_RATIO) for pattern in _TIMESTAMP_AND_DASH_PATTERNS[:3]],
+        (_TIMESTAMP_AND_DASH_PATTERNS[3], _MIN_ALL_DASH_LINE_THROUGHPUT_RATIO),
+        (_JAPANESE_LOG_LINE, _MIN_LINE_THROUGHPUT_RATIO),
+    ],
+)
+def test_bounded_capture_line_write_throughput_relative_to_reference(pattern, min_ratio):
+    ratio, capture_mib, reference_mib = _line_throughput_ratio(BoundedCaptureWriter, pattern)
+
+    print(
+        f"line {ascii(pattern[:32])}: median ratio {ratio:.2f} "
+        f"(best {capture_mib:.1f} vs reference {reference_mib:.1f} MiB/s)"
     )
-    repeats = 5 * 1024 * 1024 // len(pattern)
-    text = pattern * repeats
-    throughput_mib = _best_bounded_capture_throughput(
-        pattern,
-        text,
-        repeats,
-        "line",
-    )
-
-    print(f"line {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
-    assert throughput_mib >= 20
+    assert ratio >= min_ratio
 
 
-def _best_bounded_capture_throughput(
-    pattern: str,
-    text: str,
-    repeats: int,
-    write_style: str,
-) -> float:
-    throughputs = []
+@pytest.mark.run_benchmark
+def test_line_throughput_ratio_check_detects_a_slowed_capture_writer():
+    ratio, _, _ = _line_throughput_ratio(_SlowedCaptureWriter, _TIMESTAMP_AND_DASH_PATTERNS[0])
+
+    print(f"slowed writer median ratio {ratio:.2f}")
+    assert ratio < _MIN_LINE_THROUGHPUT_RATIO
+
+
+class _ReferenceCaptureWriter:
+    """Head and tail retention without redaction tracking: the cost of capture itself."""
+
+    def __init__(self) -> None:
+        sizes = BoundedCaptureWriter()
+        self._head_chars = sizes._head_chars
+        self._tail_chars = sizes._tail_chars
+        self._head = io.StringIO()
+        self._head_length = 0
+        self._tail: deque[str] = deque()
+        self._tail_length = 0
+
+    def write(self, data: str) -> int:
+        written = len(data)
+        if self._head_length < self._head_chars:
+            taken = data[: self._head_chars - self._head_length]
+            self._head.write(taken)
+            self._head_length += len(taken)
+            data = data[len(taken) :]
+        if data:
+            self._tail.append(data)
+            self._tail_length += len(data)
+            while self._tail_length - len(self._tail[0]) >= self._tail_chars:
+                self._tail_length -= len(self._tail.popleft())
+        return written
+
+    def getvalue(self) -> str:
+        return self._head.getvalue() + "".join(self._tail)[-self._tail_chars :]
+
+
+class _SlowedCaptureWriter(BoundedCaptureWriter):
+    """Per-write lowercasing and marker search, like the #505 regression this guards."""
+
+    _carry = "x" * 512
+
+    def write(self, data: str) -> int:
+        for _ in range(8):
+            (self._carry + data).lower().find("password")
+        return super().write(data)
+
+
+def _line_throughput_ratio(writer_factory, pattern: str) -> tuple[float, float, float]:
+    """Return the median per-round line-style throughput ratio against the reference.
+
+    Each round measures the reference and then writer_factory back to back, so both see
+    the same machine load. The best throughputs are returned too, for reporting.
+    """
     line = pattern.removesuffix("\n")
-    written_chars = (
-        len(text)
-        if write_style == "single"
-        else repeats * (len(line) + 1)
-    )
+    repeats = 5 * 1024 * 1024 // (len(line) + 1)
+    written_chars = repeats * (len(line) + 1)
 
-    for _ in range(3):
-        writer = BoundedCaptureWriter()
+    def measure(factory) -> float:
+        writer = factory()
         started = perf_counter()
-        if write_style == "single":
-            writer.write(text)
-        else:
-            for _ in range(repeats):
-                writer.write(line)
-                writer.write("\n")
+        for _ in range(repeats):
+            writer.write(line)
+            writer.write("\n")
         writer.getvalue()
-        elapsed = perf_counter() - started
-        throughputs.append(written_chars / elapsed / (1024 * 1024))
+        return written_chars / (perf_counter() - started) / (1024 * 1024)
 
-    return max(throughputs)
+    capture, reference = [], []
+    for _ in range(5):
+        reference.append(measure(_ReferenceCaptureWriter))
+        capture.append(measure(writer_factory))
+    ratios = sorted(c / r for c, r in zip(capture, reference))
+    return ratios[len(ratios) // 2], max(capture), max(reference)
 
 
 def test_bounded_capture_keeps_redacted_output_within_the_configured_cap():
