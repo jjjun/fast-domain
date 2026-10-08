@@ -377,6 +377,76 @@ def test_redact_sensitive_text_masks_quoted_custom_sensitive_key_values():
     ) == "{'credential' : '[REDACTED]'}"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('error: password="SECRET', 'error: password="[REDACTED]'),
+        ("error: token='SECRET", "error: token='[REDACTED]"),
+        (
+            'password="SECRET more words',
+            'password="[REDACTED]',
+        ),
+        (
+            "password='multi-line secret\nsecond line",
+            "password='[REDACTED]",
+        ),
+        (
+            'password="SECRET\\',
+            'password="[REDACTED]',
+        ),
+        (
+            'password="multi-line secret\nsecond line"',
+            'password="[REDACTED]"',
+        ),
+        (
+            "token=bare-secret, next=value",
+            "token=[REDACTED], next=value",
+        ),
+    ],
+)
+def test_redact_sensitive_text_masks_unterminated_quoted_values(
+    text,
+    expected,
+):
+    assert redact_sensitive_text(text) == expected
+
+
+def test_redact_sensitive_text_masks_unterminated_custom_sensitive_key_value():
+    assert redact_sensitive_text(
+        "credential='custom-secret",
+        secret_key_pattern="credential",
+        extra_patterns=(),
+        environment_secret_keys=(),
+    ) == "credential='[REDACTED]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password='secret " * 12_000 + "password='last-secret",
+        'password="safe" password=\'safe\' ' * 8_000 + 'password="last-secret',
+        'password="' + "\\" * 200_000,
+        'password="' + "x" * 199_990 + "\\",
+    ],
+    ids=[
+        "repeated-sensitive-key",
+        "alternating-quote-types",
+        "long-escape-run",
+        "trailing-backslash",
+    ],
+)
+def test_redact_sensitive_text_handles_unterminated_quoted_adversarial_inputs_quickly(
+    text,
+):
+    assert len(text) >= 200_000
+    started = perf_counter()
+
+    redacted = redact_sensitive_text(text)
+
+    assert "last-secret" not in redacted
+    assert perf_counter() - started < 2
+
+
 def test_redact_sensitive_text_handles_adversarial_escaped_quotes_quickly():
     text = '"password":"' + r'\"' * 100_000
     started = perf_counter()

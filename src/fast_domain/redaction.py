@@ -140,7 +140,8 @@ def redact_sensitive_text(
     key_pattern = re.compile(
         rf"(?i)(?P<prefix>['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*)"
         r"(?:(?P<quoted_value>(?P<value_quote>['\"])(?!\[REDACTED\])"
-        r"(?:\\.|(?!(?P=value_quote))[^\\])*(?P=value_quote))"
+        r"(?:\\[\s\S]|\\\Z|(?!(?P=value_quote))[^\\])*"
+        r"(?:(?P<closing_quote>(?P=value_quote))|\Z))"
         r"|(?P<bare_value>(?!\[REDACTED\])[^'\"\s,;}}]+))"
     )
 
@@ -150,7 +151,11 @@ def redact_sensitive_text(
             value = "[REDACTED]"
         else:
             quote = match.group("value_quote")
-            value = f"{quote}[REDACTED]{quote}"
+            closing_quote = match.group("closing_quote")
+            if closing_quote is None:
+                value = f"{quote}[REDACTED]"
+            else:
+                value = f"{quote}[REDACTED]{closing_quote}"
         return f"{match.group('prefix')}{value}"
 
     redacted = key_pattern.sub(redact_key_value, redacted)

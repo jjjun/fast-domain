@@ -58,7 +58,8 @@ blocks, password hashes, email addresses, and values for sensitive key names
 such as `password`, `token`, `secret`, and `api_key`. Credential-bearing URL
 query and fragment parameters are also masked, including `key`, API keys,
 access and refresh tokens, client secrets, and signatures. The parameter name
-and surrounding URL parameters remain readable.
+and surrounding URL parameters remain readable. An unterminated quoted value
+for a sensitive key is masked from its opening quote to the end of the text.
 Credentials in URL userinfo are also masked while the rest of the URL remains readable.
 
 `config.errorlog.secret_key_pattern` controls the default key-name matching,

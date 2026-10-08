@@ -902,6 +902,34 @@ class TestTaskLogManagerExecutionMetadata:
         stored_message = get_latest_task_log()["message"]
         assert sentinel not in stored_message
 
+    def test_truncated_multiline_unterminated_secret_is_redacted_before_persistence(self):
+        manager = make_manager()
+        sentinel = "issue502-multiline-secret"
+        head_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER) + 1
+        ) // 2
+        sensitive_line = f'password="{sentinel}\n'
+        prefix_chars = head_chars - len(sensitive_line)
+        output = (
+            "safe\n" * (prefix_chars // len("safe\n"))
+            + "x" * (prefix_chars % len("safe\n"))
+            + sensitive_line
+            + 'second-line"\n'
+            + "safe line\n" * 10_000
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_truncated_multiline_redaction_regression",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
     def test_captured_output_redacts_a_key_and_value_split_across_writes(self):
         manager = make_manager()
         sentinel = "issue501-split-write-secret"
