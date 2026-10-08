@@ -70,13 +70,16 @@ applied, including when `secret_key_pattern` is customized. Invoke and TaskLog
 redaction reads these same `config.errorlog` settings even when error-log
 capture is disabled.
 
-Truncated task output drops context at each retention boundary using an
-8,192-character window, then extends the drop to a line break or delimiter
-when needed. It redacts the retained head and tail separately before
-persistence. Retained PEM begin or end markers identify incomplete blocks so
-their key material is masked across the boundary. A single quoted secret value
-that contains whitespace and is longer than 8,192 characters, on a line longer
-than 8,192 characters, can still leave a value fragment after truncation.
+Truncated task output trims each retention boundary with an 8,192-character
+window, then extends the drop to a line break or delimiter when needed. It
+redacts the retained head and tail separately before persistence. Bounded state
+tracking follows sensitive quoted values, PEM blocks, and SQL or parameters
+lines through the stream, so a tail that begins inside one of these constructs
+stays masked through its closing quote, PEM end marker, or line break. An
+incomplete construct with no close in the retained tail masks the entire tail.
+An incomplete SQL or parameters block at the head boundary is masked through
+the end of the retained head. Tracking uses constant-size state and a small
+bounded carry, independent of the total task output size.
 
 Structured task results and text key-value pairs use the same key rule:
 `secret_key_pattern` must match at the end of a key, case-insensitively. In text,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import random
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -11,9 +12,15 @@ from time import perf_counter
 import pytest
 
 from fast_domain.config import config
-from fast_domain.invoke.io_capture import BoundedCaptureWriter, _Tee, capture_io
+from fast_domain.invoke.io_capture import (
+    _REDACTION_STATE_CARRY_CHARS,
+    BoundedCaptureWriter,
+    _Tee,
+    capture_io,
+)
 from fast_domain.invoke.result_sanitization import (
     MESSAGE_TRUNCATED_MARKER,
+    sanitize_task_message,
     sanitize_task_result,
 )
 
@@ -233,7 +240,7 @@ def test_bounded_capture_discards_a_single_long_line():
     assert writer.getvalue() == MESSAGE_TRUNCATED_MARKER
     assert len(writer.getvalue()) <= 128
     assert len(writer._head) <= writer._head_chars
-    assert writer._tail_length <= writer._tail_chars
+    assert writer._tail_length <= writer._tail_storage_chars
 
 
 def test_bounded_capture_keeps_substantial_head_and_tail_of_single_line_json():
@@ -260,18 +267,31 @@ def test_bounded_capture_keeps_substantial_head_and_tail_of_single_line_json():
         "-" * 128,
     ],
 )
+@pytest.mark.parametrize("write_style", ["single", "line"])
 def test_bounded_capture_write_throughput_for_timestamp_and_dash_heavy_text(
     pattern,
+    write_style,
 ):
-    text = pattern * (5 * 1024 * 1024 // len(pattern))
+    repeats = 5 * 1024 * 1024 // len(pattern)
+    text = pattern * repeats
     writer = BoundedCaptureWriter()
+    written_chars = len(text)
 
     started = perf_counter()
-    writer.write(text)
+    if write_style == "single":
+        writer.write(text)
+    else:
+        line = pattern.removesuffix("\n")
+        written_chars = repeats * (len(line) + 1)
+        for _ in range(repeats):
+            writer.write(line)
+            writer.write("\n")
     writer.getvalue()
     elapsed = perf_counter() - started
+    throughput_mib = written_chars / elapsed / (1024 * 1024)
 
-    assert len(text) / elapsed >= 20 * 1024 * 1024
+    print(f"{write_style} {pattern[:32]!r}: {throughput_mib:.1f} MiB/s")
+    assert throughput_mib >= 20
 
 
 def test_bounded_capture_keeps_redacted_output_within_the_configured_cap():
@@ -301,6 +321,185 @@ def test_bounded_capture_applies_custom_patterns_to_retained_segments(monkeypatc
 
     assert "[REDACTED]" in captured
     assert "custom-secret-SENTINEL" not in captured
+
+
+def test_bounded_capture_redacts_openers_at_tail_and_carry_boundaries():
+    writer_limit = 1024
+    probe = BoundedCaptureWriter(writer_limit)
+    tail_chars = probe._tail_chars
+    sentinel = "ISSUE505_FAST_BOUNDARY_SENTINEL"
+    long_key = "x-" + ("a" * 300) + "-key"
+    cases = [
+        ("quoted", 'password="', " padding " + sentinel + ' end"'),
+        (
+            "multiline_quote",
+            'password="',
+            "first line\nsecond line " + sentinel + ' end"',
+        ),
+        ("json_quote", '{"api_key": "', " padding " + sentinel + ' end"}'),
+        ("long_key", long_key + '= "', " padding " + sentinel + ' end"'),
+        ("sql", "[SQL:", " value " + sentinel + "]\n"),
+        ("parameters", "[parameters:", " value " + sentinel + "')]\n"),
+        (
+            "pem",
+            "-----BEGIN PRIVATE KEY-----",
+            "\n" + sentinel + "\n-----END PRIVATE KEY-----",
+        ),
+    ]
+
+    for case_name, opening, payload in cases:
+        construct = opening + payload
+        assert sentinel not in sanitize_task_message(construct)
+        boundary_offsets = list(range(len(opening) + 1))
+        boundary_offsets.extend((len(opening) + 3, len(opening) + 8))
+
+        for boundary_side in ("tail", "carry"):
+            carry_offset = (
+                _REDACTION_STATE_CARRY_CHARS if boundary_side == "carry" else 0
+            )
+            prefix_chars = writer_limit + 200
+            for boundary_offset in boundary_offsets:
+                padding_chars = (
+                    tail_chars
+                    + carry_offset
+                    + boundary_offset
+                    - len(construct)
+                )
+                assert padding_chars >= 0, (case_name, boundary_side)
+                text = (
+                    ("p" * (prefix_chars - 1))
+                    + "\n"
+                    + construct
+                    + ("s" * padding_chars)
+                )
+                writer = BoundedCaptureWriter(writer_limit)
+                writer.write(text)
+
+                assert sentinel not in sanitize_task_message(writer.getvalue()), (
+                    f"{boundary_side} boundary leaked {case_name} at "
+                    f"offset {boundary_offset}"
+                )
+
+
+@pytest.mark.run_benchmark
+@pytest.mark.parametrize("boundary_side", ["head", "tail", "carry"])
+@pytest.mark.parametrize("chunked", [False, True])
+def test_bounded_capture_redacts_openers_across_truncation_boundaries(
+    boundary_side,
+    chunked,
+):
+    writer_limit = 18_500
+    writer = BoundedCaptureWriter(writer_limit)
+    head_chars = writer._head_chars
+    tail_chars = writer._tail_chars
+    sentinel = "ISSUE505_BOUNDARY_SECRET_SENTINEL"
+    rng = random.Random(505)
+    cases = [
+        (
+            "quoted_long_ws",
+            'password="',
+            lambda fill_chars: 'password="'
+            + (" ,;}]'\t" * (fill_chars // 7))
+            + sentinel
+            + '"',
+        ),
+        (
+            "quoted_multiline",
+            'password="',
+            lambda fill_chars: 'password="line one\n'
+            + ("x" * fill_chars)
+            + "\n"
+            + sentinel
+            + '"',
+        ),
+        (
+            "json_quoted_ws",
+            '{"api_key": "',
+            lambda fill_chars: '{"api_key": "'
+            + (" " * fill_chars)
+            + sentinel
+            + '"}',
+        ),
+        (
+            "long_extended_key",
+            "x-" + ("a" * 300) + "-key=\"",
+            lambda fill_chars: "x-"
+            + ("a" * 300)
+            + "-key=\""
+            + ("x" * fill_chars)
+            + sentinel
+            + '"',
+        ),
+        (
+            "sql_long",
+            "[SQL:",
+            lambda fill_chars: "[SQL: "
+            + ("x" * fill_chars)
+            + sentinel
+            + "]\n",
+        ),
+        (
+            "sql_params_long",
+            "[parameters:",
+            lambda fill_chars: "[parameters: ("
+            + ("x" * fill_chars)
+            + sentinel
+            + "')]\n",
+        ),
+        (
+            "pem_long",
+            "-----BEGIN PRIVATE KEY-----",
+            lambda fill_chars: "-----BEGIN PRIVATE KEY-----\n"
+            + ("pem-data\n" * (fill_chars // 9))
+            + sentinel
+            + "\n-----END PRIVATE KEY-----",
+        ),
+    ]
+
+    for case_name, opening, make_construct in cases:
+        fill_chars = 8800 if case_name == "long_extended_key" else 9000
+        construct = make_construct(fill_chars)
+        boundary_offsets = list(range(len(opening) + 1))
+        boundary_offsets.extend((len(opening) + 3, len(opening) + 16))
+
+        for boundary_offset in boundary_offsets:
+            if boundary_side in {"tail", "carry"}:
+                prefix_chars = writer_limit - tail_chars + 100
+                carry_offset = (
+                    _REDACTION_STATE_CARRY_CHARS
+                    if boundary_side == "carry"
+                    else 0
+                )
+                boundary = prefix_chars + boundary_offset + carry_offset
+                prefix = ("p" * (prefix_chars - 1)) + "\n"
+                total_chars = boundary + tail_chars
+            else:
+                prefix = "p" * (head_chars - boundary_offset)
+                tail_start = head_chars + 8_000
+                total_chars = tail_start + tail_chars
+
+            suffix_chars = total_chars - len(prefix) - len(construct)
+            assert suffix_chars >= 0
+            text = prefix + construct + ("s" * suffix_chars)
+            assert len(text) == total_chars
+            assert sentinel not in sanitize_task_message(text)
+
+            writer = BoundedCaptureWriter(writer_limit)
+            if chunked:
+                offset = 0
+                while offset < len(text):
+                    chunk_end = min(len(text), offset + rng.randint(1, 7_000))
+                    writer.write(text[offset:chunk_end])
+                    offset = chunk_end
+            else:
+                writer.write(text)
+
+            assert writer.truncated
+            captured = sanitize_task_message(writer.getvalue())
+            assert sentinel not in captured, (
+                f"{boundary_side} boundary leaked {case_name} at "
+                f"offset {boundary_offset} (chunked={chunked})"
+            )
 
 
 def test_bounded_capture_fileno_matches_stringio():

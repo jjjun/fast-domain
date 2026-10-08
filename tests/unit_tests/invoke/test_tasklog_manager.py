@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 import fast_domain.invoke.duplicate_guard as duplicate_guard
+from fast_domain.config import config
 from fast_domain.invoke.manager import (
     CANCEL_DELIVERY_LAG_OPTION_KEY,
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
@@ -881,6 +882,203 @@ class TestTaskLogManagerUpdateSuccess:
 
 
 class TestTaskLogManagerExecutionMetadata:
+    def test_tail_cut_inside_a_long_quoted_secret_is_redacted_before_persistence(self):
+        manager = make_manager()
+        sentinel = "issue505-long-quoted-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        prefix = "safe\n" + ("x" * (15_000 - len("safe\n")))
+        padding = " ,;}]'\t" * 4_300
+        output = (
+            prefix
+            + 'password="'
+            + padding
+            + r'\"'
+            + sentinel
+            + ("x" * (tail_chars - 9_500))
+            + '"\nsafe-after-secret\n'
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_long_quoted_tail_redaction",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+        assert "safe-after-secret" in stored_message
+
+    def test_tail_cut_inside_a_multiline_quoted_secret_is_redacted_before_persistence(
+        self,
+    ):
+        manager = make_manager()
+        sentinel = "issue505-multiline-tail-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        prefix = "safe\n" + ("x" * (15_000 - len("safe\n")))
+        output = (
+            prefix
+            + 'password="'
+            + ("a" * 5_000)
+            + "\n"
+            + ("b" * 21_500)
+            + " "
+            + ("b" * 500)
+            + sentinel
+            + ("z" * (tail_chars - 9_000))
+            + '"'
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_multiline_quoted_tail_redaction",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    def test_tail_cut_inside_a_pem_block_without_begin_marker_is_redacted_before_persistence(
+        self,
+    ):
+        manager = make_manager()
+        sentinel = "issue505-pem-tail-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        prefix = "safe\n" + ("x" * (15_000 - len("safe\n")))
+        output = (
+            prefix
+            + "-----BEGIN PRIVATE KEY-----\n"
+            + ("pem-data\n" * 4_000)
+            + sentinel
+            + ("p" * (tail_chars - 9_500))
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_pem_tail_redaction",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    @pytest.mark.parametrize(
+        ("opening_token", "sentinel"),
+        [
+            ("[SQL:", "issue505-sql-head-secret"),
+            ("[parameters:", "issue505-parameters-head-secret"),
+        ],
+    )
+    def test_incomplete_sql_and_parameters_blocks_are_redacted_at_head_cut(
+        self,
+        opening_token,
+        sentinel,
+    ):
+        manager = make_manager()
+        output = (
+            opening_token
+            + " "
+            + sentinel
+            + ", "
+            + ("value]tail," * 12_000)
+            + "]\n"
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_sql_head_cut_redaction",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    @pytest.mark.parametrize(
+        ("opening_token", "sentinel"),
+        [
+            ("[SQL:", "issue505-sql-tail-secret"),
+            ("[parameters:", "issue505-parameters-tail-secret"),
+        ],
+    )
+    def test_tail_cut_inside_sql_and_parameters_blocks_is_redacted_before_persistence(
+        self,
+        opening_token,
+        sentinel,
+    ):
+        manager = make_manager()
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        prefix = "safe\n" * 3_000
+        output = (
+            prefix
+            + opening_token
+            + " "
+            + ("x," * 15_000)
+            + sentinel
+            + ("y," * ((tail_chars - 9_500) // 2))
+            + "]"
+        )
+
+        outcome = execute_with_task_log(
+            task_name="capture_sql_tail_cut_redaction",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    def test_custom_sensitive_key_split_across_writes_is_redacted_before_persistence(
+        self,
+        monkeypatch,
+    ):
+        monkeypatch.setattr(config.errorlog, "secret_key_pattern", "credential")
+        manager = make_manager()
+        sentinel = "issue505-custom-key-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        prefix = "safe\n" + ("x" * (15_000 - len("safe\n")))
+
+        def task_callable():
+            print(prefix + "creden", end="")
+            print("tial=\"" + (" " * 52_000), end="")
+            print(sentinel + ("x" * (tail_chars - 9_500)), end="")
+            print('"', end="")
+
+        outcome = execute_with_task_log(
+            task_name="capture_custom_split_key_tail_redaction",
+            task_callable=task_callable,
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
     def test_captured_output_is_redacted_before_tail_truncation_is_persisted(self):
         manager = make_manager()
         sentinel = "issue501-secret-sentinel"
