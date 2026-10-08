@@ -225,6 +225,16 @@ present, requiring a trusted `Origin` or `Referer` and a signed double-submit
 has no bearing on this decision, so a client holding both an auth cookie and a
 bearer token must still send the CSRF token.
 
+Password and Google login endpoints also validate the browser origin before
+authentication when cookie auth and CSRF protection are enabled. A present
+`Origin` or `Referer` must be trusted; `Sec-Fetch-Site: cross-site` is rejected
+when the origin is absent or untrusted. Requests with no `Origin`, `Referer`, or
+cross-site fetch signal remain available to non-browser clients. This check runs
+before password or Google identity verification and does not record a failed
+login. The check is attached to the password and Google sign-in route factories,
+so routes mounted under custom prefixes or paths stay protected. Configured
+tenant login mounts use the same route factories.
+
 The login response includes `csrf_token` and the same token in the
 `X-CSRF-Token` response header. Send it in that header for the next unsafe
 request. Each unsafe cookie request that passes the CSRF check returns a

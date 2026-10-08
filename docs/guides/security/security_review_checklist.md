@@ -105,7 +105,7 @@ route/task/model の inventory を作らないでください。
 - 性質: Cookie を伴う unsafe request が CSRF 保護を通り、Bearer token があるだけで Cookie の CSRF 条件を回避しない。forwarded origin は信頼された proxy が client header を除去して再設定する場合だけ使う。
 - 対象面: Cookie login/logout、CSRF middleware、credentialed CORS、reverse proxy。
 - 根拠: `docs/guides/auth/README.md`、`docs/guides/production.md`、`src/fast_domain/auth/csrf.py`、`src/fast_domain/auth/middleware.py`、`tests/integration_tests/test_cookie_auth.py`、`tests/integration_tests/test_auth_tenant_mounts.py`。
-- 確認方法: trusted/untrusted Origin、Referer、missing/wrong/expired CSRF token、auth Cookie と Bearer の併用、forwarded header の有無を分けて確認する。
+- 確認方法: trusted/untrusted Origin、Referer、missing/wrong/expired CSRF token、auth Cookie と Bearer の併用、forwarded header の有無を分けて確認する。 Include password and Google login initiation: reject untrusted browser origins before authentication, and allow trusted/same-origin and signal-free clients.
 - 結果: `未確認` / 証拠: —
 
 ### AUTH-03 — role と privilege escalation

@@ -10,7 +10,7 @@ import secrets
 import time
 from urllib.parse import urlparse
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from fast_domain.auth._config import load_auth_runtime
 
@@ -132,3 +132,18 @@ def validate_request_origin(request: Request) -> bool:
     if not trusted_origins:
         trusted_origins.add(request_origin(request))
     return origin in trusted_origins
+
+
+def validate_cookie_login_origin(request: Request) -> None:
+    """Reject untrusted browser origins before a route establishes an auth cookie."""
+    auth_config = load_auth_runtime().auth
+    if not (auth_config.enable and auth_config.enable_cookie and auth_config.csrf_enabled):
+        return
+
+    has_browser_origin = (
+        request.headers.get("origin") is not None
+        or request.headers.get("referer") is not None
+    )
+    cross_site_fetch = request.headers.get("sec-fetch-site", "").lower() == "cross-site"
+    if (has_browser_origin or cross_site_fetch) and not validate_request_origin(request):
+        raise HTTPException(status_code=403, detail="CSRF origin validation failed")

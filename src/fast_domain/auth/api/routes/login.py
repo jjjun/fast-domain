@@ -18,7 +18,11 @@ from fast_domain.auth.backend import (
     clear_csrf_cookie,
     get_jwt_strategy,
 )
-from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
+from fast_domain.auth.csrf import (
+    CSRF_HEADER_NAME,
+    issue_csrf_token,
+    validate_cookie_login_origin,
+)
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.models import User, revoke_user_tokens
 from fast_domain.auth.rate_limit import (
@@ -44,6 +48,7 @@ def create_login_router(mount: AuthMount) -> APIRouter:
 
     @router.post(
         "/login",
+        dependencies=[Depends(validate_cookie_login_origin)],
         response_model=TokenResponse,
         status_code=status.HTTP_200_OK,
         responses={

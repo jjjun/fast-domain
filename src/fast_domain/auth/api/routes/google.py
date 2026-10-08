@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
+from fast_domain.auth.csrf import validate_cookie_login_origin
 from fast_domain.auth.google import GoogleIdentityError, verify_google_id_token
 from fast_domain.auth.google_signin import (
     complete_google_login,
@@ -63,6 +64,7 @@ def create_google_router(
 
     @router.post(
         path,
+        dependencies=[Depends(validate_cookie_login_origin)],
         response_model=TokenResponse,
         status_code=status.HTTP_200_OK,
         responses={
@@ -121,6 +123,7 @@ def create_google_router(
     if client_secret:
         @router.post(
             f"{path}/code",
+            dependencies=[Depends(validate_cookie_login_origin)],
             response_model=TokenResponse,
             status_code=status.HTTP_200_OK,
             responses={
