@@ -167,6 +167,28 @@ def redact_sensitive_text(
     return redacted
 
 
+def redact_truncated_text(
+    text: str,
+) -> str:
+    """Redact a truncated text segment, including incomplete PEM blocks."""
+    first_end = _PEM_END_PATTERN.search(text)
+    first_begin = _PEM_BEGIN_PATTERN.search(text)
+    if first_end is not None and (
+        first_begin is None or first_end.start() < first_begin.start()
+    ):
+        text = "[REDACTED PEM]" + text[first_end.end() :]
+
+    cursor = 0
+    while begin := _PEM_BEGIN_PATTERN.search(text, cursor):
+        end = _PEM_END_PATTERN.search(text, begin.end())
+        if end is None:
+            text = text[: begin.start()] + "[REDACTED PEM]"
+            break
+        cursor = end.end()
+
+    return redact_sensitive_text(text)
+
+
 def sanitize_traceback(text: str, **redaction_options: object) -> str:
     redacted = redact_sensitive_text(text, **redaction_options)
     if len(redacted) <= MAX_STORED_TRACEBACK_CHARS:

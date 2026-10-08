@@ -15,6 +15,10 @@ from fast_domain.invoke.result_sanitization import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
     MESSAGE_TRUNCATED_MARKER,
 )
+from fast_domain.redaction import redact_truncated_text
+
+_TRUNCATION_BOUNDARY_WINDOW = 8192
+_TRUNCATION_BOUNDARY_DELIMITERS = frozenset(",;}]'\"")
 
 
 class BoundedCaptureWriter:
@@ -31,6 +35,8 @@ class BoundedCaptureWriter:
         self._tail: deque[str] = deque()
         self._tail_length = 0
         self._truncated = False
+        self._tail_preceding_char: str | None = None
+        self._last_input_char: str | None = None
 
     @property
     def truncated(self) -> bool:
@@ -46,11 +52,12 @@ class BoundedCaptureWriter:
             retained = self._initial.tell()
             if retained + len(data) <= self.max_chars:
                 self._initial.write(data)
+                self._last_input_char = data[-1]
                 return len(data)
             self._start_truncating(data)
-            return len(data)
-
-        self._append_tail(data)
+        else:
+            self._append_tail(data)
+        self._last_input_char = data[-1]
         return len(data)
 
     def _start_truncating(self, data: str) -> None:
@@ -60,15 +67,37 @@ class BoundedCaptureWriter:
         self._head = (initial + data[: self._head_chars])[: self._head_chars]
         if self._tail_chars:
             if len(data) >= self._tail_chars:
-                self._append_tail(data[-self._tail_chars :])
+                preceding_char = (
+                    data[-self._tail_chars - 1]
+                    if len(data) > self._tail_chars
+                    else self._last_input_char
+                )
+                self._append_tail(
+                    data[-self._tail_chars :],
+                    preceding_char=preceding_char,
+                )
             else:
                 initial_chars = self._tail_chars - len(data)
-                self._append_tail(initial[-initial_chars:] + data)
+                tail_start = len(initial) - initial_chars
+                preceding_char = initial[tail_start - 1] if tail_start > 0 else None
+                self._append_tail(
+                    initial[-initial_chars:] + data,
+                    preceding_char=preceding_char,
+                )
 
-    def _append_tail(self, data: str) -> None:
+    def _append_tail(
+        self,
+        data: str,
+        *,
+        preceding_char: str | None = None,
+    ) -> None:
         if self._tail_chars <= 0 or not data:
             return
         if len(data) >= self._tail_chars:
+            if len(data) > self._tail_chars:
+                self._tail_preceding_char = data[-self._tail_chars - 1]
+            else:
+                self._tail_preceding_char = preceding_char or self._last_input_char
             self._tail.clear()
             retained = data[-self._tail_chars :]
             self._tail.append(retained)
@@ -84,22 +113,64 @@ class BoundedCaptureWriter:
                 self._tail.popleft()
                 self._tail_length -= len(first)
                 overflow -= len(first)
+                self._tail_preceding_char = first[-1]
             else:
                 self._tail[0] = first[overflow:]
                 self._tail_length -= overflow
+                self._tail_preceding_char = first[overflow - 1]
                 overflow = 0
 
     def getvalue(self) -> str:
         if not self._truncated:
             return self._initial.getvalue()
         marker = MESSAGE_TRUNCATED_MARKER[: self.max_chars]
-        return self._head + marker + "".join(self._tail)
+        head = self._head
+        if head and not head.endswith("\n"):
+            line_search_start = max(0, len(head) - _TRUNCATION_BOUNDARY_WINDOW)
+            last_line_break = head.rfind("\n", line_search_start)
+            if last_line_break >= 0:
+                head = head[: last_line_break + 1]
+            else:
+                cut = max(0, len(head) - _TRUNCATION_BOUNDARY_WINDOW)
+                delimiter = max(
+                    (head.rfind(char, 0, cut) for char in _TRUNCATION_BOUNDARY_DELIMITERS),
+                    default=-1,
+                )
+                head = head[:delimiter] if delimiter >= 0 else ""
+
+        tail = "".join(self._tail)
+        if self._tail_preceding_char != "\n":
+            first_line_break = tail.find("\n", 0, _TRUNCATION_BOUNDARY_WINDOW)
+            if first_line_break >= 0:
+                tail = tail[first_line_break + 1 :]
+            else:
+                drop = min(len(tail), _TRUNCATION_BOUNDARY_WINDOW)
+                while drop < len(tail) and not _is_boundary_delimiter(tail[drop]):
+                    drop += 1
+                if drop < len(tail):
+                    drop += 1
+                tail = tail[drop:]
+
+        safe_head = redact_truncated_text(head)
+        safe_tail = redact_truncated_text(tail)
+        if len(safe_head) + len(marker) + len(safe_tail) > self.max_chars:
+            available_chars = self.max_chars - len(marker)
+            head_chars = (available_chars + 1) // 2
+            tail_chars = available_chars // 2
+            safe_head = safe_head[:head_chars]
+            safe_tail = safe_tail[-tail_chars:] if tail_chars else ""
+
+        return safe_head + marker + safe_tail
 
     def flush(self) -> None:
         pass
 
     def fileno(self) -> int:
         raise io.UnsupportedOperation("fileno")
+
+
+def _is_boundary_delimiter(char: str) -> bool:
+    return char.isspace() or char in _TRUNCATION_BOUNDARY_DELIMITERS
 
 
 @dataclass

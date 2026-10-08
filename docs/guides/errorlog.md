@@ -69,6 +69,14 @@ applied, including when `secret_key_pattern` is customized. Invoke and TaskLog
 redaction reads these same `config.errorlog` settings even when error-log
 capture is disabled.
 
+Truncated task output drops context at each retention boundary using an
+8,192-character window, then extends the drop to a line break or delimiter
+when needed. It redacts the retained head and tail separately before
+persistence. Retained PEM begin or end markers identify incomplete blocks so
+their key material is masked across the boundary. A single quoted secret value
+that contains whitespace and is longer than 8,192 characters, on a line longer
+than 8,192 characters, can still leave a value fragment after truncation.
+
 Structured task results and text key-value pairs use the same key rule:
 `secret_key_pattern` must match at the end of a key, case-insensitively. In text,
 quoted key names and whitespace around the separator are supported. Values

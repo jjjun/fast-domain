@@ -443,8 +443,8 @@ class TestExecuteInvokeTask:
     def test_execute_api_task_truncates_sync_response_output(self, monkeypatch):
         @invoke_task
         def noisy(c):
-            print("out-" + ("o" * 100) + "-end")
-            print("err-" + ("e" * 100) + "-end", file=sys.stderr)
+            print("out-start\n" + ("o" * 100) + "\nout-end")
+            print("err-start\n" + ("e" * 100) + "\nerr-end", file=sys.stderr)
 
         noisy.api_enabled = True
         monkeypatch.setattr(
@@ -462,14 +462,14 @@ class TestExecuteInvokeTask:
         result = execute_invoke_task("noisy.task")
 
         assert result.status == "success"
-        assert len(result.stdout) == 64
-        assert len(result.stderr) == 64
+        assert len(result.stdout) <= 64
+        assert len(result.stderr) <= 64
         assert MESSAGE_TRUNCATED_MARKER in result.stdout
         assert MESSAGE_TRUNCATED_MARKER in result.stderr
-        assert result.stdout.startswith("out-")
-        assert result.stderr.startswith("err-")
-        assert result.stdout.endswith("-end\n")
-        assert result.stderr.endswith("-end\n")
+        assert result.stdout.startswith("out-start\n")
+        assert result.stderr.startswith("err-start\n")
+        assert result.stdout.endswith("out-end\n")
+        assert result.stderr.endswith("err-end\n")
 
     def test_execute_api_task_redacts_sync_response_fields(self, monkeypatch):
         @invoke_task

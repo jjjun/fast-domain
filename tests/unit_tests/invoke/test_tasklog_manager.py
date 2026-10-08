@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -880,6 +881,93 @@ class TestTaskLogManagerUpdateSuccess:
 
 
 class TestTaskLogManagerExecutionMetadata:
+    def test_captured_output_is_redacted_before_tail_truncation_is_persisted(self):
+        manager = make_manager()
+        sentinel = "issue501-secret-sentinel"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        padding = tail_chars - len(sentinel)
+        output = "x" * 70000 + "password=" + sentinel + ("p" * padding)
+
+        outcome = execute_with_task_log(
+            task_name="capture_redaction_regression",
+            task_callable=lambda: print(output, end=""),
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    def test_captured_output_redacts_a_key_and_value_split_across_writes(self):
+        manager = make_manager()
+        sentinel = "issue501-split-write-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        padding = tail_chars - len(sentinel)
+
+        def task_callable():
+            print("prefix\n" + ("x" * 70000) + "pass", end="")
+            print("word=" + sentinel + ("p" * padding), end="")
+
+        outcome = execute_with_task_log(
+            task_name="capture_split_write_redaction_regression",
+            task_callable=task_callable,
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert sentinel not in stored_message
+
+    def test_combined_captured_stdout_and_stderr_are_safe_when_persisted(self):
+        manager = make_manager()
+        stdout_sentinel = "issue501-stdout-secret"
+        stderr_sentinel = "issue501-stderr-secret"
+        tail_chars = (
+            DEFAULT_MAX_STORED_MESSAGE_CHARS - len(MESSAGE_TRUNCATED_MARKER)
+        ) // 2
+        stdout_padding = tail_chars - len(stdout_sentinel)
+        stderr_padding = tail_chars - len(stderr_sentinel)
+
+        def task_callable():
+            print(
+                "stdout-prefix\n"
+                + ("x" * 70000)
+                + "password="
+                + stdout_sentinel
+                + ("p" * stdout_padding),
+                end="",
+            )
+            print(
+                "stderr-prefix\n"
+                + ("y" * 70000)
+                + "token="
+                + stderr_sentinel
+                + ("q" * stderr_padding),
+                file=sys.stderr,
+                end="",
+            )
+
+        outcome = execute_with_task_log(
+            task_name="capture_combined_redaction_regression",
+            task_callable=task_callable,
+            task_log_manager=manager,
+            should_track=True,
+            tee=False,
+        )
+
+        assert outcome.task_log_id is not None
+        stored_message = get_latest_task_log()["message"]
+        assert stdout_sentinel not in stored_message
+        assert stderr_sentinel not in stored_message
+
     def test_async_cancellation_marker_survives_child_finalization(self):
         manager = make_manager()
 
