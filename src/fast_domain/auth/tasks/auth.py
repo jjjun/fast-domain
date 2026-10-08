@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from repom.database import get_reusable_sync_transaction
+from sqlalchemy import select
+
+from fast_domain.auth.models import OAuthAccount, User
+from fast_domain.auth.normalization import normalize_tenant
 from fast_domain.auth.ops import (
     KeyPairResult,
     build_auth_status,
@@ -20,6 +25,7 @@ from fast_domain.auth.ops import (
 from fast_domain.auth.ops import (
     generate_rs256_keypair as generate_rs256_keypair_files,
 )
+from fast_domain.auth.reclaim import reclaim_unverified_user
 from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 from fast_domain.cli.formatting import format_diagnostic_lines, should_use_color
 from fast_domain.invoke import task
@@ -30,6 +36,60 @@ def create_admin(c, tenant=None):
     """Create the initial admin user from auth config defaults."""
     del c
     create_admin_user_sync(tenant=tenant)
+
+
+@task(
+    name="reclaim-linked-unverified",
+    help={
+        "tenant": "Limit the reclaim to one tenant",
+        "apply": "Reclaim credentials; without this flag, only show matching user ids",
+    },
+)
+def reclaim_linked_unverified(c, tenant=None, apply=False):
+    """Reclaim credentials for unverified users with a linked Google account."""
+    del c
+    resolved_tenant = normalize_tenant(tenant) if tenant is not None else None
+    statement = (
+        select(User)
+        .join(OAuthAccount, OAuthAccount.user_id == User.id)
+        .where(
+            OAuthAccount.tenant == User.tenant,
+            OAuthAccount.provider == "google",
+            User.is_verified.is_(False),
+        )
+        .distinct()
+        .order_by(User.tenant, User.id)
+    )
+    if resolved_tenant is not None:
+        statement = statement.where(User.tenant == resolved_tenant)
+
+    users_by_tenant: dict[str, list[int]] = {}
+    with get_reusable_sync_transaction() as session:
+        users = session.scalars(statement).all()
+        for user in users:
+            if apply:
+                if reclaim_unverified_user(user):
+                    users_by_tenant.setdefault(user.tenant, []).append(user.id)
+            else:
+                users_by_tenant.setdefault(user.tenant, []).append(user.id)
+
+    if apply:
+        if not users_by_tenant:
+            target = resolved_tenant if resolved_tenant is not None else "all"
+            print(f"tenant={target} reclaimed=0")
+            return
+        print("Linked unverified account reclaim applied.")
+        for tenant_name, user_ids in users_by_tenant.items():
+            print(f"tenant={tenant_name} reclaimed={len(user_ids)}")
+        return
+
+    if not users_by_tenant:
+        target = resolved_tenant if resolved_tenant is not None else "all"
+        print(f"tenant={target} count=0 user_ids=[]")
+        return
+    print("Dry run: no accounts were changed.")
+    for tenant_name, user_ids in users_by_tenant.items():
+        print(f"tenant={tenant_name} count={len(user_ids)} user_ids={user_ids}")
 
 
 @task

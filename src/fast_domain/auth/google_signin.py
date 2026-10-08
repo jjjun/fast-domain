@@ -37,7 +37,7 @@ from fast_domain.auth.google import (
 )
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.manager import get_password_helper
-from fast_domain.auth.models import OAuthAccount, User, revoke_user_tokens
+from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.normalization import (
     derive_display_name,
     normalize_email,
@@ -48,6 +48,7 @@ from fast_domain.auth.rate_limit import (
     record_login_failure,
     record_login_success,
 )
+from fast_domain.auth.reclaim import reclaim_unverified_user
 from fast_domain.auth.schemas import TokenResponse
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_async_httpx_client
@@ -119,6 +120,7 @@ async def complete_google_login(
 ) -> TokenResponse:
     provisioned = False
     reclaimed_account = False
+    reclaimed_account_branch = None
     normalized_email = normalize_email(identity.email)
     for attempt in range(3):
         try:
@@ -164,16 +166,11 @@ async def complete_google_login(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=GOOGLE_ACCOUNT_INACTIVE,
                 )
-            reclaimed = False
+            branch = "existing_link" if link is not None else "email_match"
+            reclaimed = reclaim_unverified_user(user)
+            if reclaimed:
+                session.add(user)
             if link is None:
-                if not user.is_verified:
-                    revoke_user_tokens(user)
-                    user.hashed_password = get_password_helper().hash(
-                        secrets.token_urlsafe(48)
-                    )
-                    user.is_verified = True
-                    reclaimed = True
-                    session.add(user)
                 link = OAuthAccount(
                     user_id=user.id,
                     tenant=mount.tenant,
@@ -191,6 +188,7 @@ async def complete_google_login(
             await session.refresh(user)
             provisioned = created
             reclaimed_account = reclaimed
+            reclaimed_account_branch = branch if reclaimed else None
             break
         except IntegrityError as exc:
             await session.rollback()
@@ -204,7 +202,11 @@ async def complete_google_login(
     if reclaimed_account:
         logger.info(
             "Google account reclaimed",
-            extra={"user_id": user.id, "tenant": user.tenant},
+            extra={
+                "user_id": user.id,
+                "tenant": user.tenant,
+                "branch": reclaimed_account_branch,
+            },
         )
     await record_login_success(rate_limit_subject, auth_config)
     strategy = get_jwt_strategy(mount.tenant)

@@ -61,6 +61,27 @@ can call `fast_domain.testing.default_google_profile(**overrides)`, which
 returns the same default-tenant profile. See the
 [Authentication Guide](./README.md#google-sign-in) for the profile fields.
 
+## Reclaiming Legacy Google-Linked Accounts
+
+After deploying this release, run the CLI task to find unverified accounts
+that already have a Google link. The task covers every tenant by default and
+prints only per-tenant counts and user ids during its default dry run:
+
+```bash
+uv run invoke auth.reclaim-linked-unverified
+```
+
+Review the counts and ids, then explicitly apply the reclaim:
+
+```bash
+uv run invoke auth.reclaim-linked-unverified --apply
+```
+
+To limit either command to one tenant, add `--tenant <tenant>`. There is no
+automatic data migration for this cleanup. Reclaimed users lose password
+login, while their existing Google link continues to provide Google login.
+An operator can restore password login with `reset_user_password()`.
+
 ## Schema Migrations
 
 These auth revisions chain in this order and are applied by the normal alembic

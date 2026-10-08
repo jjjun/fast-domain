@@ -1,10 +1,13 @@
+from contextlib import contextmanager
 from types import SimpleNamespace
 
+from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.ops import Diagnostic, KeyPairResult
 from fast_domain.auth.tasks.auth import (
     create_admin,
     doctor,
     generate_rs256_keypair,
+    reclaim_linked_unverified,
     status,
 )
 
@@ -275,3 +278,196 @@ def test_generate_rs256_keypair_task_exits_for_partial_existing_key_pair(
     output = capsys.readouterr().out
     assert "error: found a partial existing key pair" in output
     assert "No files were overwritten." in output
+
+
+@contextmanager
+def _test_auth_transaction(session):
+    try:
+        yield session
+        session.flush()
+    except BaseException:
+        session.rollback()
+        raise
+
+
+def _add_google_reclaim_user(
+    session,
+    *,
+    email,
+    tenant="default",
+    verified=False,
+    provider="google",
+    linked=True,
+):
+    user = User(
+        email=email,
+        hashed_password="old-password-hash",
+        display_name="Reclaim Test User",
+        role="user",
+        tenant=tenant,
+        is_verified=verified,
+        token_version=f"old-token-{tenant}-{email.split('@')[0]}",
+    )
+    session.add(user)
+    session.flush()
+    if linked:
+        session.add(
+            OAuthAccount(
+                user_id=user.id,
+                tenant=tenant,
+                provider=provider,
+                subject=f"{provider}-{tenant}-{email}",
+                email=email,
+            )
+        )
+        session.flush()
+    return user
+
+
+def _use_auth_test_session(monkeypatch, session):
+    monkeypatch.setattr(
+        "fast_domain.auth.tasks.auth.get_reusable_sync_transaction",
+        lambda: _test_auth_transaction(session),
+    )
+
+
+def test_reclaim_linked_unverified_task_is_cli_only():
+    assert reclaim_linked_unverified.api_enabled is False
+
+
+def test_reclaim_linked_unverified_dry_run_reports_ids_without_changes(
+    monkeypatch,
+    capsys,
+    db_test,
+):
+    linked_default = _add_google_reclaim_user(
+        db_test,
+        email="dry-default@example.com",
+    )
+    linked_acme = _add_google_reclaim_user(
+        db_test,
+        email="dry-acme@example.com",
+        tenant="acme",
+    )
+    verified_linked = _add_google_reclaim_user(
+        db_test,
+        email="dry-verified@example.com",
+        verified=True,
+    )
+    unlinked = _add_google_reclaim_user(
+        db_test,
+        email="dry-unlinked@example.com",
+        linked=False,
+    )
+    other_provider = _add_google_reclaim_user(
+        db_test,
+        email="dry-other-provider@example.com",
+        provider="github",
+    )
+    _use_auth_test_session(monkeypatch, db_test)
+    before = {
+        user.id: (user.is_verified, user.hashed_password, user.token_version)
+        for user in (linked_default, linked_acme, verified_linked, unlinked, other_provider)
+    }
+
+    reclaim_linked_unverified.body(object())
+
+    output = capsys.readouterr().out
+    assert f"tenant=default count=1 user_ids=[{linked_default.id}]" in output
+    assert f"tenant=acme count=1 user_ids=[{linked_acme.id}]" in output
+    assert "Dry run: no accounts were changed." in output
+    assert all(user.email not in output for user in (
+        linked_default,
+        linked_acme,
+        verified_linked,
+        unlinked,
+        other_provider,
+    ))
+    assert {
+        user.id: (user.is_verified, user.hashed_password, user.token_version)
+        for user in (linked_default, linked_acme, verified_linked, unlinked, other_provider)
+    } == before
+
+
+def test_reclaim_linked_unverified_apply_is_scoped_and_idempotent(
+    monkeypatch,
+    capsys,
+    db_test,
+):
+    linked_default = _add_google_reclaim_user(
+        db_test,
+        email="apply-default@example.com",
+    )
+    linked_acme = _add_google_reclaim_user(
+        db_test,
+        email="apply-acme@example.com",
+        tenant="acme",
+    )
+    verified_linked = _add_google_reclaim_user(
+        db_test,
+        email="apply-verified@example.com",
+        verified=True,
+    )
+    unlinked = _add_google_reclaim_user(
+        db_test,
+        email="apply-unlinked@example.com",
+        linked=False,
+    )
+    other_provider = _add_google_reclaim_user(
+        db_test,
+        email="apply-other-provider@example.com",
+        provider="github",
+    )
+    _use_auth_test_session(monkeypatch, db_test)
+    untouched = {
+        user.id: (user.is_verified, user.hashed_password, user.token_version)
+        for user in (verified_linked, unlinked, other_provider)
+    }
+    eligible_before = {
+        user.id: (user.hashed_password, user.token_version)
+        for user in (linked_default, linked_acme)
+    }
+
+    reclaim_linked_unverified.body(object(), apply=True)
+
+    output = capsys.readouterr().out
+    assert "tenant=default reclaimed=1" in output
+    assert "tenant=acme reclaimed=1" in output
+    for user in (linked_default, linked_acme):
+        assert user.is_verified is True
+        assert user.hashed_password != eligible_before[user.id][0]
+        assert user.token_version != eligible_before[user.id][1]
+    assert {
+        user.id: (user.is_verified, user.hashed_password, user.token_version)
+        for user in (verified_linked, unlinked, other_provider)
+    } == untouched
+    assert all(
+        user.email not in output
+        for user in (linked_default, linked_acme, verified_linked, unlinked, other_provider)
+    )
+
+    reclaim_linked_unverified.body(object(), apply=True)
+
+    assert capsys.readouterr().out.strip() == "tenant=all reclaimed=0"
+
+
+def test_reclaim_linked_unverified_tenant_filter(monkeypatch, capsys, db_test):
+    linked_default = _add_google_reclaim_user(
+        db_test,
+        email="filter-default@example.com",
+    )
+    linked_acme = _add_google_reclaim_user(
+        db_test,
+        email="filter-acme@example.com",
+        tenant="acme",
+    )
+    default_before = (linked_default.hashed_password, linked_default.token_version)
+    _use_auth_test_session(monkeypatch, db_test)
+
+    reclaim_linked_unverified.body(object(), tenant="acme", apply=True)
+
+    output = capsys.readouterr().out
+    assert output.strip() == "Linked unverified account reclaim applied.\ntenant=acme reclaimed=1"
+    assert linked_acme.is_verified is True
+    assert linked_default.is_verified is False
+    assert (linked_default.hashed_password, linked_default.token_version) == default_before

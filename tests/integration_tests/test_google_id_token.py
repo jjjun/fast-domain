@@ -131,6 +131,7 @@ async def test_google_sign_in_reclaims_registered_account_and_revokes_old_creden
     assert len(reclaim_logs) == 1
     assert reclaim_logs[0].user_id == user.id
     assert reclaim_logs[0].tenant == "default"
+    assert reclaim_logs[0].branch == "email_match"
     assert email not in reclaim_logs[0].getMessage()
 
     await async_db_test.refresh(other_tenant_user)
@@ -192,6 +193,7 @@ async def test_existing_google_link_is_reused_without_duplicate(
     original_password_hash = test_user.hashed_password
     original_token_version = test_user.token_version
     original_is_verified = test_user.is_verified
+    assert original_is_verified is True
     link = OAuthAccount(
         user_id=test_user.id,
         tenant="default",
@@ -219,6 +221,91 @@ async def test_existing_google_link_is_reused_without_duplicate(
     ).all()
     assert len(links) == 1
     assert links[0].email == "new@example.com"
+
+
+async def test_google_sign_in_reclaims_legacy_existing_link_and_revokes_old_credentials(
+    auth_client_factory,
+    test_config,
+    test_user,
+    async_db_test,
+    caplog,
+    google_id_token_verifier,
+):
+    password = "testpass123"
+    test_user.is_verified = False
+    other_tenant_user = User(
+        email=test_user.email,
+        hashed_password="other-tenant-password-hash",
+        display_name="Other Tenant User",
+        role="user",
+        tenant="acme",
+        is_verified=False,
+    )
+    async_db_test.add(other_tenant_user)
+    await async_db_test.commit()
+    other_tenant_token_version = other_tenant_user.token_version
+
+    client = configured_google_client(auth_client_factory, test_config)
+    password_login = client.post(
+        "/auth/login",
+        data={"username": test_user.email, "password": password},
+    )
+    assert password_login.status_code == 200
+    old_token = password_login.json()["access_token"]
+    old_password_hash = test_user.hashed_password
+    old_token_version = test_user.token_version
+
+    async_db_test.add(
+        OAuthAccount(
+            user_id=test_user.id,
+            tenant="default",
+            provider="google",
+            subject="google-subject",
+            email=test_user.email,
+        )
+    )
+    await async_db_test.commit()
+
+    google_id_token_verifier.return_value = google_identity(email=test_user.email)
+    caplog.set_level("INFO", logger="fast_domain.auth.google_signin")
+
+    google_login = client.post("/auth/google/id-token", json={"id_token": "credential"})
+
+    assert google_login.status_code == 200
+    assert client.post(
+        "/auth/login",
+        data={"username": test_user.email, "password": password},
+    ).status_code == 400
+    assert client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {old_token}"},
+    ).status_code == 401
+    assert client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {google_login.json()['access_token']}"},
+    ).status_code == 200
+
+    await async_db_test.refresh(test_user)
+    assert test_user.is_verified is True
+    assert test_user.hashed_password != old_password_hash
+    assert test_user.token_version != old_token_version
+    reclaim_logs = [
+        record
+        for record in caplog.records
+        if record.name == "fast_domain.auth.google_signin"
+        and record.getMessage() == "Google account reclaimed"
+    ]
+    assert len(reclaim_logs) == 1
+    assert reclaim_logs[0].user_id == test_user.id
+    assert reclaim_logs[0].tenant == "default"
+    assert reclaim_logs[0].branch == "existing_link"
+    assert "email" not in reclaim_logs[0].__dict__
+    assert test_user.email not in reclaim_logs[0].getMessage()
+
+    await async_db_test.refresh(other_tenant_user)
+    assert other_tenant_user.is_verified is False
+    assert other_tenant_user.hashed_password == "other-tenant-password-hash"
+    assert other_tenant_user.token_version == other_tenant_token_version
 
 
 async def test_linked_subject_wins_when_google_email_changes(
