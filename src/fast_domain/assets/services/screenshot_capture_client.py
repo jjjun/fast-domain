@@ -20,7 +20,10 @@ from fast_domain.egress.httpx_client import (
 )
 from fast_domain.egress.policy import resolve_profile
 from fast_domain.egress.proxy import ProxyRequiredError, resolve_egress_proxy
-from fast_domain.egress.url_guard import validate_external_fetch_url
+from fast_domain.egress.url_guard import (
+    validate_external_fetch_url,
+    validate_external_redirect_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +34,7 @@ _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST = {
     "transfer-encoding", "upgrade",
 }
 _SCREENSHOT_ROUTE_METHODS = {"GET", "HEAD"}
+_SCREENSHOT_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 _CHROMIUM_NETWORK_HARDENING_ARGS = [
     "--disable-dev-shm-usage",
     "--disable-quic",
@@ -131,9 +135,9 @@ class PlaywrightScreenshotCaptureClient:
                 service_workers="block",
                 java_script_enabled=cfg.screenshot_java_script_enabled,
             )
+            context.route("**/*", self._handle_route)
+            context.route_web_socket("**/*", self._block_web_socket)
             page = context.new_page()
-            page.route("**/*", self._handle_route)
-            page.route_web_socket("**/*", self._abort_web_socket)
             page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
             return page.screenshot(type="png", full_page=False)
         except ProxyRequiredError:
@@ -205,9 +209,9 @@ class PlaywrightScreenshotCaptureClient:
                 service_workers="block",
                 java_script_enabled=cfg.screenshot_java_script_enabled,
             )
+            await context.route("**/*", self._handle_route_async)
+            await context.route_web_socket("**/*", self._block_web_socket)
             page = await context.new_page()
-            await page.route("**/*", self._handle_route_async)
-            await page.route_web_socket("**/*", self._abort_web_socket_async)
             await page.goto(url, timeout=cfg.screenshot_timeout_seconds * 1000, wait_until="networkidle")
             return await page.screenshot(type="png", full_page=False)
         except ProxyRequiredError:
@@ -220,12 +224,9 @@ class PlaywrightScreenshotCaptureClient:
                 await context.close()
 
     @staticmethod
-    def _abort_web_socket(web_socket: Any) -> None:
-        web_socket.close()
-
-    @staticmethod
-    async def _abort_web_socket_async(web_socket: Any) -> None:
-        await web_socket.close()
+    def _block_web_socket(web_socket: Any) -> None:
+        # A routed WebSocket stays disconnected unless its handler connects it.
+        pass
 
     def _handle_route(self, route: Any, request: Any) -> None:
         if not self._should_allow_request(request.url, request.resource_type):
@@ -259,10 +260,44 @@ class PlaywrightScreenshotCaptureClient:
             route.abort()
             return
         cfg = fast_domain_config.assets
-        with build_guarded_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
-            with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
-                body = b"" if method == "HEAD" else self._read_body(response, max_bytes=cfg.external_fetch_max_response_bytes)
-                route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)
+        current_url = self._validate_url(request.url)
+        visited_urls = {str(httpx.URL(current_url))}
+        redirect_count = 0
+        with build_guarded_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
+            timeout=cfg.screenshot_timeout_seconds,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
+            while True:
+                with client.stream(
+                    method,
+                    current_url,
+                    headers=self._request_headers(request.headers),
+                ) as response:
+                    if response.status_code in _SCREENSHOT_REDIRECT_STATUSES:
+                        current_url = self._next_redirect_url(
+                            current_url,
+                            response.headers.get("location"),
+                            visited_urls=visited_urls,
+                            redirect_count=redirect_count,
+                            max_redirects=cfg.external_fetch_max_redirects,
+                        )
+                        redirect_count += 1
+                        continue
+                    body = (
+                        b""
+                        if method == "HEAD"
+                        else self._read_body(
+                            response, max_bytes=cfg.external_fetch_max_response_bytes
+                        )
+                    )
+                    route.fulfill(
+                        status=response.status_code,
+                        headers=self._response_headers(response.headers),
+                        body=body,
+                    )
+                    return
 
     async def _fulfill_route_async(self, route: Any, request: Any) -> None:
         method = str(request.method).upper()
@@ -270,10 +305,69 @@ class PlaywrightScreenshotCaptureClient:
             await route.abort()
             return
         cfg = fast_domain_config.assets
-        async with build_guarded_async_httpx_client(profile=EGRESS_PROFILE_ASSETS, timeout=cfg.screenshot_timeout_seconds, follow_redirects=False, allow_private_networks=cfg.external_fetch_allow_private_networks) as client:
-            async with client.stream(method, request.url, headers=self._request_headers(request.headers)) as response:
-                body = b"" if method == "HEAD" else await self._read_body_async(response, max_bytes=cfg.external_fetch_max_response_bytes)
-                await route.fulfill(status=response.status_code, headers=self._response_headers(response.headers), body=body)
+        current_url = self._validate_url(request.url)
+        visited_urls = {str(httpx.URL(current_url))}
+        redirect_count = 0
+        async with build_guarded_async_httpx_client(
+            profile=EGRESS_PROFILE_ASSETS,
+            timeout=cfg.screenshot_timeout_seconds,
+            follow_redirects=False,
+            allow_private_networks=cfg.external_fetch_allow_private_networks,
+        ) as client:
+            while True:
+                async with client.stream(
+                    method,
+                    current_url,
+                    headers=self._request_headers(request.headers),
+                ) as response:
+                    if response.status_code in _SCREENSHOT_REDIRECT_STATUSES:
+                        current_url = self._next_redirect_url(
+                            current_url,
+                            response.headers.get("location"),
+                            visited_urls=visited_urls,
+                            redirect_count=redirect_count,
+                            max_redirects=cfg.external_fetch_max_redirects,
+                        )
+                        redirect_count += 1
+                        continue
+                    body = (
+                        b""
+                        if method == "HEAD"
+                        else await self._read_body_async(
+                            response, max_bytes=cfg.external_fetch_max_response_bytes
+                        )
+                    )
+                    await route.fulfill(
+                        status=response.status_code,
+                        headers=self._response_headers(response.headers),
+                        body=body,
+                    )
+                    return
+
+    @staticmethod
+    def _next_redirect_url(
+        base_url: str,
+        location: str | None,
+        *,
+        visited_urls: set[str],
+        redirect_count: int,
+        max_redirects: int,
+    ) -> str:
+        if not location:
+            raise ValueError("screenshot route redirect has no Location header")
+        if redirect_count >= max_redirects:
+            raise ValueError("screenshot route exceeded max redirects")
+        target_url = validate_external_redirect_url(
+            base_url=base_url,
+            location=location,
+            allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts,
+            allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
+        )
+        normalized_target = str(httpx.URL(target_url))
+        if normalized_target in visited_urls:
+            raise ValueError("screenshot route redirect loop detected")
+        visited_urls.add(normalized_target)
+        return target_url
 
     @staticmethod
     def _request_headers(headers: Mapping[str, str]) -> dict[str, str]:

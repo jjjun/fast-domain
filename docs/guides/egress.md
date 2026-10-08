@@ -45,6 +45,25 @@ set process-wide proxy variables to configure fast-domain egress: they can alter
 unrelated libraries. The invoke subprocess runner intentionally remains outside
 this model because it executes consumer task code.
 
+## Playwright screenshot requests
+
+Screenshot capture installs HTTP and WebSocket route handlers on the browser
+context before creating its first page. The context handlers also cover popup
+pages and their first request. WebSocket requests are closed, and HTTP requests
+are fetched through the guarded assets client.
+
+The guarded fetch follows HTTP redirects itself. It resolves relative
+`Location` values, validates every target against URL admission, the address
+policy, the optional host allowlist, and connect-time IP pinning, and stops at
+the configured redirect limit or a repeated URL. Only the final response is
+fulfilled to Chromium, so Chromium never receives a redirect it could follow
+outside the guard.
+
+The final response is fulfilled for the original browser request URL. The page
+URL therefore remains the original URL after an in-fetch redirect, and relative
+subresources resolve against that original URL rather than the redirect
+destination.
+
 ### Subprocess environment
 
 `egress.subprocess_env.build_subprocess_egress_env` never hands a `yt-dlp`

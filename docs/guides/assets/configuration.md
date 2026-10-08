@@ -389,6 +389,14 @@ raises instead of silently skipping soft-delete filtering.
 `screenshot_blocked_resource_types`
 : Playwright resource types blocked during link screenshot capture. The default blocks `media` and `font` requests. Every allowed browser request still passes through the external fetch guard.
 
+Screenshot HTTP and WebSocket guards are installed on the browser context before
+the first page is created, so popup pages and their first request are covered.
+Redirects are followed inside the guarded HTTP fetch: each target is validated,
+and redirect loops and hops beyond `external_fetch_max_redirects` are rejected.
+Chromium receives only the final response. Because that response fulfills the
+original request, the page URL stays at the original URL and relative
+subresources resolve from there rather than from the redirect destination.
+
 `screenshot_allowed_formats`
 : Image formats accepted by the manual screenshot upload (`PUT /assets/links/{id}/screenshot`). Playwright captures are always stored as PNG and are not checked against this list.
 
