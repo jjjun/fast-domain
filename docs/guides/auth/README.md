@@ -524,6 +524,15 @@ email matches case-insensitively, but only after Google reports
 email is refreshed for operator visibility but is not used to rematch the
 account.
 
+When a verified Google identity first matches an unverified local account by
+tenant and email, fast-domain reclaims the account: it rotates `token_version`,
+replaces its password with a random secret, and marks it verified before linking
+the Google identity. Existing password login stops working and previously
+issued access tokens are revoked. An operator can restore password login with
+`reset_user_password()`. A verified local account links without changing its
+password or token version. `allow_signup` controls new account creation; it
+does not prevent reclaiming an existing account.
+
 Google-provisioned users:
 
 - use the verified, lower-cased Google email and set `is_verified=True`

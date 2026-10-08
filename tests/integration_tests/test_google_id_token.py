@@ -49,6 +49,139 @@ async def test_first_google_sign_in_links_existing_user(
     assert links[0].last_login_at is not None
 
 
+@pytest.mark.parametrize("allow_signup", [True, False])
+async def test_google_sign_in_reclaims_registered_account_and_revokes_old_credentials(
+    auth_client_factory,
+    test_config,
+    async_db_test,
+    caplog,
+    google_id_token_verifier,
+    allow_signup,
+):
+    email = "reclaim@example.com"
+    password = "local-password-123"
+    other_tenant_user = User(
+        email=email,
+        hashed_password="other-tenant-password-hash",
+        display_name="Other Tenant User",
+        role="user",
+        tenant="acme",
+    )
+    async_db_test.add(other_tenant_user)
+    await async_db_test.commit()
+    other_tenant_token_version = other_tenant_user.token_version
+
+    google_id_token_verifier.return_value = google_identity(email=email)
+    client = configured_google_client(
+        auth_client_factory,
+        test_config,
+        auth_overrides={"allow_user_registration": True},
+        profile_overrides={"allow_signup": allow_signup},
+    )
+
+    registration = client.post(
+        "/auth/register",
+        json={"email": email, "password": password, "display_name": "Registered User"},
+    )
+    assert registration.status_code == 201
+    user = await async_db_test.scalar(
+        select(User).where(User.email == email, User.tenant == "default")
+    )
+    assert user is not None
+    assert user.is_verified is False
+    old_token_version = user.token_version
+
+    password_login = client.post(
+        "/auth/login",
+        data={"username": email, "password": password},
+    )
+    assert password_login.status_code == 200
+    old_token = password_login.json()["access_token"]
+
+    caplog.set_level("INFO", logger="fast_domain.auth.google_signin")
+    google_login = client.post("/auth/google/id-token", json={"id_token": "credential"})
+
+    assert google_login.status_code == 200
+    old_password_login = client.post(
+        "/auth/login",
+        data={"username": email, "password": password},
+    )
+    assert old_password_login.status_code == 400
+    old_token_response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {old_token}"},
+    )
+    assert old_token_response.status_code == 401
+    google_token_response = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {google_login.json()['access_token']}"},
+    )
+    assert google_token_response.status_code == 200
+
+    await async_db_test.refresh(user)
+    assert user.is_verified is True
+    assert user.token_version != old_token_version
+    assert user.hashed_password.startswith("$argon2id$")
+    reclaim_logs = [
+        record
+        for record in caplog.records
+        if record.name == "fast_domain.auth.google_signin"
+        and record.getMessage() == "Google account reclaimed"
+    ]
+    assert len(reclaim_logs) == 1
+    assert reclaim_logs[0].user_id == user.id
+    assert reclaim_logs[0].tenant == "default"
+    assert email not in reclaim_logs[0].getMessage()
+
+    await async_db_test.refresh(other_tenant_user)
+    assert other_tenant_user.is_verified is False
+    assert other_tenant_user.hashed_password == "other-tenant-password-hash"
+    assert other_tenant_user.token_version == other_tenant_token_version
+    assert await async_db_test.scalar(
+        select(func.count()).select_from(OAuthAccount).where(
+            OAuthAccount.user_id == other_tenant_user.id
+        )
+    ) == 0
+
+
+async def test_google_sign_in_links_verified_google_user_without_changing_credentials(
+    auth_client_factory,
+    test_config,
+    async_db_test,
+    google_id_token_verifier,
+):
+    email = "verified-google-user@example.com"
+    google_id_token_verifier.side_effect = [
+        google_identity(subject="first-google-subject", email=email),
+        google_identity(subject="second-google-subject", email=email),
+    ]
+    client = configured_google_client(
+        auth_client_factory,
+        test_config,
+        profile_overrides={"allow_signup": True},
+    )
+
+    first_login = client.post("/auth/google/id-token", json={"id_token": "first"})
+    assert first_login.status_code == 200
+    user = await async_db_test.scalar(select(User).where(User.email == email))
+    assert user is not None
+    original_password_hash = user.hashed_password
+    original_token_version = user.token_version
+
+    second_login = client.post("/auth/google/id-token", json={"id_token": "second"})
+
+    assert second_login.status_code == 200
+    await async_db_test.refresh(user)
+    assert user.is_verified is True
+    assert user.hashed_password == original_password_hash
+    assert user.token_version == original_token_version
+    assert await async_db_test.scalar(
+        select(func.count()).select_from(OAuthAccount).where(
+            OAuthAccount.user_id == user.id
+        )
+    ) == 2
+
+
 async def test_existing_google_link_is_reused_without_duplicate(
     auth_client_factory,
     test_config,
@@ -56,6 +189,9 @@ async def test_existing_google_link_is_reused_without_duplicate(
     async_db_test,
     google_id_token_verifier,
 ):
+    original_password_hash = test_user.hashed_password
+    original_token_version = test_user.token_version
+    original_is_verified = test_user.is_verified
     link = OAuthAccount(
         user_id=test_user.id,
         tenant="default",
@@ -72,6 +208,10 @@ async def test_existing_google_link_is_reused_without_duplicate(
     response = client.post("/auth/google/id-token", json={"id_token": "credential"})
 
     assert response.status_code == 200
+    await async_db_test.refresh(test_user)
+    assert test_user.is_verified is original_is_verified
+    assert test_user.hashed_password == original_password_hash
+    assert test_user.token_version == original_token_version
     links = (
         await async_db_test.scalars(
             select(OAuthAccount).where(OAuthAccount.subject == "google-subject")
