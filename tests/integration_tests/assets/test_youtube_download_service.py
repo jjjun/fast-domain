@@ -800,6 +800,11 @@ async def test_youtube_download_service_batch_statement_count_is_bounded(
         progress_clock=fake_clock,
     )
 
+    # Start from an empty identity map, as a worker's fresh session does.
+    # Otherwise the setup rows linger until garbage collection runs, and
+    # whether they do depends on earlier tests: lingering rows add refresh
+    # SELECTs, so the count changed with test order.
+    db_test.expunge_all()
     engine = db_test.bind
     with statement_counter(engine) as counter:
         results = service.download_assets(mode="new", limit=items)
