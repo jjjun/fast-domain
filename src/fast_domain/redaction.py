@@ -7,9 +7,31 @@ import re
 from collections.abc import Iterable
 
 MAX_STORED_TRACEBACK_CHARS = 8192
-DEFAULT_SECRET_KEY_PATTERN = r"password|passwd|pwd|token|secret|api[_-]?key|(?<![\w-])(?=[\w-]*x-)[\w-]*(?:token|secret|key)"
-_PEM_BEGIN_PATTERN = re.compile(r"-----BEGIN [^-]*?(?:PRIVATE KEY|KEY)-----")
-_PEM_END_PATTERN = re.compile(r"-----END [^-]*?(?:PRIVATE KEY|KEY)-----")
+# The default sensitive-key rule has two parts: plain key names, and x- header names that
+# end in token/secret/key. They are published separately because the truncation tracker in
+# fast_domain.invoke.io_capture scans for them separately.
+DEFAULT_SECRET_KEY_NAMES_PATTERN = r"password|passwd|pwd|token|secret|api[_-]?key"
+DEFAULT_X_HEADER_SECRET_KEY_PATTERN = r"(?<![\w-])(?=[\w-]*x-)[\w-]*(?:token|secret|key)"
+DEFAULT_SECRET_KEY_PATTERN = f"{DEFAULT_SECRET_KEY_NAMES_PATTERN}|{DEFAULT_X_HEADER_SECRET_KEY_PATTERN}"
+# Lowercase substrings, at least one of which occurs in every key DEFAULT_SECRET_KEY_PATTERN
+# matches. Callers use them as a cheap prefilter, so keep them in step with the pattern.
+DEFAULT_SECRET_KEY_MARKERS = (
+    "password",
+    "passwd",
+    "pwd",
+    "token",
+    "secret",
+    "apikey",
+    "api_key",
+    "api-key",
+    "x-",
+)
+PEM_BEGIN_MARKER = "-----BEGIN "
+PEM_END_MARKER = "-----END "
+PEM_BEGIN_PATTERN = re.compile(rf"{PEM_BEGIN_MARKER}[^-]*?(?:PRIVATE KEY|KEY)-----")
+PEM_END_PATTERN = re.compile(rf"{PEM_END_MARKER}[^-]*?(?:PRIVATE KEY|KEY)-----")
+# SQLAlchemy error blocks whose whole line is masked by _redact_sql_blocks.
+SQL_BLOCK_OPENERS = ("[SQL:", "[parameters:")
 # Value-shaped rules: password hashes and email addresses carry no preceding "key: value"
 # marker (they surface bare inside SQLAlchemy [parameters: ...] blocks or a DETAIL line), so
 # they need dedicated patterns.
@@ -62,11 +84,20 @@ def get_secret_key_pattern(secret_key_pattern: str | None = None) -> str:
     return getattr(settings, "secret_key_pattern", DEFAULT_SECRET_KEY_PATTERN)
 
 
+def sensitive_assignment_prefix(secret_key_pattern: str) -> str:
+    """Return the regex source for an optionally quoted sensitive key and its separator.
+
+    This is the ``key: `` / ``"key" = `` prefix that the key-value masking rule matches
+    before a value; io_capture's truncation tracker reuses it so both agree on keys.
+    """
+    return rf"['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*"
+
+
 def _redact_pem_blocks(text: str) -> str:
     parts: list[str] = []
     cursor = 0
-    while begin := _PEM_BEGIN_PATTERN.search(text, cursor):
-        end = _PEM_END_PATTERN.search(text, begin.end())
+    while begin := PEM_BEGIN_PATTERN.search(text, cursor):
+        end = PEM_END_PATTERN.search(text, begin.end())
         if end is None:
             break
         parts.append(text[cursor : begin.start()])
@@ -128,8 +159,8 @@ def redact_sensitive_text(
         secret_key_pattern or getattr(settings, "secret_key_pattern", None)
     )
     redacted = _redact_pem_blocks(text)
-    redacted = _redact_sql_blocks(redacted, "[SQL:", "[SQL: REDACTED]")
-    redacted = _redact_sql_blocks(redacted, "[parameters:", "[parameters: REDACTED]")
+    for opener in SQL_BLOCK_OPENERS:
+        redacted = _redact_sql_blocks(redacted, opener, f"{opener} REDACTED]")
     redacted = re.sub(
         r"(?i)(authorization\s*[:=]\s*)(bearer\s+)?([^\r\n]+)",
         r"\1\2[REDACTED]",
@@ -138,7 +169,7 @@ def redact_sensitive_text(
     redacted = redact_url_userinfo(redacted)
     redacted = _QUERY_CREDENTIAL_PATTERN.sub(r"\1[REDACTED]", redacted)
     key_pattern = re.compile(
-        rf"(?i)(?P<prefix>['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*)"
+        rf"(?i)(?P<prefix>{sensitive_assignment_prefix(secret_key_pattern)})"
         r"(?:(?P<quoted_value>(?P<value_quote>['\"])(?!\[REDACTED\])"
         r"(?:\\[\s\S]|\\\Z|(?!(?P=value_quote))[^\\])*"
         r"(?:(?P<closing_quote>(?P=value_quote))|\Z))"
@@ -176,16 +207,16 @@ def redact_truncated_text(
     text: str,
 ) -> str:
     """Redact a truncated text segment, including incomplete PEM blocks."""
-    first_end = _PEM_END_PATTERN.search(text)
-    first_begin = _PEM_BEGIN_PATTERN.search(text)
+    first_end = PEM_END_PATTERN.search(text)
+    first_begin = PEM_BEGIN_PATTERN.search(text)
     if first_end is not None and (
         first_begin is None or first_end.start() < first_begin.start()
     ):
         text = "[REDACTED PEM]" + text[first_end.end() :]
 
     cursor = 0
-    while begin := _PEM_BEGIN_PATTERN.search(text, cursor):
-        end = _PEM_END_PATTERN.search(text, begin.end())
+    while begin := PEM_BEGIN_PATTERN.search(text, cursor):
+        end = PEM_END_PATTERN.search(text, begin.end())
         if end is None:
             text = text[: begin.start()] + "[REDACTED PEM]"
             break

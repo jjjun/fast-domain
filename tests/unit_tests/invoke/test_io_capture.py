@@ -323,6 +323,69 @@ def test_bounded_capture_applies_custom_patterns_to_retained_segments(monkeypatc
     assert "custom-secret-SENTINEL" not in captured
 
 
+def _long_quoted_value_with_tail_inside(key: str, sentinel: str) -> str:
+    """Return output whose retained tail starts inside a long quoted value for ``key``."""
+    tail_chars = BoundedCaptureWriter()._tail_chars
+    prefix = "y" * 200_000 + "\n"
+    assignment = f'{key}="'
+    construct = assignment + "k" * 9000 + " " + sentinel + ' end"\n'
+    tail_start = len(prefix) + len(assignment) + 500
+    suffix_chars = tail_start + tail_chars - len(prefix) - len(construct)
+    return prefix + construct + ("z\n" * suffix_chars)[:suffix_chars]
+
+
+@pytest.mark.parametrize(
+    ("key", "sensitive"),
+    [
+        ("password", True),
+        ("passwd", True),
+        ("pwd", True),
+        ("token", True),
+        ("secret", True),
+        ("apikey", True),
+        ("api_key", True),
+        ("API-KEY", True),
+        ("x-api-key", True),
+        ("X-Auth-Token", True),
+        ("access_token", True),
+        ("input_tokens", False),
+        ("monkey", False),
+    ],
+)
+def test_bounded_capture_tracker_and_text_masking_agree_on_default_keys(key, sensitive):
+    sentinel = "keyparity-secret-sentinel"
+    text = _long_quoted_value_with_tail_inside(key, sentinel)
+
+    hidden_by_text_masking = sentinel not in sanitize_task_message(text)
+    writer = BoundedCaptureWriter()
+    writer.write(text)
+
+    assert hidden_by_text_masking is sensitive
+    if hidden_by_text_masking:
+        # A plain bool keeps pytest from diffing the large captured text on failure.
+        leaked = sentinel in sanitize_task_message(writer.getvalue())
+        assert not leaked
+
+
+@pytest.mark.parametrize(("key", "sensitive"), [("session_id", True), ("password", False)])
+def test_bounded_capture_tracker_and_text_masking_agree_on_custom_keys(
+    monkeypatch, key, sensitive
+):
+    monkeypatch.setattr(config.errorlog, "secret_key_pattern", r"session[_-]?id")
+    sentinel = "custom-keyparity-secret-sentinel"
+    text = _long_quoted_value_with_tail_inside(key, sentinel)
+
+    hidden_by_text_masking = sentinel not in sanitize_task_message(text)
+    writer = BoundedCaptureWriter()
+    writer.write(text)
+
+    assert hidden_by_text_masking is sensitive
+    if hidden_by_text_masking:
+        # A plain bool keeps pytest from diffing the large captured text on failure.
+        leaked = sentinel in sanitize_task_message(writer.getvalue())
+        assert not leaked
+
+
 def test_bounded_capture_redacts_openers_at_tail_and_carry_boundaries():
     writer_limit = 1024
     probe = BoundedCaptureWriter(writer_limit)

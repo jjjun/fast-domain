@@ -17,9 +17,17 @@ from fast_domain.invoke.result_sanitization import (
     MESSAGE_TRUNCATED_MARKER,
 )
 from fast_domain.redaction import (
+    DEFAULT_SECRET_KEY_MARKERS,
+    DEFAULT_SECRET_KEY_NAMES_PATTERN,
     DEFAULT_SECRET_KEY_PATTERN,
+    DEFAULT_X_HEADER_SECRET_KEY_PATTERN,
+    PEM_BEGIN_MARKER,
+    PEM_BEGIN_PATTERN,
+    PEM_END_PATTERN,
+    SQL_BLOCK_OPENERS,
     get_secret_key_pattern,
     redact_truncated_text,
+    sensitive_assignment_prefix,
 )
 
 _TRUNCATION_BOUNDARY_WINDOW = 8192
@@ -27,24 +35,16 @@ _TRUNCATION_BOUNDARY_DELIMITERS = frozenset(",;}]'\"")
 _REDACTION_STATE_CARRY_CHARS = 256
 _REDACTION_SCAN_CHUNK_CHARS = 64 * 1024
 _REDACTION_FEED_BATCH_CHARS = 64 * 1024
-_PEM_BEGIN_PATTERN = re.compile(r"-----BEGIN [^-]*?(?:PRIVATE KEY|KEY)-----")
-_PEM_BEGIN_PREFIX_PATTERN = re.compile(r"-----BEGIN [^-]*$")
-_PEM_END_PATTERN = re.compile(r"-----END [^-]*?(?:PRIVATE KEY|KEY)-----")
-_SQL_OPENING_PATTERN = re.compile(r"\[SQL:|\[parameters:")
-_SQL_OPENING_MARKERS = ("[SQL:", "[parameters:")
+# The construct rules come from fast_domain.redaction so that the tracker and the
+# masking rules cannot drift apart.
+_PEM_BEGIN_PREFIX_PATTERN = re.compile(rf"{PEM_BEGIN_MARKER}[^-]*$")
+_SQL_OPENING_PATTERN = re.compile("|".join(re.escape(opener) for opener in SQL_BLOCK_OPENERS))
+_SQL_OPENING_MARKERS = SQL_BLOCK_OPENERS
 _X_DASH_PATTERN = re.compile(r"(?i)x-")
 _DEFAULT_CONSTRUCT_MARKERS = (
-    "password",
-    "passwd",
-    "pwd",
-    "token",
-    "secret",
-    "api_key",
-    "api-key",
-    "x-",
-    "-----begin",
-    "[sql:",
-    "[parameters:",
+    *DEFAULT_SECRET_KEY_MARKERS,
+    PEM_BEGIN_MARKER.strip().lower(),
+    *(opener.lower() for opener in SQL_BLOCK_OPENERS),
 )
 _QUOTE_PATTERNS = {
     quote: re.compile(re.escape(quote)) for quote in ("'", '"')
@@ -57,6 +57,18 @@ _PENDING_SENSITIVE_QUOTE_PATTERN = re.compile(r"(?i)^\s*(?P<quote>['\"])")
 _PENDING_SENSITIVE_CONTINUATION_PATTERN = re.compile(
     r"(?i)^(?:[\w-]*['\"]?\s*|[\w-]*['\"]?\s*[:=]\s*)$",
 )
+
+
+def _sensitive_value_opening_pattern(secret_key_pattern: str) -> re.Pattern[str]:
+    """Match a sensitive assignment followed by the opening quote of its value."""
+    return re.compile(
+        rf"(?i)(?P<prefix>{sensitive_assignment_prefix(secret_key_pattern)})(?P<quote>['\"])"
+    )
+
+
+def _sensitive_assignment_end_pattern(secret_key_pattern: str) -> re.Pattern[str]:
+    """Match a sensitive assignment that ends the text, before its value starts."""
+    return re.compile(rf"(?i){sensitive_assignment_prefix(secret_key_pattern)}$")
 
 
 @dataclass(frozen=True)
@@ -79,25 +91,23 @@ class _DroppedPrefixRedactionTracker:
         )
         self._extended_sensitive_value_pattern = None
         if self._sensitive_key_pattern_is_default:
-            self._sensitive_value_pattern = re.compile(
-                r"(?i)(?P<prefix>['\"]?(?:password|passwd|pwd|token|secret|api[_-]?key)"
-                r"['\"]?\s*[:=]\s*)(?P<quote>['\"])",
+            # The default pattern is split so the costly x- header part only runs on
+            # text that contains "x-".
+            self._sensitive_value_pattern = _sensitive_value_opening_pattern(
+                DEFAULT_SECRET_KEY_NAMES_PATTERN
             )
-            self._sensitive_assignment_prefix_pattern = re.compile(
-                r"(?i)['\"]?(?:password|passwd|pwd|token|secret|api[_-]?key)"
-                r"['\"]?\s*[:=]\s*$",
+            self._sensitive_assignment_prefix_pattern = _sensitive_assignment_end_pattern(
+                DEFAULT_SECRET_KEY_NAMES_PATTERN
             )
-            self._extended_sensitive_value_pattern = re.compile(
-                r"(?i)(?P<prefix>['\"]?(?<![\w-])(?=[\w-]*x-)[\w-]*"
-                r"(?:token|secret|key)['\"]?\s*[:=]\s*)(?P<quote>['\"])",
+            self._extended_sensitive_value_pattern = _sensitive_value_opening_pattern(
+                DEFAULT_X_HEADER_SECRET_KEY_PATTERN
             )
         else:
-            self._sensitive_value_pattern = re.compile(
-                rf"(?i)(?P<prefix>['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*)"
-                r"(?P<quote>['\"])",
+            self._sensitive_value_pattern = _sensitive_value_opening_pattern(
+                secret_key_pattern
             )
-            self._sensitive_assignment_prefix_pattern = re.compile(
-                rf"(?i)['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*$",
+            self._sensitive_assignment_prefix_pattern = _sensitive_assignment_end_pattern(
+                secret_key_pattern
             )
         self._carry = ""
         self._state_at_carry_start = _OpenConstructState()
@@ -234,7 +244,7 @@ class _DroppedPrefixRedactionTracker:
 
         if (
             self._sensitive_value_pattern.search(text) is not None
-            or _PEM_BEGIN_PATTERN.search(text) is not None
+            or PEM_BEGIN_PATTERN.search(text) is not None
             or _SQL_OPENING_PATTERN.search(text) is not None
         ):
             return True
@@ -296,7 +306,7 @@ class _DroppedPrefixRedactionTracker:
         pem_block = state.pem_block
         cursor = 0
         while cursor < len(text):
-            marker_pattern = _PEM_END_PATTERN if pem_block else _PEM_BEGIN_PATTERN
+            marker_pattern = PEM_END_PATTERN if pem_block else PEM_BEGIN_PATTERN
             marker = marker_pattern.search(text, cursor)
             if marker is None:
                 break
@@ -462,7 +472,7 @@ def _mask_open_tail_context(
     pem_started_before_boundary = state.pem_block
     cursor = 0
     while True:
-        marker_pattern = _PEM_END_PATTERN if pem_block else _PEM_BEGIN_PATTERN
+        marker_pattern = PEM_END_PATTERN if pem_block else PEM_BEGIN_PATTERN
         marker = marker_pattern.search(text, cursor)
         if marker is None:
             if pem_block and pem_started_before_boundary:

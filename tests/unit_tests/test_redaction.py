@@ -1,4 +1,6 @@
 import json
+import random
+import re
 from time import perf_counter
 
 import pytest
@@ -7,10 +9,36 @@ from fast_domain.config import config
 from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.invoke.result_sanitization import sanitize_task_result
 from fast_domain.redaction import (
+    DEFAULT_SECRET_KEY_MARKERS,
+    DEFAULT_SECRET_KEY_NAMES_PATTERN,
     DEFAULT_SECRET_KEY_PATTERN,
+    DEFAULT_X_HEADER_SECRET_KEY_PATTERN,
     redact_sensitive_text,
     sanitize_traceback,
 )
+
+
+def test_default_secret_key_pattern_is_composed_from_its_published_parts():
+    assert DEFAULT_SECRET_KEY_PATTERN == (
+        f"{DEFAULT_SECRET_KEY_NAMES_PATTERN}|{DEFAULT_X_HEADER_SECRET_KEY_PATTERN}"
+    )
+
+
+def test_default_secret_key_markers_occur_in_every_text_the_default_pattern_matches():
+    # The truncation tracker skips scanning text that contains none of these markers,
+    # so a key the pattern matches without a marker would be missed there.
+    fragments = ["", "x-", "X-", "my_", "api", "API", "_", "-", "key", "KEY", "token",
+                 "secret", "pass", "word", "wd", "pwd", "id", "auth"]
+    rng = random.Random(20261009)
+    samples = ["apikey", "api_key", "api-key", "password", "passwd", "pwd", "x-api-key"]
+    samples += ["".join(rng.choice(fragments) for _ in range(rng.randint(1, 4))) for _ in range(20000)]
+    pattern = re.compile(DEFAULT_SECRET_KEY_PATTERN, re.IGNORECASE)
+
+    matched = [sample for sample in samples if pattern.search(sample) is not None]
+
+    assert len(matched) > 1000
+    for sample in matched:
+        assert any(marker in sample.lower() for marker in DEFAULT_SECRET_KEY_MARKERS), sample
 
 
 def test_redact_sensitive_text_masks_headers_keys_and_private_keys(monkeypatch):
