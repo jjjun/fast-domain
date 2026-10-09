@@ -223,6 +223,15 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
         csrf_cookie_name,
         login_device_cookie_name,
     ) in mount_descriptors:
+        if not audience_set:
+            issues.append(
+                ConfigIssue(
+                    "tenant_mounts",
+                    f"{label} effective access token audience must not be empty",
+                    code="access_token_audience_empty",
+                )
+            )
+
         if tenant_name in seen_tenant_names:
             issues.append(
                 ConfigIssue(
@@ -296,11 +305,24 @@ def _collect_tenant_mount_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     return issues
 
 
-def _collect_csrf_issues(auth: "AuthConfig") -> list[ConfigIssue]:
-    """csrf_token_ttl_seconds must be greater than zero."""
-    if auth.csrf_token_ttl_seconds > 0:
-        return []
-    return [ConfigIssue("csrf", "config.auth.csrf_token_ttl_seconds must be greater than zero")]
+def _collect_csrf_issues(
+    auth: "AuthConfig", *, exec_env: str | None
+) -> list[ConfigIssue]:
+    """Validate the CSRF token lifetime and production cookie protection."""
+    issues: list[ConfigIssue] = []
+    if auth.csrf_token_ttl_seconds <= 0:
+        issues.append(
+            ConfigIssue("csrf", "config.auth.csrf_token_ttl_seconds must be greater than zero")
+        )
+    if auth.is_production_env(exec_env) and auth.enable_cookie and not auth.csrf_enabled:
+        issues.append(
+            ConfigIssue(
+                "csrf",
+                "config.auth.csrf_enabled must be True in production when cookie auth is enabled",
+                code="csrf_disabled_with_cookie_auth",
+            )
+        )
+    return issues
 
 
 def _collect_login_device_cookie_issues(auth: "AuthConfig") -> list[ConfigIssue]:
@@ -357,11 +379,12 @@ def _collect_login_rate_limit_issues(auth: "AuthConfig") -> list[ConfigIssue]:
 
 
 def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
-    """RS* key material (``keys``) and secret_key presence/placeholder (``secret``)."""
+    """RS* key material (``keys``) and secret_key validity (``secret``)."""
     from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 
     issues: list[ConfigIssue] = []
     asymmetric_algorithm = auth.algorithm.upper().startswith("RS")
+    secret_key_is_blank = not auth.secret_key or not auth.secret_key.strip()
     if asymmetric_algorithm:
         if not auth.private_key:
             issues.append(
@@ -373,7 +396,7 @@ def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
             )
         if auth.private_key and auth.public_key:
             issues.extend(_collect_rsa_key_pair_issues(auth.private_key, auth.public_key))
-        if not auth.secret_key or auth.secret_key == DEFAULT_AUTH_SECRET_KEY:
+        if secret_key_is_blank or auth.secret_key == DEFAULT_AUTH_SECRET_KEY:
             issues.append(
                 ConfigIssue(
                     "secret",
@@ -382,14 +405,24 @@ def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
                     "and by the FastAPI Users manager base class; "
                     "set it to a "
                     "project-specific value (not CHANGE_THIS_SECRET_KEY)",
+                    code="secret_key_required",
                 )
             )
-    elif not auth.secret_key or auth.secret_key == DEFAULT_AUTH_SECRET_KEY:
+    elif secret_key_is_blank or auth.secret_key == DEFAULT_AUTH_SECRET_KEY:
         issues.append(
             ConfigIssue(
                 "secret",
                 "config.auth.secret_key must be set and must not use "
                 "CHANGE_THIS_SECRET_KEY",
+                code="secret_key_required",
+            )
+        )
+    elif auth.algorithm.upper().startswith("HS") and len(auth.secret_key.encode("utf-8")) < 32:
+        issues.append(
+            ConfigIssue(
+                "secret",
+                "config.auth.secret_key must be at least 32 bytes for HS* JWT algorithms",
+                code="secret_key_too_short",
             )
         )
     return issues
@@ -472,7 +505,7 @@ def _collect_rsa_key_pair_issues(private_key: str, public_key: str) -> list[Conf
 
 
 def _collect_cookie_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[ConfigIssue]:
-    """cookie_secure in production, and samesite='none' requires secure."""
+    """Validate cookie security flags and the samesite='none' requirement."""
     issues: list[ConfigIssue] = []
     if (
         auth.enable_cookie
@@ -493,6 +526,14 @@ def _collect_cookie_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[
                 "cookie",
                 "config.auth.cookie_secure must be True in production",
                 code="cookie_secure_in_production",
+            )
+        )
+    if auth.is_production_env(exec_env) and auth.enable_cookie and not auth.cookie_httponly:
+        issues.append(
+            ConfigIssue(
+                "cookie",
+                "config.auth.cookie_httponly must be True in production",
+                code="cookie_httponly_disabled_in_production",
             )
         )
     return issues
@@ -574,7 +615,7 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
 
     issues.extend(_collect_tenant_issues(auth))
     issues.extend(_collect_tenant_mount_issues(auth))
-    issues.extend(_collect_csrf_issues(auth))
+    issues.extend(_collect_csrf_issues(auth, exec_env=exec_env))
     issues.extend(_collect_login_device_cookie_issues(auth))
     issues.extend(_collect_transport_issues(auth))
     issues.extend(_collect_login_rate_limit_issues(auth))

@@ -117,6 +117,7 @@ class FastDomainConfig(Config):
             "AI MCP": self.ai.enable,
             "task administration": self.tasks.enable,
             "error-log tools": self.errorlog.enable,
+            "runtime information": self.info.enable,
         }
         enabled_features = [name for name, enabled in sensitive_features.items() if enabled]
         if enabled_features and not self.auth.enable:

@@ -151,3 +151,20 @@ def test_discover_routers_deduplicates_same_router_from_package_and_routes_modul
     assert len(routers) == 1
     for module_name in (package_dir.name, f"{package_dir.name}.routes"):
         monkeypatch.delitem(sys.modules, module_name, raising=False)
+
+
+def test_discover_routers_respects_package_boundary(bare_config, monkeypatch):
+    internal_module = ModuleType("pkg.api_internal")
+    internal_module.__file__ = "pkg/api_internal.py"
+    internal_module.router = APIRouter()
+
+    monkeypatch.setitem(sys.modules, internal_module.__name__, internal_module)
+    monkeypatch.setattr(bare_config, "router_paths", ["pkg.api"])
+    monkeypatch.setattr(
+        bare_config,
+        "allowed_package_prefixes",
+        bare_config.allowed_package_prefixes | {"pkg.api"},
+    )
+    monkeypatch.setattr("fast_domain.routes.import_from_packages", lambda **_kwargs: [])
+
+    assert discover_routers() == ()

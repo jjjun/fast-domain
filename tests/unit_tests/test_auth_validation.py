@@ -602,7 +602,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             enable_cookie=True,
             cookie_samesite="none",
             cookie_secure=True,
@@ -613,7 +613,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="prod-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             enable_cookie=True,
             cookie_secure=True,
             allow_user_registration=True,
@@ -625,7 +625,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             tenant_mounts=[
                 TenantMount(
                     tenant="a",
@@ -641,7 +641,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             default_user_role="user",
             allow_user_registration=True,
             allow_user_registration_in_production=True,
@@ -652,7 +652,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             default_user_role="admin",
             allow_user_registration=False,
         ),
@@ -662,7 +662,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             google_client_id="global-client-id",
             google_signup_profiles=[
                 GoogleSignupProfile(path="/product/auth/google", allow_signup=False),
@@ -674,7 +674,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             google_signup_profiles=[
                 GoogleSignupProfile(
                     path="/product/auth/google",
@@ -689,7 +689,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             google_client_id="client-id",
             google_signup_profiles=[
                 GoogleSignupProfile(path="/auth/google/id-token", allow_signup=False),
@@ -701,7 +701,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             google_client_id="client-id",
             google_signup_profiles=[
                 GoogleSignupProfile(
@@ -717,7 +717,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             google_client_id="client-id",
             tenant_mounts=[TenantMount(tenant="a", base_path="/a/auth")],
             google_signup_profiles=[
@@ -734,7 +734,7 @@ NO_ISSUE_CASES = [
     pytest.param(
         AuthConfig(
             enable=True,
-            secret_key="test-secret",
+            secret_key="test-secret-that-is-at-least-32-bytes",
             tenant_mounts=[
                 TenantMount(tenant="a", base_path="/a/auth"),
                 TenantMount(tenant="b", base_path="/b/auth"),
@@ -774,7 +774,7 @@ def test_valid_auth_configs_have_no_issues(config, exec_env, rsa_key_pair):
 def test_google_signup_profile_tenant_none_means_default_tenant():
     config = AuthConfig(
         enable=True,
-        secret_key="test-secret",
+        secret_key="test-secret-that-is-at-least-32-bytes",
         google_client_id="client-id",
         google_signup_profiles=[
             GoogleSignupProfile(
@@ -786,3 +786,86 @@ def test_google_signup_profile_tenant_none_means_default_tenant():
 
     assert collect_auth_config_issues(config, exec_env="test") == []
     assert config.google_signup_profiles[0].effective_tenant(config) == "default"
+
+
+@pytest.mark.parametrize(
+    ("exec_env", "expected"),
+    [("production", True), ("test", False)],
+)
+def test_cookie_auth_rejects_disabled_csrf_only_in_production(exec_env, expected):
+    config = AuthConfig(
+        enable=True,
+        secret_key="a-production-test-secret-that-is-long-enough",
+        enable_cookie=True,
+        cookie_secure=True,
+        csrf_enabled=False,
+    )
+
+    codes = {issue.code for issue in collect_auth_config_issues(config, exec_env=exec_env)}
+
+    assert ("csrf_disabled_with_cookie_auth" in codes) is expected
+
+
+@pytest.mark.parametrize("secret_key", ["   ", "short"])
+@pytest.mark.parametrize("exec_env", ["production", "test"])
+def test_hs_secret_key_rejects_blank_and_short_values(secret_key, exec_env):
+    config = AuthConfig(enable=True, secret_key=secret_key)
+
+    codes = {issue.code for issue in collect_auth_config_issues(config, exec_env=exec_env)}
+
+    if secret_key.isspace():
+        assert "secret_key_required" in codes
+    else:
+        assert "secret_key_too_short" in codes
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        AuthConfig(
+            enable=True,
+            secret_key="a-production-test-secret-that-is-long-enough",
+            access_token_audience=[],
+        ),
+        AuthConfig(
+            enable=True,
+            secret_key="a-production-test-secret-that-is-long-enough",
+            tenant_mounts=[TenantMount(tenant="a", base_path="/a/auth", audience=[])],
+        ),
+    ],
+    ids=["default-mount", "tenant-mount"],
+)
+def test_empty_effective_access_token_audience_is_reported_for_every_mount(config):
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert "access_token_audience_empty" in {issue.code for issue in issues}
+
+
+@pytest.mark.parametrize(
+    ("exec_env", "expected"),
+    [("production", True), ("test", False)],
+)
+def test_cookie_auth_rejects_disabled_httponly_only_in_production(exec_env, expected):
+    config = AuthConfig(
+        enable=True,
+        secret_key="a-production-test-secret-that-is-long-enough",
+        enable_cookie=True,
+        cookie_secure=True,
+        cookie_httponly=False,
+    )
+
+    codes = {issue.code for issue in collect_auth_config_issues(config, exec_env=exec_env)}
+
+    assert ("cookie_httponly_disabled_in_production" in codes) is expected
+
+
+def test_valid_hs_secret_key_has_no_secret_validation_issue():
+    config = AuthConfig(
+        enable=True,
+        secret_key="a-production-test-secret-that-is-long-enough",
+    )
+
+    codes = {issue.code for issue in collect_auth_config_issues(config, exec_env="test")}
+
+    assert "secret_key_required" not in codes
+    assert "secret_key_too_short" not in codes

@@ -90,7 +90,7 @@ def print_security_check_results(
 ) -> None
 ```
 
-- `get_builtin_security_checks()`: fast-domain 組み込みの check 13 個を、後述の順序で
+- `get_builtin_security_checks()`: fast-domain 組み込みの check 14 個を、後述の順序で
   返します。
 - `get_configured_security_checks(cfg)`: `cfg.security_check.get_check_packages()` の
   各 package を `importlib.import_module()` で import し、module の
@@ -178,7 +178,8 @@ Result: 3 PASS / 0 WARN / 0 FAIL
 | `check_sql_echo` (`checks.repom`) | SQLAlchemy echo が無効であること (`WARN`) | 実行しない |
 | `check_docker_auto_start_flags` (`checks.infrastructure`) | `arq.redis_docker_auto_start` / `db.postgres_docker_auto_start` が `False` であること | 実行しない |
 | `check_docs_disabled` (`checks.infrastructure`) | `docs_url` / `redoc_url` / `openapi_url` が `None` であること | 実行しない |
-| `check_auth_flags` (`checks.auth`) | auth 有効、`cookie_secure`、`allow_user_registration`、Google signup profile の状態 | 実行しない |
+| `check_auth_flags` (`checks.auth`) | auth 有効、CSRF、secret の presence / byte length、mount audience、cookie security、`allow_user_registration`、Google signup profile の状態 | 実行しない |
+| `check_sensitive_network_flags` (`checks.infrastructure`) | forwarded header trust の proxy replace 前提、`assets.external_fetch_allow_private_networks` (`WARN`) | 実行しない |
 | `check_screenshot_flag` (`checks.infrastructure`) | `assets.screenshot_enabled` が `False` であること (`WARN`) | 実行しない |
 
 「実行しない」の check は `is_prod=False` のとき `[]` を返します。module は

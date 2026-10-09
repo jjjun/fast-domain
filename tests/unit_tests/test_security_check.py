@@ -39,6 +39,7 @@ from fast_domain.security_check.checks.infrastructure import (
     check_docker_auto_start_flags,
     check_docs_disabled,
     check_screenshot_flag,
+    check_sensitive_network_flags,
 )
 from fast_domain.security_check.checks.repom import (
     check_pgadmin,
@@ -105,6 +106,85 @@ def test_auth_checks_reuse_production_safety_validation(monkeypatch, set_auth_co
 
     assert results[0].status == "FAIL"
     assert "secret_key" in results[0].detail
+
+
+@pytest.mark.parametrize(
+    ("auth", "label"),
+    [
+        pytest.param(
+            AuthConfig(
+                enable=True,
+                secret_key="a-production-test-secret-that-is-long-enough",
+                enable_cookie=True,
+                cookie_secure=True,
+                csrf_enabled=False,
+            ),
+            "auth.csrf_enabled is True for cookie authentication",
+            id="csrf-disabled",
+        ),
+        pytest.param(
+            AuthConfig(enable=True, secret_key="   "),
+            "auth.secret_key is configured",
+            id="blank-secret",
+        ),
+        pytest.param(
+            AuthConfig(enable=True, secret_key="short"),
+            "auth.secret_key is at least 32 bytes for HS* algorithms",
+            id="short-secret",
+        ),
+        pytest.param(
+            AuthConfig(
+                enable=True,
+                secret_key="a-production-test-secret-that-is-long-enough",
+                access_token_audience=[],
+            ),
+            "auth mount audiences are non-empty",
+            id="empty-audience",
+        ),
+        pytest.param(
+            AuthConfig(
+                enable=True,
+                secret_key="a-production-test-secret-that-is-long-enough",
+                enable_cookie=True,
+                cookie_secure=True,
+                cookie_httponly=False,
+            ),
+            "auth.cookie_httponly is True for cookie authentication",
+            id="httponly-disabled",
+        ),
+    ],
+)
+def test_auth_flags_fail_for_new_validation_codes(auth, label, set_auth_config):
+    set_auth_config(auth)
+
+    results = check_auth_flags(_context())
+
+    assert next(result for result in results if result.label == label).status == "FAIL"
+
+
+def test_sensitive_network_flags_warn_for_risky_production_settings(monkeypatch):
+    config = SimpleNamespace(
+        auth=AuthConfig(
+            enable=True,
+            secret_key="a-production-test-secret-that-is-long-enough",
+            csrf_trust_forwarded_origin=True,
+            login_rate_limit_trust_forwarded_for=True,
+        ),
+        assets=AssetConfig(external_fetch_allow_private_networks=True),
+    )
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.infrastructure.fast_domain_config",
+        config,
+    )
+
+    results = check_sensitive_network_flags(_context())
+
+    assert len(results) == 3
+    assert all(result.status == "WARN" for result in results)
+    assert "replace, not append" in results[0].detail
+    assert "replace, not append" in results[1].detail
+    assert "private network addresses" in results[2].detail
+    assert check_sensitive_network_flags(_context(is_prod=False)) == []
 
 
 def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch, set_auth_config):
@@ -761,5 +841,5 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
         for result in check(_context(is_prod=False))
     }
 
-    assert get_builtin_security_checks()
+    assert len(get_builtin_security_checks()) == 14
     assert labels == {"auth production safety", "auth key files", "auth tenant mount isolation"}

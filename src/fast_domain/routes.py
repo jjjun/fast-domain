@@ -73,7 +73,7 @@ def discover_routers() -> RouterTuple:
     # sys.modules からインポート済みのモジュールを取得
     for package_name in router_paths:
         for module_name in list(sys.modules.keys()):
-            if not module_name.startswith(package_name):
+            if module_name != package_name and not module_name.startswith(package_name + "."):
                 continue
 
             module = sys.modules[module_name]

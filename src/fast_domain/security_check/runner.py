@@ -23,6 +23,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_docker_auto_start_flags,
         check_docs_disabled,
         check_screenshot_flag,
+        check_sensitive_network_flags,
     )
     from fast_domain.security_check.checks.repom import (
         check_pgadmin,
@@ -44,6 +45,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_docker_auto_start_flags,
         check_docs_disabled,
         check_auth_flags,
+        check_sensitive_network_flags,
         check_screenshot_flag,
     )
 

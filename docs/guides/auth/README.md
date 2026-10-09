@@ -267,12 +267,15 @@ def hook_config(config):
 `csrf_trust_forwarded_origin` is off by default. Enable it only behind a
 trusted reverse proxy that removes client-supplied `Forwarded`,
 `X-Forwarded-Proto`, and `X-Forwarded-Host` headers before adding its own.
+In production, the security check warns when this option is enabled. The proxy
+must replace these headers, not append client-supplied values.
 
 `config.auth.csrf_enabled` (default `True`) is read only by
 `CookieCSRFMiddleware`. Setting it to `False` stops the middleware from
 requiring a trusted origin and token on unsafe cookie requests; login and
 `GET /auth/csrf` still return tokens. Leave it on for any deployment that
 accepts auth cookies from browsers.
+Production startup rejects this setting when cookie authentication is enabled.
 
 `CookieCSRFMiddleware` runs before dependency resolution, so it cannot know
 which mount will authenticate the request. It first resolves the mount from the
@@ -443,6 +446,9 @@ production coordination mechanism.
 By default, rate limiting uses `request.client.host`. Set
 `config.auth.login_rate_limit_trust_forwarded_for=True` only when the app is
 behind a trusted proxy that sanitizes `X-Forwarded-For`.
+The production security check warns when this option is enabled. The proxy must
+replace `X-Forwarded-For`, not append the client-supplied value; for example,
+nginx `$proxy_add_x_forwarded_for` appends it.
 If no client host is available, only the email counter is used for that request;
 IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
@@ -909,8 +915,9 @@ def hook_config(config):
 Fast-domain rejects startup in every environment when an enabled HS* algorithm
 has no secret or uses `CHANGE_THIS_SECRET_KEY`, an enabled RS* algorithm lacks
 either key or the `secret_key` required by the FastAPI Users manager base
-class, or both Bearer and Cookie transports are disabled. It also rejects
-`admin123` as an admin password in every environment.
+class, an HS* secret is shorter than 32 UTF-8 bytes, an effective auth mount
+audience is empty, or both Bearer and Cookie transports are disabled. It also
+rejects `admin123` as an admin password in every environment.
 
 Public registration is disabled by default, cookies are secure by default, and
 login rate limiting is enabled by default. For local HTTP development, set
@@ -953,12 +960,15 @@ startup in `configure_auth()`; it does not re-run on every request.
 Required production settings:
 
 - for HS* algorithms, `config.auth.secret_key` must be set and must not be
-  `CHANGE_THIS_SECRET_KEY`
+  `CHANGE_THIS_SECRET_KEY`, and must be at least 32 UTF-8 bytes
 - for RS* algorithms, `config.auth.private_key` and `config.auth.public_key`
   must be set, and `config.auth.secret_key` is still required (and must not be
   `CHANGE_THIS_SECRET_KEY`) as the HMAC secret required by the FastAPI Users
   manager base class
 - if cookie auth is enabled, `config.auth.cookie_secure` must be `True`
+- if cookie auth is enabled, `config.auth.cookie_httponly` and
+  `config.auth.csrf_enabled` must be `True`
+- every auth mount must have a non-empty effective `access_token_audience`
 - regardless of environment, `config.auth.cookie_samesite="none"` requires
   `config.auth.cookie_secure=True`
 - public registration requires explicit opt-in:

@@ -19,13 +19,21 @@ def test_sensitive_http_feature_requires_auth(feature: str):
 
 def test_sensitive_http_feature_accepts_working_auth():
     config = FastDomainConfig(
-        auth=AuthConfig(enable=True, secret_key="test-auth-secret"),
+        auth=AuthConfig(enable=True, secret_key="test-auth-secret-that-is-at-least-32-bytes"),
     )
     config.ai.enable = True
     config.tasks.enable = True
     config.errorlog.enable = True
 
     config.validate_http_security()
+
+
+def test_info_feature_requires_auth():
+    config = FastDomainConfig()
+    config.info.enable = True
+
+    with pytest.raises(RuntimeError, match="Authentication must be enabled"):
+        config.validate_http_security()
 
 
 def test_application_assembly_rejects_sensitive_feature_without_auth(monkeypatch):

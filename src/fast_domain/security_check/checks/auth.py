@@ -21,6 +21,29 @@ AUTH_FLAGS_LABEL = "auth flags"
 AUTH_KEY_FILES_LABEL = "auth key files"
 AUTH_TENANT_MOUNTS_LABEL = "auth tenant mount isolation"
 
+AUTH_VALIDATION_FAILURES = {
+    "csrf_disabled_with_cookie_auth": (
+        "auth.csrf_enabled is True for cookie authentication",
+        "Production cookie authentication requires CSRF protection.",
+    ),
+    "secret_key_required": (
+        "auth.secret_key is configured",
+        "Set a non-blank project-specific config.auth.secret_key.",
+    ),
+    "secret_key_too_short": (
+        "auth.secret_key is at least 32 bytes for HS* algorithms",
+        "HS* JWT algorithms require a config.auth.secret_key of at least 32 bytes.",
+    ),
+    "access_token_audience_empty": (
+        "auth mount audiences are non-empty",
+        "Every auth mount must have a non-empty effective access token audience.",
+    ),
+    "cookie_httponly_disabled_in_production": (
+        "auth.cookie_httponly is True for cookie authentication",
+        "Production cookie authentication requires HttpOnly cookies.",
+    ),
+}
+
 
 def _production_safety_error(
     exec_env: str | None, auth: AuthConfig | None = None
@@ -78,6 +101,10 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
         results.append(pass_result("auth.cookie_secure is True"))
     else:
         results.append(fail_result("auth.cookie_secure is True"))
+
+    for code, (label, detail) in AUTH_VALIDATION_FAILURES.items():
+        if code in codes:
+            results.append(fail_result(label, detail))
 
     if not auth.allow_user_registration:
         results.append(pass_result("allow_user_registration is False"))

@@ -64,3 +64,43 @@ def check_screenshot_flag(ctx: SecurityCheckContext) -> list[SecurityCheckResult
             "Confirm production screenshot support is intentional.",
         )
     ]
+
+
+def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    if not ctx.is_prod:
+        return []
+
+    config = fast_domain_config
+    forwarded_header_checks = (
+        (
+            "csrf_trust_forwarded_origin is disabled",
+            config.auth.csrf_trust_forwarded_origin,
+            "A trusted proxy must replace, not append, Forwarded, "
+            "X-Forwarded-Proto, and X-Forwarded-Host before forwarding requests.",
+        ),
+        (
+            "login_rate_limit_trust_forwarded_for is disabled",
+            config.auth.login_rate_limit_trust_forwarded_for,
+            "A trusted proxy must replace, not append, X-Forwarded-For before "
+            "forwarding requests; nginx $proxy_add_x_forwarded_for appends client input.",
+        ),
+    )
+    results: list[SecurityCheckResult] = []
+    for label, enabled, detail in forwarded_header_checks:
+        if enabled:
+            results.append(warn_result(label, detail))
+        else:
+            results.append(pass_result(label))
+
+    asset_label = "assets.external_fetch_allow_private_networks is disabled"
+    if config.assets.external_fetch_allow_private_networks:
+        results.append(
+            warn_result(
+                asset_label,
+                "External asset fetches can access private network addresses; "
+                "enable this only when intentional.",
+            )
+        )
+    else:
+        results.append(pass_result(asset_label))
+    return results

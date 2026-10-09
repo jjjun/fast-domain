@@ -169,6 +169,11 @@ Leave `config.auth.csrf_trust_forwarded_origin=False` unless the application is
 behind a trusted proxy which strips inbound forwarding headers and sets
 `Forwarded` or `X-Forwarded-Proto` plus `X-Forwarded-Host` itself. Always use
 HTTPS and keep `config.auth.cookie_secure=True` for production cookie auth.
+The proxy must replace these headers, not append client-supplied values. The
+same rule applies to `X-Forwarded-For` when
+`config.auth.login_rate_limit_trust_forwarded_for=True`; nginx
+`$proxy_add_x_forwarded_for` appends client input. The production security
+check warns when either forwarded-header trust option is enabled.
 
 ## Related Security Settings
 
@@ -176,8 +181,13 @@ For authenticated deployments, also review:
 
 - `config.auth.secret_key`
 - `config.auth.cookie_secure`
+- `config.auth.cookie_httponly`
+- `config.auth.csrf_enabled`
+- `config.auth.csrf_trust_forwarded_origin`
+- `config.auth.login_rate_limit_trust_forwarded_for`
 - `config.auth.allow_user_registration`
 - `config.auth.allow_user_registration_in_production`
+- `config.assets.external_fetch_allow_private_networks`
 
 See [Auth Guide](./auth/README.md) for the production auth baseline.
 
@@ -187,6 +197,7 @@ environment, not only when `config.exec_env` is set to a production value:
 - AI MCP (`config.ai.enable`)
 - task administration (`config.tasks.enable`)
 - error-log tools (`config.errorlog.enable`)
+- runtime information (`config.info.enable`)
 
 Application assembly rejects these features if authentication is disabled,
 missing JWT key material, or has no enabled transport. Do not use

@@ -471,7 +471,7 @@ class TestAccessTokenContract:
             auth_client_factory,
             test_config,
             {
-                "secret_key": "hs-test-secret",
+                "secret_key": "hs-test-secret-that-is-at-least-32-bytes",
                 "algorithm": "HS256",
             },
         )
