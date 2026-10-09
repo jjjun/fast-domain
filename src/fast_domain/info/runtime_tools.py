@@ -17,15 +17,23 @@ from fast_domain.egress.proxy import redact_proxy_url
 from fast_domain.egress.subprocess_env import build_subprocess_env
 from fast_domain.info import cache
 from fast_domain.info.models import RuntimeToolInfo, YoutubeDownloadInfo
+from fast_domain.redaction import redact_sensitive_text
 
 YT_DLP_STALE_VERSION_DAYS = 90
 FFMPEG_MINIMUM_VERSION: tuple[int, ...] | None = (6, 1, 1)
 NODE_MINIMUM_VERSION: tuple[int, ...] = (22, 0, 0)
 YT_DLP_PLUGIN_LOAD_LOCK = threading.Lock()
+_ABSOLUTE_PATH_PATTERN = re.compile(r"(?<![\w:])(?:[A-Za-z]:[\\/]|\\\\|/)[^\r\n\t\"'<>|]+")
 
 
 def _first_output_line(text: str) -> str:
     return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
+
+def _sanitize_tool_output(text: str) -> str:
+    line = _first_output_line(text)
+    line = redact_sensitive_text(line)
+    return _ABSOLUTE_PATH_PATTERN.sub("[PATH]", line)[:256]
 
 
 def _is_in_project_env(resolved_path: str) -> bool:
@@ -95,7 +103,7 @@ def _collect_runtime_tool_info(
             None,
             False,
             "missing",
-            error=f"Binary not found: {executable_binary}",
+            error="FileNotFoundError",
         )
     in_project_env = _is_in_project_env(resolved_path)
     try:
@@ -125,15 +133,16 @@ def _collect_runtime_tool_info(
             False,
             "unavailable",
             in_project_env=in_project_env,
-            error=str(exc),
+            error=type(exc).__name__,
         )
-    output = _first_output_line(completed.stdout) or _first_output_line(
+    output = _sanitize_tool_output(completed.stdout) or _sanitize_tool_output(
         completed.stderr
     )
     normalized_version = _normalized_version_text(output, name=name)
     detected_version = _version_from_output(output, name=name)
     age = yt_dlp_version_age_days(output) if name == "yt-dlp" else None
     if completed.returncode != 0:
+        stderr_line = _sanitize_tool_output(completed.stderr)
         return RuntimeToolInfo(
             name,
             configured_binary,
@@ -141,11 +150,10 @@ def _collect_runtime_tool_info(
             False,
             "unavailable",
             in_project_env,
-            output,
-            normalized_version,
-            age,
-            error=output
-            or f"Version check failed with exit code {completed.returncode}",
+            "",
+            None,
+            None,
+            error=stderr_line or f"SubprocessError({completed.returncode})",
         )
     minimum_version_text = (
         ".".join(map(str, minimum_version)) if minimum_version else None

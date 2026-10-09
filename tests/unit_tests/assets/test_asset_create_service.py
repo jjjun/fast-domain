@@ -84,7 +84,7 @@ async def test_create_asset_requires_session():
         await service.create_asset("link", url="https://example.com")
 
 
-async def test_create_asset_wraps_value_error_as_validation_error(monkeypatch: pytest.MonkeyPatch):
+async def test_create_asset_wraps_unexpected_value_error_as_service_error(monkeypatch: pytest.MonkeyPatch):
     service = AssetCreateService(session=Mock())
     strategy = Mock()
     strategy.create_asset = AsyncMock(side_effect=ValueError("broken input"))
@@ -93,8 +93,10 @@ async def test_create_asset_wraps_value_error_as_validation_error(monkeypatch: p
         lambda asset_type: strategy,
     )
 
-    with pytest.raises(ValidationError, match="broken input"):
+    with pytest.raises(ServiceError, match="Failed to create link asset") as raised:
         await service.create_asset("link", url="https://example.com", source="unit")
+
+    assert isinstance(raised.value.__cause__, ValueError)
 
 
 async def test_create_asset_enqueues_verification_after_create(monkeypatch: pytest.MonkeyPatch):

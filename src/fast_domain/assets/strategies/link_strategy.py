@@ -17,6 +17,7 @@ from fast_domain.assets.models.asset_item_link import (
     VALID_LINK_TYPES,
     AssetItemLinkModel,
 )
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
@@ -28,7 +29,7 @@ from fast_domain.egress.url_guard import (
     UnsafeExternalUrlError,
     validate_external_fetch_url_async,
 )
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.exceptions import DuplicateResourceError, ValidationError
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -133,7 +134,7 @@ class LinkStrategy(AssetTypeStrategy):
 
             if isinstance(exc, (ValidationError, DuplicateResourceError)):
                 raise
-            raise ServiceError(f"Failed to create Link asset: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to create link asset", exc)
 
     def validate_create(self, data: Dict[str, Any]) -> None:
         if not data.get("title") or not data["title"].strip():

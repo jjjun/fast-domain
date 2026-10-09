@@ -8,6 +8,7 @@ from fast_domain.assets.repositories.asset_item import (
     AssetItemRepository,
 )
 from fast_domain.assets.serializers import serialize_asset_item
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.exceptions import (
     DuplicateResourceError,
@@ -146,4 +147,4 @@ class AssetItemService:
             await self.session.rollback()
             if isinstance(exc, (ResourceNotFoundError, DuplicateResourceError, ServiceError)):
                 raise
-            raise ServiceError(f"Failed to update asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to update asset", exc)

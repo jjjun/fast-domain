@@ -19,6 +19,7 @@ from fast_domain.assets.models.asset_item import (
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_source import normalize_asset_source
 from fast_domain.assets.services.asset_title_service import AssetTitleService
@@ -184,7 +185,11 @@ class SyncAssetIngestionService:
                     break
                 if isinstance(exc, httpx.TimeoutException):
                     break
-        raise ServiceError(f"Failed to download image from URL: {last_error}") from last_error
+        if last_error is not None:
+            raise_asset_service_error(
+                __name__, "Failed to download image from URL", last_error
+            )
+        raise ServiceError("Failed to download image from URL")
 
     def _get_with_redirect_guard(
         self,
@@ -401,7 +406,7 @@ class SyncAssetIngestionService:
                     pass
             if isinstance(exc, (ValidationError, DuplicateResourceError, ServiceError)):
                 raise
-            raise ServiceError(f"Failed to ingest image asset: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to ingest image asset", exc)
 
     def _read_image_bytes_from_response(self, response: Any, *, url: str) -> tuple[bytes, str, str]:
         if len(getattr(response, "history", [])) > self.max_redirects:

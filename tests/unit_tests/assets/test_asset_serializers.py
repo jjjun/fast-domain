@@ -91,6 +91,24 @@ def test_serialize_asset_item_includes_deleted_at():
     assert data["verification_status"] == "not_required"
 
 
+def test_serialize_asset_item_hides_legacy_verification_error_details():
+    asset = make_test_asset_item(
+        id=12,
+        title="Legacy failure",
+        type=AssetType.IMAGE,
+        storage_path="assets/general/legacy.png",
+        size_bytes=1,
+        note="",
+        meta={},
+        verification_error="ffprobe failed for /private/storage/legacy.png",
+    )
+
+    data = serialize_asset_item(asset)
+
+    assert data["verification_error"] == "VerificationError"
+    assert "/private/storage" not in data["verification_error"]
+
+
 def test_serialize_asset_item_returns_empty_tags_for_untagged_asset():
     asset = make_test_asset_item(
         id=111,

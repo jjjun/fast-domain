@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import Any, Dict, Optional
 
 from fast_domain.assets.models.asset_item import (
@@ -11,6 +12,8 @@ from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 class ImageStrategy(AssetTypeStrategy):
@@ -72,7 +75,11 @@ class ImageStrategy(AssetTypeStrategy):
                 allowed_formats=fast_domain_config.assets.image_allowed_formats,
             )
         except Exception as exc:
-            raise ValidationError(f"Failed to validate image: {exc}") from exc
+            logger.exception(
+                "Failed to validate uploaded image",
+                exc_info=(type(exc), exc, exc.__traceback__),
+            )
+            raise ValidationError("Failed to validate image") from exc
         prepared["width"] = detected_width if width == 0 else width
         prepared["height"] = detected_height if height == 0 else height
         return prepared

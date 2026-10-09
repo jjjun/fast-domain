@@ -29,6 +29,31 @@ def test_runtime_tool_version_check_uses_allowlisted_environment(monkeypatch):
     assert "HTTP_PROXY" not in environment
 
 
+def test_failed_runtime_tool_probe_sanitizes_stderr(monkeypatch):
+    from fast_domain.info import runtime_tools
+
+    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffprobe")
+    monkeypatch.setattr(
+        runtime_tools.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="failed to read C:\\private\\ffprobe.exe\r\n[SQL: SELECT secret]",
+        ),
+    )
+
+    info = runtime_tools._collect_runtime_tool_info(
+        name="ffprobe",
+        configured_binary="ffprobe",
+    )
+
+    assert info.status == "unavailable"
+    assert "C:\\private" not in info.error
+    assert "SELECT secret" not in info.error
+    assert "[PATH]" in info.error
+
+
 @pytest.fixture(autouse=True)
 def clear_youtube_download_info_cache():
     from fast_domain.info.cache import reset_info_caches

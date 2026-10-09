@@ -30,6 +30,12 @@ def serialize_asset_tag(tag: AssetItemTagModel) -> Dict[str, Any]:
     }
 
 
+def _safe_verification_error(error: str | None) -> str:
+    if not error:
+        return ""
+    return error if error.isidentifier() else "VerificationError"
+
+
 def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
     verification_status = asset.verification_status or AssetVerificationStatus.NOT_REQUIRED
     license_status = asset.license_status or AssetLicenseStatus.UNKNOWN
@@ -48,7 +54,7 @@ def serialize_asset_item(asset: AssetItemModel) -> Dict[str, Any]:
         "deleted_at": asset.deleted_at.isoformat() if asset.deleted_at else None,
         "verification_status": verification_status.value,
         "verified_at": asset.verified_at.isoformat() if asset.verified_at else None,
-        "verification_error": asset.verification_error or "",
+        "verification_error": _safe_verification_error(asset.verification_error),
         "visibility": asset.visibility.value,
         "source": asset.source or "",
         "license_status": license_status.value,

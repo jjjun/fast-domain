@@ -3,6 +3,9 @@ from __future__ import annotations
 import io
 import json
 
+import pytest
+from sqlalchemy.exc import OperationalError
+
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
@@ -261,6 +264,70 @@ def test_update_audio_asset_rejects_invalid_license_status(
     )
 
     assert update_response.status_code == 422
+
+
+def test_update_asset_rejects_title_longer_than_database_column(
+    assets_api_client,
+):
+    response = assets_api_client.patch(
+        "/assets/items/1",
+        json={"title": "x" * 300},
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_asset_internal_error_hides_sql_and_driver_message(
+    assets_api_client,
+    configure_upload_dirs,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    create_response = _post_audio_asset(assets_api_client, title="Before failure")
+    assert create_response.status_code == 200
+    item_id = create_response.json()["item"]["id"]
+    error = OperationalError(
+        "UPDATE asset_items SET title='secret'",
+        {},
+        RuntimeError('connection to server at "10.0.0.5", port 5432 failed'),
+    )
+
+    async def fail_save(self, asset):
+        raise error
+
+    monkeypatch.setattr(AssetItemRepository, "save", fail_save)
+
+    response = assets_api_client.patch(
+        f"/assets/items/{item_id}",
+        json={"title": "safe title"},
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal asset service error"}
+    assert "UPDATE asset_items" not in response.text
+    assert "10.0.0.5" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "filename", "content_type"),
+    [
+        ("/assets/audios", "sample.mp3", "audio/mpeg"),
+        ("/assets/videos", "sample.mp4", "video/mp4"),
+        ("/assets/images", "sample.png", "image/png"),
+    ],
+)
+def test_create_asset_rejects_long_multipart_title(
+    assets_api_client,
+    path,
+    filename,
+    content_type,
+):
+    response = assets_api_client.post(
+        path,
+        data={"title": "x" * 300},
+        files={"file": (filename, b"file bytes", content_type)},
+    )
+
+    assert response.status_code == 422
 
 
 def test_create_audio_asset_generates_title_from_filename(

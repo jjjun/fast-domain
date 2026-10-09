@@ -141,9 +141,14 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
                 diff_metadata=diff_metadata,
             )
         except Exception as exc:
-            logger.warning("Asset verification failed for asset_id=%s: %s", asset_id, exc)
+            error = type(exc).__name__
+            logger.warning(
+                "Asset verification failed for asset_id=%s error_type=%s",
+                asset_id,
+                error,
+            )
             asset.verification_status = AssetVerificationStatus.VERIFICATION_FAILED
-            asset.verification_error = str(exc)
+            asset.verification_error = error
             mark_retry_failure(
                 asset,
                 attempted_at_attr="verification_attempted_at",
@@ -154,7 +159,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
                     asset_item_id=asset.id,
                     status=AssetVerificationStatus.VERIFICATION_FAILED.value,
                     source=source,
-                    message=str(exc),
+                    message=error,
                     client_metadata=self._build_client_metadata(asset),
                     verified_metadata={},
                     diff_metadata={},
@@ -168,7 +173,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
                 updated_fields=[],
                 verified_metadata={},
                 diff_metadata={},
-                error=str(exc),
+                error=error,
             )
 
     def verify_assets(
@@ -294,7 +299,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
 
     def _run_ffprobe(self, file_path: Path) -> dict[str, Any]:
         if not file_path.exists():
-            raise ValidationError(f"Stored file not found: {file_path}")
+            raise ValidationError("Stored file not found")
 
         command = [
             fast_domain_config.assets.verification_ffprobe_binary,
@@ -373,7 +378,12 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             )
         if returncode != 0:
             stderr_message = stderr.decode("utf-8", errors="replace").strip()
-            raise ValidationError(stderr_message or "ffprobe failed")
+            first_line = stderr_message.splitlines()[0] if stderr_message else ""
+            safe_line = first_line.replace(str(file_path), "[stored file]")
+            resolved_path = str(file_path.resolve())
+            if resolved_path != str(file_path):
+                safe_line = safe_line.replace(resolved_path, "[stored file]")
+            raise ValidationError(safe_line[:256] or "ffprobe failed")
 
         try:
             return json.loads(stdout.decode("utf-8", errors="replace") or "{}")

@@ -4,7 +4,7 @@ import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from repom import NulByteError
 from repom.database import get_async_db_session
@@ -27,6 +27,7 @@ from fast_domain.exceptions import (
     ExternalAPIError,
     ExternalAPIPaymentRequiredError,
     ResourceNotFoundError,
+    ServiceError,
     ServiceUnavailableError,
     ValidationError,
 )
@@ -197,6 +198,26 @@ def test_raise_http_from_service_exception_reraises_nul_byte_error():
         raise_http_from_service_exception(error)
 
     assert raised.value is error
+
+
+def test_raise_http_from_service_exception_hides_unmapped_service_error_details():
+    error = ServiceError("[SQL: SELECT secret] /abs/path")
+
+    with pytest.raises(HTTPException) as raised:
+        raise_http_from_service_exception(error)
+
+    assert raised.value.status_code == 500
+    assert raised.value.detail == "Internal asset service error"
+    assert "SELECT secret" not in raised.value.detail
+    assert "/abs/path" not in raised.value.detail
+
+
+def test_raise_http_from_service_exception_preserves_authored_value_error():
+    with pytest.raises(HTTPException) as raised:
+        raise_http_from_service_exception(ValueError("URL host is blocked: example.com"))
+
+    assert raised.value.status_code == 400
+    assert raised.value.detail == "URL host is blocked: example.com"
 
 
 def test_register_exception_handlers_accepts_project_specific_mapping():

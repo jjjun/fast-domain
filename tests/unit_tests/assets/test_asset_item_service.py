@@ -13,7 +13,11 @@ from fast_domain.assets.repositories.asset_item import (
     AssetItemFilterParams,
     AssetItemRepository,
 )
-from fast_domain.assets.schemas.asset_item import AssetItemUpdate
+from fast_domain.assets.schemas.asset_item import (
+    AssetItemLinkCreate,
+    AssetItemUpdate,
+    AssetItemYoutubeCreate,
+)
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.exceptions import ResourceNotFoundError, ServiceError
 from tests.fixtures.assets import make_test_asset_item
@@ -303,6 +307,50 @@ async def test_update_asset_requires_session():
 
     with pytest.raises(ServiceError):
         await service.update_asset(10, AssetItemUpdate())
+
+
+async def test_update_asset_wraps_database_failure_with_safe_message():
+    service, asset_repo, session = _build_service()
+    asset = make_test_asset_item(
+        id=10,
+        title="Old title",
+        type=AssetType.IMAGE,
+        identity_type="content_hash",
+        identity_key="image-key",
+        storage_path="assets/general/image.png",
+        size_bytes=1,
+        note="",
+    )
+    asset_repo.get_by_id.return_value = asset
+    error = RuntimeError("[SQL: UPDATE asset_items] /abs/path")
+    asset_repo.save.side_effect = error
+
+    with pytest.raises(ServiceError) as raised:
+        await service.update_asset(10, AssetItemUpdate(title="Updated title"))
+
+    assert str(raised.value) == "Failed to update asset"
+    assert raised.value.__cause__ is error
+    assert "SELECT" not in str(raised.value)
+    assert "/abs/path" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        lambda: AssetItemUpdate(title="x" * 256),
+        lambda: AssetItemUpdate(license_url="x" * 513),
+        lambda: AssetItemYoutubeCreate(title="x" * 256, youtube_url="https://youtu.be/a"),
+        lambda: AssetItemYoutubeCreate(title="ok", youtube_url="x" * 256),
+        lambda: AssetItemLinkCreate(title="x" * 256, url="https://example.com"),
+        lambda: AssetItemLinkCreate(title="ok", site_name="x" * 256, url="https://example.com"),
+        lambda: AssetItemLinkCreate(title="ok", url="https://example.com", link_type="x" * 51),
+        lambda: AssetItemLinkCreate(title="ok", url="https://example.com/" + "x" * 2049),
+        lambda: AssetItemLinkCreate(title="ok", url="https://example.com/" + "x" * 510),
+    ],
+)
+def test_asset_create_and_update_schemas_bound_database_strings(payload):
+    with pytest.raises(PydanticValidationError):
+        payload()
 
 
 def test_asset_update_schema_rejects_type_specific_fields():

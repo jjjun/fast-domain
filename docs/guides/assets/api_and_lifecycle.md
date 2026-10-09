@@ -123,6 +123,20 @@ on the thumbnail, screenshot, and download endpoints a configured value without
 `no-cache` / `no-store` is replaced by `private, no-cache`, so clients
 revalidate those mutable files.
 
+### Errors
+
+Request fields backed by bounded database columns are length-validated before
+service work. Asset titles and site names are limited to 255 characters,
+`license_url` to 512, and link URLs to 2048 characters; a link URL whose
+normalized identity key exceeds 512 characters is also rejected with `422`.
+
+The assets API preserves messages for authored validation, not-found, duplicate,
+and file-service errors. An unexpected `ServiceError` returns
+`{"detail": "Internal asset service error"}`. The underlying exception is
+logged for operators and is not included in the response. Asset
+`verification_error` fields contain only the exception class name; they do not
+include ffprobe stderr or storage paths.
+
 ## YouTube Download Lifecycle
 
 `PATCH /assets/youtubes/{item_id}/download` only updates download settings.

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
-from fast_domain.exceptions import ServiceError
+from fast_domain.assets.service_errors import raise_asset_service_error
 
 
 class AsyncAssetDeleteService:
@@ -39,4 +39,4 @@ class AsyncAssetDeleteService:
             return asset
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to soft delete asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to soft delete asset", exc)

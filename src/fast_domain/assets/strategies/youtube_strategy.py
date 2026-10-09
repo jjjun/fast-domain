@@ -17,6 +17,7 @@ from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
     YoutubeDownloadMode,
 )
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
@@ -28,7 +29,7 @@ from fast_domain.egress.url_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.exceptions import DuplicateResourceError, ValidationError
 
 
 class YoutubeStrategy(AssetTypeStrategy):
@@ -123,7 +124,7 @@ class YoutubeStrategy(AssetTypeStrategy):
 
             if isinstance(exc, (ValidationError, DuplicateResourceError)):
                 raise
-            raise ServiceError(f"Failed to create YouTube asset: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to create YouTube asset", exc)
 
     def validate_create(self, data: Dict[str, Any]) -> None:
         title = data.get("title", "").strip()

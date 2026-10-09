@@ -66,16 +66,16 @@ def collect_file_descriptor_info() -> FileDescriptorInfo:
             else:
                 open_handle_count = value
         except psutil.Error as exc:
-            errors.append(f"{label} unavailable: {exc}")
+            errors.append(f"{label} unavailable: {type(exc).__name__}")
     try:
         fd_limit_soft, fd_limit_hard = _process_fd_limits(process)
     except psutil.Error as exc:
-        errors.append(f"fd limit unavailable: {exc}")
+        errors.append(f"fd limit unavailable: {type(exc).__name__}")
     try:
         connections = process.net_connections(kind="inet")
     except psutil.Error as exc:
         connections = []
-        errors.append(f"net_connections unavailable: {exc}")
+        errors.append(f"net_connections unavailable: {type(exc).__name__}")
     by_status: dict[str, int] = {}
     by_protocol: dict[str, int] = {}
     by_port: dict[str, int] = {}

@@ -9,8 +9,9 @@ from repom.diagnostics.database_info import (
     collect_database_info_async,
     collect_database_info_sync,
     format_size,
+    short_lived_postgres_engine,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain import get_fast_domain_logger
@@ -39,15 +40,64 @@ def _collect_directory_stats(path_str: str) -> tuple[int, int]:
 
 
 def _collect_database_info_sync() -> DatabaseInfo:
-    return collect_database_info_sync()
+    from repom.config import config as repom_config
+
+    if repom_config.db_type != "postgres":
+        return collect_database_info_sync()
+
+    target = str(repom_config.postgres_db or repom_config.db_name)
+    try:
+        with short_lived_postgres_engine(repom_config) as engine:
+            with engine.connect() as connection:
+                size_bytes = int(
+                    connection.execute(
+                        text("SELECT pg_database_size(current_database())")
+                    ).scalar_one()
+                )
+    except Exception as exc:
+        return DatabaseInfo(
+            backend="postgres",
+            target=target,
+            size_bytes=None,
+            size_text="N/A",
+            status="unavailable",
+            error=type(exc).__name__,
+        )
+
+    return DatabaseInfo(
+        backend="postgres",
+        target=target,
+        size_bytes=size_bytes,
+        size_text=format_size(size_bytes),
+        status="ok",
+    )
+
+
+class _DatabaseProbeSession:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+        self.error_type: str | None = None
+
+    async def execute(self, *args, **kwargs):
+        try:
+            return await self.session.execute(*args, **kwargs)
+        except Exception as exc:
+            self.error_type = type(exc).__name__
+            raise
 
 
 async def _collect_database_info_async(
     session: AsyncSession | None, *, include_database_size: bool = False
 ) -> DatabaseInfo:
-    return await collect_database_info_async(
-        session, include_database_size=include_database_size
+    probe_session = _DatabaseProbeSession(session) if session is not None else None
+    info = await collect_database_info_async(
+        probe_session, include_database_size=include_database_size
     )
+    if info.backend == "postgres" and info.status == "unavailable" and info.error:
+        info.error = (
+            probe_session.error_type if probe_session is not None else None
+        ) or "DatabaseError"
+    return info
 
 
 def _empty_asset_info(

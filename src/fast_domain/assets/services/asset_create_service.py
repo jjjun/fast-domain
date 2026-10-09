@@ -20,6 +20,7 @@ from fast_domain.assets.models.asset_item_youtube import (
 )
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.serializers import serialize_asset_item
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.services.asset_source import normalize_asset_source
 from fast_domain.assets.services.asset_title_service import AssetTitleService
@@ -62,12 +63,12 @@ class AssetCreateService:
             return asset
         except NulByteError:
             raise
-        except ValueError as exc:
-            raise ValidationError(str(exc)) from exc
         except (FileServiceError, ValidationError, DuplicateResourceError, ServiceError):
             raise
         except Exception as exc:
-            raise ServiceError(f"Failed to create {asset_type} asset: {exc}") from exc
+            raise_asset_service_error(
+                __name__, f"Failed to create {asset_type} asset", exc
+            )
 
     async def create_asset_detail(self, asset_type: str, **kwargs: Any) -> dict[str, Any]:
         asset = await self.create_asset(asset_type, **kwargs)
@@ -564,9 +565,13 @@ class AssetCreateService:
                     file_upload_service.delete_file(file_path)
                 except Exception:
                     pass
-            if isinstance(exc, (ValidationError, DuplicateResourceError)):
+            if isinstance(
+                exc, (FileServiceError, ValidationError, DuplicateResourceError)
+            ):
                 raise
-            raise ServiceError(f"Failed to create {asset_type.value} asset: {exc}") from exc
+            raise_asset_service_error(
+                __name__, f"Failed to create {asset_type.value} asset", exc
+            )
         finally:
             await file_upload_service.discard_staged_upload(staged)
 

@@ -15,6 +15,7 @@ from fast_domain.assets.services.asset_link_lifecycle import (
     score_asset_link,
 )
 from fast_domain.exceptions import ServiceError
+from fast_domain.redaction import redact_url_userinfo
 
 AssetIngestor = Callable[[str], Any]
 AssetLinkFactory = Callable[[int, int, Any, str], Any]
@@ -256,7 +257,12 @@ def _set_status_if_changed(record: Any, status: str, set_status: StatusSetter) -
 
 
 def _ingest_error_label(label: str, source_url: str) -> str:
-    host = urlsplit(source_url).netloc
+    safe_url = redact_url_userinfo(
+        source_url,
+        replacement="REDACTED",
+        preserve_username=False,
+    )
+    host = urlsplit(safe_url).hostname or ""
     if not host:
         return label
     return f"{label}, url_host={host}"

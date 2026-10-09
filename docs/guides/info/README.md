@@ -57,6 +57,7 @@ admin 専用 endpoint です。
   - `size_bytes`
   - `size_text`
   - `status`
+  - `error`
 - `assets`
   - `enabled`
   - `upload_root`
@@ -68,7 +69,15 @@ admin 専用 endpoint です。
     - `enabled`
     - `status`
     - `tools`
+      - `error`
   - `status`
+  - `error`
+
+`database.error`, `assets.error`, and `youtube_download.tools[].error` are
+diagnostic fields. Exception-backed values contain the exception class name;
+subprocess failures may contain the first stderr line after credential and
+absolute-path redaction. These fields do not return raw driver messages, SQL,
+or filesystem paths.
 
 `assets.filesystem_cache_refresh_at` は assets upload root の filesystem 集計 cache が次に更新される予定時刻です。UTC の ISO 8601 文字列で返ります。
 
@@ -134,6 +143,9 @@ Main response fields:
 - `connections_by_local_port`
 - `status`
 - `error`
+
+`error` contains diagnostic labels and exception class names only; it does not
+include raw process exception text or filesystem paths.
 
 Use this endpoint during socket/fd pressure incidents to distinguish
 `ESTABLISHED`, `TIME_WAIT`, `LISTEN`, and other connection states for the

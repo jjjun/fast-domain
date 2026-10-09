@@ -48,6 +48,21 @@ def test_capture_registers_context_websocket_guard_and_disables_javascript_by_de
     web_socket.connect_to_server.assert_not_called()
 
 
+def test_capture_logs_redacted_url_userinfo(monkeypatch, caplog):
+    client = PlaywrightScreenshotCaptureClient()
+    browser = _FakeBrowser()
+    monkeypatch.setattr(client, "_validate_url", lambda url: url)
+    browser.context.page.goto.side_effect = RuntimeError("navigation failed")
+
+    assert (
+        client.capture_with_browser("https://user:secret@example.com/private", browser)
+        is None
+    )
+
+    assert "secret" not in caplog.text
+    assert "user:[REDACTED]@example.com/private" in caplog.text
+
+
 def test_chromium_network_hardening_disables_webrtc_quic_and_direct_udp():
     assert "--disable-quic" in _CHROMIUM_NETWORK_HARDENING_ARGS
     assert "--disable-webrtc" in _CHROMIUM_NETWORK_HARDENING_ARGS

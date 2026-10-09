@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import io
 import subprocess
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from fast_domain.assets.models.asset_item import AssetType, AssetVerificationStatus
 from fast_domain.assets.services.asset_verification_service import (
     AssetVerificationResult,
     AssetVerificationService,
@@ -144,6 +146,59 @@ def test_run_ffprobe_truncates_stderr_in_error(monkeypatch, tmp_path):
 
     assert len(str(error.value)) <= 32
     assert str(error.value).startswith("ffprobe failed:")
+
+
+def test_run_ffprobe_strips_file_path_from_stderr(monkeypatch, tmp_path):
+    from fast_domain.assets.services import asset_verification_service
+
+    file_path = tmp_path / "media.mp4"
+    file_path.write_bytes(b"media")
+    process = FakeFFprobeProcess(
+        stderr=f"Invalid data in file {file_path}\nsecond diagnostic".encode(),
+        returncode=1,
+    )
+
+    with patch.object(
+        asset_verification_service.subprocess,
+        "Popen",
+        return_value=process,
+    ):
+        with pytest.raises(ValidationError) as error:
+            AssetVerificationService(session=MagicMock())._run_ffprobe(file_path)
+
+    assert str(file_path) not in str(error.value)
+    assert "[stored file]" in str(error.value)
+    assert len(str(error.value)) <= 256
+
+
+def test_verify_asset_persists_only_exception_class_in_error(monkeypatch):
+    asset = SimpleNamespace(
+        id=1,
+        type=AssetType.AUDIO,
+        storage_path="assets/general/audio.mp3",
+        audio=SimpleNamespace(duration_ms=100),
+        verification_status=AssetVerificationStatus.PENDING,
+        verification_attempted_at=None,
+        verification_retry_count=0,
+        verification_error="",
+    )
+    asset_repo = MagicMock()
+    asset_repo.get_by_id.return_value = asset
+    session = MagicMock()
+    service = AssetVerificationService(session=session, asset_repo=asset_repo)
+
+    def fail_verification(_asset):
+        raise ValidationError("Stored file not found: C:/private/audio.mp3")
+
+    monkeypatch.setattr(service, "_verify_metadata", fail_verification)
+
+    result = service.verify_asset(1)
+
+    assert result.error == "ValidationError"
+    assert asset.verification_error == "ValidationError"
+    log = session.add.call_args.args[0]
+    assert log.message == "ValidationError"
+    assert "private" not in result.error
 
 
 def test_run_ffprobe_kills_process_on_timeout(monkeypatch, tmp_path):

@@ -59,6 +59,12 @@ unchanged in those wrappers, including `asset_create_service.py`.
 If a route catches `NulByteError` and continues using the same session, it must roll back before further database work.
 A commit that runs in dependency teardown, such as `get_async_db_transaction`, raises after the response has started, so Starlette reports `RuntimeError: Caught handled exception, but response already started` and no 422 is produced. Route authors who need the mapped status must commit inside the handler.
 
+The assets API has an additional mapper in `assets/api/common.py`. It preserves
+messages for mapped validation, not-found, duplicate, file-service, and
+fast-domain-authored `ValueError` cases. Unexpected `ServiceError` instances
+return the fixed detail `Internal asset service error`; service wrappers log
+the original exception and chain it as the cause.
+
 ## Registration
 
 The stock application does not register these handlers. Neither `create_app()`

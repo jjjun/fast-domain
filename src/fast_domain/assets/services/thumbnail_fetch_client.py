@@ -16,6 +16,7 @@ from fast_domain.egress.url_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
+from fast_domain.redaction import redact_url_userinfo
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,11 @@ class YoutubeThumbnailFetchClient:
             )
         except ValueError as exc:
             parsed = urlparse(url)
-            logger.warning("Thumbnail download blocked for host %s: %s", parsed.hostname, exc)
+            logger.warning(
+                "Thumbnail download blocked for host %s: %s",
+                parsed.hostname,
+                redact_url_userinfo(str(exc)),
+            )
             return None
 
         try:
@@ -146,7 +151,7 @@ class YoutubeThumbnailFetchClient:
                     allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
                 )
             except Exception as exc:
-                logger.warning("Thumbnail rejected: %s", exc)
+                logger.warning("Thumbnail rejected: %s", redact_url_userinfo(str(exc)))
                 return None
 
             return image_bytes
@@ -156,5 +161,9 @@ class YoutubeThumbnailFetchClient:
             # YouTube had 404'd.
             raise
         except Exception as exc:
-            logger.debug("Thumbnail download failed for %s: %s", url, exc)
+            logger.debug(
+                "Thumbnail download failed for %s: %s",
+                redact_url_userinfo(url),
+                redact_url_userinfo(str(exc)),
+            )
             return None

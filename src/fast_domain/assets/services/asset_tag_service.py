@@ -8,11 +8,12 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_tag import AssetItemTagRepository
 from fast_domain.assets.serializers import serialize_asset_item, serialize_asset_tag
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.tag_names import (
     normalize_asset_tag_name,
     normalize_asset_tag_names,
 )
-from fast_domain.exceptions import ResourceNotFoundError, ServiceError, ValidationError
+from fast_domain.exceptions import ResourceNotFoundError, ValidationError
 
 
 class AssetTagService:
@@ -75,7 +76,7 @@ class AssetTagService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to update tag {tag_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to update tag", exc)
 
     async def delete_tag(self, tag_id: int) -> Dict[str, Any]:
         try:
@@ -92,7 +93,7 @@ class AssetTagService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to delete tag {tag_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to delete tag", exc)
 
     async def add_tags(
         self,
@@ -145,7 +146,7 @@ class AssetTagService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to add tags to asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to add tags to asset", exc)
 
     async def remove_tag(
         self,
@@ -181,9 +182,7 @@ class AssetTagService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(
-                f"Failed to remove tag {tag_id} from asset {asset_id}: {exc}"
-            ) from exc
+            raise_asset_service_error(__name__, "Failed to remove tag from asset", exc)
 
     async def bulk_remove_tags(
         self,
@@ -268,7 +267,7 @@ class AssetTagService:
             }
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to bulk remove asset tags: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to bulk remove asset tags", exc)
 
     async def set_tags(
         self,
@@ -319,4 +318,4 @@ class AssetTagService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to set tags for asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to set tags for asset", exc)

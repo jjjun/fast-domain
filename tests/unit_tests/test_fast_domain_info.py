@@ -749,6 +749,47 @@ async def test_collect_database_info_async_unsupported_backend_uses_db_url(monke
     assert "Unsupported database backend" in info.error
 
 
+def test_collect_database_info_sync_hides_database_driver_message(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from sqlalchemy.exc import OperationalError
+
+    from fast_domain.info import collectors
+
+    monkeypatch.setattr(
+        "repom.config.config",
+        SimpleNamespace(
+            db_type="postgres",
+            db_name="app_db",
+            postgres_db="",
+            db_url="postgresql+psycopg://user:pass@localhost:5432/app_db",
+            engine_kwargs={},
+        ),
+    )
+    connection = Mock()
+    connection.execute.side_effect = OperationalError(
+        "[SQL: SELECT pg_database_size(current_database())]",
+        {},
+        RuntimeError("connection to 10.0.0.5 failed"),
+    )
+    engine = MagicMock()
+    engine.connect.return_value.__enter__.return_value = connection
+    engine_context = MagicMock()
+    engine_context.__enter__.return_value = engine
+
+    monkeypatch.setattr(
+        collectors,
+        "short_lived_postgres_engine",
+        lambda _config: engine_context,
+    )
+
+    info = collectors._collect_database_info_sync()
+
+    assert info.error == "OperationalError"
+    assert "SELECT secret" not in info.error
+    assert "10.0.0.5" not in info.error
+
+
 async def test_collect_database_info_async_postgres_skips_size_query_by_default(
     monkeypatch,
 ):

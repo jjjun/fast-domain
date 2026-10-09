@@ -12,13 +12,13 @@ from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
+from fast_domain.assets.service_errors import raise_asset_service_error
 from fast_domain.assets.services.file_delete import (
     DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
     DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
     unlink_with_retry,
 )
 from fast_domain.config import config as fast_domain_config
-from fast_domain.exceptions import ServiceError
 
 
 @dataclass
@@ -109,7 +109,7 @@ class AssetPurgeService:
             )
         except Exception as exc:
             self.session.rollback()
-            raise ServiceError(f"Failed to purge asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to purge asset", exc)
 
     def purge_candidates(
         self,

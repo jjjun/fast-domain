@@ -10,7 +10,8 @@ from fast_domain.assets.repositories.asset_item import (
     AssetItemRepository,
     SyncAssetItemRepository,
 )
-from fast_domain.exceptions import ConflictError, ServiceError
+from fast_domain.assets.service_errors import raise_asset_service_error
+from fast_domain.exceptions import ConflictError
 
 
 @dataclass
@@ -60,7 +61,7 @@ class AsyncAssetRestoreService:
             raise
         except Exception as exc:
             await self.session.rollback()
-            raise ServiceError(f"Failed to restore asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to restore asset", exc)
 
 
 class AssetRestoreService:
@@ -99,4 +100,4 @@ class AssetRestoreService:
             raise
         except Exception as exc:
             self.session.rollback()
-            raise ServiceError(f"Failed to restore asset {asset_id}: {exc}") from exc
+            raise_asset_service_error(__name__, "Failed to restore asset", exc)

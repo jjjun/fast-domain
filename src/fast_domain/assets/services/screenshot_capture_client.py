@@ -25,6 +25,7 @@ from fast_domain.egress.url_guard import (
     validate_external_fetch_url,
     validate_external_redirect_url,
 )
+from fast_domain.redaction import redact_url_userinfo
 
 logger = logging.getLogger(__name__)
 
@@ -112,12 +113,20 @@ class PlaywrightScreenshotCaptureClient:
         except RuntimeError as exc:
             if "playwright is not installed" in str(exc):
                 raise
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            logger.warning(
+                "Screenshot capture failed for %s: %s",
+                redact_url_userinfo(url),
+                redact_url_userinfo(str(exc)),
+            )
             return None
         except ImportError:
             raise
         except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            logger.warning(
+                "Screenshot capture failed for %s: %s",
+                redact_url_userinfo(url),
+                redact_url_userinfo(str(exc)),
+            )
             return None
 
     @contextmanager
@@ -155,7 +164,11 @@ class PlaywrightScreenshotCaptureClient:
         except ProxyRequiredError:
             raise
         except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            logger.warning(
+                "Screenshot capture failed for %s: %s",
+                redact_url_userinfo(url),
+                redact_url_userinfo(str(exc)),
+            )
             return None
         finally:
             if context is not None:
@@ -212,7 +225,10 @@ class PlaywrightScreenshotCaptureClient:
         except ProxyRequiredError:
             raise
         except Exception as exc:
-            logger.warning("Shared screenshot browser launch failed: %s", exc)
+            logger.warning(
+                "Shared screenshot browser launch failed: %s",
+                redact_url_userinfo(str(exc)),
+            )
             return [ParallelOutcome(error=exc) for _ in inputs]
 
     async def _capture_async(self, url: str, browser: object) -> bytes | None:
@@ -234,7 +250,11 @@ class PlaywrightScreenshotCaptureClient:
         except ProxyRequiredError:
             raise
         except Exception as exc:
-            logger.warning("Screenshot capture failed for %s: %s", url, exc)
+            logger.warning(
+                "Screenshot capture failed for %s: %s",
+                redact_url_userinfo(url),
+                redact_url_userinfo(str(exc)),
+            )
             return None
         finally:
             if context is not None:
@@ -256,7 +276,11 @@ class PlaywrightScreenshotCaptureClient:
             # to a warning would produce a silently blank screenshot.
             raise
         except Exception as exc:
-            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            logger.warning(
+                "Screenshot route fetch blocked for %s: %s",
+                redact_url_userinfo(request.url),
+                redact_url_userinfo(str(exc)),
+            )
             route.abort()
 
     async def _handle_route_async(self, route: Any, request: Any) -> None:
@@ -268,7 +292,11 @@ class PlaywrightScreenshotCaptureClient:
         except ProxyRequiredError:
             raise
         except Exception as exc:
-            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            logger.warning(
+                "Screenshot route fetch blocked for %s: %s",
+                redact_url_userinfo(request.url),
+                redact_url_userinfo(str(exc)),
+            )
             await route.abort()
 
     def _fulfill_route(self, route: Any, request: Any) -> None:

@@ -43,12 +43,17 @@ def raise_http_from_service_exception(exc: Exception) -> None:
         raise exc
     for exception_type in type(exc).__mro__:
         if exception_type in _ASSETS_EXCEPTION_STATUS_CODES:
+            detail = str(exc)
+            if _ASSETS_EXCEPTION_STATUS_CODES[exception_type] == 500:
+                detail = "Internal asset service error"
             raise HTTPException(
                 status_code=_ASSETS_EXCEPTION_STATUS_CODES[exception_type],
-                detail=str(exc),
+                detail=detail,
             ) from exc
     if isinstance(exc, ServiceError):
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=500, detail="Internal asset service error"
+        ) from exc
     raise exc
 
 

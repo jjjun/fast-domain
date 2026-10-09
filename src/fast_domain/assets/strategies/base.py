@@ -4,7 +4,8 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.assets.service_errors import raise_asset_service_error
+from fast_domain.exceptions import DuplicateResourceError, ValidationError
 
 if TYPE_CHECKING:
     from fast_domain.assets.models.asset_item import AssetItemModel
@@ -119,7 +120,7 @@ class AssetTypeStrategy(ABC):
 
         if isinstance(exc, (ValidationError, DuplicateResourceError)):
             raise exc
-        raise ServiceError(f"{message}: {exc}") from exc
+        raise_asset_service_error(__name__, message, exc)
 
     @staticmethod
     def _stamp_meta(metadata: Dict[str, Any], *, source: str) -> Dict[str, Any]:

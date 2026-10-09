@@ -14,6 +14,7 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
+from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.tag_names import (
     ASSET_TAG_NAME_DESCRIPTION,
     ASSET_TAG_NAME_MAX_LENGTH,
@@ -32,13 +33,15 @@ class AssetItemUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    title: Optional[str] = Field(None, description="Asset title")
+    title: Optional[str] = Field(None, max_length=255, description="Asset title")
     note: Optional[str] = Field(None, description="Free-form note")
     visibility: Optional[AssetVisibility] = Field(None, description="Media visibility")
     license_status: Optional[AssetLicenseStatus] = Field(
         None, description="License review status"
     )
-    license_url: Optional[str] = Field(None, description="License documentation URL")
+    license_url: Optional[str] = Field(
+        None, max_length=512, description="License documentation URL"
+    )
     license_note: Optional[str] = Field(None, description="Free-form license note")
     attribution: Optional[str] = Field(None, description="Required attribution text")
 
@@ -63,8 +66,10 @@ class AssetItemImageCreate(BaseModel):
 class AssetItemYoutubeCreate(BaseModel):
     """YouTube asset create payload."""
 
-    title: Optional[str] = Field(None, description="Optional title override")
-    youtube_url: str = Field(..., description="YouTube URL")
+    title: Optional[str] = Field(
+        None, max_length=255, description="Optional title override"
+    )
+    youtube_url: str = Field(..., max_length=255, description="YouTube URL")
     note: str = Field(default="", description="Free-form note")
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
     visibility: AssetVisibility = Field(
@@ -110,10 +115,16 @@ class AssetItemYoutubeDownloadRequest(BaseModel):
 class AssetItemLinkCreate(BaseModel):
     """Link asset create payload."""
 
-    title: Optional[str] = Field(None, description="Optional title override")
-    url: str = Field(..., description="URL")
-    link_type: str = Field(default="other", description="Link classification")
-    site_name: Optional[str] = Field(None, description="Optional site name override")
+    title: Optional[str] = Field(
+        None, max_length=255, description="Optional title override"
+    )
+    url: str = Field(..., max_length=2048, description="URL")
+    link_type: str = Field(
+        default="other", max_length=50, description="Link classification"
+    )
+    site_name: Optional[str] = Field(
+        None, max_length=255, description="Optional site name override"
+    )
     description: Optional[str] = Field(None, description="Optional description override")
     note: str = Field(default="", description="Free-form note")
     meta: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata")
@@ -121,6 +132,13 @@ class AssetItemLinkCreate(BaseModel):
         default=AssetVisibility.AUTHENTICATED,
         description="Media visibility",
     )
+
+    @field_validator("url")
+    @classmethod
+    def validate_normalized_url_length(cls, value):
+        if len(AssetIdentityService.normalize_url(value)) > 512:
+            raise ValueError("normalized URL must be at most 512 characters")
+        return value
 
 
 # =============================================================================

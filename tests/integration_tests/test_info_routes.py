@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -190,6 +192,39 @@ async def test_get_info_accepts_include_database_size_query(info_api_client):
     assert response.status_code == 200
     data = response.json()
     assert "database" in data
+
+
+async def test_get_info_database_error_exposes_only_exception_class(
+    info_api_client,
+    async_db_test,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "repom.config.config",
+        SimpleNamespace(
+            db_type="postgres",
+            db_name="app_db",
+            postgres_db="",
+            db_url="postgresql+psycopg://user:pass@localhost:5432/app_db",
+        ),
+    )
+
+    async def fail_execute(*_args, **_kwargs):
+        raise OperationalError(
+            "SELECT pg_database_size(current_database())",
+            {},
+            RuntimeError("connection to server at 10.0.0.5 failed"),
+        )
+
+    monkeypatch.setattr(async_db_test, "execute", fail_execute)
+
+    response = info_api_client.get("/info?include_database_size=true")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["database"]["error"] == "OperationalError"
+    assert "SELECT pg_database_size" not in response.text
+    assert "10.0.0.5" not in response.text
 
 
 def test_get_info_fds_returns_file_descriptor_breakdown(

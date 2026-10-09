@@ -51,6 +51,7 @@ from fast_domain.egress.httpx_client import (
 )
 from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.egress.url_guard import validate_external_fetch_url
+from fast_domain.redaction import redact_url_userinfo
 
 logger = logging.getLogger(__name__)
 
@@ -563,7 +564,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         try:
             self._fulfill_screenshot_route(route, request)
         except Exception as exc:
-            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            logger.warning(
+                "Screenshot route fetch blocked for %s: %s",
+                redact_url_userinfo(request.url),
+                redact_url_userinfo(str(exc)),
+            )
             route.abort()
 
     async def _handle_screenshot_route_async(self, route: Any, request: Any) -> None:
@@ -577,7 +582,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         try:
             await self._fulfill_screenshot_route_async(route, request)
         except Exception as exc:
-            logger.warning("Screenshot route fetch blocked for %s: %s", request.url, exc)
+            logger.warning(
+                "Screenshot route fetch blocked for %s: %s",
+                redact_url_userinfo(request.url),
+                redact_url_userinfo(str(exc)),
+            )
             await route.abort()
 
     def _fulfill_screenshot_route(self, route: Any, request: Any) -> None:
