@@ -25,6 +25,7 @@ class TaskStatus(str, Enum):
 
 
 CANCELLATION_OPTION_KEY = "cancellation"
+PID_CREATE_TIME_OPTION_KEY = "pid_create_time"
 
 
 def is_cancellation_marked(option_json: Optional[dict]) -> bool:
@@ -111,6 +112,13 @@ class TaskLog(BaseModelAuto, use_created_at=True):
     def to_dict(self):
         """Convert to dict and add the computed has_error field."""
         data = super().to_dict()
+        option_json = data.get("option_json")
+        if isinstance(option_json, dict):
+            resource_claims = option_json.get("resource_claims")
+            if isinstance(resource_claims, dict):
+                option_json = dict(option_json)
+                option_json["resource_claims"] = list(resource_claims)
+                data["option_json"] = option_json
         data.update(
             {
                 "has_error": (

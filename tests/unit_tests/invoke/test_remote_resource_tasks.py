@@ -48,13 +48,17 @@ def test_inspection_prints_ownership_json(monkeypatch, capsys, found):
         resource_key="browser-profile", status="quarantined", token="ownership-token",
         host_id="worker-host", task_log_id=42, quarantine_reason="remote stop unknown",
     )
-    session.query.return_value.filter_by.return_value.one_or_none.return_value = (
-        SimpleNamespace(**fields) if found else None
-    )
+    service = MagicMock()
+    service.get_ownership.return_value = SimpleNamespace(**fields) if found else None
+    factory = MagicMock(return_value=service)
+    monkeypatch.setattr(tasks, "RemoteResourceOwnershipService", factory)
     monkeypatch.setattr(tasks, "get_reusable_sync_transaction", lambda: nullcontext(session))
     program = Program(namespace=Collection(tasks.inspect_remote_resource))
 
     program.run(["invoke", "inspect-remote-resource", "--resource-key", "browser-profile"], exit=False)
+
+    factory.assert_called_once_with(session)
+    service.get_ownership.assert_called_once_with("browser-profile")
 
     expected = {**fields, "found": True} if found else {
         "resource_key": "browser-profile", "found": False,

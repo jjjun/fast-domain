@@ -1,5 +1,6 @@
 """Unit coverage for the fail-closed remote ownership service boundary."""
 
+import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -123,6 +124,28 @@ def _ownership_status(engine):
         return session.scalar(select(RemoteResourceOwnership.status))
 
 
+def test_remote_fail_closed_log_persists_resource_keys_without_tokens(
+    monkeypatch, no_autoflush_manager, ownership_engine
+):
+    monkeypatch.setattr(
+        RemoteResourceOwnershipService,
+        "_acquire_locked",
+        lambda service, keys, **kwargs: tuple(
+            RemoteResourceClaim(key, "ownership-token") for key in keys
+        ),
+    )
+
+    task_log_id = no_autoflush_manager.create(
+        "remote", resource_keys=("k",), resource_policy="remote_fail_closed"
+    )
+
+    with Session(ownership_engine) as session:
+        option_json = session.get(TaskLog, task_log_id).option_json
+
+    assert option_json["resource_claims"] == ["k"]
+    assert "ownership-token" not in json.dumps(option_json)
+
+
 def test_release_then_quarantine_task_log_keeps_release_without_autoflush(
     ownership_engine,
 ):
@@ -183,7 +206,7 @@ def test_finalize_remote_ownership_without_autoflush(
     status,
     expected,
 ):
-    claims = {"resource_claims": {"k": "t"}}
+    claims = {"resource_claims": ["k"]}
     task_log_id = _seed_held_ownership(
         ownership_engine, option_json={**option_json, **claims}
     )
@@ -207,7 +230,7 @@ def test_stale_remote_log_finalization_without_autoflush(
 ):
     task_log_id = _seed_held_ownership(
         ownership_engine,
-        option_json={**option_json, "resource_claims": {"k": "t"}},
+        option_json={**option_json, "resource_claims": ["k"]},
         status="queued",
     )
 

@@ -207,8 +207,14 @@ def make_fake_task_log_manager() -> tuple[type[Any], list[tuple]]:
         def update_error(self, task_log_id, exception, message):
             calls.append((task_log_id, type(exception).__name__, message))
 
-        def record_cancellation(self, task_log_id, *, timed_out):
-            calls.append(("cancellation", task_log_id, timed_out))
+        def record_cancellation(
+            self, task_log_id, *, timed_out, orphaned_descendant=False
+        ):
+            calls.append(
+                ("cancellation", task_log_id, timed_out, True)
+                if orphaned_descendant
+                else ("cancellation", task_log_id, timed_out)
+            )
 
         def record_timeout(self, task_log_id, timeout_seconds):
             calls.append(("timeout", task_log_id, timeout_seconds))

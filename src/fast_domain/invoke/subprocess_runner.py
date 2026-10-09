@@ -101,6 +101,7 @@ async def execute_task_in_subprocess(
                 task_log_id_path=task_log_id_path,
                 timeout_seconds=timeout_seconds,
                 max_message_chars=max_message_chars,
+                task_name=task_name,
             )
         except NotImplementedError:
             # Some event loops (notably the Windows SelectorEventLoop used by
@@ -139,6 +140,7 @@ async def _run_via_async_subprocess(
     task_log_id_path: Path,
     timeout_seconds: Any,
     max_message_chars: int = DEFAULT_MAX_STORED_MESSAGE_CHARS,
+    task_name: str = "unknown",
 ) -> TaskExecutionResult:
     process = await asyncio.create_subprocess_exec(
         *command,
@@ -183,16 +185,40 @@ async def _run_via_async_subprocess(
                     )
             if not execution.done() or process.returncode is None:
                 kill_process_group(process, process_identity, process_children)
-                if process.returncode is None:
-                    await process.wait()
-            with suppress(Exception, asyncio.CancelledError):
-                await execution
+            orphaned_descendant = False
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.shield(process.wait()),
+                        timeout=CANCELLATION_GRACE_PERIOD_SECONDS,
+                    )
+                except (asyncio.TimeoutError, asyncio.CancelledError):
+                    orphaned_descendant = True
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(execution),
+                    timeout=CANCELLATION_GRACE_PERIOD_SECONDS,
+                )
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                orphaned_descendant = True
+            except Exception:
+                pass
+            if orphaned_descendant:
+                _close_process_pipes(process)
+                execution.cancel()
+                logger.warning(
+                    "Invoke subprocess cleanup exceeded its grace period; "
+                    "task=%s pid=%s",
+                    task_name,
+                    process.pid,
+                )
             cancelled_task_log_id = task_log_id or read_task_log_id(task_log_id_path)
             if cancelled_task_log_id is not None:
                 mark_task_log_cancelled(
                     cancelled_task_log_id,
                     exc,
                     timeout_seconds=timeout_seconds,
+                    orphaned_descendant=orphaned_descendant,
                 )
             raise
     finally:
@@ -236,6 +262,19 @@ async def _communicate_incrementally(
     await process.wait()
     await asyncio.gather(stdout_task, stderr_task)
     return stdout_writer.getvalue().encode(), stderr_writer.getvalue().encode()
+
+
+def _close_process_pipes(process: Any) -> None:
+    try:
+        transport = process._transport
+    except AttributeError:
+        return
+
+    for fd in (1, 2):
+        with suppress(AttributeError, OSError, RuntimeError):
+            pipe_transport = transport.get_pipe_transport(fd)
+            if pipe_transport is not None:
+                pipe_transport.close()
 
 
 async def _drain_async_stream(stream: Any, writer: BoundedCaptureWriter) -> None:
@@ -438,6 +477,7 @@ def mark_task_log_cancelled(
     exception: BaseException,
     *,
     timeout_seconds: Any = None,
+    orphaned_descendant: bool = False,
 ) -> None:
     manager = TaskLogManager(get_task_tracking_settings())
     timed_out = isinstance(exception, asyncio.TimeoutError)
@@ -450,7 +490,11 @@ def mark_task_log_cancelled(
             else "Arq invoke job was cancelled"
         ),
     )
-    manager.record_cancellation(task_log_id, timed_out=timed_out)
+    manager.record_cancellation(
+        task_log_id,
+        timed_out=timed_out,
+        orphaned_descendant=orphaned_descendant,
+    )
     if timed_out:
         manager.record_timeout(task_log_id, timeout_seconds)
     elif timeout_seconds is not None:

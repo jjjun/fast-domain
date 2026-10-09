@@ -85,6 +85,13 @@ When arq is unavailable, `mode=async` requests fall back to this synchronous
 path, so the same timeout and concurrency quota apply and may return HTTP 504 or
 HTTP 429.
 
+After cancellation, subprocess reap and output-reader cleanup each wait at most
+`CANCELLATION_GRACE_PERIOD_SECONDS`. If either wait expires, the parent closes
+its pipe ends, records `option_json.cancellation.orphaned_descendant`, and logs
+the task name and PID. The request still releases its synchronous concurrency
+slot. Duplicate-run checks compare a recorded PID creation time when available;
+older TaskLogs without that identity keep the existing PID check.
+
 Captured stdout and stderr are retained independently up to
 `config.tasks.max_stored_message_chars`. When output is truncated, the retained
 head and tail use the existing `...[message truncated]...` marker and

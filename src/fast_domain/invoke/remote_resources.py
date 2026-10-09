@@ -50,6 +50,13 @@ class RemoteResourceOwnershipService:
     def __init__(self, session):
         self.session = session
 
+    def get_ownership(self, resource_key: str) -> RemoteResourceOwnership | None:
+        return self.session.execute(
+            select(RemoteResourceOwnership).where(
+                RemoteResourceOwnership.resource_key == resource_key
+            )
+        ).scalar_one_or_none()
+
     def acquire(
         self,
         resource_keys: Iterable[str],
@@ -190,6 +197,25 @@ class RemoteResourceOwnershipService:
         # selects must not reload the still-held row over this change.
         self.session.flush()
         return True
+
+    def get_claims_for_task_log(
+        self, task_log_id: int
+    ) -> tuple[RemoteResourceClaim, ...]:
+        ownerships = (
+            self.session.execute(
+                select(RemoteResourceOwnership)
+                .where(RemoteResourceOwnership.task_log_id == task_log_id)
+                .where(RemoteResourceOwnership.status == "held")
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            .scalars()
+            .all()
+        )
+        return tuple(
+            RemoteResourceClaim(ownership.resource_key, ownership.token)
+            for ownership in ownerships
+        )
 
     def quarantine_task_log(self, task_log_id: int, reason: str) -> None:
         records = (

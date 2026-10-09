@@ -15,6 +15,7 @@ from fast_domain.invoke.duplicate_guard import (
 )
 from fast_domain.invoke.models import (
     CANCELLATION_OPTION_KEY,
+    PID_CREATE_TIME_OPTION_KEY,
     RemoteResourceOwnership,
     TaskLog,
     TaskStatus,
@@ -22,7 +23,6 @@ from fast_domain.invoke.models import (
 )
 from fast_domain.invoke.remote_resources import (
     REMOTE_FAIL_CLOSED,
-    RemoteResourceClaim,
     RemoteResourceOwnershipService,
 )
 from fast_domain.invoke.repository import TaskLogRepository
@@ -76,6 +76,14 @@ def _coerce_positive_seconds(value: Any) -> float | None:
     if seconds <= 0:
         return None
     return seconds
+
+
+def _process_identity_matches_log(process: Any, log: TaskLog) -> bool:
+    recorded_create_time = (log.option_json or {}).get(PID_CREATE_TIME_OPTION_KEY)
+    return (
+        recorded_create_time is None
+        or process.create_time() == recorded_create_time
+    )
 
 
 def _round_seconds(value: float) -> float:
@@ -233,7 +241,7 @@ class TaskLogManager:
                         log = session.get(TaskLog, task_log_id)
                         log.option_json = {
                             **(log.option_json or {}),
-                            "resource_claims": {claim.resource_key: claim.token for claim in claims},
+                            "resource_claims": [claim.resource_key for claim in claims],
                         }
                     return task_log_id
 
@@ -350,6 +358,9 @@ class TaskLogManager:
         if prev_log.pid and psutil is not None:
             try:
                 process = psutil.Process(prev_log.pid)
+                if not _process_identity_matches_log(process, prev_log):
+                    mark_stale_process_log(prev_log, now=now)
+                    return
                 if process.is_running():
                     raise TaskAlreadyRunningError(
                         f"Task '{task_name}' is already running (PID: {prev_log.pid})"
@@ -466,11 +477,26 @@ class TaskLogManager:
                     .with_for_update()
                     .execution_options(populate_existing=True)
                 ).scalars().all()
-                expected = (log.option_json or {}).get("resource_claims")
+                expected_claims = (log.option_json or {}).get("resource_claims")
+                if isinstance(expected_claims, dict):
+                    expected_keys = set(expected_claims)
+                    expected_tokens = expected_claims
+                elif isinstance(expected_claims, list):
+                    expected_keys = set(expected_claims)
+                    expected_tokens = None
+                else:
+                    expected_keys = set()
+                    expected_tokens = None
+                ownership_keys = {row.resource_key for row in ownerships}
                 if (
-                    not expected
-                    or set(expected) != set(log.resource_keys or [])
-                    or {row.resource_key: row.token for row in ownerships} != expected
+                    not expected_keys
+                    or expected_keys != set(log.resource_keys or [])
+                    or ownership_keys != expected_keys
+                    or (
+                        expected_tokens is not None
+                        and {row.resource_key: row.token for row in ownerships}
+                        != expected_tokens
+                    )
                     or any(
                         ownership.policy != REMOTE_FAIL_CLOSED or ownership.status != "held"
                         for ownership in ownerships
@@ -544,7 +570,13 @@ class TaskLogManager:
                 }
                 log.option_json = option_json
 
-    def record_cancellation(self, task_log_id: int, *, timed_out: bool) -> None:
+    def record_cancellation(
+        self,
+        task_log_id: int,
+        *,
+        timed_out: bool,
+        orphaned_descendant: bool = False,
+    ) -> None:
         """Store a marker distinguishing a worker-cancelled task from a genuine
         failure. Written unconditionally, unlike record_timeout /
         record_cancel_delivery_lag which require a declared timeout."""
@@ -563,6 +595,8 @@ class TaskLogManager:
                     "cancelled": True,
                     "timed_out": timed_out,
                 }
+                if orphaned_descendant:
+                    option_json[CANCELLATION_OPTION_KEY]["orphaned_descendant"] = True
                 log.option_json = option_json
 
     def update_error(
@@ -706,8 +740,8 @@ class TaskLogManager:
             )
         )
         if should_release:
-            for key, token in option_json.get("resource_claims", {}).items():
-                ownership_service.release(RemoteResourceClaim(key, token))
+            for claim in ownership_service.get_claims_for_task_log(log.id):
+                ownership_service.release(claim)
             ownership_service.quarantine_task_log(
                 log.id,
                 "task terminal state left remote ownership unreleased",
@@ -865,6 +899,16 @@ class TaskLogManager:
                     if psutil is not None and log.pid:
                         try:
                             process = psutil.Process(log.pid)
+                            if not _process_identity_matches_log(process, log):
+                                TaskLogManager._mark_stale_log(
+                                    session,
+                                    log,
+                                    lambda stale_log: mark_stale_process_log(
+                                        stale_log,
+                                        now=now,
+                                    ),
+                                )
+                                continue
                             if process.is_running():
                                 running_names.add(log.task_name)
                             else:

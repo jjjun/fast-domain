@@ -3,12 +3,13 @@ import os
 from datetime import datetime
 from typing import List, Optional
 
+import psutil
 from pydantic import Field
 from repom import BaseRepository, gte_column, lt_column
 from repom.custom_types.ListJSON import listjson_filter
 from sqlalchemy import and_, or_
 
-from fast_domain.invoke.models import TaskLog, TaskStatus
+from fast_domain.invoke.models import PID_CREATE_TIME_OPTION_KEY, TaskLog, TaskStatus
 from fast_domain.repom import FilterParams
 
 
@@ -86,14 +87,25 @@ class TaskLogRepository(BaseRepository[TaskLog]):
         Note:
             commit は呼び出し側の transaction context で行われる
         """
+        pid = os.getpid()
+        task_option_json = dict(option_json) if option_json is not None else None
+        try:
+            pid_create_time = psutil.Process(pid).create_time()
+        except (psutil.Error, ProcessLookupError):
+            pid_create_time = None
+        if pid_create_time is not None:
+            if task_option_json is None:
+                task_option_json = {}
+            task_option_json[PID_CREATE_TIME_OPTION_KEY] = pid_create_time
+
         task_log = TaskLog(
             task_name=task_name,
             status=status,
             error_type="",
             message="",
-            option_json=option_json,
+            option_json=task_option_json,
             resource_keys=resource_keys or [],
-            pid=os.getpid(),
+            pid=pid,
         )
         return self.save(task_log)
 

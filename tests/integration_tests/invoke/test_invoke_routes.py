@@ -336,6 +336,33 @@ def test_get_task_log(client, sample_task_logs):
     assert data["item"]["task_name"] == "task_a"
 
 
+def test_get_task_log_redacts_legacy_resource_claim_tokens(
+    client, global_db_manager, clean_task_logs
+):
+    with global_db_manager.get_sync_transaction() as session:
+        log = TaskLog(
+            task_name="remote.resource",
+            status=TaskStatus.success.value,
+            error_type="",
+            message="",
+            option_json={
+                "resource_claims": {"browser-profile": "ownership-token"}
+            },
+        )
+        session.add(log)
+        session.flush()
+        log_id = log.id
+
+    response = client.get(f"/tasks/logs/{log_id}")
+
+    assert response.status_code == 200
+    assert (
+        response.json()["item"]["option_json"]["resource_claims"]
+        == ["browser-profile"]
+    )
+    assert "ownership-token" not in response.text
+
+
 def test_update_success_redacts_sensitive_result_in_api_and_mcp_raw_views(
     client,
     clean_task_logs,

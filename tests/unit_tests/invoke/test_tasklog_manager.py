@@ -49,6 +49,12 @@ def _get_task_log_datetimes(task_log_id: int) -> Dict[str, Optional[datetime]]:
         }
 
 
+def _get_task_log_create_time(task_log_id: int) -> float:
+    with get_reusable_sync_transaction() as session:
+        log = session.get(TaskLog, task_log_id)
+        return log.option_json["pid_create_time"]
+
+
 pytestmark = pytest.mark.usefixtures("clean_task_logs")
 
 class TestTaskLogDatetimeTimezone:
@@ -169,7 +175,8 @@ class TestTaskLogManagerCreate:
 
         manager = make_manager()
 
-        manager.create("login", resource_keys=("browser-profile",))
+        task_log_id = manager.create("login", resource_keys=("browser-profile",))
+        mock_process.create_time.return_value = _get_task_log_create_time(task_log_id)
 
         with pytest.raises(TaskAlreadyRunningError, match="Resource 'browser-profile'"):
             manager.create("crawl", resource_keys=("browser-profile",))
@@ -223,7 +230,8 @@ class TestTaskLogManagerCreate:
         manager = make_manager(check_duplicate=True)
 
         # Create first task
-        manager.create("test_task")
+        task_log_id = manager.create("test_task")
+        mock_process.create_time.return_value = _get_task_log_create_time(task_log_id)
 
         # Try to create second task (should raise)
         with pytest.raises(TaskAlreadyRunningError):
@@ -322,7 +330,8 @@ class TestTaskLogManagerCreate:
 
         new_task_log_id = manager.create("arq_task", status=TaskStatus.queued.value)
 
-        process.assert_not_called()
+        process.assert_called_once()
+        assert process.call_args.args[0] != pid
         assert get_task_logs_count() == 2
         with get_reusable_sync_transaction() as session:
             old_log = session.query(TaskLog).filter_by(arq_job_id="stale-job").one()
@@ -370,6 +379,67 @@ class TestTaskLogManagerCreate:
             assert "stale_process_task" in old_log.message
             assert "12345" in old_log.message
             assert new_log.status == TaskStatus.running.value
+
+    def test_create_duplicate_check_finalizes_reused_pid_and_creates_new(
+        self, monkeypatch
+    ):
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="reused_pid_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=12345,
+                    option_json={"pid_create_time": 100.0},
+                )
+            )
+
+        process = MagicMock()
+        process.create_time.return_value = 200.0
+        process.is_running.return_value = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.psutil.Process", lambda pid: process
+        )
+        manager = make_manager(check_duplicate=True)
+
+        new_task_log_id = manager.create("reused_pid_task")
+
+        with get_reusable_sync_transaction() as session:
+            old_log = session.query(TaskLog).filter_by(pid=12345).one()
+            new_log = session.get(TaskLog, new_task_log_id)
+            assert old_log.status == TaskStatus.error.value
+            assert old_log.error_type == "StaleTaskProcess"
+            assert new_log.status == TaskStatus.running.value
+
+    def test_create_duplicate_check_keeps_matching_pid_identity_active(
+        self, monkeypatch
+    ):
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="matching_pid_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=12345,
+                    option_json={"pid_create_time": 100.0},
+                )
+            )
+
+        process = MagicMock()
+        process.create_time.return_value = 100.0
+        process.is_running.return_value = True
+        monkeypatch.setattr(
+            "fast_domain.invoke.manager.psutil.Process", lambda pid: process
+        )
+        manager = make_manager(check_duplicate=True)
+
+        with pytest.raises(TaskAlreadyRunningError, match="PID: 12345"):
+            manager.create("matching_pid_task")
+
+        assert get_task_logs_count() == 1
+
 
     @pytest.mark.parametrize(
         "arq_status",
@@ -868,7 +938,8 @@ class TestTaskLogManagerUpdateSuccess:
 
         option_json = get_latest_task_log()["option_json"]
         if max_stored_message_chars is None:
-            assert option_json is None
+            assert "pid_create_time" in option_json
+            assert "result" not in option_json
             return
 
         stored_result = option_json["result"]
@@ -1440,6 +1511,20 @@ class TestTaskLogManagerExecutionMetadata:
             "timed_out": False,
         }
 
+    def test_records_orphaned_descendant_in_cancellation_metadata(self):
+        manager = make_manager()
+        task_log_id = manager.create("test_task")
+
+        manager.record_cancellation(
+            task_log_id, timed_out=True, orphaned_descendant=True
+        )
+
+        assert get_latest_task_log()["option_json"]["cancellation"] == {
+            "cancelled": True,
+            "timed_out": True,
+            "orphaned_descendant": True,
+        }
+
     def test_records_cancellation_metadata_alongside_timeout_metadata(self):
         """TimeoutError 経由のキャンセルは timeout ペイロードと共存する"""
         manager = make_manager()
@@ -1834,19 +1919,47 @@ class TestTaskLogManagerGetRunningTaskNames:
             assert str(log.pid) in log.message
 
     @patch("fast_domain.invoke.manager.psutil")
+    def test_get_running_task_names_finalizes_reused_pid(self, mock_psutil):
+        with get_reusable_sync_transaction() as session:
+            session.add(
+                TaskLog(
+                    task_name="reused_pid_task",
+                    status=TaskStatus.running.value,
+                    error_type="",
+                    message="",
+                    pid=12345,
+                    option_json={"pid_create_time": 100.0},
+                )
+            )
+
+        process = MagicMock()
+        process.create_time.return_value = 200.0
+        process.is_running.return_value = True
+        mock_psutil.Process.return_value = process
+        mock_psutil.NoSuchProcess = ProcessLookupError
+
+        running_names = TaskLogManager.get_running_task_names()
+
+        assert "reused_pid_task" not in running_names
+        with get_reusable_sync_transaction() as session:
+            log = session.query(TaskLog).filter_by(task_name="reused_pid_task").one()
+            assert log.status == TaskStatus.error.value
+            assert log.error_type == "StaleTaskProcess"
+
+    @patch("fast_domain.invoke.manager.psutil")
     def test_get_running_task_names_keeps_alive_processes(self, mock_psutil):
         """Tasks whose process is confirmed alive are returned as running."""
 
         manager = make_manager()
 
-        manager.create("alive_task")
+        task_log_id = manager.create("alive_task")
 
         # Mock psutil: process is alive
         mock_process = MagicMock()
         mock_process.is_running.return_value = True
         mock_psutil.Process.return_value = mock_process
         mock_psutil.NoSuchProcess = ProcessLookupError
-
+        mock_process.create_time.return_value = _get_task_log_create_time(task_log_id)
         running_names = TaskLogManager.get_running_task_names()
 
         assert "alive_task" in running_names
@@ -1859,12 +1972,13 @@ class TestTaskLogManagerGetRunningTaskNames:
 
         # Same task name twice -> two running rows in DB
         manager.create("same_task")
-        manager.create("same_task")
+        task_log_id = manager.create("same_task")
 
         mock_process = MagicMock()
         mock_process.is_running.return_value = True
         mock_psutil.Process.return_value = mock_process
         mock_psutil.NoSuchProcess = ProcessLookupError
+        mock_process.create_time.return_value = _get_task_log_create_time(task_log_id)
 
         running_names = TaskLogManager.get_running_task_names()
 

@@ -239,6 +239,14 @@ stale process or ARQ logs no longer hold a resource. The opt-in
 `remote_fail_closed` policy retains ownership until acknowledged remote
 completion or audited operator recovery, as described above.
 
+`TaskLog.option_json.resource_claims` contains resource keys only. The ownership
+table retains the capability tokens; use `invoke tasks.inspect-remote-resource`
+to read the current token needed by the audited recovery command. TaskLog API
+and MCP readers also redact token values from older rows. New TaskLogs record
+the process creation time beside the PID in `option_json.pid_create_time` so a
+reused PID is finalized as stale; existing rows without this field retain the
+previous PID liveness check.
+
 ## Async task cancellation
 
 When an ARQ timeout or abort cancels an invoke job, fast-domain first requests

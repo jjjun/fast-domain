@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
+from fast_domain.invoke import service as invoke_service
 from fast_domain.invoke import task
 from fast_domain.invoke.service import TaskExecutionResult
 from fast_domain.invoke.subprocess_runner import (
@@ -56,6 +57,116 @@ def test_subprocess_timeout_records_deterministic_metadata(monkeypatch):
         ("timeout", 123, 12.5),
         ("finalize", 123),
     ]
+
+
+async def test_subprocess_timeout_bounds_orphan_cleanup_and_releases_sync_slot(
+    monkeypatch, caplog
+):
+    class NeverEndingStream:
+        def __init__(self, release):
+            self.release = release
+
+        async def read(self, size):
+            await self.release.wait()
+
+    class PipeTransport:
+        def __init__(self, fd):
+            self.fd = fd
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class ProcessTransport:
+        def __init__(self):
+            self.pipes = {1: PipeTransport(1), 2: PipeTransport(2)}
+
+        def get_pipe_transport(self, fd):
+            return self.pipes[fd]
+
+    class FakeProcess:
+        pid = 4321
+
+        def __init__(self):
+            self.returncode = None
+            self._transport = ProcessTransport()
+            self.pipe_release = asyncio.Event()
+            self.wait_release = asyncio.Event()
+            self.stdout = NeverEndingStream(self.pipe_release)
+            self.stderr = NeverEndingStream(self.pipe_release)
+
+        async def wait(self):
+            await self.wait_release.wait()
+
+        def release_waits(self):
+            self.returncode = 0
+            self.wait_release.set()
+            self.pipe_release.set()
+
+    process = FakeProcess()
+    cancellation_calls = []
+
+    @task(api_enabled=True)
+    def hanging_task(c):
+        pass
+
+    async def create_subprocess_exec(*command, **kwargs):
+        input_path = Path(command[command.index("--input") + 1])
+        input_data = json.loads(input_path.read_text(encoding="utf-8"))
+        Path(input_data["task_log_id_file"]).write_text("42", encoding="utf-8")
+        return process
+
+    def kill_process_group(*args):
+        process.returncode = 0
+        process.wait_release.set()
+
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.asyncio.create_subprocess_exec",
+        create_subprocess_exec,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.CANCELLATION_GRACE_PERIOD_SECONDS",
+        0.02,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.capture_process_identity",
+        lambda process: None,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.request_task_cancellation",
+        lambda process: None,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.kill_process_group",
+        kill_process_group,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.subprocess_runner.mark_task_log_cancelled",
+        lambda task_log_id, exception, **kwargs: cancellation_calls.append(
+            (task_log_id, kwargs)
+        ),
+    )
+    monkeypatch.setattr(invoke_service, "get_task_by_name", lambda name: hanging_task)
+    monkeypatch.setattr(invoke_service.config.tasks, "sync_timeout_seconds", 0.01)
+    monkeypatch.setattr(invoke_service.config.tasks, "sync_max_concurrency", 1)
+    started_at = time.monotonic()
+    timeout_handle = asyncio.get_running_loop().call_later(0.5, process.release_waits)
+
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            await invoke_service.execute_invoke_task_in_subprocess("hanging-task")
+    finally:
+        timeout_handle.cancel()
+        process.release_waits()
+
+    assert time.monotonic() - started_at < 0.45
+    assert invoke_service._active_sync_executions == 0
+    assert all(pipe.closed for pipe in process._transport.pipes.values())
+    assert cancellation_calls == [
+        (42, {"timeout_seconds": 0.01, "orphaned_descendant": True})
+    ]
+    assert "task=hanging-task" in caplog.text
+    assert "pid=4321" in caplog.text
 
 
 def test_subprocess_cancellation_records_marker_without_declared_timeout(
@@ -410,7 +521,7 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
     assert signalled == [(4321, signal.SIGTERM)]
     assert calls == [
         (456, "CancelledError", "Arq invoke job was cancelled"),
-        ("cancellation", 456, False),
+        ("cancellation", 456, False, True),
         ("finalize", 456),
     ]
 

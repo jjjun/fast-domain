@@ -9,7 +9,6 @@ from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
 from fast_domain.invoke.manager import TaskLogManager
-from fast_domain.invoke.models import RemoteResourceOwnership
 from fast_domain.invoke.registry import refresh_task_registry
 from fast_domain.invoke.remote_resources import RemoteResourceOwnershipService
 from fast_domain.invoke.repository import TaskLogRepository
@@ -138,9 +137,7 @@ def reconcile_stale_task_logs(c):
 def inspect_remote_resource(c, resource_key: str):
     """Show a remote_fail_closed resource ownership record without modifying it."""
     with get_reusable_sync_transaction() as session:
-        ownership = session.query(RemoteResourceOwnership).filter_by(
-            resource_key=resource_key
-        ).one_or_none()
+        ownership = RemoteResourceOwnershipService(session).get_ownership(resource_key)
         if ownership is None:
             result = {"resource_key": resource_key, "found": False}
         else:

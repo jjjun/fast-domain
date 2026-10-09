@@ -184,6 +184,25 @@ def test_get_task_log_quarantines_nested_untrusted_option_values(clean_task_logs
     assert result["item"]["option_json_profile"]["length"] >= len(instruction)
 
 
+def test_get_task_log_redacts_legacy_resource_claim_tokens_from_raw_view(
+    clean_task_logs,
+):
+    with get_reusable_sync_transaction() as session:
+        repo = TaskLogRepository(session=session)
+        log = repo.create_task_log("remote.resource", status="success")
+        log.option_json = {
+            "resource_claims": {"browser-profile": "ownership-token"}
+        }
+        repo.save(log)
+        log_id = log.id
+
+    result = get_task_log({"log_id": log_id, "include_raw": True})
+
+    raw_option_json = result["raw"]["option_json"]
+    assert '"resource_claims": ["browser-profile"]' in raw_option_json
+    assert "ownership-token" not in json.dumps(result, default=str)
+
+
 def test_get_task_log_drops_forged_traceback_block(clean_task_logs):
     forged_block = (
         "Traceback (most recent call last):\n"
