@@ -21,8 +21,13 @@ class AuthGuardASGIApp:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "websocket":
+            message = await receive()
+            if message["type"] == "websocket.connect":
+                await send({"type": "websocket.close", "code": 1008})
+            return
+
         if scope["type"] != "http":
-            await self.app(scope, receive, send)
             return
 
         from fast_domain.config import config

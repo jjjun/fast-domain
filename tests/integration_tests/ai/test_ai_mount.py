@@ -12,10 +12,14 @@ import pytest
 pytest.importorskip("mcp")
 
 from fastapi import FastAPI
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.routing import Mount
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from fast_domain.ai import registry
 from fast_domain.ai.api import ai_lifespan, register_ai_tools, setup_ai_feature
+from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.config import config
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 
@@ -71,6 +75,46 @@ def test_setup_ai_feature_mount_is_idempotent(ai_enabled):
     assert _mount_paths(app).count(config.ai.mount_path) == 1
 
 
+async def test_auth_guard_rejects_websocket_without_calling_child_app():
+    child_calls = []
+    sent_messages = []
+
+    async def child_app(scope, receive, send):
+        child_calls.append(scope)
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(message):
+        sent_messages.append(message)
+
+    guard = AuthGuardASGIApp(child_app)
+    await guard({"type": "websocket"}, receive, send)
+
+    assert child_calls == []
+    assert sent_messages == [{"type": "websocket.close", "code": 1008}]
+
+
+async def test_auth_guard_ignores_other_non_http_scopes():
+    child_calls = []
+    sent_messages = []
+
+    async def child_app(scope, receive, send):
+        child_calls.append(scope)
+
+    async def receive():
+        pytest.fail("Non-HTTP scope should not read a message")
+
+    async def send(message):
+        sent_messages.append(message)
+
+    guard = AuthGuardASGIApp(child_app)
+    await guard({"type": "lifespan"}, receive, send)
+
+    assert child_calls == []
+    assert sent_messages == []
+
+
 def test_tool_discovery_imports_configured_packages(ai_enabled, isolated_registry):
     original_packages = config.ai.tool_packages
     config.ai.tool_packages = ["tests.fixtures.ai_tools_pkg"]
@@ -94,6 +138,29 @@ def test_mcp_mount_rejects_unauthenticated(ai_enabled, auth_client_factory):
     with client:
         response = client.post("/mcp", json=_INIT_BODY, headers=_MCP_HEADERS)
     assert response.status_code == 401
+
+
+def test_mcp_mount_rejects_unauthenticated_websocket_without_session_request(
+    ai_enabled, monkeypatch
+):
+    session_requests = []
+
+    async def record_session_request(self, scope, receive, send):
+        session_requests.append(scope)
+        raise AssertionError("WebSocket scope reached the MCP session manager")
+
+    monkeypatch.setattr(
+        StreamableHTTPSessionManager, "handle_request", record_session_request
+    )
+    app = FastAPI(lifespan=ai_lifespan)
+
+    with TestClient(app) as client:
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect(f"{config.ai.mount_path.rstrip('/')}/"):
+                pytest.fail("Unauthenticated WebSocket upgrade was accepted")
+
+    assert exc_info.value.code == 1008
+    assert session_requests == []
 
 
 def test_mcp_mount_rejects_invalid_token(ai_enabled, auth_client_factory):

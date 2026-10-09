@@ -322,6 +322,8 @@ requires working fast-domain authentication: auth must be enabled, JWT key
 material must be configured, and Bearer or Cookie transport must be enabled.
 Otherwise application assembly fails and `/mcp` is not mounted. The MCP guard
 never forwards an anonymous request to the child ASGI app.
+The mount rejects WebSocket upgrades; only the HTTP methods of the Streamable
+HTTP transport are served.
 
 ## Safe log investigation
 
