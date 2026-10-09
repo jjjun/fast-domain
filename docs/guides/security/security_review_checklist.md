@@ -265,7 +265,7 @@ route/task/model の inventory を作らないでください。
 - 性質: persisted TaskLog/ErrorLog、traceback、URL、exception text から設定対象 secret が redact される。redaction 設定と capture 経路を確認する。
 - 対象面: request/error capture、invoke output、worker、CLI。
 - 根拠: `docs/guides/errorlog.md`、`src/fast_domain/redaction.py`、`src/fast_domain/errorlog/`、`src/fast_domain/invoke/result_sanitization.py`、`tests/unit_tests/test_redaction.py`、`tests/unit_tests/errorlog/`。
-- 確認方法: representative secret forms、URL credentials、custom patterns、environment secrets、truncation、capture disabled/enabled を使って stored/output value を確認する。
+- 確認方法: representative secret forms、URL credentials、custom patterns、environment secrets、truncation、capture disabled/enabled を使って stored/output value を確認する。切り詰め境界では、設定キーのマッチ長が256文字以内の場合と、区切り記号の前後に無制限の空白がある場合も確認する。
 - 結果: `未確認` / 証拠: —
 
 ### LOG-02 — untrusted log content for agents

@@ -497,6 +497,159 @@ def test_bounded_capture_tracker_and_text_masking_agree_on_custom_keys(
         assert sentinel in sanitize_task_message(writer.getvalue())
 
 
+@pytest.mark.parametrize("boundary_side", ["tail", "carry"])
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize(
+    ("key", "secret_key_pattern"),
+    [
+        ("auth.credential", r"auth\.credential"),
+        ("session/id", r"session/id"),
+        ("session id", r"session id"),
+    ],
+)
+def test_bounded_capture_redacts_custom_punctuation_keys_at_every_boundary_offset(
+    monkeypatch,
+    boundary_side,
+    chunked,
+    key,
+    secret_key_pattern,
+):
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        secret_key_pattern,
+    )
+    sentinel = "ISSUE509_CUSTOM_KEY_SECRET_SENTINEL"
+    writer_probe = BoundedCaptureWriter()
+    tail_chars = writer_probe._tail_chars
+    carry_offset = (
+        _REDACTION_STATE_CARRY_CHARS if boundary_side == "carry" else 0
+    )
+    prefix = ("p" * 70_000) + "\n"
+    construct = f'{key}="' + (" " * 9000) + sentinel + ' end"'
+
+    for key_offset in range(len(key) + 1):
+        text = (
+            prefix
+            + construct
+            + ("s" * (tail_chars + carry_offset + key_offset - len(construct)))
+        )
+        assert sentinel not in sanitize_task_message(text)
+
+        writer = BoundedCaptureWriter()
+        if chunked:
+            for offset in range(0, len(text), 701):
+                writer.write(text[offset : offset + 701])
+        else:
+            writer.write(text)
+
+        captured = writer.getvalue()
+        assert sentinel not in captured, (
+            f"{boundary_side} boundary leaked {key!r} at offset {key_offset} "
+            f"(chunked={chunked})"
+        )
+        assert sentinel not in sanitize_task_message(captured)
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize("gap_after_separator", [0, 70_000])
+@pytest.mark.parametrize("gap_before_separator", [70_000, 140_000])
+def test_bounded_capture_tracks_default_key_across_long_separator_whitespace(
+    chunked,
+    gap_after_separator,
+    gap_before_separator,
+):
+    sentinel = "ISSUE509_LONG_WHITESPACE_SECRET_SENTINEL"
+    writer_probe = BoundedCaptureWriter()
+    tail_chars = writer_probe._tail_chars
+    opening = (
+        "password"
+        + (" " * gap_before_separator)
+        + "="
+        + (" " * gap_after_separator)
+        + '"'
+    )
+    construct = opening + ("x" * 9000) + " " + sentinel + ' end"'
+    boundary_offset = len(opening) + 500
+    text = (
+        ("p" * 70_000)
+        + "\n"
+        + construct
+        + ("s" * (tail_chars + boundary_offset - len(construct)))
+    )
+    assert sentinel not in sanitize_task_message(text)
+
+    writer = BoundedCaptureWriter()
+    if chunked:
+        for offset in range(0, len(text), 701):
+            writer.write(text[offset : offset + 701])
+    else:
+        writer.write(text)
+
+    captured = writer.getvalue()
+    assert sentinel not in captured
+    assert sentinel not in sanitize_task_message(captured)
+
+
+@pytest.mark.parametrize("boundary_side", ["tail", "carry"])
+@pytest.mark.parametrize("chunked", [False, True])
+@pytest.mark.parametrize("value_quote", ["'", '"'])
+def test_bounded_capture_redacts_200_character_quoted_custom_keys(
+    monkeypatch,
+    boundary_side,
+    chunked,
+    value_quote,
+):
+    key = "session." + ("a" * 181) + ".credential"
+    assert len(key) == 200
+    monkeypatch.setattr(
+        config.errorlog,
+        "secret_key_pattern",
+        r"session\.[a-z]{181}\.credential",
+    )
+    sentinel = "ISSUE509_LONG_CUSTOM_KEY_SECRET_SENTINEL"
+    key_quote = '"' if value_quote == "'" else "'"
+    prior_assignment = f'{key}="completed" '
+    quoted_key = f"{key_quote}{key}{key_quote} = {value_quote}"
+    construct = (
+        prior_assignment
+        + quoted_key
+        + ("x" * 9000)
+        + "\\"
+        + value_quote
+        + " escaped "
+        + sentinel
+        + " value"
+        + value_quote
+        + "\nSAFE_DIAGNOSTIC_AFTER_VALUE\n"
+    )
+    writer_probe = BoundedCaptureWriter()
+    tail_chars = writer_probe._tail_chars
+    boundary_offset = (
+        _REDACTION_STATE_CARRY_CHARS if boundary_side == "carry" else 0
+    )
+    key_offset = len(prior_assignment) + len(key_quote) + 100
+    text = (
+        ("p" * 70_000)
+        + "\n"
+        + construct
+        + ("s" * (tail_chars + boundary_offset + key_offset - len(construct)))
+    )
+    assert sentinel not in sanitize_task_message(text)
+
+    writer = BoundedCaptureWriter()
+    if chunked:
+        for offset in range(0, len(text), 701):
+            writer.write(text[offset : offset + 701])
+    else:
+        writer.write(text)
+
+    captured = writer.getvalue()
+    assert sentinel not in captured
+    assert sentinel not in sanitize_task_message(captured)
+    assert "SAFE_DIAGNOSTIC_AFTER_VALUE" in captured
+
+
 @pytest.mark.parametrize("chunked", [False, True])
 @pytest.mark.parametrize(
     ("key", "prior_assignments", "secret_key_pattern"),

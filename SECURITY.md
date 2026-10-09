@@ -58,6 +58,7 @@ For each deployed application, trace attacker-controlled values through parsing,
 - Public exception messages do not contain secrets, internal paths, SQL, raw provider responses, or operator-only diagnostics. Exception handler behavior must be checked in the consuming app: `create_app()` does not automatically register the reusable service-exception handlers.
 - `/info`, `/info/fds`, task/error logs, and MCP tools are checked for route protection and data exposure. An ASGI mount needs an ASGI-level guard; FastAPI dependencies on sibling routes do not protect it.
 - Secret redaction and agent-safe quarantine are distinct controls. Redaction removes configured secret patterns; quarantine marks raw log content as untrusted instructions/data. Neither control replaces the other.
+- Truncated task output redaction is a safety net for credentials emitted accidentally in natural formats. Its boundary tracking covers configured sensitive-key matches up to 256 characters and allows unbounded whitespace around the assignment separator. Output producers can evade pattern-based masking through formatting or encoding choices, so adversarially constructed output is outside this guarantee.
 
 ### Configuration, delivery, and dependencies
 
@@ -79,6 +80,7 @@ Do not suppress a finding because a control is documented, a test exists, the ca
 3. There are no exclusions or accepted risks. There is no severity cap.
 4. Reviews are trigger-based only, as listed in the reusable checklist. There are no scheduled reviews or review automation.
 5. This policy is written in English. The reusable checklist is written in natural Japanese. issuekit workflow text remains English ASCII.
+6. (2026-10-09) Diagnostic redaction is a safety net for credentials emitted accidentally in natural formats. Truncation-boundary tracking covers sensitive-key matches of at most 256 characters and unbounded whitespace around the separator. Adversarial output formatting or encoding that evades pattern-based masking is out of scope.
 
 ## Known Limitations
 

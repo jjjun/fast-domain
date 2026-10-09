@@ -105,13 +105,18 @@ def get_secret_key_pattern(secret_key_pattern: str | None = None) -> str:
     return getattr(settings, "secret_key_pattern", DEFAULT_SECRET_KEY_PATTERN)
 
 
+def sensitive_assignment_key_prefix(secret_key_pattern: str) -> str:
+    """Return the regex source for an optionally quoted sensitive key and whitespace."""
+    return rf"['\"]?(?:{secret_key_pattern})['\"]?\s*"
+
+
 def sensitive_assignment_prefix(secret_key_pattern: str) -> str:
     """Return the regex source for an optionally quoted sensitive key and its separator.
 
     This is the ``key: `` / ``"key" = `` prefix that the key-value masking rule matches
     before a value; io_capture's truncation tracker reuses it so both agree on keys.
     """
-    return rf"['\"]?(?:{secret_key_pattern})['\"]?\s*[:=]\s*"
+    return rf"{sensitive_assignment_key_prefix(secret_key_pattern)}[:=]\s*"
 
 
 def _redact_pem_blocks(text: str) -> str:

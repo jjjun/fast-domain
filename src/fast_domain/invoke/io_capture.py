@@ -28,6 +28,7 @@ from fast_domain.redaction import (
     get_secret_key_pattern,
     has_default_secret_key_marker,
     redact_truncated_text,
+    sensitive_assignment_key_prefix,
     sensitive_assignment_prefix,
 )
 
@@ -51,12 +52,9 @@ _QUOTE_PATTERNS = {
     quote: re.compile(re.escape(quote)) for quote in ("'", '"')
 }
 _TRAILING_BACKSLASH_PATTERN = re.compile(r"\\*$")
-_PENDING_SENSITIVE_VALUE_PATTERN = re.compile(
-    r"(?i)^[\w-]*['\"]?\s*[:=]\s*(?P<quote>['\"])",
-)
 _PENDING_SENSITIVE_QUOTE_PATTERN = re.compile(r"(?i)^\s*(?P<quote>['\"])")
-_PENDING_SENSITIVE_CONTINUATION_PATTERN = re.compile(
-    r"(?i)^(?:[\w-]*['\"]?\s*|[\w-]*['\"]?\s*[:=]\s*)$",
+_PENDING_SENSITIVE_ASSIGNMENT_PATTERN = re.compile(
+    r"(?i)^\s*[:=]\s*(?P<quote>['\"])?",
 )
 
 
@@ -72,13 +70,19 @@ def _sensitive_assignment_end_pattern(secret_key_pattern: str) -> re.Pattern[str
     return re.compile(rf"(?i){sensitive_assignment_prefix(secret_key_pattern)}$")
 
 
+def _sensitive_assignment_key_end_pattern(secret_key_pattern: str) -> re.Pattern[str]:
+    """Match a sensitive key and optional whitespace at the end of the text."""
+    return re.compile(rf"(?i){sensitive_assignment_key_prefix(secret_key_pattern)}$")
+
+
 @dataclass(frozen=True)
 class _OpenConstructState:
     quoted_value: str | None = None
     quote_escape_parity: int = 0
     pem_block: bool = False
     sql_line: str | None = None
-    pending_sensitive_value: bool = False
+    pending_sensitive_prefix: str | None = None
+    pending_sensitive_separator: bool = False
     pending_sensitive_quote: bool = False
 
 
@@ -91,6 +95,8 @@ class _DroppedPrefixRedactionTracker:
             secret_key_pattern == DEFAULT_SECRET_KEY_PATTERN
         )
         self._extended_sensitive_value_pattern = None
+        self._extended_sensitive_assignment_prefix_pattern = None
+        self._extended_sensitive_assignment_key_pattern = None
         if self._sensitive_key_pattern_is_default:
             # The default pattern is split so the costly x- header part only runs on
             # text that contains "x-".
@@ -100,8 +106,17 @@ class _DroppedPrefixRedactionTracker:
             self._sensitive_assignment_prefix_pattern = _sensitive_assignment_end_pattern(
                 DEFAULT_SECRET_KEY_NAMES_PATTERN
             )
+            self._sensitive_assignment_key_pattern = _sensitive_assignment_key_end_pattern(
+                DEFAULT_SECRET_KEY_NAMES_PATTERN
+            )
             self._extended_sensitive_value_pattern = _sensitive_value_opening_pattern(
                 DEFAULT_X_HEADER_SECRET_KEY_PATTERN
+            )
+            self._extended_sensitive_assignment_prefix_pattern = (
+                _sensitive_assignment_end_pattern(DEFAULT_X_HEADER_SECRET_KEY_PATTERN)
+            )
+            self._extended_sensitive_assignment_key_pattern = (
+                _sensitive_assignment_key_end_pattern(DEFAULT_X_HEADER_SECRET_KEY_PATTERN)
             )
         else:
             self._sensitive_value_pattern = _sensitive_value_opening_pattern(
@@ -109,6 +124,9 @@ class _DroppedPrefixRedactionTracker:
             )
             self._sensitive_assignment_prefix_pattern = _sensitive_assignment_end_pattern(
                 secret_key_pattern
+            )
+            self._sensitive_assignment_key_pattern = (
+                _sensitive_assignment_key_end_pattern(secret_key_pattern)
             )
         self._carry = ""
         self._state_at_carry_start = _OpenConstructState()
@@ -148,11 +166,13 @@ class _DroppedPrefixRedactionTracker:
         boundary: int,
         state: _OpenConstructState,
     ) -> _OpenConstructState:
-        pending_sensitive_value = state.pending_sensitive_value
+        pending_sensitive_prefix = state.pending_sensitive_prefix
+        pending_sensitive_separator = state.pending_sensitive_separator
         pending_sensitive_quote = state.pending_sensitive_quote
         if (
             state.quoted_value is None
-            and not pending_sensitive_value
+            and pending_sensitive_prefix is None
+            and not pending_sensitive_separator
             and not pending_sensitive_quote
         ):
             prefix = text[:boundary]
@@ -161,36 +181,28 @@ class _DroppedPrefixRedactionTracker:
                 or has_default_secret_key_marker(text)
             )
             if has_sensitive_marker:
-                pending_sensitive_quote = (
-                    self._sensitive_assignment_prefix_pattern.search(prefix)
-                    is not None
+                pending_sensitive_quote = self._has_sensitive_assignment_prefix_at_end(
+                    prefix
                 )
+                if not pending_sensitive_quote:
+                    pending_sensitive_separator = (
+                        self._has_sensitive_assignment_key_at_end(prefix)
+                    )
                 cursor = 0
-                while not pending_sensitive_value and not pending_sensitive_quote:
+                while not (
+                    pending_sensitive_prefix is not None
+                    or pending_sensitive_separator
+                    or pending_sensitive_quote
+                ):
                     opening = self._find_sensitive_value_opening(text, cursor)
                     if opening is None:
                         break
                     if opening.start() < boundary < opening.end():
-                        pending_sensitive_quote = (
-                            self._sensitive_assignment_prefix_pattern.search(prefix)
-                            is not None
-                        )
-                        pending_sensitive_value = not pending_sensitive_quote
+                        partial_prefix = text[opening.start() : boundary]
+                        if len(partial_prefix) <= _REDACTION_STATE_CARRY_CHARS:
+                            pending_sensitive_prefix = partial_prefix
                         break
                     cursor = opening.end()
-
-            if (
-                self._sensitive_key_pattern_is_default
-                and not pending_sensitive_value
-                and not pending_sensitive_quote
-                and ("x" in text or "X" in text)
-                and _X_DASH_PATTERN.search(text) is not None
-            ):
-                trailing_key = re.search(r"[\w-]+$", prefix)
-                pending_sensitive_value = (
-                    trailing_key is not None
-                    and _X_DASH_PATTERN.search(trailing_key.group()) is not None
-                )
 
         prefix = text[:boundary]
         sql_line = state.sql_line
@@ -212,9 +224,22 @@ class _DroppedPrefixRedactionTracker:
             quote_escape_parity=state.quote_escape_parity,
             pem_block=pem_block,
             sql_line=sql_line,
-            pending_sensitive_value=pending_sensitive_value,
+            pending_sensitive_prefix=pending_sensitive_prefix,
+            pending_sensitive_separator=pending_sensitive_separator,
             pending_sensitive_quote=pending_sensitive_quote,
         )
+
+    def _has_sensitive_assignment_prefix_at_end(self, text: str) -> bool:
+        if self._sensitive_assignment_prefix_pattern.search(text) is not None:
+            return True
+        extended_pattern = self._extended_sensitive_assignment_prefix_pattern
+        return extended_pattern is not None and extended_pattern.search(text) is not None
+
+    def _has_sensitive_assignment_key_at_end(self, text: str) -> bool:
+        if self._sensitive_assignment_key_pattern.search(text) is not None:
+            return True
+        extended_pattern = self._extended_sensitive_assignment_key_pattern
+        return extended_pattern is not None and extended_pattern.search(text) is not None
 
     def _has_possible_construct(
         self,
@@ -225,7 +250,8 @@ class _DroppedPrefixRedactionTracker:
             state.quoted_value is not None
             or state.pem_block
             or state.sql_line is not None
-            or state.pending_sensitive_value
+            or state.pending_sensitive_prefix is not None
+            or state.pending_sensitive_separator
             or state.pending_sensitive_quote
         ):
             return True
@@ -244,6 +270,7 @@ class _DroppedPrefixRedactionTracker:
 
         if (
             self._sensitive_value_pattern.search(text) is not None
+            or self._sensitive_assignment_key_pattern.search(text) is not None
             or PEM_BEGIN_PATTERN.search(text) is not None
             or _SQL_OPENING_PATTERN.search(text) is not None
         ):
@@ -253,7 +280,11 @@ class _DroppedPrefixRedactionTracker:
         return (
             extended_pattern is not None
             and text.find("x-") >= 0
-            and extended_pattern.search(text) is not None
+            and (
+                extended_pattern.search(text) is not None
+                or self._extended_sensitive_assignment_key_pattern.search(text)
+                is not None
+            )
         )
 
     def _scan(
@@ -263,10 +294,21 @@ class _DroppedPrefixRedactionTracker:
     ) -> _OpenConstructState:
         quoted_value = state.quoted_value
         quote_escape_parity = state.quote_escape_parity
-        pending_sensitive_value = state.pending_sensitive_value
+        pending_sensitive_prefix = state.pending_sensitive_prefix
+        pending_sensitive_separator = state.pending_sensitive_separator
         pending_sensitive_quote = state.pending_sensitive_quote
         cursor = 0
-        if pending_sensitive_quote:
+        if pending_sensitive_prefix is not None:
+            pending_opening = self._match_sensitive_value_opening(
+                pending_sensitive_prefix + text
+            )
+            if pending_opening is not None:
+                quoted_value = pending_opening.group("quote")
+                pending_sensitive_prefix = None
+                cursor = max(0, pending_opening.end() - len(state.pending_sensitive_prefix))
+            else:
+                pending_sensitive_prefix = None
+        elif pending_sensitive_quote:
             pending_quote = _PENDING_SENSITIVE_QUOTE_PATTERN.match(text)
             if pending_quote is not None:
                 quoted_value = pending_quote.group("quote")
@@ -274,14 +316,20 @@ class _DroppedPrefixRedactionTracker:
                 cursor = pending_quote.end()
             elif text.strip():
                 pending_sensitive_quote = False
-        elif pending_sensitive_value:
-            pending_opening = _PENDING_SENSITIVE_VALUE_PATTERN.match(text)
-            if pending_opening is not None:
-                quoted_value = pending_opening.group("quote")
-                pending_sensitive_value = False
-                cursor = pending_opening.end()
-            elif _PENDING_SENSITIVE_CONTINUATION_PATTERN.match(text) is None:
-                pending_sensitive_value = False
+        elif pending_sensitive_separator:
+            pending_assignment = _PENDING_SENSITIVE_ASSIGNMENT_PATTERN.match(text)
+            if pending_assignment is not None:
+                pending_sensitive_separator = False
+                quote = pending_assignment.group("quote")
+                if quote is not None:
+                    quoted_value = quote
+                    cursor = pending_assignment.end()
+                elif not text[pending_assignment.end() :].strip():
+                    pending_sensitive_quote = True
+                else:
+                    pending_sensitive_separator = False
+            elif text.strip():
+                pending_sensitive_separator = False
         while cursor < len(text):
             if quoted_value is not None:
                 closing_quote, quote_escape_parity = _find_unescaped_quote(
@@ -302,6 +350,15 @@ class _DroppedPrefixRedactionTracker:
                 break
             quoted_value = opening.group("quote")
             cursor = opening.end()
+
+        if (
+            quoted_value is None
+            and pending_sensitive_prefix is None
+            and not pending_sensitive_separator
+            and not pending_sensitive_quote
+            and self._has_sensitive_assignment_key_at_end(text)
+        ):
+            pending_sensitive_separator = True
 
         pem_block = state.pem_block
         cursor = 0
@@ -325,7 +382,8 @@ class _DroppedPrefixRedactionTracker:
             quote_escape_parity=quote_escape_parity,
             pem_block=pem_block,
             sql_line=sql_line,
-            pending_sensitive_value=pending_sensitive_value,
+            pending_sensitive_prefix=pending_sensitive_prefix,
+            pending_sensitive_separator=pending_sensitive_separator,
             pending_sensitive_quote=pending_sensitive_quote,
         )
 
@@ -343,6 +401,21 @@ class _DroppedPrefixRedactionTracker:
         if opening is None or (
             extended_opening is not None
             and extended_opening.start() < opening.start()
+        ):
+            return extended_opening
+        return opening
+
+    def _match_sensitive_value_opening(
+        self,
+        text: str,
+    ) -> re.Match[str] | None:
+        opening = self._sensitive_value_pattern.match(text)
+        extended_pattern = self._extended_sensitive_value_pattern
+        extended_opening = (
+            extended_pattern.match(text) if extended_pattern is not None else None
+        )
+        if opening is None or (
+            extended_opening is not None and extended_opening.end() > opening.end()
         ):
             return extended_opening
         return opening
@@ -438,20 +511,41 @@ def _mask_open_tail_context(
                 mask_ends.append(closing_quote.end())
             cursor = closing_quote.end()
 
-    if state.pending_sensitive_value:
-        pending_opening = _PENDING_SENSITIVE_VALUE_PATTERN.match(text)
+    if state.pending_sensitive_prefix is not None:
+        pending_text = state.pending_sensitive_prefix + text
+        pending_opening = tracker._match_sensitive_value_opening(pending_text)
         if pending_opening is not None:
             closing_quote, _ = _find_unescaped_quote(
-                text,
+                pending_text,
                 pending_opening.group("quote"),
                 pending_opening.end(),
                 0,
             )
             if closing_quote is None:
                 return "[REDACTED]"
-            if closing_quote.end() > boundary:
-                mask_ends.append(closing_quote.end())
-            cursor = closing_quote.end()
+            text_boundary = len(state.pending_sensitive_prefix) + boundary
+            if closing_quote.end() > text_boundary:
+                mask_ends.append(closing_quote.end() - len(state.pending_sensitive_prefix))
+            cursor = max(0, closing_quote.end() - len(state.pending_sensitive_prefix))
+        else:
+            return "[REDACTED]"
+
+    if state.pending_sensitive_separator:
+        pending_assignment = _PENDING_SENSITIVE_ASSIGNMENT_PATTERN.match(text)
+        if pending_assignment is not None:
+            quote = pending_assignment.group("quote")
+            if quote is not None:
+                closing_quote, _ = _find_unescaped_quote(
+                    text,
+                    quote,
+                    pending_assignment.end(),
+                    0,
+                )
+                if closing_quote is None:
+                    return "[REDACTED]"
+                if closing_quote.end() > boundary:
+                    mask_ends.append(closing_quote.end())
+                cursor = closing_quote.end()
 
     while opening := tracker._find_sensitive_value_opening(text, cursor):
         closing_quote, _ = _find_unescaped_quote(

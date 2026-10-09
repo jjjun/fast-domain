@@ -78,8 +78,13 @@ lines through the stream, so a tail that begins inside one of these constructs
 stays masked through its closing quote, PEM end marker, or line break. An
 incomplete construct with no close in the retained tail masks the entire tail.
 An incomplete SQL or parameters block at the head boundary is masked through
-the end of the retained head. Tracking uses constant-size state and a small
-bounded carry, independent of the total task output size.
+the end of the retained head. Sensitive-key boundary tracking covers key
+matches up to 256 characters and allows unbounded whitespace around the
+assignment separator. Tracking uses constant-size state and a small bounded
+carry, independent of the total task output size. This redaction is a safety net
+for credentials emitted accidentally in natural formats; output producers can
+evade pattern-based masking through formatting or encoding choices, so
+adversarially constructed output is outside the guarantee.
 
 Structured task results and text key-value pairs use the same key rule:
 `secret_key_pattern` must match at the end of a key, case-insensitively. In text,
