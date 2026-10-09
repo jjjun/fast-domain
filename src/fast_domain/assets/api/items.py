@@ -50,6 +50,19 @@ router = APIRouter(
 )
 
 
+def _bounded_asset_filter_values(name: str, values: list[str] | None) -> list[str] | None:
+    if any(len(value) > 255 for value in values or []):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{name} values must be at most 255 characters",
+        )
+    filtered_values = [value for value in values or [] if value and value.strip()]
+    deduplicated_values = list(dict.fromkeys(filtered_values))
+    if len(deduplicated_values) > 100:
+        raise HTTPException(status_code=422, detail=f"{name} accepts at most 100 values")
+    return deduplicated_values or None
+
+
 def asset_filter_params(
     ids: Optional[list[int]] = Query(
         None,
@@ -67,23 +80,28 @@ def asset_filter_params(
     ),
     source: Optional[list[str]] = Query(
         None,
-        description="Filter by registration origin. Repeat to match multiple origins with OR semantics. Not de-duplicated, since source matches a single column with no join. Combined with exclude_source by AND, so an origin present in both source and exclude_source is excluded.",
+        description="Filter by registration origin. Repeat to match multiple origins with OR semantics. Duplicate values are de-duplicated. At most 100 values, each at most 255 characters. Combined with exclude_source by AND, so an origin present in both source and exclude_source is excluded.",
     ),
     exclude_source: Optional[list[str]] = Query(
         None,
-        description="Exclude assets registered from these origins. Repeat to exclude multiple origins.",
+        description="Exclude assets registered from these origins. Repeat to exclude multiple origins. Duplicate values are de-duplicated. At most 100 values, each at most 255 characters.",
     ),
     tags: Optional[list[str]] = Query(
         None,
-        description="Repeated tag names. Multiple values use OR semantics. Matching is case-insensitive according to the asset tag normalization rule. Assets are de-duplicated by asset id before pagination, and total is the de-duplicated count before offset/limit.",
+        description="Repeated tag names. Multiple values use OR semantics. Duplicate values are de-duplicated after normalization. At most 100 values, each at most 255 characters. Matching is case-insensitive according to the asset tag normalization rule. Assets are de-duplicated by asset id before pagination, and total is the de-duplicated count before offset/limit.",
     ),
 ):
+    if any(len(tag) > 255 for tag in tags or []):
+        raise HTTPException(status_code=422, detail="tags values must be at most 255 characters")
     raw_tags = [tag for tag in tags or [] if tag and tag.strip()]
     try:
         normalized_tags = normalize_asset_tag_names(raw_tags) if raw_tags else []
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    filtered_sources = [value for value in source or [] if value and value.strip()]
+    if len(normalized_tags) > 100:
+        raise HTTPException(status_code=422, detail="tags accepts at most 100 values")
+    filtered_sources = _bounded_asset_filter_values("source", source)
+    filtered_excluded_sources = _bounded_asset_filter_values("exclude_source", exclude_source)
     deduplicated_ids = list(dict.fromkeys(ids)) if ids else []
     if len(deduplicated_ids) > 100:
         raise HTTPException(status_code=422, detail="ids accepts at most 100 values")
@@ -92,8 +110,8 @@ def asset_filter_params(
         type=type,
         license_status=license_status,
         visibility=visibility,
-        source=filtered_sources or None,
-        exclude_source=exclude_source,
+        source=filtered_sources,
+        exclude_source=filtered_excluded_sources,
         tags=normalized_tags or None,
         ids=deduplicated_ids or None,
     )

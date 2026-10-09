@@ -50,6 +50,20 @@ On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.
 
+Captured `method` values are limited to 16 characters and `path` values to
+2,048 characters, matching their database columns. Messages are limited by
+`config.errorlog.max_message_chars` (default `8192`); tracebacks use the same
+8,192-character default cap. Truncated values end with `...[truncated]`, which
+is included in the configured maximum length. The writer first tries to insert
+a batch, then retries its records individually if the batch fails so one bad
+row does not discard other captured errors.
+
+Error-log retention is disabled by default. Set
+`config.errorlog.retention_days` to a positive number of days to enable the
+daily `tasks.cleanup-error-logs` task (scheduled for 12:07). The task deletes
+rows whose `created_at` is older than the configured cutoff; with retention
+unset, it returns without deleting rows.
+
 ## Redaction
 
 Captured messages and tracebacks use the shared text redaction helpers. By

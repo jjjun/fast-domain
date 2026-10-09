@@ -104,6 +104,11 @@ records the retained memory difference for large outputs.
 - `GET /tasks/logs/{log_id}`
   - TaskLog 詳細を返す
 
+The `exclude_task_names` and `exclude_task_name_patterns` filters accept at
+most 100 values, each limited to 256 characters. A wildcard pattern may
+contain at most eight `*` characters. The same bounds apply to the built-in
+MCP `list_task_logs` tool.
+
 詳細は [API ガイド](./api.md) を参照してください。
 
 ## CLI 実行

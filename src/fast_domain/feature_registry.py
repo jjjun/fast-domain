@@ -64,6 +64,7 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
         name="errorlog",
         enabled_attr="errorlog.enable",
         router_path_attr="errorlog.router_path",
+        task_packages=("fast_domain.errorlog.tasks",),
         model_locations=("fast_domain.errorlog",),
     ),
 )

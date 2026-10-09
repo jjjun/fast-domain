@@ -1,16 +1,21 @@
 """Task logging repository."""
 import os
 from datetime import datetime
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 import psutil
-from pydantic import Field
+from pydantic import Field, field_validator
 from repom import BaseRepository, gte_column, lt_column
 from repom.custom_types.ListJSON import listjson_filter
 from sqlalchemy import and_, or_
 
 from fast_domain.invoke.models import PID_CREATE_TIME_OPTION_KEY, TaskLog, TaskStatus
 from fast_domain.repom import FilterParams
+
+_MAX_TASK_NAME_FILTER_LENGTH = 256
+_MAX_TASK_NAME_PATTERN_WILDCARDS = 8
+
+TaskNameFilterValue = Annotated[str, Field(max_length=_MAX_TASK_NAME_FILTER_LENGTH)]
 
 
 class TaskLogFilterParams(FilterParams):
@@ -39,16 +44,33 @@ class TaskLogFilterParams(FilterParams):
         description="Include task logs with created_at less than this date-time.",
     )
 
-    exclude_task_names: Optional[List[str]] = Field(
-        default=[], description="除外するタスク名のリスト"
-    )
-    exclude_task_name_patterns: Optional[List[str]] = Field(
+    exclude_task_names: Optional[List[TaskNameFilterValue]] = Field(
         default=[],
+        max_length=100,
+        description="除外するタスク名のリスト",
+    )
+    exclude_task_name_patterns: Optional[List[TaskNameFilterValue]] = Field(
+        default=[],
+        max_length=100,
         description=(
             "Exclude task names by whole-name wildcard patterns. "
-            "'*' matches zero or more characters."
+            "'*' matches zero or more characters. At most 100 values, each at most "
+            f"{_MAX_TASK_NAME_FILTER_LENGTH} characters and {_MAX_TASK_NAME_PATTERN_WILDCARDS} wildcards."
         ),
     )
+
+    @field_validator("exclude_task_name_patterns")
+    @classmethod
+    def validate_task_name_pattern_wildcards(cls, patterns):
+        if patterns is not None and any(
+            pattern.count("*") > _MAX_TASK_NAME_PATTERN_WILDCARDS
+            for pattern in patterns
+        ):
+            raise ValueError(
+                "each task name pattern accepts at most "
+                f"{_MAX_TASK_NAME_PATTERN_WILDCARDS} '*' wildcards"
+            )
+        return patterns
 
 
 class TaskLogRepository(BaseRepository[TaskLog]):

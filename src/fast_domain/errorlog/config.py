@@ -9,6 +9,8 @@ from fast_domain.redaction import DEFAULT_SECRET_KEY_PATTERN
 class ErrorLogConfig:
     enable: bool = False
     router_path: str = "fast_domain.errorlog.api"
+    max_message_chars: int = 8192
+    retention_days: int | None = None
     queue_size: int = 1000
     batch_size: int = 50
     flush_interval_seconds: float = 1.0

@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 import pytest
+from pydantic import ValidationError
 
 from fast_domain.invoke.models import TaskLog, TaskStatus
 from fast_domain.invoke.repository import TaskLogFilterParams, TaskLogRepository
@@ -382,6 +383,20 @@ def test_task_name_wildcard_to_like_escapes_sql_wildcards():
         TaskLogRepository._task_name_wildcard_to_like("literal_%")
         == "literal\\_\\%"
     )
+
+
+@pytest.mark.parametrize(
+    "filter_values",
+    [
+        {"exclude_task_names": ["x" * 300]},
+        {"exclude_task_name_patterns": ["x" * 300]},
+        {"exclude_task_name_patterns": ["*" * 9]},
+        {"exclude_task_names": ["task"] * 101},
+    ],
+)
+def test_task_log_exclusion_filters_enforce_value_bounds(filter_values):
+    with pytest.raises(ValidationError):
+        TaskLogFilterParams(**filter_values)
 
 
 def test_repository_pattern_a(db_test):

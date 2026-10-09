@@ -18,6 +18,19 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.redaction import redact_sensitive_text, sanitize_traceback
 
+_METHOD_MAX_CHARS = 16
+_PATH_MAX_CHARS = 2048
+_DEFAULT_MAX_MESSAGE_CHARS = 8192
+_TRUNCATION_SUFFIX = "...[truncated]"
+
+
+def _truncate_text(value: str, max_chars: int) -> str:
+    max_chars = max(0, max_chars)
+    if len(value) <= max_chars:
+        return value
+    suffix = _TRUNCATION_SUFFIX[:max_chars]
+    return f"{value[:max_chars - len(suffix)]}{suffix}"
+
 
 class ErrorLogCapture:
     def __init__(self, settings: Any):
@@ -89,7 +102,25 @@ class ErrorLogCapture:
 
     def _payload(self, *, source: str, kind: str, method: str | None, path: str | None, status_code: int | None, error_type: str, message: str, tb: str | None, request_id: str | None, logger_name: str | None = None, context: dict[str, Any] | None = None) -> dict[str, Any]:
         options = {"secret_key_pattern": self.settings.secret_key_pattern, "extra_patterns": self.settings.redact_patterns, "environment_secret_keys": self.settings.environment_secret_keys}
-        return {"source": source, "kind": kind, "method": method, "path": redact_sensitive_text(path or "", **options) or None, "status_code": status_code, "error_type": error_type, "message": redact_sensitive_text(message, **options), "traceback": sanitize_traceback(tb, **options) if tb else None, "request_id": request_id, "logger_name": logger_name, "context_json": context, "occurred_at": datetime.now(timezone.utc)}
+        redacted_path = redact_sensitive_text(path or "", **options)
+        redacted_message = redact_sensitive_text(message, **options)
+        max_message_chars = int(
+            getattr(self.settings, "max_message_chars", _DEFAULT_MAX_MESSAGE_CHARS)
+        )
+        return {
+            "source": source,
+            "kind": kind,
+            "method": _truncate_text(method or "", _METHOD_MAX_CHARS) or None,
+            "path": _truncate_text(redacted_path, _PATH_MAX_CHARS) or None,
+            "status_code": status_code,
+            "error_type": error_type,
+            "message": _truncate_text(redacted_message, max_message_chars),
+            "traceback": sanitize_traceback(tb, **options) if tb else None,
+            "request_id": request_id,
+            "logger_name": logger_name,
+            "context_json": context,
+            "occurred_at": datetime.now(timezone.utc),
+        }
 
     def _run(self) -> None:
         while not self._stop.is_set() or not self.queue.empty():
@@ -113,8 +144,23 @@ class ErrorLogCapture:
     def _persist(self, batch: list[dict[str, Any]]) -> None:
         from repom.database import get_reusable_sync_transaction
 
-        with get_reusable_sync_transaction() as session:
-            session.add_all(ErrorLog(**item) for item in batch)
+        try:
+            with get_reusable_sync_transaction() as session:
+                session.add_all(ErrorLog(**item) for item in batch)
+        except Exception:
+            logging.getLogger("fast_domain").exception(
+                "Failed to persist ErrorLog batch",
+                extra={"fast_domain_errorlog": True},
+            )
+            for item in batch:
+                try:
+                    with get_reusable_sync_transaction() as session:
+                        session.add(ErrorLog(**item))
+                except Exception:
+                    logging.getLogger("fast_domain").exception(
+                        "Failed to persist ErrorLog record",
+                        extra={"fast_domain_errorlog": True},
+                    )
 
     def stop(self) -> None:
         self._stop.set()

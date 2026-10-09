@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
+from pydantic import ValidationError
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.ai.tools.task_logs import (
@@ -84,6 +86,15 @@ def test_list_task_logs_pattern_exclusion(clean_task_logs):
 
     names = {item["task_name"] for item in result["items"]}
     assert names == {"beta.sync"}
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["x" * 300, "*" * 9],
+)
+def test_list_task_logs_rejects_unbounded_exclusion_patterns(clean_task_logs, pattern):
+    with pytest.raises(ValidationError):
+        list_task_logs({"exclude_task_name_patterns": [pattern]})
 
 
 def test_list_task_logs_profiles_long_messages_by_default(clean_task_logs):

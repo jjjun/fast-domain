@@ -32,6 +32,13 @@ route skips the total count query for faster list retrieval and returns
 `include_count=false`. This mirrors the same parameter on
 `GET /assets/job-logs` and `GET /tasks/logs`.
 
+The repeated `ids`, `source`, `exclude_source`, and `tags` filters accept at
+most 100 unique values each. Each `source` and `exclude_source` value is limited
+to 255 characters; tag values are limited to 255 characters before
+normalization. Blank values are ignored. Tags are de-duplicated after
+normalization, while the other string filters are de-duplicated as supplied.
+Requests beyond these limits return `422`.
+
 Create endpoints:
 
 - `POST /assets/audios`

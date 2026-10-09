@@ -28,3 +28,7 @@ class ErrorLogRepository(BaseRepository[ErrorLog]):
 
     def __init__(self, session):
         super().__init__(ErrorLog, session)
+
+    def purge_older_than(self, cutoff: datetime) -> int:
+        """Delete ErrorLog records created before cutoff."""
+        return self.bulk_delete(filters=[self.model.created_at < cutoff])

@@ -1,19 +1,15 @@
 import logging
-import queue
-import threading
 import time
 from contextlib import contextmanager
 from hashlib import sha256
 from time import perf_counter
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import repom.database
 from sqlalchemy.exc import OperationalError
 
 from fast_domain.errorlog.capture import ErrorLogCapture
 from fast_domain.errorlog.config import ErrorLogConfig
-from fast_domain.errorlog.models import ErrorLog
 
 
 def test_capture_request_exception_enqueues_sanitized_payload(monkeypatch):
@@ -45,6 +41,56 @@ def test_capture_request_exception_enqueues_sanitized_payload(monkeypatch):
     assert payload["request_id"] == "request-id"
     assert payload["message"] == "password=[REDACTED]"
     assert "plain" not in payload["traceback"]
+
+
+def test_capture_truncates_method_path_and_message_before_enqueue(monkeypatch):
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(ErrorLogConfig())
+    try:
+        payload = capture._payload(
+            source="request",
+            kind="exception",
+            method="GET" * 10,
+            path="/" + "p" * 5000,
+            status_code=500,
+            error_type="RuntimeError",
+            message="x" * 100000,
+            tb=None,
+            request_id="request-id",
+        )
+        capture.submit(payload)
+        queued = capture.queue.get_nowait()
+    finally:
+        capture.stop()
+
+    assert len(queued["method"]) == 16
+    assert queued["method"].endswith("...[truncated]")
+    assert len(queued["path"]) == 2048
+    assert queued["path"].endswith("...[truncated]")
+    assert len(queued["message"]) == 8192
+    assert queued["message"].endswith("...[truncated]")
+
+
+def test_capture_uses_configured_max_message_chars(monkeypatch):
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(ErrorLogConfig(max_message_chars=64))
+    try:
+        payload = capture._payload(
+            source="internal",
+            kind="error",
+            method=None,
+            path=None,
+            status_code=None,
+            error_type="RuntimeError",
+            message="x" * 100,
+            tb=None,
+            request_id=None,
+        )
+    finally:
+        capture.stop()
+
+    assert len(payload["message"]) == 64
+    assert payload["message"].endswith("...[truncated]")
 
 
 def test_capture_request_exception_redacts_quoted_json_credentials(monkeypatch):
@@ -98,7 +144,8 @@ def test_capture_payload_building_handles_repeated_incomplete_secret_prefixes(mo
     finally:
         capture.stop()
 
-    assert payload["message"] == text
+    assert len(payload["message"]) == 8192
+    assert payload["message"].endswith("...[truncated]")
     assert elapsed < 2
 
 
@@ -279,37 +326,51 @@ def test_capture_dedup_evicts_oldest_entries_at_size_bound(monkeypatch):
         capture.stop()
 
 
-def test_persist_failure_is_logged_once_without_retry_or_ddl(monkeypatch, caplog):
+def test_persist_falls_back_to_individual_records_after_batch_failure(
+    monkeypatch, caplog
+):
     operational_error = OperationalError(
         "INSERT INTO error_logs", {}, Exception("database is locked")
     )
-    insert = Mock(side_effect=operational_error)
-    session = SimpleNamespace(add_all=insert)
+    persisted_sources = []
+
+    class Session:
+        def add_all(self, records):
+            list(records)
+            raise operational_error
+
+        def add(self, record):
+            if record.source == "bad":
+                raise ValueError("row constraint failed")
+            persisted_sources.append(record.source)
 
     @contextmanager
     def transaction():
-        yield session
+        yield Session()
 
     monkeypatch.setattr(repom.database, "get_reusable_sync_transaction", transaction)
-    create_table = Mock()
-    monkeypatch.setattr(ErrorLog.__table__, "create", create_table)
-
     capture = ErrorLogCapture.__new__(ErrorLogCapture)
-    capture._stop = threading.Event()
-    capture._stop.set()
-    capture.queue = queue.Queue()
-    capture.queue.put({"source": "internal", "kind": "error"})
-    capture.settings = SimpleNamespace(batch_size=10, flush_interval_seconds=0.01)
 
     with caplog.at_level(logging.ERROR, logger="fast_domain"):
-        capture._run()
+        capture._persist(
+            [
+                {"source": "first", "kind": "error"},
+                {"source": "bad", "kind": "error"},
+                {"source": "last", "kind": "error"},
+            ]
+        )
 
-    failure_records = [
+    batch_failure_records = [
         record
         for record in caplog.records
         if record.getMessage() == "Failed to persist ErrorLog batch"
     ]
-    assert len(failure_records) == 1
-    assert failure_records[0].exc_info[1] is operational_error
-    insert.assert_called_once()
-    create_table.assert_not_called()
+    row_failure_records = [
+        record
+        for record in caplog.records
+        if record.getMessage() == "Failed to persist ErrorLog record"
+    ]
+    assert persisted_sources == ["first", "last"]
+    assert len(batch_failure_records) == 1
+    assert batch_failure_records[0].exc_info[1] is operational_error
+    assert len(row_failure_records) == 1

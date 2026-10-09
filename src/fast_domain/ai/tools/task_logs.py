@@ -84,15 +84,18 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
             },
             "exclude_task_names": {
                 "type": "array",
-                "items": {"type": "string"},
-                "description": "Exact task names to exclude.",
+                "maxItems": 100,
+                "items": {"type": "string", "maxLength": 256},
+                "description": "Exact task names to exclude. Each value is limited to 256 characters.",
             },
             "exclude_task_name_patterns": {
                 "type": "array",
-                "items": {"type": "string"},
+                "maxItems": 100,
+                "items": {"type": "string", "maxLength": 256},
                 "description": (
                     "Whole-name wildcard patterns to exclude. '*' matches zero "
-                    "or more characters."
+                    "or more characters. Each value is limited to 256 characters "
+                    "and 8 '*' wildcards."
                 ),
             },
             "limit": {
