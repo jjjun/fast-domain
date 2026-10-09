@@ -5,9 +5,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
+from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
+from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.file_delete import (
     DEFAULT_FILE_DELETE_RETRY_ATTEMPTS,
@@ -136,8 +139,8 @@ class AssetPurgeService:
             and asset.youtube
             and asset.youtube.thumbnail_storage_path
         ):
-            self._delete_single_file(asset.youtube.thumbnail_storage_path)
-            file_deleted = True
+            if self._delete_single_file(asset.youtube.thumbnail_storage_path):
+                file_deleted = True
 
         # Delete youtube downloaded media files
         if asset.type == AssetType.YOUTUBE and asset.youtube:
@@ -165,6 +168,8 @@ class AssetPurgeService:
         """Delete a single file by storage path. Returns True if deleted."""
         if not storage_path:
             return False
+        if self._is_referenced_by_active_asset(storage_path):
+            return False
 
         file_path = Path(storage_path)
         if not file_path.is_absolute():
@@ -182,6 +187,53 @@ class AssetPurgeService:
 
         self._unlink_with_retry(file_path)
         return True
+
+    def _is_referenced_by_active_asset(self, storage_path: str) -> bool:
+        """Return whether an active asset row still points to this stored path."""
+        if (
+            self.session.query(AssetItemModel.id)
+            .filter(
+                AssetItemModel.deleted_at.is_(None),
+                AssetItemModel.storage_path == storage_path,
+            )
+            .first()
+            is not None
+        ):
+            return True
+
+        if (
+            self.session.query(AssetItemYoutubeModel.asset_item_id)
+            .join(
+                AssetItemModel,
+                AssetItemModel.id == AssetItemYoutubeModel.asset_item_id,
+            )
+            .filter(
+                AssetItemModel.deleted_at.is_(None),
+                or_(
+                    AssetItemYoutubeModel.thumbnail_storage_path == storage_path,
+                    AssetItemYoutubeModel.download_storage_path == storage_path,
+                    AssetItemYoutubeModel.download_audio_storage_path == storage_path,
+                    AssetItemYoutubeModel.download_video_storage_path == storage_path,
+                ),
+            )
+            .first()
+            is not None
+        ):
+            return True
+
+        return (
+            self.session.query(AssetItemLinkModel.asset_item_id)
+            .join(
+                AssetItemModel,
+                AssetItemModel.id == AssetItemLinkModel.asset_item_id,
+            )
+            .filter(
+                AssetItemModel.deleted_at.is_(None),
+                AssetItemLinkModel.screenshot_storage_path == storage_path,
+            )
+            .first()
+            is not None
+        )
 
     def _unlink_with_retry(self, file_path: Path) -> None:
         """Retry transient Windows file locks before surfacing the delete error."""

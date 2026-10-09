@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi.testclient import TestClient
 
 from fast_domain.assets.models.asset_item import (
@@ -8,9 +10,10 @@ from fast_domain.assets.models.asset_item import (
 from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
+from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
-from tests.fixtures.images import image_file
+from tests.fixtures.images import image_bytes, image_file
 
 
 def _create_image_asset(
@@ -324,6 +327,132 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
     )
     assert updated_response.status_code == 200
     assert updated_response.content == b"updated screenshot with a different size"
+
+
+async def test_youtube_thumbnail_reupload_keeps_live_jpeg_served(
+    assets_api_client,
+    configure_upload_dirs,
+    async_db_test,
+):
+    client = assets_api_client
+    youtube = await persist_youtube_asset(
+        async_db_test,
+        title="thumbnail-reupload",
+        video_id="thumbnail-reupload-id",
+        asset_fields={"visibility": AssetVisibility.PUBLIC},
+    )
+    first_image = image_bytes("JPEG", color="red")
+    second_image = image_bytes("JPEG", color="blue")
+
+    first_response = client.put(
+        f"/assets/youtubes/{youtube.asset_item_id}/thumbnail",
+        files={"file": ("thumbnail.jpg", first_image, "image/jpeg")},
+    )
+    second_response = client.put(
+        f"/assets/youtubes/{youtube.asset_item_id}/thumbnail",
+        files={"file": ("thumbnail.jpg", second_image, "image/jpeg")},
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    await async_db_test.refresh(youtube)
+    assert youtube.thumbnail_storage_path is not None
+    thumbnail_path = configure_upload_dirs / youtube.thumbnail_storage_path
+    assert thumbnail_path.is_file()
+
+    media_response = client.get(
+        f"/media/assets/{youtube.asset_item_id}/thumbnail"
+    )
+    assert media_response.status_code == 200
+    assert media_response.content == second_image
+
+
+async def test_link_screenshot_reupload_keeps_live_jpeg_served(
+    assets_api_client,
+    configure_upload_dirs,
+    async_db_test,
+):
+    client = assets_api_client
+    link = await persist_link_asset(
+        async_db_test,
+        title="screenshot-reupload",
+        url="https://example.com/screenshot-reupload",
+        asset_fields={"visibility": AssetVisibility.PUBLIC},
+    )
+    first_image = image_bytes("JPEG", color="red")
+    second_image = image_bytes("JPEG", color="blue")
+
+    first_response = client.put(
+        f"/assets/links/{link.asset_item_id}/screenshot",
+        files={"file": ("screenshot.jpg", first_image, "image/jpeg")},
+    )
+    second_response = client.put(
+        f"/assets/links/{link.asset_item_id}/screenshot",
+        files={"file": ("screenshot.jpg", second_image, "image/jpeg")},
+    )
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
+    await async_db_test.refresh(link)
+    assert link.screenshot_storage_path is not None
+    screenshot_path = configure_upload_dirs / link.screenshot_storage_path
+    assert screenshot_path.is_file()
+
+    media_response = client.get(
+        f"/media/assets/{link.asset_item_id}/screenshot"
+    )
+    assert media_response.status_code == 200
+    assert media_response.content == second_image
+
+
+async def test_purging_deleted_youtube_keeps_shared_live_thumbnail_served(
+    assets_api_client,
+    configure_upload_dirs,
+    async_db_test,
+):
+    client = assets_api_client
+    video_id = "shared-thumb-id"
+    active_youtube = await persist_youtube_asset(
+        async_db_test,
+        title="active-shared-thumbnail",
+        video_id=video_id,
+        asset_fields={"visibility": AssetVisibility.PUBLIC},
+    )
+    image = image_bytes("JPEG", color="blue")
+    upload_response = client.put(
+        f"/assets/youtubes/{active_youtube.asset_item_id}/thumbnail",
+        files={"file": ("thumbnail.jpg", image, "image/jpeg")},
+    )
+    assert upload_response.status_code == 200
+    await async_db_test.refresh(active_youtube)
+    assert active_youtube.thumbnail_storage_path is not None
+
+    deleted_youtube = await persist_youtube_asset(
+        async_db_test,
+        title="deleted-shared-thumbnail",
+        video_id=video_id,
+        asset_fields={
+            "deleted_at": datetime.now(timezone.utc) - timedelta(days=5),
+        },
+        youtube_fields={
+            "thumbnail_storage_path": active_youtube.thumbnail_storage_path,
+        },
+    )
+    result = await async_db_test.run_sync(
+        lambda session: AssetPurgeService(
+            session, retention_days=3, upload_root=configure_upload_dirs
+        ).purge_asset(deleted_youtube.asset_item_id)
+    )
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    thumbnail_path = configure_upload_dirs / active_youtube.thumbnail_storage_path
+    assert thumbnail_path.is_file()
+    media_response = client.get(
+        f"/media/assets/{active_youtube.asset_item_id}/thumbnail"
+    )
+    assert media_response.status_code == 200
+    assert media_response.content == image
 
 
 async def test_youtube_download_media_public_allows_file_download(

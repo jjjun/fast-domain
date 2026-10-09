@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import APIRouter, Body, Depends, File, UploadFile
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -137,7 +139,9 @@ async def upload_youtube_thumbnail(
         allowed_formats=fast_domain_config.assets.thumbnail_allowed_formats,
         max_size=fast_domain_config.assets.thumbnail_max_size_bytes,
         group="youtube",
-        filename_factory=lambda youtube, ext: f"yt_thumb_{youtube.video_id}{ext}",
+        filename_factory=lambda youtube, ext: (
+            f"yt_thumb_{youtube.video_id}_{uuid4().hex}{ext}"
+        ),
     )
 
 

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, File, UploadFile
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +66,9 @@ async def upload_link_screenshot(
         allowed_formats=fast_domain_config.assets.screenshot_allowed_formats,
         max_size=fast_domain_config.assets.screenshot_max_size_bytes,
         group="link",
-        filename_factory=lambda _link, ext: f"link_screenshot_{item_id}{ext}",
+        filename_factory=lambda _link, ext: (
+            f"link_screenshot_{item_id}_{uuid4().hex}{ext}"
+        ),
     )
 
 

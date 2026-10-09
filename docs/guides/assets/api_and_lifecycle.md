@@ -762,6 +762,14 @@ JPEG to WebP) creates a new file with the new suffix instead of overwriting
 the old one in place; the old file is deleted once the new
 `thumbnail_storage_path` is committed.
 
+Manual YouTube thumbnail and link screenshot uploads also use a unique filename
+for every upload, retaining the `yt_thumb_{video_id}` and
+`link_screenshot_{item_id}` prefixes. The previous file is deleted only after
+the replacement path is committed, and only when its path differs from the new
+one. Purge checks whether any non-deleted asset still references each stored
+path before deleting it. This protects active media that shares a legacy
+deterministic path with a soft-deleted asset.
+
 ## Removed Endpoint
 
 The legacy direct file delivery endpoint has been removed:
@@ -821,6 +829,8 @@ Effects:
 
 - owned file is removed for file-backed assets
 - owned YouTube thumbnail and downloaded media files are removed
+- any path still referenced by a non-deleted asset is preserved, including
+  main storage paths, YouTube thumbnail/download paths, and link screenshots
 - DB row is physically removed
 
 YouTube downloaded media can also be removed without purging the parent asset:

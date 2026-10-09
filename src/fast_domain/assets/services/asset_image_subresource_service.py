@@ -98,7 +98,7 @@ class AssetImageSubresourceService:
         finally:
             if staged is not None:
                 await file_upload_service.discard_staged_upload(staged)
-        if existing_path:
+        if existing_path and existing_path != file_info["relative_path"]:
             try:
                 file_upload_service.delete_file(existing_path)
             except Exception:

@@ -28,8 +28,13 @@ def test_delete_single_file_retries_transient_file_lock(tmp_path, monkeypatch):
         failures=2,
         message="file is temporarily locked",
     )
+    session = Mock()
+    query = Mock()
+    query.filter.return_value.first.return_value = None
+    query.join.return_value.filter.return_value.first.return_value = None
+    session.query.return_value = query
     service = AssetPurgeService(
-        Mock(),
+        session,
         retention_days=3,
         upload_root=upload_root,
         file_delete_retry_delay_seconds=0,

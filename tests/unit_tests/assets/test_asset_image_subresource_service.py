@@ -167,6 +167,44 @@ async def test_upload_image_subresource_updates_fields_and_commits(monkeypatch):
     assert result["id"] == 1
 
 
+async def test_upload_image_subresource_does_not_delete_stored_file_when_paths_match(
+    monkeypatch,
+):
+    path = "assets/youtube/yt_thumb_dQw4w9WgXcQ.jpg"
+    asset, youtube = _make_asset_and_youtube(thumbnail_storage_path=path)
+    service, session = _build_service(asset=asset)
+    _patch_upload_pipeline(monkeypatch, validate_result=("JPEG", (10, 10)))
+    commit_upload = AsyncMock(
+        return_value={"relative_path": path, "file_path": f"/uploads/{path}"}
+    )
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_image_subresource_service"
+        ".file_upload_service.commit_staged_upload",
+        commit_upload,
+    )
+    delete_file = Mock()
+    monkeypatch.setattr(
+        "fast_domain.assets.services.asset_image_subresource_service"
+        ".file_upload_service.delete_file",
+        delete_file,
+    )
+
+    await service.upload_image_subresource(
+        item_id=1,
+        file=Mock(),
+        manual_status_value=ThumbnailSyncStatus.MANUAL,
+        allowed_formats=["JPEG"],
+        max_size=1000,
+        group="youtube",
+        filename_factory=lambda _youtube, ext: f"yt_thumb_dQw4w9WgXcQ{ext}",
+        **_SUBRESOURCE_KWARGS,
+    )
+
+    assert youtube.thumbnail_storage_path == path
+    session.commit.assert_awaited_once()
+    delete_file.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("subresource", "image_format", "expected_extension", "expected_content_type"),
     [

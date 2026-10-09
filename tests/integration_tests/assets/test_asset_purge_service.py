@@ -1,9 +1,15 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
-from fast_domain.assets.models.asset_item_youtube import AssetItemYoutubeModel
+from fast_domain.assets.models.asset_item_youtube import (
+    AssetItemYoutubeModel,
+    ThumbnailSyncStatus,
+)
+from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from tests.fixtures.assets import make_test_asset_item
 
@@ -171,3 +177,147 @@ def test_purge_link_asset_deletes_screenshot_file(db_test, tmp_path):
     assert result.status == "purged"
     assert result.file_deleted is True
     assert screenshot_path.exists() is False
+
+
+@pytest.mark.parametrize(
+    "reference_field",
+    [
+        "storage_path",
+        "thumbnail_storage_path",
+        "download_storage_path",
+        "download_audio_storage_path",
+        "download_video_storage_path",
+        "screenshot_storage_path",
+    ],
+)
+def test_purge_preserves_file_referenced_by_active_asset(
+    db_test,
+    tmp_path,
+    reference_field,
+):
+    storage_path = "assets/shared/referenced.jpg"
+    file_path = tmp_path / storage_path
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(b"shared file")
+
+    deleted_asset = make_test_asset_item(
+        title="deleted-youtube",
+        type=AssetType.YOUTUBE,
+        storage_path="",
+        size_bytes=0,
+    )
+    db_test.add(deleted_asset)
+    db_test.flush()
+    db_test.add(
+        AssetItemYoutubeModel(
+            asset_item_id=deleted_asset.id,
+            video_id="deletedvideo1",
+            youtube_url="https://www.youtube.com/watch?v=deletedvideo1",
+            thumbnail_storage_path=storage_path,
+        )
+    )
+    deleted_asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
+
+    if reference_field == "storage_path":
+        active_asset = make_test_asset_item(
+            title="active-file-asset",
+            type=AssetType.IMAGE,
+            storage_path=storage_path,
+            size_bytes=11,
+        )
+        db_test.add(active_asset)
+    elif reference_field == "screenshot_storage_path":
+        active_asset = make_test_asset_item(
+            title="active-link-asset",
+            type=AssetType.LINK,
+            storage_path="",
+            size_bytes=0,
+        )
+        db_test.add(active_asset)
+        db_test.flush()
+        db_test.add(
+            AssetItemLinkModel(
+                asset_item_id=active_asset.id,
+                url="https://example.com/active-link",
+                screenshot_storage_path=storage_path,
+            )
+        )
+    else:
+        active_asset = make_test_asset_item(
+            title="active-youtube-asset",
+            type=AssetType.YOUTUBE,
+            storage_path="",
+            size_bytes=0,
+        )
+        db_test.add(active_asset)
+        db_test.flush()
+        db_test.add(
+            AssetItemYoutubeModel(
+                asset_item_id=active_asset.id,
+                video_id="activevideo1",
+                youtube_url="https://www.youtube.com/watch?v=activevideo1",
+                **{reference_field: storage_path},
+            )
+        )
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    result = service.purge_asset(deleted_asset.id)
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    assert file_path.is_file()
+
+
+async def test_purge_deleted_youtube_keeps_thumbnail_referenced_by_create_or_get_duplicate(
+    db_test,
+    tmp_path,
+):
+    metadata = {
+        "video_id": "dQw4w9WgXcQ",
+        "youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "channel_name": "Test Channel",
+        "duration_ms": 1000,
+        "thumbnail_url": "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+    }
+    create_service = AssetCreateService()
+    deleted_asset, _ = await create_service.get_or_create_youtube_asset(
+        db_test,
+        video_id=metadata["video_id"],
+        source="test-ingestion",
+        metadata=metadata,
+    )
+    storage_path = "assets/youtube/yt_thumb_dQw4w9WgXcQ.jpg"
+    file_path = tmp_path / storage_path
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(b"manual thumbnail")
+    deleted_asset.youtube.thumbnail_storage_path = storage_path
+    deleted_asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
+    db_test.commit()
+
+    active_asset, _ = await create_service.get_or_create_youtube_asset(
+        db_test,
+        video_id=metadata["video_id"],
+        source="test-ingestion",
+        metadata=metadata,
+    )
+    assert active_asset.id != deleted_asset.id
+    active_youtube = (
+        db_test.query(AssetItemYoutubeModel)
+        .filter(AssetItemYoutubeModel.asset_item_id == active_asset.id)
+        .one()
+    )
+    # Model a legacy deterministic filename shared by both rows.
+    active_youtube.thumbnail_storage_path = storage_path
+    active_youtube.thumbnail_sync_status = ThumbnailSyncStatus.MANUAL
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=tmp_path)
+    result = service.purge_asset(deleted_asset.id)
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    assert file_path.is_file()
+    assert active_asset.deleted_at is None
+    db_test.refresh(active_youtube)
+    assert active_youtube.thumbnail_storage_path == storage_path
