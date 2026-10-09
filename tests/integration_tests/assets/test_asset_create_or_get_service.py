@@ -23,6 +23,7 @@ from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.config import config
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
 from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
+from tests.fixtures.images import image_bytes
 
 _MINIMAL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x03"
@@ -544,13 +545,14 @@ async def test_get_or_create_uploaded_image_asset_creates_and_flushes(
     db_test,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    valid_image = image_bytes(size=(2, 3))
     monkeypatch.setattr(
         "fast_domain.assets.services.asset_create_service.file_upload_service.commit_staged_upload",
         AsyncMock(
             return_value={
                 "file_path": "C:/tmp/uploads/assets/anime/poster.png",
                 "relative_path": "assets/anime/poster.png",
-                "file_size": len(_MINIMAL_PNG),
+                "file_size": len(valid_image),
                 "file_extension": ".png",
                 "mime_type": "image/png",
             }
@@ -559,7 +561,7 @@ async def test_get_or_create_uploaded_image_asset_creates_and_flushes(
 
     asset = await AssetCreateService().get_or_create_uploaded_image_asset(
         db_test,
-        file=UploadFile(filename="poster.png", file=BytesIO(_MINIMAL_PNG)),
+        file=UploadFile(filename="poster.png", file=BytesIO(valid_image)),
         upload_group="anime",
         source="ani_video",
         meta_extra={"source_url": "https://example.com/poster.png"},

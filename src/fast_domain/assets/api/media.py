@@ -40,7 +40,11 @@ def _asset_media_headers(
         if visibility == AssetVisibility.PUBLIC
         else _authenticated_media_cache_control(immutable=immutable)
     )
-    return {"Cache-Control": cache_control, "Vary": "Origin, Cookie"}
+    return {
+        "Cache-Control": cache_control,
+        "Vary": "Origin, Cookie",
+        "X-Content-Type-Options": "nosniff",
+    }
 
 
 def _authenticated_media_cache_control(*, immutable: bool) -> str:
@@ -98,7 +102,13 @@ def _asset_file_response(
         status_code=304,
         headers={
             header: response.headers[header]
-            for header in ("cache-control", "vary", "etag", "last-modified")
+            for header in (
+                "cache-control",
+                "vary",
+                "etag",
+                "last-modified",
+                "x-content-type-options",
+            )
         },
     )
 

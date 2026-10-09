@@ -31,7 +31,13 @@ from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.video_strategy import VideoStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
-from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
+from fast_domain.config import config as fast_domain_config
+from fast_domain.exceptions import (
+    DuplicateResourceError,
+    FileServiceError,
+    ServiceError,
+    ValidationError,
+)
 from fast_domain.files import file_upload_service
 
 
@@ -58,7 +64,7 @@ class AssetCreateService:
             raise
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        except (ValidationError, DuplicateResourceError, ServiceError):
+        except (FileServiceError, ValidationError, DuplicateResourceError, ServiceError):
             raise
         except Exception as exc:
             raise ServiceError(f"Failed to create {asset_type} asset: {exc}") from exc
@@ -401,11 +407,20 @@ class AssetCreateService:
         if not file:
             raise ValidationError(f"file is required for {asset_type.value} asset")
         source = normalize_asset_source(source)
+        allowed_extensions = None
+        allowed_mime_types = None
+        if asset_type == AssetType.IMAGE:
+            allowed_extensions = fast_domain_config.assets.image_allowed_extensions
+        elif asset_type == AssetType.AUDIO:
+            allowed_extensions = fast_domain_config.assets.audio_allowed_extensions
+            allowed_mime_types = {"audio/mpeg", "audio/wav", "audio/ogg"}
 
         staged = await file_upload_service.stage_upload(
             file,
             upload_kind="asset",
             group=group,
+            allowed_extensions=allowed_extensions,
+            allowed_mime_types=allowed_mime_types,
         )
         file_path = None
         try:
@@ -480,11 +495,17 @@ class AssetCreateService:
         if not file:
             raise ValidationError(f"file is required for {asset_type.value} asset")
         source = normalize_asset_source(source)
+        allowed_extensions = (
+            fast_domain_config.assets.image_allowed_extensions
+            if asset_type == AssetType.IMAGE
+            else None
+        )
 
         staged = await file_upload_service.stage_upload(
             file,
             upload_kind="asset",
             group=upload_group,
+            allowed_extensions=allowed_extensions,
         )
         file_path = None
         try:

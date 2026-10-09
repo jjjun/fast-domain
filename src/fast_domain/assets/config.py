@@ -75,6 +75,15 @@ class AssetConfig:
     thumbnail_allowed_formats: list[str] = field(
         default_factory=lambda: ["JPEG", "PNG", "WEBP"]
     )
+    image_allowed_extensions: set[str] = field(
+        default_factory=lambda: {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"}
+    )
+    image_allowed_formats: list[str] = field(
+        default_factory=lambda: ["JPEG", "PNG", "GIF", "WEBP", "AVIF"]
+    )
+    audio_allowed_extensions: set[str] = field(
+        default_factory=lambda: {".mp3", ".wav", ".ogg"}
+    )
 
     # Site health check
     site_check_timeout_seconds: int = field(default=10)

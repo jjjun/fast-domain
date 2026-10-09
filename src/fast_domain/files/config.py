@@ -1,6 +1,7 @@
 """Configuration for fast_domain.files."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -81,13 +82,25 @@ class FileConfig:
         return normalized
 
     def normalize_group(self, group: str | None) -> str:
-        normalized = (group or self.default_group).strip().replace("\\", "/").strip("/")
+        normalized = self.default_group if group is None else group
         if not normalized:
             raise ValueError("group must not be empty")
-        if "/" in normalized:
-            raise ValueError("group must be a single path segment")
-        if normalized in {".", ".."}:
-            raise ValueError("group must not be '.' or '..'")
+        if len(normalized) > 64:
+            raise ValueError("group must not exceed 64 characters")
+        if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", normalized) is None:
+            raise ValueError(
+                "group must contain only letters, digits, underscores, hyphens, and dots"
+            )
+        reserved_name = normalized.split(".", 1)[0].casefold()
+        if reserved_name in {
+            "con",
+            "prn",
+            "aux",
+            "nul",
+            *(f"com{number}" for number in range(1, 10)),
+            *(f"lpt{number}" for number in range(1, 10)),
+        }:
+            raise ValueError("group must not be a reserved Windows device name")
         return normalized
 
     def get_upload_dirname(self, upload_kind: str) -> str:
@@ -143,14 +156,17 @@ class FileConfig:
         upload_kind: str,
         group: str | None = None,
     ) -> Path:
-        group_path = self.resolve_upload_group_path(
-            data_path,
-            upload_kind=upload_kind,
-            group=group,
-        )
-        if group_path is None:
+        kind_path = self.resolve_upload_kind_path(data_path, upload_kind)
+        if kind_path is None:
             raise ValueError("Upload path is not configured")
-        return Path(group_path)
+        normalized_group = self.normalize_group(group)
+        upload_root = Path(kind_path).resolve(strict=False)
+        upload_dir = (upload_root / normalized_group).resolve(strict=False)
+        try:
+            upload_dir.relative_to(upload_root)
+        except ValueError as exc:
+            raise ValueError("upload directory resolves outside upload root") from exc
+        return upload_dir
 
     def build_relative_path(
         self,

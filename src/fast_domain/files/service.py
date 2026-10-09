@@ -100,10 +100,16 @@ class FileUploadService:
             group=group,
         )
 
-    def validate_file(self, file: UploadFile) -> None:
+    def validate_file(
+        self,
+        file: UploadFile,
+        *,
+        allowed_extensions: set[str] | None = None,
+    ) -> None:
         self.validate_file_metadata(
             filename=file.filename,
             content_type=getattr(file, "content_type", None),
+            allowed_extensions=allowed_extensions,
         )
 
     def validate_file_metadata(
@@ -111,13 +117,19 @@ class FileUploadService:
         *,
         filename: str | None,
         content_type: str | None = None,
+        allowed_extensions: set[str] | None = None,
     ) -> None:
         if not filename:
             raise MissingFilenameError()
 
         file_ext = Path(filename).suffix.lower()
-        if file_ext not in self.settings.allowed_extensions:
-            raise InvalidFileExtensionError(file_ext, self.settings.allowed_extensions)
+        valid_extensions = (
+            self.settings.allowed_extensions
+            if allowed_extensions is None
+            else allowed_extensions
+        )
+        if file_ext not in valid_extensions:
+            raise InvalidFileExtensionError(file_ext, valid_extensions)
 
         mime_type = content_type
         if mime_type is None:
@@ -207,9 +219,11 @@ class FileUploadService:
         upload_kind: str,
         group: str | None = None,
         max_size: int | None = None,
+        allowed_extensions: set[str] | None = None,
+        allowed_mime_types: set[str] | None = None,
     ) -> StagedUpload:
         """Read an upload once into a bounded temporary file and hash it."""
-        self.validate_file(file)
+        self.validate_file(file, allowed_extensions=allowed_extensions)
         normalized_kind = self.settings.normalize_upload_kind(upload_kind)
         normalized_group = self.settings.normalize_group(group)
         limit = self.settings.max_file_size if max_size is None else max_size
@@ -233,6 +247,9 @@ class FileUploadService:
                 content_type=getattr(file, "content_type", None),
                 data=header,
             )
+            detected_mime = self.detect_mime_from_header(header)
+            if allowed_mime_types is not None and detected_mime not in allowed_mime_types:
+                raise InvalidMimeTypeError(detected_mime or "application/octet-stream")
             return StagedUpload(
                 path=staged_path,
                 filename=file.filename,

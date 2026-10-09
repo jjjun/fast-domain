@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 import pytest
 from fastapi import Request
@@ -165,6 +166,33 @@ def test_file_upload_route_stores_under_files_group_for_admin(files_auth_client)
     assert payload["relative_path"].startswith("files/anime/")
     stored_path = uploads_root / payload["relative_path"]
     assert stored_path.exists()
+
+
+def test_file_upload_route_rejects_drive_relative_group_without_writing(
+    files_auth_client,
+):
+    client, uploads_root = files_auth_client
+    admin_auth = create_test_user_with_role(
+        client,
+        email="files-drive-relative-admin@example.com",
+        role="admin",
+    )
+    group = f"C:issue512{uploads_root.parent.name[-40:]}"
+    escaped_path = Path(group).resolve()
+    assert not escaped_path.exists()
+
+    response = authenticated_request(
+        client,
+        "POST",
+        "/files/upload",
+        admin_auth["access_token"],
+        files={"file": ("poster.png", PNG_BYTES, "image/png")},
+        data={"group": group},
+    )
+
+    assert response.status_code in {400, 422}
+    assert not uploads_root.exists()
+    assert not escaped_path.exists()
 
 
 @pytest.mark.parametrize("content_length", [None, b"1"], ids=["chunked", "false-small"])

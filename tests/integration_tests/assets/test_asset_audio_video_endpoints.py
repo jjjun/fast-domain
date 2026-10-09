@@ -6,6 +6,7 @@ import json
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
 from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
 from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
+from tests.fixtures.images import png_bytes
 
 MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00audio data"
 MP4_BYTES = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00video data"
@@ -94,6 +95,15 @@ async def test_create_audio_asset_upload(
     stored_audio_records = await audio_repo.get_by("asset_item_id", stored_item.id)
     assert stored_audio_records
     assert stored_audio_records[0].duration_ms == 1234
+
+
+def test_create_audio_asset_rejects_image_content(
+    assets_api_client,
+    configure_upload_dirs,
+):
+    response = _post_audio_asset(assets_api_client, audio_bytes=png_bytes())
+
+    assert response.status_code in {400, 422}
 
 
 async def test_create_video_asset_upload(

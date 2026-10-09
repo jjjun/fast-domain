@@ -1,6 +1,6 @@
 """Unit tests for FastDomainConfig."""
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -191,6 +191,36 @@ def test_upload_paths():
     assert anime_asset_path is not None
     assert "assets" in anime_asset_path
     assert "anime" in anime_asset_path
+
+
+@pytest.mark.parametrize(
+    "group",
+    ["C:evil", "C:", "D:..", "a:b", "con", "CON.txt", "NUL", ".hidden", "x" * 65, ""],
+)
+def test_normalize_group_rejects_unsafe_names(group):
+    with pytest.raises(ValueError):
+        FileConfig().normalize_group(group)
+
+
+@pytest.mark.parametrize("group", ["general", "my-group_1", "my.group", "youtube", "x" * 64])
+def test_normalize_group_accepts_safe_names(group):
+    assert FileConfig().normalize_group(group) == group
+
+
+def test_get_upload_dir_rejects_paths_outside_upload_root(tmp_path, monkeypatch):
+    settings = FileConfig()
+    monkeypatch.setattr(settings, "normalize_group", lambda _group: "..")
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        settings.get_upload_dir(str(tmp_path), upload_kind="file", group="safe")
+
+
+def test_windows_drive_relative_group_replaces_upload_root():
+    upload_root = PureWindowsPath(r"G:\uploads\files")
+    escaped_path = upload_root / "C:evil"
+
+    with pytest.raises(ValueError):
+        escaped_path.relative_to(upload_root)
 
 
 def test_request_body_limit_defaults_to_file_limit_plus_overhead():

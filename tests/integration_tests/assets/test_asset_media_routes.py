@@ -121,6 +121,7 @@ def test_media_asset_public_allows_unauthenticated_cookie_access(
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
     assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert response.content
 
 
@@ -154,6 +155,7 @@ def test_media_asset_honors_conditional_and_range_requests(
     assert matching_response.content == b""
     assert matching_response.headers["etag"] == etag
     assert matching_response.headers["cache-control"] == "public, max-age=3600"
+    assert matching_response.headers["x-content-type-options"] == "nosniff"
 
     modified_since_response = client.get(
         item["content_url"], headers={"If-Modified-Since": last_modified}

@@ -54,6 +54,43 @@ def test_create_image_asset_auto_detect_size(assets_api_client, configure_upload
     assert item["height"] == 100
 
 
+@pytest.mark.parametrize(
+    ("filename", "content_type"),
+    [("document.pdf", "application/pdf"), ("document.png", "image/png")],
+)
+def test_create_image_asset_rejects_pdf_content(
+    assets_api_client,
+    configure_upload_dirs,
+    filename,
+    content_type,
+):
+    response = assets_api_client.post(
+        "/assets/images",
+        files={"file": (filename, b"%PDF-1.7 not an image", content_type)},
+        data={"title": "PDF disguised as image", "width": 1, "height": 1},
+    )
+
+    assert response.status_code in {400, 422}
+
+
+def test_create_image_asset_enforces_configured_format_with_dimensions(
+    assets_api_client,
+    configure_upload_dirs,
+    monkeypatch,
+    sample_image,
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "image_allowed_formats", ["JPEG"])
+    response = assets_api_client.post(
+        "/assets/images",
+        files={"file": ("photo.png", sample_image, "image/png")},
+        data={"title": "Disallowed image format", "width": 100, "height": 100},
+    )
+
+    assert response.status_code in {400, 422}
+
+
 def test_create_image_asset_generates_title_from_filename(
     assets_api_client,
     configure_upload_dirs,

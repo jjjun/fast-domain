@@ -41,9 +41,12 @@ Payload:
 - `group` (optional; defaults to `config.files.default_group`, which is
   `"general"`)
 
-`group` must resolve to a single path segment. Leading and trailing slashes and
-backslashes are stripped, and remaining backslashes are normalized to `/`.
-Interior separators, an empty value after stripping, `.` and `..` are rejected.
+`group` must contain 1-64 ASCII letters, digits, underscores, hyphens, and dots;
+a dot cannot be the first character. Separators, colons, whitespace, and Windows
+reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, and `LPT1`-
+`LPT9`, including names with extensions) are rejected. An omitted value uses
+`config.files.default_group`; an explicit empty value is rejected. The resolved
+upload directory must remain under its configured files or assets root.
 
 Returned data includes the internal relative path for the uploaded general file.
 

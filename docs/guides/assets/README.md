@@ -60,6 +60,20 @@ Multipart upload helper:
 
 Create endpoints exist for all five types.
 
+## Uploaded Media Validation
+
+`POST /assets/images` accepts the extensions in
+`config.assets.image_allowed_extensions` (by default `.jpg`, `.jpeg`, `.png`,
+`.gif`, `.webp`, and `.avif`). The staged file is always validated as an image,
+even when width and height are supplied, and its format must be listed in
+`config.assets.image_allowed_formats`.
+
+`POST /assets/audios` accepts the extensions in
+`config.assets.audio_allowed_extensions` (by default `.mp3`, `.wav`, and
+`.ogg`) and checks that the staged content has a recognized audio signature.
+The general file extension and MIME allowlists do not make a document a valid
+image or audio asset. Media responses include `X-Content-Type-Options: nosniff`.
+
 ## API Split
 
 The feature now has two API surfaces.

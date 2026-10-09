@@ -9,6 +9,7 @@ from fast_domain.assets.models.asset_item import (
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.assets.strategies.base import AssetTypeStrategy
+from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ValidationError
 
 
@@ -64,15 +65,16 @@ class ImageStrategy(AssetTypeStrategy):
         )
         width = prepared.get("width", 0)
         height = prepared.get("height", 0)
-        if width == 0 or height == 0:
-            try:
-                _, (detected_width, detected_height) = await asyncio.to_thread(
-                    validate_image_path, file.path
-                )
-            except Exception as exc:
-                raise ValidationError(f"Failed to detect image dimensions: {exc}") from exc
-            prepared["width"] = detected_width if width == 0 else width
-            prepared["height"] = detected_height if height == 0 else height
+        try:
+            _, (detected_width, detected_height) = await asyncio.to_thread(
+                validate_image_path,
+                file.path,
+                allowed_formats=fast_domain_config.assets.image_allowed_formats,
+            )
+        except Exception as exc:
+            raise ValidationError(f"Failed to validate image: {exc}") from exc
+        prepared["width"] = detected_width if width == 0 else width
+        prepared["height"] = detected_height if height == 0 else height
         return prepared
 
     def build_detail_model(self, data: Dict[str, Any]) -> Any:
