@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from fast_domain.assets.services.image_validation import validate_image_bytes
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import build_guarded_httpx_client
 from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.egress.url_guard import (
@@ -51,8 +52,16 @@ class YoutubeThumbnailFetchClient:
             if fallback_url not in urls_to_try:
                 urls_to_try.append(fallback_url)
 
+        deadline = ExternalFetchDeadline(
+            fast_domain_config.assets.external_fetch_deadline_seconds
+        )
         for url in urls_to_try:
-            result = self.fetch_one(url, allowed_hosts=allowed_hosts, max_size=max_size)
+            result = self.fetch_one(
+                url,
+                allowed_hosts=allowed_hosts,
+                max_size=max_size,
+                deadline=deadline,
+            )
             if result is not None:
                 return result
 
@@ -64,9 +73,14 @@ class YoutubeThumbnailFetchClient:
         *,
         allowed_hosts: list[str],
         max_size: int,
+        deadline: ExternalFetchDeadline | None = None,
     ) -> bytes | None:
         """Try to download an image from a URL with security checks."""
+        deadline = deadline or ExternalFetchDeadline(
+            fast_domain_config.assets.external_fetch_deadline_seconds
+        )
         try:
+            deadline.check()
             current_url = validate_external_fetch_url(
                 url,
                 allowed_hosts=allowed_hosts,
@@ -80,12 +94,14 @@ class YoutubeThumbnailFetchClient:
         try:
             with build_guarded_httpx_client(
                 profile=EGRESS_PROFILE_ASSETS,
-                timeout=15,
+                timeout=deadline.httpx_timeout(15),
                 follow_redirects=False,
                 allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
             ) as client:
                 for _ in range(fast_domain_config.assets.external_fetch_max_redirects + 1):
+                    deadline.check()
                     with client.stream("GET", current_url) as response:
+                        deadline.check()
                         if 300 <= response.status_code < 400:
                             current_url = validate_external_redirect_url(
                                 base_url=current_url,
@@ -107,7 +123,8 @@ class YoutubeThumbnailFetchClient:
 
                         chunks = []
                         total = 0
-                        for chunk in response.iter_bytes(chunk_size=8192):
+                        for chunk in response.iter_bytes(chunk_size=None):
+                            deadline.check()
                             total += len(chunk)
                             if total > max_size:
                                 logger.warning(
@@ -115,6 +132,7 @@ class YoutubeThumbnailFetchClient:
                                 )
                                 return None
                             chunks.append(chunk)
+                        deadline.check()
                         break
                 else:
                     logger.warning("Thumbnail rejected: too many redirects")

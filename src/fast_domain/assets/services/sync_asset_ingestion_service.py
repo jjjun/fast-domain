@@ -29,6 +29,7 @@ from fast_domain.assets.services.image_validation import (
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import build_guarded_httpx_client
 from fast_domain.egress.url_guard import (
     validate_external_fetch_url,
@@ -159,7 +160,9 @@ class SyncAssetIngestionService:
 
     def _download_image_bytes(self, url: str) -> tuple[bytes, str, str]:
         cfg = fast_domain_config.assets
+        deadline = ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
         try:
+            deadline.check()
             current_url = validate_external_fetch_url(
                 url,
                 allowed_hosts=cfg.external_fetch_allowed_hosts,
@@ -171,33 +174,59 @@ class SyncAssetIngestionService:
         last_error: Exception | None = None
         for _ in range(self.max_retries + 1):
             try:
-                response = self._get_with_redirect_guard(current_url)
+                deadline.check()
+                response = self._get_with_redirect_guard(current_url, deadline=deadline)
                 response.raise_for_status()
                 return self._read_image_bytes_from_response(response, url=current_url)
             except (httpx.HTTPError, requests.RequestException, ValidationError) as exc:
                 last_error = exc
                 if isinstance(exc, ValidationError):
                     break
+                if isinstance(exc, httpx.TimeoutException):
+                    break
         raise ServiceError(f"Failed to download image from URL: {last_error}") from last_error
 
-    def _get_with_redirect_guard(self, url: str) -> "_DownloadedResponse":
+    def _get_with_redirect_guard(
+        self,
+        url: str,
+        *,
+        deadline: ExternalFetchDeadline | None = None,
+    ) -> "_DownloadedResponse":
         cfg = fast_domain_config.assets
+        deadline = deadline or ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
+        deadline.check()
         if self.request_session is not None:
-            return self._get_with_redirect_guard_client(self.request_session, url)
+            return self._get_with_redirect_guard_client(
+                self.request_session,
+                url,
+                deadline=deadline,
+            )
 
         with build_guarded_httpx_client(
             profile=EGRESS_PROFILE_ASSETS,
-            timeout=self.timeout_seconds,
+            timeout=deadline.httpx_timeout(self.timeout_seconds),
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         ) as client:
-            return self._get_with_redirect_guard_client(client, url)
+            return self._get_with_redirect_guard_client(
+                client,
+                url,
+                deadline=deadline,
+            )
 
-    def _get_with_redirect_guard_client(self, client: Any, url: str) -> "_DownloadedResponse":
+    def _get_with_redirect_guard_client(
+        self,
+        client: Any,
+        url: str,
+        *,
+        deadline: ExternalFetchDeadline,
+    ) -> "_DownloadedResponse":
         cfg = fast_domain_config.assets
         current_url = url
         for _ in range(min(self.max_redirects, cfg.external_fetch_max_redirects) + 1):
-            response = self._get_one_response(client, current_url)
+            deadline.check()
+            response = self._get_one_response(client, current_url, deadline=deadline)
+            deadline.check()
             if 300 <= response.status_code < 400:
                 try:
                     current_url = validate_external_redirect_url(
@@ -212,30 +241,53 @@ class SyncAssetIngestionService:
             return response
         raise ValidationError("too many redirects while downloading image")
 
-    def _get_one_response(self, client: Any, url: str) -> Any:
+    def _get_one_response(
+        self,
+        client: Any,
+        url: str,
+        *,
+        deadline: ExternalFetchDeadline,
+    ) -> Any:
         stream = getattr(client, "stream", None)
         if callable(stream):
             stream_context = stream("GET", url, follow_redirects=False)
             if hasattr(stream_context, "__enter__"):
                 with stream_context as response:
-                    return self._download_response_body(response, url=url)
-        return client.get(
+                    if 300 <= response.status_code < 400:
+                        return response
+                    return self._download_response_body(
+                        response,
+                        url=url,
+                        deadline=deadline,
+                    )
+        response = client.get(
             url,
-            timeout=self.timeout_seconds,
+            timeout=deadline.requests_timeout(self.timeout_seconds),
             allow_redirects=False,
             stream=True,
         )
+        if 300 <= response.status_code < 400:
+            return response
+        return self._download_response_body(response, url=url, deadline=deadline)
 
-    def _download_response_body(self, response: Any, *, url: str) -> "_DownloadedResponse":
+    def _download_response_body(
+        self,
+        response: Any,
+        *,
+        url: str,
+        deadline: ExternalFetchDeadline,
+    ) -> "_DownloadedResponse":
         chunks: list[bytes] = []
         total_size = 0
         for chunk in self._iter_response_bytes(response):
+            deadline.check()
             if not chunk:
                 continue
             total_size += len(chunk)
             if total_size > self.max_download_size_bytes:
                 raise ValidationError("downloaded image exceeds max size")
             chunks.append(chunk)
+        deadline.check()
 
         return _DownloadedResponse(
             status_code=response.status_code,
@@ -385,7 +437,7 @@ class SyncAssetIngestionService:
     @staticmethod
     def _iter_response_bytes(response: Any) -> Iterable[bytes]:
         if hasattr(response, "iter_bytes"):
-            return response.iter_bytes(chunk_size=64 * 1024)
+            return response.iter_bytes(chunk_size=None)
         return response.iter_content(chunk_size=64 * 1024)
 
     def _resolve_filename_from_response(self, *, url: str, canonical_ext: str) -> str:

@@ -14,6 +14,7 @@ import httpx
 from fast_domain.assets.services.bounded_parallel import ParallelOutcome
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import (
     build_guarded_async_httpx_client,
     build_guarded_httpx_client,
@@ -41,6 +42,10 @@ _CHROMIUM_NETWORK_HARDENING_ARGS = [
     "--disable-webrtc",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]
+_SYNC_ROUTE_FETCH_EXECUTOR = ThreadPoolExecutor(
+    max_workers=4,
+    thread_name_prefix="screenshot-route-fetch",
+)
 
 
 def _chromium_launch_kwargs() -> dict[str, Any]:
@@ -95,8 +100,13 @@ class PlaywrightScreenshotCaptureClient:
         if browser is not None:
             return self.capture_with_browser(url, browser)
         try:
-            with self.open_browser() as owned_browser:
-                return self.capture_with_browser(url, owned_browser)
+            outcome = self.capture_parallel(
+                [ScreenshotCaptureInput(asset_id=0, url=url)],
+                parallelism=1,
+            )[0]
+            if outcome.error is not None:
+                raise outcome.error
+            return outcome.value
         except ProxyRequiredError:
             raise
         except RuntimeError as exc:
@@ -104,6 +114,8 @@ class PlaywrightScreenshotCaptureClient:
                 raise
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
+        except ImportError:
+            raise
         except Exception as exc:
             logger.warning("Screenshot capture failed for %s: %s", url, exc)
             return None
@@ -153,7 +165,12 @@ class PlaywrightScreenshotCaptureClient:
         self, inputs: list[ScreenshotCaptureInput], *, parallelism: int
     ) -> list[ParallelOutcome[bytes | None]]:
         def run_capture() -> list[ParallelOutcome[bytes | None]]:
-            return asyncio.run(self._capture_parallel_async(inputs, parallelism=parallelism))
+            capture = self._capture_parallel_async(inputs, parallelism=parallelism)
+            try:
+                return asyncio.run(capture)
+            except BaseException:
+                capture.close()
+                raise
 
         try:
             asyncio.get_running_loop()
@@ -260,21 +277,51 @@ class PlaywrightScreenshotCaptureClient:
             route.abort()
             return
         cfg = fast_domain_config.assets
+        deadline = ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
+        deadline.check()
         current_url = self._validate_url(request.url)
+        request_headers = self._request_headers(request.headers)
+        future = _SYNC_ROUTE_FETCH_EXECUTOR.submit(
+            self._fetch_route_response,
+            method=method,
+            current_url=current_url,
+            request_headers=request_headers,
+            deadline=deadline,
+        )
+        try:
+            status, headers, body = future.result(timeout=deadline.remaining_seconds)
+        except TimeoutError as exc:
+            future.cancel()
+            raise httpx.TimeoutException(
+                f"screenshot route exceeded its {deadline.timeout_seconds:g} second deadline"
+            ) from exc
+        route.fulfill(status=status, headers=headers, body=body)
+
+    def _fetch_route_response(
+        self,
+        *,
+        method: str,
+        current_url: str,
+        request_headers: dict[str, str],
+        deadline: ExternalFetchDeadline,
+    ) -> tuple[int, dict[str, str], bytes]:
+        cfg = fast_domain_config.assets
         visited_urls = {str(httpx.URL(current_url))}
         redirect_count = 0
         with build_guarded_httpx_client(
             profile=EGRESS_PROFILE_ASSETS,
-            timeout=cfg.screenshot_timeout_seconds,
+            timeout=deadline.httpx_timeout(cfg.screenshot_timeout_seconds),
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         ) as client:
             while True:
+                deadline.check()
                 with client.stream(
                     method,
                     current_url,
-                    headers=self._request_headers(request.headers),
+                    headers=request_headers,
                 ) as response:
+                    deadline.check()
                     if response.status_code in _SCREENSHOT_REDIRECT_STATUSES:
                         current_url = self._next_redirect_url(
                             current_url,
@@ -289,37 +336,62 @@ class PlaywrightScreenshotCaptureClient:
                         b""
                         if method == "HEAD"
                         else self._read_body(
-                            response, max_bytes=cfg.external_fetch_max_response_bytes
+                            response,
+                            max_bytes=cfg.external_fetch_max_response_bytes,
+                            deadline=deadline,
                         )
                     )
-                    route.fulfill(
-                        status=response.status_code,
-                        headers=self._response_headers(response.headers),
-                        body=body,
+                    return (
+                        response.status_code,
+                        self._response_headers(response.headers),
+                        body,
                     )
-                    return
 
     async def _fulfill_route_async(self, route: Any, request: Any) -> None:
+        cfg = fast_domain_config.assets
+        deadline = ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
+        try:
+            async with asyncio.timeout_at(deadline.expires_at):
+                await self._fulfill_route_async_with_deadline(
+                    route,
+                    request,
+                    deadline=deadline,
+                )
+        except TimeoutError as exc:
+            raise httpx.TimeoutException(
+                f"screenshot route exceeded its {deadline.timeout_seconds:g} second deadline"
+            ) from exc
+
+    async def _fulfill_route_async_with_deadline(
+        self,
+        route: Any,
+        request: Any,
+        *,
+        deadline: ExternalFetchDeadline,
+    ) -> None:
         method = str(request.method).upper()
         if method not in _SCREENSHOT_ROUTE_METHODS:
             await route.abort()
             return
         cfg = fast_domain_config.assets
+        deadline.check()
         current_url = self._validate_url(request.url)
         visited_urls = {str(httpx.URL(current_url))}
         redirect_count = 0
         async with build_guarded_async_httpx_client(
             profile=EGRESS_PROFILE_ASSETS,
-            timeout=cfg.screenshot_timeout_seconds,
+            timeout=deadline.httpx_timeout(cfg.screenshot_timeout_seconds),
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         ) as client:
             while True:
+                deadline.check()
                 async with client.stream(
                     method,
                     current_url,
                     headers=self._request_headers(request.headers),
                 ) as response:
+                    deadline.check()
                     if response.status_code in _SCREENSHOT_REDIRECT_STATUSES:
                         current_url = self._next_redirect_url(
                             current_url,
@@ -334,7 +406,9 @@ class PlaywrightScreenshotCaptureClient:
                         b""
                         if method == "HEAD"
                         else await self._read_body_async(
-                            response, max_bytes=cfg.external_fetch_max_response_bytes
+                            response,
+                            max_bytes=cfg.external_fetch_max_response_bytes,
+                            deadline=deadline,
                         )
                     )
                     await route.fulfill(
@@ -378,25 +452,43 @@ class PlaywrightScreenshotCaptureClient:
         return {key: str(value) for key, value in headers.items() if key.lower() not in _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST}
 
     @staticmethod
-    def _read_body(response: httpx.Response, *, max_bytes: int) -> bytes:
+    def _read_body(
+        response: httpx.Response,
+        *,
+        max_bytes: int,
+        deadline: ExternalFetchDeadline | None = None,
+    ) -> bytes:
         chunks: list[bytes] = []
         total_size = 0
-        for chunk in response.iter_bytes(chunk_size=64 * 1024):
+        for chunk in response.iter_bytes(chunk_size=None):
+            if deadline is not None:
+                deadline.check()
             total_size += len(chunk)
             if total_size > max_bytes:
                 raise ValueError("screenshot route response exceeds max size")
             chunks.append(chunk)
+        if deadline is not None:
+            deadline.check()
         return b"".join(chunks)
 
     @staticmethod
-    async def _read_body_async(response: httpx.Response, *, max_bytes: int) -> bytes:
+    async def _read_body_async(
+        response: httpx.Response,
+        *,
+        max_bytes: int,
+        deadline: ExternalFetchDeadline | None = None,
+    ) -> bytes:
         chunks: list[bytes] = []
         total_size = 0
-        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+        async for chunk in response.aiter_bytes():
+            if deadline is not None:
+                deadline.check()
             total_size += len(chunk)
             if total_size > max_bytes:
                 raise ValueError("screenshot route response exceeds max size")
             chunks.append(chunk)
+        if deadline is not None:
+            deadline.check()
         return b"".join(chunks)
 
     def _validate_url(self, url: str) -> str:

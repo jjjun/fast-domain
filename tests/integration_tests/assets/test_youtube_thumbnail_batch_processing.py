@@ -64,4 +64,5 @@ async def test_youtube_thumbnail_sync_service_batch_statement_count_is_bounded(
     # Bounded and linear in `items`: a batch's per-item processing must not
     # re-SELECT the rest of the still-pending batch (plus its `asset_item`
     # `selectin` relationship) on every item's commit.
-    assert counter.count <= 3 + 4 * items
+    # The committed attempt marker adds one transaction per item.
+    assert counter.count <= 3 + 5 * items

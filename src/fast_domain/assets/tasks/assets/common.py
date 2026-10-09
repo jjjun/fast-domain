@@ -1,8 +1,14 @@
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from fast_domain.config import config as fast_domain_config
+
 MAINTENANCE_MODES = {"new", "failed", "stale", "all"}
 BALANCED_MAINTENANCE_MODES = MAINTENANCE_MODES | {"balanced"}
+
+
+def _external_fetch_cron_timeout(batch_limit: int) -> float:
+    return fast_domain_config.assets.external_fetch_deadline_seconds * batch_limit
 
 
 def _parse_asset_ids(asset_ids: str) -> list[int]:

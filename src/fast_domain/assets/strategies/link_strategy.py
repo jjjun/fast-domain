@@ -1,9 +1,11 @@
 """Link asset type strategy with URL metadata extraction."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Optional
 from urllib.parse import urljoin, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 
 from fast_domain.assets.models.asset_item import (
@@ -19,6 +21,7 @@ from fast_domain.assets.services.asset_identity_service import AssetIdentityServ
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import build_guarded_async_httpx_client
 from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.egress.url_guard import (
@@ -31,6 +34,10 @@ _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/91.0.4472.124 Safari/537.36"
+)
+_HTML_PARSE_EXECUTOR = ThreadPoolExecutor(
+    max_workers=2,
+    thread_name_prefix="link-html-parse",
 )
 
 
@@ -169,8 +176,25 @@ class LinkStrategy(AssetTypeStrategy):
             return False
 
     async def _fetch_from_url_async(self, url: str) -> Dict[str, Any]:
+        deadline = ExternalFetchDeadline(
+            fast_domain_config.assets.external_fetch_deadline_seconds
+        )
+        try:
+            async with asyncio.timeout_at(deadline.expires_at):
+                return await self._fetch_from_url_with_deadline(url, deadline)
+        except TimeoutError as exc:
+            raise httpx.TimeoutException(
+                f"link metadata fetch exceeded its {deadline.timeout_seconds:g} second deadline"
+            ) from exc
+
+    async def _fetch_from_url_with_deadline(
+        self,
+        url: str,
+        deadline: ExternalFetchDeadline,
+    ) -> Dict[str, Any]:
         headers = {"User-Agent": _USER_AGENT}
         cfg = fast_domain_config.assets
+        deadline.check()
         validated_url = await validate_external_fetch_url_async(
             url,
             allowed_hosts=cfg.external_fetch_allowed_hosts,
@@ -183,13 +207,15 @@ class LinkStrategy(AssetTypeStrategy):
 
         async with build_guarded_async_httpx_client(
             profile=EGRESS_PROFILE_ASSETS,
-            timeout=self.timeout,
+            timeout=deadline.httpx_timeout(self.timeout),
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
             resolved_addresses=resolved_addresses,
         ) as client:
             for _ in range(cfg.external_fetch_max_redirects + 1):
+                deadline.check()
                 async with client.stream("GET", current_url, headers=headers) as response:
+                    deadline.check()
                     if 300 <= response.status_code < 400:
                         location = response.headers.get("location")
                         current_url = await self._validate_redirect_url_async(
@@ -204,17 +230,23 @@ class LinkStrategy(AssetTypeStrategy):
                     content = await self._read_bounded_response_bytes(
                         response,
                         max_bytes=cfg.external_fetch_max_response_bytes,
+                        deadline=deadline,
                     )
-                return await asyncio.to_thread(
-                    self._extract_metadata_from_html,
+                return await self._extract_metadata_with_deadline(
                     url=current_url,
                     html=content,
+                    deadline=deadline,
                 )
 
         raise UnsafeExternalUrlError("too many redirects while fetching URL metadata")
 
     @staticmethod
-    async def _read_bounded_response_bytes(response, *, max_bytes: int) -> bytes:
+    async def _read_bounded_response_bytes(
+        response,
+        *,
+        max_bytes: int,
+        deadline: ExternalFetchDeadline | None = None,
+    ) -> bytes:
         content_length = response.headers.get("content-length")
         if content_length is not None:
             try:
@@ -227,11 +259,41 @@ class LinkStrategy(AssetTypeStrategy):
         chunks: list[bytes] = []
         total_size = 0
         async for chunk in response.aiter_bytes():
+            if deadline is not None:
+                deadline.check()
             total_size += len(chunk)
             if total_size > max_bytes:
                 raise UnsafeExternalUrlError("url response exceeds max size")
             chunks.append(chunk)
+        if deadline is not None:
+            deadline.check()
         return b"".join(chunks)
+
+    async def _extract_metadata_with_deadline(
+        self,
+        *,
+        url: str,
+        html: bytes,
+        deadline: ExternalFetchDeadline,
+    ) -> Dict[str, Any]:
+        deadline.check()
+        future = _HTML_PARSE_EXECUTOR.submit(
+            self._extract_metadata_from_html,
+            url=url,
+            html=html,
+        )
+        try:
+            result = await asyncio.wait_for(
+                asyncio.wrap_future(future),
+                timeout=deadline.remaining_seconds,
+            )
+        except TimeoutError as exc:
+            future.cancel()
+            raise httpx.TimeoutException(
+                f"link metadata parsing exceeded its {deadline.timeout_seconds:g} second deadline"
+            ) from exc
+        deadline.check()
+        return result
 
     @staticmethod
     async def _validate_redirect_url_async(

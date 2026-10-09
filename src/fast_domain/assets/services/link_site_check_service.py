@@ -36,6 +36,7 @@ from fast_domain.assets.services.sync_item_persistence import (
 )
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import build_guarded_httpx_client
 from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.egress.url_guard import validate_external_fetch_url
@@ -101,6 +102,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
                 SiteCheckResult(link_asset_id, "error", message="No URL"),
             )
 
+        self._mark_site_check_started(link)
         try:
             http_status, check_status = self._fetch_status(link.url)
             return self._apply_site_check_success(
@@ -160,6 +162,10 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
         """Issue an HTTP HEAD request and return (http_status_code, SiteCheckStatus)."""
         timeout = fast_domain_config.assets.site_check_timeout_seconds
+        deadline = ExternalFetchDeadline(
+            fast_domain_config.assets.external_fetch_deadline_seconds
+        )
+        deadline.check()
         url = validate_external_fetch_url(
             url,
             allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts,
@@ -169,10 +175,11 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             with build_guarded_httpx_client(
                 profile=EGRESS_PROFILE_ASSETS,
                 follow_redirects=False,
-                timeout=timeout,
+                timeout=deadline.httpx_timeout(timeout),
                 allow_private_networks=fast_domain_config.assets.external_fetch_allow_private_networks,
             ) as client:
                 response = client.head(url)
+                deadline.check()
 
             code = response.status_code
             if 200 <= code < 300:
@@ -272,6 +279,9 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             for link in link_models
             if link.url
         ]
+        for link in link_models:
+            if link.url:
+                self._mark_site_check_started(link)
         outcomes = run_bounded_in_order(
             fetch_items,
             lambda item: self._fetch_status(item.url),
@@ -409,7 +419,16 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             stale_after_hours=fast_domain_config.assets.site_check_stale_after_hours,
         )
 
+        query = query.order_by(
+            AssetItemLinkModel.site_check_attempted_at.asc().nulls_first(),
+            AssetItemLinkModel.asset_item_id.asc(),
+        )
+
         if limit is not None:
             query = query.limit(limit)
 
         return query.all()
+
+    def _mark_site_check_started(self, link: AssetItemLinkModel) -> None:
+        link.site_check_attempted_at = datetime.now(timezone.utc)
+        self.session.commit()

@@ -159,6 +159,7 @@ class TestLinkSiteCheckService:
         query_mock.join.return_value = query_mock
         query_mock.options.return_value = query_mock
         query_mock.filter.return_value = query_mock
+        query_mock.order_by.return_value = query_mock
         query_mock.limit.return_value = query_mock
         query_mock.all.return_value = []
         session.query.return_value = query_mock

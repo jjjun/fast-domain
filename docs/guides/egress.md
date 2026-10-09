@@ -45,6 +45,13 @@ set process-wide proxy variables to configure fast-domain egress: they can alter
 unrelated libraries. The invoke subprocess runner intentionally remains outside
 this model because it executes consumer task code.
 
+Guarded asset HTTP requests use per-operation socket timeouts and an overall
+wall-clock budget from `config.assets.external_fetch_deadline_seconds` (default
+`60.0` seconds). The budget covers redirects and response-body streaming, so a
+server that keeps a response open by sending small chunks cannot hold a fetch
+open indefinitely. Async paths cancel the request when the budget expires;
+synchronous streaming paths check the budget between chunks.
+
 ## Playwright screenshot requests
 
 Screenshot capture installs HTTP and WebSocket route handlers on the browser
@@ -63,6 +70,22 @@ The final response is fulfilled for the original browser request URL. The page
 URL therefore remains the original URL after an in-fetch redirect, and relative
 subresources resolve against that original URL rather than the redirect
 destination.
+
+The screenshot sync service uses async Playwright routing even when capture
+parallelism is `1`. This lets the page navigation timeout continue while a
+guarded route fetch is waiting. The compatibility sync route handler also checks
+the external fetch deadline while reading response chunks.
+
+The link site-check, screenshot, and YouTube thumbnail cron jobs set their arq
+timeout from the configured fetch deadline multiplied by each job's default
+batch limit. These maintenance candidate queries put never-attempted records
+first, then order by the oldest attempted timestamp. Each record's attempt
+timestamp is committed before its external work begins, so an interrupted run
+does not repeatedly select the same stalled record ahead of untouched work.
+
+Link metadata parsing uses `html.parser` in a worker with the same deadline.
+CPython deployments must use version 3.12.11 or newer for the parser hardening
+for CVE-2025-6069.
 
 ### Subprocess environment
 

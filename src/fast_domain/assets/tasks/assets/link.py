@@ -2,6 +2,7 @@ from repom.database import get_reusable_sync_session
 
 from fast_domain.assets.tasks.assets.common import (
     _build_task_result,
+    _external_fetch_cron_timeout,
     _parse_asset_ids,
     _parse_maintenance_mode,
     _serialize_result_fields,
@@ -83,7 +84,11 @@ def _execute_check_link_sites_balanced(
     )
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 19, "minute": 30})
+@task(
+    track=True,
+    api_enabled=True,
+    arq_cron={"hour": 19, "minute": 30, "timeout": _external_fetch_cron_timeout(50)},
+)
 def check_sites(
     c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
@@ -165,7 +170,11 @@ def _execute_sync_link_screenshots_balanced(
     )
 
 
-@task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 0})
+@task(
+    track=True,
+    api_enabled=True,
+    arq_cron={"hour": 20, "minute": 0, "timeout": _external_fetch_cron_timeout(50)},
+)
 def sync_screenshots(
     c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
@@ -183,7 +192,10 @@ def sync_screenshots(
     return _execute_sync_link_screenshots(mode=parsed_mode, limit=limit, force=force)
 
 
-@task(track=True, arq_cron={"hour": 19, "minute": 45})
+@task(
+    track=True,
+    arq_cron={"hour": 19, "minute": 45, "timeout": _external_fetch_cron_timeout(30)},
+)
 def check_sites_failed(
     c,
     limit: int = 30,
@@ -201,7 +213,10 @@ def check_sites_failed(
     )
 
 
-@task(track=True, arq_cron={"hour": 20, "minute": 15})
+@task(
+    track=True,
+    arq_cron={"hour": 20, "minute": 15, "timeout": _external_fetch_cron_timeout(30)},
+)
 def sync_screenshots_failed(
     c,
     limit: int = 30,

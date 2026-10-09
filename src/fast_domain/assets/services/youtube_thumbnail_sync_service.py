@@ -92,6 +92,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         if not self._needs_thumbnail_download(youtube, force=force):
             return self._finalize_thumbnail(youtube, None, None, force=force, source=source)
 
+        self._mark_thumbnail_started(youtube)
         try:
             image_bytes = self.fetch_client.fetch(
                 ThumbnailFetchInput(
@@ -261,6 +262,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             for youtube in youtube_models
             if self._needs_thumbnail_download(youtube, force=force)
         ]
+        for youtube in download_targets:
+            self._mark_thumbnail_started(youtube)
 
         # Persist each chunk's downloaded bytes before fetching the next
         # chunk, so peak memory stays bounded by chunk size rather than the
@@ -457,12 +460,19 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             all_excluded_statuses={ThumbnailSyncStatus.MANUAL},
         )
 
-        query = query.order_by(AssetItemYoutubeModel.asset_item_id.asc())
+        query = query.order_by(
+            AssetItemYoutubeModel.thumbnail_attempted_at.asc().nulls_first(),
+            AssetItemYoutubeModel.asset_item_id.asc(),
+        )
 
         if limit is not None:
             query = query.limit(limit)
 
         return [row.asset_item_id for row in query.all()]
+
+    def _mark_thumbnail_started(self, youtube: AssetItemYoutubeModel) -> None:
+        youtube.thumbnail_attempted_at = datetime.now(timezone.utc)
+        self.session.commit()
 
     def _save_thumbnail(
         self,

@@ -460,3 +460,28 @@ async def test_stale_candidates_respect_service_specific_timestamps(db_test, mon
     assert stale_thumbnail.asset_item_id in thumbnail_ids
     assert recent_thumbnail.asset_item_id not in thumbnail_ids
     assert failed_thumbnail.asset_item_id not in thumbnail_ids
+
+
+async def test_interrupted_site_check_persists_attempt_and_prioritizes_unattempted(
+    db_test,
+    monkeypatch,
+):
+    first = await _make_retry_link(db_test, site_status=SiteCheckStatus.UNKNOWN)
+    second = await _make_retry_link(db_test, site_status=SiteCheckStatus.UNKNOWN)
+    db_test.commit()
+    service = LinkSiteCheckService(db_test)
+
+    class WorkerStopped(BaseException):
+        pass
+
+    def stop_during_fetch(url):
+        raise WorkerStopped
+
+    monkeypatch.setattr(service, "_fetch_status", stop_during_fetch)
+
+    with pytest.raises(WorkerStopped):
+        service.check_sites(mode="new", limit=1)
+
+    assert first.site_check_attempted_at is not None
+    next_candidates = service._query_check_candidates(mode="new", limit=1)
+    assert next_candidates[0].asset_item_id == second.asset_item_id

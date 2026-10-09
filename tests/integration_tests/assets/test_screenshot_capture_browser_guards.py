@@ -49,13 +49,29 @@ class _FixtureRequestHandler(BaseHTTPRequestHandler):
         status, headers, body = self.server.responses.get(
             path, (404, {"Content-Type": "text/plain"}, b"not found")
         )
+        slow_chunks = self.server.slow_responses.get(path)
         self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
-        self.send_header("Content-Length", str(len(body)))
+        if slow_chunks:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if not head_only:
-            self.wfile.write(body)
+            if slow_chunks:
+                try:
+                    for chunk in slow_chunks:
+                        self.wfile.write(f"{len(chunk):X}\r\n".encode())
+                        self.wfile.write(chunk + b"\r\n")
+                        self.wfile.flush()
+                        time.sleep(self.server.slow_chunk_delay)
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionAbortedError):
+                    return
+            else:
+                self.wfile.write(body)
 
     def log_message(self, format, *args):
         pass
@@ -71,6 +87,8 @@ def http_server_factory():
         server.request_lock = threading.Lock()
         server.requests = []
         server.responses = {}
+        server.slow_responses = {}
+        server.slow_chunk_delay = 0.05
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         servers.append((server, thread))
@@ -326,6 +344,27 @@ def test_navigation_redirect_to_private_host_is_blocked(
 
     assert result is None
     assert private_server.requests == []
+
+
+def test_async_navigation_timeout_fires_while_guarded_route_body_is_slow(
+    public_server,
+    public_origin,
+    monkeypatch,
+    caplog,
+):
+    monkeypatch.setattr(config.assets, "external_fetch_deadline_seconds", 2.0)
+    monkeypatch.setattr(config.assets, "screenshot_timeout_seconds", 0.2)
+    public_server.slow_responses["/slow"] = [b"<html><body>", *(b"x" for _ in range(20))]
+    started = time.monotonic()
+
+    result = _run_async(
+        _capture_async(PlaywrightScreenshotCaptureClient(), f"{public_origin}/slow")
+    )
+
+    assert result is None
+    assert "/slow" in public_server.requests
+    assert "Page.goto: Timeout 200ms exceeded" in caplog.text
+    assert time.monotonic() - started < 2.0
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])

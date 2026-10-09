@@ -13,6 +13,7 @@ from fast_domain.assets.tasks.assets.youtube import (
     sync_thumbnails,
     sync_thumbnails_failed,
 )
+from fast_domain.config import config
 
 
 def test_assets_arq_defs_register_verify_asset_job():
@@ -28,11 +29,35 @@ def test_assets_maintenance_tasks_expose_arq_cron_metadata():
     assert purge.arq_cron == {"hour": 19, "minute": 15}
     assert verify.arq_cron == {"hour": 19, "minute": 0}
     assert verify_failed.arq_cron == {"hour": 19, "minute": 0}
-    assert check_sites.arq_cron == {"hour": 19, "minute": 30}
-    assert check_sites_failed.arq_cron == {"hour": 19, "minute": 45}
-    assert sync_screenshots.arq_cron == {"hour": 20, "minute": 0}
-    assert sync_screenshots_failed.arq_cron == {"hour": 20, "minute": 15}
-    assert sync_thumbnails.arq_cron == {"hour": 20, "minute": 30}
-    assert sync_thumbnails_failed.arq_cron == {"hour": 20, "minute": 45}
+    assert check_sites.arq_cron == {
+        "hour": 19,
+        "minute": 30,
+        "timeout": config.assets.external_fetch_deadline_seconds * 50,
+    }
+    assert check_sites_failed.arq_cron == {
+        "hour": 19,
+        "minute": 45,
+        "timeout": config.assets.external_fetch_deadline_seconds * 30,
+    }
+    assert sync_screenshots.arq_cron == {
+        "hour": 20,
+        "minute": 0,
+        "timeout": config.assets.external_fetch_deadline_seconds * 50,
+    }
+    assert sync_screenshots_failed.arq_cron == {
+        "hour": 20,
+        "minute": 15,
+        "timeout": config.assets.external_fetch_deadline_seconds * 30,
+    }
+    assert sync_thumbnails.arq_cron == {
+        "hour": 20,
+        "minute": 30,
+        "timeout": config.assets.external_fetch_deadline_seconds * 100,
+    }
+    assert sync_thumbnails_failed.arq_cron == {
+        "hour": 20,
+        "minute": 45,
+        "timeout": config.assets.external_fetch_deadline_seconds * 50,
+    }
     assert download.arq_cron is None
     assert download_failed.arq_cron is None

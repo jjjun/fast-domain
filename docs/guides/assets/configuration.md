@@ -52,6 +52,7 @@ Current fields:
 - `site_check_parallelism`
 - `external_fetch_allow_private_networks`
 - `external_fetch_allowed_hosts`
+- `external_fetch_deadline_seconds`
 - `external_fetch_max_redirects`
 - `external_fetch_max_response_bytes`
 - `external_fetch_proxy_required`
@@ -115,6 +116,7 @@ AssetConfig(
     site_check_parallelism=1,
     external_fetch_allow_private_networks=False,
     external_fetch_allowed_hosts=None,
+    external_fetch_deadline_seconds=60.0,
     external_fetch_max_redirects=5,
     external_fetch_max_response_bytes=2 * 1024 * 1024,
     external_fetch_proxy_required=False,
@@ -346,6 +348,9 @@ raises instead of silently skipping soft-delete filtering.
 `external_fetch_allowed_hosts`
 : Optional allowlist for server-side URL fetches. When set, only exact host matches are allowed. Leave it as `None` to allow any public host.
 
+`external_fetch_deadline_seconds`
+: Overall wall-clock budget for each guarded external fetch, including redirects and response-body streaming. Socket connect/read/write/pool timeouts remain in effect within this budget. Link metadata parsing shares the same budget. The default is `60.0` seconds.
+
 `external_fetch_max_redirects`
 : Maximum redirect hops followed by guarded fetch helpers. Each redirect target is validated before the next request.
 
@@ -434,9 +439,21 @@ The failed task families keep separate metadata:
 
 Successful processing resets the corresponding retry count to `0`. Failed processing increments the corresponding retry count and updates the attempted timestamp.
 
+Link site checks, screenshots, and YouTube thumbnail syncs persist their
+`*_attempted_at` timestamp in a committed transaction before starting external
+work. Candidate queries sort never-attempted records first, then sort by the
+oldest attempted timestamp and asset ID. If a worker stops during a fetch, the
+next run therefore gives untouched records priority before retrying that
+record.
+
 ## External Fetch Security
 
 The assets feature performs server-side HTTP requests for link metadata, link site checks, image ingestion from URL, YouTube metadata, and thumbnail sync.
+
+Link metadata uses Python's `html.parser`; CPython deployments must use 3.12.11
+or newer to include the parser hardening for CVE-2025-6069. Metadata parsing
+also runs in a bounded worker and must finish within
+`external_fetch_deadline_seconds`.
 
 By default, these fetches:
 

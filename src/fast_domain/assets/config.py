@@ -93,6 +93,7 @@ class AssetConfig:
     # External URL fetch security
     external_fetch_allow_private_networks: bool = field(default=False)
     external_fetch_allowed_hosts: list[str] | None = field(default=None)
+    external_fetch_deadline_seconds: float = field(default=60.0)
     external_fetch_max_redirects: int = field(default=5)
     external_fetch_max_response_bytes: int = field(default=2 * 1024 * 1024)
     external_fetch_proxy_required: bool = field(default=False)

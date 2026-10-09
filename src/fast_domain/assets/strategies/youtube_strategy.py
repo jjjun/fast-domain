@@ -1,9 +1,12 @@
 """YouTube asset type strategy with YouTube Data API v3 integration."""
 
+import asyncio
 import re
 from datetime import timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import parse_qs, urlsplit
+
+import httpx
 
 from fast_domain.assets.models.asset_item import (
     AssetItemModel,
@@ -18,6 +21,7 @@ from fast_domain.assets.services.asset_identity_service import AssetIdentityServ
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
+from fast_domain.egress.deadline import ExternalFetchDeadline
 from fast_domain.egress.httpx_client import build_guarded_async_httpx_client
 from fast_domain.egress.proxy import ProxyRequiredError
 from fast_domain.egress.url_guard import (
@@ -201,7 +205,24 @@ class YoutubeStrategy(AssetTypeStrategy):
         if self.metadata_fetcher is not None:
             return self._normalize_video_info(self.metadata_fetcher(video_id))
 
+        deadline = ExternalFetchDeadline(
+            fast_domain_config.assets.external_fetch_deadline_seconds
+        )
+        try:
+            async with asyncio.timeout_at(deadline.expires_at):
+                return await self._fetch_from_api_with_deadline(video_id, deadline)
+        except TimeoutError as exc:
+            raise httpx.TimeoutException(
+                f"YouTube metadata fetch exceeded its {deadline.timeout_seconds:g} second deadline"
+            ) from exc
+
+    async def _fetch_from_api_with_deadline(
+        self,
+        video_id: str,
+        deadline: ExternalFetchDeadline,
+    ) -> Dict[str, Any]:
         cfg = fast_domain_config.assets
+        deadline.check()
         current_url = validate_external_fetch_url(
             "https://www.googleapis.com/youtube/v3/videos",
             allowed_hosts=cfg.external_fetch_allowed_hosts,
@@ -214,12 +235,14 @@ class YoutubeStrategy(AssetTypeStrategy):
         }
         async with build_guarded_async_httpx_client(
             profile=EGRESS_PROFILE_ASSETS,
-            timeout=10,
+            timeout=deadline.httpx_timeout(10),
             follow_redirects=False,
             allow_private_networks=cfg.external_fetch_allow_private_networks,
         ) as client:
             for _ in range(cfg.external_fetch_max_redirects + 1):
+                deadline.check()
                 response = await client.get(current_url, params=params)
+                deadline.check()
                 params = None
                 if 300 <= response.status_code < 400:
                     current_url = validate_external_redirect_url(
