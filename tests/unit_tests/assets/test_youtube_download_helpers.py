@@ -9,7 +9,7 @@ def test_youtube_dlp_command_terminates_options_and_applies_max_filesize(monkeyp
     monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", 1234)
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://www.youtube.com/watch?v=abc123xyz00",
+        "abc123xyz00",
         format_selector="best",
         output_template="download.%(ext)s",
         extra_args=["--merge-output-format", "mp4"],

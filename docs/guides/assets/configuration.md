@@ -31,6 +31,7 @@ Current fields:
 - `youtube_download_timeout_seconds`
 - `youtube_download_max_file_size_bytes`
 - `youtube_download_max_duration_seconds`
+- `youtube_download_allow_live_streams`
 - `youtube_download_normal_format`
 - `youtube_download_audio_format`
 - `youtube_download_video_format`
@@ -94,7 +95,8 @@ AssetConfig(
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
     youtube_download_max_file_size_bytes=4 * 1024**3,
-    youtube_download_max_duration_seconds=None,
+    youtube_download_max_duration_seconds=4 * 60 * 60,
+    youtube_download_allow_live_streams=False,
     youtube_download_normal_format="bv*+ba/b",
     youtube_download_audio_format="bestaudio/best",
     youtube_download_video_format="bestvideo/best",
@@ -213,15 +215,21 @@ AssetConfig(
   Set this to `None` explicitly to opt back into unlimited downloads.
 
 `youtube_download_max_duration_seconds`
-: Optional maximum source duration in seconds. When set, fast-domain passes
-  `yt-dlp --break-match-filters "duration < N"` so an oversize video is
-  rejected before any bytes are downloaded, instead of relying on
-  `youtube_download_max_file_size_bytes` after the fact. A rejection is
-  classified as a `permanent` failure (see
+: Optional maximum source duration in seconds. The default is four hours.
+  When set, fast-domain passes `yt-dlp --break-match-filters "duration < N"`
+  so an oversize video is rejected before any bytes are downloaded, instead of
+  relying on `youtube_download_max_file_size_bytes` after the fact. A rejection
+  is classified as a `permanent` failure (see
   [Failed Task Retry Policy](#failed-task-retry-policy)), so the row is
   disabled (`download_disabled_at`/`download_disabled_reason`) rather than
-  retried on the next `assets.youtube.download-failed` run. `None` (the
-  default) disables the duration check.
+  retried on the next `assets.youtube.download-failed` run. Set this to `None`
+  to disable the duration cap; live-stream rejection remains enabled unless
+  `youtube_download_allow_live_streams` is also set to `True`.
+
+`youtube_download_allow_live_streams`
+: Allows live and previously live YouTube streams when set to `True`. The
+  default is `False`; otherwise yt-dlp rejects them with
+  `--break-match-filters "!is_live & !was_live"` before downloading media.
 
 `youtube_download_normal_format`
 : `yt-dlp` format selector for normal audio+video downloads.
@@ -358,7 +366,7 @@ raises instead of silently skipping soft-delete filtering.
 : Maximum response body size for lightweight HTML metadata fetches such as link preview extraction.
 
 `external_fetch_proxy_required`
-: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable. fast-domain's built-in `hook_config()` also accepts `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` (truthy/falsy values only; anything else raises `ValueError`); see [Runtime Environment Overrides](../config_hook.md#fast-domain-runtime-environment-overrides).
+: Deprecated compatibility setting for the `assets` egress profile. Use `config.egress.profiles["assets"].proxy_required` instead. It remains supported for one release and still fails closed when no proxy is usable. fast-domain's built-in `hook_config()` also accepts `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` (truthy/falsy values only; anything else raises `ValueError`); see [Runtime Environment Overrides](../config_hook.md#fast-domain-runtime-environment-overrides). For YouTube downloads, credentialed proxy credentials remain in the child environment and are never put on the command line; ffmpeg-fetched HTTPS media may egress directly. When that matters, use an unauthenticated proxy reachable only from the worker network or a local forwarding proxy that adds credentials.
 
 `screenshot_enabled`
 : Enables Playwright-based link screenshot sync. The default is `False`.
@@ -501,7 +509,7 @@ When it is set, the proxy carries:
 | YouTube thumbnail sync | Yes |
 | Playwright screenshot route fulfillment | Yes |
 | Playwright browser out-of-band traffic | Yes, via the Chromium launch proxy |
-| `yt-dlp` media download | Yes — fast-domain passes the configured assets proxy to the subprocess |
+| `yt-dlp` media download | Yes — credentialed proxies may not cover ffmpeg-fetched HTTPS media; see `external_fetch_proxy_required` above |
 | A consumer-supplied `youtube_metadata_fetcher` callback | **No** — it replaces the guarded fetch entirely |
 | A consumer-supplied `SyncAssetIngestionService(request_session=...)` | **No** — the injected client short-circuits the guarded builder, so neither the proxy nor `external_fetch_proxy_required` applies |
 

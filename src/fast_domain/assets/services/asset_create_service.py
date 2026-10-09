@@ -305,9 +305,8 @@ class AssetCreateService:
         ):
             raise ValidationError("YouTube metadata video_id does not match the requested video")
 
-        normalized_metadata.setdefault(
-            "youtube_url",
-            YoutubeStrategy.canonical_youtube_url(metadata_video_id),
+        normalized_metadata["youtube_url"] = YoutubeStrategy.canonical_youtube_url(
+            metadata_video_id
         )
         return normalized_metadata
 

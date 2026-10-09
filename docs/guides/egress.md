@@ -35,7 +35,7 @@ egress profile at initialization.
 | --- | --- | --- | --- |
 | Asset URL fetches and screenshots | `assets` | Yes | Yes |
 | YouTube metadata and thumbnails | `assets` | Yes | Yes |
-| `yt-dlp` media downloads | `assets` | N/A | Yes, through child environment |
+| `yt-dlp` media downloads | `assets` | N/A | Yes; credentialed proxy limitations apply to ffmpeg HTTPS media |
 | Stored-media `ffprobe` verification | None | N/A | No; input protocol is limited to local files |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
@@ -100,14 +100,21 @@ settings; ffprobe verification and runtime tool version checks use this helper.
 Callers that need another named variable to pass through can request it with
 `extra_keys=`.
 
-When a profile proxy is resolved, yt-dlp receives it through the child
-environment's proxy variables; proxy credentials are never put on the command
-line. The child environment omits ambient `NO_PROXY` / `no_proxy` so matching
-hosts cannot bypass the proxy. Every yt-dlp invocation also uses
-`--ignore-config`, so system and user config files cannot set `--proxy` or
-`--no-proxy` or override fast-domain's egress route. The download flow
-configures yt-dlp through fast-domain settings and command-line options; it
-does not rely on user or system config files.
+When an assets profile proxy is configured, yt-dlp receives it through the
+child environment's proxy variables. For a proxy without credentials, fast-domain
+also passes the validated `scheme://host:port` through `--proxy`, which lets
+yt-dlp forward it to ffmpeg for HTTPS media requests. Proxy credentials are
+never placed on a subprocess command line. For a credentialed proxy, fast-domain
+keeps credentials in the child environment and omits `--proxy`; ffmpeg-fetched
+HTTPS media may then egress directly. When that matters, use an unauthenticated
+proxy reachable only from the worker network, or a local forwarding proxy that
+adds credentials.
+
+The child environment omits ambient `NO_PROXY` / `no_proxy` so matching hosts
+cannot bypass the proxy. Every yt-dlp invocation also uses `--ignore-config`, so
+system and user config files cannot set `--proxy` or `--no-proxy` or override
+fast-domain's egress route. Command arguments are not logged, and failure
+diagnostics pass through `sanitize_download_error` to mask proxy credentials.
 
 Stored-media ffprobe runs use `-protocol_whitelist file`, a child environment
 without proxy settings, a 30-second timeout, a 4 MiB stdout limit, and a 4 KiB

@@ -157,6 +157,22 @@ async def test_fetch_youtube_metadata_propagates_proxy_error(monkeypatch: pytest
         await AssetCreateService.fetch_youtube_metadata(video_id="dQw4w9WgXcQ")
 
 
+def test_normalize_prefetched_youtube_metadata_replaces_caller_url():
+    metadata = {
+        "video_id": "dQw4w9WgXcQ",
+        "youtube_url": "http://127.0.0.1/x",
+    }
+
+    result = AssetCreateService._normalize_prefetched_youtube_metadata(
+        metadata,
+        video_url=None,
+        video_id="dQw4w9WgXcQ",
+    )
+
+    assert result["youtube_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert metadata["youtube_url"] == "http://127.0.0.1/x"
+
+
 @pytest.mark.parametrize(
     "fetch_error",
     [RuntimeError("network failed"), ProxyRequiredError("proxy")],

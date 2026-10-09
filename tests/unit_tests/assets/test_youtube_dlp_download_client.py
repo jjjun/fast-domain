@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+import fast_domain.assets.services.youtube_download_client as youtube_download_client
 from fast_domain.assets.models.asset_item_youtube import YoutubeDownloadMode
 from fast_domain.assets.services.youtube_download_client import (
     PROGRESS_LINE_PREFIX,
@@ -18,6 +20,7 @@ from fast_domain.assets.services.youtube_download_errors import (
 )
 from fast_domain.config import config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS, EgressProfile
+from fast_domain.egress.proxy import ProxyRequiredError
 
 
 class FakeStream:
@@ -52,6 +55,7 @@ class FakePopen:
     """Stand-in for `subprocess.Popen`, feeding fixed stdout/stderr lines."""
 
     def __init__(self, *, stdout_lines=(), stderr_lines=(), returncode: int = 0):
+        self.pid = None
         self.stdout = FakeStream(stdout_lines)
         self.stderr = FakeStream(stderr_lines)
         self._returncode = returncode
@@ -128,6 +132,8 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             "yt-dlp-test",
             "--ignore-config",
             "--no-playlist",
+            "--use-extractors",
+            "youtube",
             "-f",
             "bestaudio",
             "-o",
@@ -138,11 +144,15 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
             PROGRESS_TEMPLATE_ARG,
             "--js-runtimes",
             "node-test",
+            "--break-match-filters",
+            "duration < 14400",
+            "--break-match-filters",
+            "!is_live & !was_live",
             "-x",
             "--audio-format",
             "m4a",
             "--",
-            "https://example.com/watch?v=1",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         ]
         return FakePopen()
 
@@ -151,7 +161,7 @@ def test_run_audio_builds_expected_ytdlp_command(monkeypatch, tmp_path):
         side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
-            "https://example.com/watch?v=1",
+            "dQw4w9WgXcQ",
             temp_dir=tmp_path,
         )
 
@@ -171,6 +181,8 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             "yt-dlp-test",
             "--ignore-config",
             "--no-playlist",
+            "--use-extractors",
+            "youtube",
             "-f",
             "bestvideo+bestaudio",
             "-o",
@@ -181,10 +193,14 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
             PROGRESS_TEMPLATE_ARG,
             "--js-runtimes",
             "node-test",
+            "--break-match-filters",
+            "duration < 14400",
+            "--break-match-filters",
+            "!is_live & !was_live",
             "--merge-output-format",
             "mp4",
             "--",
-            "https://example.com/watch?v=1",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         ]
         return FakePopen()
 
@@ -193,7 +209,7 @@ def test_run_single_adds_merge_output_format_when_enabled(monkeypatch, tmp_path)
         side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_single(
-            "https://example.com/watch?v=1",
+            "dQw4w9WgXcQ",
             temp_dir=tmp_path,
             prefix="download",
             format_selector="bestvideo+bestaudio",
@@ -231,7 +247,7 @@ def test_run_audio_retries_gvs_failure_with_configured_fallback(monkeypatch, tmp
         side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
-            "https://example.com/watch?v=1",
+            "dQw4w9WgXcQ",
             temp_dir=tmp_path,
         )
 
@@ -272,7 +288,7 @@ def test_run_audio_fallback_discards_failed_attempt_artifacts(monkeypatch, tmp_p
         side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient()._run_audio(
-            "https://example.com/watch?v=1",
+            "dQw4w9WgXcQ",
             temp_dir=tmp_path,
         )
 
@@ -308,7 +324,9 @@ def test_download_returns_used_format_selectors(monkeypatch, tmp_path):
         side_effect=fake_popen,
     ):
         result = YoutubeDlpDownloadClient().download(
-            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            SimpleNamespace(
+                video_id="dQw4w9WgXcQ", youtube_url="http://127.0.0.1/x"
+            ),
             mode=YoutubeDownloadMode.AUDIO_ONLY,
             output_dir=tmp_path,
         )
@@ -317,6 +335,54 @@ def test_download_returns_used_format_selectors(monkeypatch, tmp_path):
     assert result.format_selectors == {
         "audio": "best[height<=360][ext=mp4]/bestaudio/best"
     }
+
+
+def test_download_uses_canonical_url_from_video_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
+    output = tmp_path / "audio.m4a"
+    captured_commands = []
+
+    def fake_popen(command, **kwargs):
+        captured_commands.append(command)
+        output.write_bytes(b"audio")
+        return FakePopen()
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
+    ):
+        YoutubeDlpDownloadClient().download(
+            SimpleNamespace(
+                video_id="dQw4w9WgXcQ",
+                youtube_url="http://127.0.0.1/x",
+            ),
+            mode=YoutubeDownloadMode.AUDIO_ONLY,
+            output_dir=tmp_path,
+        )
+
+    command = captured_commands[0]
+    assert command[-1] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert command[command.index("--use-extractors") + 1] == "youtube"
+
+
+def test_download_rejects_invalid_video_id_before_spawning(monkeypatch, tmp_path):
+    popen = Mock()
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        popen,
+    )
+
+    with pytest.raises(ValueError, match="valid YouTube video ID"):
+        YoutubeDlpDownloadClient().download(
+            SimpleNamespace(
+                video_id="invalid",
+                youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            ),
+            mode=YoutubeDownloadMode.AUDIO_ONLY,
+            output_dir=tmp_path,
+        )
+
+    popen.assert_not_called()
 
 
 def test_download_invokes_on_progress_with_stage_per_mode(monkeypatch, tmp_path):
@@ -339,7 +405,9 @@ def test_download_invokes_on_progress_with_stage_per_mode(monkeypatch, tmp_path)
         side_effect=fake_popen,
     ):
         YoutubeDlpDownloadClient().download(
-            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            SimpleNamespace(
+                video_id="dQw4w9WgXcQ", youtube_url="http://127.0.0.1/x"
+            ),
             mode=YoutubeDownloadMode.SPLIT_AV,
             output_dir=tmp_path,
             on_progress=lambda percent, stage: events.append((percent, stage)),
@@ -363,7 +431,7 @@ def test_run_audio_does_not_retry_gvs_failure_without_fallback(monkeypatch, tmp_
     ):
         with pytest.raises(RuntimeError, match="HTTP Error 403"):
             YoutubeDlpDownloadClient()._run_audio(
-                "https://example.com/watch?v=1",
+                "dQw4w9WgXcQ",
                 temp_dir=tmp_path,
             )
 
@@ -476,7 +544,7 @@ def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
     )
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
@@ -486,7 +554,7 @@ def test_build_ytdlp_command_uses_explicit_node_path(monkeypatch):
 
 def test_build_ytdlp_command_applies_default_max_filesize():
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
@@ -498,7 +566,7 @@ def test_build_ytdlp_command_omits_max_filesize_when_explicitly_none(monkeypatch
     monkeypatch.setattr(config.assets, "youtube_download_max_file_size_bytes", None)
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
@@ -510,7 +578,7 @@ def test_build_ytdlp_command_adds_break_match_filters_for_max_duration(monkeypat
     monkeypatch.setattr(config.assets, "youtube_download_max_duration_seconds", 600)
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
@@ -518,14 +586,40 @@ def test_build_ytdlp_command_adds_break_match_filters_for_max_duration(monkeypat
     assert command[command.index("--break-match-filters") + 1] == "duration < 600"
 
 
-def test_build_ytdlp_command_omits_break_match_filters_by_default():
+def test_build_ytdlp_command_applies_default_duration_and_live_filters():
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
 
-    assert "--break-match-filters" not in command
+    assert command[command.index("--break-match-filters") + 1] == "duration < 14400"
+    assert "!is_live & !was_live" in command
+
+
+def test_build_ytdlp_command_allows_live_streams_when_explicitly_enabled(monkeypatch):
+    monkeypatch.setattr(config.assets, "youtube_download_allow_live_streams", True)
+
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "dQw4w9WgXcQ",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert "!is_live & !was_live" not in command
+
+
+def test_build_ytdlp_command_omits_duration_filter_when_explicitly_none(monkeypatch):
+    monkeypatch.setattr(config.assets, "youtube_download_max_duration_seconds", None)
+
+    command = YoutubeDlpDownloadClient._build_ytdlp_command(
+        "dQw4w9WgXcQ",
+        format_selector="best",
+        output_template="download.%(ext)s",
+    )
+
+    assert "duration <" not in command
+    assert "!is_live & !was_live" in command
 
 
 def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):
@@ -537,7 +631,7 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):
     )
 
     command = YoutubeDlpDownloadClient._build_ytdlp_command(
-        "https://example.com/watch?v=1",
+        "dQw4w9WgXcQ",
         format_selector="best",
         output_template="download.%(ext)s",
     )
@@ -546,9 +640,44 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments(monkeypatch):
     assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:5516" in command
 
 
-def test_run_audio_passes_assets_proxy_in_environment_and_ignores_user_config(
+def test_run_audio_passes_unauthenticated_assets_proxy_to_ytdlp_and_environment(
     monkeypatch, tmp_path
 ):
+    proxy_url = "http://127.0.0.1:8888"
+    monkeypatch.setitem(
+        config.egress.profiles,
+        EGRESS_PROFILE_ASSETS,
+        EgressProfile(proxy_url=proxy_url, proxy_required=True),
+    )
+    output = tmp_path / "audio.m4a"
+
+    def fake_popen(command, **kwargs):
+        output.write_bytes(b"audio")
+        assert command[command.index("--proxy") + 1] == proxy_url
+        assert kwargs["env"]["HTTP_PROXY"] == proxy_url
+        assert kwargs["env"]["HTTPS_PROXY"] == proxy_url
+        assert kwargs["env"]["http_proxy"] == proxy_url
+        assert kwargs["env"]["https_proxy"] == proxy_url
+        return FakePopen()
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
+    ):
+        result = YoutubeDlpDownloadClient()._run_audio(
+            "dQw4w9WgXcQ",
+            temp_dir=tmp_path,
+        )
+
+    assert result == (output, "bestaudio/best")
+
+
+def test_run_audio_omits_credentialed_proxy_from_argv_and_ignores_user_config(
+    monkeypatch, tmp_path, caplog
+):
+    monkeypatch.setattr(
+        youtube_download_client, "_PROXY_CREDENTIAL_WARNING_EMITTED", False
+    )
     monkeypatch.setitem(
         config.egress.profiles,
         EGRESS_PROFILE_ASSETS,
@@ -559,9 +688,9 @@ def test_run_audio_passes_assets_proxy_in_environment_and_ignores_user_config(
     def fake_popen(command, **kwargs):
         output.write_bytes(b"audio")
         assert "--proxy" not in command
-        assert "--ignore-config" in command
         assert all("user" not in argument for argument in command)
         assert all("secret" not in argument for argument in command)
+        assert "--ignore-config" in command
         assert kwargs["env"]["HTTPS_PROXY"] == "http://user:secret@127.0.0.1:8888"
         assert "NO_PROXY" not in kwargs["env"]
         assert "no_proxy" not in kwargs["env"]
@@ -571,12 +700,36 @@ def test_run_audio_passes_assets_proxy_in_environment_and_ignores_user_config(
         "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
         side_effect=fake_popen,
     ):
-        result = YoutubeDlpDownloadClient()._run_audio(
-            "https://example.com/watch?v=1",
-            temp_dir=tmp_path,
-        )
+        client = YoutubeDlpDownloadClient()
+        result = client._run_audio("dQw4w9WgXcQ", temp_dir=tmp_path)
+        client._run_audio("dQw4w9WgXcQ", temp_dir=tmp_path)
 
     assert result == (output, "bestaudio/best")
+    assert "secret" not in caplog.text
+    assert sum(
+        "ffmpeg-fetched HTTPS media may bypass the proxy" in record.getMessage()
+        for record in caplog.records
+    ) == 1
+
+
+def test_run_audio_fails_closed_before_spawning_without_required_assets_proxy(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setitem(
+        config.egress.profiles,
+        EGRESS_PROFILE_ASSETS,
+        EgressProfile(proxy_required=True),
+    )
+    popen = Mock()
+    monkeypatch.setattr(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        popen,
+    )
+
+    with pytest.raises(ProxyRequiredError):
+        YoutubeDlpDownloadClient()._run_audio("dQw4w9WgXcQ", temp_dir=tmp_path)
+
+    popen.assert_not_called()
 
 
 def test_download_fails_closed_when_po_token_provider_is_unavailable(
@@ -598,7 +751,9 @@ def test_download_fails_closed_when_po_token_provider_is_unavailable(
         match="PO Token support is enabled but unavailable: bgutil-ytdlp-pot-provider",
     ):
         YoutubeDlpDownloadClient().download(
-            SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+            SimpleNamespace(
+                video_id="dQw4w9WgXcQ", youtube_url="http://127.0.0.1/x"
+            ),
             mode=YoutubeDownloadMode.AUDIO_ONLY,
             output_dir=tmp_path,
         )
@@ -664,7 +819,9 @@ def test_po_token_provider_readiness_is_probed_once_per_download(monkeypatch, tm
             side_effect=fake_popen,
         ):
             result = YoutubeDlpDownloadClient().download(
-                SimpleNamespace(youtube_url="https://example.com/watch?v=1"),
+                SimpleNamespace(
+                    video_id="dQw4w9WgXcQ", youtube_url="http://127.0.0.1/x"
+                ),
                 mode=YoutubeDownloadMode.SPLIT_AV,
                 output_dir=tmp_path,
             )
@@ -743,6 +900,13 @@ def test_run_and_find_output_times_out_when_process_outlives_stdout_eof(
     )
     process = TimeoutThenExitPopen()
 
+    def kill_process_tree(child, _identity):
+        child.kill()
+        child.wait()
+
+    kill_tree = Mock(side_effect=kill_process_tree)
+    monkeypatch.setattr(youtube_download_client, "_kill_process_tree", kill_tree)
+
     with patch(
         "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
         return_value=process,
@@ -755,6 +919,27 @@ def test_run_and_find_output_times_out_when_process_outlives_stdout_eof(
             )
 
     assert process.killed is True
+    kill_tree.assert_called_once()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups use new sessions")
+def test_run_and_find_output_starts_new_session(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
+    output = tmp_path / "audio.m4a"
+    popen_kwargs = {}
+
+    def fake_popen(command, **kwargs):
+        popen_kwargs.update(kwargs)
+        output.write_bytes(b"audio")
+        return FakePopen()
+
+    with patch(
+        "fast_domain.assets.services.youtube_download_client.subprocess.Popen",
+        side_effect=fake_popen,
+    ):
+        YoutubeDlpDownloadClient()._run_audio("dQw4w9WgXcQ", temp_dir=tmp_path)
+
+    assert popen_kwargs["start_new_session"] is True
 
 
 def test_run_and_find_output_reports_stderr_on_failure(tmp_path):
