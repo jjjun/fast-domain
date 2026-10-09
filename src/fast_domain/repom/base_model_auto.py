@@ -78,12 +78,12 @@ class BaseModelAuto(BaseModel):
     - description (str): フィールドの説明
 
     デフォルトの除外ルール（Create/Update スキーマ）:
-    - システムカラム: id, created_at, updated_at（自動生成・自動更新のため）
+    - 主キー、created_at、updated_at、deleted_at、server_managed=True のカラム
     - 明示的除外: info={'in_create': False} または info={'in_update': False}
+    - 主キーは info={'in_create': True} で Create スキーマに追加可能
 
-    外部キーの扱い:
-    - デフォルトで含まれる（ユーザーが設定可能にするため）
-    - センシティブな外部キーは info={'in_create': False} で除外可能
+    Response スキーマでは sensitive_fields のカラムを除外し、
+    info={'in_response': True} で個別に含めることができます。
 
     使用例:
         from sqlalchemy.orm import Mapped, mapped_column
@@ -235,9 +235,9 @@ class BaseModelAuto(BaseModel):
             True: 除外する, False: 含める
 
         除外ルール:
-        - Create/Update: システムカラム（id, created_at, updated_at）を除外
-        - Response: info で明示的に除外されたフィールドのみ除外
-        - 外部キー: デフォルトで含める（info で明示的に除外可能）
+        - Create/Update: 主キー、timestamps、deleted_at、server_managed カラムを除外
+        - Response: info で明示的に除外されたフィールドと sensitive_fields を除外
+        - info で明示された in_create/in_update/in_response を優先
         """
         # info メタデータを取得
         info = col.info or {}
@@ -249,19 +249,21 @@ class BaseModelAuto(BaseModel):
 
         # Response スキーマの場合
         if schema_type == 'response':
-            # システムカラムは含める（読み取り可能）
-            # 外部キーも含める（読み取り可能）
-            # info で明示的に除外されていない限り、全て含める
-            return False
+            # システムカラムと外部キーは通常含める
+            # sensitive_fields は in_response=True がなければ除外する
+            sensitive_fields = cls.sensitive_fields or set()
+            return col.name in sensitive_fields or col.key in sensitive_fields
 
         # Create/Update スキーマの場合
-        # システムカラムは除外（自動生成/自動更新）
-        if col.name in {'id', 'created_at', 'updated_at'}:
+        # 主キー、システムカラム、サーバー管理カラムは除外する
+        if any(primary_key is col for primary_key in inspect(cls).mapper.primary_key):
+            return True
+        if col.name in {'created_at', 'updated_at', 'deleted_at'}:
+            return True
+        if info.get('server_managed') is True:
             return True
 
-        # 外部キーはデフォルトで含める（柔軟性重視）
-        # info={'in_create': False} または info={'in_update': False} で明示的に除外可能
-        # すでに info のチェックは上で行われているので、ここでは含める
+        # 主キー以外のカラムはデフォルトで含める
         return False
 
     @classmethod

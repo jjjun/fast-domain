@@ -205,7 +205,7 @@ def test_create_schema_with_id():
     # created_at, updated_at も自動生成されるため含まれない
     assert 'created_at' not in fields
     assert 'updated_at' not in fields
-    # 定義したフィールドは含まれる
+    # 主キー以外の定義したフィールドは含まれる
     assert 'name' in fields
     assert 'age' in fields
 
@@ -220,7 +220,7 @@ def test_create_schema_without_id():
     # idカラムがないので、もちろん含まれない
     assert 'id' not in fields
     # 定義したフィールドは含まれる
-    assert 'code' in fields
+    assert 'code' not in fields
     assert 'name' in fields
 
 
@@ -236,9 +236,9 @@ def test_create_schema_with_composite_pk():
     # created_at, updated_at は除外される
     assert 'created_at' not in fields
     assert 'updated_at' not in fields
-    # 複合主キーのフィールドは含まれる
-    assert 'date' in fields
-    assert 'time' in fields
+    # 複合主キーのフィールドはデフォルトで除外される
+    assert 'date' not in fields
+    assert 'time' not in fields
     assert 'description' in fields
 
 
@@ -272,8 +272,8 @@ def test_update_schema_without_id():
 
     # idカラムがないので含まれない
     assert 'id' not in fields
-    # 定義したフィールドは含まれる
-    assert 'code' in fields
+    # 主キー以外の定義したフィールドは含まれる
+    assert 'code' not in fields
     assert 'name' in fields
 
 
@@ -289,9 +289,9 @@ def test_update_schema_with_composite_pk():
     # created_at, updated_at は除外される
     assert 'created_at' not in fields
     assert 'updated_at' not in fields
-    # 定義したフィールドは含まれる
-    assert 'date' in fields
-    assert 'time' in fields
+    # 主キー以外の定義したフィールドは含まれる
+    assert 'date' not in fields
+    assert 'time' not in fields
     assert 'description' in fields
 
 

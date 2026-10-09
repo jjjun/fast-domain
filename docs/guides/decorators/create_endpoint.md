@@ -215,6 +215,29 @@ def create_task(
 }
 ```
 
+## サーバー管理フィールド
+
+`create_endpoint` は payload を保存する前にモデルの主キーと `deleted_at` を確認します。
+payload schema がこれらのフィールドを宣言していない場合、追加フィールドとして渡された値を
+保存データから除外します。`extra="allow"` の手書き schema でも、未宣言の主キーや
+`deleted_at` は保存されません。
+
+自動生成 schema では、未知のリクエストフィールドは Pydantic の既定動作に従って無視されます。
+
+意図して値を受け取る場合は schema にフィールドを明示してください。`BaseModelAuto` の自然キーを
+Create schema に含める場合は、カラムに `info={'in_create': True}` を指定します。自動生成された
+Create/Update schema では、主キー、`created_at`、`updated_at`、`deleted_at`、および
+`info={'server_managed': True}` のカラムはデフォルトで除外されます。
+
+```python
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column
+
+natural_key: Mapped[str] = mapped_column(
+    String(100), primary_key=True, info={"in_create": True}
+)
+```
+
 ## 🛡️ バリデーション
 
 ### pre_save_validator の使用

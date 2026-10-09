@@ -4,7 +4,9 @@ from typing import Any, Callable, List
 
 from fastapi import HTTPException
 from repom.repositories import create_repository_instance
+from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Mapper
 
 from fast_domain.exceptions import is_unique_violation
 
@@ -20,6 +22,26 @@ from .base import (
 )
 
 __all__ = ["create_endpoint"]
+
+
+def _create_payload_data(repo: Any, payload: Any) -> dict[str, Any]:
+    payload_data = payload.model_dump()
+    mapper = sqlalchemy_inspect(repo.model, raiseerr=False)
+    if not isinstance(mapper, Mapper):
+        return payload_data
+
+    schema_fields = type(payload).model_fields
+    protected_fields = set()
+    for column in mapper.primary_key:
+        protected_fields.add(column.name)
+        protected_fields.add(column.key)
+        protected_fields.add(mapper.get_property_by_column(column).key)
+    protected_fields.add("deleted_at")
+    return {
+        name: value
+        for name, value in payload_data.items()
+        if name not in protected_fields or name in schema_fields
+    }
 
 
 def create_endpoint(
@@ -60,7 +82,7 @@ def create_endpoint(
         async def _perform_create_async(repo, payload, session):
             await _call_pre_save_validator_async(pre_save_validator, payload, repo)
             try:
-                item = await repo.dict_save(payload.model_dump())
+                item = await repo.dict_save(_create_payload_data(repo, payload))
                 return {
                     "item": item.to_dict(),
                     "_model": item,
@@ -72,7 +94,7 @@ def create_endpoint(
         def _perform_create(repo, payload, session):
             _call_pre_save_validator(pre_save_validator, payload, repo)
             try:
-                item = repo.dict_save(payload.model_dump())
+                item = repo.dict_save(_create_payload_data(repo, payload))
                 return {
                     "item": item.to_dict(),
                     "_model": item,

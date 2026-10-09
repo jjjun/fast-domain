@@ -157,7 +157,8 @@ class TimeActivityUpdate(BaseModel):
 | `description` | str | フィールドの説明（Field の description に使用） |
 | `in_create` | bool | Create スキーマに含めるか（デフォルト: auto） |
 | `in_update` | bool | Update スキーマに含めるか（デフォルト: auto） |
-| `in_response` | bool | Response スキーマに含めるか（デフォルト: True） |
+| `in_response` | bool | Response スキーマに含めるか（通常 True、`sensitive_fields` は False） |
+| `server_managed` | bool | `True` の場合、Create/Update スキーマから除外 |
 | `required_on_create` | bool | Create スキーマで必須にするか（下記参照） |
 
 **Create スキーマの必須判定**: `info` に `create_required` / `required_on_create` /
@@ -179,13 +180,19 @@ nickname: Mapped[str] = mapped_column(String(100), info={'required_on_create': F
 
 以下のフィールドは自動的に除外されます：
 
-1. **システムカラム（Create/Update のみ）**: `id`, `created_at`, `updated_at`
-   - Response スキーマには含まれます
+1. **サーバー管理カラム（Create/Update のみ）**: mapper のすべての主キー、`created_at`,
+   `updated_at`, `deleted_at`、および `info={'server_managed': True}` のカラム
+   - この除外ルールは Response スキーマには適用されません
 2. **明示的除外**: `info={'in_create': False}` または `info={'in_update': False}`
 
-**外部キー（`*_id`）は除外されません**。関連を指定するために Create/Update/Response
-すべてのスキーマに含まれます。センシティブな外部キーは `info={'in_create': False}` などで
-明示的に除外してください。
+自然キーなど、クライアントから主キーを受け取る必要がある場合は、該当カラムに
+`info={'in_create': True}` を指定すると Create スキーマに含められます。Response スキーマは
+モデルの `sensitive_fields` をデフォルトで除外し、`info={'in_response': True}` で個別に含められます。
+
+**主キーではない外部キー（`*_id`）は通常除外されません**。関連を指定するため Create/Update/Response
+スキーマに含まれます。Response では `sensitive_fields` の指定により除外される場合があります。
+センシティブな外部キーは `sensitive_fields` または `info={'in_response': False}` で Response
+から除外し、Create/Update では対応する `in_*` を `False` にして明示的に除外してください。
 
 ### カスタム除外
 
@@ -395,9 +402,10 @@ except SchemaGenerationError as e:
 
 | フィールド種類 | Create | Update | Response | 理由 |
 |---------------|--------|--------|----------|------|
-| `id` | ❌ | ❌ | ✅ | システムが自動生成 |
-| `created_at` | ❌ | ❌ | ✅ | システムが自動設定 |
-| `updated_at` | ❌ | ❌ | ✅ | システムが自動更新 |
+| 主キー | ❌（`in_create=True` で opt-in） | ❌（`in_update=True` で opt-in） | ✅ | デフォルトでサーバー管理 |
+| `created_at`, `updated_at`, `deleted_at` | ❌ | ❌ | ✅ | サーバー管理 |
+| `server_managed=True` | ❌ | ❌ | ✅ | `Column.info` でサーバー管理を指定 |
+| `sensitive_fields` | ✅ | ✅ | ❌（`in_response=True` で opt-in） | レスポンスでの情報露出を防ぐ |
 | 外部キー (`*_id`) | ✅ | ✅ | ✅ | 関連を指定するため必要 |
 | 通常カラム | ✅ | ✅ | ✅ | ユーザーデータ |
 | `@property` | ❌ | ❌ | ❌ | データベースに存在しない |
