@@ -22,6 +22,7 @@ from fast_domain.testing import (  # noqa: F401
 )
 from fast_domain.testing.fixtures import (  # noqa: F401
     auth_client_factory,
+    synchronous_errorlog_capture,
     test_client_factory,
 )
 

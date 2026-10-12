@@ -21,3 +21,4 @@ class ErrorLogConfig:
     secret_key_pattern: str = DEFAULT_SECRET_KEY_PATTERN
     redact_patterns: list[str] = field(default_factory=list)
     environment_secret_keys: list[str] = field(default_factory=list)
+    persist_synchronously: bool = False

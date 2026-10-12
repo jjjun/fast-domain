@@ -51,6 +51,9 @@ class ErrorLogCapture:
             return
         self._dedup[key] = now
         self._prune_dedup(now)
+        if getattr(self.settings, "persist_synchronously", False):
+            self._persist([payload])
+            return
         try:
             self.queue.put_nowait(payload)
         except queue.Full:

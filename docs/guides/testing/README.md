@@ -33,6 +33,22 @@ Use Integration Test for:
 - `api_client`
 - `auth_client_factory`
 - `auth_api_client`
+- `synchronous_errorlog_capture`
+
+For tests that share one in-memory SQLite connection across threads, use the
+`synchronous_errorlog_capture` fixture from `fast_domain.testing.fixtures` to
+persist captured warnings in the emitting thread. The
+`fast_domain.testing.synchronous_errorlog_capture(**config_overrides)` context
+manager provides the same behavior with configuration overrides and stops
+capture on exit. It always sets `persist_synchronously = True` and defaults
+`dedup_window_seconds` to `0` (pass the override to keep deduplication).
+Capture is a process-wide singleton, so if an app created with
+`config.errorlog.enable` already installed asynchronous capture, the helper
+raises `RuntimeError` instead of silently keeping the asynchronous settings:
+enter the helper before building the app, or set
+`config.errorlog.persist_synchronously = True` in the test configuration.
+Synchronous persistence makes the logging call wait for the database write;
+ordinary production capture remains asynchronous by default.
 
 ## Database Fixtures In A Downstream Project
 

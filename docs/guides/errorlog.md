@@ -62,6 +62,23 @@ On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.
 
+`config.errorlog.persist_synchronously` defaults to `False`, so captured
+records are written by the background writer. Set it to `True` to persist each
+record in the thread that emitted it; the logging call waits for that database
+write to finish. Deduplication still runs first, and a failed write is logged
+with the same fallback as the background writer instead of raising into the
+caller. This is useful for consumer test suites that bind the database manager
+to one in-memory SQLite connection shared across test and worker threads, where
+concurrent use of that connection can fail. Production keeps the asynchronous
+default unless synchronous writes are specifically needed.
+
+Error-log capture is installed once per process: the first
+`install_errorlog_logging` call decides the settings, and later callers only add
+logger prefixes. A test that needs synchronous persistence for an app created
+with `config.errorlog.enable` therefore sets `persist_synchronously = True` in
+the test configuration; `fast_domain.testing.synchronous_errorlog_capture`
+(see the testing guide) covers tests that do not build the app first.
+
 Captured `method` values are limited to 16 characters and `path` values to
 2,048 characters, matching their database columns. Messages are limited by
 `config.errorlog.max_message_chars` (default `8192`); tracebacks use the same

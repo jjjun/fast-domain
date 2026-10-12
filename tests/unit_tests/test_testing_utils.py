@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from unittest.mock import Mock
 
+import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from repom.database import get_async_db_session, get_db_session
 from sqlalchemy.orm import Session
 
+from fast_domain.errorlog.capture import install_errorlog_logging
+from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.testing import (
     auth_client_factory,
     authenticated_request,
@@ -15,6 +18,7 @@ from fast_domain.testing import (
     get_auth_headers,
     iter_routes_with_dependencies,
     rsa_test_key_pair,
+    synchronous_errorlog_capture,
     tenant_mount_for_path,
     test_client_factory,
 )
@@ -490,3 +494,26 @@ def test_tenant_user_helper_directly_inserts_when_registration_is_disabled(
         "/closed/auth/me",
         headers=get_auth_headers(auth_data["access_token"]),
     ).status_code == 200
+
+
+def test_synchronous_errorlog_capture_forces_sync_and_keeps_overrides():
+    with synchronous_errorlog_capture(dedup_window_seconds=60, queue_size=5) as capture:
+        settings = capture.capture.settings
+        assert settings.persist_synchronously is True
+        assert settings.dedup_window_seconds == 60
+        assert settings.queue_size == 5
+
+    with synchronous_errorlog_capture() as capture:
+        assert capture.capture.settings.dedup_window_seconds == 0
+
+
+def test_synchronous_errorlog_capture_rejects_installed_async_capture():
+    existing = install_errorlog_logging(ErrorLogConfig(dedup_window_seconds=0))
+    try:
+        with pytest.raises(RuntimeError, match="already installed with asynchronous"):
+            with synchronous_errorlog_capture():
+                pass
+        # The pre-existing holder keeps its capture; only the helper's hold was released.
+        assert existing.capture._stop.is_set() is False
+    finally:
+        existing.stop()

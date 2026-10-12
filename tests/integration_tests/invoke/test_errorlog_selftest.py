@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -7,11 +8,10 @@ from repom.database import get_reusable_sync_transaction
 from fast_domain.arq import dependencies
 from fast_domain.arq.invoke_bridge import create_invoke_job_task, get_invoke_job_name
 from fast_domain.config import config
-from fast_domain.errorlog.capture import install_errorlog_logging
-from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke import service
 from fast_domain.invoke.tasks import tasks as invoke_tasks
+from fast_domain.testing import synchronous_errorlog_capture
 
 
 class InlineWorkerRedis:
@@ -74,28 +74,16 @@ def test_errorlog_selftest_checks_worker_capture_end_to_end(
         run_inline,
     )
 
-    logging_capture = None
-    if capture_enabled:
-        logging_capture = install_errorlog_logging(
-            ErrorLogConfig(
-                queue_size=10,
-                batch_size=10,
-                flush_interval_seconds=0.01,
-                dedup_window_seconds=0,
-            )
+    capture_context = (
+        synchronous_errorlog_capture(
+            queue_size=10,
+            batch_size=10,
+            flush_interval_seconds=0.01,
         )
-        # Persist in the emitting thread instead of the capture writer thread:
-        # the shared in-memory SQLite test connection cannot serve the writer
-        # thread and the enqueue threadpool at the same time ("cannot start a
-        # transaction within a transaction"). Production uses pooled
-        # PostgreSQL connections, so this only removes a fixture-level race.
-        monkeypatch.setattr(
-            type(logging_capture.capture),
-            "submit",
-            lambda self, payload: self._persist([payload]),
-        )
-
-    try:
+        if capture_enabled
+        else nullcontext()
+    )
+    with capture_context:
         if expected_exit_code:
             with pytest.raises(Exit) as exc_info:
                 invoke_tasks.errorlog_selftest.body(
@@ -123,6 +111,3 @@ def test_errorlog_selftest_checks_worker_capture_end_to_end(
             )
 
         assert (captured_log is not None) is capture_enabled
-    finally:
-        if logging_capture is not None:
-            logging_capture.stop()

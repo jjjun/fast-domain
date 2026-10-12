@@ -57,6 +57,7 @@ from .clients import (
     create_test_client,
     test_client_factory,
 )
+from .errorlog import synchronous_errorlog_capture
 from .keys import rsa_test_key_pair
 from .requests import authenticated_request, get_auth_headers
 from .routes import iter_routes_with_dependencies, tenant_mount_for_path
@@ -83,6 +84,7 @@ __all__ = [
     "iter_routes_with_dependencies",
     "mock_google_token_endpoint",
     "rsa_test_key_pair",
+    "synchronous_errorlog_capture",
     "tenant_mount_for_path",
     "test_client_factory",
 ]
