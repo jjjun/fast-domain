@@ -231,6 +231,12 @@ FeatureDeclaration(
 
 ## 🔄 解決メカニズム
 
+Discovery failure policy は `FastDomainConfig.discovery_strict` で設定します。既定値は
+`False` で、失敗した router / task / model package をログに記録して読み飛ばします。
+`True` にすると `DiscoveryStrictError` が module 名と例外を含めて送出され、壊れた feature
+package を使った起動や task listing を失敗させます。CI の `CONFIG_HOOK` では
+`config.discovery_strict = True` を推奨します。
+
 Feature Declaration システムは router / task / Arq definition / model の
 解決メソッドを提供します。
 

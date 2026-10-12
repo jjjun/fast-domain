@@ -3,8 +3,11 @@
 import types
 from collections import OrderedDict
 
+import pytest
+from basekit.discovery import DiscoveryFailure
 from invoke import Collection
 
+from fast_domain.discovery import DiscoveryStrictError
 from fast_domain.invoke import loader, task
 from fast_domain.invoke.loader import (
     _group_modules_by_task_package,
@@ -151,6 +154,93 @@ class TestLoadTasksFromConfig:
     def test_load_task_collection_from_config_returns_collection(self):
         collection = load_task_collection_from_config()
         assert isinstance(collection, Collection)
+
+    def test_discovery_strict_combines_model_and_task_package_failures(
+        self, monkeypatch
+    ):
+        from fast_domain.config import config
+
+        model_failure = DiscoveryFailure(
+            target="myapp.models.broken",
+            target_type="module",
+            exception_type="ImportError",
+            message="model import failed",
+        )
+        task_failure = DiscoveryFailure(
+            target="myapp.tasks.broken",
+            target_type="module",
+            exception_type="ImportError",
+            message="task import failed",
+        )
+        monkeypatch.setattr(config, "discovery_strict", True)
+        monkeypatch.setattr(config, "get_task_packages", lambda: ["myapp.tasks"])
+        monkeypatch.setattr(
+            "repom.utility.load_models",
+            lambda **_kwargs: [model_failure],
+        )
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [task_failure],
+        )
+
+        with pytest.raises(DiscoveryStrictError) as exc_info:
+            load_tasks_from_config()
+
+        assert [failure.target for failure in exc_info.value.failures] == [
+            "myapp.models.broken",
+            "myapp.tasks.broken",
+        ]
+        assert "ImportError: model import failed" in str(exc_info.value)
+        assert "ImportError: task import failed" in str(exc_info.value)
+
+    def test_task_package_import_failure_is_logged_and_skipped_by_default(
+        self, monkeypatch, caplog
+    ):
+        from fast_domain.config import config
+
+        failure = DiscoveryFailure(
+            target="myapp.tasks.broken",
+            target_type="module",
+            exception_type="ImportError",
+            message="task import failed",
+        )
+        monkeypatch.setattr(config, "discovery_strict", False)
+        monkeypatch.setattr(config, "get_task_packages", lambda: ["myapp.tasks"])
+        monkeypatch.setattr(loader, "_ensure_models_loaded_for_tasks", lambda: [])
+        monkeypatch.setattr(
+            "basekit.discovery.import_from_packages",
+            lambda **_kwargs: [failure],
+        )
+
+        collection = load_task_collection_from_config()
+
+        assert isinstance(collection, Collection)
+        assert collection.task_names == {}
+        assert "Failed to import task package 'myapp.tasks.broken'" in caplog.text
+
+    def test_model_import_failure_is_logged_and_skipped_by_default(
+        self, monkeypatch, caplog
+    ):
+        from fast_domain.config import config
+
+        failure = DiscoveryFailure(
+            target="myapp.models.broken",
+            target_type="module",
+            exception_type="ImportError",
+            message="model import failed",
+        )
+        monkeypatch.setattr(config, "discovery_strict", False)
+        monkeypatch.setattr(config, "get_task_packages", lambda: [])
+        monkeypatch.setattr(
+            "repom.utility.load_models",
+            lambda **_kwargs: [failure],
+        )
+
+        collection = load_task_collection_from_config()
+
+        assert isinstance(collection, Collection)
+        assert "Failed to load models for invoke_tasks" in caplog.text
+        assert "myapp.models.broken" in caplog.text
 
 
 class TestModuleGrouping:

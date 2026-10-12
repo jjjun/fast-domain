@@ -18,6 +18,7 @@ from fastapi import APIRouter
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.config import config
+from fast_domain.discovery import DiscoveryStrictError
 
 logger = get_fast_domain_logger(__name__)
 
@@ -60,6 +61,8 @@ def discover_routers() -> RouterTuple:
 
     # 失敗をログ出力
     if failures:
+        if config.discovery_strict:
+            raise DiscoveryStrictError(failures)
         for f in failures:
             logger.error(
                 f"[NG] Failed to import {f.target_type} '{f.target}': {f.exception_type}: {f.message}",

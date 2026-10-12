@@ -134,12 +134,22 @@ def hook_config(config):
 追加を忘れた場合の挙動:
 
 - router: `discover_routers()` が `basekit.discovery.import_from_packages` の
-  security 検証で例外を送出します。`load_routers()` はこの例外を warning ログに出すだけで
-  `None` を返すため、範囲外の 1 package だけでなく、組み込み feature の router を含む
-  **全ての router が登録されません**。
+  security 検証で例外を送出します。`discovery_strict` が `False` の場合、
+  `load_routers()` はこの例外を warning ログに出して `None` を返すため、範囲外の 1 package
+  だけでなく、組み込み feature の router を含む **全ての router が登録されません**。
 - task: invoke loader は組み込み prefix（`fast_domain.` / `src.` / `app.` / `myapp.` /
   `tasks` / `tests.`）と `config.allowed_package_prefixes` の和集合で検証します。
   どちらにも合わない package を指定すると例外を送出し、task が読み込まれません。
+
+## Discovery strictness
+
+`FastDomainConfig.discovery_strict` は router / task package / model discovery の失敗時の
+動作を切り替えます。既定値は `False` で、失敗をログに記録して読み込みを続けます。
+`True` にすると、失敗した module と例外を含む `DiscoveryStrictError` を送出し、app、
+`invoke --list`、worker の起動を失敗させます。`CONFIG_HOOK` で有効化できます。
+
+CI では、壊れた package を見逃さないよう `discovery_strict = True` を推奨します。
+`model_import_strict` は fast-domain の設定ではなくなり、`discovery_strict` に統合されました。
 
 fast-domain 自身の `apply_model_settings()`（`config_hooks/model.py`）は
 `src.` / `repom.` / `fast_domain.` を追加します。下流 project の hook がこの helper を

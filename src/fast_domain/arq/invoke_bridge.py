@@ -6,8 +6,11 @@ from datetime import datetime, timezone
 from random import Random
 from typing import Any, Iterable
 
+from basekit.discovery import DiscoveryFailure
 from invoke import Task
 
+from fast_domain.config import config
+from fast_domain.discovery import raise_discovery_failures
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
     normalize_scheduled_task_parameters,
@@ -236,7 +239,9 @@ def register_invoke_task_crons(
     *,
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
+    discovery_failures: list[DiscoveryFailure] | None = None,
 ) -> None:
+    failures = discovery_failures if discovery_failures is not None else []
     for task_name, task_obj in _iter_resolved_invoke_tasks(
         package_names=package_names,
         tasks=tasks,
@@ -260,11 +265,21 @@ def register_invoke_task_crons(
                 "arq_cron",
             )
         except InvalidTaskExecutionParametersError as exc:
-            logger.error(
-                "Skipping arq_cron registration for task %s: %s",
+            failure = _schedule_discovery_failure(
                 task_name,
+                task_obj,
+                "arq_cron",
                 exc,
             )
+            if config.discovery_strict:
+                failures.append(failure)
+            else:
+                logger.error(
+                    "Skipping arq_cron registration for task %s: %s",
+                    task_name,
+                    exc,
+                    extra={"schedule_discovery_failure": failure.to_dict()},
+                )
             continue
         registry.cron(
             create_invoke_cron_task(
@@ -279,6 +294,22 @@ def register_invoke_task_crons(
             timeout=timeout,
             max_tries=_resolve_scheduled_arq_option(arq_cron, arq_job, "max_tries"),
         )
+    if discovery_failures is None and config.discovery_strict:
+        raise_discovery_failures(failures)
+
+
+def _schedule_discovery_failure(
+    task_name: str,
+    task_obj: Task,
+    schedule_name: str,
+    error: InvalidTaskExecutionParametersError,
+) -> DiscoveryFailure:
+    return DiscoveryFailure(
+        target=task_obj.body.__module__,
+        target_type="module",
+        exception_type=type(error).__name__,
+        message=f"{schedule_name} registration for task '{task_name}' failed: {error}",
+    )
 
 
 def _resolve_scheduled_arq_option(
@@ -388,7 +419,9 @@ def register_invoke_task_random(
     *,
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
+    discovery_failures: list[DiscoveryFailure] | None = None,
 ) -> None:
+    failures = discovery_failures if discovery_failures is not None else []
     for task_name, task_obj in _iter_resolved_invoke_tasks(
         package_names=package_names,
         tasks=tasks,
@@ -410,11 +443,21 @@ def register_invoke_task_random(
                 "arq_random",
             )
         except InvalidTaskExecutionParametersError as exc:
-            logger.error(
-                "Skipping arq_random registration for task %s: %s",
+            failure = _schedule_discovery_failure(
                 task_name,
+                task_obj,
+                "arq_random",
                 exc,
             )
+            if config.discovery_strict:
+                failures.append(failure)
+            else:
+                logger.error(
+                    "Skipping arq_random registration for task %s: %s",
+                    task_name,
+                    exc,
+                    extra={"schedule_discovery_failure": failure.to_dict()},
+                )
             continue
         registry.job(
             create_invoke_random_task(task_name, task_obj),
@@ -433,16 +476,24 @@ def register_invoke_task_random(
             hour=hour,
             minute=minute,
         )
+    if discovery_failures is None and config.discovery_strict:
+        raise_discovery_failures(failures)
 
 
 def resolve_invoke_tasks(
     *,
     package_names: Iterable[str] | None = None,
     tasks: list[tuple[str, Task]] | None = None,
+    discovery_failures: list[DiscoveryFailure] | None = None,
 ) -> list[tuple[str, Task]]:
     """Resolve invoke tasks from explicit tasks or package names."""
     if tasks is not None:
         return list(tasks)
     if package_names is None:
         raise ValueError("package_names or tasks must be provided")
-    return list_tasks_from_packages(list(package_names))
+    if discovery_failures is None:
+        return list_tasks_from_packages(list(package_names))
+    return list_tasks_from_packages(
+        list(package_names),
+        discovery_failures=discovery_failures,
+    )

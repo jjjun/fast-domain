@@ -158,10 +158,13 @@ def load_routers() -> tuple[APIRouter, ...] | None:
     Uses fast_domain.routes.discover_routers() which reads from config.router_paths.
     """
     try:
+        from fast_domain.discovery import DiscoveryStrictError
         from fast_domain.routes import discover_routers
 
         routers = discover_routers()
         return routers if routers else None
+    except DiscoveryStrictError:
+        raise
     except Exception as e:
         _get_logger().warning(f"Failed to load routers: {e}")
         return None

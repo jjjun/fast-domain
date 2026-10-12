@@ -15,6 +15,7 @@ from fast_domain.arq.worker_builder import (
 )
 from fast_domain.arq.worker_definitions import CronDefinition
 from fast_domain.config import config
+from fast_domain.discovery import DiscoveryStrictError
 from fast_domain.invoke import task
 
 
@@ -46,6 +47,47 @@ def test_build_registry_loads_assets_arq_defs():
         "assets.youtube.sync-thumbnails",
         "assets.youtube.sync-thumbnails-failed",
     ]
+
+
+def test_build_registry_aggregates_strict_cron_and_random_failures(monkeypatch):
+    @task
+    def invalid_cron(c, mode="incremental"):
+        pass
+
+    @task
+    def invalid_random(c, mode="incremental"):
+        pass
+
+    invalid_cron.arq_cron = {"minute": 0, "parameters": {"unknown": "value"}}
+    invalid_random.arq_random = {
+        "runs": 1,
+        "window": "1d",
+        "parameters": {"unknown": "value"},
+    }
+
+    monkeypatch.setattr(config, "discovery_strict", True)
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder._ensure_models_loaded_for_arq_worker",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "fast_domain.arq.worker_builder.resolve_invoke_tasks",
+        lambda **_kwargs: [
+            ("ops.invalid-cron", invalid_cron),
+            ("ops.invalid-random", invalid_random),
+        ],
+    )
+
+    with pytest.raises(DiscoveryStrictError) as exc_info:
+        build_registry(module_names=[], task_package_names=[])
+
+    assert len(exc_info.value.failures) == 2
+    messages = [failure.message for failure in exc_info.value.failures]
+    assert any("arq_cron" in message and "ops.invalid-cron" in message for message in messages)
+    assert any(
+        "arq_random" in message and "ops.invalid-random" in message
+        for message in messages
+    )
 
 
 async def sample_cron_job(ctx):

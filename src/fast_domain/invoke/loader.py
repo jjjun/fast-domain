@@ -9,7 +9,13 @@ import sys
 from collections.abc import Mapping
 from typing import Optional
 
+from basekit.discovery import DiscoveryFailure
 from invoke import Collection, Program, Task
+
+from fast_domain.discovery import (
+    load_models_for_discovery,
+    raise_discovery_failures,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,36 +32,32 @@ _BUILT_IN_ALLOWED_PACKAGE_PREFIXES = {
 }
 
 
-def _ensure_models_loaded_for_tasks() -> None:
+def _ensure_models_loaded_for_tasks() -> list[DiscoveryFailure]:
     """
     Load models before task discovery so task modules can import model types safely.
     """
-    try:
-        from repom.utility import load_models
-
-        load_models(context="invoke_tasks")
-        logger.debug("Models loaded for Invoke tasks")
-    except ImportError:
-        logger.debug("repom not available, skipping model loading")
-    except Exception as e:
-        logger.warning(f"Failed to load models for Invoke tasks: {e}")
+    return load_models_for_discovery(context="invoke_tasks", logger=logger)
 
 
 def load_task_collection_from_config() -> Collection:
     from fast_domain.config import config
 
-    _ensure_models_loaded_for_tasks()
+    discovery_failures = _ensure_models_loaded_for_tasks()
 
     task_packages = config.get_task_packages()
     if not task_packages:
         logger.warning("No task_packages configured. No tasks loaded.")
+        raise_discovery_failures(discovery_failures)
         return Collection()
 
     logger.debug("Loading tasks from %s package(s): %s", len(task_packages), task_packages)
-    return _load_tasks_from_packages(
+    collection = _load_tasks_from_packages(
         package_names=task_packages,
         namespace_name=config.tasks.namespace_name,
+        discovery_failures=discovery_failures,
     )
+    raise_discovery_failures(discovery_failures)
+    return collection
 
 
 def load_tasks_from_config() -> Collection | Program:
@@ -79,25 +81,37 @@ def load_tasks_from_config() -> Collection | Program:
 def list_tasks_from_config() -> list[tuple[str, Task]]:
     from fast_domain.config import config
 
-    _ensure_models_loaded_for_tasks()
+    discovery_failures = _ensure_models_loaded_for_tasks()
     task_packages = config.get_task_packages()
     if not task_packages:
+        raise_discovery_failures(discovery_failures)
         return []
 
-    return list_tasks_from_packages(
+    collection = _load_tasks_from_packages(
         package_names=task_packages,
         namespace_name=config.tasks.namespace_name,
+        discovery_failures=discovery_failures,
     )
+    raise_discovery_failures(discovery_failures)
+    tasks_found: list[tuple[str, Task]] = []
+    _collect_tasks_from_collection(collection, "", tasks_found)
+    return tasks_found
 
 
 def list_tasks_from_packages(
     package_names: list[str],
     namespace_name: Optional[str] = None,
+    *,
+    discovery_failures: list[DiscoveryFailure] | None = None,
 ) -> list[tuple[str, Task]]:
+    failures = discovery_failures if discovery_failures is not None else []
     collection = _load_tasks_from_packages(
         package_names=package_names,
         namespace_name=namespace_name,
+        discovery_failures=failures,
     )
+    if discovery_failures is None:
+        raise_discovery_failures(failures)
     tasks_found: list[tuple[str, Task]] = []
     _collect_tasks_from_collection(collection, "", tasks_found)
     return tasks_found
@@ -106,6 +120,8 @@ def list_tasks_from_packages(
 def _load_tasks_from_packages(
     package_names: list[str],
     namespace_name: Optional[str] = None,
+    *,
+    discovery_failures: list[DiscoveryFailure] | None = None,
 ) -> Collection:
     from basekit.discovery import import_from_packages
 
@@ -121,11 +137,16 @@ def _load_tasks_from_packages(
     )
 
     if failures:
-        for f in failures:
-            logger.error(
-                f"Failed to import task package '{f.target}': {f.exception_type}: {f.message}",
-                extra={"task_discovery_failure": f.to_dict()},
-            )
+        if config.discovery_strict:
+            if discovery_failures is None:
+                raise_discovery_failures(failures)
+            discovery_failures.extend(failures)
+        else:
+            for f in failures:
+                logger.error(
+                    f"Failed to import task package '{f.target}': {f.exception_type}: {f.message}",
+                    extra={"task_discovery_failure": f.to_dict()},
+                )
 
     root_collection = Collection(namespace_name) if namespace_name else Collection()
     grouped_modules = _group_modules_by_task_package(normalized_package_names)

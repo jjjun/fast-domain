@@ -55,6 +55,18 @@ def test_config_initialization():
     assert config.uvicorn_backlog == 2048
 
 
+def test_discovery_strict_is_configurable_through_config_hook():
+    from fast_domain.config_hook import hook_config
+
+    config = FastDomainConfig()
+
+    assert config.discovery_strict is False
+    assert not hasattr(config, "model_import_strict")
+
+    config.discovery_strict = True
+    assert hook_config(config).discovery_strict is True
+
+
 def test_router_paths_single():
     """Test setting single router path."""
     config = FastDomainConfig()

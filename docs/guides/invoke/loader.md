@@ -193,6 +193,12 @@ def hook_config(config):
     return config
 ```
 
+`config.discovery_strict` の既定値は `False` です。通常の import 失敗は error log に記録して
+失敗した package を読み飛ばします。`True` にすると、全ての失敗を含む
+`DiscoveryStrictError` が送出され、CLI の task 読み込み（`invoke --list` を含む）と API
+registry の起動が失敗します。CI の `CONFIG_HOOK` では `config.discovery_strict = True` を
+推奨します。
+
 ## `get_task_packages()`
 
 `FastDomainConfig` から解決済み task package 一覧を返します。

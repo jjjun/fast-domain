@@ -7,6 +7,7 @@ import os
 
 from arq import cron
 from arq.worker import func as arq_func
+from basekit.discovery import DiscoveryFailure
 
 from fast_domain.arq.invoke_bridge import (
     create_invoke_cron_task,
@@ -19,6 +20,10 @@ from fast_domain.arq.redis_settings import build_redis_settings
 from fast_domain.arq.worker_definitions import CronDefinition, JobDefinition
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.config import config as fast_domain_config
+from fast_domain.discovery import (
+    load_models_for_discovery,
+    raise_discovery_failures,
+)
 from fast_domain.runtime_env import parse_bool_env, parse_float_env
 
 logger = logging.getLogger(__name__)
@@ -31,15 +36,8 @@ ARQ_CRON_ENABLED_ENV = "FAST_DOMAIN_ARQ_CRON_ENABLED"
 ARQ_POLL_DELAY_ENV = "FAST_DOMAIN_ARQ_POLL_DELAY_SECONDS"
 
 
-def _ensure_models_loaded_for_arq_worker() -> None:
-    try:
-        from repom.utility import load_models
-
-        load_models(context="arq_worker")
-    except ImportError:
-        logger.debug("repom not available, skipping model loading")
-    except Exception as exc:
-        logger.warning("Failed to load models for arq worker: %s", exc)
+def _ensure_models_loaded_for_arq_worker() -> list[DiscoveryFailure]:
+    return load_models_for_discovery(context="arq_worker", logger=logger)
 
 
 def load_arq_definition_modules(module_names: list[str]) -> list:
@@ -68,7 +66,7 @@ def build_registry(
     This keeps production default behavior simple while allowing tests to opt out
     of invoke cron auto-registration when they only want to exercise arq_defs loading.
     """
-    _ensure_models_loaded_for_arq_worker()
+    discovery_failures = _ensure_models_loaded_for_arq_worker()
     registry = WorkerRegistry()
     resolved_module_names = (
         module_names
@@ -88,21 +86,35 @@ def build_registry(
         # arq_defs loading without the default invoke cron auto-registration.
         else ([] if module_names is not None else fast_domain_config.get_arq_task_packages())
     )
-    resolved_tasks = resolve_invoke_tasks(package_names=resolved_task_package_names)
-    register_invoke_task_crons(
-        registry,
-        tasks=resolved_tasks,
-    )
+    if fast_domain_config.discovery_strict:
+        resolved_tasks = resolve_invoke_tasks(
+            package_names=resolved_task_package_names,
+            discovery_failures=discovery_failures,
+        )
+        register_invoke_task_crons(
+            registry,
+            tasks=resolved_tasks,
+            discovery_failures=discovery_failures,
+        )
+    else:
+        resolved_tasks = resolve_invoke_tasks(package_names=resolved_task_package_names)
+        register_invoke_task_crons(registry, tasks=resolved_tasks)
     if fast_domain_config.tasks.enable_stale_task_reconciliation:
         _register_stale_task_reconciliation_cron(registry)
-    register_invoke_task_random(
-        registry,
-        tasks=resolved_tasks,
-    )
+    if fast_domain_config.discovery_strict:
+        register_invoke_task_random(
+            registry,
+            tasks=resolved_tasks,
+            discovery_failures=discovery_failures,
+        )
+    else:
+        register_invoke_task_random(registry, tasks=resolved_tasks)
     register_invoke_task_jobs(
         registry,
         tasks=resolved_tasks,
     )
+    if fast_domain_config.discovery_strict:
+        raise_discovery_failures(discovery_failures)
     return registry
 
 

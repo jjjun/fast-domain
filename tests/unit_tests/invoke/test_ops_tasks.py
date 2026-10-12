@@ -22,7 +22,7 @@ def test_ops_tasks_are_discoverable_at_root(monkeypatch):
     monkeypatch.setattr(config.info, "enable", False)
     monkeypatch.setattr(
         "fast_domain.invoke.loader._ensure_models_loaded_for_tasks",
-        lambda: None,
+        lambda: [],
     )
 
     packages = config.get_task_packages()

@@ -65,7 +65,7 @@ session-less な書き込みデコレータは fast-domain の再利用 transact
   からは export されない
 - テスト用のデフォルト設定を適用し、テスト後に次の 5 フィールドだけを復元する:
   `model_locations` / `model_excluded_dirs` / `allowed_package_prefixes` /
-  `model_import_strict` / `auth`。それ以外の `config` フィールドを変更した場合は、
+  `discovery_strict` / `auth`。それ以外の `config` フィールドを変更した場合は、
   テスト側で元に戻す
 
 ### `auth_client_factory`

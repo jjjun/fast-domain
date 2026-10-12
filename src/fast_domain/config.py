@@ -60,12 +60,12 @@ class FastDomainConfig(Config):
 
     model_locations: List[str] = field(default_factory=list, init=False, repr=False)
     model_excluded_dirs: Set[str] = field(default_factory=set, init=False, repr=False)
+    discovery_strict: bool = field(default=False)
     allowed_package_prefixes: Set[str] = field(
         default_factory=lambda: {"fast_domain."},
         init=False,
         repr=False,
     )
-    model_import_strict: bool = field(default=False, init=False, repr=False)
 
     _server_port: int = field(default=8110)
     uvicorn_timeout_keep_alive: int = field(default=5)

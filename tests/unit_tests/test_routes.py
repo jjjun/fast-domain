@@ -6,6 +6,8 @@ from types import ModuleType
 import pytest
 from fastapi import APIRouter
 
+import fast_domain
+from fast_domain.discovery import DiscoveryStrictError
 from fast_domain.routes import (
     _iter_router_attributes,
     _validate_router,
@@ -121,6 +123,33 @@ def test_router_discovery_with_import_failures(tmp_path, caplog, bare_config, mo
         f"{package_dir.name}.bad",
     ):
         monkeypatch.delitem(sys.modules, module_name, raising=False)
+
+
+def test_strict_router_discovery_fails_app_router_loading(
+    tmp_path, bare_config, monkeypatch
+):
+    package_dir = tmp_path / "strict_routes"
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text(
+        "raise ImportError('broken router package')\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(bare_config, "router_paths", [package_dir.name])
+    monkeypatch.setattr(bare_config, "discovery_strict", True)
+    monkeypatch.setattr(
+        bare_config,
+        "allowed_package_prefixes",
+        bare_config.allowed_package_prefixes | {package_dir.name},
+    )
+    monkeypatch.setattr(fast_domain, "_app", None)
+
+    with pytest.raises(DiscoveryStrictError, match="broken router package") as exc_info:
+        fast_domain.__getattr__("app")
+
+    assert any(failure.target == package_dir.name for failure in exc_info.value.failures)
+    monkeypatch.delitem(sys.modules, package_dir.name, raising=False)
 
 
 def test_discover_routers_deduplicates_same_router_from_package_and_routes_module(

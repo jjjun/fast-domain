@@ -403,7 +403,7 @@ def test_config():
         'model_locations': config.model_locations,
         'model_excluded_dirs': config.model_excluded_dirs,
         'allowed_package_prefixes': config.allowed_package_prefixes,
-        'model_import_strict': config.model_import_strict,
+        'discovery_strict': config.discovery_strict,
         'auth': deepcopy(config.auth),
     }
 
@@ -411,7 +411,7 @@ def test_config():
     config.model_locations = ['tests.fixtures.test_models']
     config.model_excluded_dirs = {'__pycache__', '.git'}
     config.allowed_package_prefixes = {'tests.', 'fast_domain.'}
-    config.model_import_strict = False
+    config.discovery_strict = False
 
     yield config
 
