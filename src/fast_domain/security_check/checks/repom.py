@@ -60,6 +60,24 @@ def check_postgres_credentials(
     return results
 
 
+def check_production_database_backend(
+    ctx: SecurityCheckContext,
+) -> list[SecurityCheckResult]:
+    """Require PostgreSQL in production and warn when running outside production."""
+    label = "Database backend is PostgreSQL in production"
+    db_type = repom_config.db_type
+    if not ctx.is_prod:
+        return [
+            warn_result(
+                label,
+                f"production-only requirement was skipped; current backend: {db_type!r}.",
+            )
+        ]
+    if db_type != "postgres":
+        return [fail_result(label, f"current backend: {db_type!r}.")]
+    return [pass_result(label)]
+
+
 def check_sql_echo(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     if not ctx.is_prod:
         return []

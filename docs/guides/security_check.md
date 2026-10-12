@@ -25,6 +25,7 @@ from fast_domain.security_check import (
     get_configured_security_checks,
     pass_result,
     print_security_check_results,
+    run_security_check_report,
     run_security_checks,
     warn_result,
 )
@@ -86,11 +87,19 @@ def format_security_check_results(
 ) -> str
 
 def print_security_check_results(
-    *, exec_env: str | None, is_prod: bool, results: list[SecurityCheckResult]
+    *,
+    exec_env: str | None,
+    is_prod: bool,
+    results: list[SecurityCheckResult],
+    stream: TextIO | None = None,
 ) -> None
+
+def run_security_check_report(
+    *, context: SecurityCheckContext | None = None, stream: TextIO | None = None
+) -> int
 ```
 
-- `get_builtin_security_checks()`: fast-domain 組み込みの check 14 個を、後述の順序で
+- `get_builtin_security_checks()`: fast-domain 組み込みの check 16 個を、後述の順序で
   返します。
 - `get_configured_security_checks(cfg)`: `cfg.security_check.get_check_packages()` の
   各 package を `importlib.import_module()` で import し、module の
@@ -100,6 +109,18 @@ def print_security_check_results(
   返します。check が例外を送出しても捕捉しないため、そのまま呼び出し元へ伝わります。
 - `format_security_check_results(...)`: 結果を表形式の文字列にします。先頭に空行が
   1 つ付きます。`print_security_check_results(...)` はそれを `print()` します。
+- `run_security_check_report(...)`: built-in と project 固有の check を実行し、report を
+  出力して `FAIL` がなければ `0`、あれば `1` を返します。`context` を省略すると
+  `fast_domain.config.config` から作成します。`stream` は出力先を差し替える場合に使います。
+
+consumer が標準の report と exit code を使う場合、次の 1 回の呼び出しで実行できます。
+fast-domain は invoke task や CLI を提供しないため、必要なら consumer 側で終了処理に包みます。
+
+```python
+from fast_domain.security_check import run_security_check_report
+
+raise SystemExit(run_security_check_report())
+```
 
 ## 実行例
 
@@ -138,11 +159,13 @@ Environment: 'dev' - production-only checks were skipped
 
 Check                                             STATUS  Detail
 ----------------------------------------------------------------------------------------
+EXEC_ENV is a known value                         OK PASS
+Database backend is PostgreSQL in production     ! WARN  production-only requirement was skipped
 auth production safety                            OK PASS
 auth key files                                    OK PASS  RS* key file checks skipped: algorithm is not RS*
 auth tenant mount isolation                       OK PASS  no tenant_mounts configured
 ----------------------------------------------------------------------------------------
-Result: 3 PASS / 0 WARN / 0 FAIL
+Result: 4 PASS / 1 WARN / 0 FAIL
 ```
 
 `FAIL` があっても `run_security_checks()` や `print_security_check_results()` は
@@ -167,7 +190,9 @@ Result: 3 PASS / 0 WARN / 0 FAIL
 
 | check (module) | 内容 | 本番以外 |
 |----------------|------|----------|
+| `check_exec_env` (`checks.infrastructure`) | `EXEC_ENV` が `dev` / `test` / `prod` / `production` のいずれかであること (前後の空白と大文字小文字は無視) | 実行する |
 | `check_postgres_credentials` (`checks.repom`) | PostgreSQL の user が repom 既定でないこと、password が弱くない / 既定でないこと (16 文字未満は `WARN`) | 実行しない |
+| `check_production_database_backend` (`checks.repom`) | 本番の `repom.config.config.db_type` が `postgres` (PostgreSQL) であること。本番以外は `WARN` | `WARN` |
 | `check_pgadmin` (`checks.repom`) | pgAdmin container が無効であること、pgAdmin の password が既定でないこと | 実行しない |
 | `check_redis` (`checks.repom`) | Redis に password が設定されていること (空または空白のみは未設定として `WARN`、弱い既定値は `FAIL`) | 実行しない |
 | `check_ai_mcp` (`checks.ai`) | `config.ai.enable` が `False` であること | 実行しない |
@@ -182,8 +207,9 @@ Result: 3 PASS / 0 WARN / 0 FAIL
 | `check_sensitive_network_flags` (`checks.infrastructure`) | forwarded header trust の proxy replace 前提、`assets.external_fetch_allow_private_networks` (`WARN`) | 実行しない |
 | `check_screenshot_flag` (`checks.infrastructure`) | `assets.screenshot_enabled` が `False` であること (`WARN`) | 実行しない |
 
-「実行しない」の check は `is_prod=False` のとき `[]` を返します。module は
-すべて `fast_domain.security_check.checks` 配下です。
+「実行しない」の check は `is_prod=False` のとき `[]` を返します。
+`check_exec_env` は全環境で実行し、database backend check は本番以外で `WARN` を返します。
+module はすべて `fast_domain.security_check.checks` 配下です。
 
 built-in check は引数の `cfg` ではなく、`fast_domain.config.config` と
 `repom.config.config` のグローバルな設定を読みます。check は import 時ではなく

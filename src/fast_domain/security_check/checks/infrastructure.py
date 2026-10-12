@@ -7,6 +7,23 @@ from fast_domain.security_check.context import (
     warn_result,
 )
 
+_KNOWN_EXEC_ENVS = {"dev", "test", "prod", "production"}
+
+
+def check_exec_env(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
+    """Report whether EXEC_ENV names a supported execution environment."""
+    if (
+        isinstance(ctx.exec_env, str)
+        and ctx.exec_env.strip().lower() in _KNOWN_EXEC_ENVS
+    ):
+        return [pass_result("EXEC_ENV is a known value")]
+    return [
+        fail_result(
+            "EXEC_ENV is a known value",
+            f"current value: {ctx.exec_env!r}; expected dev, test, prod, or production.",
+        )
+    ]
+
 
 def check_docker_auto_start_flags(
     ctx: SecurityCheckContext,

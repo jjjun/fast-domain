@@ -13,6 +13,7 @@ from fast_domain.security_check.runner import (
     get_builtin_security_checks,
     get_configured_security_checks,
     print_security_check_results,
+    run_security_check_report,
     run_security_checks,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
     "get_configured_security_checks",
     "pass_result",
     "print_security_check_results",
+    "run_security_check_report",
     "run_security_checks",
     "warn_result",
 ]

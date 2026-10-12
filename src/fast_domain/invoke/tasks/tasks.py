@@ -1,6 +1,10 @@
 """Invoke API registry maintenance tasks."""
 
+import asyncio
 import json
+import logging
+import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from invoke.exceptions import Exit
@@ -8,6 +12,7 @@ from repom.database import get_reusable_sync_transaction
 
 from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
+from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke import task
 from fast_domain.invoke.health import (
     DEFAULT_HEALTH_WINDOW_HOURS,
@@ -19,7 +24,11 @@ from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.registry import refresh_task_registry
 from fast_domain.invoke.remote_resources import RemoteResourceOwnershipService
 from fast_domain.invoke.repository import TaskLogRepository
-from fast_domain.invoke.service import get_cron_configured_tasks
+from fast_domain.invoke.service import enqueue_invoke_task, get_cron_configured_tasks
+
+_ERRORLOG_SELFTEST_LOGGER = "fast_domain.errorlog.selftest"
+_ERRORLOG_SELFTEST_DEFAULT_TIMEOUT_SECONDS = 10.0
+_ERRORLOG_SELFTEST_MAX_TIMEOUT_SECONDS = 60.0
 
 
 @task(track=True)
@@ -180,6 +189,70 @@ def list_remote_resources(c, json: bool = False):
                 )
             )
     return result
+
+
+@task(api_enabled=True)
+def errorlog_selftest_probe(c, marker: str):
+    """Emit the marked worker warning used by the ErrorLog self-test."""
+    logging.getLogger(_ERRORLOG_SELFTEST_LOGGER).warning(
+        "ErrorLog capture self-test marker=%s",
+        marker,
+    )
+    return {"marker": marker}
+
+
+def _errorlog_marker_was_captured(marker: str) -> bool:
+    expected_message = f"ErrorLog capture self-test marker={marker}"
+    with get_reusable_sync_transaction() as session:
+        return (
+            session.query(ErrorLog.id)
+            .filter(
+                ErrorLog.logger_name == _ERRORLOG_SELFTEST_LOGGER,
+                ErrorLog.message == expected_message,
+            )
+            .first()
+            is not None
+        )
+
+
+@task
+def errorlog_selftest(
+    c,
+    timeout_seconds: float = _ERRORLOG_SELFTEST_DEFAULT_TIMEOUT_SECONDS,
+):
+    """Verify that an invoke worker warning reaches the ErrorLog table."""
+    if (
+        isinstance(timeout_seconds, bool)
+        or not 0 < timeout_seconds <= _ERRORLOG_SELFTEST_MAX_TIMEOUT_SECONDS
+    ):
+        raise ValueError(
+            "timeout_seconds must be greater than 0 and no more than "
+            f"{_ERRORLOG_SELFTEST_MAX_TIMEOUT_SECONDS:g}"
+        )
+
+    marker = f"errorlog-selftest:{uuid.uuid4().hex}"
+    refresh_task_registry()
+    queued = asyncio.run(
+        enqueue_invoke_task("tasks.errorlog-selftest-probe", marker=marker)
+    )
+
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        if _errorlog_marker_was_captured(marker):
+            print(f"ErrorLog self-test passed: task_log_id={queued['task_log_id']}")
+            return {
+                "captured": True,
+                "marker": marker,
+                "task_log_id": queued["task_log_id"],
+            }
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.1, remaining))
+
+    print("ErrorLog self-test failed: worker warning was not captured")
+    raise Exit(code=1)
 
 
 def _format_json(value) -> str:

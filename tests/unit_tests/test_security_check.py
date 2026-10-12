@@ -1,5 +1,6 @@
 import os
 import sys
+from io import StringIO
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -22,7 +23,9 @@ from fast_domain.security_check import (
     get_builtin_security_checks,
     get_configured_security_checks,
     pass_result,
+    run_security_check_report,
     run_security_checks,
+    warn_result,
 )
 from fast_domain.security_check.checks.ai import check_ai_mcp
 from fast_domain.security_check.checks.auth import (
@@ -38,12 +41,14 @@ from fast_domain.security_check.checks.cors import check_cors
 from fast_domain.security_check.checks.infrastructure import (
     check_docker_auto_start_flags,
     check_docs_disabled,
+    check_exec_env,
     check_screenshot_flag,
     check_sensitive_network_flags,
 )
 from fast_domain.security_check.checks.repom import (
     check_pgadmin,
     check_postgres_credentials,
+    check_production_database_backend,
     check_redis,
     check_sql_echo,
 )
@@ -841,5 +846,98 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
         for result in check(_context(is_prod=False))
     }
 
-    assert len(get_builtin_security_checks()) == 14
-    assert labels == {"auth production safety", "auth key files", "auth tenant mount isolation"}
+    assert len(get_builtin_security_checks()) == 16
+    assert labels == {
+        "auth production safety",
+        "auth key files",
+        "auth tenant mount isolation",
+        "EXEC_ENV is a known value",
+        "Database backend is PostgreSQL in production",
+    }
+
+
+@pytest.mark.parametrize(
+    ("exec_env", "expected_status"),
+    [
+        ("dev", "PASS"),
+        ("test", "PASS"),
+        ("prod", "PASS"),
+        (" Production ", "PASS"),
+        (None, "FAIL"),
+        ("staging", "FAIL"),
+        ("", "FAIL"),
+    ],
+)
+def test_exec_env_check_accepts_only_known_values(exec_env, expected_status):
+    ctx = SecurityCheckContext(exec_env=exec_env, is_prod=False, root_path=Path.cwd())
+
+    results = check_exec_env(ctx)
+
+    assert results[0].status == expected_status
+    assert results[0].label == "EXEC_ENV is a known value"
+
+
+@pytest.mark.parametrize(
+    ("is_prod", "db_type", "expected_status"),
+    [
+        (True, "postgres", "PASS"),
+        (True, "sqlite", "FAIL"),
+        (True, "mysql", "FAIL"),
+        (False, "postgres", "WARN"),
+        (False, "sqlite", "WARN"),
+    ],
+)
+def test_production_database_backend_check(monkeypatch, is_prod, db_type, expected_status):
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.repom.repom_config",
+        SimpleNamespace(db_type=db_type),
+    )
+    ctx = _context(is_prod=is_prod)
+
+    results = check_production_database_backend(ctx)
+
+    assert results[0].status == expected_status
+    assert results[0].label == "Database backend is PostgreSQL in production"
+
+
+@pytest.mark.parametrize(
+    ("result", "expected_exit_code"),
+    [
+        (pass_result("passes"), 0),
+        (warn_result("warns"), 0),
+        (fail_result("fails"), 1),
+    ],
+)
+def test_run_security_check_report_builds_context_and_returns_exit_code(
+    monkeypatch, result, expected_exit_code
+):
+    import fast_domain.config as fast_domain_config_module
+    from fast_domain.security_check import runner
+
+    observed_contexts = []
+    config = SimpleNamespace(
+        exec_env="production",
+        auth=SimpleNamespace(is_production_env=lambda value: value == "production"),
+        root_path="C:/application",
+    )
+
+    def check(ctx):
+        observed_contexts.append(ctx)
+        return [result]
+
+    monkeypatch.setattr(fast_domain_config_module, "config", config)
+    monkeypatch.setattr(runner, "get_builtin_security_checks", lambda: (check,))
+    monkeypatch.setattr(runner, "get_configured_security_checks", lambda cfg: ())
+    output = StringIO()
+
+    exit_code = run_security_check_report(stream=output)
+
+    assert exit_code == expected_exit_code
+    assert observed_contexts == [
+        SecurityCheckContext(
+            exec_env="production",
+            is_prod=True,
+            root_path=Path("C:/application"),
+        )
+    ]
+    assert result.label in output.getvalue()

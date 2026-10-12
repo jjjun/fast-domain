@@ -46,6 +46,18 @@ The first install's `ErrorLogConfig` governs the shared capture; later installs
 contribute only their prefixes. Each install receives a handle, and the final
 holder drains capture on shutdown before it exits.
 
+Run `uv run invoke tasks.errorlog-selftest` to enqueue a marked WARNING through
+the invoke worker bridge and check whether its `ErrorLog` row was persisted.
+After enqueueing, the task waits up to 10 seconds by default
+(`--timeout-seconds` accepts a value up to 60) and exits with status 1 when the
+marker is missing. It requires an available invoke worker and the ErrorLog
+table. Capture must be enabled and the `fast_domain` logger prefix included
+for the self-test to pass.
+
+ARQ's own job failure records use the `arq.worker` logger namespace. The
+default `capture_logger_prefixes = ["fast_domain"]` does not capture those
+records; add `"arq.worker"` when they should be stored.
+
 On shutdown, error capture waits up to two seconds for its writer thread to
 drain queued records. A pending database write that exceeds this bound can be
 dropped when the process exits.

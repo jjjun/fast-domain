@@ -278,7 +278,7 @@ route/task/model の inventory を作らないでください。
 
 ### SEC-01 — production configuration checks
 
-- 性質: `fast_domain.security_check` の 13 built-in checks が何を確認し、何を見ないかを正確に扱う。consumer が WARN/FAIL をどう扱うか明示する。
+- 性質: `fast_domain.security_check` の 16 built-in checks が何を確認し、何を見ないかを正確に扱う。consumer が WARN/FAIL をどう扱うか明示する。
 - 対象面: auth/CORS/docs/Redis/DB/docker/screenshot config checks。
 - 根拠: `docs/guides/security_check.md`、`docs/guides/production.md`、`src/fast_domain/security_check/runner.py`、`tests/unit_tests/test_security_check.py`。
 - 確認方法: runner が結果を返すだけで自動的に CI/deploy を止めない点を確認し、consumer の実際の caller exit policy を別に調べる。
