@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import io
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -16,30 +18,32 @@ from fast_domain.config import config
 
 
 class CompletedProcess:
-    def __init__(self, returncode: int) -> None:
+    def __init__(self, returncode: int, stdout=None) -> None:
         self.returncode = returncode
+        self.stdout = stdout
+
+    def poll(self) -> int:
+        return self.returncode
 
     def wait(self, timeout: float | None = None) -> int:
         return self.returncode
 
 
-def test_run_worker_uses_configured_module_and_daily_append_log(
+def test_run_worker_mirrors_output_and_appends_to_daily_log(
     monkeypatch,
     tmp_path: Path,
+    capfd,
 ):
     captured = {}
     log_dir = tmp_path / "worker-logs"
     log_dir.mkdir()
-    log_path = log_dir / f"arq-worker-{launcher.date.today():%Y-%m-%d}.log"
+    log_path = log_dir / f"arq-worker_{date.today():%Y-%m-%d}.log"
     log_path.write_text("existing output\n", encoding="utf-8")
-    process = CompletedProcess(23)
 
     def fake_popen(command, **kwargs):
         captured["command"] = command
         captured.update(kwargs)
-        kwargs["stdout"].write("new output\n")
-        kwargs["stdout"].flush()
-        return process
+        return CompletedProcess(23, io.StringIO("new output\n"))
 
     monkeypatch.setattr(config.arq, "worker_module", "configured.worker.Settings")
     monkeypatch.setenv("ARQ_LAUNCHER_TEST", "inherited")
@@ -60,9 +64,12 @@ def test_run_worker_uses_configured_module_and_daily_append_log(
     assert captured["env"]["FAST_DOMAIN_ARQ_CRON_ENABLED"] == "1"
     assert captured["env"]["FAST_DOMAIN_ARQ_WORKER_MODULE"] == "configured.worker.Settings"
     assert captured["env"]["ARQ_LAUNCHER_TEST"] == "inherited"
-    assert captured["stdout"].name == str(log_path)
+    assert captured["env"]["PYTHONUNBUFFERED"] == "1"
+    assert captured["stdout"] == subprocess.PIPE
     assert captured["stderr"] == subprocess.STDOUT
+    assert captured["text"] is True
     assert log_path.read_text(encoding="utf-8") == "existing output\nnew output\n"
+    assert capfd.readouterr().out == "new output\n"
     assert "start_new_session" in captured or "creationflags" in captured
 
 
@@ -72,7 +79,7 @@ def test_run_worker_override_sets_worker_environment(monkeypatch, tmp_path: Path
     def fake_popen(command, **kwargs):
         captured["command"] = command
         captured.update(kwargs)
-        return CompletedProcess(0)
+        return CompletedProcess(0, io.StringIO())
 
     monkeypatch.setattr(launcher.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
@@ -94,7 +101,7 @@ def test_run_worker_defaults_log_dir_under_configured_data_path(monkeypatch, tmp
 
     def fake_popen(command, **kwargs):
         captured.update(kwargs)
-        return CompletedProcess(0)
+        return CompletedProcess(0, io.StringIO())
 
     monkeypatch.setattr(config, "data_path", str(data_path))
     monkeypatch.setattr(launcher.subprocess, "Popen", fake_popen)
@@ -103,7 +110,8 @@ def test_run_worker_defaults_log_dir_under_configured_data_path(monkeypatch, tmp
     result = launcher.run_worker("configured.worker.Settings")
 
     assert result == 0
-    assert Path(captured["stdout"].name).parent == data_path / "logs" / "arq-worker"
+    assert captured["stdout"] == subprocess.PIPE
+    assert (data_path / "logs" / "arq-worker").is_dir()
 
 
 @pytest.mark.parametrize("module", [None, "", "pkg.worker; echo unsafe", "one"])
@@ -140,6 +148,25 @@ def test_run_worker_rejects_invalid_drain_timeout(
     bootstrap.assert_not_called()
 
 
+@pytest.mark.parametrize("retention", [0, -1, 1.5, True])
+def test_run_worker_rejects_invalid_log_retention_days(
+    monkeypatch,
+    tmp_path: Path,
+    retention: int,
+):
+    bootstrap = Mock()
+    monkeypatch.setattr(launcher, "ensure_redis_running", bootstrap)
+
+    with pytest.raises(ValueError, match="log_retention_days must be a positive integer"):
+        launcher.run_worker(
+            "valid.worker.Settings",
+            log_dir=tmp_path,
+            log_retention_days=retention,
+        )
+
+    bootstrap.assert_not_called()
+
+
 def test_validate_worker_module():
     assert (
         launcher.validate_worker_module("fast_domain.arq.worker.WorkerSettings")
@@ -162,6 +189,8 @@ def test_cli_parses_worker_options(monkeypatch, tmp_path: Path):
             str(tmp_path),
             "--drain-timeout",
             "12.5",
+            "--log-retention-days",
+            "7",
         ]
     )
 
@@ -171,7 +200,65 @@ def test_cli_parses_worker_options(monkeypatch, tmp_path: Path):
         cron_enabled=False,
         log_dir=tmp_path,
         drain_timeout=12.5,
+        log_retention_days=7,
     )
+
+
+def test_run_worker_rolls_log_over_when_handler_date_changes(monkeypatch, tmp_path: Path):
+    log_dates = iter(
+        [date(2026, 10, 11), date(2026, 10, 11), date(2026, 10, 12)]
+    )
+    monkeypatch.setattr(
+        launcher.DateNamedDailyFileHandler,
+        "_today",
+        lambda self: next(log_dates),
+    )
+    monkeypatch.setattr(
+        launcher.subprocess,
+        "Popen",
+        lambda command, **kwargs: CompletedProcess(
+            0,
+            io.StringIO("before midnight\nafter midnight\n"),
+        ),
+    )
+    monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
+
+    result = launcher.run_worker("valid.worker.Settings", log_dir=tmp_path)
+
+    assert result == 0
+    assert (tmp_path / "arq-worker_2026-10-11.log").read_text(encoding="utf-8") == (
+        "before midnight\n"
+    )
+    assert (tmp_path / "arq-worker_2026-10-12.log").read_text(encoding="utf-8") == (
+        "after midnight\n"
+    )
+
+
+def test_run_worker_prunes_logs_beyond_retention_days(monkeypatch, tmp_path: Path):
+    today = date.today()
+    log_dates = [today - timedelta(days=2), today - timedelta(days=1)]
+    for log_date in log_dates:
+        (tmp_path / f"arq-worker_{log_date:%Y-%m-%d}.log").write_text(
+            "old output\n",
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(
+        launcher.subprocess,
+        "Popen",
+        lambda command, **kwargs: CompletedProcess(0, io.StringIO()),
+    )
+    monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
+
+    result = launcher.run_worker(
+        "valid.worker.Settings",
+        log_dir=tmp_path,
+        log_retention_days=2,
+    )
+
+    assert result == 0
+    assert not (tmp_path / f"arq-worker_{log_dates[0]:%Y-%m-%d}.log").exists()
+    assert (tmp_path / f"arq-worker_{log_dates[1]:%Y-%m-%d}.log").exists()
+    assert (tmp_path / f"arq-worker_{today:%Y-%m-%d}.log").exists()
 
 
 def _launch_child(monkeypatch, tmp_path: Path, script: str, drain_timeout: float = 2.0):

@@ -84,11 +84,14 @@ uv run invoke tasks.worker-start \
 ## Production worker launcher
 
 Production deployments can use the `fast-domain-arq-worker` console script. It
-starts the configured worker in a separate process group, appends stdout and
-stderr to a daily log under `<data_path>/logs/arq-worker`, and forwards stop
-signals before killing the process group after the drain timeout. Override the
-worker module, disable cron, or choose a log directory with `--module`,
-`--no-cron`, and `--log-dir`. The default drain timeout is 30 seconds.
+starts the configured worker in a separate process group, mirrors child output
+to the launcher's stdout for systemd journaling, and writes it to daily logs
+under `<data_path>/logs/arq-worker`. Logs roll over at midnight and are pruned
+to the configured retention count, which defaults to 30 days. The launcher
+forwards stop signals before killing the process group after the drain timeout.
+Override the worker module, disable cron, choose a log directory, or set log
+retention with `--module`, `--no-cron`, `--log-dir`, and
+`--log-retention-days`. The default drain timeout is 30 seconds.
 
 Example systemd unit:
 
