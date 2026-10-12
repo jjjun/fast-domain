@@ -86,6 +86,7 @@ def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     assert config.pgadmin.container.enabled is False
     assert config.db_name == "fast_domain"
     assert config.alembic_script_location == SCRIPT_LOCATION
+    assert config.alembic_version_locations == "%(here)s/src/fast_domain/alembic/versions"
 
 
 @pytest.mark.parametrize(

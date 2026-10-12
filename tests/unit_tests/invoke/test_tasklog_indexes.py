@@ -22,6 +22,8 @@ EXPECTED_TASK_LOG_INDEXES = {
 def _load_index_migration():
     migration_path = (
         Path(__file__).resolve().parents[3]
+        / "src"
+        / "fast_domain"
         / "alembic"
         / "versions"
         / "p0e2f4a6b8c1_add_task_log_query_indexes.py"

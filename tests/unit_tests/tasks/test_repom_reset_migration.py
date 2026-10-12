@@ -46,7 +46,7 @@ def test_alembic_setup_uses_configured_repom_script_location(monkeypatch, tmp_pa
             root_path=str(tmp_path),
             db_url=f"sqlite:///{db_path}",
             alembic_script_location=SCRIPT_LOCATION,
-            alembic_version_locations=None,
+            alembic_version_locations="%(here)s/src/fast_domain/alembic/versions",
             alembic_version_table=None,
             alembic_version_table_schema=None,
         ),
@@ -58,6 +58,10 @@ def test_alembic_setup_uses_configured_repom_script_location(monkeypatch, tmp_pa
     ini_path = tmp_path / "alembic.ini"
     assert f"script_location = {SCRIPT_LOCATION}" in ini_path.read_text(
         encoding="utf-8"
+    )
+    assert (
+        "version_locations = %(here)s/src/fast_domain/alembic/versions"
+        in ini_path.read_text(encoding="utf-8")
     )
     assert context.commands == [
         ('uv run alembic revision --autogenerate -m "init"', False),

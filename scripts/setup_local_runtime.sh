@@ -42,7 +42,7 @@ main() {
   run_step "Generate Redis compose files" uv run invoke repom.redis.generate
   run_step "Start Redis" uv run invoke repom.redis.start
   run_step "Ensure Alembic config" ensure_alembic_config
-  run_step "Apply database migrations" uv run invoke repom.migrate
+  run_step "Apply database migrations" uv run invoke alembic.migrate --execute
   run_step "Runtime readiness" uv run fast-domain-info
 
   section "Done"

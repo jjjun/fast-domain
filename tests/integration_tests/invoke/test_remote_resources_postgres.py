@@ -631,7 +631,10 @@ def test_migration_upgrade_downgrade_in_isolated_schema(postgres_schema):
     from alembic.operations import Operations
     from sqlalchemy import inspect
 
-    path = Path("alembic/versions/aa2c4e6f8a0b_add_remote_resource_ownerships.py")
+    path = Path(
+        "src/fast_domain/alembic/versions/"
+        "aa2c4e6f8a0b_add_remote_resource_ownerships.py"
+    )
     spec = importlib.util.spec_from_file_location("migration398", path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)

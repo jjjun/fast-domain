@@ -70,6 +70,7 @@ def hook_config(config: dataclass) -> dataclass:
             config.arq.worker_module = env_worker_module
     elif config.package_name == 'repom':
         config.alembic_script_location = SCRIPT_LOCATION
+        config.alembic_version_locations = "%(here)s/src/fast_domain/alembic/versions"
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = (
             'sqlite'

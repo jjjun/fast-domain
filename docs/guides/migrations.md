@@ -6,14 +6,15 @@ migration or before writing a cross-project proposal about one.
 
 ## fast-domain Side
 
-- Revisions live in `alembic/versions/`. The chain is linear; keep it that
-  way (`uv run alembic heads` must print one head).
+- Revisions ship in `src/fast_domain/alembic/versions/`. The revision graph
+  currently has one head (`ab3d5f7b9c10`); preserve parent relationships when
+  adding revisions and confirm `uv run invoke alembic.migrate` reports one head.
 - Revision ids are 12 characters and follow the existing pattern: a prefix
   that advances alphabetically, then hex characters. Single-letter prefixes
   (one letter plus 11 hex, for example `u5a7c9e1b3d6` then `v6b8d0f2a4c7`)
   ran out at `z1b3d5f7a9c2`. The scheme continues with two-letter prefixes
   (two letters plus 10 hex), starting at `aa`; the current head is
-  `aa2c4e6f8a0b`, so the next revision uses `ab` and so on. Match the import
+  `ab3d5f7b9c10`, so the next revision uses `ac` and so on. Match the import
   order of the previous file so `uv run ruff check` stays clean.
 - Additive changes prefer nullable columns without server defaults. When a
   NOT NULL column needs a backfill, add it with a `server_default`, then
@@ -21,8 +22,8 @@ migration or before writing a cross-project proposal about one.
 - pytest creates schema from SQLAlchemy metadata, not from alembic, so a
   missing or wrong migration is invisible to the unit and integration suites.
   The runtime E2E (`uv run e2e ...`) does hit the real database; run
-  `uv run alembic upgrade head` on the local dev database first, otherwise
-  inserts fail with `UndefinedColumnError`.
+  `uv run invoke alembic.migrate --execute` on the local dev database first,
+  otherwise inserts fail with `UndefinedColumnError`.
 - State the new revision id in the issue completion summary. The consumer
   needs it to confirm the migration was picked up.
 
@@ -31,15 +32,42 @@ migration or before writing a cross-project proposal about one.
 The fast-domain config hook sets `alembic_script_location` on repom's config to
 `repom:alembic`, using repom's packaged Alembic environment. Existing local
 `alembic.ini` files from earlier setups must change their `script_location` to
-`repom:alembic`; keep `version_locations = %(here)s/alembic/versions`
-explicit. For this checkout, use `scripts/setup_local_runtime.sh` for local
-runtime setup: it calls
-`repom.scripts.alembic_init.main()` and then `uv run invoke repom.migrate`,
-without generating a new revision. The `uv run invoke repom.alembic-setup` task also runs
+`repom:alembic` and `version_locations` to
+`%(here)s/src/fast_domain/alembic/versions`. In this checkout,
+`scripts/setup_local_runtime.sh` initializes
+the local config and then runs `uv run invoke alembic.migrate --execute`; that
+task uses the packaged namespace and does not read `version_locations` from the
+default ini. The `repom.migrate`, `repom.rollback`, `repom.alembic-setup`, and
+`repom.reset-migration` tasks continue to operate on the default ini only. The
+`uv run invoke repom.alembic-setup` task also runs
 `alembic revision --autogenerate -m "init"` before applying migrations, so use
 it only for a project that has no revisions yet. This checkout already has
 Alembic revisions and should not be initialized with that task. Existing
-`alembic.ini` files remain authoritative when repom initializes the setup.
+`alembic.ini` files remain authoritative for those repom tasks.
+
+## Namespace descriptor
+
+`fast_domain.alembic.NAMESPACE` describes the packaged migration namespace.
+Its `version_locations` path is resolved from the installed package resources,
+and its `version_table` keeps this namespace's state separate from a consumer's
+own migrations.
+
+```python
+from fast_domain.alembic import NAMESPACE, alembic_config, current, heads, upgrade
+
+config = alembic_config("postgresql+psycopg://user:password@localhost/database")
+print(NAMESPACE.name, NAMESPACE.version_table, NAMESPACE.version_locations)
+print(current("postgresql+psycopg://user:password@localhost/database"))
+print(heads())
+upgrade("postgresql+psycopg://user:password@localhost/database")
+```
+
+`alembic_config(db_url, *, script_location=None)` builds a repom-backed
+Alembic config. The default script location is repom's packaged `repom:alembic`
+environment. `upgrade` defaults to `head`, `current` returns the recorded
+revision or `None`, and `heads` returns the namespace's script heads. The
+`alembic.migrate` invoke task prints current state and heads by default; pass
+`--execute` to upgrade the namespace.
 
 ## Consumer Side (mine-py)
 
@@ -49,8 +77,11 @@ mirror them by hand.
 
 - mine-py runs two alembic namespaces. `alembic.ini` covers mine-py's own
   `alembic/versions`. `alembic_fast_domain.ini` sets
-  `version_locations = submod/fast-domain/alembic/versions` and
+  `version_locations = submod/fast-domain/src/fast_domain/alembic/versions` and
   `version_table = alembic_version_fast_domain`.
+- A consumer may instead read `fast_domain.alembic.NAMESPACE.version_locations`
+  when building its env config. Revision ids and the squash stamp
+  (`s3f5a7c9e1b4`) are unchanged.
 - The deploy path upgrades both namespaces:
   `uv run python -m mine_py.runtime_setup.cli db-migrate --execute`.
 - Fresh mine-py databases replay mine-py's squashed baseline and then stamp
