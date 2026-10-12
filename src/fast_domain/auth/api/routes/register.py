@@ -10,10 +10,12 @@ from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.manager import requires_admin_password_guard
+from fast_domain.auth.rate_limit import get_client_ip, rate_limit_dependency
 from fast_domain.auth.schemas import (
     ErrorResponse,
     ManagedUserRead,
     PublicUserCreate,
+    RateLimitErrorResponse,
     UserCreate,
 )
 
@@ -32,12 +34,28 @@ def create_register_router(mount: AuthMount) -> APIRouter:
         )
 
     router = APIRouter()
+    dependencies = []
+    if auth_config.registration_rate_limit_enabled:
+        dependencies.append(
+            Depends(
+                rate_limit_dependency(
+                    "registration",
+                    limit=auth_config.registration_rate_limit_limit,
+                    window_seconds=auth_config.registration_rate_limit_window_seconds,
+                    key_fn=lambda request: get_client_ip(request, auth_config) or "unknown",
+                )
+            )
+        )
 
     @router.post(
         "/register",
         response_model=ManagedUserRead,
         status_code=status.HTTP_201_CREATED,
-        responses={400: {"model": ErrorResponse, "description": "User registration failed"}},
+        responses={
+            400: {"model": ErrorResponse, "description": "User registration failed"},
+            429: {"model": RateLimitErrorResponse, "description": "Registration rate limit exceeded"},
+        },
+        dependencies=dependencies,
         summary="Register",
         description="Registers a general user with the default role.",
     )

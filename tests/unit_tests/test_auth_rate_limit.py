@@ -5,20 +5,27 @@ import hashlib
 import hmac
 import json
 
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from fast_domain.auth import rate_limit
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import issue_csrf_token
 from fast_domain.auth.rate_limit import (
-    InMemoryLoginRateLimitStore,
-    RedisLoginRateLimitStore,
+    InMemoryRateLimitStore,
+    RateLimiter,
+    RedisRateLimitStore,
     build_ip_login_rate_limit_subject,
     build_login_rate_limit_subject,
     check_login_rate_limit,
+    get_rate_limiter,
     issue_login_device_token,
+    rate_limit_dependency,
     record_login_failure,
     record_login_success,
+    register_rate_limit_exception_handler,
+    reset_rate_limit_store,
     validate_login_device_token,
 )
 
@@ -46,7 +53,7 @@ def _request(
 def _config(**overrides) -> AuthConfig:
     config = AuthConfig(
         login_rate_limit_enabled=True,
-        login_rate_limit_store="memory",
+        rate_limit_store="memory",
         login_rate_limit_window_seconds=60,
         login_rate_limit_max_failed_by_email=0,
         login_rate_limit_max_failed_by_ip=0,
@@ -325,7 +332,7 @@ async def test_memory_store_sweeps_expired_entries_on_increment():
     def clock():
         return now
 
-    store = InMemoryLoginRateLimitStore(clock=clock)
+    store = InMemoryRateLimitStore(clock=clock)
 
     await store.increment("expired", 1)
     now = 2.0
@@ -336,7 +343,7 @@ async def test_memory_store_sweeps_expired_entries_on_increment():
 
 
 async def test_memory_store_evicts_oldest_entries_above_limit():
-    store = InMemoryLoginRateLimitStore(max_entries=2)
+    store = InMemoryRateLimitStore(max_entries=2)
 
     await store.increment("first", 60)
     await store.increment("second", 60)
@@ -354,6 +361,12 @@ class _FakeRedis:
         self.ttls = {}
 
     async def eval(self, script, numkeys, key, window_seconds):
+        return self._increment(script, numkeys, key, window_seconds)
+
+    def eval_sync(self, script, numkeys, key, window_seconds):
+        return self._increment(script, numkeys, key, window_seconds)
+
+    def _increment(self, script, numkeys, key, window_seconds):
         self.calls.append((script, numkeys, key, window_seconds))
         self.values[key] = self.values.get(key, 0) + 1
         ttl = self.ttls.get(key, -1)
@@ -374,20 +387,118 @@ class _FakeRedis:
         self.ttls.pop(key, None)
 
 
+class _FakeSyncRedis:
+    def __init__(self, fake_redis):
+        self.fake_redis = fake_redis
+
+    def eval(self, script, numkeys, key, window_seconds):
+        return self.fake_redis.eval_sync(script, numkeys, key, window_seconds)
+
+
 async def test_redis_store_increment_sets_ttl_atomically():
     fake_redis = _FakeRedis()
-    store = RedisLoginRateLimitStore("redis://example")
+    store = RedisRateLimitStore("redis://example")
     store._redis = fake_redis
+    store._sync_redis = _FakeSyncRedis(fake_redis)
 
     first = await store.increment("login-key", 60)
-    second = await store.increment("login-key", 60)
+    second = store.increment_sync("login-key", 60)
+    third = await store.increment("login-key", 60)
 
     assert first.count == 1
     assert first.retry_after == 60
     assert second.count == 2
     assert second.retry_after == 60
-    assert len(fake_redis.calls) == 2
+    assert third.count == 3
+    assert len(fake_redis.calls) == 3
     assert fake_redis.calls[0][1:] == (1, "login-key", 60)
+
+
+async def test_named_rate_limiter_enforces_limit_with_redis_store():
+    fake_redis = _FakeRedis()
+    store = RedisRateLimitStore("redis://example")
+    store._redis = fake_redis
+    limiter = RateLimiter("redis-user-write", limit=1, window_seconds=30, store=store)
+
+    assert await limiter.consume("user-1") is None
+    assert await limiter.consume("user-1") == 30
+
+
+async def test_named_rate_limiter_uses_fixed_window_and_resets():
+    now = 0.0
+    store = InMemoryRateLimitStore(clock=lambda: now)
+    limiter = RateLimiter("user-write", limit=2, window_seconds=10, store=store)
+
+    assert await limiter.consume("user-1") is None
+    assert await limiter.consume("user-1") is None
+    retry_after = await limiter.consume("user-1")
+
+    assert retry_after == 10
+    now = 10.0
+    assert await limiter.consume("user-1") is None
+
+
+async def test_named_rate_limiter_hashes_and_isolates_keys():
+    store = InMemoryRateLimitStore()
+    limiter = RateLimiter("user-write", limit=1, window_seconds=60, store=store)
+    another_limiter = RateLimiter("other-write", limit=1, window_seconds=60, store=store)
+
+    assert await limiter.consume("private-user-key") is None
+    assert await limiter.consume("private-user-key") is not None
+    assert await limiter.consume("another-user-key") is None
+    assert await another_limiter.consume("private-user-key") is None
+    assert "private-user-key" not in " ".join(store._items)
+
+
+async def test_named_rate_limiter_shares_counts_between_sync_and_async_calls():
+    store = InMemoryRateLimitStore()
+    limiter = RateLimiter("mixed", limit=2, window_seconds=60, store=store)
+
+    assert await limiter.consume("key") is None
+    assert limiter.consume_sync("key") is None
+    assert await limiter.consume("key") is not None
+
+
+async def test_get_rate_limiter_uses_shared_configured_store(test_config):
+    reset_rate_limit_store()
+    test_config.auth.rate_limit_store = "memory"
+
+    limiter = get_rate_limiter("factory-test", limit=1, window_seconds=60)
+    second_limiter = get_rate_limiter("factory-test", limit=1, window_seconds=60)
+
+    assert isinstance(limiter, RateLimiter)
+    assert await limiter.consume("key") is None
+    assert await second_limiter.consume("key") is not None
+
+
+def test_rate_limit_dependency_returns_generic_429_and_isolates_keys(test_config):
+    reset_rate_limit_store()
+    test_config.auth.rate_limit_store = "memory"
+    app = FastAPI()
+    register_rate_limit_exception_handler(app)
+    dependency = rate_limit_dependency(
+        "dependency-test",
+        limit=1,
+        window_seconds=60,
+        key_fn=lambda request: request.headers["x-user-key"],
+    )
+
+    @app.get("/resource", dependencies=[Depends(dependency)])
+    async def get_resource():
+        return {"ok": True}
+
+    client = TestClient(app)
+    first = client.get("/resource", headers={"X-User-Key": "user-1-private"})
+    blocked = client.get("/resource", headers={"X-User-Key": "user-1-private"})
+    another_user = client.get("/resource", headers={"X-User-Key": "user-2-private"})
+
+    assert first.status_code == 200
+    assert blocked.status_code == 429
+    assert blocked.json() == {
+        "detail": "Too many requests. Please try again later.",
+        "retry_after": int(blocked.headers["Retry-After"]),
+    }
+    assert another_user.status_code == 200
 
 
 def test_tenant_changes_email_hash():

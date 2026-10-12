@@ -271,53 +271,72 @@ def test_get_current_active_user_for_signature_resyncs_after_reconfigure(test_co
     )
 
 
-def test_configure_auth_warns_on_memory_login_rate_limit_store_in_production(
+def test_configure_auth_warns_on_memory_rate_limit_store_in_production(
     test_config, monkeypatch, caplog
 ):
     test_config.auth.secret_key = "memory-rate-limit-warning-secret"
     test_config.auth.cookie_secure = True
     test_config.auth.login_rate_limit_enabled = True
-    test_config.auth.login_rate_limit_store = "memory"
+    test_config.auth.rate_limit_store = "memory"
     monkeypatch.setattr(test_config, "exec_env", "production")
 
     with caplog.at_level("WARNING", logger="fast_domain.auth.backend"):
         backend.configure_auth()
 
     assert any(
-        "config.auth.login_rate_limit_store='memory' is process-local" in record.message
+        "config.auth.rate_limit_store='memory' is process-local" in record.message
         for record in caplog.records
     )
 
 
-def test_configure_auth_does_not_warn_for_redis_login_rate_limit_store(
+def test_configure_auth_does_not_warn_for_redis_rate_limit_store(
     test_config, monkeypatch, caplog
 ):
     test_config.auth.secret_key = "redis-rate-limit-no-warning-secret"
     test_config.auth.cookie_secure = True
     test_config.auth.login_rate_limit_enabled = True
-    test_config.auth.login_rate_limit_store = "redis"
-    test_config.auth.login_rate_limit_redis_url = "redis://localhost:6379/0"
+    test_config.auth.rate_limit_store = "redis"
+    test_config.auth.rate_limit_redis_url = "redis://localhost:6379/0"
     monkeypatch.setattr(test_config, "exec_env", "production")
 
     with caplog.at_level("WARNING", logger="fast_domain.auth.backend"):
         backend.configure_auth()
 
     assert not any(
-        "login_rate_limit_store" in record.message for record in caplog.records
+        "rate_limit_store" in record.message for record in caplog.records
     )
 
 
-def test_configure_auth_does_not_warn_for_memory_login_rate_limit_store_outside_production(
+def test_configure_auth_does_not_warn_for_memory_rate_limit_store_outside_production(
     test_config, monkeypatch, caplog
 ):
     test_config.auth.secret_key = "memory-rate-limit-dev-secret"
     test_config.auth.login_rate_limit_enabled = True
-    test_config.auth.login_rate_limit_store = "memory"
+    test_config.auth.rate_limit_store = "memory"
     monkeypatch.setattr(test_config, "exec_env", "development")
 
     with caplog.at_level("WARNING", logger="fast_domain.auth.backend"):
         backend.configure_auth()
 
     assert not any(
-        "login_rate_limit_store" in record.message for record in caplog.records
+        "rate_limit_store" in record.message for record in caplog.records
+    )
+
+
+def test_configure_auth_warns_when_production_registration_has_no_rate_limit(
+    test_config, monkeypatch, caplog
+):
+    test_config.auth.secret_key = "registration-rate-limit-warning-secret"
+    test_config.auth.cookie_secure = True
+    test_config.auth.allow_user_registration = True
+    test_config.auth.allow_user_registration_in_production = True
+    test_config.auth.registration_rate_limit_enabled = False
+    monkeypatch.setattr(test_config, "exec_env", "production")
+
+    with caplog.at_level("WARNING", logger="fast_domain.auth.backend"):
+        backend.configure_auth()
+
+    assert any(
+        "registration_rate_limit_enabled=False" in record.message
+        for record in caplog.records
     )

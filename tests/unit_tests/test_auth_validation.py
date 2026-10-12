@@ -171,18 +171,18 @@ ISSUE_CASES = [
         AuthConfig(
             enable=True,
             secret_key="test-secret",
-            login_rate_limit_store="redis",
+            rate_limit_store="redis",
         ),
         "test",
         "rate_limit",
-        ("login_rate_limit_redis_url",),
+        ("rate_limit_redis_url",),
         id="redis-rate-limit-requires-url",
     ),
     pytest.param(
         AuthConfig(
             enable=True,
             secret_key="test-secret",
-            login_rate_limit_store="external",
+            rate_limit_store="external",
         ),
         "test",
         "rate_limit",

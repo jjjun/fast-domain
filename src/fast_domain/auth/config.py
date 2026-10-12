@@ -112,17 +112,20 @@ class AuthConfig:
 
     # パスワードハッシュ化アルゴリズム
 
-    # Login rate limit settings
+    # Rate limit settings
     login_rate_limit_enabled: bool = field(default=True)
     login_rate_limit_window_seconds: int = field(default=300)
     login_rate_limit_max_failed_by_email: int = field(default=10)
     login_rate_limit_max_failed_by_ip: int = field(default=50)
     login_rate_limit_max_failed_by_email_ip: int = field(default=5)
     login_rate_limit_max_failed_by_device: int = field(default=5)
-    login_rate_limit_store: str = field(default="memory")  # "memory" or "redis"
-    login_rate_limit_redis_url: str | None = field(default=None)
+    rate_limit_store: str = field(default="memory")  # "memory" or "redis"
+    rate_limit_redis_url: str | None = field(default=None)
     login_rate_limit_trust_forwarded_for: bool = field(default=False)
     login_rate_limit_detail: str = field(default="Too many login attempts. Please try again later.")
+    registration_rate_limit_enabled: bool = field(default=False)
+    registration_rate_limit_limit: int = field(default=5)
+    registration_rate_limit_window_seconds: int = field(default=3600)
     login_device_cookie_enabled: bool = field(default=True)
     login_device_cookie_name: str = field(default="login_device_cookie")
     login_device_cookie_max_age_seconds: int = field(default=2592000)

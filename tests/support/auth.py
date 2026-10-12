@@ -10,6 +10,7 @@ from fast_domain.auth.api.routes import create_auth_router
 from fast_domain.auth.config import TenantMount
 from fast_domain.auth.dependencies import get_current_active_user
 from fast_domain.auth.models import User
+from fast_domain.auth.rate_limit import register_rate_limit_exception_handler
 from fast_domain.config import config
 
 
@@ -41,6 +42,7 @@ def build_auth_app(
 
     try:
         app = FastAPI()
+        register_rate_limit_exception_handler(app)
         if middleware is not None:
             middleware(app)
         app.include_router(create_auth_router())

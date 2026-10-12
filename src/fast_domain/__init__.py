@@ -113,6 +113,10 @@ def create_app(
         },
     )
 
+    from fast_domain.auth.rate_limit import register_rate_limit_exception_handler
+
+    register_rate_limit_exception_handler(app)
+
     configure_middleware(app)
 
     if getattr(getattr(config, "errorlog", None), "enable", False):

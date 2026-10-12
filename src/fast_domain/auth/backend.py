@@ -352,13 +352,22 @@ def configure_auth() -> FastAPIUsers[User, int]:
     auth_config = runtime.auth
     auth_config.validate_production_safety(exec_env=runtime.exec_env)
     if (
-        auth_config.login_rate_limit_enabled
-        and auth_config.login_rate_limit_store.strip().lower() == "memory"
+        (auth_config.login_rate_limit_enabled or auth_config.registration_rate_limit_enabled)
+        and auth_config.rate_limit_store.strip().lower() == "memory"
         and auth_config.is_production_env(runtime.exec_env)
     ):
         logger.warning(
-            "config.auth.login_rate_limit_store='memory' is process-local; "
-            "use 'redis' for production login rate limiting."
+            "config.auth.rate_limit_store='memory' is process-local; "
+            "use 'redis' for production rate limiting."
+        )
+    if (
+        any(mount.allow_user_registration for mount in auth_config.resolve_all_mounts())
+        and not auth_config.registration_rate_limit_enabled
+        and auth_config.is_production_env(runtime.exec_env)
+    ):
+        logger.warning(
+            "config.auth.registration_rate_limit_enabled=False while public registration "
+            "is enabled; configure a registration rate limit for production."
         )
 
     _jwt_strategy_cache = {}

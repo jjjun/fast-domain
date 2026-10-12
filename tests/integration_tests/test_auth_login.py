@@ -481,6 +481,65 @@ class TestAccessTokenContract:
         assert response.status_code == 404
 
 
+class TestRegistrationRateLimit:
+    async def test_registration_rate_limit_covers_each_auth_mount(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        from tests.support.auth import two_tenant_mounts
+
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "login_rate_limit_trust_forwarded_for": True,
+                "registration_rate_limit_enabled": True,
+                "registration_rate_limit_limit": 1,
+                "registration_rate_limit_window_seconds": 60,
+                "tenant_mounts": two_tenant_mounts(),
+            },
+        )
+
+        for index, path in enumerate(("/auth/register", "/a/auth/register", "/b/auth/register")):
+            headers = {"X-Forwarded-For": f"203.0.113.{index + 20}"}
+            payload = {
+                "email": f"registration-{index}@example.com",
+                "password": "SecurePassword123!",
+                "display_name": "New User",
+            }
+            first = client.post(path, json=payload, headers=headers)
+            blocked = client.post(
+                path,
+                json={**payload, "email": f"blocked-{index}@example.com"},
+                headers=headers,
+            )
+
+            assert first.status_code == 201
+            assert blocked.status_code == 429
+            assert blocked.json()["detail"] == "Too many requests. Please try again later."
+            assert blocked.json()["retry_after"] == int(blocked.headers["retry-after"])
+
+    async def test_registration_rate_limit_is_disabled_by_default(
+        self,
+        auth_client_factory,
+        test_config,
+    ):
+        client = _configured_auth_client(auth_client_factory, test_config, {})
+
+        assert test_config.auth.registration_rate_limit_enabled is False
+        for index in range(6):
+            response = client.post(
+                "/auth/register",
+                json={
+                    "email": f"unlimited-{index}@example.com",
+                    "password": "SecurePassword123!",
+                    "display_name": "New User",
+                },
+            )
+            assert response.status_code == 201
+
+
 class TestLoginRateLimitContract:
     @staticmethod
     def _rate_limited_client(auth_client_factory, test_config):
@@ -489,7 +548,7 @@ class TestLoginRateLimitContract:
             test_config,
             {
                 "login_rate_limit_enabled": True,
-                "login_rate_limit_store": "memory",
+                "rate_limit_store": "memory",
                 "login_rate_limit_window_seconds": 60,
                 "login_rate_limit_max_failed_by_email": 0,
                 "login_rate_limit_max_failed_by_ip": 0,
@@ -598,7 +657,7 @@ class TestLoginRateLimitContract:
                 "cookie_secure": True,
                 "cookie_samesite": "strict",
                 "login_rate_limit_enabled": True,
-                "login_rate_limit_store": "memory",
+                "rate_limit_store": "memory",
                 "login_rate_limit_window_seconds": 60,
                 "login_rate_limit_max_failed_by_email": 2,
                 "login_rate_limit_max_failed_by_ip": 100,
@@ -709,7 +768,7 @@ class TestLoginRateLimitContract:
             {
                 "secret_key": "tenant-device-login-test-secret-with-more-than-32-bytes",
                 "login_rate_limit_enabled": True,
-                "login_rate_limit_store": "memory",
+                "rate_limit_store": "memory",
                 "login_rate_limit_window_seconds": 60,
                 "login_rate_limit_max_failed_by_email": 1,
                 "login_rate_limit_max_failed_by_ip": 100,

@@ -371,32 +371,50 @@ def _collect_transport_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     ]
 
 
-def _collect_login_rate_limit_issues(auth: "AuthConfig") -> list[ConfigIssue]:
-    """Validate the configured login rate-limit store before requests use it."""
-    if not auth.login_rate_limit_enabled:
+def _collect_rate_limit_issues(auth: "AuthConfig") -> list[ConfigIssue]:
+    """Validate the shared rate-limit store and registration window settings."""
+    if not (auth.login_rate_limit_enabled or auth.registration_rate_limit_enabled):
         return []
 
-    store_name = (auth.login_rate_limit_store or "").strip().lower()
-    if store_name == "memory":
-        return []
-    if store_name == "redis":
-        if auth.login_rate_limit_redis_url and auth.login_rate_limit_redis_url.strip():
-            return []
-        return [
+    issues: list[ConfigIssue] = []
+    store_name = (auth.rate_limit_store or "").strip().lower()
+    if store_name not in {"memory", "redis"}:
+        issues.append(
             ConfigIssue(
                 "rate_limit",
-                "config.auth.login_rate_limit_redis_url must be set when "
-                "config.auth.login_rate_limit_store='redis'",
-                code="login_rate_limit_redis_url_required",
+                "config.auth.rate_limit_store must be either 'memory' or 'redis'",
+                code="rate_limit_store_invalid",
             )
-        ]
-    return [
-        ConfigIssue(
-            "rate_limit",
-            "config.auth.login_rate_limit_store must be either 'memory' or 'redis'",
-            code="login_rate_limit_store_invalid",
         )
-    ]
+    elif store_name == "redis":
+        if not (auth.rate_limit_redis_url and auth.rate_limit_redis_url.strip()):
+            issues.append(
+                ConfigIssue(
+                    "rate_limit",
+                    "config.auth.rate_limit_redis_url must be set when "
+                    "config.auth.rate_limit_store='redis'",
+                    code="rate_limit_redis_url_required",
+                )
+            )
+
+    if auth.registration_rate_limit_enabled:
+        if auth.registration_rate_limit_limit <= 0:
+            issues.append(
+                ConfigIssue(
+                    "rate_limit",
+                    "config.auth.registration_rate_limit_limit must be greater than zero",
+                    code="registration_rate_limit_limit_invalid",
+                )
+            )
+        if auth.registration_rate_limit_window_seconds <= 0:
+            issues.append(
+                ConfigIssue(
+                    "rate_limit",
+                    "config.auth.registration_rate_limit_window_seconds must be greater than zero",
+                    code="registration_rate_limit_window_invalid",
+                )
+            )
+    return issues
 
 
 def _collect_secret_and_key_issues(auth: "AuthConfig") -> list[ConfigIssue]:
@@ -639,7 +657,7 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
     issues.extend(_collect_csrf_issues(auth, exec_env=exec_env))
     issues.extend(_collect_login_device_cookie_issues(auth))
     issues.extend(_collect_transport_issues(auth))
-    issues.extend(_collect_login_rate_limit_issues(auth))
+    issues.extend(_collect_rate_limit_issues(auth))
     issues.extend(_collect_secret_and_key_issues(auth))
     issues.extend(_collect_cookie_issues(auth, exec_env=exec_env))
     issues.extend(_collect_registration_issues(auth, exec_env=exec_env))

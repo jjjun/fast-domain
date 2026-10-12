@@ -409,8 +409,8 @@ the project level; use Redis for production deployments:
 ```python
 def hook_config(config):
     config.auth.login_rate_limit_enabled = True
-    config.auth.login_rate_limit_store = "redis"
-    config.auth.login_rate_limit_redis_url = os.environ["AUTH_RATE_LIMIT_REDIS_URL"]
+    config.auth.rate_limit_store = "redis"
+    config.auth.rate_limit_redis_url = os.environ["AUTH_RATE_LIMIT_REDIS_URL"]
     config.auth.login_rate_limit_window_seconds = 300
     config.auth.login_rate_limit_max_failed_by_email = 10
     config.auth.login_rate_limit_max_failed_by_ip = 50
@@ -504,6 +504,64 @@ replace `X-Forwarded-For`, not append the client-supplied value; for example,
 nginx `$proxy_add_x_forwarded_for` appends it.
 If no client host is available, only the email counter is used for that request;
 IP and email+IP counters are skipped instead of sharing a global unknown bucket.
+
+### Named rate limiters
+
+Use `get_rate_limiter()` for programmatic checks or
+`rate_limit_dependency()` to protect a FastAPI route. Both use the shared
+`config.auth.rate_limit_store` and `config.auth.rate_limit_redis_url` settings.
+The limiter allows `limit` requests in a fixed window; each additional request
+returns the remaining seconds until that window resets.
+
+```python
+from fastapi import APIRouter, Depends
+
+from fast_domain.auth.rate_limit import get_rate_limiter, rate_limit_dependency
+
+write_limiter = get_rate_limiter("user-write", limit=30, window_seconds=60)
+
+
+async def update_user(user_id: int):
+    retry_after = await write_limiter.consume(str(user_id))
+    if retry_after is not None:
+        ...
+
+
+write_limit_dependency = rate_limit_dependency(
+    "user-write-route",
+    limit=30,
+    window_seconds=60,
+    key_fn=lambda request: str(request.state.user.id),
+)
+
+router = APIRouter()
+
+
+@router.post("/users/{user_id}", dependencies=[Depends(write_limit_dependency)])
+async def write_user(user_id: int):
+    ...
+```
+
+`consume_sync()` provides the same behavior for synchronous call sites. Each
+limiter key is stored as `ratelimit:{name}:{sha256(key)}`, so the supplied key
+is not stored in Redis. `rate_limit_dependency()` raises HTTP `429` with a
+generic `RateLimitErrorResponse` body and a `Retry-After` header. `create_app()`
+registers the response handler automatically; an application built directly
+with `FastAPI` should call `register_rate_limit_exception_handler(app)`.
+
+### Registration rate limit
+
+Public registration is unlimited by default. Set
+`config.auth.registration_rate_limit_enabled=True` to limit every mounted
+`POST {base_path}/register` by client IP. The default is 5 registrations per
+3600 seconds. `login_rate_limit_trust_forwarded_for` controls whether the
+first `X-Forwarded-For` value is trusted, so enable it only behind a proxy that
+replaces that header. Production startup warns when registration is enabled
+without its rate limit.
+
+Registration and named limiters share the same store as login limiting. If
+multiple projects use the same Redis database, configure a distinct Redis DB
+index for each project to keep their counters isolated.
 
 ## Google Sign-In
 
@@ -1282,10 +1340,9 @@ one is decided and turned into an issue. Remove an item when it lands.
    owned rows before the auth user is deleted. Deletion remains a hard delete;
    there is no `deactivated_at` field or scheduled purge. A retention policy
    needs a migration and a purge job.
-3. **Registration is unprotected when enabled.** Login rate limiting does not
-   cover `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals
-   whether an email is registered. Consumer mounts that allow registration
-   need a registration rate limit and a non-enumerating response.
+3. **Registration responses enumerate existing accounts.**
+   `REGISTER_USER_ALREADY_EXISTS` reveals whether an email is registered; a
+   non-enumerating response remains an open decision.
 4. **No durable audit trail for platform admin actions.** Account deletion is
    logged at INFO with user id, tenant, and actor id, but role changes and
    deactivation are not logged and no durable audit record is retained. The

@@ -81,8 +81,9 @@ def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityChe
         (
             "login_rate_limit_trust_forwarded_for is disabled",
             config.auth.login_rate_limit_trust_forwarded_for,
-            "A trusted proxy must replace, not append, X-Forwarded-For before "
-            "forwarding requests; nginx $proxy_add_x_forwarded_for appends client input.",
+            "A trusted proxy must replace, not append, X-Forwarded-For before forwarding "
+            "login and registration rate-limit requests; nginx $proxy_add_x_forwarded_for "
+            "appends client input.",
         ),
     )
     results: list[SecurityCheckResult] = []

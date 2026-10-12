@@ -300,6 +300,27 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_REDIS_DOCKER_AUTO_START` | `config.arq.redis_docker_auto_start` | Explicitly enable or disable Redis Docker bootstrap |
 | `FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT` | `config.arq.redis_docker_start_timeout` | Set the Redis Docker readiness timeout in seconds |
 
+### Auth rate limits
+
+Configure one shared rate-limit store for login, registration, and named
+limiters. `rate_limit_store` accepts `"memory"` or `"redis"`; Redis requires
+`rate_limit_redis_url`. Login thresholds keep their `login_rate_limit_*` names.
+Registration limiting is opt-in through
+`registration_rate_limit_enabled`, with defaults of 5 requests per 3600 seconds.
+
+```python
+import os
+
+
+def hook_config(config):
+    config.auth.rate_limit_store = "redis"
+    config.auth.rate_limit_redis_url = os.environ["AUTH_RATE_LIMIT_REDIS_URL"]
+    config.auth.registration_rate_limit_enabled = True
+    return config
+```
+
+Projects sharing one Redis database should use distinct database indexes.
+
 ### Auth tenant mounts
 
 Configure tenant-specific auth settings in `hook_config()` with

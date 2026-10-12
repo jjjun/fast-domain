@@ -37,13 +37,16 @@ def test_login_rate_limit_is_enabled_by_default():
     config = AuthConfig(enable=True)
 
     assert config.login_rate_limit_enabled is True
-    assert config.login_rate_limit_store == "memory"
+    assert config.rate_limit_store == "memory"
     assert config.login_rate_limit_window_seconds == 300
     assert config.login_rate_limit_max_failed_by_email == 10
     assert config.login_rate_limit_max_failed_by_ip == 50
     assert config.login_rate_limit_max_failed_by_email_ip == 5
-    assert config.login_rate_limit_redis_url is None
+    assert config.rate_limit_redis_url is None
     assert config.login_rate_limit_trust_forwarded_for is False
+    assert config.registration_rate_limit_enabled is False
+    assert config.registration_rate_limit_limit == 5
+    assert config.registration_rate_limit_window_seconds == 3600
 
 
 def test_csrf_protection_is_enabled_by_default_for_cookie_auth():

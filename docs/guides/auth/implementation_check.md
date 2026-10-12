@@ -72,8 +72,8 @@ Last updated: 2026-09-29
     reaching it
 - rate limit: `src/fast_domain/auth/rate_limit.py` keeps the subject/decision
   types and the check/record functions; the in-memory and Redis stores
-  (`LoginRateLimitStore`, `InMemoryLoginRateLimitStore`, `RedisLoginRateLimitStore`,
-  `reset_login_rate_limit_store`) live in `src/fast_domain/auth/rate_limit_store.py`
+  (`RateLimitStore`, `InMemoryRateLimitStore`, `RedisRateLimitStore`,
+  `reset_rate_limit_store`) live in `src/fast_domain/auth/rate_limit_store.py`
   and are re-exported from `rate_limit.py`
 - Google sign-in service: `src/fast_domain/auth/google_signin.py` — identity
   resolution, provisioning, and login completion behind explicit arguments
@@ -194,8 +194,8 @@ These endpoints are protected by `Depends(require_admin)` and therefore follow r
 - `auth.login_rate_limit_max_failed_by_email`
 - `auth.login_rate_limit_max_failed_by_ip`
 - `auth.login_rate_limit_max_failed_by_email_ip`
-- `auth.login_rate_limit_store`
-- `auth.login_rate_limit_redis_url`
+- `auth.rate_limit_store`
+- `auth.rate_limit_redis_url`
 - `auth.login_rate_limit_trust_forwarded_for`
 - `auth.login_rate_limit_detail`
 - `auth.default_admin_email`
@@ -280,10 +280,10 @@ Removed fields (no longer in `AuthConfig`):
 - The email and email+IP counters are per tenant (`build_login_rate_limit_subject` hashes the mount's tenant into the key). The IP counter is shared across mounts and with Google sign-in, which uses `build_ip_login_rate_limit_subject`.
 - If the request has no client host, only the email counter is updated; IP and email+IP counters are skipped.
 - Successful login clears only the email+IP counter.
-- `auth.login_rate_limit_store="memory"` is process-local and intended for tests/local development.
+- `auth.rate_limit_store="memory"` is process-local and intended for tests/local development.
   It sweeps expired entries on writes and caps retained counters to avoid unbounded process memory growth.
 - Production startup logs a warning when login rate limiting is enabled with the process-local memory store.
-- `auth.login_rate_limit_store="redis"` requires `auth.login_rate_limit_redis_url` and is the shared-store option for production.
+- `auth.rate_limit_store="redis"` requires `auth.rate_limit_redis_url` and is the shared-store option for production.
   Redis increments set the fixed-window TTL atomically with the counter creation path.
 
 ## JWT Ops Notes

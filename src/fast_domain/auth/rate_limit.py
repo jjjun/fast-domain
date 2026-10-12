@@ -9,20 +9,22 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
+from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.rate_limit_store import (
-    InMemoryLoginRateLimitStore,
-    LoginRateLimitCounter,
-    LoginRateLimitStore,
-    RedisLoginRateLimitStore,
+    InMemoryRateLimitStore,
+    RateLimitCounter,
+    RateLimitStore,
+    RedisRateLimitStore,
     _get_store,
-    reset_login_rate_limit_store,
+    reset_rate_limit_store,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,98 @@ logger = logging.getLogger(__name__)
 LOGIN_RATE_LIMIT_KEY_PREFIX = "auth:login:failed"
 LOGIN_DEVICE_TOKEN_VERSION = 1
 LOGIN_DEVICE_TOKEN_DOMAIN = b"fast-domain:login-device:v1"
+RATE_LIMIT_DETAIL = "Too many requests. Please try again later."
+
+
+class RateLimitExceeded(Exception):
+    """Raised by a rate-limit dependency when its fixed window is exhausted."""
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(RATE_LIMIT_DETAIL)
+        self.retry_after = retry_after
+
+
+class RateLimiter:
+    """Named fixed-window rate limiter backed by the configured shared store."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        limit: int,
+        window_seconds: int,
+        store: RateLimitStore,
+    ) -> None:
+        if not name.strip():
+            raise ValueError("Rate limiter name must not be blank")
+        if limit <= 0:
+            raise ValueError("Rate limiter limit must be greater than zero")
+        if window_seconds <= 0:
+            raise ValueError("Rate limiter window_seconds must be greater than zero")
+
+        self.name = name
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self._store = store
+
+    async def consume(self, key: str) -> int | None:
+        """Consume one request and return retry seconds when the limit is exceeded."""
+        counter = await self._store.increment(self._key(key), self.window_seconds)
+        return counter.retry_after if counter.count > self.limit else None
+
+    def consume_sync(self, key: str) -> int | None:
+        """Synchronously consume one request and return retry seconds when blocked."""
+        counter = self._store.increment_sync(self._key(key), self.window_seconds)
+        return counter.retry_after if counter.count > self.limit else None
+
+    def _key(self, key: str) -> str:
+        return f"ratelimit:{self.name}:{_hash_identifier(key)}"
+
+
+def get_rate_limiter(name: str, *, limit: int, window_seconds: int) -> RateLimiter:
+    """Build a named limiter using the store configured on ``config.auth``."""
+    auth_config = load_auth_runtime().auth
+    return RateLimiter(
+        name,
+        limit=limit,
+        window_seconds=window_seconds,
+        store=_get_store(auth_config),
+    )
+
+
+def rate_limit_dependency(
+    name: str,
+    *,
+    limit: int,
+    window_seconds: int,
+    key_fn: Callable[[Request], str],
+) -> Callable[..., Awaitable[None]]:
+    """Return a FastAPI dependency that rejects requests over a named limit."""
+    limiter = get_rate_limiter(name, limit=limit, window_seconds=window_seconds)
+
+    async def check_rate_limit(request: Request) -> None:
+        retry_after = await limiter.consume(key_fn(request))
+        if retry_after is not None:
+            raise RateLimitExceeded(retry_after)
+
+    return check_rate_limit
+
+
+async def handle_rate_limit_exceeded(
+    _request: Request,
+    exception: RateLimitExceeded,
+) -> JSONResponse:
+    """Build the generic JSON response used by rate-limit dependencies."""
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        headers={"Retry-After": str(exception.retry_after)},
+        content={"detail": RATE_LIMIT_DETAIL, "retry_after": exception.retry_after},
+    )
+
+
+def register_rate_limit_exception_handler(app) -> None:
+    """Register the generic 429 response handler on a FastAPI application."""
+    app.add_exception_handler(RateLimitExceeded, handle_rate_limit_exceeded)
 
 
 @dataclass(frozen=True)
@@ -89,7 +183,7 @@ def build_login_rate_limit_subject(
     """
 
     email = (username or "").strip().lower()
-    client_ip = _get_client_ip(request, config)
+    client_ip = get_client_ip(request, config)
     email_hash = _hash_identifier(f"{tenant}:{email}" if email else f"{tenant}:unknown")
     ip_hash = _hash_identifier(client_ip) if client_ip else None
     email_ip_hash = _hash_identifier(f"{email_hash}:{ip_hash}") if ip_hash else None
@@ -107,7 +201,7 @@ def build_ip_login_rate_limit_subject(
     config: AuthConfig,
 ) -> LoginRateLimitSubject:
     """Build an IP-only subject when identity is unknown before verification."""
-    client_ip = _get_client_ip(request, config)
+    client_ip = get_client_ip(request, config)
     return LoginRateLimitSubject(
         email_hash=None,
         ip_hash=_hash_identifier(client_ip) if client_ip else None,
@@ -376,7 +470,7 @@ def _email_ip_bucket(
     )
 
 
-def _get_client_ip(request: Request, config: AuthConfig) -> str | None:
+def get_client_ip(request: Request, config: AuthConfig) -> str | None:
     if config.login_rate_limit_trust_forwarded_for:
         forwarded_for = request.headers.get("x-forwarded-for")
         if forwarded_for:
@@ -395,18 +489,25 @@ def _hash_identifier(value: str) -> str:
 
 
 __all__ = [
-    "InMemoryLoginRateLimitStore",
-    "LoginRateLimitCounter",
+    "InMemoryRateLimitStore",
+    "RateLimitCounter",
     "LoginRateLimitDecision",
-    "LoginRateLimitStore",
+    "RateLimitExceeded",
+    "RateLimiter",
+    "RateLimitStore",
     "LoginRateLimitSubject",
-    "RedisLoginRateLimitStore",
+    "RedisRateLimitStore",
     "build_ip_login_rate_limit_subject",
     "build_login_rate_limit_subject",
     "check_login_rate_limit",
+    "get_client_ip",
+    "get_rate_limiter",
+    "handle_rate_limit_exceeded",
     "issue_login_device_token",
+    "rate_limit_dependency",
+    "register_rate_limit_exception_handler",
     "record_login_failure",
     "record_login_success",
-    "reset_login_rate_limit_store",
+    "reset_rate_limit_store",
     "validate_login_device_token",
 ]

@@ -534,11 +534,11 @@ def user_token(shared_auth_api_client, test_user):
 
 @pytest.fixture(autouse=True)
 def reset_rate_limit_store():
-    from fast_domain.auth.rate_limit import reset_login_rate_limit_store
+    from fast_domain.auth.rate_limit import reset_rate_limit_store
 
-    reset_login_rate_limit_store()
+    reset_rate_limit_store()
     yield
-    reset_login_rate_limit_store()
+    reset_rate_limit_store()
 
 
 @pytest.fixture

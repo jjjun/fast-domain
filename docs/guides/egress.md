@@ -124,5 +124,5 @@ child. The yt-dlp client keeps at most 1,000 non-progress stdout lines and
 4,096 characters.
 
 Non-HTTP infrastructure connections, including PostgreSQL, Redis (including
-`auth.login_rate_limit_redis_url`), and arq, are outside the egress model and
+`auth.rate_limit_redis_url`), and arq, are outside the egress model and
 are never affected by profiles.
