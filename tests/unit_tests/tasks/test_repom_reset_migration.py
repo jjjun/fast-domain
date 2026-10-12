@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from invoke import Exit
+from repom.alembic.constants import SCRIPT_LOCATION
 from repom.scripts import alembic_init, alembic_reset
 from sqlalchemy import create_engine, text
 
@@ -44,7 +45,7 @@ def test_alembic_setup_uses_configured_repom_script_location(monkeypatch, tmp_pa
         SimpleNamespace(
             root_path=str(tmp_path),
             db_url=f"sqlite:///{db_path}",
-            alembic_script_location="submod/repom/alembic",
+            alembic_script_location=SCRIPT_LOCATION,
             alembic_version_locations=None,
             alembic_version_table=None,
             alembic_version_table_schema=None,
@@ -55,7 +56,7 @@ def test_alembic_setup_uses_configured_repom_script_location(monkeypatch, tmp_pa
     repom_tasks.alembic_setup.body(context)
 
     ini_path = tmp_path / "alembic.ini"
-    assert "script_location = submod/repom/alembic" in ini_path.read_text(
+    assert f"script_location = {SCRIPT_LOCATION}" in ini_path.read_text(
         encoding="utf-8"
     )
     assert context.commands == [

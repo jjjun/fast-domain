@@ -64,10 +64,10 @@ async_db_engine, async_db_test = create_async_test_fixtures(
 
 @pytest.fixture(scope="function", autouse=True)
 def bind_sync_test_engine(db_engine):
-    from repom.database import Base, _db_manager
+    from repom.database import Base, get_db_manager
 
     load_test_models()
-    with _db_manager.bind_engine_for_tests(db_engine):
+    with get_db_manager().bind_engine_for_tests(db_engine):
         Base.metadata.create_all(bind=db_engine)
         yield
 
@@ -78,11 +78,11 @@ async def bind_async_test_engine(request):
         yield
         return
 
-    from repom.database import Base, _db_manager
+    from repom.database import Base, get_db_manager
 
     engine = request.getfixturevalue("async_db_engine")
     load_test_models()
-    with _db_manager.bind_engine_for_tests(engine):
+    with get_db_manager().bind_engine_for_tests(engine):
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
         yield

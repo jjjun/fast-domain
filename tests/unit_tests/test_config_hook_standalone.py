@@ -75,6 +75,7 @@ def _clear_server_env(monkeypatch) -> None:
 
 
 def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
+    from repom.alembic.constants import SCRIPT_LOCATION
     from repom.config import RepomConfig
 
     from fast_domain.config_hook import hook_config_runtime_check
@@ -84,7 +85,7 @@ def test_hook_config_runtime_check_for_repom_uses_sqlite() -> None:
     assert config.db_type == "sqlite"
     assert config.pgadmin.container.enabled is False
     assert config.db_name == "fast_domain"
-    assert config.alembic_script_location == "submod/repom/alembic"
+    assert config.alembic_script_location == SCRIPT_LOCATION
 
 
 @pytest.mark.parametrize(

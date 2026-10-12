@@ -40,11 +40,11 @@ import が repom に戻らないことを機械的に強制しています。
 | | `MatchMode`, `MatchColumn`, `contains_column`, `prefix_column`, `gte_column`, `gt_column`, `lte_column`, `lt_column`（`FilterParams` の `field_to_column` 用） |
 | | `create_repository_instance`, `get_model_from_repository_class` |
 
-`normalize_order_by_value`, `parse_order_by`, `set_find_option`, `build_filters_from_mapping`,
-`has_soft_delete` などは repom の private モジュール（`repom.repositories._core` /
-`_order_by`）にあるだけで、`repom` / `repom.repositories` の公開 API ではありません。
-アプリケーションコードから import せず、`BaseRepository.find()` / `count_by_params()` 経由で
-使ってください。
+`BaseRepository` / `AsyncBaseRepository` のサブクラス向けに、次の保護 API は
+安定した拡張ポイントです: `_session_scope`, `_commit_or_flush`,
+`_uses_internal_session`, `_has_soft_delete`, `_append_soft_delete_filter`,
+`_base_select`, `set_find_option`。
+アプリケーションコードから `repom.repositories._core` / `_order_by` を直接 import しないでください。
 
 インポートルール:
 

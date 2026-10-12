@@ -59,11 +59,12 @@ class FailingExitContextManager:
 class TestAutoRegisterRepomLifecycle:
     async def test_repom_lifecycle_disposes_engines_on_shutdown(self):
         from fastapi import FastAPI
+        from repom.database import get_db_manager
 
         from fast_domain import _auto_register_repom_lifecycle, _combine_lifecycle_hooks
 
-        with patch(
-            "repom.database._db_manager.dispose_all", new_callable=AsyncMock
+        with patch.object(
+            get_db_manager(), "dispose_all", new_callable=AsyncMock
         ) as mock_dispose_all:
             combined = _combine_lifecycle_hooks(_auto_register_repom_lifecycle())
 
@@ -75,6 +76,7 @@ class TestAutoRegisterRepomLifecycle:
     async def test_repom_lifecycle_disposed_when_later_hook_fails_at_startup(self):
         """repom lifespan の後続 hook が起動失敗しても dispose_all は必ず1回呼ばれる"""
         from fastapi import FastAPI
+        from repom.database import get_db_manager
 
         from fast_domain import _auto_register_repom_lifecycle, _combine_lifecycle_hooks
 
@@ -83,8 +85,8 @@ class TestAutoRegisterRepomLifecycle:
             raise RuntimeError("boom")
             yield  # pragma: no cover
 
-        with patch(
-            "repom.database._db_manager.dispose_all", new_callable=AsyncMock
+        with patch.object(
+            get_db_manager(), "dispose_all", new_callable=AsyncMock
         ) as mock_dispose_all:
             combined = _combine_lifecycle_hooks(
                 [*_auto_register_repom_lifecycle(), failing_hook]

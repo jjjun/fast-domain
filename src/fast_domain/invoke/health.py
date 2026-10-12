@@ -232,33 +232,11 @@ def _fetch_full_window_logs(
     window_start: datetime,
     page_size: int | None = None,
 ) -> list[TaskLog]:
-    """Load every TaskLog in the window without a single unbounded query.
-
-    Triage needs every matching row in the window, not a capped sample, to
-    keep its per-task counts and warning checks accurate. repom's
-    ``BaseRepository.find()`` warns (RuntimeWarning) whenever ``limit`` is
-    omitted, since that also means it returns the whole result set. This
-    pages through ``repo.find()`` with id-based keyset pagination instead
-    (page size defaults to the repository's ``max_limit``), so every call
-    passes an explicit limit while the combined result still covers the full
-    window. See docs/guides/invoke/README.md -> Task Log Triage -> Paginated
-    window fetch.
-    """
+    """Load every TaskLog in the window and keep the newest logs first."""
     size = page_size or repo.max_limit or _TRIAGE_PAGE_SIZE_FALLBACK
     base_filters = [TaskLog.task_name.in_(names), TaskLog.created_at >= window_start]
-    logs: list[TaskLog] = []
-    last_id: int | None = None
-    while True:
-        filters = list(base_filters)
-        if last_id is not None:
-            filters.append(TaskLog.id < last_id)
-        page = repo.find(filters=filters, order_by=TaskLog.id.desc(), limit=size)
-        if not page:
-            break
-        logs.extend(page)
-        if len(page) < size:
-            break
-        last_id = page[-1].id
+    logs = repo.find_all(filters=base_filters, page_size=size)
+    logs.reverse()
     return logs
 
 

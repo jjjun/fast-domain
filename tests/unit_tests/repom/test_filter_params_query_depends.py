@@ -3,7 +3,7 @@
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from fast_domain.repom import FilterParams
 
@@ -29,6 +29,10 @@ class ListFilterParams(FilterParams):
 
 class SmallListFilterParams(ListFilterParams):
     _max_query_list_items = 2
+
+
+class DeclaredFilterParams(FilterParams):
+    name: str | None = None
 
 
 def _build_filter_params_app() -> FastAPI:
@@ -68,6 +72,36 @@ def _build_list_filter_params_app(filter_params_class) -> FastAPI:
         return filters.model_dump()
 
     return app
+
+
+def _build_declared_filter_params_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/declared-filters")
+    def read_filters(
+        filters: DeclaredFilterParams = Depends(
+            DeclaredFilterParams.as_query_depends()
+        ),
+    ):
+        return filters.model_dump()
+
+    return app
+
+
+@pytest.mark.parametrize("option", ["limit", "offset", "order_by"])
+def test_filter_params_rejects_undeclared_find_options(option):
+    with pytest.raises(ValidationError):
+        DeclaredFilterParams(**{option: "value"})
+
+
+def test_filter_params_query_dependency_exposes_only_declared_fields():
+    client = TestClient(_build_declared_filter_params_app())
+
+    parameters = client.get("/openapi.json").json()["paths"][
+        "/declared-filters"
+    ]["get"]["parameters"]
+
+    assert [parameter["name"] for parameter in parameters] == ["name"]
 
 
 @pytest.mark.parametrize(

@@ -9,7 +9,7 @@ import pytest
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
-from repom.database import _db_manager, get_reusable_sync_session
+from repom.database import get_db_manager, get_reusable_sync_session
 from sqlalchemy import delete, text
 
 from fast_domain.auth.models import User, UserRole
@@ -131,7 +131,7 @@ def test_stream_auth_sse_response_allows_admin_bearer(stream_auth_client: TestCl
 
 
 def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
-    engine = _db_manager.get_sync_engine()
+    engine = get_db_manager().get_sync_engine()
     if engine.dialect.name != "postgresql":
         pytest.skip("pg_stat_activity regression check requires PostgreSQL")
 
@@ -139,7 +139,7 @@ def test_stream_auth_leaves_no_idle_postgres_auth_transaction():
     password = "adminpass123"
     admin = UserFactory.with_password(password, email=email, role="admin")
 
-    with _db_manager.get_sync_transaction() as session:
+    with get_db_manager().get_sync_transaction() as session:
         session.execute(delete(User).where(User.email == email))
         session.add(admin)
 

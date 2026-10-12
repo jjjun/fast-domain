@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from repom.database import _db_manager, get_reusable_sync_session
+from repom.database import get_db_manager, get_reusable_sync_session
 from sqlalchemy import delete, text
 
 from fast_domain.auth.models import User
@@ -112,7 +112,7 @@ def test_task_logs_require_admin_user(
 def test_task_logs_and_auth_me_leave_no_idle_postgres_transactions(
     clean_task_logs,
 ):
-    engine = _db_manager.get_sync_engine()
+    engine = get_db_manager().get_sync_engine()
     if engine.dialect.name != "postgresql":
         pytest.skip("pg_stat_activity regression check requires PostgreSQL")
 
@@ -120,7 +120,7 @@ def test_task_logs_and_auth_me_leave_no_idle_postgres_transactions(
     password = "adminpass123"
     admin = UserFactory.with_password(password, email=email, role="admin")
 
-    with _db_manager.get_sync_transaction() as session:
+    with get_db_manager().get_sync_transaction() as session:
         session.execute(delete(User).where(User.email == email))
         session.add(admin)
         session.add(TaskLog(task_name="idle.check", status="success"))

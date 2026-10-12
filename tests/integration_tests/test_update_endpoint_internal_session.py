@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from repom import AsyncBaseRepository
 from repom.database import (
-    _db_manager,
+    get_db_manager,
     get_reusable_async_session,
     get_reusable_sync_session,
     get_reusable_sync_transaction,
@@ -270,7 +270,7 @@ class TestUpdateEndpointInternalSession:
     async def test_async_external_session_duplicate_unique_value_returns_400_and_preserves_row(
         self, cleanup_async_asset_tags
     ):
-        async_engine = await _db_manager.get_async_engine()
+        async_engine = await get_db_manager().get_async_engine()
         async with async_engine.begin() as connection:
             await connection.run_sync(AssetItemTagModel.__table__.create, checkfirst=True)
 

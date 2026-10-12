@@ -10,7 +10,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from repom import BaseRepository
-from repom.database import Base, _db_manager
+from repom.database import Base
 from sqlalchemy import Column, Integer, String
 
 from fast_domain.dependencies import find_and_serialize
@@ -49,10 +49,8 @@ class ItemRepositoryPatternB(BaseRepository[ItemModel]):
 @pytest.fixture(autouse=True)
 def setup_test_table(db_test):
     ItemModel.__table__.create(bind=db_test.bind, checkfirst=True)
-    ItemModel.__table__.create(bind=_db_manager.get_sync_engine(), checkfirst=True)
     yield
     ItemModel.__table__.drop(bind=db_test.bind, checkfirst=True)
-    ItemModel.__table__.drop(bind=_db_manager.get_sync_engine(), checkfirst=True)
 
 
 # ========================================

@@ -292,21 +292,21 @@ def setup_db_manager_tables(db_engine):
     - function スコープで既存テーブルを確認し、欠けている場合だけ create_all を実行して、
       internal session 系テストの安定性を確保する。
     """
-    from repom.database import _db_manager
+    from repom.database import get_db_manager
 
     # テスト用モデルをロード
     load_test_models()
 
-    with _db_manager.bind_engine_for_tests(db_engine):
+    with get_db_manager().bind_engine_for_tests(db_engine):
         _create_missing_test_tables(db_engine)
         yield
 
 
 @pytest.fixture
 def global_db_manager():
-    from repom.database import _db_manager
+    from repom.database import get_db_manager
 
-    return _db_manager
+    return get_db_manager()
 
 
 @pytest.fixture
@@ -357,12 +357,12 @@ async def setup_async_db_manager_tables(request):
         yield
         return
 
-    from repom.database import _db_manager
+    from repom.database import get_db_manager
 
     engine = request.getfixturevalue("async_db_engine")
     load_test_models()
 
-    with _db_manager.bind_engine_for_tests(engine):
+    with get_db_manager().bind_engine_for_tests(engine):
         async with engine.begin() as connection:
             await connection.run_sync(_create_missing_test_tables)
         yield

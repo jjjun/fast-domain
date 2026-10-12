@@ -434,7 +434,7 @@ if config.package_name == "fast_domain":
     )
     config.db.postgres_docker_start_timeout = 30
 elif config.package_name == "repom":
-    config.alembic_script_location = "submod/repom/alembic"
+    config.alembic_script_location = "repom:alembic"
 ```
 
 When enabled and repom resolves `config.db_type == "postgres"`, the FastAPI app

@@ -321,16 +321,12 @@ the per-task `errors` count and `error_log_ids`.
 ### Paginated window fetch
 
 `build_task_log_triage` needs every TaskLog in the window (not a capped
-sample) to keep its per-task counts and warning checks accurate. It does not
-run that as a single unbounded `repo.find()`: repom's `BaseRepository.find()`
-emits a `RuntimeWarning` whenever `limit` is omitted, precisely because
-omitting it also means the query returns every matching row. Instead,
-`fast_domain.invoke.health._fetch_full_window_logs` pages through
-`TaskLogRepository.find()` with id-based keyset pagination (page size
-defaults to `TaskLogRepository.max_limit`, currently `1000` via repom's
-default), so each call passes an explicit limit while the combined result
-still covers the full window. The result set is unchanged from the previous
-single-query implementation; only the fetch mechanics changed.
+sample) to keep its per-task counts and warning checks accurate. It uses
+`TaskLogRepository.find_all()` with the task-name and time-window filters;
+repom walks the results in bounded pages using primary-key keyset pagination.
+The page size defaults to `TaskLogRepository.max_limit`, currently `1000`.
+`find_all()` returns primary-key ascending, so fast-domain reverses the combined
+result once to keep the health checks' newest-first ordering.
 
 ### Public cron helpers
 

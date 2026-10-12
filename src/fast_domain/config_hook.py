@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from repom.alembic.constants import SCRIPT_LOCATION
 from repom.config_hooks import apply_repom_env_overrides
 from repom.exec_env import normalize_exec_env
 
@@ -68,7 +69,7 @@ def hook_config(config: dataclass) -> dataclass:
         if env_worker_module:
             config.arq.worker_module = env_worker_module
     elif config.package_name == 'repom':
-        config.alembic_script_location = "submod/repom/alembic"
+        config.alembic_script_location = SCRIPT_LOCATION
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = (
             'sqlite'

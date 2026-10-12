@@ -29,10 +29,13 @@ migration or before writing a cross-project proposal about one.
 ## Local Alembic setup
 
 The fast-domain config hook sets `alembic_script_location` on repom's config to
-`submod/repom/alembic`. For this checkout, use `scripts/setup_local_runtime.sh`
-for local runtime setup: it calls `repom.scripts.alembic_init.main()` and then
-`uv run invoke repom.migrate`, without generating a new revision. The
-`uv run invoke repom.alembic-setup` task also runs
+`repom:alembic`, using repom's packaged Alembic environment. Existing local
+`alembic.ini` files from earlier setups must change their `script_location` to
+`repom:alembic`; keep `version_locations = %(here)s/alembic/versions`
+explicit. For this checkout, use `scripts/setup_local_runtime.sh` for local
+runtime setup: it calls
+`repom.scripts.alembic_init.main()` and then `uv run invoke repom.migrate`,
+without generating a new revision. The `uv run invoke repom.alembic-setup` task also runs
 `alembic revision --autogenerate -m "init"` before applying migrations, so use
 it only for a project that has no revisions yet. This checkout already has
 Alembic revisions and should not be initialized with that task. Existing
