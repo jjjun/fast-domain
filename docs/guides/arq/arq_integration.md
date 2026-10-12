@@ -81,6 +81,38 @@ uv run invoke tasks.worker-start \
   --cron-enabled false
 ```
 
+## Production worker launcher
+
+Production deployments can use the `fast-domain-arq-worker` console script. It
+starts the configured worker in a separate process group, appends stdout and
+stderr to a daily log under `<data_path>/logs/arq-worker`, and forwards stop
+signals before killing the process group after the drain timeout. Override the
+worker module, disable cron, or choose a log directory with `--module`,
+`--no-cron`, and `--log-dir`. The default drain timeout is 30 seconds.
+
+Example systemd unit:
+
+```ini
+[Unit]
+Description=fast-domain Arq worker
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/fast-domain
+ExecStart=/path/to/fast-domain/.venv/bin/fast-domain-arq-worker --drain-timeout 30
+KillSignal=SIGTERM
+TimeoutStopSec=35s
+SuccessExitStatus=143
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Set `TimeoutStopSec` to at least the configured `--drain-timeout`; the example
+allows five additional seconds for the parent process to finish shutdown.
+
 ## worker の組み立て
 
 `fast_domain.arq.worker.WorkerSettings` は固定の巨大 class ではなく、
