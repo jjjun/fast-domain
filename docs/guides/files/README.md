@@ -126,6 +126,24 @@ values are invalid. A reverse proxy or ingress body-size cap is still
 recommended so oversized requests can be rejected before reaching the Python
 worker.
 
+To apply a tighter cap to a router, configure its route class with
+`body_limited_route_class(max_body_bytes)`:
+
+```python
+from fastapi import APIRouter
+
+from fast_domain.request_body_limit import body_limited_route_class
+
+router = APIRouter(route_class=body_limited_route_class(8 * 1024 * 1024))
+```
+
+For a single route, pass the same factory result as `route_class_override` to
+`router.add_api_route()`. The factory configures `BodyLimitedAPIRoute`, which
+rejects declared or received bodies over the route cap with `413`. When an
+effective global cap is enabled, a route cap must not exceed it. If the global
+cap is disabled, the route cap still applies; per-route limits can tighten the
+global cap but cannot loosen or disable it.
+
 Content validation uses lightweight header sniffing for common binary formats:
 
 - images: JPEG, PNG, GIF, WebP, AVIF
