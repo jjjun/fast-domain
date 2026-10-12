@@ -84,6 +84,16 @@ def test_errorlog_selftest_checks_worker_capture_end_to_end(
                 dedup_window_seconds=0,
             )
         )
+        # Persist in the emitting thread instead of the capture writer thread:
+        # the shared in-memory SQLite test connection cannot serve the writer
+        # thread and the enqueue threadpool at the same time ("cannot start a
+        # transaction within a transaction"). Production uses pooled
+        # PostgreSQL connections, so this only removes a fixture-level race.
+        monkeypatch.setattr(
+            type(logging_capture.capture),
+            "submit",
+            lambda self, payload: self._persist([payload]),
+        )
 
     try:
         if expected_exit_code:
