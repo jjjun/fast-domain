@@ -42,6 +42,8 @@ Main endpoints:
 - `GET /auth/admin/users`
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
+- `DELETE /auth/me` (mounted only when
+  `config.auth.allow_self_deletion=True`)
 
 `POST /auth/logout` only clears the caller's auth and CSRF cookies. It does not
 revoke the access token. `POST /auth/logout-all` requires authentication,
@@ -53,6 +55,44 @@ that user across all devices, including the token used to call it.
 [Tenants](#tenants). `DELETE /auth/admin/users/{user_id}` returns `204` with no
 body, `404 USER_NOT_FOUND` for an unknown id, and
 `400 ADMIN_SELF_DELETE_NOT_ALLOWED` when an admin deletes their own account.
+The admin delete returns `409 USER_DELETE_BLOCKED_BY_REFERENCES` when a
+downstream row still references the user, and `409 USER_DELETION_VETOED` when a
+deletion hook refuses the request.
+
+### Account Deletion
+
+Both admin deletion and opt-in self-service deletion run the configured user
+deletion hooks before removing the auth user. Hooks share the deletion
+transaction: if one raises, all changes are rolled back. A hook can raise
+`UserDeletionVetoed(reason)` from `fast_domain.auth.deletion` to refuse the
+deletion with `409 USER_DELETION_VETOED`.
+
+Configure hooks as `module:function` import paths. Async hooks receive an
+`AsyncSession`; synchronous hooks run through `AsyncSession.run_sync` and
+receive a synchronous `Session` on the same connection and transaction. Hooks
+run in registration order. Import failures or non-callable entries fail auth
+router setup.
+
+```python
+config.auth.user_deletion_hooks = [
+    "myapp.account_deletion:delete_user_data",
+]
+```
+
+Applications can also register a callable programmatically with
+`register_user_deletion_hook` from `fast_domain.auth.deletion`.
+
+Self-service deletion is opt-in. Set `config.auth.allow_self_deletion=True` for
+the default mount or `TenantMount.allow_self_deletion=True` for an additional
+mount. The route is `DELETE {base_path}/me`, returns `204`, and clears that
+mount's auth, CSRF, and login-device cookies. Cookie-authenticated requests
+remain subject to the normal CSRF requirement. Users with an admin-equivalent
+role receive `400 ADMIN_SELF_DELETE_NOT_ALLOWED`; use the platform admin API
+to delete other accounts. Successful deletions are logged at INFO with user
+id, tenant, and actor id, without email addresses.
+
+Self-service deletion hard-deletes the account. It does not deactivate the
+account for a retention period or schedule a later purge.
 
 Profile fields currently exposed by user responses:
 
@@ -1202,20 +1242,19 @@ one is decided and turned into an issue. Remove an item when it lands.
    `user-passwd` CLI. Password registration never sets `is_verified`, so an
    account can be registered with someone else's address. fast-domain has no
    mail-sending facility; deciding where mail is sent from comes first.
-2. **No self-service account deletion, and no deletion policy.** Only
-   `DELETE /auth/admin/users/{id}` exists and it is a hard delete. Downstream
-   tables reference `auth_users.id` with a mix of `ondelete="CASCADE"` and no
-   cascade, so a platform delete either removes application data or fails
-   with a foreign-key error depending on the domain. Mobile app store
-   policies require in-app account deletion. A deactivate-then-purge policy
-   with a domain hook is the likely shape.
+2. **No deactivate-then-purge policy.** Self-service account deletion is
+   available when a mount opts in, and deletion hooks let each domain remove
+   owned rows before the auth user is deleted. Deletion remains a hard delete;
+   there is no `deactivated_at` field or scheduled purge. A retention policy
+   needs a migration and a purge job.
 3. **Registration is unprotected when enabled.** Login rate limiting does not
    cover `POST /auth/register`, and `REGISTER_USER_ALREADY_EXISTS` reveals
    whether an email is registered. Consumer mounts that allow registration
    need a registration rate limit and a non-enumerating response.
-4. **No audit trail for platform admin actions.** `/auth/admin/users*` does
-   not log role changes, deactivation, or deletion. The error log feature is a
-   possible sink.
+4. **No durable audit trail for platform admin actions.** Account deletion is
+   logged at INFO with user id, tenant, and actor id, but role changes and
+   deactivation are not logged and no durable audit record is retained. The
+   error log feature is a possible sink.
 
 Minor: the password policy is `min_length=8` only (`validate_password` is not
 overridden). Public registration and the admin user-management API reject a

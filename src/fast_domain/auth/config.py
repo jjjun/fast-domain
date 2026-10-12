@@ -41,6 +41,7 @@ class AuthConfig:
         enable_cookie: Cookie認証（ブラウザ向け）を有効化
         default_user_role: 新規ユーザーのデフォルトロール
         allow_user_registration: ユーザー登録を許可
+        allow_self_deletion: ユーザーが自分のアカウントを削除することを許可
         default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
         default_admin_role: 初期管理者のロール（create-admin コマンド用）
@@ -129,6 +130,8 @@ class AuthConfig:
     # テナント設定
     tenant: str = field(default="default")
     tenant_mounts: list[TenantMount] = field(default_factory=list)
+    allow_self_deletion: bool = field(default=False)
+    user_deletion_hooks: list[str] = field(default_factory=list)
 
     def resolve_default_mount(self) -> ResolvedAuthMount:
         """Return the effective settings for the default tenant mount."""

@@ -62,6 +62,10 @@ class AuthMount:
         return self.settings.allow_user_registration
 
     @property
+    def allow_self_deletion(self) -> bool:
+        return self.settings.allow_self_deletion
+
+    @property
     def default_user_role(self) -> str:
         return self.settings.default_user_role
 
@@ -279,6 +283,18 @@ def clear_csrf_cookie(response: Response, mount: AuthMount) -> None:
         httponly=False,
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
+    )
+
+
+def clear_login_device_cookie(response: Response, mount: AuthMount) -> None:
+    """Clear the password-login device cookie for one auth mount."""
+    auth_config = load_auth_runtime().auth
+    response.delete_cookie(
+        key=mount.login_device_cookie_name,
+        httponly=True,
+        secure=auth_config.cookie_secure,
+        samesite=auth_config.cookie_samesite,
+        path=mount.login_endpoint,
     )
 
 

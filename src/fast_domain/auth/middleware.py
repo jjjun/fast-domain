@@ -75,7 +75,15 @@ class CookieCSRFMiddleware(BaseHTTPMiddleware):
         mount, cookie_token = matched
 
         response = await call_next(request)
-        if request.url.path not in {mount.logout_endpoint, mount.logout_all_endpoint}:
+        clears_auth_cookies = request.url.path in {
+            mount.logout_endpoint,
+            mount.logout_all_endpoint,
+        } or (
+            mount.allow_self_deletion
+            and request.method == "DELETE"
+            and request.url.path == mount.settings.me_endpoint
+        )
+        if not clears_auth_cookies:
             csrf_token = issue_csrf_token(cookie_token)
             response.headers[CSRF_HEADER_NAME] = csrf_token
             apply_csrf_cookie(response, csrf_token, mount)

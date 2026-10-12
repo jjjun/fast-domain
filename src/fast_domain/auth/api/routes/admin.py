@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.config import AuthProductionConfigError
+from fast_domain.auth.deletion import UserDeletionVetoed, delete_user
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
@@ -192,6 +193,7 @@ def create_admin_router() -> APIRouter:
             401: {"model": ErrorResponse, "description": "Not authenticated"},
             403: {"model": ErrorResponse, "description": "Admin role required"},
             404: {"model": ErrorResponse, "description": "User not found"},
+            409: {"model": ErrorResponse, "description": "Deletion is blocked or vetoed"},
         },
         summary="Delete user as admin",
         description="Deletes a user account. Admin only.",
@@ -209,8 +211,15 @@ def create_admin_router() -> APIRouter:
         if user is None:
             raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
 
-        await session.delete(user)
-        await session.commit()
+        try:
+            await delete_user(session, user, actor_id=current_user.id)
+        except UserDeletionVetoed as exc:
+            raise HTTPException(status_code=409, detail="USER_DELETION_VETOED") from exc
+        except IntegrityError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="USER_DELETE_BLOCKED_BY_REFERENCES",
+            ) from exc
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     return router

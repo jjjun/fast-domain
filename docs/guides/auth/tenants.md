@@ -36,6 +36,7 @@ mount, named by `config.auth.tenant` (default `"default"`) at
 - `config.auth.csrf_cookie_name`
 - `config.auth.default_user_role`
 - `config.auth.allow_user_registration` / `allow_user_registration_in_production`
+- `config.auth.allow_self_deletion`
 
 Additional mounts are configured with `config.auth.tenant_mounts`:
 
@@ -69,6 +70,8 @@ def hook_config(config):
 - `allow_user_registration` / `allow_user_registration_in_production`: same
   semantics as the global settings, evaluated per mount. Registration in
   production requires the mount's own `_in_production` opt-in.
+- `allow_self_deletion`: mounts `DELETE {base_path}/me` when `True`; defaults
+  to `False`.
 
 Settings that stay global and shared across every mount: secret and key
 material, algorithm, expiry, issuer, `include_iat`, `include_role`, transport
@@ -109,7 +112,13 @@ GET    {base_path}/csrf
 POST   {base_path}/register   (only when the mount allows registration)
 GET    {base_path}/me
 PATCH  {base_path}/profile
+DELETE {base_path}/me        (only when self-deletion is enabled)
 ```
+
+The default mount uses `config.auth.allow_self_deletion`; each additional
+mount opts in independently with `TenantMount.allow_self_deletion`. See the
+[Authentication Guide](./README.md#account-deletion) for deletion hooks,
+responses, and cookie behavior.
 
 `/logout` only clears cookies. `/logout-all` rotates the authenticated user's
 `token_version`, revoking all outstanding tokens across devices, including the

@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount, configure_auth, get_auth_mount
+from fast_domain.auth.deletion import load_user_deletion_hooks
 from fast_domain.auth.jwt import is_asymmetric_jwt_algorithm
 
 from .admin import create_admin_router
@@ -24,7 +25,7 @@ def _build_mount_router(mount: AuthMount) -> APIRouter:
     mount_router.include_router(create_csrf_router(mount))
     if mount.allow_user_registration:
         mount_router.include_router(create_register_router(mount))
-    mount_router.include_router(create_profile_router(mount.current_active_user))
+    mount_router.include_router(create_profile_router(mount.current_active_user, mount))
     return mount_router
 
 
@@ -33,6 +34,7 @@ def create_auth_router() -> APIRouter:
     configure_auth()
 
     auth_config = load_auth_runtime().auth
+    load_user_deletion_hooks(auth_config.user_deletion_hooks)
     root_router = APIRouter()
 
     default_mount = get_auth_mount()

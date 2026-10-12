@@ -4,12 +4,22 @@ from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from repom.database import get_async_db_session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth.backend import (
+    AuthMount,
+    clear_auth_cookie,
+    clear_csrf_cookie,
+    clear_login_device_cookie,
+)
+from fast_domain.auth.deletion import UserDeletionVetoed, delete_user
 from fast_domain.auth.models import User
 from fast_domain.auth.normalization import (
+    is_admin_equivalent_role,
     normalize_avatar_url,
     normalize_bio,
     normalize_display_name,
@@ -22,7 +32,7 @@ from fast_domain.auth.schemas import (
 )
 
 
-def create_profile_router(current_user_dependency: Callable) -> APIRouter:
+def create_profile_router(current_user_dependency: Callable, mount: AuthMount) -> APIRouter:
     """Create current user and profile routes bound to one mount's current user."""
     router = APIRouter()
 
@@ -36,6 +46,50 @@ def create_profile_router(current_user_dependency: Callable) -> APIRouter:
     )
     async def me(user: User = Depends(current_user_dependency)) -> MeResponse:
         return MeResponse.model_validate(user)
+
+    if mount.allow_self_deletion:
+
+        @router.delete(
+            "/me",
+            status_code=status.HTTP_204_NO_CONTENT,
+            responses={
+                400: {"model": ErrorResponse, "description": "Admin self-deletion is not allowed"},
+                401: {"model": ErrorResponse, "description": "Not authenticated"},
+                409: {"model": ErrorResponse, "description": "Deletion is blocked or vetoed"},
+            },
+            summary="Delete current user",
+            description="Deletes the current user's account and clears this mount's cookies.",
+        )
+        async def delete_current_user(
+            response: Response,
+            user: User = Depends(current_user_dependency),
+            session: AsyncSession = Depends(get_async_db_session),
+        ) -> Response:
+            auth_config = load_auth_runtime().auth
+            if is_admin_equivalent_role(user.role, auth_config.default_admin_role):
+                raise HTTPException(
+                    status_code=400,
+                    detail="ADMIN_SELF_DELETE_NOT_ALLOWED",
+                )
+
+            try:
+                await delete_user(session, user, actor_id=user.id)
+            except UserDeletionVetoed as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="USER_DELETION_VETOED",
+                ) from exc
+            except IntegrityError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail="USER_DELETE_BLOCKED_BY_REFERENCES",
+                ) from exc
+
+            clear_auth_cookie(response, mount)
+            clear_csrf_cookie(response, mount)
+            clear_login_device_cookie(response, mount)
+            response.status_code = status.HTTP_204_NO_CONTENT
+            return response
 
     @router.patch(
         "/profile",
