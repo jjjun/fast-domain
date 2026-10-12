@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fast_domain.invoke.metadata import TaskMetadata
-from fast_domain.invoke.tasks.tasks import _get_declared_task_timeouts, list_cron
+from fast_domain.invoke.tasks.tasks import get_declared_task_timeouts, list_cron
 
 
 def test_get_declared_task_timeouts_keeps_arq_paths_separate():
@@ -31,7 +31,7 @@ def test_get_declared_task_timeouts_keeps_arq_paths_separate():
         "fast_domain.invoke.tasks.tasks.resolve_invoke_tasks",
         return_value=tasks,
     ):
-        timeouts = _get_declared_task_timeouts()
+        timeouts = get_declared_task_timeouts()
 
     assert timeouts == {
         "api.job": {"arq_job": 180.0},

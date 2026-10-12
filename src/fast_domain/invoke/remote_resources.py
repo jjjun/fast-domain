@@ -5,13 +5,15 @@ import secrets
 import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Iterable
+from typing import Any, Iterable
 
+import psutil
 from repom.custom_types.ListJSON import listjson_filter
 from sqlalchemy import inspect, or_, select
 
 from fast_domain.invoke.duplicate_guard import acquire_duplicate_guards
 from fast_domain.invoke.models import (
+    PID_CREATE_TIME_OPTION_KEY,
     RemoteResourceOwnership,
     RemoteResourceRecoveryAudit,
     TaskLog,
@@ -56,6 +58,102 @@ class RemoteResourceOwnershipService:
                 RemoteResourceOwnership.resource_key == resource_key
             )
         ).scalar_one_or_none()
+
+    def list_active(
+        self, *, include_quarantined: bool = True
+    ) -> list[dict[str, Any]]:
+        """List held ownerships with diagnostics and no recovery tokens."""
+        statuses = ["held", "quarantined"] if include_quarantined else ["held"]
+        ownerships = self.session.scalars(
+            select(RemoteResourceOwnership)
+            .where(RemoteResourceOwnership.status.in_(statuses))
+            .order_by(RemoteResourceOwnership.resource_key)
+        ).all()
+        if not ownerships:
+            return []
+        task_log_ids = [
+            ownership.task_log_id
+            for ownership in ownerships
+            if ownership.task_log_id is not None
+        ]
+        logs = (
+            self.session.scalars(
+                select(TaskLog).where(TaskLog.id.in_(task_log_ids))
+            ).all()
+            if task_log_ids
+            else []
+        )
+        logs_by_id = {log.id: log for log in logs}
+
+        from fast_domain.invoke.tasks.tasks import get_declared_task_timeouts
+
+        task_timeouts = get_declared_task_timeouts()
+        now = datetime.now(timezone.utc)
+        rows = []
+        for ownership in ownerships:
+            log = logs_by_id.get(ownership.task_log_id)
+            option_json = (
+                log.option_json if log and isinstance(log.option_json, dict) else {}
+            )
+            origin = None
+            if log and log.arq_job_id:
+                origin = "arq_job"
+            elif option_json.get("execution_origin") == "arq_cron":
+                origin = "arq_cron"
+            timeout_seconds = (
+                task_timeouts.get(log.task_name, {}).get(origin)
+                if log and origin
+                else None
+            )
+            reference_time = (
+                (log.started_at if log else None) or ownership.acquired_at
+            )
+            if reference_time.tzinfo is None:
+                reference_time = reference_time.replace(tzinfo=timezone.utc)
+            age_seconds = max(0.0, (now - reference_time).total_seconds())
+            age_exceeded = (
+                timeout_seconds is not None and age_seconds > timeout_seconds
+            )
+            task_log_terminal = bool(
+                log
+                and log.status in {TaskStatus.success.value, TaskStatus.error.value}
+            )
+            owner_process_alive = _owner_process_alive(ownership, log)
+            owner_process_missing = (
+                owner_process_alive is False
+                if owner_process_alive is not None
+                else None
+            )
+            stale_reasons = []
+            if task_log_terminal:
+                stale_reasons.append("task_log_terminal")
+            if owner_process_missing:
+                stale_reasons.append("owner_process_missing")
+            if age_exceeded:
+                stale_reasons.append("age_exceeded")
+            rows.append(
+                {
+                    "resource_key": ownership.resource_key,
+                    "policy": ownership.policy,
+                    "status": ownership.status,
+                    "host_id": ownership.host_id,
+                    "pid": ownership.pid,
+                    "task_log_id": ownership.task_log_id,
+                    "task_name": log.task_name if log else None,
+                    "task_log_status": log.status if log else None,
+                    "origin": origin,
+                    "timeout_seconds": timeout_seconds,
+                    "age_seconds": age_seconds,
+                    "task_log_terminal": task_log_terminal,
+                    "owner_process_missing": owner_process_missing,
+                    "age_exceeded": age_exceeded,
+                    "stale": bool(stale_reasons),
+                    "stale_reasons": stale_reasons,
+                    "acquired_at": ownership.acquired_at.isoformat(),
+                    "quarantine_reason": ownership.quarantine_reason,
+                }
+            )
+        return rows
 
     def acquire(
         self,
@@ -284,3 +382,29 @@ class RemoteResourceOwnershipService:
         ownership.quarantine_reason = "operator confirmed stopped work"
         self.session.flush()
         return True
+
+
+def _owner_process_alive(
+    ownership: RemoteResourceOwnership, log: TaskLog | None
+) -> bool | None:
+    if ownership.host_id != _host_id():
+        return None
+    if not ownership.pid:
+        return False
+    try:
+        process = psutil.Process(ownership.pid)
+        recorded_create_time = (
+            (log.option_json or {}).get(PID_CREATE_TIME_OPTION_KEY)
+            if log and log.pid == ownership.pid
+            else None
+        )
+        if (
+            recorded_create_time is not None
+            and process.create_time() != recorded_create_time
+        ):
+            return False
+        return process.is_running()
+    except (psutil.NoSuchProcess, ProcessLookupError):
+        return False
+    except psutil.Error:
+        return None

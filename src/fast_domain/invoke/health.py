@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from statistics import mean
@@ -12,6 +13,7 @@ from repom.database import get_reusable_sync_transaction
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from fast_domain.invoke.config import resolve_task_log_triage_rule_hooks
 from fast_domain.invoke.models import (
     TaskLog,
     TaskStatus,
@@ -165,6 +167,50 @@ def get_task_log_triage_payload(
     return {"total": len(items), "window_hours": window_hours, "items": items}
 
 
+def format_task_log_triage(payload: dict[str, Any], *, verbose: bool = False) -> str:
+    """Render every triage row and warning as readable text."""
+    lines = [
+        "Task Log Triage: "
+        + " ".join(
+            f"{key}={_format_triage_value(payload[key])}"
+            for key in sorted(payload)
+            if key != "items"
+        )
+    ]
+    for item in payload.get("items", []):
+        warnings = item.get("warnings", [])
+        status = "WARNING" if warnings or item.get("ok") is False else "OK"
+        name = item.get("name", "<unnamed>")
+        fields = [key for key in sorted(item) if key not in {"name", "warnings"}]
+        if verbose:
+            lines.append(f"{name}: {status}")
+            lines.extend(
+                f"  {key}={_format_triage_value(item[key])}" for key in fields
+            )
+        else:
+            details = " ".join(
+                f"{key}={_format_triage_value(item[key])}" for key in fields
+            )
+            lines.append(f"{name}: {status}" + (f" | {details}" if details else ""))
+        for warning in warnings:
+            warning_fields = [
+                key for key in ("type", "count", "log_ids") if key in warning
+            ]
+            warning_fields.extend(
+                sorted(key for key in warning if key not in warning_fields)
+            )
+            rendered_warning = " ".join(
+                f"{key}={_format_triage_value(warning[key])}"
+                for key in warning_fields
+            )
+            lines.append(f"  warning: {rendered_warning}")
+    return "\n".join(lines)
+
+
+def _format_triage_value(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+
 def build_task_log_triage(
     session: Session,
     *,
@@ -190,6 +236,11 @@ def build_task_log_triage(
         for log in all_logs:
             logs_by_name.setdefault(log.task_name, []).append(log)
 
+    from fast_domain.config import config
+
+    rule_hooks = resolve_task_log_triage_rule_hooks(
+        config.tasks.triage_rule_hooks
+    )
     for payload in payloads:
         name = str(payload.get("name", ""))
         logs = logs_by_name[name]
@@ -208,19 +259,31 @@ def build_task_log_triage(
             if not is_cancellation_marked(log.option_json)
             and (log.status == TaskStatus.error.value or bool(log.error_type))
         ]
-        rows.append(
-            {
-                "name": name,
-                "api_enabled": health_row["api_enabled"],
-                "runs": len(logs),
-                "successes": health_row["successes"],
-                "errors": health_row["errors"],
-                "status_counts": _status_counts(logs),
-                "error_log_ids": _representative_log_ids(error_logs),
-                "warnings": warnings,
-                "ok": not warnings,
-            }
-        )
+        row = {
+            "name": name,
+            "api_enabled": health_row["api_enabled"],
+            "runs": len(logs),
+            "successes": health_row["successes"],
+            "errors": health_row["errors"],
+            "status_counts": _status_counts(logs),
+            "error_log_ids": _representative_log_ids(error_logs),
+            "warnings": warnings,
+            "ok": not warnings,
+        }
+        for rule_hook in rule_hooks:
+            added_warnings = rule_hook(row, logs)
+            if not isinstance(added_warnings, list):
+                raise TypeError("Task Log Triage hooks must return a list of warnings")
+            for warning in added_warnings:
+                if not isinstance(warning, dict) or not {"type", "count"}.issubset(
+                    warning
+                ):
+                    raise ValueError(
+                        "Task Log Triage hook warnings must be dictionaries with type and count"
+                    )
+            row["warnings"].extend(added_warnings)
+            row["ok"] = not row["warnings"]
+        rows.append(row)
 
     return rows
 

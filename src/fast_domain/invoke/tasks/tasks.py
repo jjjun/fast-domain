@@ -3,11 +3,18 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+from invoke.exceptions import Exit
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
 from fast_domain.invoke import task
+from fast_domain.invoke.health import (
+    DEFAULT_HEALTH_WINDOW_HOURS,
+    DEFAULT_STUCK_THRESHOLD_MINUTES,
+    format_task_log_triage,
+    get_task_log_triage_payload,
+)
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.registry import refresh_task_registry
 from fast_domain.invoke.remote_resources import RemoteResourceOwnershipService
@@ -88,7 +95,8 @@ def cleanup_task_logs(c, retention_days: int = None, include_running: bool = Fal
     return result
 
 
-def _get_declared_task_timeouts() -> dict[str, dict[str, float]]:
+def get_declared_task_timeouts() -> dict[str, dict[str, float]]:
+    """Return declared arq timeouts by task name and execution origin."""
     task_timeouts: dict[str, dict[str, float]] = {}
     for task_name, task_obj in resolve_invoke_tasks(
         package_names=fast_domain_config.get_arq_task_packages()
@@ -122,7 +130,7 @@ def reconcile_stale_task_logs(c):
         return {"enabled": False, "running_task_names": []}
 
     running_task_names = TaskLogManager.get_running_task_names(
-        task_timeouts=_get_declared_task_timeouts(),
+        task_timeouts=get_declared_task_timeouts(),
         stale_timeout_grace_seconds=(
             fast_domain_config.tasks.stale_task_timeout_grace_seconds
         ),
@@ -131,6 +139,51 @@ def reconcile_stale_task_logs(c):
         "enabled": True,
         "running_task_names": sorted(running_task_names),
     }
+
+
+@task(track=False)
+def task_log_triage(
+    c,
+    window_hours: float = DEFAULT_HEALTH_WINDOW_HOURS,
+    stuck_threshold_minutes: float = DEFAULT_STUCK_THRESHOLD_MINUTES,
+    json: bool = False,
+):
+    """Report Task Log Triage warnings and return a failing status when any exist."""
+    payload = get_task_log_triage_payload(
+        window_hours=window_hours,
+        stuck_threshold_minutes=stuck_threshold_minutes,
+    )
+    print(_format_json(payload) if json else format_task_log_triage(payload))
+    if any(item.get("warnings") for item in payload.get("items", [])):
+        raise Exit(code=1)
+    return payload
+
+
+@task(track=False)
+def list_remote_resources(c, json: bool = False):
+    """List active remote resource ownerships without recovery tokens."""
+    with get_reusable_sync_transaction() as session:
+        rows = RemoteResourceOwnershipService(session).list_active()
+    safe_rows = [
+        {key: value for key, value in row.items() if key != "token"}
+        for row in rows
+    ]
+    result = {"count": len(safe_rows), "items": safe_rows}
+    if json:
+        print(_format_json(result))
+    else:
+        print(f"Remote resources: {len(safe_rows)}")
+        for row in safe_rows:
+            print(
+                ", ".join(
+                    f"{key}={_format_json(row[key])}" for key in sorted(row)
+                )
+            )
+    return result
+
+
+def _format_json(value) -> str:
+    return json.dumps(value, indent=2, sort_keys=True)
 
 
 @task

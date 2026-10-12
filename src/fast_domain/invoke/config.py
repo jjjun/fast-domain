@@ -1,6 +1,8 @@
 """Invoke タスク統合の設定"""
 
+import importlib
 from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable
 
 
 @dataclass
@@ -11,6 +13,7 @@ class TaskConfig:
         enable: Invoke タスク機能を有効化（ルーター自動登録）
         task_packages: タスクパッケージ名（複数指定可能、repom discovery 使用）
                       例: "myapp.tasks" または ["myapp.tasks", "shared.tasks"]
+        triage_rule_hooks: Task Log Triage に追加する dotted callable paths
         namespace_name: 最上位の名前空間名（オプション）
         enable_tracking: タスクの実行状態を DB に記録するか（デフォルト: True）
         enable_message_logging: 標準出力/エラーを記録するか（デフォルト: True）
@@ -40,6 +43,7 @@ class TaskConfig:
     task_log_retention_days: int = field(default=30)
     enable_stale_task_reconciliation: bool = field(default=False)
     stale_task_timeout_grace_seconds: float = field(default=60.0)
+    triage_rule_hooks: list[str] = field(default_factory=list)
 
     def get_task_packages(self) -> list[str]:
         """タスクパッケージを取得（repom discovery 用）
@@ -53,3 +57,29 @@ class TaskConfig:
         from basekit.discovery import normalize_paths
 
         return normalize_paths(self.task_packages)
+
+
+def resolve_task_log_triage_rule_hooks(
+    hook_paths: Iterable[str],
+) -> list[Callable[[dict[str, Any], list[Any]], list[dict[str, Any]]]]:
+    """Resolve configured dotted paths and fail when a hook is invalid."""
+    hooks = []
+    for hook_path in hook_paths:
+        if not isinstance(hook_path, str) or "." not in hook_path:
+            raise RuntimeError(
+                f"Task Log Triage hook path must be a dotted callable path: {hook_path!r}"
+            )
+        module_path, _, attribute_path = hook_path.rpartition(".")
+        try:
+            target = importlib.import_module(module_path)
+            hook = getattr(target, attribute_path)
+        except (ImportError, AttributeError) as exc:
+            raise RuntimeError(
+                f"Could not resolve Task Log Triage hook {hook_path!r}"
+            ) from exc
+        if not callable(hook):
+            raise RuntimeError(
+                f"Task Log Triage hook {hook_path!r} is not callable"
+            )
+        hooks.append(hook)
+    return hooks

@@ -97,6 +97,13 @@ def create_app(
     config = _get_config()
     validate_enabled_extras(config)
     config.validate_http_security()
+
+    # Resolve project triage rule hooks here, not in Config.init(): config loads
+    # at import time, and a consumer hook module usually imports fast_domain
+    # itself, which would be a circular import during config initialization.
+    from fast_domain.invoke.config import resolve_task_log_triage_rule_hooks
+
+    resolve_task_log_triage_rule_hooks(config.tasks.triage_rule_hooks)
     resolved_docs_url = config.docs_url if docs_url is _CONFIG_DEFAULT else docs_url
     resolved_redoc_url = config.redoc_url if redoc_url is _CONFIG_DEFAULT else redoc_url
     resolved_openapi_url = (

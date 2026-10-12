@@ -2,12 +2,13 @@
 
 import json
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from fast_domain.invoke import remote_resources
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.models import RemoteResourceOwnership, TaskLog, TaskStatus
 from fast_domain.invoke.remote_resources import (
@@ -122,6 +123,138 @@ def _seed_held_ownership(engine, *, option_json, status="running"):
 def _ownership_status(engine):
     with Session(engine) as session:
         return session.scalar(select(RemoteResourceOwnership.status))
+
+
+def _seed_active_resource(
+    engine,
+    *,
+    resource_key,
+    owner_status="held",
+    task_log_status="running",
+    host_id="remote-host",
+    task_name="remote",
+    started_at=None,
+    origin=None,
+):
+    acquired_at = started_at or datetime.now(timezone.utc)
+    option_json = {"execution_origin": origin} if origin else {}
+    with Session(engine) as session, session.begin():
+        log = TaskLog(
+            task_name=task_name,
+            status=task_log_status,
+            option_json=option_json,
+            pid=456,
+            started_at=started_at,
+            created_at=acquired_at,
+        )
+        session.add(log)
+        session.flush()
+        session.add(
+            RemoteResourceOwnership(
+                resource_key=resource_key,
+                policy="remote_fail_closed",
+                status=owner_status,
+                token="recovery-secret",
+                host_id=host_id,
+                pid=456,
+                task_log_id=log.id,
+                acquired_at=acquired_at,
+                quarantine_reason="operator check" if owner_status == "quarantined" else "",
+            )
+        )
+
+
+def test_list_active_includes_held_and_quarantined_without_tokens(
+    monkeypatch, ownership_engine
+):
+    _seed_active_resource(ownership_engine, resource_key="held")
+    _seed_active_resource(
+        ownership_engine,
+        resource_key="quarantined",
+        owner_status="quarantined",
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.tasks.tasks.get_declared_task_timeouts", lambda: {}
+    )
+
+    with Session(ownership_engine) as session:
+        rows = RemoteResourceOwnershipService(session).list_active()
+        held_rows = RemoteResourceOwnershipService(session).list_active(
+            include_quarantined=False
+        )
+
+    assert [row["resource_key"] for row in rows] == ["held", "quarantined"]
+    assert [row["resource_key"] for row in held_rows] == ["held"]
+    assert all("token" not in row for row in rows)
+
+
+def test_list_active_reports_terminal_task_log(monkeypatch, ownership_engine):
+    _seed_active_resource(
+        ownership_engine,
+        resource_key="terminal",
+        task_log_status=TaskStatus.success.value,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.tasks.tasks.get_declared_task_timeouts", lambda: {}
+    )
+
+    with Session(ownership_engine) as session:
+        row = RemoteResourceOwnershipService(session).list_active()[0]
+
+    assert row["task_log_terminal"] is True
+    assert row["stale_reasons"] == ["task_log_terminal"]
+
+
+def test_list_active_reports_missing_same_host_process(monkeypatch, ownership_engine):
+    _seed_active_resource(
+        ownership_engine,
+        resource_key="missing-process",
+        host_id="local-host",
+    )
+    monkeypatch.setattr(remote_resources, "_host_id", lambda: "local-host")
+
+    def missing_process(pid):
+        raise remote_resources.psutil.NoSuchProcess(pid)
+
+    monkeypatch.setattr(
+        remote_resources.psutil,
+        "Process",
+        missing_process,
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.tasks.tasks.get_declared_task_timeouts", lambda: {}
+    )
+
+    with Session(ownership_engine) as session:
+        row = RemoteResourceOwnershipService(session).list_active()[0]
+
+    assert row["owner_process_missing"] is True
+    assert "owner_process_missing" in row["stale_reasons"]
+
+
+def test_list_active_reports_age_beyond_declared_origin_timeout(
+    monkeypatch, ownership_engine
+):
+    started_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    _seed_active_resource(
+        ownership_engine,
+        resource_key="overdue",
+        task_name="scheduled.task",
+        started_at=started_at,
+        origin="arq_cron",
+    )
+    monkeypatch.setattr(
+        "fast_domain.invoke.tasks.tasks.get_declared_task_timeouts",
+        lambda: {"scheduled.task": {"arq_cron": 60.0}},
+    )
+
+    with Session(ownership_engine) as session:
+        row = RemoteResourceOwnershipService(session).list_active()[0]
+
+    assert row["origin"] == "arq_cron"
+    assert row["timeout_seconds"] == 60.0
+    assert row["age_exceeded"] is True
+    assert "age_exceeded" in row["stale_reasons"]
 
 
 def test_remote_fail_closed_log_persists_resource_keys_without_tokens(

@@ -96,7 +96,7 @@ def test_reconcile_stale_task_logs_scans_when_enabled(monkeypatch):
         scan,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.tasks.tasks._get_declared_task_timeouts",
+        "fast_domain.invoke.tasks.tasks.get_declared_task_timeouts",
         lambda: {"active-task": 300.0},
     )
     monkeypatch.setattr(config.tasks, "enable_stale_task_reconciliation", True)

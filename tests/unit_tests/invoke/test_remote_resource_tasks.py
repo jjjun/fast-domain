@@ -64,3 +64,27 @@ def test_inspection_prints_ownership_json(monkeypatch, capsys, found):
         "resource_key": "browser-profile", "found": False,
     }
     assert json.loads(capsys.readouterr().out) == expected
+
+
+def test_remote_resource_listing_json_never_prints_tokens(monkeypatch, capsys):
+    session = MagicMock()
+    service = MagicMock()
+    service.list_active.return_value = [
+        {"resource_key": "browser-profile", "status": "held", "token": "secret"}
+    ]
+    factory = MagicMock(return_value=service)
+    monkeypatch.setattr(tasks, "RemoteResourceOwnershipService", factory)
+    monkeypatch.setattr(tasks, "get_reusable_sync_transaction", lambda: nullcontext(session))
+    program = Program(namespace=Collection(tasks.list_remote_resources))
+
+    program.run(["invoke", "list-remote-resources", "--json"])
+
+    factory.assert_called_once_with(session)
+    service.list_active.assert_called_once_with()
+    output = capsys.readouterr().out
+    assert "secret" not in output
+    assert "token" not in output
+    assert json.loads(output) == {
+        "count": 1,
+        "items": [{"resource_key": "browser-profile", "status": "held"}],
+    }

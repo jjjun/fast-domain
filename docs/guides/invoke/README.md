@@ -310,6 +310,31 @@ entries (some warning types add further fields):
 `get_task_log_triage_payload` / `build_task_log_triage` accept an
 `overdue_margin: timedelta` parameter to tune that margin.
 
+`format_task_log_triage(payload, *, verbose=False)` renders the payload for a
+terminal. It renders every warning field, including fields added by future
+rules. Compact mode keeps each task row on one line; verbose mode expands row
+fields onto separate lines.
+
+Project-specific rules can be added with `config.tasks.triage_rule_hooks`, a
+list of dotted callable paths. Each callable receives `(item, logs)` and must
+return a list of warning dictionaries containing `type` and `count`; returned
+warnings are appended after the built-in rules. Any warning makes the row's
+`ok` field false. Hook paths are resolved when `create_app()` builds the
+application and again before each triage run, so a missing or non-callable
+target stops app startup or the triage task. They are deliberately not
+resolved inside config initialization, which runs at import time.
+
+Run the triage task from Invoke:
+
+```bash
+uv run invoke tasks.task-log-triage --window-hours 24 --stuck-threshold-minutes 60
+uv run invoke tasks.task-log-triage --json
+```
+
+The task prints the rendered report by default or the JSON payload with
+`--json`. It exits with status 1 when any row has a warning, so cron and CI can
+gate on the result.
+
 Triage covers `api_enabled=True` tasks plus tasks with `track=True` and an
 `arq_cron` or `arq_random` schedule. Each row carries `api_enabled` so callers
 can tell whether the task can be run through the API. `GET /tasks` still lists
@@ -341,6 +366,29 @@ To reason about `arq_cron` cadence without copying private helpers, use:
   leaving timezone-aware values unchanged.
 
 All three are exported from `fast_domain.invoke.health`.
+
+`fast_domain.invoke.tasks.tasks.get_declared_task_timeouts()` is also public. It
+returns `dict[task_name, dict[origin, seconds]]`, where origin is `arq_job` or
+`arq_cron`; tasks without a positive declared timeout are omitted. Cron entries
+use the cron timeout, falling back to the task's arq job timeout when needed.
+
+## Remote Resource Ownership
+
+`RemoteResourceOwnershipService.list_active(*, include_quarantined=True)` lists
+held ownerships and, by default, quarantined ownerships. Each row includes
+stale diagnostics for a terminal TaskLog, a missing same-host owner process,
+and an age beyond the owning task's declared timeout for its execution origin.
+The service rows omit recovery tokens.
+
+Use the Invoke listing task for an operator-safe view:
+
+```bash
+uv run invoke tasks.list-remote-resources
+uv run invoke tasks.list-remote-resources --json
+```
+
+The listing includes held and quarantined records and never prints recovery
+tokens.
 
 ## Task Health
 
