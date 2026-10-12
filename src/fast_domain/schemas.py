@@ -102,14 +102,15 @@ class BulkOutcome(BaseModel, Generic[K]):
 
     key: K
     status: Literal["ok", "unchanged", "error"]
-    code: Literal["not_found", "validation_error", "conflict"] | None = None
+    code: str | None = None
     message: Optional[str] = None
+    row: Any | None = None
 
 
 class BulkResponse(BaseModel, Generic[K]):
     """Per-key outcomes and their summary counts for route responses."""
 
-    outcomes: List[BulkOutcome[K]]
+    results: List[BulkOutcome[K]]
     ok: int
     unchanged: int
     errors: int
@@ -117,7 +118,7 @@ class BulkResponse(BaseModel, Generic[K]):
     @classmethod
     def from_outcomes(cls, outcomes: List[BulkOutcome[K]]) -> "BulkResponse[K]":
         return cls(
-            outcomes=outcomes,
+            results=outcomes,
             ok=sum(outcome.status == "ok" for outcome in outcomes),
             unchanged=sum(outcome.status == "unchanged" for outcome in outcomes),
             errors=sum(outcome.status == "error" for outcome in outcomes),

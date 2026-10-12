@@ -7,11 +7,17 @@ from sqlalchemy.orm import Session
 
 from fast_domain.bulk import (
     UNCHANGED,
+    BulkKeyError,
     BulkResponse,
     run_bulk,
     run_bulk_async,
 )
-from fast_domain.exceptions import ConflictError, ResourceNotFoundError, ValidationError
+from fast_domain.exceptions import (
+    ConflictError,
+    DuplicateResourceError,
+    ResourceNotFoundError,
+    ValidationError,
+)
 
 
 def _values_table(metadata: MetaData) -> Table:
@@ -30,18 +36,27 @@ def _assert_outcomes(outcomes) -> None:
         ("error", "validation_error"),
         ("error", "conflict"),
         ("error", "conflict"),
+        ("error", "conflict"),
+        ("error", "project_rule"),
         ("ok", None),
     ]
     assert all("private details" not in (outcome.message or "") for outcome in outcomes)
     assert outcomes[2].message == "Resource was not found."
     assert outcomes[3].message == "Input validation failed."
     assert outcomes[4].message == "Operation conflicts with existing data or state."
+    assert outcomes[5].message == "Operation conflicts with existing data or state."
+    assert outcomes[6].message == "Operation conflicts with existing data or state."
+    assert outcomes[7].message == "Use the project-specific resolution."
+    assert all(outcome.row is None for outcome in outcomes if outcome.status == "error")
+    assert outcomes[0].row == {"key": "first"}
+    assert outcomes[1].row == {"key": "unchanged"}
+    assert outcomes[8].row is None
     response = BulkResponse.from_outcomes(outcomes)
     assert response.model_dump() == {
-        "outcomes": [outcome.model_dump() for outcome in outcomes],
+        "results": [outcome.model_dump() for outcome in outcomes],
         "ok": 2,
         "unchanged": 1,
-        "errors": 4,
+        "errors": 6,
     }
 
 
@@ -53,8 +68,11 @@ def test_run_bulk_isolates_each_key_and_redacts_errors() -> None:
 
     try:
         with Session(engine) as session:
+            processed_keys: list[str] = []
+            build_rows_calls: list[list[str]] = []
 
             def apply(key: str):
+                processed_keys.append(key)
                 if key == "unchanged":
                     session.execute(insert(values).values(value="rolled-back"))
                     return UNCHANGED
@@ -64,21 +82,53 @@ def test_run_bulk_isolates_each_key_and_redacts_errors() -> None:
                     raise ValidationError("private details: invalid")
                 if key == "conflict":
                     raise ConflictError("private details: conflict")
+                if key == "duplicate_resource":
+                    raise DuplicateResourceError("private details: duplicate")
                 if key == "duplicate":
                     session.execute(insert(values).values(value="first"))
                     return None
+                if key == "project_error":
+                    raise BulkKeyError("project_rule", "Use the project-specific resolution.")
                 session.execute(insert(values).values(value=key))
                 return None
 
+            def build_rows(keys: list[str]) -> dict[str, dict[str, str]]:
+                build_rows_calls.append(keys)
+                return {key: {"key": key} for key in ("first", "unchanged") if key in keys}
+
             outcomes = run_bulk(
                 session,
-                ["first", "unchanged", "missing", "invalid", "conflict", "duplicate", "last"],
+                [
+                    "first",
+                    "unchanged",
+                    "first",
+                    "missing",
+                    "invalid",
+                    "conflict",
+                    "duplicate_resource",
+                    "duplicate",
+                    "project_error",
+                    "last",
+                ],
                 apply,
+                build_rows=build_rows,
             )
 
             _assert_outcomes(outcomes)
+            assert processed_keys == [
+                "first",
+                "unchanged",
+                "missing",
+                "invalid",
+                "conflict",
+                "duplicate_resource",
+                "duplicate",
+                "project_error",
+                "last",
+            ]
+            assert build_rows_calls == [["first", "unchanged", "last"]]
             saved_values = session.scalars(select(values.c.value)).all()
-            assert set(saved_values) == {"first", "last"}
+            assert set(saved_values) == {"first", "rolled-back", "last"}
     finally:
         engine.dispose()
 
@@ -93,9 +143,13 @@ async def _apply_async(session: AsyncSession, values: Table, key: str):
         raise ValidationError("private details: invalid")
     if key == "conflict":
         raise ConflictError("private details: conflict")
+    if key == "duplicate_resource":
+        raise DuplicateResourceError("private details: duplicate")
     if key == "duplicate":
         await session.execute(insert(values).values(value="first"))
         return None
+    if key == "project_error":
+        raise BulkKeyError("project_rule", "Use the project-specific resolution.")
     await session.execute(insert(values).values(value=key))
     return None
 
@@ -110,15 +164,50 @@ async def test_run_bulk_async_matches_sync_savepoint_outcomes() -> None:
         async with engine.begin() as connection:
             await connection.run_sync(metadata.create_all)
         async with AsyncSession(engine) as session:
+            processed_keys: list[str] = []
+            build_rows_calls: list[list[str]] = []
+
+            async def apply(key: str):
+                processed_keys.append(key)
+                return await _apply_async(session, values, key)
+
+            def build_rows(keys: list[str]) -> dict[str, dict[str, str]]:
+                build_rows_calls.append(keys)
+                return {key: {"key": key} for key in ("first", "unchanged") if key in keys}
+
             outcomes = await run_bulk_async(
                 session,
-                ["first", "unchanged", "missing", "invalid", "conflict", "duplicate", "last"],
-                lambda key: _apply_async(session, values, key),
+                [
+                    "first",
+                    "unchanged",
+                    "first",
+                    "missing",
+                    "invalid",
+                    "conflict",
+                    "duplicate_resource",
+                    "duplicate",
+                    "project_error",
+                    "last",
+                ],
+                apply,
+                build_rows=build_rows,
             )
 
             _assert_outcomes(outcomes)
+            assert processed_keys == [
+                "first",
+                "unchanged",
+                "missing",
+                "invalid",
+                "conflict",
+                "duplicate_resource",
+                "duplicate",
+                "project_error",
+                "last",
+            ]
+            assert build_rows_calls == [["first", "unchanged", "last"]]
             result = await session.execute(select(values.c.value))
-            assert set(result.scalars().all()) == {"first", "last"}
+            assert set(result.scalars().all()) == {"first", "rolled-back", "last"}
     finally:
         await engine.dispose()
 
@@ -143,3 +232,28 @@ async def test_run_bulk_async_rejects_too_many_keys_before_work() -> None:
         await run_bulk_async(None, ["one", "two"], apply, max_keys=1)
 
     assert called == []
+
+
+def test_bulk_key_error_without_message_keeps_code_and_null_message() -> None:
+    error = BulkKeyError("invalid_state")
+    assert error.code == "invalid_state"
+    assert error.message is None
+    assert str(error) == "invalid_state"
+
+    engine = create_engine("sqlite://")
+    try:
+        with Session(engine) as session:
+
+            def apply(key: str):
+                raise error
+
+            (outcome,) = run_bulk(session, ["k"], apply)
+            assert outcome.model_dump() == {
+                "key": "k",
+                "status": "error",
+                "code": "invalid_state",
+                "message": None,
+                "row": None,
+            }
+    finally:
+        engine.dispose()

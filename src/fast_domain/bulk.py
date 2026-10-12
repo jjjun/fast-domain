@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any, Final, Literal, TypeVar
 
 from repom.exceptions import is_unique_violation
@@ -25,6 +25,15 @@ DEFAULT_MAX_KEYS = 1000
 UNCHANGED: Final = object()
 
 
+class BulkKeyError(Exception):
+    """An operation error whose public code and message are service-defined."""
+
+    def __init__(self, code: str, message: str | None = None) -> None:
+        super().__init__(code if message is None else message)
+        self.code = code
+        self.message = message
+
+
 def _materialize_keys(keys: Iterable[K], max_keys: int) -> list[K]:
     if not isinstance(max_keys, int) or isinstance(max_keys, bool) or max_keys < 0:
         raise ValidationError("max_keys must be a non-negative integer")
@@ -32,11 +41,14 @@ def _materialize_keys(keys: Iterable[K], max_keys: int) -> list[K]:
     materialized_keys = list(keys)
     if len(materialized_keys) > max_keys:
         raise ValidationError(f"Bulk operation accepts at most {max_keys} keys")
-    return materialized_keys
+    return list(dict.fromkeys(materialized_keys))
 
 
 def _error_outcome(key: K, error: Exception) -> BulkOutcome[K] | None:
-    if isinstance(error, ResourceNotFoundError):
+    if isinstance(error, BulkKeyError):
+        code = error.code
+        message = error.message
+    elif isinstance(error, ResourceNotFoundError):
         code = "not_found"
         message = "Resource was not found."
     elif isinstance(error, ValidationError):
@@ -64,12 +76,28 @@ def _success_outcome(key: K, result: Any) -> BulkOutcome[K]:
     return BulkOutcome(key=key, status=status)
 
 
+def _attach_rows(
+    outcomes: list[BulkOutcome[K]],
+    build_rows: Callable[[list[K]], Mapping[K, Any]] | None,
+) -> list[BulkOutcome[K]]:
+    if build_rows is None:
+        return outcomes
+
+    completed_keys = [outcome.key for outcome in outcomes if outcome.status != "error"]
+    rows = build_rows(completed_keys)
+    for outcome in outcomes:
+        if outcome.status != "error":
+            outcome.row = rows.get(outcome.key)
+    return outcomes
+
+
 def run_bulk(
     session: Session,
     keys: Iterable[K],
     fn: Callable[[K], T],
     *,
     max_keys: int = DEFAULT_MAX_KEYS,
+    build_rows: Callable[[list[K]], Mapping[K, Any]] | None = None,
 ) -> list[BulkOutcome[K]]:
     """Run a synchronous operation for each key in its own savepoint."""
     materialized_keys = _materialize_keys(keys, max_keys)
@@ -77,10 +105,8 @@ def run_bulk(
 
     for key in materialized_keys:
         try:
-            with session.begin_nested() as savepoint:
+            with session.begin_nested():
                 result = fn(key)
-                if result is UNCHANGED:
-                    savepoint.rollback()
         except Exception as exc:
             outcome = _error_outcome(key, exc)
             if outcome is None:
@@ -89,7 +115,7 @@ def run_bulk(
         else:
             outcomes.append(_success_outcome(key, result))
 
-    return outcomes
+    return _attach_rows(outcomes, build_rows)
 
 
 async def run_bulk_async(
@@ -98,6 +124,7 @@ async def run_bulk_async(
     fn: Callable[[K], Awaitable[T]],
     *,
     max_keys: int = DEFAULT_MAX_KEYS,
+    build_rows: Callable[[list[K]], Mapping[K, Any]] | None = None,
 ) -> list[BulkOutcome[K]]:
     """Run an asynchronous operation for each key in its own savepoint."""
     materialized_keys = _materialize_keys(keys, max_keys)
@@ -105,10 +132,8 @@ async def run_bulk_async(
 
     for key in materialized_keys:
         try:
-            async with session.begin_nested() as savepoint:
+            async with session.begin_nested():
                 result = await fn(key)
-                if result is UNCHANGED:
-                    await savepoint.rollback()
         except Exception as exc:
             outcome = _error_outcome(key, exc)
             if outcome is None:
@@ -117,10 +142,11 @@ async def run_bulk_async(
         else:
             outcomes.append(_success_outcome(key, result))
 
-    return outcomes
+    return _attach_rows(outcomes, build_rows)
 
 
 __all__ = [
+    "BulkKeyError",
     "BulkOutcome",
     "BulkResponse",
     "DEFAULT_MAX_KEYS",

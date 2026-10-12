@@ -372,23 +372,29 @@ Pydantic は先頭アンダースコアのフィールド名を拒否するた�
 
 ## Bulk operations
 
-`fast_domain.bulk` の `run_bulk()` と `run_bulk_async()` は、キーごとに
-SAVEPOINT を作成して処理します。`UNCHANGED` を返すとそのキーの変更を破棄し、
-`BulkOutcome` を返します。既定の上限は `DEFAULT_MAX_KEYS` (1000) です。
-上限を超える入力は処理開始前に `ValidationError` になります。
+`fast_domain.bulk` の `run_bulk()` と `run_bulk_async()` は、キーを最初に現れた順で
+重複排除し、キーごとに SAVEPOINT を作成して処理します。`UNCHANGED` を返しても
+SAVEPOINT は維持され、処理中の書き込みは呼び出し元のトランザクションに残ります。
+既定の上限は `DEFAULT_MAX_KEYS` (1000) です。上限を超える入力は処理開始前に
+`ValidationError` になります。
 
 ```python
-from fast_domain.bulk import run_bulk
+from fast_domain.bulk import BulkKeyError, run_bulk
 from fast_domain.schemas import BulkResponse
 
-outcomes = run_bulk(session, keys, update_one)
-response = BulkResponse.from_outcomes(outcomes)
+results = run_bulk(session, keys, update_one, build_rows=load_rows)
+response = BulkResponse.from_outcomes(results)
 ```
 
 `ResourceNotFoundError`、`ValidationError`、`ConflictError`、
 `DuplicateResourceError`、一意制約違反は、それぞれ `not_found`,
 `validation_error`, `conflict` のエラーコードになります。レスポンスのメッセージは
-固定文で、例外の詳細は含みません。これら以外の例外は呼び出し元へ送出されます。
+固定文で、例外の詳細は含みません。サービス固有の公開エラーには
+`BulkKeyError(code, message)` を使うと、指定したコードとメッセージがそのまま返ります。
+これら以外の例外は呼び出し元へ送出されます。`build_rows` はエラー以外のキーを
+処理順に一度だけ受け取り、その戻り値の対応行を各結果の `row` に設定します。
+見つからないキーやエラー結果の `row` は `None` です。レスポンス配列のフィールド名は
+`results` です。
 
 ## Public imports
 
