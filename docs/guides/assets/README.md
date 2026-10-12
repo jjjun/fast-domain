@@ -261,6 +261,21 @@ the same identity already exists. Source normalization runs before the identity
 lookup, so omitting `source` or passing blank whitespace is rejected in either
 case.
 
+### Creation Helper Selection
+
+| Use case | Helper |
+|-----------|--------|
+| Route multipart upload | `POST /assets/audios`, `/assets/videos`, or `/assets/images` |
+| Synchronous image ingestion | `SyncAssetIngestionService.create_or_link_image_from_bytes` or `create_or_link_image_from_url` |
+| Synchronous YouTube metadata batch | `AssetCreateService.get_or_create_youtube_assets` |
+| Synchronous audio bytes | `AssetCreateService.create_audio_asset_from_bytes` |
+
+The synchronous YouTube helpers require already-fetched metadata, and the
+batch helper accepts an iterable of mappings with the same keyword fields as
+`get_or_create_youtube_asset_sync`. The synchronous helpers flush rows but do
+not commit; callers own the transaction. The audio helper accepts an optional
+synchronous dispatcher callback for verification enqueueing.
+
 ### create-or-link Behavior
 
 When an asset with the same identity already exists, the existing record is returned as-is.

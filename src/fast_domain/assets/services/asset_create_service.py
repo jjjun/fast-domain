@@ -1,3 +1,5 @@
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -13,6 +15,7 @@ from fast_domain.assets.models.asset_item import (
     AssetVerificationStatus,
     AssetVisibility,
 )
+from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
 from fast_domain.assets.models.asset_item_youtube import (
     AssetItemYoutubeModel,
@@ -27,7 +30,10 @@ from fast_domain.assets.services.asset_title_service import AssetTitleService
 from fast_domain.assets.services.asset_verification_dispatcher import (
     AssetVerificationDispatcher,
 )
+from fast_domain.assets.services.audio_validation import validate_audio_asset_upload
+from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.strategies import StrategyFactory
+from fast_domain.assets.strategies.audio_strategy import AudioStrategy
 from fast_domain.assets.strategies.image_strategy import ImageStrategy
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.video_strategy import VideoStrategy
@@ -43,7 +49,7 @@ from fast_domain.files import file_upload_service
 
 
 class AssetCreateService:
-    """Async creation service for generic asset types."""
+    """Create generic assets through async routes and sync consumer helpers."""
 
     def __init__(self, session: Optional[AsyncSession] = None):
         self.session = session
@@ -207,6 +213,143 @@ class AssetCreateService:
         session.flush()
         return asset, metadata
 
+    def get_or_create_youtube_asset_sync(
+        self,
+        session: Session,
+        *,
+        video_url: str | None = None,
+        video_id: str | None = None,
+        source: str,
+        title: str | None = None,
+        note: str = "",
+        meta_extra: dict[str, Any] | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        download_requested: bool | None = None,
+        download_mode: YoutubeDownloadMode | None = None,
+        metadata: dict[str, Any],
+    ) -> tuple[AssetItemModel, bool]:
+        """Get or create a YouTube asset from already-fetched metadata."""
+        source = normalize_asset_source(source)
+        metadata = self._normalize_sync_youtube_metadata(
+            metadata,
+            video_url=video_url,
+            video_id=video_id,
+        )
+        identity_type, identity_key = AssetIdentityService.build_youtube_identity(
+            metadata["video_id"]
+        )
+        existing = AssetIdentityService.find_existing_asset(
+            session,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            type=AssetType.YOUTUBE,
+        )
+        if existing is not None:
+            return existing, False
+
+        asset = self._build_youtube_asset(
+            identity_type=identity_type,
+            identity_key=identity_key,
+            metadata=metadata,
+            title=title,
+            note=note,
+            meta_extra=meta_extra,
+            visibility=visibility,
+            source=source,
+            download_requested=download_requested,
+            download_mode=download_mode,
+        )
+        session.add(asset)
+        session.flush()
+        return asset, True
+
+    def get_or_create_youtube_assets(
+        self,
+        session: Session,
+        items: Iterable[Mapping[str, Any]],
+    ) -> list[tuple[AssetItemModel, bool]]:
+        """Get or create YouTube assets for metadata keyword mappings.
+
+        Each item accepts the keyword fields of
+        ``get_or_create_youtube_asset_sync``. ``metadata`` and ``source`` are
+        required. New assets are flushed together once before returning.
+        """
+        prepared_items: list[dict[str, Any]] = []
+        for item in items:
+            metadata = item.get("metadata")
+            if not isinstance(metadata, dict):
+                raise ValidationError("YouTube metadata is required")
+            normalized_metadata = self._normalize_sync_youtube_metadata(
+                metadata,
+                video_url=item.get("video_url"),
+                video_id=item.get("video_id"),
+            )
+            prepared_items.append(
+                {
+                    "metadata": normalized_metadata,
+                    "source": normalize_asset_source(item.get("source")),
+                    "title": item.get("title"),
+                    "note": item.get("note", ""),
+                    "meta_extra": item.get("meta_extra"),
+                    "visibility": item.get(
+                        "visibility", AssetVisibility.AUTHENTICATED
+                    ),
+                    "download_requested": item.get("download_requested"),
+                    "download_mode": item.get("download_mode"),
+                }
+            )
+
+        existing_by_video_id: dict[str, AssetItemModel | None] = {}
+        for item in prepared_items:
+            video_id = item["metadata"]["video_id"]
+            if video_id in existing_by_video_id:
+                continue
+            identity_type, identity_key = AssetIdentityService.build_youtube_identity(
+                video_id
+            )
+            existing_by_video_id[video_id] = AssetIdentityService.find_existing_asset(
+                session,
+                identity_type=identity_type,
+                identity_key=identity_key,
+                type=AssetType.YOUTUBE,
+            )
+
+        assets_by_video_id: dict[str, AssetItemModel] = {}
+        outcomes: list[tuple[AssetItemModel, bool]] = []
+        for item in prepared_items:
+            video_id = item["metadata"]["video_id"]
+            if video_id in assets_by_video_id:
+                outcomes.append((assets_by_video_id[video_id], False))
+                continue
+
+            existing = existing_by_video_id[video_id]
+            if existing is not None:
+                assets_by_video_id[video_id] = existing
+                outcomes.append((existing, False))
+                continue
+
+            identity_type, identity_key = AssetIdentityService.build_youtube_identity(
+                video_id
+            )
+            asset = self._build_youtube_asset(
+                identity_type=identity_type,
+                identity_key=identity_key,
+                metadata=item["metadata"],
+                title=item["title"],
+                note=item["note"],
+                meta_extra=item["meta_extra"],
+                visibility=item["visibility"],
+                source=item["source"],
+                download_requested=item["download_requested"],
+                download_mode=item["download_mode"],
+            )
+            session.add(asset)
+            assets_by_video_id[video_id] = asset
+            outcomes.append((asset, True))
+
+        session.flush()
+        return outcomes
+
     async def get_or_create_link_asset(
         self,
         session: Session,
@@ -311,6 +454,67 @@ class AssetCreateService:
         )
         return normalized_metadata
 
+    @staticmethod
+    def _normalize_sync_youtube_metadata(
+        metadata: dict[str, Any] | None,
+        *,
+        video_url: str | None,
+        video_id: str | None,
+    ) -> dict[str, Any]:
+        if not isinstance(metadata, dict):
+            raise ValidationError("YouTube metadata is required")
+        return AssetCreateService._normalize_prefetched_youtube_metadata(
+            metadata,
+            video_url=video_url,
+            video_id=video_id,
+        )
+
+    @staticmethod
+    def _build_youtube_asset(
+        *,
+        identity_type: str,
+        identity_key: str,
+        metadata: dict[str, Any],
+        title: str | None,
+        note: str,
+        meta_extra: dict[str, Any] | None,
+        visibility: AssetVisibility,
+        source: str,
+        download_requested: bool | None,
+        download_mode: YoutubeDownloadMode | None,
+    ) -> AssetItemModel:
+        video_id = metadata["video_id"]
+        resolved_title = (title or metadata.get("title") or "").strip()
+        if not resolved_title:
+            resolved_title = f"YouTube Video: {video_id}"
+
+        asset = AssetItemModel(
+            title=resolved_title,
+            type=AssetType.YOUTUBE,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta=dict(meta_extra or {}),
+            storage_path="",
+            size_bytes=0,
+            note=note,
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            visibility=visibility,
+            source=source,
+        )
+        youtube_data: dict[str, Any] = {
+            "video_id": video_id,
+            "youtube_url": metadata["youtube_url"],
+            "channel_name": metadata.get("channel_name", ""),
+            "duration_ms": metadata.get("duration_ms", 0),
+            "thumbnail_url": metadata.get("thumbnail_url", ""),
+        }
+        if download_requested is not None:
+            youtube_data["download_requested"] = download_requested
+        if download_mode is not None:
+            youtube_data["download_mode"] = download_mode
+        asset.youtube = AssetItemYoutubeModel(**youtube_data)
+        return asset
+
     async def get_or_create_uploaded_image_asset(
         self,
         session: Session,
@@ -409,11 +613,11 @@ class AssetCreateService:
         source = normalize_asset_source(source)
         allowed_extensions = None
         allowed_mime_types = None
+        upload_validator = None
         if asset_type == AssetType.IMAGE:
             allowed_extensions = fast_domain_config.assets.image_allowed_extensions
         elif asset_type == AssetType.AUDIO:
-            allowed_extensions = fast_domain_config.assets.audio_allowed_extensions
-            allowed_mime_types = {"audio/mpeg", "audio/wav", "audio/ogg"}
+            upload_validator = validate_audio_asset_upload
 
         staged = await file_upload_service.stage_upload(
             file,
@@ -421,6 +625,7 @@ class AssetCreateService:
             group=group,
             allowed_extensions=allowed_extensions,
             allowed_mime_types=allowed_mime_types,
+            upload_validator=upload_validator,
         )
         file_path = None
         try:
@@ -474,6 +679,93 @@ class AssetCreateService:
             )
         finally:
             await file_upload_service.discard_staged_upload(staged)
+
+    def create_audio_asset_from_bytes(
+        self,
+        session: Session,
+        *,
+        content: bytes,
+        filename: str,
+        content_type: str | None,
+        source: str,
+        group: str | None = None,
+        title: str | None = None,
+        note: str = "",
+        metadata: dict[str, Any] | None = None,
+        duration_ms: int | None = None,
+        visibility: AssetVisibility = AssetVisibility.AUTHENTICATED,
+        dispatcher: Callable[[AssetItemModel], Any] | None = None,
+    ) -> AssetItemModel:
+        """Create a pending audio asset from validated bytes without committing."""
+        if not content:
+            raise ValidationError("content is required")
+        if not filename or not filename.strip():
+            raise ValidationError("filename is required")
+
+        clean_filename = filename.strip()
+        source = normalize_asset_source(source)
+        validate_audio_asset_upload(
+            filename=clean_filename,
+            content_type=content_type,
+            data=content,
+        )
+        identity_type, identity_key = AssetIdentityService.build_file_identity_from_bytes(
+            content
+        )
+        AssetIdentityService.ensure_unique_identity_in_session(
+            session,
+            AssetItemModel,
+            identity_type,
+            identity_key,
+        )
+
+        resolved_title = (title or "").strip() or Path(clean_filename).stem.strip()
+        if not resolved_title:
+            resolved_title = "Uploaded Audio"
+        resolved_duration_ms = 0 if duration_ms is None else duration_ms
+        try:
+            AudioStrategy().validate_create(
+                {"title": resolved_title, "duration_ms": resolved_duration_ms}
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+        normalized_group = fast_domain_config.files.normalize_group(group)
+        upload_root = file_upload_service.get_base_upload_dir()
+        storage_path, size_bytes = save_or_overwrite_asset_file(
+            existing_path=None,
+            upload_root=upload_root,
+            group=normalized_group,
+            filename=clean_filename,
+            content=content,
+        )
+        asset = AssetItemModel(
+            title=resolved_title,
+            type=AssetType.AUDIO,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta=dict(metadata or {}),
+            storage_path=storage_path,
+            size_bytes=size_bytes,
+            note=note,
+            verification_status=AssetVerificationStatus.PENDING,
+            visibility=visibility,
+            source=source,
+        )
+        asset.audio = AssetItemAudioModel(duration_ms=resolved_duration_ms)
+        try:
+            # A SAVEPOINT keeps the caller's transaction usable when the flush
+            # fails (for example an identity race); only this asset is undone.
+            with session.begin_nested():
+                session.add(asset)
+                session.flush()
+        except Exception:
+            file_upload_service.delete_file(storage_path)
+            raise
+
+        if dispatcher is not None:
+            dispatcher(asset)
+        return asset
 
     @staticmethod
     async def _get_or_create_uploaded_file_asset(

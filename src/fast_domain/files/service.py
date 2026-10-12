@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import os
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -221,9 +222,17 @@ class FileUploadService:
         max_size: int | None = None,
         allowed_extensions: set[str] | None = None,
         allowed_mime_types: set[str] | None = None,
+        upload_validator: Callable[..., None] | None = None,
     ) -> StagedUpload:
         """Read an upload once into a bounded temporary file and hash it."""
-        self.validate_file(file, allowed_extensions=allowed_extensions)
+        if upload_validator is None:
+            self.validate_file(file, allowed_extensions=allowed_extensions)
+        else:
+            upload_validator(
+                filename=file.filename,
+                content_type=getattr(file, "content_type", None),
+                data=None,
+            )
         normalized_kind = self.settings.normalize_upload_kind(upload_kind)
         normalized_group = self.settings.normalize_group(group)
         limit = self.settings.max_file_size if max_size is None else max_size
@@ -242,14 +251,21 @@ class FileUploadService:
                     header += chunk[: 4096 - len(header)]
                 hasher.update(chunk)
                 await asyncio.to_thread(_write_chunk, staged_path, chunk)
-            self.validate_file_content(
-                filename=file.filename,
-                content_type=getattr(file, "content_type", None),
-                data=header,
-            )
-            detected_mime = self.detect_mime_from_header(header)
-            if allowed_mime_types is not None and detected_mime not in allowed_mime_types:
-                raise InvalidMimeTypeError(detected_mime or "application/octet-stream")
+            if upload_validator is None:
+                self.validate_file_content(
+                    filename=file.filename,
+                    content_type=getattr(file, "content_type", None),
+                    data=header,
+                )
+                detected_mime = self.detect_mime_from_header(header)
+                if allowed_mime_types is not None and detected_mime not in allowed_mime_types:
+                    raise InvalidMimeTypeError(detected_mime or "application/octet-stream")
+            else:
+                upload_validator(
+                    filename=file.filename,
+                    content_type=getattr(file, "content_type", None),
+                    data=header,
+                )
             return StagedUpload(
                 path=staged_path,
                 filename=file.filename,
