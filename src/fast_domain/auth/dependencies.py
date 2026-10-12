@@ -17,6 +17,7 @@ from fast_domain.auth.backend import (
     get_current_active_user_for,
     get_current_optional_user_for,
 )
+from fast_domain.auth.capabilities import get_capability, normalize_capability_name
 from fast_domain.auth.models import User, UserRole
 from fast_domain.auth.normalization import normalize_role, normalize_tenant
 
@@ -93,6 +94,33 @@ def require_tenant(tenant: str):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="TENANT_MISMATCH",
+            )
+        return user
+
+    return _get_user
+
+
+def require_capability(tenant: str, name: str):
+    """Require a tenant user to have a true per-user capability."""
+    normalized_tenant = normalize_tenant(tenant)
+    capability_name = normalize_capability_name(name)
+    tenant_dependency = require_tenant(normalized_tenant)
+
+    async def _get_user(
+        request: Request,
+        user: User = Depends(tenant_dependency),
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> User:
+        cache = request.scope.setdefault("state", {}).setdefault(
+            "_fast_domain_auth_capability_cache", {}
+        )
+        cache_key = (user.id, capability_name)
+        if cache_key not in cache:
+            cache[cache_key] = await get_capability(session, user.id, capability_name)
+        if not cache[cache_key]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="CAPABILITY_REQUIRED",
             )
         return user
 

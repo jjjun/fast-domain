@@ -10,7 +10,15 @@ from typing import Optional
 from fastapi_users_db_sqlalchemy import SQLAlchemyBaseUserTable
 from repom.custom_types import UTCDateTime
 from repom.database import Base as RepomBase
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from fast_domain.auth.roles import role_satisfies
@@ -65,6 +73,12 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         lazy="raise",
         cascade="all, delete-orphan",
     )
+    capabilities: Mapped[list["UserCapability"]] = relationship(
+        "fast_domain.auth.models.UserCapability",
+        back_populates="user",
+        lazy="raise",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         return (
@@ -77,6 +91,44 @@ class User(RepomBase, SQLAlchemyBaseUserTable[int]):
         if isinstance(required_role, UserRole):
             required_role = required_role.value
         return role_satisfies(self.role, required_role)
+
+
+class UserCapability(RepomBase):
+    """Boolean capability assigned to an individual authentication user."""
+
+    __tablename__ = "auth_user_capabilities"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "name",
+            name="uq_auth_user_capabilities_user_id_name",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("auth_users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(length=64), nullable=False)
+    value: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+    user: Mapped[User] = relationship(User, back_populates="capabilities")
 
 
 def revoke_user_tokens(user: User) -> None:

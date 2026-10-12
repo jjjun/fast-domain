@@ -292,6 +292,21 @@ class AdminUserUpdate(BaseModel):
     )
 
 
+class CapabilityValueUpdate(BaseModel):
+    """Admin request payload for assigning a capability value."""
+
+    value: bool = Field(..., description="Whether the user has the capability.")
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CapabilityRead(BaseModel):
+    """Capability name and value returned by the admin API."""
+
+    name: str
+    value: bool
+
+
 class ProfileResponse(UserIdentityProfile):
     """Profile response schema."""
 

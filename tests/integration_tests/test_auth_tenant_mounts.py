@@ -10,6 +10,7 @@ from fast_domain.auth.config import GoogleSignupProfile, TenantMount
 from fast_domain.auth.dependencies import (
     get_optional_user_any_mount,
     require_admin,
+    require_capability,
     require_tenant,
 )
 from fast_domain.auth.google import GoogleIdentity
@@ -32,6 +33,12 @@ def _two_mount_app() -> FastAPI:
 
     @router.get("/protected/b")
     async def protected_b(user: User = Depends(require_tenant("b"))):
+        return {"user_id": user.id, "tenant": user.tenant}
+
+    @router.get("/protected/capability/b")
+    async def protected_capability_b(
+        user: User = Depends(require_capability("b", "sync_access")),
+    ):
         return {"user_id": user.id, "tenant": user.tenant}
 
     @router.get("/protected/admin")
@@ -103,6 +110,80 @@ def test_token_from_mount_a_is_rejected_by_other_mounts(auth_client_factory, tes
 
     admin_route = authenticated_request(client, "GET", "/protected/admin", a_auth["access_token"])
     assert admin_route.status_code == 401
+
+
+def test_require_capability_composes_tenant_auth_with_capability_value(
+    auth_client_factory, test_config
+):
+    client = _two_mount_client(auth_client_factory, test_config)
+    admin_auth = create_test_user_with_role(
+        client,
+        email="capability-platform-admin@example.com",
+        role="admin",
+    )
+    b_auth = create_test_user_with_role(
+        client,
+        email="capability-tenant-b@example.com",
+        tenant="b",
+    )
+    client.cookies.clear()
+
+    missing = authenticated_request(
+        client,
+        "GET",
+        "/protected/capability/b",
+        b_auth["access_token"],
+    )
+    assert missing.status_code == 403
+    assert missing.json()["detail"] == "CAPABILITY_REQUIRED"
+
+    disabled = authenticated_request(
+        client,
+        "PUT",
+        f"/auth/admin/users/{b_auth['user']['id']}/capabilities/sync_access?tenant=b",
+        admin_auth["access_token"],
+        json={"value": False},
+    )
+    assert disabled.status_code == 200
+    denied = authenticated_request(
+        client,
+        "GET",
+        "/protected/capability/b",
+        b_auth["access_token"],
+    )
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "CAPABILITY_REQUIRED"
+
+    enabled = authenticated_request(
+        client,
+        "PUT",
+        f"/auth/admin/users/{b_auth['user']['id']}/capabilities/sync_access?tenant=b",
+        admin_auth["access_token"],
+        json={"value": True},
+    )
+    assert enabled.status_code == 200
+
+    allowed = authenticated_request(
+        client,
+        "GET",
+        "/protected/capability/b",
+        b_auth["access_token"],
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()["tenant"] == "b"
+
+    a_auth = create_test_user_with_role(
+        client,
+        email="capability-tenant-a@example.com",
+        tenant="a",
+    )
+    wrong_tenant = authenticated_request(
+        client,
+        "GET",
+        "/protected/capability/b",
+        a_auth["access_token"],
+    )
+    assert wrong_tenant.status_code == 401
 
 
 async def test_logout_all_rejects_token_from_another_tenant_mount(

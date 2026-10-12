@@ -130,8 +130,12 @@ The admin API is intentionally asymmetric: `POST|GET|PATCH|DELETE
 default tenant; tenant surfaces have no admins. The admin API takes the target
 tenant as an explicit request parameter (`POST /auth/admin/users` requires
 `tenant` in the body; `GET /auth/admin/users` accepts an optional `tenant`
-query filter) rather than being mounted per tenant. JWKS is mounted once,
-independent of any tenant mount.
+query filter) rather than being mounted per tenant. `PUT
+/auth/admin/users/{user_id}/capabilities/{name}` accepts an optional `tenant`
+query parameter and returns `409 CAPABILITY_TENANT_MISMATCH` if it does not
+match the target user's tenant. `GET /auth/admin/users?capability=<name>` lists
+only users whose named capability is true. JWKS is mounted once, independent
+of any tenant mount.
 
 ## Admin Scope
 
@@ -221,6 +225,27 @@ editor_only = require_tenant_role("tokinuri", "editor")
 
 Unlike `require_any_role`, `include_admin` defaults to `False` here, because
 tenant surfaces have no admins — admin is a default-mount-only role.
+
+`require_capability(tenant, name)` also composes with `require_tenant(tenant)`
+and permits the request only when that user's capability is true. Capability
+names are lowercase slugs of 1 to 64 characters using `a-z`, `0-9`, `_`, or
+`-`. A missing or false value raises `403 CAPABILITY_REQUIRED`. The lookup is
+cached only in the current request, so changes are visible to the next request:
+
+```python
+from fastapi import APIRouter, Depends
+
+from fast_domain.auth.dependencies import require_capability
+from fast_domain.auth.models import User
+
+require_sync_access = require_capability("tokinuri", "sync_access")
+router = APIRouter()
+
+
+@router.post("/tokinuri/sync")
+async def sync_data(user: User = Depends(require_sync_access)):
+    return {"user_id": user.id}
+```
 
 `get_optional_user_for(tenant)` is the tenant-scoped counterpart of
 `get_optional_user`: it wraps `backend.get_current_optional_user_for(tenant)`

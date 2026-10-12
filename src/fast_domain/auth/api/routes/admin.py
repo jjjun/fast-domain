@@ -5,16 +5,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from repom.database import get_async_db_session
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth.capabilities import normalize_capability_name, set_capability
 from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.deletion import UserDeletionVetoed, delete_user
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.manager import get_user_manager_for
-from fast_domain.auth.models import User
+from fast_domain.auth.models import User, UserCapability
 from fast_domain.auth.normalization import (
     is_admin_equivalent_role,
     normalize_avatar_url,
@@ -26,6 +27,8 @@ from fast_domain.auth.normalization import (
 from fast_domain.auth.schemas import (
     AdminUserCreate,
     AdminUserUpdate,
+    CapabilityRead,
+    CapabilityValueUpdate,
     ErrorResponse,
     ManagedUserRead,
     UserCreate,
@@ -96,14 +99,14 @@ def create_admin_router() -> APIRouter:
         response_model=list[ManagedUserRead],
         status_code=status.HTTP_200_OK,
         responses={
-            400: {"model": ErrorResponse, "description": "Invalid tenant filter"},
+            400: {"model": ErrorResponse, "description": "Invalid tenant or capability filter"},
             401: {"model": ErrorResponse, "description": "Not authenticated"},
             403: {"model": ErrorResponse, "description": "Admin role required"},
         },
         summary="List users as admin",
         description=(
             "Returns users ordered by id. Admin only. Use limit/offset for pagination. "
-            "Optional tenant filter; omitted returns users from every tenant."
+            "Optional tenant and capability filters; omitted returns users from every tenant."
         ),
     )
     async def admin_list_users(
@@ -117,6 +120,12 @@ def create_admin_router() -> APIRouter:
             max_length=50,
             description="Filter by tenant. Omitted returns users from every tenant.",
         ),
+        capability: str | None = Query(
+            default=None,
+            min_length=1,
+            max_length=64,
+            description="Filter to users with this capability set to true.",
+        ),
     ) -> list[ManagedUserRead]:
         statement = select(User)
         if tenant is not None:
@@ -125,10 +134,94 @@ def create_admin_router() -> APIRouter:
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             statement = statement.where(User.tenant == normalized_tenant)
+        if capability is not None:
+            try:
+                capability_name = normalize_capability_name(capability)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="INVALID_CAPABILITY_NAME") from exc
+            capability_users = select(UserCapability.id).where(
+                UserCapability.user_id == User.id,
+                UserCapability.name == capability_name,
+                UserCapability.value.is_(True),
+            )
+            statement = statement.where(capability_users.exists())
         statement = statement.order_by(User.id.asc()).limit(limit).offset(offset)
         result = await session.execute(statement)
         users = result.scalars().all()
         return [to_managed_user_read(user) for user in users]
+
+    @router.put(
+        "/admin/users/{user_id}/capabilities/{name}",
+        response_model=CapabilityRead,
+        status_code=status.HTTP_200_OK,
+        responses={
+            400: {"model": ErrorResponse, "description": "Invalid capability name or tenant"},
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+            404: {"model": ErrorResponse, "description": "User not found"},
+            409: {"model": ErrorResponse, "description": "Target user belongs to another tenant"},
+        },
+        summary="Set user capability as admin",
+        description="Sets or updates a per-user boolean capability. Admin only.",
+    )
+    async def admin_set_user_capability(
+        user_id: int,
+        name: str,
+        payload: CapabilityValueUpdate,
+        _: User = Depends(require_admin),
+        session: AsyncSession = Depends(get_async_db_session),
+        tenant: str | None = Query(default=None, min_length=1, max_length=50),
+    ) -> CapabilityRead:
+        try:
+            capability_name = normalize_capability_name(name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="INVALID_CAPABILITY_NAME") from exc
+
+        result = await session.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
+        if tenant is not None:
+            try:
+                normalized_tenant = normalize_tenant(tenant)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="INVALID_TENANT") from exc
+            if normalize_tenant(user.tenant) != normalized_tenant:
+                raise HTTPException(status_code=409, detail="CAPABILITY_TENANT_MISMATCH")
+
+        await set_capability(session, user_id, capability_name, payload.value)
+        await session.commit()
+        return CapabilityRead(name=capability_name, value=payload.value)
+
+    @router.delete(
+        "/admin/users/{user_id}/capabilities/{name}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        responses={
+            400: {"model": ErrorResponse, "description": "Invalid capability name"},
+            401: {"model": ErrorResponse, "description": "Not authenticated"},
+            403: {"model": ErrorResponse, "description": "Admin role required"},
+        },
+        summary="Delete user capability as admin",
+        description="Deletes a per-user capability. Repeated deletes are safe. Admin only.",
+    )
+    async def admin_delete_user_capability(
+        user_id: int,
+        name: str,
+        _: User = Depends(require_admin),
+        session: AsyncSession = Depends(get_async_db_session),
+    ) -> Response:
+        try:
+            capability_name = normalize_capability_name(name)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="INVALID_CAPABILITY_NAME") from exc
+        await session.execute(
+            delete(UserCapability).where(
+                UserCapability.user_id == user_id,
+                UserCapability.name == capability_name,
+            )
+        )
+        await session.commit()
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.patch(
         "/admin/users/{user_id}",

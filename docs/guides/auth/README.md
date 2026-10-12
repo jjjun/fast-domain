@@ -9,7 +9,8 @@
   (structured production-safety checks)
 - backend: `src/fast_domain/auth/backend.py` (per-mount registry, JWT strategy
   cache, cookie helpers)
-- dependencies: `src/fast_domain/auth/dependencies.py`; role hierarchy in `roles.py`
+- dependencies: `src/fast_domain/auth/dependencies.py`; role hierarchy in
+  `roles.py`, capability persistence in `capabilities.py`
 - manager and user database: `src/fast_domain/auth/manager.py`
 - API: `src/fast_domain/auth/api/routes/`; Google identity resolution and
   provisioning in `google_signin.py`, token verification in `google.py`
@@ -42,6 +43,8 @@ Main endpoints:
 - `GET /auth/admin/users`
 - `PATCH /auth/admin/users/{user_id}`
 - `DELETE /auth/admin/users/{user_id}`
+- `PUT /auth/admin/users/{user_id}/capabilities/{name}`
+- `DELETE /auth/admin/users/{user_id}/capabilities/{name}`
 - `DELETE /auth/me` (mounted only when
   `config.auth.allow_self_deletion=True`)
 
@@ -51,13 +54,22 @@ rotates the user's `token_version`, and revokes every outstanding token for
 that user across all devices, including the token used to call it.
 
 `GET /auth/admin/users` accepts `limit` (default 100, max 1000), `offset`
-(default 0), and the optional `tenant` filter described under
+(default 0), the optional `tenant` filter described under
 [Tenants](#tenants). `DELETE /auth/admin/users/{user_id}` returns `204` with no
 body, `404 USER_NOT_FOUND` for an unknown id, and
 `400 ADMIN_SELF_DELETE_NOT_ALLOWED` when an admin deletes their own account.
 The admin delete returns `409 USER_DELETE_BLOCKED_BY_REFERENCES` when a
 downstream row still references the user, and `409 USER_DELETION_VETOED` when a
 deletion hook refuses the request.
+
+The capability routes set or remove a lowercase slug capability for one user.
+The `PUT` body is `{"value": true}` or `{"value": false}` and returns the
+stored name and value. An unknown user returns `404 USER_NOT_FOUND`. If the
+`PUT` request includes a `tenant` query parameter, it must match the user's
+tenant or the route returns `409 CAPABILITY_TENANT_MISMATCH`. Repeated `PUT`
+requests update the same row; repeated `DELETE` requests return `204`. Add
+`capability=<name>` to `GET /auth/admin/users` to return only users whose value
+for that capability is true.
 
 ### Account Deletion
 
@@ -1119,7 +1131,8 @@ regardless of any configured `config.auth.tenant_mounts`.
 `require_admin` is already the dependency function, not a factory, so pass it to
 `Depends` directly. `Depends(require_admin())` calls it and hands the result to
 `Depends`, which breaks the route. Only `get_current_user_with_role(...)`,
-`require_any_role(...)`, `require_tenant(...)`, and `require_tenant_role(...)`
+`require_any_role(...)`, `require_tenant(...)`, `require_tenant_role(...)`, and
+`require_capability(...)`
 are called to build a dependency:
 
 ```python
@@ -1148,6 +1161,9 @@ from every configured mount.
   `require_tenant(tenant)` with the allowlist semantics of
   `require_any_role(...)`; `include_admin` defaults to `False` here because
   tenant surfaces have no admins
+- `require_capability(tenant, name)` — composes `require_tenant(tenant)` with
+  an async lookup of the user's boolean capability; a missing or false value
+  raises `403 CAPABILITY_REQUIRED`
 - `get_optional_user_for(tenant)` — the tenant-scoped counterpart of
   `get_optional_user`; returns `None` for anonymous, invalid-token, and
   inactive requests on that tenant's mount

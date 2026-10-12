@@ -7,6 +7,169 @@ from tests.support.auth import raise_integrity_error
 
 
 class TestAdminUserManagement:
+    async def test_admin_capability_routes_filter_and_idempotence(
+        self, shared_auth_api_client, admin_user, admin_token, async_db_test
+    ):
+        from sqlalchemy import select
+
+        from fast_domain.auth.models import UserCapability
+
+        missing = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            "/auth/admin/users/-1/capabilities/sync_access",
+            admin_token,
+            json={"value": True},
+        )
+        assert missing.status_code == 404
+        assert missing.json()["detail"] == "USER_NOT_FOUND"
+
+        created = authenticated_request(
+            shared_auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "capability-target@example.com",
+                "password": "password123",
+                "display_name": "Capability Target",
+                "role": "user",
+                "tenant": "acme",
+            },
+        )
+        assert created.status_code == 201
+        user_id = created.json()["id"]
+
+        mismatch = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access?tenant=default",
+            admin_token,
+            json={"value": True},
+        )
+        assert mismatch.status_code == 409
+        assert mismatch.json()["detail"] == "CAPABILITY_TENANT_MISMATCH"
+
+        invalid_name = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            f"/auth/admin/users/{user_id}/capabilities/Invalid",
+            admin_token,
+            json={"value": True},
+        )
+        assert invalid_name.status_code == 400
+        assert invalid_name.json()["detail"] == "INVALID_CAPABILITY_NAME"
+
+        path = f"/auth/admin/users/{user_id}/capabilities/sync_access?tenant=acme"
+        first_set = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            path,
+            admin_token,
+            json={"value": True},
+        )
+        second_set = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            path,
+            admin_token,
+            json={"value": True},
+        )
+        assert first_set.status_code == 200
+        assert first_set.json() == {"name": "sync_access", "value": True}
+        assert second_set.status_code == 200
+        rows = (
+            await async_db_test.execute(
+                select(UserCapability).where(UserCapability.user_id == user_id)
+            )
+        ).scalars().all()
+        assert len(rows) == 1
+
+        disabled_admin = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            f"/auth/admin/users/{admin_user.id}/capabilities/sync_access",
+            admin_token,
+            json={"value": False},
+        )
+        assert disabled_admin.status_code == 200
+
+        filtered = authenticated_request(
+            shared_auth_api_client,
+            "GET",
+            "/auth/admin/users?capability=sync_access",
+            admin_token,
+        )
+        assert filtered.status_code == 200
+        filtered_emails = {user["email"] for user in filtered.json()}
+        assert "capability-target@example.com" in filtered_emails
+        assert admin_user.email not in filtered_emails
+
+        deleted = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access",
+            admin_token,
+        )
+        deleted_again = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access",
+            admin_token,
+        )
+        assert deleted.status_code == 204
+        assert deleted_again.status_code == 204
+        assert (
+            await async_db_test.execute(
+                select(UserCapability).where(UserCapability.user_id == user_id)
+            )
+        ).scalars().all() == []
+
+    async def test_deleting_user_cascades_capabilities(
+        self, shared_auth_api_client, admin_user, admin_token, async_db_test
+    ):
+        from sqlalchemy import select
+
+        from fast_domain.auth.models import UserCapability
+
+        created = authenticated_request(
+            shared_auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "capability-cascade@example.com",
+                "password": "password123",
+                "display_name": "Capability Cascade",
+                "role": "user",
+                "tenant": "default",
+            },
+        )
+        assert created.status_code == 201
+        user_id = created.json()["id"]
+        set_response = authenticated_request(
+            shared_auth_api_client,
+            "PUT",
+            f"/auth/admin/users/{user_id}/capabilities/cascade_test",
+            admin_token,
+            json={"value": True},
+        )
+        assert set_response.status_code == 200
+
+        deleted = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{user_id}",
+            admin_token,
+        )
+        assert deleted.status_code == 204
+        rows = (
+            await async_db_test.execute(
+                select(UserCapability).where(UserCapability.user_id == user_id)
+            )
+        ).scalars().all()
+        assert rows == []
+
     async def test_admin_create_user_requires_admin(self, shared_auth_api_client):
         regular_user = create_test_user_with_role(
             shared_auth_api_client,
