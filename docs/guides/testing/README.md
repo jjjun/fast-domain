@@ -130,13 +130,22 @@ Helper functions:
   non-default tenant logs in through the `config.auth.tenant_mounts` entry
   named by `tenant` (or `base_path` when given explicitly); when no mount
   serves the tenant, it falls back to the direct-insert path and skips login,
-  returning `access_token=None`. See the
+  returning `access_token=None`. When the target mount disables public
+  registration, the helper inserts the user directly and still logs in through
+  that mount. Passing `sync_db_session` also selects direct insertion; that
+  session must point to the database used by the auth mount. See the
   [Tenants guide](../auth/tenants.md#testing-two-mounts) for a two-mount recipe.
   Emails are stored lowercased through `normalize_email()`, the same as the
   real write paths, so a mixed-case `email` is written and returned in its
   normalized form. `create_db_test_users()` and `create_db_test_users_sync()`
   normalize the address built from `email_prefix`/`email_domain` the same way.
 - `authenticated_request(...)`
+- `rsa_test_key_pair()` returns in-memory RS256 private/public PEM strings and
+  a key id.
+- `iter_routes_with_dependencies(app)` yields each HTTP route, its methods, and
+  dependency callables flattened through the route's FastAPI dependency tree.
+- `tenant_mount_for_path(path)` returns the resolved auth mount for a path, or
+  `None` when no mount serves it.
 
 `create_test_user_with_role(...)` returns a dictionary with `user`,
 `access_token`, `token_type`, and `csrf_token`. When no mount serves the tenant

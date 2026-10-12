@@ -298,7 +298,13 @@ def auth_client_factory(
     async_db_test: AsyncSession,
     db_test: Any,
 ) -> Callable[
-    [FastAPI, Optional[dict[str, Any]], Optional[Any], Optional[GenericDependency]],
+    [
+        FastAPI,
+        Optional[dict[str, Any]],
+        Optional[Any],
+        Optional[GenericDependency],
+        Optional[list["TenantMount"]],
+    ],
     TestClient,
 ]:
     """Pytest fixture that produces authenticated ``TestClient`` instances.

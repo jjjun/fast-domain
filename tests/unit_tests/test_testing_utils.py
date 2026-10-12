@@ -13,6 +13,9 @@ from fast_domain.testing import (
     create_test_client,
     create_test_user_with_role,
     get_auth_headers,
+    iter_routes_with_dependencies,
+    rsa_test_key_pair,
+    tenant_mount_for_path,
     test_client_factory,
 )
 
@@ -386,3 +389,104 @@ class TestAuthHelpers:
             },
             json=request_json,
         )
+
+
+def test_rsa_test_key_pair_authenticates_with_rs256(
+    test_config, auth_client_factory
+):
+    from tests.support.auth import build_auth_app
+
+    private_key, public_key, key_id = rsa_test_key_pair()
+    auth_config = {
+        "algorithm": "RS256",
+        "private_key": private_key,
+        "public_key": public_key,
+        "key_id": key_id,
+        "secret_key": "rs256-testing-helper-secret",
+        "allow_user_registration": True,
+    }
+    client = auth_client_factory(
+        build_auth_app(auth_config=auth_config), auth_config=auth_config
+    )
+
+    registration = client.post(
+        "/auth/register",
+        json={
+            "email": "rs256-helper@example.com",
+            "password": "password123",
+            "display_name": "RS256 Helper",
+        },
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/auth/login",
+        data={"username": "rs256-helper@example.com", "password": "password123"},
+    )
+    assert login.status_code == 200
+    assert client.get(
+        "/auth/me",
+        headers=get_auth_headers(login.json()["access_token"]),
+    ).status_code == 200
+
+
+def test_route_audit_helpers_find_dependencies_and_tenant_mount(test_config):
+    from fastapi import Depends
+
+    from fast_domain.auth.config import TenantMount
+    from fast_domain.auth.dependencies import require_admin
+
+    app = FastAPI()
+
+    @app.get("/admin/records")
+    def read_admin_records(_user=Depends(require_admin)):
+        return []
+
+    test_config.auth.tenant_mounts = [
+        TenantMount(tenant="tenant-a", base_path="/tenant-a/auth")
+    ]
+    route, methods, dependencies = next(
+        item
+        for item in iter_routes_with_dependencies(app)
+        if item[0].path == "/admin/records"
+    )
+
+    assert route.path == "/admin/records"
+    assert methods == {"GET"}
+    assert require_admin in dependencies
+    assert tenant_mount_for_path("/tenant-a/auth/login").tenant == "tenant-a"
+
+
+def test_tenant_user_helper_directly_inserts_when_registration_is_disabled(
+    auth_client_factory,
+):
+    from fast_domain.auth.config import TenantMount
+    from tests.support.auth import build_auth_app
+
+    tenant_mounts = [
+        TenantMount(
+            tenant="closed-registration",
+            base_path="/closed/auth",
+            allow_user_registration=False,
+        )
+    ]
+    app = build_auth_app(
+        auth_config={
+            "tenant_mounts": tenant_mounts,
+            "allow_user_registration": False,
+        }
+    )
+    client = auth_client_factory(app, tenant_mounts=tenant_mounts)
+
+    auth_data = create_test_user_with_role(
+        client,
+        email="closed-registration@example.com",
+        tenant="closed-registration",
+    )
+
+    assert auth_data["user"]["tenant"] == "closed-registration"
+    assert auth_data["access_token"]
+    assert client.get(
+        "/closed/auth/me",
+        headers=get_auth_headers(auth_data["access_token"]),
+    ).status_code == 200

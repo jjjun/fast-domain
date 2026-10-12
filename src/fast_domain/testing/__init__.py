@@ -57,7 +57,9 @@ from .clients import (
     create_test_client,
     test_client_factory,
 )
+from .keys import rsa_test_key_pair
 from .requests import authenticated_request, get_auth_headers
+from .routes import iter_routes_with_dependencies, tenant_mount_for_path
 from .users import (
     create_db_test_users,
     create_db_test_users_sync,
@@ -78,6 +80,9 @@ __all__ = [
     "create_test_user_with_role",
     "default_google_profile",
     "get_auth_headers",
+    "iter_routes_with_dependencies",
     "mock_google_token_endpoint",
+    "rsa_test_key_pair",
+    "tenant_mount_for_path",
     "test_client_factory",
 ]

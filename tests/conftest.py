@@ -15,7 +15,11 @@ os.environ['EXEC_ENV'] = 'test'
 # fmt: off
 from repom.testing import create_async_test_fixtures, create_test_fixtures
 
-from fast_domain.testing import api_client, auth_api_client  # noqa: F401
+from fast_domain.testing import (  # noqa: F401
+    api_client,
+    auth_api_client,
+    rsa_test_key_pair,
+)
 from fast_domain.testing.fixtures import (  # noqa: F401
     auth_client_factory,
     test_client_factory,
@@ -142,20 +146,7 @@ def clear_info_service_caches():
 
 @pytest.fixture(scope="session")
 def rsa_key_pair():
-    from cryptography.hazmat.primitives import serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
-
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).decode("ascii")
-    public_pem = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    ).decode("ascii")
-    return private_pem, public_pem
+    return rsa_test_key_pair()[:2]
 
 
 @pytest.fixture(scope="session", autouse=True)
