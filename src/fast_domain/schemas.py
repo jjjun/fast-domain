@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Generic, List, Optional, TypeVar
+from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar
 
 from pydantic import BaseModel, Field
 
 T = TypeVar('T')
+K = TypeVar('K')
 
 # =============================================================================
 # CRUD Response Models
@@ -96,6 +97,33 @@ class GenericBatchOperationResponse(BaseModel, Generic[T]):
     errors: List[Dict[str, Any]] = Field(default_factory=list, description="エラー詳細")
 
 
+class BulkOutcome(BaseModel, Generic[K]):
+    """Outcome for one key in a bulk operation."""
+
+    key: K
+    status: Literal["ok", "unchanged", "error"]
+    code: Literal["not_found", "validation_error", "conflict"] | None = None
+    message: Optional[str] = None
+
+
+class BulkResponse(BaseModel, Generic[K]):
+    """Per-key outcomes and their summary counts for route responses."""
+
+    outcomes: List[BulkOutcome[K]]
+    ok: int
+    unchanged: int
+    errors: int
+
+    @classmethod
+    def from_outcomes(cls, outcomes: List[BulkOutcome[K]]) -> "BulkResponse[K]":
+        return cls(
+            outcomes=outcomes,
+            ok=sum(outcome.status == "ok" for outcome in outcomes),
+            unchanged=sum(outcome.status == "unchanged" for outcome in outcomes),
+            errors=sum(outcome.status == "error" for outcome in outcomes),
+        )
+
+
 class ActionResponse(BaseModel):
     """
     特定のアクションを実行した結果（データの状態変更）
@@ -162,6 +190,8 @@ __all__ = [
     "GenericAsyncOperationResponse",
     "BatchOperationResponse",
     "GenericBatchOperationResponse",
+    "BulkOutcome",
+    "BulkResponse",
     "ActionResponse",
     "GenericActionResponse",
     "AggregationResponse",

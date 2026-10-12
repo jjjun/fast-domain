@@ -370,6 +370,26 @@ Pydantic は先頭アンダースコアのフィールド名を拒否するた�
 - 隠しパラメータの命名や注入条件はデコレータ間で一貫させる
 - 詳細な利用例は `update_endpoint` ガイドを参照
 
+## Bulk operations
+
+`fast_domain.bulk` の `run_bulk()` と `run_bulk_async()` は、キーごとに
+SAVEPOINT を作成して処理します。`UNCHANGED` を返すとそのキーの変更を破棄し、
+`BulkOutcome` を返します。既定の上限は `DEFAULT_MAX_KEYS` (1000) です。
+上限を超える入力は処理開始前に `ValidationError` になります。
+
+```python
+from fast_domain.bulk import run_bulk
+from fast_domain.schemas import BulkResponse
+
+outcomes = run_bulk(session, keys, update_one)
+response = BulkResponse.from_outcomes(outcomes)
+```
+
+`ResourceNotFoundError`、`ValidationError`、`ConflictError`、
+`DuplicateResourceError`、一意制約違反は、それぞれ `not_found`,
+`validation_error`, `conflict` のエラーコードになります。レスポンスのメッセージは
+固定文で、例外の詳細は含みません。これら以外の例外は呼び出し元へ送出されます。
+
 ## Public imports
 
 Use `fast_domain.endpoints` for public decorator imports only:
