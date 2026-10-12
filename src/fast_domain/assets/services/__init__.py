@@ -15,7 +15,10 @@ from fast_domain.assets.services.asset_link_lifecycle import (
     mark_link_seen,
     score_asset_link,
 )
-from fast_domain.assets.services.asset_purge_service import AssetPurgeService
+from fast_domain.assets.services.asset_purge_service import (
+    AssetPurgeService,
+    iter_referenced_storage_paths,
+)
 from fast_domain.assets.services.asset_restore_service import (
     AssetRestoreResult,
     AssetRestoreService,
@@ -45,6 +48,7 @@ __all__ = [
     "mark_link_seen",
     "score_asset_link",
     "AssetPurgeService",
+    "iter_referenced_storage_paths",
     "AssetRestoreResult",
     "AssetRestoreService",
     "AssetTagService",

@@ -26,6 +26,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.retryable_kinds import RETRYABLE_KINDS, RetryableKind
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.subprocess_env import build_subprocess_env
 from fast_domain.exceptions import ResourceNotFoundError, ValidationError
@@ -72,6 +73,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
     """Verify file-backed asset metadata and persist normalized values."""
 
     SUPPORTED_TYPES = {AssetType.AUDIO, AssetType.VIDEO}
+    RETRYABLE_KIND = RETRYABLE_KINDS[RetryableKind.VERIFICATION]
 
     def __init__(self, session, asset_repo: SyncAssetItemRepository | None = None):
         self.session = session
@@ -110,8 +112,8 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             asset.verified_at = datetime.now(timezone.utc)
             mark_retry_success(
                 asset,
-                attempted_at_attr="verification_attempted_at",
-                retry_count_attr="verification_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             asset.verification_error = ""
 
@@ -151,8 +153,8 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             asset.verification_error = error
             mark_retry_failure(
                 asset,
-                attempted_at_attr="verification_attempted_at",
-                retry_count_attr="verification_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             self.session.add(
                 AssetItemVerificationLogModel(
@@ -234,7 +236,9 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             query = query.filter(AssetItemModel.verification_status == AssetVerificationStatus.PENDING)
         elif mode == "failed":
             query = query.filter(
-                AssetItemModel.verification_status == AssetVerificationStatus.VERIFICATION_FAILED
+                self.RETRYABLE_KIND.status_column.in_(
+                    self.RETRYABLE_KIND.failed_statuses
+                )
             )
             policy = build_failed_retry_policy(
                 retry_after_days=retry_after_days,
@@ -243,9 +247,9 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             )
             query = apply_failed_retry_filters(
                 query,
-                attempted_at_column=AssetItemModel.verification_attempted_at,
-                retry_count_column=AssetItemModel.verification_retry_count,
-                disabled_at_column=AssetItemModel.verification_disabled_at,
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+                disabled_at_column=self.RETRYABLE_KIND.disabled_at_column,
                 policy=policy,
             )
         elif mode == "stale":

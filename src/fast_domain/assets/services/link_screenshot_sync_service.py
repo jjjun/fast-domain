@@ -32,6 +32,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.retryable_kinds import RETRYABLE_KINDS, RetryableKind
 from fast_domain.assets.services.screenshot_capture_client import (
     PlaywrightScreenshotCaptureClient,
     ScreenshotCaptureClient,
@@ -86,6 +87,8 @@ class ScreenshotSyncResult:
 
 class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, ScreenshotSyncResult]):
     """Capture and store page screenshots for link assets using Playwright."""
+
+    RETRYABLE_KIND = RETRYABLE_KINDS[RetryableKind.LINK_SCREENSHOT_SYNC]
 
     def __init__(
         self,
@@ -169,8 +172,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
             mark_retry_success(
                 link,
-                attempted_at_attr="screenshot_attempted_at",
-                retry_count_attr="screenshot_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             record_asset_job_outcome(
                 self.session,
@@ -178,7 +181,10 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 kind="link_screenshot_sync",
                 status="succeeded",
                 source=source,
-                started_at=link.screenshot_attempted_at,
+                started_at=self.RETRYABLE_KIND.read_value(
+                    link,
+                    self.RETRYABLE_KIND.attempted_at_column,
+                ),
                 finished_at=link.screenshot_synced_at,
             )
             return commit_and_return(
@@ -303,12 +309,12 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
-            status_column=AssetItemLinkModel.screenshot_sync_status,
+            status_column=self.RETRYABLE_KIND.status_column,
             new_status=ScreenshotSyncStatus.NONE,
-            failed_statuses=ScreenshotSyncStatus.FAILED,
-            attempted_at_column=AssetItemLinkModel.screenshot_attempted_at,
-            retry_count_column=AssetItemLinkModel.screenshot_retry_count,
-            disabled_at_column=AssetItemLinkModel.screenshot_disabled_at,
+            failed_statuses=self.RETRYABLE_KIND.failed_statuses,
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+            disabled_at_column=self.RETRYABLE_KIND.disabled_at_column,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             force=force,
@@ -319,7 +325,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         )
 
         query = query.order_by(
-            AssetItemLinkModel.screenshot_attempted_at.asc().nulls_first(),
+            self.RETRYABLE_KIND.attempted_at_column.asc().nulls_first(),
             AssetItemLinkModel.asset_item_id.asc(),
         )
 
@@ -329,7 +335,11 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         return query.all()
 
     def _mark_screenshot_started(self, link: AssetItemLinkModel) -> None:
-        link.screenshot_attempted_at = datetime.now(timezone.utc)
+        self.RETRYABLE_KIND.write_value(
+            link,
+            self.RETRYABLE_KIND.attempted_at_column,
+            datetime.now(timezone.utc),
+        )
         self.session.commit()
 
     def _sync_screenshot_models(
@@ -419,8 +429,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         link.screenshot_sync_status = ScreenshotSyncStatus.FAILED
         mark_retry_failure(
             link,
-            attempted_at_attr="screenshot_attempted_at",
-            retry_count_attr="screenshot_retry_count",
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
         )
         record_asset_job_outcome(
             self.session,
@@ -430,10 +440,19 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             source=source,
             detail={
                 "error": message,
-                "retry_count": link.screenshot_retry_count,
+                "retry_count": self.RETRYABLE_KIND.read_value(
+                    link,
+                    self.RETRYABLE_KIND.retry_count_column,
+                ),
             },
-            started_at=link.screenshot_attempted_at,
-            finished_at=link.screenshot_attempted_at,
+            started_at=self.RETRYABLE_KIND.read_value(
+                link,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
+            finished_at=self.RETRYABLE_KIND.read_value(
+                link,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
         )
 
     def _sync_screenshot_model_with_capture_outcome(
@@ -493,8 +512,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
             mark_retry_success(
                 link,
-                attempted_at_attr="screenshot_attempted_at",
-                retry_count_attr="screenshot_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             record_asset_job_outcome(
                 self.session,
@@ -502,7 +521,10 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
                 kind="link_screenshot_sync",
                 status="succeeded",
                 source=source,
-                started_at=link.screenshot_attempted_at,
+                started_at=self.RETRYABLE_KIND.read_value(
+                    link,
+                    self.RETRYABLE_KIND.attempted_at_column,
+                ),
                 finished_at=link.screenshot_synced_at,
             )
             return commit_and_return(

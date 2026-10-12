@@ -433,19 +433,27 @@ Each task supports:
 - `max_retries`: override for `config.assets.failed_max_retries`
 - `force`: when true, ignore retry window, max retries, and disabled flags
 
-Normal cron runs exclude records that have a `*_disabled_at` value. They also exclude records whose retry count has reached `max_retries`, but reaching `max_retries` does not automatically set `*_disabled_at`. The one automatic exception is YouTube downloads: when `yt-dlp` reports a `permanent` failure (for example a private, removed, or members-only video, or a video rejected by `youtube_download_max_duration_seconds`), the download is marked `failed` and fast-domain sets `download_disabled_at` and `download_disabled_reason="permanent"` instead of updating `download_attempted_at` and `download_retry_count`. Use the other disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
+Only `mode="failed"` applies the retry window, maximum retry count, and `*_disabled_at` filter. `mode="all"` and explicit `asset_ids` runs ignore `*_disabled_at`; reaching `max_retries` does not automatically set it. The one automatic exception is YouTube downloads: when `yt-dlp` reports a `permanent` failure (for example a private, removed, or members-only video, or a video rejected by `youtube_download_max_duration_seconds`), the download is marked `failed` and fast-domain sets `download_disabled_at` and `download_disabled_reason="permanent"` instead of updating `download_attempted_at` and `download_retry_count`. Use the other disabled fields only for explicit permanent stops made by an operator or a project-specific maintenance flow.
 
 The failed task families keep separate metadata:
 
-| Task | Attempted field | Retry count field | Disabled field |
+| Task | Attempted field | Retry count field | Disabled fields |
 |------|-----------------|-------------------|----------------|
-| `assets.verify-failed` | `verification_attempted_at` | `verification_retry_count` | `verification_disabled_at` |
-| `assets.link.check-sites-failed` | `site_check_attempted_at` | `site_check_retry_count` | `site_check_disabled_at` |
-| `assets.link.sync-screenshots-failed` | `screenshot_attempted_at` | `screenshot_retry_count` | `screenshot_disabled_at` |
-| `assets.youtube.sync-thumbnails-failed` | `thumbnail_attempted_at` | `thumbnail_retry_count` | `thumbnail_disabled_at` |
-| `assets.youtube.download-failed` | `download_attempted_at` | `download_retry_count` | `download_disabled_at` (plus `download_disabled_reason`) |
+| `assets.verify-failed` | `verification_attempted_at` | `verification_retry_count` | `verification_disabled_at` / `verification_disabled_reason` |
+| `assets.link.check-sites-failed` | `site_check_attempted_at` | `site_check_retry_count` | `site_check_disabled_at` / `site_check_disabled_reason` |
+| `assets.link.sync-screenshots-failed` | `screenshot_attempted_at` | `screenshot_retry_count` | `screenshot_disabled_at` / `screenshot_disabled_reason` |
+| `assets.youtube.sync-thumbnails-failed` | `thumbnail_attempted_at` | `thumbnail_retry_count` | `thumbnail_disabled_at` / `thumbnail_disabled_reason` |
+| `assets.youtube.download-failed` | `download_attempted_at` | `download_retry_count` | `download_disabled_at` / `download_disabled_reason` |
 
 Successful processing resets the corresponding retry count to `0`. Failed processing increments the corresponding retry count and updates the attempted timestamp.
+
+Asset retry maintenance is available through three Invoke tasks:
+
+- `assets.retry-backlog` reports retrying, exhausted, and abandoned row counts.
+- `assets.abandon-exhausted` sets the disabled timestamp and reason on exhausted failed rows. It defaults to a dry run; pass `--execute` to write changes. The default reason is `retry_exhausted`; `permanent` is reserved for the YouTube download failure path.
+- `assets.reinstate-abandoned` clears disabled fields and resets retry counts. It defaults to a dry run; pass `--execute` to write changes. YouTube downloads disabled with reason `permanent` are skipped unless `--include-permanent` is set.
+
+Each task accepts an optional `--kind` filter. Values use the job-log vocabulary: `verification`, `link_site_check`, `link_screenshot_sync`, `youtube_thumbnail_sync`, and `youtube_download`. A comma-separated list selects multiple kinds.
 
 Link site checks, screenshots, and YouTube thumbnail syncs persist their
 `*_attempted_at` timestamp in a committed transaction before starting external

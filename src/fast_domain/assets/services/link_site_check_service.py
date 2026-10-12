@@ -30,6 +30,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.retryable_kinds import RETRYABLE_KINDS, RetryableKind
 from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
     rollback_mark_failure_and_return,
@@ -61,6 +62,8 @@ class _SiteCheckInput:
 
 class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResult]):
     """Check whether link asset URLs are reachable."""
+
+    RETRYABLE_KIND = RETRYABLE_KINDS[RetryableKind.LINK_SITE_CHECK]
 
     def __init__(self, session: Session):
         self.session = session
@@ -141,8 +144,8 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             link.site_checked_at = datetime.now(timezone.utc)
         mark_retry_failure(
             link,
-            attempted_at_attr="site_check_attempted_at",
-            retry_count_attr="site_check_retry_count",
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
         )
         record_asset_job_outcome(
             self.session,
@@ -153,10 +156,19 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
             detail={
                 "http_status": link.site_check_http_status,
                 "error": message,
-                "retry_count": link.site_check_retry_count,
+                "retry_count": self.RETRYABLE_KIND.read_value(
+                    link,
+                    self.RETRYABLE_KIND.retry_count_column,
+                ),
             },
-            started_at=link.site_check_attempted_at,
-            finished_at=link.site_check_attempted_at,
+            started_at=self.RETRYABLE_KIND.read_value(
+                link,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
+            finished_at=self.RETRYABLE_KIND.read_value(
+                link,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
         )
 
     def _fetch_status(self, url: str) -> tuple[Optional[int], SiteCheckStatus]:
@@ -325,14 +337,14 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         if check_status in {SiteCheckStatus.OK, SiteCheckStatus.REDIRECT}:
             mark_retry_success(
                 link,
-                attempted_at_attr="site_check_attempted_at",
-                retry_count_attr="site_check_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
         else:
             mark_retry_failure(
                 link,
-                attempted_at_attr="site_check_attempted_at",
-                retry_count_attr="site_check_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
         record_asset_job_outcome(
             self.session,
@@ -406,12 +418,12 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
-            status_column=AssetItemLinkModel.site_check_status,
+            status_column=self.RETRYABLE_KIND.status_column,
             new_status=SiteCheckStatus.UNKNOWN,
-            failed_statuses={SiteCheckStatus.ERROR, SiteCheckStatus.TIMEOUT},
-            attempted_at_column=AssetItemLinkModel.site_check_attempted_at,
-            retry_count_column=AssetItemLinkModel.site_check_retry_count,
-            disabled_at_column=AssetItemLinkModel.site_check_disabled_at,
+            failed_statuses=set(self.RETRYABLE_KIND.failed_statuses),
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+            disabled_at_column=self.RETRYABLE_KIND.disabled_at_column,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             force=force,
@@ -420,7 +432,7 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         )
 
         query = query.order_by(
-            AssetItemLinkModel.site_check_attempted_at.asc().nulls_first(),
+            self.RETRYABLE_KIND.attempted_at_column.asc().nulls_first(),
             AssetItemLinkModel.asset_item_id.asc(),
         )
 
@@ -430,5 +442,9 @@ class LinkSiteCheckService(BalancedBatchMixin[AssetItemLinkModel, SiteCheckResul
         return query.all()
 
     def _mark_site_check_started(self, link: AssetItemLinkModel) -> None:
-        link.site_check_attempted_at = datetime.now(timezone.utc)
+        self.RETRYABLE_KIND.write_value(
+            link,
+            self.RETRYABLE_KIND.attempted_at_column,
+            datetime.now(timezone.utc),
+        )
         self.session.commit()

@@ -34,6 +34,7 @@ from fast_domain.assets.services.retry_policy import (
     mark_retry_failure,
     mark_retry_success,
 )
+from fast_domain.assets.services.retryable_kinds import RETRYABLE_KINDS, RetryableKind
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
@@ -59,6 +60,8 @@ class ThumbnailSyncResult:
 
 class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
     """Download and store YouTube thumbnails as local files."""
+
+    RETRYABLE_KIND = RETRYABLE_KINDS[RetryableKind.YOUTUBE_THUMBNAIL_SYNC]
 
     def __init__(
         self,
@@ -226,8 +229,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         youtube.thumbnail_sync_status = ThumbnailSyncStatus.FAILED
         mark_retry_failure(
             youtube,
-            attempted_at_attr="thumbnail_attempted_at",
-            retry_count_attr="thumbnail_retry_count",
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
         )
         record_asset_job_outcome(
             self.session,
@@ -237,10 +240,19 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             source=source,
             detail={
                 "error": message,
-                "retry_count": youtube.thumbnail_retry_count,
+                "retry_count": self.RETRYABLE_KIND.read_value(
+                    youtube,
+                    self.RETRYABLE_KIND.retry_count_column,
+                ),
             },
-            started_at=youtube.thumbnail_attempted_at,
-            finished_at=youtube.thumbnail_attempted_at,
+            started_at=self.RETRYABLE_KIND.read_value(
+                youtube,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
+            finished_at=self.RETRYABLE_KIND.read_value(
+                youtube,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
         )
 
     def _sync_thumbnail_models(
@@ -381,8 +393,8 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
             youtube.thumbnail_sync_status = ThumbnailSyncStatus.SYNCED
             mark_retry_success(
                 youtube,
-                attempted_at_attr="thumbnail_attempted_at",
-                retry_count_attr="thumbnail_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             record_asset_job_outcome(
                 self.session,
@@ -391,7 +403,10 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
                 status="succeeded",
                 source=source,
                 task_log_id=None,
-                started_at=youtube.thumbnail_attempted_at,
+                started_at=self.RETRYABLE_KIND.read_value(
+                    youtube,
+                    self.RETRYABLE_KIND.attempted_at_column,
+                ),
                 finished_at=youtube.thumbnail_synced_at,
             )
             return commit_and_return(
@@ -445,12 +460,12 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
-            status_column=AssetItemYoutubeModel.thumbnail_sync_status,
+            status_column=self.RETRYABLE_KIND.status_column,
             new_status=ThumbnailSyncStatus.NONE,
-            failed_statuses=ThumbnailSyncStatus.FAILED,
-            attempted_at_column=AssetItemYoutubeModel.thumbnail_attempted_at,
-            retry_count_column=AssetItemYoutubeModel.thumbnail_retry_count,
-            disabled_at_column=AssetItemYoutubeModel.thumbnail_disabled_at,
+            failed_statuses=self.RETRYABLE_KIND.failed_statuses,
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+            disabled_at_column=self.RETRYABLE_KIND.disabled_at_column,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             force=force,
@@ -461,7 +476,7 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         )
 
         query = query.order_by(
-            AssetItemYoutubeModel.thumbnail_attempted_at.asc().nulls_first(),
+            self.RETRYABLE_KIND.attempted_at_column.asc().nulls_first(),
             AssetItemYoutubeModel.asset_item_id.asc(),
         )
 
@@ -471,7 +486,11 @@ class YoutubeThumbnailSyncService(BalancedBatchMixin[int, ThumbnailSyncResult]):
         return [row.asset_item_id for row in query.all()]
 
     def _mark_thumbnail_started(self, youtube: AssetItemYoutubeModel) -> None:
-        youtube.thumbnail_attempted_at = datetime.now(timezone.utc)
+        self.RETRYABLE_KIND.write_value(
+            youtube,
+            self.RETRYABLE_KIND.attempted_at_column,
+            datetime.now(timezone.utc),
+        )
         self.session.commit()
 
     def _save_thumbnail(

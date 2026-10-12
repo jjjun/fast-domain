@@ -15,6 +15,11 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.retry_policy import mark_retry_failure
+from fast_domain.assets.services.retryable_kinds import (
+    PERMANENT_DISABLED_REASON,
+    RETRYABLE_KINDS,
+    RetryableKind,
+)
 from fast_domain.assets.services.youtube_download_progress import (
     reset_youtube_download_progress,
 )
@@ -113,12 +118,21 @@ def mark_youtube_download_failed(
     reset_youtube_download_progress(youtube)
     if not count_retry:
         return
+    retryable_kind = RETRYABLE_KINDS[RetryableKind.YOUTUBE_DOWNLOAD]
     if permanent:
-        youtube.download_disabled_at = youtube.download_finished_at
-        youtube.download_disabled_reason = "permanent"
+        retryable_kind.write_value(
+            youtube,
+            retryable_kind.disabled_at_column,
+            youtube.download_finished_at,
+        )
+        retryable_kind.write_value(
+            youtube,
+            retryable_kind.disabled_reason_column,
+            PERMANENT_DISABLED_REASON,
+        )
         return
     mark_retry_failure(
         youtube,
-        attempted_at_attr="download_attempted_at",
-        retry_count_attr="download_retry_count",
+        attempted_at_column=retryable_kind.attempted_at_column,
+        retry_count_column=retryable_kind.retry_count_column,
     )

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import or_
+from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from fast_domain.config import config as fast_domain_config
 
@@ -80,21 +81,21 @@ def apply_failed_retry_filters(
 def mark_retry_success(
     target: Any,
     *,
-    attempted_at_attr: str,
-    retry_count_attr: str,
+    attempted_at_column: InstrumentedAttribute[Any],
+    retry_count_column: InstrumentedAttribute[Any],
 ) -> None:
     """Record a successful attempt and reset consecutive failed retry count."""
-    setattr(target, attempted_at_attr, datetime.now(timezone.utc))
-    setattr(target, retry_count_attr, 0)
+    setattr(target, attempted_at_column.key, datetime.now(timezone.utc))
+    setattr(target, retry_count_column.key, 0)
 
 
 def mark_retry_failure(
     target: Any,
     *,
-    attempted_at_attr: str,
-    retry_count_attr: str,
+    attempted_at_column: InstrumentedAttribute[Any],
+    retry_count_column: InstrumentedAttribute[Any],
 ) -> None:
     """Record a failed attempt and increment consecutive failed retry count."""
-    setattr(target, attempted_at_attr, datetime.now(timezone.utc))
-    current = getattr(target, retry_count_attr, 0) or 0
-    setattr(target, retry_count_attr, current + 1)
+    setattr(target, attempted_at_column.key, datetime.now(timezone.utc))
+    current = getattr(target, retry_count_column.key, 0) or 0
+    setattr(target, retry_count_column.key, current + 1)

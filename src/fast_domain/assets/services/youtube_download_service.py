@@ -26,6 +26,7 @@ from fast_domain.assets.services.candidate_query import (
     find_soft_deleted_asset_ids,
 )
 from fast_domain.assets.services.retry_policy import mark_retry_success
+from fast_domain.assets.services.retryable_kinds import RETRYABLE_KINDS, RetryableKind
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
@@ -111,6 +112,8 @@ class YoutubeDownloadDeleteResult:
 
 class YoutubeDownloadService:
     """Download YouTube asset media and store it as files owned by the asset."""
+
+    RETRYABLE_KIND = RETRYABLE_KINDS[RetryableKind.YOUTUBE_DOWNLOAD]
 
     def __init__(
         self,
@@ -285,8 +288,8 @@ class YoutubeDownloadService:
             reset_youtube_download_progress(youtube)
             mark_retry_success(
                 youtube,
-                attempted_at_attr="download_attempted_at",
-                retry_count_attr="download_retry_count",
+                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
             )
             record_asset_job_outcome(
                 self.session,
@@ -478,7 +481,10 @@ class YoutubeDownloadService:
             detail={
                 "download_mode": youtube.download_mode.value,
                 "error": sanitized_error,
-                "retry_count": youtube.download_retry_count,
+                "retry_count": self.RETRYABLE_KIND.read_value(
+                    youtube,
+                    self.RETRYABLE_KIND.retry_count_column,
+                ),
             },
             task_log_id=youtube.download_task_log_id,
             started_at=youtube.download_started_at,
@@ -532,12 +538,12 @@ class YoutubeDownloadService:
         query = apply_retryable_mode_filters(
             query,
             mode=mode,
-            status_column=AssetItemYoutubeModel.download_status,
+            status_column=self.RETRYABLE_KIND.status_column,
             new_status=YoutubeDownloadStatus.NONE,
-            failed_statuses=YoutubeDownloadStatus.FAILED,
-            attempted_at_column=AssetItemYoutubeModel.download_attempted_at,
-            retry_count_column=AssetItemYoutubeModel.download_retry_count,
-            disabled_at_column=AssetItemYoutubeModel.download_disabled_at,
+            failed_statuses=self.RETRYABLE_KIND.failed_statuses,
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+            disabled_at_column=self.RETRYABLE_KIND.disabled_at_column,
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             force=force,

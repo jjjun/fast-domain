@@ -1,7 +1,31 @@
 from unittest.mock import Mock
 
-from fast_domain.assets.services.asset_purge_service import AssetPurgeService
+from fast_domain.assets.models.asset_item import AssetItemModel
+from fast_domain.assets.services.asset_purge_service import (
+    STORAGE_PATH_COLUMNS,
+    AssetPurgeService,
+)
 from tests.fixtures.filesystem import stub_locked_unlink
+
+
+def test_storage_path_registry_covers_every_asset_model_column():
+    model_classes = [
+        mapper.class_
+        for mapper in AssetItemModel.registry.mappers
+        if mapper.class_.__tablename__.startswith("asset_")
+    ]
+    model_columns = {
+        (model.__tablename__, column.name)
+        for model in model_classes
+        for column in model.__table__.columns
+        if column.name.endswith("storage_path")
+    }
+    registered_columns = {
+        (path_column.model.__tablename__, path_column.column.key)
+        for path_column in STORAGE_PATH_COLUMNS
+    }
+
+    assert model_columns <= registered_columns
 
 
 def test_delete_single_file_refuses_paths_outside_upload_root(tmp_path):

@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import InstrumentedAttribute
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
 from fast_domain.assets.models.asset_item_link import AssetItemLinkModel
@@ -19,6 +19,75 @@ from fast_domain.assets.services.file_delete import (
     unlink_with_retry,
 )
 from fast_domain.config import config as fast_domain_config
+
+
+@dataclass(frozen=True)
+class StoragePathColumn:
+    model: type
+    column: InstrumentedAttribute
+    asset_types: frozenset[AssetType]
+    relationship_name: str | None = None
+
+
+STORAGE_PATH_COLUMNS: tuple[StoragePathColumn, ...] = (
+    StoragePathColumn(
+        model=AssetItemModel,
+        column=AssetItemModel.storage_path,
+        asset_types=frozenset({AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}),
+    ),
+    StoragePathColumn(
+        model=AssetItemYoutubeModel,
+        column=AssetItemYoutubeModel.thumbnail_storage_path,
+        asset_types=frozenset({AssetType.YOUTUBE}),
+        relationship_name="youtube",
+    ),
+    StoragePathColumn(
+        model=AssetItemYoutubeModel,
+        column=AssetItemYoutubeModel.download_storage_path,
+        asset_types=frozenset({AssetType.YOUTUBE}),
+        relationship_name="youtube",
+    ),
+    StoragePathColumn(
+        model=AssetItemYoutubeModel,
+        column=AssetItemYoutubeModel.download_audio_storage_path,
+        asset_types=frozenset({AssetType.YOUTUBE}),
+        relationship_name="youtube",
+    ),
+    StoragePathColumn(
+        model=AssetItemYoutubeModel,
+        column=AssetItemYoutubeModel.download_video_storage_path,
+        asset_types=frozenset({AssetType.YOUTUBE}),
+        relationship_name="youtube",
+    ),
+    StoragePathColumn(
+        model=AssetItemLinkModel,
+        column=AssetItemLinkModel.screenshot_storage_path,
+        asset_types=frozenset({AssetType.LINK}),
+        relationship_name="link",
+    ),
+)
+
+
+def iter_referenced_storage_paths(session: Session) -> Iterator[str]:
+    """Yield unique storage paths referenced by active assets."""
+    seen: set[str] = set()
+    for path_column in STORAGE_PATH_COLUMNS:
+        query = session.query(path_column.column)
+        if path_column.model is AssetItemModel:
+            query = query.filter(AssetItemModel.deleted_at.is_(None))
+        else:
+            query = query.join(
+                AssetItemModel,
+                AssetItemModel.id == path_column.model.asset_item_id,
+            ).filter(AssetItemModel.deleted_at.is_(None))
+        query = query.filter(
+            path_column.column.is_not(None),
+            path_column.column != "",
+        ).order_by(path_column.column.asc())
+        for (storage_path,) in query.all():
+            if storage_path and storage_path not in seen:
+                seen.add(storage_path)
+                yield storage_path
 
 
 @dataclass
@@ -124,42 +193,25 @@ class AssetPurgeService:
 
     def _delete_file_if_needed(self, asset: AssetItemModel) -> bool:
         file_deleted = False
+        storage_paths: list[str] = []
+        seen_paths: set[str] = set()
+        for path_column in STORAGE_PATH_COLUMNS:
+            if asset.type not in path_column.asset_types:
+                continue
+            owner = (
+                asset
+                if path_column.relationship_name is None
+                else getattr(asset, path_column.relationship_name, None)
+            )
+            if owner is None:
+                continue
+            storage_path = getattr(owner, path_column.column.key, None)
+            if storage_path and storage_path not in seen_paths:
+                storage_paths.append(storage_path)
+                seen_paths.add(storage_path)
 
-        # Delete main storage file for file-backed assets
-        if asset.type in {
-            AssetType.VIDEO,
-            AssetType.AUDIO,
-            AssetType.IMAGE,
-        } and asset.storage_path:
-            file_deleted = self._delete_single_file(asset.storage_path)
-
-        # Delete youtube thumbnail file
-        if (
-            asset.type == AssetType.YOUTUBE
-            and asset.youtube
-            and asset.youtube.thumbnail_storage_path
-        ):
-            if self._delete_single_file(asset.youtube.thumbnail_storage_path):
-                file_deleted = True
-
-        # Delete youtube downloaded media files
-        if asset.type == AssetType.YOUTUBE and asset.youtube:
-            download_paths = {
-                path
-                for path in [
-                    asset.youtube.download_storage_path,
-                    asset.youtube.download_audio_storage_path,
-                    asset.youtube.download_video_storage_path,
-                ]
-                if path
-            }
-            for storage_path in download_paths:
-                if self._delete_single_file(storage_path):
-                    file_deleted = True
-
-        # Delete link screenshot file
-        if asset.type == AssetType.LINK and asset.link and asset.link.screenshot_storage_path:
-            if self._delete_single_file(asset.link.screenshot_storage_path):
+        for storage_path in storage_paths:
+            if self._delete_single_file(storage_path):
                 file_deleted = True
 
         return file_deleted
@@ -190,50 +242,20 @@ class AssetPurgeService:
 
     def _is_referenced_by_active_asset(self, storage_path: str) -> bool:
         """Return whether an active asset row still points to this stored path."""
-        if (
-            self.session.query(AssetItemModel.id)
-            .filter(
-                AssetItemModel.deleted_at.is_(None),
-                AssetItemModel.storage_path == storage_path,
-            )
-            .first()
-            is not None
-        ):
-            return True
-
-        if (
-            self.session.query(AssetItemYoutubeModel.asset_item_id)
-            .join(
-                AssetItemModel,
-                AssetItemModel.id == AssetItemYoutubeModel.asset_item_id,
-            )
-            .filter(
-                AssetItemModel.deleted_at.is_(None),
-                or_(
-                    AssetItemYoutubeModel.thumbnail_storage_path == storage_path,
-                    AssetItemYoutubeModel.download_storage_path == storage_path,
-                    AssetItemYoutubeModel.download_audio_storage_path == storage_path,
-                    AssetItemYoutubeModel.download_video_storage_path == storage_path,
-                ),
-            )
-            .first()
-            is not None
-        ):
-            return True
-
-        return (
-            self.session.query(AssetItemLinkModel.asset_item_id)
-            .join(
-                AssetItemModel,
-                AssetItemModel.id == AssetItemLinkModel.asset_item_id,
-            )
-            .filter(
-                AssetItemModel.deleted_at.is_(None),
-                AssetItemLinkModel.screenshot_storage_path == storage_path,
-            )
-            .first()
-            is not None
-        )
+        for path_column in STORAGE_PATH_COLUMNS:
+            query = self.session.query(path_column.model)
+            filters = [path_column.column == storage_path]
+            if path_column.model is AssetItemModel:
+                filters.append(AssetItemModel.deleted_at.is_(None))
+            else:
+                query = query.join(
+                    AssetItemModel,
+                    AssetItemModel.id == path_column.model.asset_item_id,
+                )
+                filters.append(AssetItemModel.deleted_at.is_(None))
+            if query.filter(*filters).first() is not None:
+                return True
+        return False
 
     def _unlink_with_retry(self, file_path: Path) -> None:
         """Retry transient Windows file locks before surfacing the delete error."""
