@@ -159,13 +159,19 @@ def apply_rs256_key_files(
     return True
 
 
-def resolve_or_create_token_secret(data_path: Any, *, env_var: str | None = None) -> str:
+def resolve_or_create_token_secret(
+    data_path: Any,
+    *,
+    env_var: str | None = None,
+    create: bool = True,
+) -> str | None:
     """Resolve the stable secret used for CSRF signing and required by
     the manager base class.
 
     Prefers `env_var` when set and non-empty, then an existing
     `data_path/secrets/auth/token-secret.key`, then generates and persists a
-    new one. The file is created with `os.open(path, os.O_CREAT | os.O_EXCL | ...)`
+    new one unless ``create`` is False. The file is created with
+    `os.open(path, os.O_CREAT | os.O_EXCL | ...)`
     so a concurrent creator loses the race safely; the loser re-reads the
     winner's file instead of overwriting it. Under HS* algorithms it also signs
     JWTs; RS* JWTs use the configured private key. The file is created with mode
@@ -176,11 +182,21 @@ def resolve_or_create_token_secret(data_path: Any, *, env_var: str | None = None
         if env_value:
             return env_value
 
+    if not data_path and not create:
+        return None
+
     secret_path = _auth_key_dir_from_data_path(data_path) / "token-secret.key"
-    _ensure_restricted_key_dir(secret_path.parent)
+    if create:
+        _ensure_restricted_key_dir(secret_path.parent)
 
     if secret_path.exists():
-        return secret_path.read_text(encoding="utf-8").strip()
+        existing_secret = secret_path.read_text(encoding="utf-8").strip()
+        if existing_secret or create:
+            return existing_secret
+        return None
+
+    if not create:
+        return None
 
     secret = secrets.token_urlsafe(64)
     try:

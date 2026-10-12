@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -90,7 +91,7 @@ def require_tenant(tenant: str):
     tenant_dependency = get_current_active_user_for(normalized_tenant)
 
     async def _get_user(user: User = Depends(tenant_dependency)) -> User:
-        if normalize_tenant(user.tenant) != normalized_tenant:
+        if not is_tenant_member(user, normalized_tenant):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="TENANT_MISMATCH",
@@ -98,6 +99,24 @@ def require_tenant(tenant: str):
         return user
 
     return _get_user
+
+
+def is_tenant_member(user: User, tenant: str) -> bool:
+    """Return whether ``user`` belongs to ``tenant`` after normalization."""
+    return normalize_tenant(user.tenant) == normalize_tenant(tenant)
+
+
+def require_feature_enabled(is_enabled: Callable[[], bool]):
+    """Require a feature flag to be enabled, hiding disabled features with 404."""
+
+    async def _check_feature_enabled() -> None:
+        if not is_enabled():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Not Found",
+            )
+
+    return _check_feature_enabled
 
 
 def require_capability(tenant: str, name: str):

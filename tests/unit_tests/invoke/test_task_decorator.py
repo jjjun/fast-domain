@@ -66,6 +66,15 @@ class TestTaskDecorator:
         assert custom_named.should_track is False
         assert custom_named.name == "my-custom-name"
 
+    def test_task_supports_additional_argument_option_names(self):
+        @task(argument_aliases={"from_tenant": ("from",)})
+        def rename_tenant(c, from_tenant=None):
+            pass
+
+        arguments = rename_tenant.get_arguments()
+
+        assert any("from" in argument.names for argument in arguments)
+
     def test_task_callable_object_is_task_instance(self):
         """デコレータされたオブジェクトが invoke.Task インスタンス"""
         from invoke import Task

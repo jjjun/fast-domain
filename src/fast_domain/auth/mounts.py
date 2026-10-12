@@ -8,7 +8,7 @@ are thin delegations to the functions here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from fast_domain.auth.normalization import normalize_tenant
@@ -21,8 +21,8 @@ if TYPE_CHECKING:
 class GoogleSignupProfile:
     """Configuration for one exact-path Google ID token sign-in mount."""
 
-    path: str
-    allow_signup: bool
+    path: str = ""
+    allow_signup: bool = False
     signup_role: str | None = None
     client_id: str | None = None
     client_secret: str | None = None
@@ -82,6 +82,7 @@ class TenantMount:
     allow_user_registration: bool = False
     allow_user_registration_in_production: bool = False
     allow_self_deletion: bool = False
+    google: GoogleSignupProfile | None = None
 
     def effective_audience(self) -> str | list[str]:
         return self.audience if self.audience is not None else f"fast-domain:{self.tenant}"
@@ -199,6 +200,31 @@ def resolve_all_mounts(auth: "AuthConfig") -> list[ResolvedAuthMount]:
     ]
 
 
+def resolve_google_signup_profiles(auth: "AuthConfig") -> list[GoogleSignupProfile]:
+    """Return global Google profiles plus profiles declared on tenant mounts."""
+    profiles = list(auth.google_signup_profiles)
+    for mount in auth.tenant_mounts:
+        if mount.google is None:
+            continue
+        profiles.append(
+            replace(
+                mount.google,
+                path=mount.google.path or f"{mount.base_path.rstrip('/')}/google",
+                tenant=(
+                    mount.google.tenant
+                    if mount.google.tenant is not None
+                    else mount.tenant
+                ),
+                signup_role=(
+                    mount.google.signup_role
+                    if mount.google.signup_role is not None
+                    else mount.effective_default_user_role(auth)
+                ),
+            )
+        )
+    return profiles
+
+
 def find_tenant_mount(auth: "AuthConfig", tenant: str) -> TenantMount | None:
     """Return the configured ``TenantMount`` named ``tenant``, if any."""
     normalized = normalize_tenant(tenant)
@@ -238,6 +264,7 @@ __all__ = [
     "find_tenant_mount",
     "resolve_all_mounts",
     "resolve_default_mount",
+    "resolve_google_signup_profiles",
     "resolve_mount",
     "resolve_mount_for_path",
     "resolve_tenant_mount",

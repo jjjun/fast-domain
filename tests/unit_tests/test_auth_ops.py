@@ -460,6 +460,19 @@ def test_resolve_or_create_token_secret_prefers_env_var(tmp_path, monkeypatch):
     assert not (tmp_path / "secrets" / "auth" / "token-secret.key").exists()
 
 
+def test_resolve_or_create_token_secret_read_only_prefers_env_var(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_TOKEN_SECRET", "from-env")
+
+    secret = resolve_or_create_token_secret(
+        tmp_path,
+        env_var="TEST_TOKEN_SECRET",
+        create=False,
+    )
+
+    assert secret == "from-env"
+    assert not (tmp_path / "secrets").exists()
+
+
 def test_resolve_or_create_token_secret_creates_and_persists_file(tmp_path):
     first = resolve_or_create_token_secret(tmp_path)
     second = resolve_or_create_token_secret(tmp_path)
@@ -479,6 +492,34 @@ def test_resolve_or_create_token_secret_does_not_overwrite_existing_file(tmp_pat
 
     assert secret == "existing-secret"
     assert secret_path.read_text(encoding="utf-8") == "existing-secret"
+
+
+def test_resolve_or_create_token_secret_read_only_reads_file_without_changing_directory(
+    tmp_path, monkeypatch
+):
+    secret_dir = tmp_path / "secrets" / "auth"
+    secret_dir.mkdir(parents=True)
+    secret_path = secret_dir / "token-secret.key"
+    secret_path.write_text("existing-secret", encoding="utf-8")
+
+    def fail_if_directory_is_changed(_path):
+        raise AssertionError("read-only lookup must not create or chmod directories")
+
+    monkeypatch.setattr(
+        "fast_domain.auth.ops.keys._ensure_restricted_key_dir",
+        fail_if_directory_is_changed,
+    )
+
+    secret = resolve_or_create_token_secret(tmp_path, create=False)
+
+    assert secret == "existing-secret"
+
+
+def test_resolve_or_create_token_secret_read_only_returns_none_without_file(tmp_path):
+    secret = resolve_or_create_token_secret(tmp_path, create=False)
+
+    assert secret is None
+    assert not (tmp_path / "secrets").exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file mode is not meaningful on Windows")

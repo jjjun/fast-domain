@@ -217,10 +217,11 @@ backstop for an authenticated principal on the wrong mount (see below):
 `CREATE_TENANT_MISMATCH` is a `400` describing a create payload that disagrees
 with the manager it was handed to, not an authorization outcome.
 
-A deployment that renames its default tenant through `config.auth.tenant`
-after already running with the literal `"default"` value must run its own
-data update (`UPDATE auth_users/auth_oauth_accounts SET tenant = ...`) after
-upgrading; the migration only ever backfills the literal string `"default"`.
+After changing a tenant name in configuration, rename existing rows with
+`uv run invoke auth.rename-tenant --from OLD --to NEW`. The task
+is a dry run by default and prints counts for `auth_users` and
+`auth_oauth_accounts`. Add `--execute` to apply both updates in one transaction;
+it checks both tenant-scoped unique constraints before changing either table.
 
 Email is stored and compared lowercased. `normalize_email()` strips and
 lowercases on every write path (registration, admin create, Google
@@ -546,10 +547,11 @@ otherwise `google_require_nonce` and `google_require_pkce` apply. Shared domain,
 JWKS, cookie, CSRF, JWT, and rate-limit settings still come from `auth`. Every
 signup-enabled profile needs its own `allow_signup_in_production=True` in
 production, and its effective signup role must not be admin-equivalent.
-`signup_role` selects the new user's role. When it is unset, it falls back to the global
-`config.auth.default_user_role`, not to the mounted tenant's
-`TenantMount.default_user_role`; set `signup_role` explicitly on a tenant
-profile whose default role differs from the global one.
+`signup_role` selects the new user's role. When it is unset, a profile declared
+in `TenantMount.google` falls back to that mount's `default_user_role`, then to
+the global `config.auth.default_user_role`. A profile kept in
+`google_signup_profiles` retains its global-role fallback unless its
+`signup_role` is set explicitly.
 
 The Google token endpoint exchange and JWKS fetches are outbound HTTP calls
 that use the `auth` egress profile. See the [Egress guide](../egress.md) to
@@ -792,6 +794,18 @@ material from client-side caches.
 
 When `config.auth.enable=True`, auth maintenance tasks are registered through
 feature declaration.
+
+Rename a tenant after updating its configured name:
+
+```bash
+uv run invoke auth.rename-tenant --from old-name --to new-name
+uv run invoke auth.rename-tenant --from old-name --to new-name --execute
+```
+
+The task validates lowercase tenant slugs, reports per-table row counts, and
+checks for user email and OAuth subject collisions before executing. An
+executed rename invalidates login device cookies and rate-limit counters bound
+to the old tenant name.
 
 Inspect the effective JWT configuration without printing secret material:
 
@@ -1157,6 +1171,11 @@ from every configured mount.
   check or the tenant-scoped user lookup, so clients get `401`. The dependency
   also asserts the resolved user's tenant and raises `403 TENANT_MISMATCH` as a
   backstop, which is reached when it is called directly with a user
+- `is_tenant_member(user, tenant)` — returns whether the user belongs to the
+  normalized tenant; this is also the membership predicate used by
+  `require_tenant`
+- `require_feature_enabled(is_enabled)` — builds a dependency that returns
+  `404` while its zero-argument callable reports the feature as disabled
 - `require_tenant_role(tenant, *roles, include_admin=False)` — composes
   `require_tenant(tenant)` with the allowlist semantics of
   `require_any_role(...)`; `include_admin` defaults to `False` here because

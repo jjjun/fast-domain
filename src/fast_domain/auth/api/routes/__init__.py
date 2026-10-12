@@ -45,7 +45,7 @@ def create_auth_router() -> APIRouter:
     for tenant_mount in auth_config.tenant_mounts:
         root_router.include_router(_build_mount_router(get_auth_mount(tenant_mount.tenant)))
 
-    for profile in auth_config.google_signup_profiles:
+    for profile in auth_config.resolve_google_signup_profiles():
         profile_mount = get_auth_mount(profile.effective_tenant(auth_config))
         root_router.include_router(
             create_google_router(

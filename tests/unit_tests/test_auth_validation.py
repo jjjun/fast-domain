@@ -788,6 +788,57 @@ def test_google_signup_profile_tenant_none_means_default_tenant():
     assert config.google_signup_profiles[0].effective_tenant(config) == "default"
 
 
+def test_tenant_mount_google_profile_path_must_be_unique():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret-that-is-at-least-32-bytes",
+        google_client_id="client-id",
+        google_signup_profiles=[
+            GoogleSignupProfile(path="/a/auth/google", allow_signup=False),
+        ],
+        tenant_mounts=[
+            TenantMount(
+                tenant="a",
+                base_path="/a/auth",
+                google=GoogleSignupProfile(allow_signup=False),
+            ),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "paths must be unique: /a/auth/google" in issue.message
+        for issue in issues
+    )
+
+
+def test_tenant_mount_google_profile_tenant_must_match_mount():
+    config = AuthConfig(
+        enable=True,
+        secret_key="test-secret-that-is-at-least-32-bytes",
+        google_client_id="client-id",
+        tenant_mounts=[
+            TenantMount(
+                tenant="a",
+                base_path="/a/auth",
+                google=GoogleSignupProfile(
+                    path="/custom/google",
+                    allow_signup=False,
+                    tenant="b",
+                ),
+            ),
+        ],
+    )
+
+    issues = collect_auth_config_issues(config, exec_env="test")
+
+    assert any(
+        "TenantMount.google tenant must match its mount tenant" in issue.message
+        for issue in issues
+    )
+
+
 @pytest.mark.parametrize(
     ("exec_env", "expected"),
     [("production", True), ("test", False)],

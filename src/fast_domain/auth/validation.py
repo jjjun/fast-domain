@@ -39,6 +39,7 @@ def _collect_google_profile_issues(
     """Profile path validity/uniqueness, tenant membership, roles, and opt-in."""
     issues: list[ConfigIssue] = []
     profile_paths: set[str] = set()
+    profiles = auth.resolve_google_signup_profiles()
     known_tenant_names: set[str] = set()
     try:
         known_tenant_names.add(normalize_tenant(auth.tenant or ""))
@@ -50,7 +51,26 @@ def _collect_google_profile_issues(
         except ValueError:
             pass
 
-    for profile in auth.google_signup_profiles:
+    for mount in auth.tenant_mounts:
+        profile = mount.google
+        if profile is None or profile.tenant is None:
+            continue
+        try:
+            mount_tenant = normalize_tenant(mount.tenant)
+            profile_tenant = normalize_tenant(profile.tenant)
+        except ValueError:
+            continue
+        if profile_tenant != mount_tenant:
+            issues.append(
+                ConfigIssue(
+                    "google_profiles",
+                    "TenantMount.google tenant must match its mount tenant: "
+                    f"{profile.path or mount.base_path + '/google'} "
+                    f"(tenant={profile.tenant!r}, mount tenant={mount.tenant!r})",
+                )
+            )
+
+    for profile in profiles:
         if not profile.path or not profile.path.startswith("/"):
             issues.append(
                 ConfigIssue(
@@ -146,10 +166,11 @@ def _collect_google_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[
     https token_endpoint in production when any profile has an effective
     client secret."""
     issues: list[ConfigIssue] = []
+    profiles = auth.resolve_google_signup_profiles()
     has_code_mount_secret = bool(auth.google_client_secret) or any(
-        profile.effective_client_secret(auth) for profile in auth.google_signup_profiles
+        profile.effective_client_secret(auth) for profile in profiles
     )
-    if auth.google_signup_profiles:
+    if profiles:
         if urlparse(auth.google_jwks_url).scheme.lower() != "https":
             issues.append(ConfigIssue("google", "config.auth.google_jwks_url must use https"))
         if has_code_mount_secret and (

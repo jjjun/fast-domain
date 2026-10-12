@@ -67,6 +67,9 @@ def hook_config(config):
 - `cookie_name`: defaults to `f"{tenant}_access_token"`.
 - `csrf_cookie_name`: defaults to `f"{tenant}_csrf_token"`.
 - `default_user_role`: defaults to `config.auth.default_user_role`.
+- `google`: optional `GoogleSignupProfile` for a Google route on this mount.
+  Its path defaults to `{base_path}/google`, its tenant defaults to the mount's
+  tenant, and its signup role falls back to this mount's `default_user_role`.
 - `allow_user_registration` / `allow_user_registration_in_production`: same
   semantics as the global settings, evaluated per mount. Registration in
   production requires the mount's own `_in_production` opt-in.
@@ -320,26 +323,25 @@ def hook_config(config):
     config.auth.enable = True
     config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
     config.auth.tenant_mounts = [
-        TenantMount(tenant="tokinuri", base_path="/api/tokinuri/auth"),
-    ]
-    config.auth.google_signup_profiles = [
-        GoogleSignupProfile(
-            path="/api/tokinuri/auth/google",
-            allow_signup=True,
+        TenantMount(
             tenant="tokinuri",
-            allow_signup_in_production=True,
+            base_path="/api/tokinuri/auth",
+            default_user_role="visitor",
+            google=GoogleSignupProfile(
+                allow_signup=True,
+                allow_signup_in_production=True,
+            ),
         ),
     ]
     return config
 ```
 
 All lookups, provisioning, link creation, and cookie emission for that profile
-use the profile's tenant. A new account's role comes from the profile's
-`signup_role`; when that is unset it falls back to the global
-`config.auth.default_user_role`, not to the mount's
-`TenantMount.default_user_role`, so set `signup_role` explicitly here if the
-tenant's default role differs. The same Google `sub` (subject) can link to a
-different fast-domain user in each tenant it is linked to, because
+use the profile's tenant. A profile declared in `TenantMount.google` mounts at
+`{base_path}/google` by default and uses the mount's `default_user_role` when
+`signup_role` is unset. Profiles in `google_signup_profiles` remain supported
+and retain their global role fallback. The same Google `sub` (subject) can
+link to a different fast-domain user in each tenant it is linked to, because
 `OAuthAccount` uniqueness is scoped to `(tenant, provider, subject)`. With
 tenant-scoped rows, a foreign-surface account cannot reach a mount it does not
 belong to at all.
@@ -433,12 +435,14 @@ since there is no mount to log in through.
 ## Renaming The Default Tenant
 
 Renaming `config.auth.tenant` after a deployment has already run with the
-literal `"default"` value requires a manual data update
-(`UPDATE auth_users/auth_oauth_accounts SET tenant = ...`) after upgrading —
-see the [Authentication Guide](./README.md#tenants) for the full note. The
-same applies to renaming a `TenantMount.tenant` value once it has real rows:
-the mount's identity is the tenant name, and existing rows do not follow a
-rename automatically.
+literal `"default"` value, or changing a `TenantMount.tenant` that has rows,
+requires a data rename after updating configuration. Run
+`uv run invoke auth.rename-tenant --from OLD --to NEW` to inspect
+the affected row counts, then add `--execute` to update `auth_users` and
+`auth_oauth_accounts` in one transaction. The task refuses invalid slugs and
+checks both unique constraints before changing either table. Execution
+invalidates login device cookies and rate-limit counters bound to the old
+tenant name.
 
 ## Related Guides
 

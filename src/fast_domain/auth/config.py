@@ -10,6 +10,9 @@ from fast_domain.auth.mounts import (
 from fast_domain.auth.mounts import find_tenant_mount as _find_tenant_mount
 from fast_domain.auth.mounts import resolve_all_mounts as _resolve_all_mounts
 from fast_domain.auth.mounts import resolve_default_mount as _resolve_default_mount
+from fast_domain.auth.mounts import (
+    resolve_google_signup_profiles as _resolve_google_signup_profiles,
+)
 from fast_domain.auth.mounts import resolve_mount as _resolve_mount
 from fast_domain.auth.mounts import resolve_mount_for_path as _resolve_mount_for_path
 from fast_domain.auth.mounts import resolve_tenant_mount as _resolve_tenant_mount
@@ -156,6 +159,10 @@ class AuthConfig:
     def resolve_mount(self, tenant: str | None = None) -> ResolvedAuthMount:
         """Return the effective mount settings for ``tenant`` (default: the default tenant)."""
         return _resolve_mount(self, tenant)
+
+    def resolve_google_signup_profiles(self) -> list[GoogleSignupProfile]:
+        """Return all Google profiles, including tenant-mount declarations."""
+        return _resolve_google_signup_profiles(self)
 
     @staticmethod
     def is_production_env(exec_env: str | None) -> bool:

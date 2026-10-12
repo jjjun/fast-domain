@@ -98,6 +98,30 @@ def test_tenant_mount_default_user_role_falls_back_to_auth():
     assert mount.effective_default_user_role(auth) == "visitor"
 
 
+def test_tenant_mount_google_profile_uses_mount_defaults_and_merges_global_profiles():
+    global_profile = GoogleSignupProfile(path="/auth/google", allow_signup=False)
+    auth = AuthConfig(
+        default_user_role="visitor",
+        google_signup_profiles=[global_profile],
+        tenant_mounts=[
+            TenantMount(
+                tenant="a",
+                base_path="/a/auth",
+                default_user_role="editor",
+                google=GoogleSignupProfile(allow_signup=True),
+            ),
+        ],
+    )
+
+    profiles = auth.resolve_google_signup_profiles()
+
+    assert profiles[0] is global_profile
+    assert [(profile.path, profile.tenant, profile.signup_role) for profile in profiles] == [
+        ("/auth/google", None, None),
+        ("/a/auth/google", "a", "editor"),
+    ]
+
+
 def test_resolve_all_mounts_returns_default_then_tenant_mounts():
     config = AuthConfig(
         tenant="default",

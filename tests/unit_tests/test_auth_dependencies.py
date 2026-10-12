@@ -3,9 +3,12 @@
 import pytest
 from fastapi import HTTPException, Request
 
+from fast_domain.auth import is_tenant_member as exported_is_tenant_member
 from fast_domain.auth.dependencies import (
     get_optional_user_any_mount,
+    is_tenant_member,
     require_any_role,
+    require_feature_enabled,
     require_tenant,
     require_tenant_role,
 )
@@ -138,6 +141,48 @@ async def test_require_tenant_normalizes_tenant_name():
     result = await dependency(user=user)
 
     assert result is user
+
+
+def test_is_tenant_member_matches_require_tenant_normalization():
+    user = _tenant_user(" a ")
+
+    assert is_tenant_member(user, "a") is True
+    assert is_tenant_member(user, "b") is False
+    assert exported_is_tenant_member is is_tenant_member
+
+
+async def test_require_feature_enabled_returns_404_when_disabled():
+    dependency = require_feature_enabled(lambda: False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await dependency()
+
+    assert exc_info.value.status_code == 404
+    assert "feature" not in exc_info.value.detail.lower()
+
+
+async def test_require_feature_enabled_passes_when_enabled():
+    dependency = require_feature_enabled(lambda: True)
+
+    assert await dependency() is None
+
+
+async def test_require_feature_enabled_rechecks_callable_each_request():
+    enabled = False
+    calls = []
+
+    def is_enabled():
+        calls.append(enabled)
+        return enabled
+
+    dependency = require_feature_enabled(is_enabled)
+
+    with pytest.raises(HTTPException):
+        await dependency()
+
+    enabled = True
+    assert await dependency() is None
+    assert calls == [False, True]
 
 
 async def test_require_tenant_role_allows_listed_role():

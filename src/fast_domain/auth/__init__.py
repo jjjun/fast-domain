@@ -42,5 +42,16 @@ Example:
         pass
 """
 
-# This package root intentionally performs no runtime imports. Import from the
-# concrete modules above instead.
+from typing import Any
+
+__all__ = ["is_tenant_member"]
+
+
+# Keep the dependency import lazy because repom loads the project config hook
+# while its database module is still initializing.
+def __getattr__(name: str) -> Any:
+    if name == "is_tenant_member":
+        from fast_domain.auth.dependencies import is_tenant_member
+
+        return is_tenant_member
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -300,6 +300,38 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_REDIS_DOCKER_AUTO_START` | `config.arq.redis_docker_auto_start` | Explicitly enable or disable Redis Docker bootstrap |
 | `FAST_DOMAIN_REDIS_DOCKER_START_TIMEOUT` | `config.arq.redis_docker_start_timeout` | Set the Redis Docker readiness timeout in seconds |
 
+### Auth tenant mounts
+
+Configure tenant-specific auth settings in `hook_config()` with
+`TenantMount`. A mount can also declare its own Google profile; its route
+defaults to `{base_path}/google`, and new users use the mount's
+`default_user_role` unless the profile sets `signup_role`.
+
+```python
+import os
+
+from fast_domain.auth.config import GoogleSignupProfile, TenantMount
+
+
+def hook_config(config):
+    config.auth.enable = True
+    config.auth.google_client_id = os.environ["GOOGLE_CLIENT_ID"]
+    config.auth.tenant_mounts = [
+        TenantMount(
+            tenant="tokinuri",
+            base_path="/api/tokinuri/auth",
+            audience="fast-domain:tokinuri",
+            default_user_role="visitor",
+            allow_user_registration=True,
+            google=GoogleSignupProfile(allow_signup=True),
+        ),
+    ]
+    return config
+```
+
+See the [Auth Tenants guide](./auth/tenants.md) for all mount fields,
+validation rules, and Google sign-in behavior.
+
 ### repom runtime env overrides
 
 For repom config objects, fast-domain sets local defaults first and then calls the runtime env override helpers provided by repom. Explicit env values therefore win over fast-domain local defaults.

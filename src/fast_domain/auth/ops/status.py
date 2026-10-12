@@ -39,7 +39,7 @@ def build_auth_status(config: Any) -> dict[str, Any]:
             "allow_signup_in_production": profile.allow_signup_in_production,
             "effective_signup_role": normalize_role(profile.effective_signup_role(auth)),
         }
-        for profile in auth.google_signup_profiles
+        for profile in auth.resolve_google_signup_profiles()
     ]
 
     return {

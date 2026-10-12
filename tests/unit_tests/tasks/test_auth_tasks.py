@@ -1,6 +1,9 @@
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pytest
+from sqlalchemy import select
+
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.ops import Diagnostic, KeyPairResult
 from fast_domain.auth.tasks.auth import (
@@ -8,6 +11,7 @@ from fast_domain.auth.tasks.auth import (
     doctor,
     generate_rs256_keypair,
     reclaim_linked_unverified,
+    rename_tenant,
     status,
 )
 
@@ -290,6 +294,11 @@ def _test_auth_transaction(session):
         raise
 
 
+@contextmanager
+def _test_auth_transaction_without_rollback(session):
+    yield session
+
+
 def _add_google_reclaim_user(
     session,
     *,
@@ -329,6 +338,128 @@ def _use_auth_test_session(monkeypatch, session):
         "fast_domain.auth.tasks.auth.get_reusable_sync_transaction",
         lambda: _test_auth_transaction(session),
     )
+
+
+def test_rename_tenant_task_is_cli_only():
+    assert rename_tenant.api_enabled is False
+
+
+def test_rename_tenant_dry_run_reports_counts_without_changes(
+    monkeypatch, capsys, db_test
+):
+    user = _add_google_reclaim_user(
+        db_test,
+        email="rename-dry-run@example.com",
+        tenant="old-tenant",
+    )
+    _use_auth_test_session(monkeypatch, db_test)
+
+    rename_tenant.body(
+        object(),
+        from_tenant="old-tenant",
+        to_tenant="new-tenant",
+    )
+
+    output = capsys.readouterr().out
+    assert "Dry run: no rows were changed." in output
+    assert "auth_users: 1 rows" in output
+    assert "auth_oauth_accounts: 1 rows" in output
+    assert "login device cookies and rate-limit counters" in output
+    assert user.tenant == "old-tenant"
+    assert db_test.scalar(select(OAuthAccount.tenant)) == "old-tenant"
+
+
+def test_rename_tenant_execute_updates_users_and_oauth_accounts(
+    monkeypatch, capsys, db_test
+):
+    user = _add_google_reclaim_user(
+        db_test,
+        email="rename-execute@example.com",
+        tenant="old-tenant",
+    )
+    _use_auth_test_session(monkeypatch, db_test)
+
+    rename_tenant.body(
+        object(),
+        from_tenant="old-tenant",
+        to_tenant="new-tenant",
+        execute=True,
+    )
+
+    output = capsys.readouterr().out
+    assert "Tenant rename applied." in output
+    assert "auth_users: 1 rows updated" in output
+    assert "auth_oauth_accounts: 1 rows updated" in output
+    assert db_test.scalar(select(User.tenant).where(User.id == user.id)) == "new-tenant"
+    assert db_test.scalar(select(OAuthAccount.tenant)) == "new-tenant"
+
+
+def test_rename_tenant_collision_aborts_both_table_updates(monkeypatch, capsys, db_test):
+    source_user = _add_google_reclaim_user(
+        db_test,
+        email="rename-collision@example.com",
+        tenant="old-tenant",
+        linked=False,
+    )
+    target_user = _add_google_reclaim_user(
+        db_test,
+        email="rename-collision@example.com",
+        tenant="new-tenant",
+        linked=False,
+    )
+    db_test.add_all(
+        [
+            OAuthAccount(
+                user_id=source_user.id,
+                tenant="old-tenant",
+                provider="google",
+                subject="shared-subject",
+                email=source_user.email,
+            ),
+            OAuthAccount(
+                user_id=target_user.id,
+                tenant="new-tenant",
+                provider="google",
+                subject="shared-subject",
+                email=target_user.email,
+            ),
+        ]
+    )
+    db_test.flush()
+    monkeypatch.setattr(
+        "fast_domain.auth.tasks.auth.get_reusable_sync_transaction",
+        lambda: _test_auth_transaction_without_rollback(db_test),
+    )
+
+    rename_tenant.body(object(), from_tenant="old-tenant", to_tenant="new-tenant")
+    dry_run_output = capsys.readouterr().out
+    assert "Dry run: no rows were changed." in dry_run_output
+    assert (
+        "Collisions would abort --execute: uq_auth_users_tenant_email, "
+        "uq_auth_oauth_accounts_tenant_provider_subject"
+    ) in dry_run_output
+
+    with pytest.raises(RuntimeError, match="no rows were changed") as exc_info:
+        rename_tenant.body(
+            object(),
+            from_tenant="old-tenant",
+            to_tenant="new-tenant",
+            execute=True,
+        )
+
+    assert "uq_auth_users_tenant_email" in str(exc_info.value)
+    assert "uq_auth_oauth_accounts_tenant_provider_subject" in str(exc_info.value)
+    assert db_test.scalar(select(User.tenant).where(User.id == source_user.id)) == "old-tenant"
+    assert db_test.scalar(select(OAuthAccount.tenant).where(OAuthAccount.user_id == source_user.id)) == "old-tenant"
+
+
+def test_rename_tenant_rejects_invalid_slug_before_database_access():
+    with pytest.raises(ValueError, match="lowercase tenant slug"):
+        rename_tenant.body(
+            object(),
+            from_tenant="Old Tenant",
+            to_tenant="new-tenant",
+        )
 
 
 def test_reclaim_linked_unverified_task_is_cli_only():

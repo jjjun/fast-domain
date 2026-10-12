@@ -48,7 +48,7 @@ def run_auth_doctor(
         "auth is enabled" if auth.enable else "auth is disabled",
     )
     _add(diagnostics, "ok", "algorithm", f"algorithm is {auth.algorithm}")
-    for profile in auth.google_signup_profiles:
+    for profile in auth.resolve_google_signup_profiles():
         profile_role = profile.effective_signup_role(auth)
         _add(
             diagnostics,
@@ -172,7 +172,7 @@ def run_auth_doctor(
             if not auth.allow_user_registration or auth.allow_user_registration_in_production
             else "production public registration requires explicit opt-in",
         )
-        for profile in auth.google_signup_profiles:
+        for profile in auth.resolve_google_signup_profiles():
             _add(
                 diagnostics,
                 "ok"

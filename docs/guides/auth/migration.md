@@ -98,9 +98,10 @@ Adds `tenant` to `auth_users` and `auth_oauth_accounts`, backfilled with the
 literal `"default"`. Email uniqueness on `auth_users` changes from `email` to
 `(tenant, email)`, and Google link uniqueness changes from `(provider,
 subject)` to `(tenant, provider, subject)`. A deployment that renames
-`config.auth.tenant` afterward must update the rows itself (see
-[Tenants](./README.md#tenants)). Downgrading raises `RuntimeError` when the
-same email exists in more than one tenant.
+`config.auth.tenant` afterward must run `auth.rename-tenant` to update its
+existing rows (see [Tenants](./tenants.md#renaming-the-default-tenant)).
+Downgrading raises `RuntimeError` when the same email exists in more than one
+tenant.
 
 ### `y9e1c3a5f7b0`: email lowercasing
 

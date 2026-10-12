@@ -552,3 +552,48 @@ async def test_google_signup_profile_provisions_and_links_per_tenant(
     ).all()
     assert len(links) == 2
     assert {link.tenant for link in links} == {"default", "a"}
+
+
+async def test_tenant_mount_google_profile_uses_derived_path_and_mount_role(
+    auth_client_factory, test_config, async_db_test, google_id_token_verifier
+):
+    google_id_token_verifier.return_value = GoogleIdentity(
+        subject="tenant-mount-google-subject",
+        email="tenant-mount-google@example.com",
+        email_verified=True,
+        hd=None,
+        name="Tenant Mount User",
+        picture=None,
+    )
+
+    from tests.support.auth import build_auth_app
+
+    tenant_mounts = [
+        TenantMount(
+            tenant="a",
+            base_path="/a/auth",
+            default_user_role="editor",
+            google=GoogleSignupProfile(allow_signup=True),
+        ),
+    ]
+    auth_config = {
+        "enable_cookie": False,
+        "google_client_id": "global-client-id",
+        "tenant_mounts": tenant_mounts,
+    }
+    app = build_auth_app(auth_config=auth_config)
+    client = auth_client_factory(
+        app,
+        auth_config=auth_config,
+        tenant_mounts=tenant_mounts,
+    )
+
+    response = client.post("/a/auth/google", json={"id_token": "credential"})
+
+    assert response.status_code == 200
+    user = await async_db_test.scalar(
+        select(User).where(User.email == "tenant-mount-google@example.com")
+    )
+    assert user is not None
+    assert user.tenant == "a"
+    assert user.role == "editor"

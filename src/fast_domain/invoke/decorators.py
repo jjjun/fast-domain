@@ -26,9 +26,29 @@ fast-domain が独自に invoke の @task デコレータを拡張し、
 from collections.abc import Iterable
 from typing import Any, Callable, Optional, Union
 
+from invoke import Task as _InvokeTask
 from invoke import task as _invoke_task
 
 from fast_domain.invoke.schedule import parse_window_seconds
+
+
+class _ArgumentAliasTask(_InvokeTask):
+    """Invoke task that adds alternate option names for selected arguments."""
+
+    def __init__(self, *args, argument_aliases: dict[str, tuple[str, ...]], **kwargs):
+        self.argument_aliases = argument_aliases
+        super().__init__(*args, **kwargs)
+
+    def arg_opts(self, name, default, taken_names):
+        options = super().arg_opts(name, default, taken_names)
+        aliases = self.argument_aliases.get(name, ())
+        if aliases:
+            names = options["names"]
+            if self.auto_shortflags and len(names) > 1:
+                options["names"] = [names[0], *aliases, *names[1:]]
+            else:
+                options["names"] = [*names, *aliases]
+        return options
 
 
 def task(
@@ -44,6 +64,7 @@ def task(
     resource: str | Iterable[str] | None = None,
     resource_policy: str | None = None,
     remote_resource_acknowledged_completion: bool = False,
+    argument_aliases: Optional[dict[str, tuple[str, ...]]] = None,
     name: Optional[str] = None,
     aliases: Optional[tuple] = None,
     positional: Optional[list] = None,
@@ -89,6 +110,7 @@ def task(
 
         name (str): タスク名（デフォルト: 関数名）
         aliases (tuple): タスクのエイリアス
+        argument_aliases (dict): function argument names mapped to extra CLI option names
         positional (list): positional CLI arguments
         optional (list): optional CLI arguments
         default (bool): デフォルトタスクかどうか
@@ -167,7 +189,14 @@ def task(
         invoke_params.update(other_params)
 
         # 元の invoke @task でデコレータを適用
-        task_obj = _invoke_task(**invoke_params)(function)
+        if argument_aliases:
+            task_obj = _ArgumentAliasTask(
+                function,
+                argument_aliases=argument_aliases,
+                **invoke_params,
+            )
+        else:
+            task_obj = _invoke_task(**invoke_params)(function)
 
         # help パラメータを直接設定（文字列の場合）
         if help is not None:
