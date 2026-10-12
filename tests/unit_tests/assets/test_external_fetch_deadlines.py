@@ -22,6 +22,7 @@ from fast_domain.assets.services.thumbnail_fetch_client import (
 from fast_domain.assets.strategies.link_strategy import LinkStrategy
 from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
 from fast_domain.config import config
+from fast_domain.egress import deadline as deadline_module
 from fast_domain.egress.deadline import ExternalFetchDeadline
 
 
@@ -78,6 +79,32 @@ def test_external_fetch_deadline_builds_operation_timeouts():
     assert timeout.read <= 1.0
     assert timeout.write <= 1.0
     assert timeout.pool <= 1.0
+
+
+def test_external_fetch_deadline_remaining_is_capped_at_configured_timeout(monkeypatch):
+    monotonic = Mock(side_effect=[1_000_000.0, 1_000_000.0])
+    monkeypatch.setattr(
+        deadline_module,
+        "time",
+        SimpleNamespace(monotonic=monotonic),
+    )
+    deadline = ExternalFetchDeadline(0.025)
+
+    assert deadline.remaining_seconds == 0.025
+    assert monotonic.call_count == 2
+
+
+def test_external_fetch_deadline_remaining_shrinks_after_time_passes(monkeypatch):
+    monotonic = Mock(side_effect=[1_000_000.0, 1_000_000.01])
+    monkeypatch.setattr(
+        deadline_module,
+        "time",
+        SimpleNamespace(monotonic=monotonic),
+    )
+    deadline = ExternalFetchDeadline(1.0)
+
+    assert 0 < deadline.remaining_seconds < deadline.timeout_seconds
+    assert monotonic.call_count == 2
 
 
 def test_thumbnail_fetch_stops_a_slow_drip_response(monkeypatch, short_deadline):

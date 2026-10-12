@@ -18,7 +18,10 @@ class ExternalFetchDeadline:
 
     @property
     def remaining_seconds(self) -> float:
-        return max(0.0, self.expires_at - time.monotonic())
+        return min(
+            self.timeout_seconds,
+            max(0.0, self.expires_at - time.monotonic()),
+        )
 
     def check(self) -> None:
         if self.remaining_seconds <= 0:
