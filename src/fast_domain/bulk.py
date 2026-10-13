@@ -44,7 +44,7 @@ def _materialize_keys(keys: Iterable[K], max_keys: int) -> list[K]:
     return list(dict.fromkeys(materialized_keys))
 
 
-def _error_outcome(key: K, error: Exception) -> BulkOutcome[K] | None:
+def _error_outcome(key: K, error: Exception) -> BulkOutcome[K, Any] | None:
     if isinstance(error, BulkKeyError):
         code = error.code
         message = error.message
@@ -71,15 +71,15 @@ def _error_outcome(key: K, error: Exception) -> BulkOutcome[K] | None:
     )
 
 
-def _success_outcome(key: K, result: Any) -> BulkOutcome[K]:
+def _success_outcome(key: K, result: Any) -> BulkOutcome[K, Any]:
     status: Literal["ok", "unchanged"] = "unchanged" if result is UNCHANGED else "ok"
     return BulkOutcome(key=key, status=status)
 
 
 def _attach_rows(
-    outcomes: list[BulkOutcome[K]],
+    outcomes: list[BulkOutcome[K, Any]],
     build_rows: Callable[[list[K]], Mapping[K, Any]] | None,
-) -> list[BulkOutcome[K]]:
+) -> list[BulkOutcome[K, Any]]:
     if build_rows is None:
         return outcomes
 
@@ -98,10 +98,10 @@ def run_bulk(
     *,
     max_keys: int = DEFAULT_MAX_KEYS,
     build_rows: Callable[[list[K]], Mapping[K, Any]] | None = None,
-) -> list[BulkOutcome[K]]:
+) -> list[BulkOutcome[K, Any]]:
     """Run a synchronous operation for each key in its own savepoint."""
     materialized_keys = _materialize_keys(keys, max_keys)
-    outcomes: list[BulkOutcome[K]] = []
+    outcomes: list[BulkOutcome[K, Any]] = []
 
     for key in materialized_keys:
         try:
@@ -119,21 +119,25 @@ def run_bulk(
 
 
 async def run_bulk_async(
-    session: AsyncSession,
+    session: Session | AsyncSession,
     keys: Iterable[K],
     fn: Callable[[K], Awaitable[T]],
     *,
     max_keys: int = DEFAULT_MAX_KEYS,
     build_rows: Callable[[list[K]], Mapping[K, Any]] | None = None,
-) -> list[BulkOutcome[K]]:
+) -> list[BulkOutcome[K, Any]]:
     """Run an asynchronous operation for each key in its own savepoint."""
     materialized_keys = _materialize_keys(keys, max_keys)
-    outcomes: list[BulkOutcome[K]] = []
+    outcomes: list[BulkOutcome[K, Any]] = []
 
     for key in materialized_keys:
         try:
-            async with session.begin_nested():
-                result = await fn(key)
+            if isinstance(session, AsyncSession):
+                async with session.begin_nested():
+                    result = await fn(key)
+            else:
+                with session.begin_nested():
+                    result = await fn(key)
         except Exception as exc:
             outcome = _error_outcome(key, exc)
             if outcome is None:

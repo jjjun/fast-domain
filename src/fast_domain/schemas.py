@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar
 
 from pydantic import BaseModel, Field
+from typing_extensions import TypeVar as TypeVarWithDefault
 
 T = TypeVar('T')
 K = TypeVar('K')
+R = TypeVarWithDefault("R", default=Any)
 
 # =============================================================================
 # CRUD Response Models
@@ -97,20 +99,20 @@ class GenericBatchOperationResponse(BaseModel, Generic[T]):
     errors: List[Dict[str, Any]] = Field(default_factory=list, description="エラー詳細")
 
 
-class BulkOutcome(BaseModel, Generic[K]):
-    """Outcome for one key in a bulk operation."""
+class BulkOutcome(BaseModel, Generic[K, R]):
+    """Outcome for one key; consumers can narrow code with their own Literal."""
 
     key: K
     status: Literal["ok", "unchanged", "error"]
     code: str | None = None
     message: Optional[str] = None
-    row: Any | None = None
+    row: R | None = None
 
 
-class BulkResponse(BaseModel, Generic[K]):
+class BulkResponse(BaseModel, Generic[K, R]):
     """Per-key outcomes and their summary counts for route responses."""
 
-    results: List[BulkOutcome[K]]
+    results: List[BulkOutcome[K, R]]
     ok: int
     unchanged: int
     errors: int

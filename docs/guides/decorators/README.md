@@ -378,6 +378,10 @@ SAVEPOINT は維持され、処理中の書き込みは呼び出し元のトラ�
 既定の上限は `DEFAULT_MAX_KEYS` (1000) です。上限を超える入力は処理開始前に
 `ValidationError` になります。
 
+`run_bulk_async()` は `AsyncSession` に加えて同期 `Session` も受け取れます。同期
+request transaction の中でネットワーク呼び出しなどの非同期処理を行う場合、各キーの
+SAVEPOINT は同期コンテキストで開かれ、処理関数は `await` されます。
+
 ```python
 from fast_domain.bulk import BulkKeyError, run_bulk
 from fast_domain.schemas import BulkResponse
@@ -395,6 +399,11 @@ response = BulkResponse.from_outcomes(results)
 処理順に一度だけ受け取り、その戻り値の対応行を各結果の `row` に設定します。
 見つからないキーやエラー結果の `row` は `None` です。レスポンス配列のフィールド名は
 `results` です。
+
+FastAPI の route で `response_model=BulkResponse[int, RowModel]` を指定すると、OpenAPI に
+`row` のモデル schema が含まれます。`BulkResponse[K]` の 1 引数形式も引き続き使え、
+その場合の `row` は `Any` です。`code` の選択肢を OpenAPI に含める場合は、利用側が
+response model を再定義し、`Literal` で値を絞ってください。
 
 ## Public imports
 
