@@ -18,7 +18,6 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
 )
 from fast_domain.assets.service_errors import raise_asset_service_error
-from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
@@ -51,6 +50,11 @@ class YoutubeStrategy(AssetTypeStrategy):
         metadata: Optional[Dict[str, Any]] = None,
         **type_specific_params,
     ) -> AssetItemModel:
+        # services/__init__ imports asset_create_service, which imports strategy classes.
+        from fast_domain.assets.services.asset_identity_service import (
+            AssetIdentityService,
+        )
+
         youtube_url: str = type_specific_params.get("youtube_url", "").strip()
 
         if not youtube_url:

@@ -529,6 +529,8 @@ behavior.
 - Observability helpers: `src/fast_domain/assets/observability.py` (`is_valid_http_url`, `normalize_observed_urls`, `live_asset_source_urls`, `determine_thumbnail_status`, `refresh_thumbnail_observability`)
 - Cleanup registry: `src/fast_domain/assets/cleanup.py`
 
+Strategy modules import `fast_domain.assets.services.*` inside functions, not at module level. Importing the services package runs `services/__init__.py`, which imports `AssetCreateService`; that module imports the strategy classes and would otherwise create a circular import.
+
 ## YouTube Downloads
 
 YouTube video downloads are opt-in. Set `config.assets.youtube_download_enabled=True`

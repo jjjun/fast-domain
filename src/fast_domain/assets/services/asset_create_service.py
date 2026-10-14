@@ -299,20 +299,23 @@ class AssetCreateService:
                 }
             )
 
-        existing_by_video_id: dict[str, AssetItemModel | None] = {}
+        identities_by_video_id: dict[str, tuple[str, str]] = {}
         for item in prepared_items:
             video_id = item["metadata"]["video_id"]
-            if video_id in existing_by_video_id:
+            if video_id in identities_by_video_id:
                 continue
-            identity_type, identity_key = AssetIdentityService.build_youtube_identity(
-                video_id
+            identities_by_video_id[video_id] = (
+                AssetIdentityService.build_youtube_identity(video_id)
             )
-            existing_by_video_id[video_id] = AssetIdentityService.find_existing_asset(
-                session,
-                identity_type=identity_type,
-                identity_key=identity_key,
-                type=AssetType.YOUTUBE,
-            )
+        existing_by_identity = AssetIdentityService.find_existing_assets(
+            session,
+            identities_by_video_id.values(),
+            type=AssetType.YOUTUBE,
+        )
+        existing_by_video_id = {
+            video_id: existing_by_identity.get(identity)
+            for video_id, identity in identities_by_video_id.items()
+        }
 
         assets_by_video_id: dict[str, AssetItemModel] = {}
         outcomes: list[tuple[AssetItemModel, bool]] = []
@@ -328,9 +331,7 @@ class AssetCreateService:
                 outcomes.append((existing, False))
                 continue
 
-            identity_type, identity_key = AssetIdentityService.build_youtube_identity(
-                video_id
-            )
+            identity_type, identity_key = identities_by_video_id[video_id]
             asset = self._build_youtube_asset(
                 identity_type=identity_type,
                 identity_key=identity_key,

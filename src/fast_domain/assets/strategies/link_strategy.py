@@ -18,7 +18,6 @@ from fast_domain.assets.models.asset_item_link import (
     AssetItemLinkModel,
 )
 from fast_domain.assets.service_errors import raise_asset_service_error
-from fast_domain.assets.services.asset_identity_service import AssetIdentityService
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
@@ -56,6 +55,11 @@ class LinkStrategy(AssetTypeStrategy):
         metadata: Optional[Dict[str, Any]] = None,
         **type_specific_params,
     ) -> AssetItemModel:
+        # services/__init__ imports asset_create_service, which imports strategy classes.
+        from fast_domain.assets.services.asset_identity_service import (
+            AssetIdentityService,
+        )
+
         url: str = type_specific_params.get("url", "").strip()
         link_type: str = type_specific_params.get("link_type", "other").strip()
         site_name_raw = type_specific_params.get("site_name")

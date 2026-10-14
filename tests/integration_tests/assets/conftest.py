@@ -87,9 +87,16 @@ def statement_counter():
         class Counter:
             def __init__(self) -> None:
                 self.count = 0
+                self.select_count = 0
+                self.asset_item_select_count = 0
 
-            def __call__(self, *_args) -> None:
+            def __call__(self, _connection, _cursor, statement, *_args) -> None:
                 self.count += 1
+                normalized_statement = statement.lstrip().upper()
+                if normalized_statement.startswith("SELECT"):
+                    self.select_count += 1
+                    if "FROM ASSET_ITEMS" in normalized_statement:
+                        self.asset_item_select_count += 1
 
         counter = Counter()
         event.listen(engine, "before_cursor_execute", counter)

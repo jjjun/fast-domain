@@ -1,4 +1,5 @@
 import hashlib
+from collections.abc import Iterable
 from typing import BinaryIO, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -93,6 +94,43 @@ class AssetIdentityService:
         if not include_deleted:
             stmt = stmt.where(AssetItemModel.deleted_at.is_(None))
         return session.execute(stmt).scalars().first()
+
+    @staticmethod
+    def find_existing_assets(
+        session: Session,
+        identities: Iterable[tuple[str, str]],
+        *,
+        type: AssetType | None = None,
+        include_deleted: bool = False,
+    ) -> dict[tuple[str, str], AssetItemModel]:
+        identities_by_type: dict[str, set[str]] = {}
+        for identity_type, identity_key in identities:
+            identities_by_type.setdefault(identity_type, set()).add(identity_key)
+
+        existing_by_identity: dict[tuple[str, str], AssetItemModel] = {}
+        for identity_type, identity_keys in identities_by_type.items():
+            stmt = (
+                select(AssetItemModel)
+                .options(
+                    selectinload(AssetItemModel.youtube),
+                    selectinload(AssetItemModel.link),
+                )
+                .where(
+                    AssetItemModel.identity_type == identity_type,
+                    AssetItemModel.identity_key.in_(identity_keys),
+                )
+                .order_by(AssetItemModel.id.asc())
+            )
+            if type is not None:
+                stmt = stmt.where(AssetItemModel.type == type)
+            if not include_deleted:
+                stmt = stmt.where(AssetItemModel.deleted_at.is_(None))
+
+            for asset in session.execute(stmt).scalars():
+                identity = (asset.identity_type, asset.identity_key)
+                existing_by_identity.setdefault(identity, asset)
+
+        return existing_by_identity
 
     @classmethod
     async def ensure_unique_identity(

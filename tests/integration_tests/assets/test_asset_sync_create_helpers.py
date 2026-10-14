@@ -133,21 +133,22 @@ def test_get_or_create_youtube_assets_deduplicates_and_flushes_once(db_test, mon
     service = AssetCreateService()
     flush = db_test.flush
     flush_calls = 0
-    find_existing = AssetIdentityService.find_existing_asset
-    lookup_ids = []
+    find_existing = AssetIdentityService.find_existing_assets
+    identity_batches = []
 
     def count_flush(*args, **kwargs):
         nonlocal flush_calls
         flush_calls += 1
         return flush(*args, **kwargs)
 
-    def count_lookup(session, **kwargs):
-        lookup_ids.append(kwargs["identity_key"])
-        return find_existing(session, **kwargs)
+    def count_lookup(session, identities, **kwargs):
+        identity_pairs = tuple(identities)
+        identity_batches.append((identity_pairs, kwargs))
+        return find_existing(session, identity_pairs, **kwargs)
 
     monkeypatch.setattr(db_test, "flush", count_flush)
     monkeypatch.setattr(
-        AssetIdentityService, "find_existing_asset", staticmethod(count_lookup)
+        AssetIdentityService, "find_existing_assets", staticmethod(count_lookup)
     )
     outcomes = service.get_or_create_youtube_assets(
         db_test,
@@ -160,8 +161,103 @@ def test_get_or_create_youtube_assets_deduplicates_and_flushes_once(db_test, mon
     assert outcomes[0][0] is outcomes[1][0]
     assert [created for _, created in outcomes] == [True, False]
     assert outcomes[0][0].title == "First"
-    assert lookup_ids == ["dQw4w9WgXcQ"]
+    assert identity_batches == [
+        ((("video_id", "dQw4w9WgXcQ"),), {"type": AssetType.YOUTUBE})
+    ]
     assert flush_calls == 1
+
+
+@pytest.mark.parametrize("video_count", [1, 4])
+def test_get_or_create_youtube_assets_uses_constant_selects_for_new_videos(
+    db_test, statement_counter, video_count
+):
+    video_ids = [
+        "dQw4w9WgXcQ",
+        "Tvx-jhw2WJY",
+        "O2GjL17o2V8",
+        "ZbZSe6N_BXs",
+    ][:video_count]
+    items = [
+        {"metadata": _youtube_metadata(video_id), "source": "batch-test"}
+        for video_id in video_ids
+    ]
+
+    with statement_counter(db_test.get_bind()) as counter:
+        outcomes = AssetCreateService().get_or_create_youtube_assets(db_test, items)
+
+    assert len(outcomes) == video_count
+    assert [created for _, created in outcomes] == [True] * video_count
+    assert counter.select_count == 1
+
+
+def test_get_or_create_youtube_assets_handles_existing_deleted_and_new_videos(db_test):
+    existing = _add_youtube_asset(db_test, "dQw4w9WgXcQ")
+    deleted = _add_youtube_asset(db_test, "Tvx-jhw2WJY", deleted=True)
+
+    outcomes = AssetCreateService().get_or_create_youtube_assets(
+        db_test,
+        [
+            {"metadata": _youtube_metadata("dQw4w9WgXcQ"), "source": "second"},
+            {"metadata": _youtube_metadata("Tvx-jhw2WJY"), "source": "new-domain"},
+            {"metadata": _youtube_metadata("O2GjL17o2V8"), "source": "new-domain"},
+        ],
+    )
+
+    assert outcomes[0] == (existing, False)
+    assert outcomes[1][0].id != deleted.id
+    assert outcomes[1][0].deleted_at is None
+    assert outcomes[1][1] is True
+    assert outcomes[2][0].youtube.video_id == "O2GjL17o2V8"
+    assert outcomes[2][1] is True
+
+
+def test_find_existing_assets_groups_queries_and_selects_lowest_live_id(
+    db_test, statement_counter
+):
+    def add_identity(identity_type, identity_key, *, deleted=False):
+        asset = AssetItemModel(
+            title="Identity Test",
+            type=AssetType.AUDIO,
+            identity_type=identity_type,
+            identity_key=identity_key,
+            meta={},
+            storage_path="",
+            size_bytes=0,
+            note="",
+            verification_status=AssetVerificationStatus.NOT_REQUIRED,
+            source="test",
+            deleted_at=datetime.now(timezone.utc) if deleted else None,
+        )
+        db_test.add(asset)
+        db_test.flush()
+        return asset
+
+    first_duplicate = add_identity("batch_test", "duplicate")
+    add_identity("batch_test", "duplicate")
+    other_type = add_identity("other_test", "other")
+    add_identity("batch_test", "deleted", deleted=True)
+
+    with statement_counter(db_test.get_bind()) as counter:
+        existing = AssetIdentityService.find_existing_assets(
+            db_test,
+            [
+                ("batch_test", "duplicate"),
+                ("batch_test", "deleted"),
+                ("other_test", "other"),
+            ],
+        )
+
+    assert existing == {
+        ("batch_test", "duplicate"): first_duplicate,
+        ("other_test", "other"): other_type,
+    }
+    assert counter.asset_item_select_count == 2
+
+    with statement_counter(db_test.get_bind()) as counter:
+        empty_result = AssetIdentityService.find_existing_assets(db_test, [])
+
+    assert empty_result == {}
+    assert counter.count == 0
 
 
 def test_get_or_create_youtube_assets_reuses_existing_and_creates_new(db_test):

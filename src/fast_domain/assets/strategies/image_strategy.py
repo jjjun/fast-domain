@@ -8,7 +8,6 @@ from fast_domain.assets.models.asset_item import (
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_image import AssetItemImageModel
-from fast_domain.assets.services.image_validation import validate_image_path
 from fast_domain.assets.strategies.base import AssetTypeStrategy
 from fast_domain.config import config as fast_domain_config
 from fast_domain.exceptions import ValidationError
@@ -61,6 +60,9 @@ class ImageStrategy(AssetTypeStrategy):
         file: Any,
         type_data: Dict[str, Any],
     ) -> Dict[str, Any]:
+        # services/__init__ imports asset_create_service, which imports strategy classes.
+        from fast_domain.assets.services.image_validation import validate_image_path
+
         prepared = await super().prepare_file_backed_create_data(
             title=title,
             file=file,
