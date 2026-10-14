@@ -64,10 +64,12 @@ deletion hook refuses the request.
 
 The capability routes set or remove a lowercase slug capability for one user.
 The `PUT` body is `{"value": true}` or `{"value": false}` and returns the
-stored name and value. An unknown user returns `404 USER_NOT_FOUND`. If the
-`PUT` request includes a `tenant` query parameter, it must match the user's
-tenant or the route returns `409 CAPABILITY_TENANT_MISMATCH`. Repeated `PUT`
-requests update the same row; repeated `DELETE` requests return `204`. Add
+stored name and value. Both `PUT` and `DELETE` accept an optional `tenant`
+query parameter: an invalid tenant returns `400 INVALID_TENANT`, an unknown
+user returns `404 USER_NOT_FOUND`, and a tenant that does not match the user's
+tenant returns `409 CAPABILITY_TENANT_MISMATCH`. Repeated `PUT` requests update
+the same row; repeated `DELETE` requests return `204`. `DELETE` without a
+`tenant` remains idempotent and returns `204` for any user id. Add
 `capability=<name>` to `GET /auth/admin/users` to return only users whose value
 for that capability is true.
 

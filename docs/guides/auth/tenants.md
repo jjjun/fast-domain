@@ -133,12 +133,14 @@ The admin API is intentionally asymmetric: `POST|GET|PATCH|DELETE
 default tenant; tenant surfaces have no admins. The admin API takes the target
 tenant as an explicit request parameter (`POST /auth/admin/users` requires
 `tenant` in the body; `GET /auth/admin/users` accepts an optional `tenant`
-query filter) rather than being mounted per tenant. `PUT
-/auth/admin/users/{user_id}/capabilities/{name}` accepts an optional `tenant`
-query parameter and returns `409 CAPABILITY_TENANT_MISMATCH` if it does not
-match the target user's tenant. `GET /auth/admin/users?capability=<name>` lists
-only users whose named capability is true. JWKS is mounted once, independent
-of any tenant mount.
+query filter) rather than being mounted per tenant. `PUT` and `DELETE` on
+`/auth/admin/users/{user_id}/capabilities/{name}` accept an optional `tenant`
+query parameter. An invalid tenant returns `400 INVALID_TENANT`, a missing
+target user returns `404 USER_NOT_FOUND`, and a tenant that does not match the
+target user's tenant returns `409 CAPABILITY_TENANT_MISMATCH`. `DELETE` without
+`tenant` remains idempotent and returns `204` for any user id. `GET
+/auth/admin/users?capability=<name>` lists only users whose named capability is
+true. JWKS is mounted once, independent of any tenant mount.
 
 ## Admin Scope
 

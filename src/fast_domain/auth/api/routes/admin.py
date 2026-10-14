@@ -37,6 +37,23 @@ from fast_domain.auth.schemas import (
 from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
 
 
+async def _load_capability_target(
+    session: AsyncSession, user_id: int, tenant: str | None
+) -> User:
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
+    if tenant is not None:
+        try:
+            normalized_tenant = normalize_tenant(tenant)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="INVALID_TENANT") from exc
+        if normalize_tenant(user.tenant) != normalized_tenant:
+            raise HTTPException(status_code=409, detail="CAPABILITY_TENANT_MISMATCH")
+    return user
+
+
 def create_admin_router() -> APIRouter:
     """Create admin user management routes."""
     router = APIRouter()
@@ -177,17 +194,7 @@ def create_admin_router() -> APIRouter:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="INVALID_CAPABILITY_NAME") from exc
 
-        result = await session.execute(select(User).where(User.id == user_id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            raise HTTPException(status_code=404, detail="USER_NOT_FOUND")
-        if tenant is not None:
-            try:
-                normalized_tenant = normalize_tenant(tenant)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail="INVALID_TENANT") from exc
-            if normalize_tenant(user.tenant) != normalized_tenant:
-                raise HTTPException(status_code=409, detail="CAPABILITY_TENANT_MISMATCH")
+        await _load_capability_target(session, user_id, tenant)
 
         await set_capability(session, user_id, capability_name, payload.value)
         await session.commit()
@@ -197,23 +204,37 @@ def create_admin_router() -> APIRouter:
         "/admin/users/{user_id}/capabilities/{name}",
         status_code=status.HTTP_204_NO_CONTENT,
         responses={
-            400: {"model": ErrorResponse, "description": "Invalid capability name"},
+            400: {
+                "model": ErrorResponse,
+                "description": "Invalid capability name or tenant",
+            },
             401: {"model": ErrorResponse, "description": "Not authenticated"},
             403: {"model": ErrorResponse, "description": "Admin role required"},
+            404: {"model": ErrorResponse, "description": "User not found"},
+            409: {
+                "model": ErrorResponse,
+                "description": "Target user belongs to another tenant",
+            },
         },
         summary="Delete user capability as admin",
-        description="Deletes a per-user capability. Repeated deletes are safe. Admin only.",
+        description=(
+            "Deletes a per-user capability. The optional tenant query must match the target user's tenant. "
+            "Without tenant, repeated deletes are safe for any user id. Admin only."
+        ),
     )
     async def admin_delete_user_capability(
         user_id: int,
         name: str,
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
+        tenant: str | None = Query(default=None, min_length=1, max_length=50),
     ) -> Response:
         try:
             capability_name = normalize_capability_name(name)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="INVALID_CAPABILITY_NAME") from exc
+        if tenant is not None:
+            await _load_capability_target(session, user_id, tenant)
         await session.execute(
             delete(UserCapability).where(
                 UserCapability.user_id == user_id,

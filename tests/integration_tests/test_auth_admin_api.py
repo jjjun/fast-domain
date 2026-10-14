@@ -85,6 +85,39 @@ class TestAdminUserManagement:
         ).scalars().all()
         assert len(rows) == 1
 
+        mismatched_delete = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access?tenant=default",
+            admin_token,
+        )
+        assert mismatched_delete.status_code == 409
+        assert mismatched_delete.json()["detail"] == "CAPABILITY_TENANT_MISMATCH"
+        assert (
+            await async_db_test.execute(
+                select(UserCapability).where(UserCapability.user_id == user_id)
+            )
+        ).scalars().all() == rows
+
+        missing_tenant_scoped_delete = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            "/auth/admin/users/-1/capabilities/sync_access?tenant=acme",
+            admin_token,
+        )
+        assert missing_tenant_scoped_delete.status_code == 404
+        assert missing_tenant_scoped_delete.json()["detail"] == "USER_NOT_FOUND"
+
+        invalid_tenant_delete = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access",
+            admin_token,
+            params={"tenant": "acme\x00"},
+        )
+        assert invalid_tenant_delete.status_code == 400
+        assert invalid_tenant_delete.json()["detail"] == "INVALID_TENANT"
+
         disabled_admin = authenticated_request(
             shared_auth_api_client,
             "PUT",
@@ -108,13 +141,13 @@ class TestAdminUserManagement:
         deleted = authenticated_request(
             shared_auth_api_client,
             "DELETE",
-            f"/auth/admin/users/{user_id}/capabilities/sync_access",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access?tenant=acme",
             admin_token,
         )
         deleted_again = authenticated_request(
             shared_auth_api_client,
             "DELETE",
-            f"/auth/admin/users/{user_id}/capabilities/sync_access",
+            f"/auth/admin/users/{user_id}/capabilities/sync_access?tenant=acme",
             admin_token,
         )
         assert deleted.status_code == 204
@@ -124,6 +157,14 @@ class TestAdminUserManagement:
                 select(UserCapability).where(UserCapability.user_id == user_id)
             )
         ).scalars().all() == []
+
+        delete_missing_without_tenant = authenticated_request(
+            shared_auth_api_client,
+            "DELETE",
+            "/auth/admin/users/-1/capabilities/sync_access",
+            admin_token,
+        )
+        assert delete_missing_without_tenant.status_code == 204
 
     async def test_deleting_user_cascades_capabilities(
         self, shared_auth_api_client, admin_user, admin_token, async_db_test
