@@ -209,6 +209,7 @@ def register_invoke_task_jobs(
             name=get_invoke_job_name(task_name),
             timeout=arq_job.get("timeout"),
             max_tries=arq_job.get("max_tries"),
+            invoke_task_name=task_name,
         )
 
 
@@ -298,6 +299,7 @@ def register_invoke_task_crons(
             minute=arq_cron.get("minute"),
             timeout=timeout,
             max_tries=_resolve_scheduled_arq_option(arq_cron, arq_job, "max_tries"),
+            invoke_task_name=task_name,
         )
     if discovery_failures is None and config.discovery_strict:
         raise_discovery_failures(failures)
@@ -468,6 +470,7 @@ def register_invoke_task_random(
             create_invoke_random_task(task_name, task_obj),
             name=get_invoke_random_job_name(task_name),
             scheduled_origin=True,
+            invoke_task_name=task_name,
         )
 
         hour, minute = get_window_start_cron(arq_random["window"])
@@ -480,6 +483,7 @@ def register_invoke_task_random(
             name=get_invoke_random_planner_name(task_name),
             hour=hour,
             minute=minute,
+            invoke_task_name=task_name,
         )
     if discovery_failures is None and config.discovery_strict:
         raise_discovery_failures(failures)

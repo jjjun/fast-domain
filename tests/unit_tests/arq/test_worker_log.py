@@ -20,7 +20,10 @@ from fast_domain.arq import (
 from fast_domain.arq.invoke_bridge import (
     get_invoke_cron_job_name,
     register_invoke_task_crons,
+    register_invoke_task_jobs,
+    register_invoke_task_random,
 )
+from fast_domain.arq.worker_builder import build_registry
 from fast_domain.arq.worker_registry import WorkerRegistry
 from fast_domain.invoke import task
 from fast_domain.invoke.duplicate_guard import TaskResourceBusyError
@@ -242,6 +245,92 @@ def test_invoke_job_ref_resolver_resolves_registered_job_kinds():
     assert resolver.resolve("job-3:ordinary_arq_job") is None
 
 
+def test_invoke_job_ref_resolver_from_registry_resolves_invoke_and_native_defs():
+    @task(api_enabled=True)
+    def api_task(c):
+        pass
+
+    @task(arq_cron={"name": "custom-cron-name", "minute": 0})
+    def cron_task(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def random_task(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def planner_task(c):
+        pass
+
+    async def native_overlap_job(ctx):
+        pass
+
+    async def native_job(ctx):
+        pass
+
+    async def native_cron(ctx):
+        pass
+
+    registry = WorkerRegistry()
+    registry.job(native_overlap_job, name="ops.api-task")
+    registry.job(native_job, name="ordinary_arq_job")
+    registry.cron(native_cron, name="native-cron")
+    register_invoke_task_jobs(registry, tasks=[("ops.api-task", api_task)])
+    register_invoke_task_crons(registry, tasks=[("ops.cron-task", cron_task)])
+    register_invoke_task_random(
+        registry,
+        tasks=[("ops.random-task", random_task), ("ops.planner-task", planner_task)],
+    )
+
+    resolver = InvokeJobRefResolver.from_registry(registry)
+
+    assert resolver.resolve("job-1:invoke_task:ops.api-task") == InvokeJobRef(
+        "api", "ops.api-task"
+    )
+    assert resolver.resolve(
+        "ops.random-task:20261016T000000Z:2:invoke_random_task:ops.random-task"
+    ) == InvokeJobRef("random", "ops.random-task")
+    assert resolver.resolve("invoke_random_planner:ops.planner-task") == InvokeJobRef(
+        "random_planner", "ops.planner-task"
+    )
+    assert resolver.resolve("custom-cron-name") == InvokeJobRef(
+        "cron", "ops.cron-task"
+    )
+    assert resolver.resolve("ordinary-job-1:ordinary_arq_job") == InvokeJobRef(
+        "native", "ordinary_arq_job"
+    )
+    assert resolver.resolve("native-cron") == InvokeJobRef(
+        "native_cron", "native-cron"
+    )
+    assert resolver.resolve("job-id:native-cron") is None
+
+
+def test_invoke_job_ref_resolver_from_registry_resolves_stale_task_cron(monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.tasks, "enable_stale_task_reconciliation", True)
+    registry = build_registry(module_names=[], task_package_names=[])
+
+    resolver = InvokeJobRefResolver.from_registry(registry)
+
+    assert resolver.resolve("tasks.reconcile-stale-task-logs") == InvokeJobRef(
+        "cron", "tasks.reconcile-stale-task-logs"
+    )
+
+
+def test_invoke_job_ref_resolver_from_registry_resolves_asset_job():
+    registry = build_registry(
+        module_names=["fast_domain.assets.arq.arq_defs"],
+        task_package_names=[],
+    )
+
+    resolver = InvokeJobRefResolver.from_registry(registry)
+
+    assert resolver.resolve("asset-job-1:verify_asset_job") == InvokeJobRef(
+        "native", "verify_asset_job"
+    )
+
+
 def test_summarize_worker_lifecycle_classifies_skips_and_subprocess_failures():
     @task(api_enabled=True)
     def busy_task(c):
@@ -310,6 +399,61 @@ def test_summarize_worker_lifecycle_classifies_skips_and_subprocess_failures():
             aborts=0,
             invoke_subprocess_failed=True,
         ),
+    ]
+
+
+def test_summarize_worker_lifecycle_counts_native_failures():
+    async def native_job(ctx):
+        pass
+
+    registry = WorkerRegistry()
+    registry.job(native_job)
+    resolver = InvokeJobRefResolver.from_registry(registry)
+    lines = [
+        "10:30:00:   0.01s ! job-1:native_job failed, ValueError: invalid value",
+    ]
+
+    assert summarize_worker_lifecycle(lines, resolver) == [
+        WorkerTaskCounts(
+            task_name="native_job",
+            starts=0,
+            completions=0,
+            failures=1,
+            skipped=0,
+            retries=0,
+            aborts=0,
+            invoke_subprocess_failed=False,
+            kind="native",
+        )
+    ]
+
+
+def test_summarize_worker_lifecycle_separates_invoke_and_native_rows():
+    async def native_job(ctx):
+        pass
+
+    async def invoke_job(ctx):
+        pass
+
+    registry = WorkerRegistry()
+    registry.job(native_job, name="ops.shared-task")
+    registry.job(
+        invoke_job,
+        name="invoke_task:ops.shared-task",
+        invoke_task_name="ops.shared-task",
+    )
+    resolver = InvokeJobRefResolver.from_registry(registry)
+    lines = [
+        "10:30:00:   0.01s ! native-1:ops.shared-task failed, ValueError: native",
+        "10:30:00:   0.01s ! invoke-1:invoke_task:ops.shared-task failed, ValueError: invoke",
+    ]
+
+    assert [
+        (row.task_name, row.kind, row.failures)
+        for row in summarize_worker_lifecycle(lines, resolver)
+    ] == [
+        ("ops.shared-task", "invoke", 1),
+        ("ops.shared-task", "native", 1),
     ]
 
 

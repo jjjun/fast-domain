@@ -128,6 +128,7 @@ def _register_stale_task_reconciliation_cron(registry: WorkerRegistry) -> None:
         ),
         name="tasks.reconcile-stale-task-logs",
         minute=set(range(0, 60, 5)),
+        invoke_task_name="tasks.reconcile-stale-task-logs",
     )
 
 

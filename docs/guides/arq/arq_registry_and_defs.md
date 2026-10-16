@@ -395,6 +395,15 @@ invoke task cron を載せたいなら task package 側が解決対象に入る�
 
 ## Worker lifecycle log parsing
 
+`InvokeJobRefResolver.from_registry(build_registry())` は worker registry に登録された
+invoke task、native job、native cron を解決します。`build_registry()` は arq definition
+module を import して model を読み込み、`discovery_strict` が有効な場合は worker と同じ
+discovery failure を送出します。native job は `native`、native cron は `native_cron` kind
+で解決されます。
+
+`WorkerTaskCounts.kind` は invoke row では `invoke`（既定値）、native row では `native`
+です。
+
 `fast_domain.arq` は arq worker の lifecycle log を解析する API を提供します。
 job ref の形は登録方法によって異なります。
 

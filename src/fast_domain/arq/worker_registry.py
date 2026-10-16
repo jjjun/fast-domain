@@ -30,6 +30,7 @@ class WorkerRegistry:
         timeout: SecondsTimedelta | None = None,
         max_tries: int | None = None,
         scheduled_origin: bool = False,
+        invoke_task_name: str | None = None,
     ) -> None:
         resolved_name = name or func.__name__
         self._ensure_name_available(resolved_name, func)
@@ -40,6 +41,7 @@ class WorkerRegistry:
                 timeout=timeout,
                 max_tries=max_tries,
                 scheduled_origin=scheduled_origin,
+                invoke_task_name=invoke_task_name,
             )
         )
 
@@ -52,6 +54,7 @@ class WorkerRegistry:
         minute: int | set[int] | None = None,
         timeout: SecondsTimedelta | None = None,
         max_tries: int | None = None,
+        invoke_task_name: str | None = None,
     ) -> None:
         resolved_name = name or func.__name__
         self._ensure_name_available(resolved_name, func)
@@ -63,6 +66,7 @@ class WorkerRegistry:
                 minute=minute,
                 timeout=timeout,
                 max_tries=max_tries,
+                invoke_task_name=invoke_task_name,
             )
         )
 

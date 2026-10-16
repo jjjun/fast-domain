@@ -15,6 +15,7 @@ class JobDefinition:
     timeout: SecondsTimedelta | None = None
     max_tries: int | None = None
     scheduled_origin: bool = False
+    invoke_task_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -25,3 +26,4 @@ class CronDefinition:
     minute: int | set[int] | None = None
     timeout: SecondsTimedelta | None = None
     max_tries: int | None = None
+    invoke_task_name: str | None = None

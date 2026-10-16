@@ -9,8 +9,17 @@ from typing import Literal
 
 from invoke import Task
 
+from fast_domain.arq.worker_registry import WorkerRegistry
+
 WorkerLifecycle = Literal["start", "completion", "failure", "retry", "abort"]
-InvokeJobKind = Literal["api", "cron", "random", "random_planner"]
+InvokeJobKind = Literal[
+    "api",
+    "cron",
+    "random",
+    "random_planner",
+    "native",
+    "native_cron",
+]
 
 _CLOCK_RE = re.compile(r"\d{2}:\d{2}:\d{2}:\s*")
 # Matched at an explicit position after a clock, so no leading "^" here.
@@ -52,6 +61,7 @@ class WorkerTaskCounts:
     retries: int
     aborts: int
     invoke_subprocess_failed: bool
+    kind: Literal["invoke", "native"] = "invoke"
 
 
 def parse_worker_log_line(line: str) -> WorkerLogEvent | None:
@@ -135,6 +145,8 @@ class InvokeJobRefResolver:
         api_job_name_prefix: str,
         random_job_name_prefix: str,
         random_planner_name_prefix: str,
+        registered_job_refs: dict[str, InvokeJobRef] | None = None,
+        registered_cron_refs: dict[str, InvokeJobRef] | None = None,
     ) -> None:
         self._api_task_names = api_task_names
         self._cron_task_names = cron_task_names
@@ -142,6 +154,8 @@ class InvokeJobRefResolver:
         self._api_job_name_prefix = api_job_name_prefix
         self._random_job_name_prefix = random_job_name_prefix
         self._random_planner_name_prefix = random_planner_name_prefix
+        self._registered_job_refs = registered_job_refs
+        self._registered_cron_refs = registered_cron_refs
 
     @classmethod
     def from_tasks(
@@ -180,7 +194,74 @@ class InvokeJobRefResolver:
             random_planner_name_prefix=RANDOM_PLANNER_NAME_PREFIX,
         )
 
+    @classmethod
+    def from_registry(cls, registry: WorkerRegistry) -> InvokeJobRefResolver:
+        from fast_domain.arq.invoke_bridge import (
+            JOB_NAME_PREFIX,
+            RANDOM_JOB_NAME_PREFIX,
+            RANDOM_PLANNER_NAME_PREFIX,
+        )
+
+        registered_job_refs = {}
+        for job in registry.jobs:
+            if job.invoke_task_name is None:
+                registered_job_refs[job.name] = InvokeJobRef("native", job.name)
+            elif job.name.startswith(RANDOM_JOB_NAME_PREFIX):
+                registered_job_refs[job.name] = InvokeJobRef(
+                    "random",
+                    job.invoke_task_name,
+                )
+            else:
+                registered_job_refs[job.name] = InvokeJobRef(
+                    "api",
+                    job.invoke_task_name,
+                )
+
+        registered_cron_refs = {}
+        for cron in registry.cron_jobs:
+            if cron.invoke_task_name is None:
+                registered_cron_refs[cron.name] = InvokeJobRef("native_cron", cron.name)
+            elif cron.name.startswith(RANDOM_PLANNER_NAME_PREFIX):
+                registered_cron_refs[cron.name] = InvokeJobRef(
+                    "random_planner",
+                    cron.invoke_task_name,
+                )
+            else:
+                registered_cron_refs[cron.name] = InvokeJobRef(
+                    "cron",
+                    cron.invoke_task_name,
+                )
+
+        return cls(
+            api_task_names=set(),
+            cron_task_names={},
+            random_task_names=set(),
+            api_job_name_prefix=JOB_NAME_PREFIX,
+            random_job_name_prefix=RANDOM_JOB_NAME_PREFIX,
+            random_planner_name_prefix=RANDOM_PLANNER_NAME_PREFIX,
+            registered_job_refs=registered_job_refs,
+            registered_cron_refs=registered_cron_refs,
+        )
+
     def resolve(self, job_ref: str) -> InvokeJobRef | None:
+        if self._registered_job_refs is not None:
+            cron_ref = self._registered_cron_refs.get(job_ref)
+            if cron_ref is not None:
+                return cron_ref
+
+            # Job refs are "<job_id>:<registered name>". Scanning the colons
+            # left to right tries the longest suffix first, so the first hit
+            # is the longest registered name, with one dict lookup per colon.
+            colon_index = job_ref.find(":")
+            while colon_index != -1:
+                registered_ref = self._registered_job_refs.get(
+                    job_ref[colon_index + 1 :]
+                )
+                if registered_ref is not None:
+                    return registered_ref
+                colon_index = job_ref.find(":", colon_index + 1)
+            return None
+
         api_marker = f":{self._api_job_name_prefix}"
         marker_index = job_ref.rfind(api_marker)
         if marker_index > 0:
@@ -250,7 +331,7 @@ def summarize_worker_lifecycle(
     skipped_exception_names = _exception_names(
         (TaskAlreadyRunningError, TaskResourceBusyError)
     )
-    counts_by_task: dict[str, dict[str, int | bool]] = {}
+    counts_by_task: dict[tuple[str, str], dict[str, int | bool]] = {}
 
     for line in lines:
         event = parse_worker_log_line(line)
@@ -261,8 +342,13 @@ def summarize_worker_lifecycle(
         if job_ref is None or job_ref.kind == "random_planner":
             continue
 
+        kind = (
+            "native"
+            if job_ref.kind in ("native", "native_cron")
+            else "invoke"
+        )
         counts = counts_by_task.setdefault(
-            job_ref.task_name,
+            (job_ref.task_name, kind),
             {
                 "starts": 0,
                 "completions": 0,
@@ -294,6 +380,6 @@ def summarize_worker_lifecycle(
             counts["aborts"] += 1
 
     return [
-        WorkerTaskCounts(task_name=task_name, **task_counts)
-        for task_name, task_counts in sorted(counts_by_task.items())
+        WorkerTaskCounts(task_name=task_name, kind=kind, **task_counts)
+        for (task_name, kind), task_counts in sorted(counts_by_task.items())
     ]
