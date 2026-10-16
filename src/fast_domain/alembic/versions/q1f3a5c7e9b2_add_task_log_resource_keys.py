@@ -9,9 +9,8 @@ Create Date: 2026-07-17 00:00:00.000000
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-from sqlalchemy import inspect
-
 from alembic import op
+from sqlalchemy import inspect
 
 revision: str = "q1f3a5c7e9b2"
 down_revision: Union[str, None] = "p0e2f4a6b8c1"

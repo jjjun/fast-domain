@@ -15,7 +15,7 @@ def _clear_jwt_strategy_cache() -> None:
 
 def test_get_jwt_strategy_reuses_instance_for_same_config(test_config):
     _clear_jwt_strategy_cache()
-    test_config.auth.secret_key = "jwt-cache-test-secret"
+    test_config.auth.secret_key = "jwt-cache-test-secret-with-at-least-32-bytes"
     test_config.auth.algorithm = "HS256"
     test_config.auth.access_token_issuer = "cache-test"
 
@@ -27,7 +27,7 @@ def test_get_jwt_strategy_reuses_instance_for_same_config(test_config):
 
 def test_get_jwt_strategy_rebuilds_when_config_changes(test_config):
     _clear_jwt_strategy_cache()
-    test_config.auth.secret_key = "jwt-cache-test-secret"
+    test_config.auth.secret_key = "jwt-cache-test-secret-with-at-least-32-bytes"
     test_config.auth.algorithm = "HS256"
 
     first = get_jwt_strategy()
@@ -100,7 +100,7 @@ async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
     _clear_jwt_strategy_cache()
     test_config.auth.algorithm = "RS256"
     test_config.auth.private_key, test_config.auth.public_key = rsa_key_pair
-    test_config.auth.secret_key = "jwt-cache-test-secret"
+    test_config.auth.secret_key = "jwt-cache-test-secret-with-at-least-32-bytes"
 
     calls = []
     original_validate = AuthConfig.validate_production_safety
@@ -158,7 +158,7 @@ async def test_get_jwt_strategy_does_not_revalidate_for_cached_rs256_strategy(
 
 def test_get_jwt_strategy_caches_per_tenant(test_config):
     _clear_jwt_strategy_cache()
-    test_config.auth.secret_key = "jwt-cache-test-secret"
+    test_config.auth.secret_key = "jwt-cache-test-secret-with-at-least-32-bytes"
     test_config.auth.algorithm = "HS256"
     test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
 
@@ -172,7 +172,7 @@ def test_get_jwt_strategy_caches_per_tenant(test_config):
 
 
 def test_configure_auth_builds_mount_registry_for_tenant_mounts(test_config):
-    test_config.auth.secret_key = "mount-registry-test-secret"
+    test_config.auth.secret_key = "mount-registry-test-secret-with-at-least-32-bytes"
     test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
 
     backend.configure_auth()
@@ -193,7 +193,7 @@ def test_configure_auth_builds_mount_registry_for_tenant_mounts(test_config):
 
 
 def test_get_auth_mount_rejects_unknown_tenant(test_config):
-    test_config.auth.secret_key = "mount-registry-test-secret"
+    test_config.auth.secret_key = "mount-registry-test-secret-with-at-least-32-bytes"
     backend.configure_auth()
 
     with pytest.raises(RuntimeError, match="Unknown auth tenant mount"):
@@ -201,7 +201,7 @@ def test_get_auth_mount_rejects_unknown_tenant(test_config):
 
 
 def test_get_current_active_user_for_returns_stable_dependency(test_config):
-    test_config.auth.secret_key = "stable-dependency-test-secret"
+    test_config.auth.secret_key = "stable-dependency-test-secret-with-at-least-32-bytes"
     test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
     backend.configure_auth()
 
@@ -258,7 +258,7 @@ def test_get_current_active_user_for_syncs_signature_on_first_use(
 
 
 def test_get_current_active_user_for_signature_resyncs_after_reconfigure(test_config):
-    test_config.auth.secret_key = "reconfigure-test-secret"
+    test_config.auth.secret_key = "reconfigure-test-secret-with-at-least-32-bytes"
     test_config.auth.tenant_mounts = [TenantMount(tenant="a", base_path="/a/auth")]
     backend.configure_auth()
 
@@ -310,7 +310,7 @@ def test_configure_auth_does_not_warn_for_redis_rate_limit_store(
 def test_configure_auth_does_not_warn_for_memory_rate_limit_store_outside_production(
     test_config, monkeypatch, caplog
 ):
-    test_config.auth.secret_key = "memory-rate-limit-dev-secret"
+    test_config.auth.secret_key = "memory-rate-limit-dev-secret-with-at-least-32-bytes"
     test_config.auth.login_rate_limit_enabled = True
     test_config.auth.rate_limit_store = "memory"
     monkeypatch.setattr(test_config, "exec_env", "development")

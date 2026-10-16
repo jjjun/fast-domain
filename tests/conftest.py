@@ -674,11 +674,30 @@ def dual_auth_config():
         - scope="session" により、全テスト実行前に1度だけ設定される
         - autouse=True により、明示的に指定しなくても自動実行される
     """
+    from fast_domain.auth.config import AuthConfig
     from fast_domain.config import config
+
+    # The dev config hook switches auth to RS256 when this checkout has key
+    # files under data/, and reads the initial admin password from .env.
+    # CI has neither, so reset those fields to the AuthConfig defaults (HS256)
+    # to run the same auth path locally as in CI, including the HS* 32-byte
+    # secret check. Tests that exercise RS256 configure it themselves.
+    defaults = AuthConfig()
+    for field_name in (
+        "algorithm",
+        "private_key",
+        "public_key",
+        "key_id",
+        "access_token_issuer",
+        "access_token_audience",
+        "jwks_enabled",
+        "default_admin_password",
+    ):
+        setattr(config.auth, field_name, getattr(defaults, field_name))
 
     # 認証を有効化
     config.auth.enable = True
-    config.auth.secret_key = "test-auth-secret-key"
+    config.auth.secret_key = "test-auth-secret-key-with-at-least-32-bytes"
 
     # Cookie 設定（テスト用のカスタマイズ）
     config.auth.cookie_name = "access_token"

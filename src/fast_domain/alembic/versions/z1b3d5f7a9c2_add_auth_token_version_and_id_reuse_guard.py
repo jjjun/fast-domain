@@ -31,7 +31,6 @@ import secrets
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-
 from alembic import op
 
 revision: str = "z1b3d5f7a9c2"

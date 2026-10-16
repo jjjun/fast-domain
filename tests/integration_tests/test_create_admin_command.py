@@ -13,7 +13,7 @@ from fast_domain.auth.models import User
 @pytest.fixture(autouse=True)
 def enable_auth(test_config):
     test_config.auth.enable = True
-    test_config.auth.secret_key = "test-secret-key"
+    test_config.auth.secret_key = "test-secret-key-with-at-least-32-bytes"
 
 
 @pytest.mark.usefixtures("clear_users")

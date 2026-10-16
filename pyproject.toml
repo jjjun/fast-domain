@@ -94,6 +94,12 @@ line-length = 88
 [tool.ruff.lint]
 select = ["I", "F"]
 
+[tool.ruff.lint.isort]
+# An ignored root `alembic/` directory left by older local setups would
+# otherwise make ruff classify `alembic` as first-party, so local runs and
+# CI would disagree on import order.
+known-third-party = ["alembic"]
+
 [tool.ruff.lint.per-file-ignores]
 "src/fast_domain/alembic/versions/j4e6f8a0b3c5_tasklog_started_at_finished_at_timezone.py" = ["F401"]
 

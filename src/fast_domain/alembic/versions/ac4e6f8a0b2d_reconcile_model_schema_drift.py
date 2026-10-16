@@ -14,10 +14,9 @@ baseline. The downgrade is intentionally a no-op.
 from typing import Sequence, Union
 
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy import inspect
 from sqlalchemy.dialects import postgresql
-
-from alembic import op
 
 revision: str = "ac4e6f8a0b2d"
 down_revision: Union[str, None] = "ab3d5f7b9c10"

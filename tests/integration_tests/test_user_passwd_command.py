@@ -31,7 +31,7 @@ def _create_user(
 @pytest.fixture
 def auth_enabled(test_config):
     test_config.auth.enable = True
-    test_config.auth.secret_key = "test-secret-key"
+    test_config.auth.secret_key = "test-secret-key-with-at-least-32-bytes"
     return test_config
 
 

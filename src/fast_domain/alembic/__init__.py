@@ -7,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
@@ -15,8 +16,6 @@ from repom.alembic import AlembicSetup
 from repom.alembic.constants import SCRIPT_LOCATION
 from repom.config import config as repom_config
 from sqlalchemy import create_engine
-
-from alembic import command
 
 
 @dataclass(frozen=True)

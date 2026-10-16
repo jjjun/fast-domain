@@ -83,8 +83,6 @@ tests/test_local.py
 uploads/*
 alembic.ini
 alembic/*
-!alembic/versions/
-!alembic/versions/*.py
 .claude/settings.local.json
 # ==========
 
