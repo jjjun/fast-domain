@@ -3,8 +3,8 @@ from uuid import uuid4
 
 import pytest
 from repom.config import config as repom_config
-from sqlalchemy import create_engine, inspect
-from sqlalchemy.engine import make_url
+from sqlalchemy import create_engine, event, inspect
+from sqlalchemy.engine import Engine, make_url
 
 import fast_domain.tasks.alembic as alembic_tasks
 from fast_domain.alembic import (
@@ -72,7 +72,7 @@ def test_namespace_points_to_packaged_revisions():
             for path in NAMESPACE.version_locations.glob("*.py")
             if path.name != "__init__.py"
         ]
-    ) == 29
+    ) == 30
 
 
 def test_alembic_config_uses_namespace_settings(capsys):
@@ -85,7 +85,7 @@ def test_alembic_config_uses_namespace_settings(capsys):
 
 
 def test_heads_lists_packaged_revision():
-    assert heads() == ["ab3d5f7b9c10"]
+    assert heads() == ["ac4e6f8a0b2d"]
 
 
 def test_migrate_task_dry_run_prints_current_and_heads(monkeypatch, capsys):
@@ -261,6 +261,37 @@ def upgraded_postgres_schema(monkeypatch):
         admin_engine.dispose()
 
 
+@pytest.fixture
+def model_matched_postgres_schema(monkeypatch):
+    """Create a model-built PostgreSQL schema stamped at the previous head."""
+    base = _load_schema_models(monkeypatch)
+    postgres_url = make_url(_FAST_DOMAIN_TEST_POSTGRES_URL)
+    schema_name = f"fast_domain_model_test_{uuid4().hex}"
+    admin_engine = create_engine(postgres_url)
+    try:
+        with admin_engine.begin() as connection:
+            connection.exec_driver_sql(f'CREATE SCHEMA "{schema_name}"')
+
+        query = dict(postgres_url.query)
+        query["options"] = f"-csearch_path={schema_name}"
+        schema_url = postgres_url.set(query=query).render_as_string(
+            hide_password=False
+        )
+        schema_engine = create_engine(schema_url)
+        try:
+            base.metadata.create_all(
+                schema_engine, tables=list(_owned_tables(base))
+            )
+        finally:
+            schema_engine.dispose()
+        stamp(schema_url, "ab3d5f7b9c10")
+        yield base, schema_url
+    finally:
+        with admin_engine.begin() as connection:
+            connection.exec_driver_sql(f'DROP SCHEMA "{schema_name}" CASCADE')
+        admin_engine.dispose()
+
+
 @pytest.mark.allow_network
 @_requires_postgres
 def test_owned_table_set_matches_tables_created_by_packaged_revisions(
@@ -284,16 +315,39 @@ def test_owned_table_set_matches_tables_created_by_packaged_revisions(
 
 @pytest.mark.allow_network
 @_requires_postgres
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "fast-domain#549: the packaged revision chain drifts from the models "
-        "on PostgreSQL (11 differences)"
-    ),
-)
 def test_packaged_revisions_have_no_schema_drift_on_postgres(
     upgraded_postgres_schema,
 ):
     _base, schema_url = upgraded_postgres_schema
 
+    assert schema_drift(schema_url) == []
+
+
+@pytest.mark.allow_network
+@_requires_postgres
+def test_corrective_revision_emits_no_ddl_for_model_matched_postgres_schema(
+    model_matched_postgres_schema,
+):
+    _base, schema_url = model_matched_postgres_schema
+    target_url = make_url(schema_url)
+    ddl_statements = []
+
+    def capture_ddl(connection, _cursor, statement, _parameters, _context, _executemany):
+        if connection.engine.url != target_url:
+            return
+        if statement.lstrip().upper().startswith(
+            ("ALTER ", "CREATE ", "DROP ", "COMMENT ")
+        ):
+            ddl_statements.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture_ddl)
+    try:
+        from fast_domain.alembic import upgrade
+
+        upgrade(schema_url)
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture_ddl)
+
+    assert ddl_statements == []
+    assert current(schema_url) == heads()[0]
     assert schema_drift(schema_url) == []

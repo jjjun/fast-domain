@@ -7,14 +7,14 @@ migration or before writing a cross-project proposal about one.
 ## fast-domain Side
 
 - Revisions ship in `src/fast_domain/alembic/versions/`. The revision graph
-  currently has one head (`ab3d5f7b9c10`); preserve parent relationships when
+  currently has one head (`ac4e6f8a0b2d`); preserve parent relationships when
   adding revisions and confirm `uv run invoke alembic.migrate` reports one head.
 - Revision ids are 12 characters and follow the existing pattern: a prefix
   that advances alphabetically, then hex characters. Single-letter prefixes
   (one letter plus 11 hex, for example `u5a7c9e1b3d6` then `v6b8d0f2a4c7`)
   ran out at `z1b3d5f7a9c2`. The scheme continues with two-letter prefixes
   (two letters plus 10 hex), starting at `aa`; the current head is
-  `ab3d5f7b9c10`, so the next revision uses `ac` and so on. Match the import
+  `ac4e6f8a0b2d`, so the next revision uses `ad` and so on. Match the import
   order of the previous file so `uv run ruff check` stays clean.
 - Additive changes prefer nullable columns without server defaults. When a
   NOT NULL column needs a backfill, add it with a `server_default`, then
@@ -113,6 +113,11 @@ mirror them by hand.
   `s3f5a7c9e1b4` that exists in mine-py's own `alembic/versions`
   (`d3f5a7c9e1b4_cleanup_asset_contracts`) is that stamp, not a mirroring
   precedent.
+- `ac4e6f8a0b2d` (fast-domain#549) aligns a database built only from the
+  packaged revisions with the fast-domain models. Each step inspects the
+  current state first, so it emits no DDL on databases that already match the
+  models; a schema-only replica of mine-py dev was verified unchanged. Its
+  downgrade is intentionally a no-op.
 - `mine_py.scripts.check_migration_integrity` verifies that every
   fast-domain head is reachable from the stamp.
 - Details: mine-py `docs/guides/development/alembic_guide.md`, section
