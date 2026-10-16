@@ -53,13 +53,26 @@ and its `version_table` keeps this namespace's state separate from a consumer's
 own migrations.
 
 ```python
-from fast_domain.alembic import NAMESPACE, alembic_config, current, heads, upgrade
+from fast_domain.alembic import (
+    NAMESPACE,
+    alembic_config,
+    current,
+    heads,
+    schema_drift,
+    stamp,
+    upgrade,
+)
 
-config = alembic_config("postgresql+psycopg://user:password@localhost/database")
+db_url = "postgresql+psycopg://user:password@localhost/database"
+config = alembic_config(db_url)
 print(NAMESPACE.name, NAMESPACE.version_table, NAMESPACE.version_locations)
-print(current("postgresql+psycopg://user:password@localhost/database"))
+print(current(db_url))
 print(heads())
-upgrade("postgresql+psycopg://user:password@localhost/database")
+
+# After the consumer has applied its squashed baseline:
+stamp(db_url, NAMESPACE.squash_revision)
+upgrade(db_url)
+print(schema_drift(db_url))
 ```
 
 `alembic_config(db_url, *, script_location=None)` builds a repom-backed
@@ -68,6 +81,15 @@ environment. `upgrade` defaults to `head`, `current` returns the recorded
 revision or `None`, and `heads` returns the namespace's script heads. The
 `alembic.migrate` invoke task prints current state and heads by default; pass
 `--execute` to upgrade the namespace.
+
+`stamp(db_url, revision)` records a revision in the fast-domain version table
+without applying its migrations. `schema_drift(db_url)` returns Alembic's
+autogenerate differences for tables mapped by classes under `fast_domain.*`;
+consumer tables and both namespaces' version tables are excluded. It raises
+`RuntimeError` when the fast-domain namespace is not at its packaged heads, so
+pending migrations are not reported as schema drift. Since the check compares
+metadata directly instead of running the repom Alembic environment,
+`pre_migration_hook` does not run for `schema_drift`.
 
 ## Consumer Side (mine-py)
 
