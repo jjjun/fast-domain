@@ -446,6 +446,21 @@ checks both unique constraints before changing either table. Execution
 invalidates login device cookies and rate-limit counters bound to the old
 tenant name.
 
+For a caller-supplied database connection, use the public operation directly:
+
+```python
+from fast_domain.auth.ops import rename_tenant
+
+with engine.begin() as connection:
+    result = rename_tenant(connection, "default", "internal", execute=True)
+```
+
+`rename_tenant` never begins, commits, or rolls back a transaction. The caller
+owns the transaction, and the collision checks and updates run inside it. A
+concurrent insert can still race with the collision checks and raise an
+`IntegrityError` from a unique constraint. Repeating a successful rename is
+safe: with no remaining source rows, it returns zero counts and no collisions.
+
 ## Related Guides
 
 - [Authentication Guide](./README.md)

@@ -6,10 +6,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import create_engine, select
 
 from fast_domain.auth.config import AuthConfig, GoogleSignupProfile
+from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.ops import (
     KeyPairResult,
+    TenantRenameCollisionError,
+    TenantRenameResult,
     apply_rs256_key_files,
     build_auth_status,
     default_auth_audience,
@@ -23,6 +27,7 @@ from fast_domain.auth.ops import (
     format_hook_config_snippet,
     format_status_lines,
     generate_rs256_keypair,
+    rename_tenant,
     resolve_or_create_token_secret,
     run_auth_doctor,
 )
@@ -36,6 +41,41 @@ def _config(**auth_overrides):
         auth=auth,
         exec_env="dev",
         data_path="C:/tmp/fast-domain-data",
+    )
+
+
+@pytest.fixture
+def tenant_rename_engine():
+    engine = create_engine("sqlite://")
+    User.__table__.create(engine)
+    OAuthAccount.__table__.create(engine)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _insert_tenant_rename_user(connection, *, email, tenant):
+    result = connection.execute(
+        User.__table__.insert().values(
+            email=email,
+            tenant=tenant,
+            hashed_password="password-hash",
+            display_name="Test User",
+        )
+    )
+    return result.inserted_primary_key[0]
+
+
+def _insert_tenant_rename_oauth(connection, *, user_id, tenant, subject):
+    connection.execute(
+        OAuthAccount.__table__.insert().values(
+            user_id=user_id,
+            tenant=tenant,
+            provider="google",
+            subject=subject,
+            email=None,
+        )
     )
 
 
@@ -556,3 +596,198 @@ def test_resolve_or_create_token_secret_restricts_a_preexisting_loose_key_dir(tm
 
     mode = stat.S_IMODE(key_dir.stat().st_mode)
     assert mode == stat.S_IRWXU
+
+
+def test_rename_tenant_dry_run_counts_rows_without_changing_them(tenant_rename_engine):
+    with tenant_rename_engine.begin() as connection:
+        user_id = _insert_tenant_rename_user(
+            connection,
+            email="tenant-user@example.com",
+            tenant="old-tenant",
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=user_id,
+            tenant="old-tenant",
+            subject="tenant-user",
+        )
+
+        result = rename_tenant(connection, "old-tenant", "new-tenant")
+
+        assert isinstance(result, TenantRenameResult)
+        assert result.from_tenant == "old-tenant"
+        assert result.to_tenant == "new-tenant"
+        assert result.executed is False
+        assert result.row_counts == {"auth_users": 1, "auth_oauth_accounts": 1}
+        assert result.collisions == {}
+        assert connection.scalar(select(User.tenant)) == "old-tenant"
+        assert connection.scalar(select(OAuthAccount.tenant)) == "old-tenant"
+
+
+def test_rename_tenant_execute_returns_update_rowcounts(tenant_rename_engine):
+    with tenant_rename_engine.begin() as connection:
+        user_id = _insert_tenant_rename_user(
+            connection,
+            email="tenant-user@example.com",
+            tenant="old-tenant",
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=user_id,
+            tenant="old-tenant",
+            subject="tenant-user",
+        )
+
+        result = rename_tenant(connection, "old-tenant", "new-tenant", execute=True)
+
+        assert result.executed is True
+        assert result.row_counts == {"auth_users": 1, "auth_oauth_accounts": 1}
+        assert result.collisions == {}
+        assert connection.scalar(select(User.tenant)) == "new-tenant"
+        assert connection.scalar(select(OAuthAccount.tenant)) == "new-tenant"
+
+
+@pytest.mark.parametrize(
+    ("collision_table", "expected_constraint"),
+    [
+        ("auth_users", "uq_auth_users_tenant_email"),
+        (
+            "auth_oauth_accounts",
+            "uq_auth_oauth_accounts_tenant_provider_subject",
+        ),
+    ],
+)
+def test_rename_tenant_collision_dry_run_and_execute_leave_both_tables_unchanged(
+    tenant_rename_engine,
+    collision_table,
+    expected_constraint,
+):
+    with tenant_rename_engine.begin() as connection:
+        source_email = (
+            "shared@example.com"
+            if collision_table == "auth_users"
+            else "source@example.com"
+        )
+        target_email = (
+            "shared@example.com"
+            if collision_table == "auth_users"
+            else "target@example.com"
+        )
+        source_subject = (
+            "shared-subject"
+            if collision_table == "auth_oauth_accounts"
+            else "source-subject"
+        )
+        target_subject = (
+            "shared-subject"
+            if collision_table == "auth_oauth_accounts"
+            else "target-subject"
+        )
+        source_user = _insert_tenant_rename_user(
+            connection,
+            email=source_email,
+            tenant="old-tenant",
+        )
+        target_user = _insert_tenant_rename_user(
+            connection,
+            email=target_email,
+            tenant="new-tenant",
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=source_user,
+            tenant="old-tenant",
+            subject=source_subject,
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=target_user,
+            tenant="new-tenant",
+            subject=target_subject,
+        )
+
+        dry_run = rename_tenant(connection, "old-tenant", "new-tenant")
+
+        assert dry_run.executed is False
+        assert dry_run.collisions == {expected_constraint: 1}
+        with pytest.raises(TenantRenameCollisionError) as exc_info:
+            rename_tenant(connection, "old-tenant", "new-tenant", execute=True)
+
+        assert exc_info.value.collisions == {expected_constraint: 1}
+        assert str(exc_info.value) == (
+            f"Tenant rename aborted due to collision on {expected_constraint}; "
+            "no rows were changed."
+        )
+        assert connection.scalars(
+            select(User.tenant)
+            .where(User.id.in_((source_user, target_user)))
+            .order_by(User.id)
+        ).all() == ["old-tenant", "new-tenant"]
+        assert connection.scalars(
+            select(OAuthAccount.tenant)
+            .where(OAuthAccount.user_id.in_((source_user, target_user)))
+            .order_by(OAuthAccount.user_id)
+        ).all() == ["old-tenant", "new-tenant"]
+
+
+def test_rename_tenant_execute_is_idempotent(tenant_rename_engine):
+    with tenant_rename_engine.begin() as connection:
+        user_id = _insert_tenant_rename_user(
+            connection,
+            email="tenant-user@example.com",
+            tenant="old-tenant",
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=user_id,
+            tenant="old-tenant",
+            subject="tenant-user",
+        )
+
+        rename_tenant(connection, "old-tenant", "new-tenant", execute=True)
+        result = rename_tenant(connection, "old-tenant", "new-tenant", execute=True)
+
+        assert result.executed is True
+        assert result.row_counts == {"auth_users": 0, "auth_oauth_accounts": 0}
+        assert result.collisions == {}
+
+
+def test_rename_tenant_does_not_commit_the_callers_transaction(tenant_rename_engine):
+    with tenant_rename_engine.begin() as connection:
+        user_id = _insert_tenant_rename_user(
+            connection,
+            email="tenant-user@example.com",
+            tenant="old-tenant",
+        )
+        _insert_tenant_rename_oauth(
+            connection,
+            user_id=user_id,
+            tenant="old-tenant",
+            subject="tenant-user",
+        )
+
+    with pytest.raises(RuntimeError, match="rollback caller transaction"):
+        with tenant_rename_engine.begin() as connection:
+            rename_tenant(connection, "old-tenant", "new-tenant", execute=True)
+            raise RuntimeError("rollback caller transaction")
+
+    with tenant_rename_engine.connect() as connection:
+        assert connection.scalar(select(User.tenant)) == "old-tenant"
+        assert connection.scalar(select(OAuthAccount.tenant)) == "old-tenant"
+
+
+@pytest.mark.parametrize(
+    ("from_tenant", "to_tenant", "message"),
+    [
+        ("Old Tenant", "new-tenant", "lowercase tenant slug"),
+        ("old-tenant", "New Tenant", "lowercase tenant slug"),
+        ("same", "same", "must be different"),
+    ],
+)
+def test_rename_tenant_validates_before_executing_sql(from_tenant, to_tenant, message):
+    class FailingConnection:
+        def execute(self, *_args, **_kwargs):
+            raise AssertionError("validation must happen before SQL execution")
+
+    with pytest.raises(ValueError, match=message):
+        rename_tenant(FailingConnection(), from_tenant, to_tenant)

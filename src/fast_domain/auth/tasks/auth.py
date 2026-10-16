@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from repom.database import get_reusable_sync_transaction
-from sqlalchemy import func, select, update
-from sqlalchemy.orm import aliased
+from sqlalchemy import select
 
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.normalization import normalize_tenant
 from fast_domain.auth.ops import (
     KeyPairResult,
+    TenantRenameCollisionError,
     build_auth_status,
     default_auth_audience,
     default_auth_issuer,
@@ -27,12 +26,13 @@ from fast_domain.auth.ops import (
 from fast_domain.auth.ops import (
     generate_rs256_keypair as generate_rs256_keypair_files,
 )
+from fast_domain.auth.ops import (
+    rename_tenant as rename_tenant_rows,
+)
 from fast_domain.auth.reclaim import reclaim_unverified_user
 from fast_domain.auth.scripts.create_admin import create_admin_user_sync
 from fast_domain.cli.formatting import format_diagnostic_lines, should_use_color
 from fast_domain.invoke import task
-
-_TENANT_SLUG_PATTERN = re.compile(r"[a-z0-9_-]{1,50}\Z")
 
 
 @task
@@ -108,86 +108,38 @@ def reclaim_linked_unverified(c, tenant=None, apply=False):
 def rename_tenant(c, from_tenant, to_tenant, execute=False):
     """Rename a tenant's auth user and OAuth rows after collision checks."""
     del c
-    if not _TENANT_SLUG_PATTERN.fullmatch(from_tenant):
-        raise ValueError("--from must be a lowercase tenant slug of 1 to 50 characters")
-    if not _TENANT_SLUG_PATTERN.fullmatch(to_tenant):
-        raise ValueError("--to must be a lowercase tenant slug of 1 to 50 characters")
-    if from_tenant == to_tenant:
-        raise ValueError("Source and destination tenant slugs must be different")
-
-    source_user = aliased(User)
-    target_user = aliased(User)
-    source_oauth = aliased(OAuthAccount)
-    target_oauth = aliased(OAuthAccount)
-
-    with get_reusable_sync_transaction() as session:
-        user_count = session.scalar(
-            select(func.count(User.id)).where(User.tenant == from_tenant)
-        )
-        oauth_count = session.scalar(
-            select(func.count(OAuthAccount.id)).where(
-                OAuthAccount.tenant == from_tenant
+    warning = (
+        "Warning: executing this rename invalidates login device cookies "
+        f"and rate-limit counters bound to tenant {from_tenant!r}."
+    )
+    try:
+        with get_reusable_sync_transaction() as session:
+            result = rename_tenant_rows(
+                session.connection(),
+                from_tenant,
+                to_tenant,
+                execute=execute,
             )
-        )
+    except TenantRenameCollisionError:
+        print(warning)
+        raise
 
-        user_collisions = session.scalar(
-            select(func.count(source_user.id))
-            .select_from(source_user)
-            .join(
-                target_user,
-                (target_user.tenant == to_tenant)
-                & (target_user.email == source_user.email),
-            )
-            .where(source_user.tenant == from_tenant)
-        )
-        oauth_collisions = session.scalar(
-            select(func.count(source_oauth.id))
-            .select_from(source_oauth)
-            .join(
-                target_oauth,
-                (target_oauth.tenant == to_tenant)
-                & (target_oauth.provider == source_oauth.provider)
-                & (target_oauth.subject == source_oauth.subject),
-            )
-            .where(source_oauth.tenant == from_tenant)
-        )
-        collisions = []
-        if user_collisions:
-            collisions.append("uq_auth_users_tenant_email")
-        if oauth_collisions:
-            collisions.append("uq_auth_oauth_accounts_tenant_provider_subject")
-
+    print(warning)
+    if not result.executed:
+        print("Dry run: no rows were changed.")
+        print(f"auth_users: {result.row_counts['auth_users']} rows")
         print(
-            "Warning: executing this rename invalidates login device cookies "
-            f"and rate-limit counters bound to tenant {from_tenant!r}."
+            f"auth_oauth_accounts: {result.row_counts['auth_oauth_accounts']} rows"
         )
-        if not execute:
-            print("Dry run: no rows were changed.")
-            print(f"auth_users: {user_count} rows")
-            print(f"auth_oauth_accounts: {oauth_count} rows")
-            if collisions:
-                print("Collisions would abort --execute: " + ", ".join(collisions))
-            return
-        if collisions:
-            raise RuntimeError(
-                "Tenant rename aborted due to collision on "
-                f"{', '.join(collisions)}; no rows were changed."
-            )
-
-        session.execute(
-            update(User)
-            .where(User.tenant == from_tenant)
-            .values(tenant=to_tenant)
-        )
-        session.execute(
-            update(OAuthAccount)
-            .where(OAuthAccount.tenant == from_tenant)
-            .values(tenant=to_tenant)
-        )
+        if result.collisions:
+            print("Collisions would abort --execute: " + ", ".join(result.collisions))
+        return
 
     print("Tenant rename applied.")
-    print(f"auth_users: {user_count} rows updated")
-    print(f"auth_oauth_accounts: {oauth_count} rows updated")
+    print(f"auth_users: {result.row_counts['auth_users']} rows updated")
+    print(
+        f"auth_oauth_accounts: {result.row_counts['auth_oauth_accounts']} rows updated"
+    )
 
 
 @task

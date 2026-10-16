@@ -24,10 +24,17 @@ from fast_domain.auth.ops.status import (
     default_auth_package_name,
     format_status_lines,
 )
+from fast_domain.auth.ops.tenants import (
+    TenantRenameCollisionError,
+    TenantRenameResult,
+    rename_tenant,
+)
 
 __all__ = [
     "Diagnostic",
     "KeyPairResult",
+    "TenantRenameCollisionError",
+    "TenantRenameResult",
     "apply_rs256_key_files",
     "build_auth_status",
     "default_auth_audience",
@@ -42,6 +49,7 @@ __all__ = [
     "format_status_lines",
     "generate_rs256_keypair",
     "get_public_key_fingerprint",
+    "rename_tenant",
     "resolve_or_create_token_secret",
     "run_auth_doctor",
 ]
