@@ -113,6 +113,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 
 ### 横断的な仕組みを確認するとき
 
+- [Work Claims](./work_claims.md)
 - [Repository Pattern Guide](./repository_pattern_guide.md)
 - [Async Support Guide](./async_support_guide.md)
 - [Lifecycle Hooks Guide](./lifecycle_hooks_guide.md)
