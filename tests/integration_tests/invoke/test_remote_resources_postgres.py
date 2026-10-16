@@ -227,8 +227,11 @@ def test_partial_recovery_invalidates_old_queued_multikey_job(manager, postgres_
         resource_policy="remote_fail_closed",
     )
     with factory.begin() as session:
-        claims = session.get(TaskLog, log_id).option_json["resource_claims"]
         service = RemoteResourceOwnershipService(session)
+        claims = {
+            claim.resource_key: claim.token
+            for claim in service.get_claims_for_task_log(log_id)
+        }
         assert recover(service, RemoteResourceClaim("a", claims["a"]))
     with factory.begin() as session:
         replacement = RemoteResourceOwnershipService(session).acquire(["a"])[0]
@@ -444,9 +447,12 @@ def test_recovered_running_task_allows_same_name_replacement(manager, postgres_s
         resource_policy="remote_fail_closed",
     )
     with sessionmaker(bind=postgres_schema).begin() as session:
-        token = session.get(TaskLog, old_id).option_json["resource_claims"]["same"]
+        (claim,) = RemoteResourceOwnershipService(session).get_claims_for_task_log(
+            old_id
+        )
         assert recover(
-            RemoteResourceOwnershipService(session), RemoteResourceClaim("same", token)
+            RemoteResourceOwnershipService(session),
+            RemoteResourceClaim("same", claim.token),
         )
     replacement = manager.create(
         "same",
@@ -466,7 +472,9 @@ def test_recovered_running_task_allows_same_name_replacement(manager, postgres_s
         ("missing_psutil", "held"),
         ("arq_not_found", "quarantined"),
         ("arq_unknown", "held"),
-        ("timeout", "quarantined"),
+        ("timeout_arq_job", "quarantined"),
+        ("timeout_arq_cron", "quarantined"),
+        ("timeout_cli_run", "held"),
     ],
 )
 def test_reconciliation_does_not_free_remote_ownership(
@@ -485,8 +493,12 @@ def test_reconciliation_does_not_free_remote_ownership(
         row = session.get(TaskLog, log_id)
         row.started_at = datetime.now(timezone.utc) - timedelta(hours=2)
         row.pid = 0
-        if probe.startswith("arq"):
+        if probe in {"arq_not_found", "arq_unknown"}:
             row.arq_job_id = "gone"
+        elif probe == "timeout_arq_job":
+            row.arq_job_id = "live"
+        elif probe == "timeout_arq_cron":
+            row.option_json = {**row.option_json, "execution_origin": "arq_cron"}
         elif probe == "missing_pid":
             row.pid = 2147483647
         ownership = session.scalar(select(RemoteResourceOwnership))
@@ -495,16 +507,25 @@ def test_reconciliation_does_not_free_remote_ownership(
     if probe == "missing_psutil":
         monkeypatch.setattr(manager_module, "psutil", None)
         manager.block_without_psutil = False
-    if probe.startswith("arq"):
+    if probe in {"arq_not_found", "arq_unknown", "timeout_arq_job"}:
+        arq_status = {
+            "arq_not_found": "not_found",
+            "arq_unknown": "unknown",
+            "timeout_arq_job": "in_progress",
+        }[probe]
         monkeypatch.setattr(
             manager_module,
             "get_arq_job_statuses",
-            lambda ids: {
-                i: "not_found" if probe == "arq_not_found" else "unknown" for i in ids
-            },
+            lambda ids: {i: arq_status for i in ids},
         )
+    task_timeouts = {
+        "timeout_arq_job": {"reconcile": 1},
+        "timeout_arq_cron": {"reconcile": {"arq_cron": 1}},
+        "timeout_cli_run": {"reconcile": 1},
+    }
+    # CLI runs have no applicable ARQ timeout, so reconciliation stays fail-closed.
     TaskLogManager.get_running_task_names(
-        task_timeouts={"reconcile": 1} if probe == "timeout" else {}
+        task_timeouts=task_timeouts.get(probe, {})
     )
     with pytest.raises(TaskResourceBusyError):
         manager.create("replacement", resource_keys=("reconcile",))

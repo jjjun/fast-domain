@@ -248,6 +248,30 @@ asserts POSIX-only behavior (file modes, signals) must carry
 `pytest.mark.skipif(os.name == "nt", reason=...)`; a Windows-only test uses
 `skipif(os.name != "nt", ...)`.
 
+## PostgreSQL-gated tests
+
+These test files require `FAST_DOMAIN_TEST_POSTGRES_URL`:
+
+- `tests/integration_tests/invoke/test_remote_resources_postgres.py`
+- `tests/integration_tests/invoke/test_remote_resource_paths.py`
+- `tests/integration_tests/test_work_claims_postgres.py`
+- `tests/unit_tests/test_alembic_namespace.py`
+
+CI runs them in the `PostgreSQL integration` job. To run them locally against
+the `fast_domain_postgres` container, use database `fast_domain_test`, port
+`25434`, and role `repom`. Load `POSTGRES_PASSWORD` from this checkout's `.env`
+into your shell (URL-encode it if it contains reserved characters such as `@`,
+`:` or `/`), then run:
+
+```bash
+export FAST_DOMAIN_TEST_POSTGRES_URL="postgresql+psycopg://repom:${POSTGRES_PASSWORD}@localhost:25434/fast_domain_test"
+uv run pytest \
+  tests/integration_tests/invoke/test_remote_resources_postgres.py \
+  tests/integration_tests/invoke/test_remote_resource_paths.py \
+  tests/integration_tests/test_work_claims_postgres.py \
+  tests/unit_tests/test_alembic_namespace.py -rs
+```
+
 ## Common Commands
 
 Fast local runs (no coverage, no `htmlcov`):
