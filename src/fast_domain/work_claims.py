@@ -58,6 +58,7 @@ class WorkClaimSpec:
     attempts_column: _ColumnOption = None
     max_attempts: int | None = None
     exhausted: object | None = None
+    owned: tuple[object, ...] | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -70,18 +71,25 @@ class WorkClaimSpec:
             raise ValueError("work claim models must have a single-column primary key")
         if not self.claimable:
             raise ValueError("claimable must contain at least one status")
+        owned = (self.claimed,) if self.owned is None else self.owned
+        if self.claimed not in owned:
+            raise ValueError("claimed must be one of spec.owned")
+        if any(status in owned for status in self.claimable):
+            raise ValueError("claimable and owned statuses must be disjoint")
+        if self.on_expired in owned:
+            raise ValueError("on_expired must not be one of spec.owned")
+        if self.exhausted is not None and (
+            self.exhausted in owned or self.exhausted in self.claimable
+        ):
+            raise ValueError("exhausted must be outside spec.owned and spec.claimable")
         _validate_column(mapper, self.status_column, "status_column")
 
         token_column = self._resolve_column(self.token_column, "claim_token")
-        claimed_at_column = self._resolve_column(
-            self.claimed_at_column, "claimed_at"
-        )
+        claimed_at_column = self._resolve_column(self.claimed_at_column, "claimed_at")
         lease_expires_column = self._resolve_column(
             self.lease_expires_column, "lease_expires_at"
         )
-        attempts_column = self._resolve_column(
-            self.attempts_column, "claim_attempts"
-        )
+        attempts_column = self._resolve_column(self.attempts_column, "claim_attempts")
         for name, column in (
             ("token_column", token_column),
             ("claimed_at_column", claimed_at_column),
@@ -115,6 +123,7 @@ class WorkClaimSpec:
         object.__setattr__(self, "claimed_at_column", claimed_at_column)
         object.__setattr__(self, "lease_expires_column", lease_expires_column)
         object.__setattr__(self, "attempts_column", attempts_column)
+        object.__setattr__(self, "owned", owned)
 
     def _resolve_column(
         self, option: _ColumnOption, default_name: str
@@ -138,6 +147,14 @@ class WorkClaim:
     attempts: int | None
 
 
+@dataclass(frozen=True)
+class ReclaimResult:
+    """Row ids moved to their retry or exhausted statuses."""
+
+    reclaimed: tuple[Any, ...]
+    exhausted: tuple[Any, ...]
+
+
 def try_claim(
     session,
     spec: WorkClaimSpec,
@@ -146,28 +163,30 @@ def try_claim(
     now: datetime,
     lease: timedelta | None,
     stale_after: timedelta | None = None,
+    values: Mapping[str | InstrumentedAttribute, object] | None = None,
 ) -> WorkClaim | None:
     """Claim one eligible row with a conditional update."""
     _validate_now(now)
     _validate_lease(spec, lease)
+    _normalize_values(spec, values)
     eligibility = _eligible_condition(spec, now=now, stale_after=stale_after)
     primary_key = spec.model.__mapper__.primary_key[0]
     token = secrets.token_hex(32)
     lease_expires_at = now + lease if lease is not None else None
 
-    values: dict[str, object] = {spec.status_column.key: spec.claimed}
-    values[spec.token_column.key] = token
+    updates = _build_update_values(spec, spec.claimed, values)
+    updates[spec.token_column.key] = token
     if spec.claimed_at_column is not None:
-        values[spec.claimed_at_column.key] = now
+        updates[spec.claimed_at_column.key] = now
     if spec.lease_expires_column is not None:
-        values[spec.lease_expires_column.key] = lease_expires_at
+        updates[spec.lease_expires_column.key] = lease_expires_at
     if spec.attempts_column is not None:
-        values[spec.attempts_column.key] = spec.attempts_column + 1
+        updates[spec.attempts_column.key] = spec.attempts_column + 1
 
     result = session.execute(
         update(spec.model)
         .where(primary_key == row_id, eligibility)
-        .values(values)
+        .values(updates)
         .execution_options(synchronize_session=False)
     )
     if result.rowcount != 1:
@@ -197,10 +216,12 @@ def claim_next(
     where: ColumnElement[bool] | Sequence[ColumnElement[bool]] | None = None,
     order_by: ColumnElement[Any] | Sequence[ColumnElement[Any]] | None = None,
     stale_after: timedelta | None = None,
+    values: Mapping[str | InstrumentedAttribute, object] | None = None,
 ) -> list[WorkClaim]:
     """Claim the next eligible rows, using SKIP LOCKED on PostgreSQL."""
     _validate_now(now)
     _validate_lease(spec, lease)
+    _normalize_values(spec, values)
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         raise ValueError("limit must be a non-negative integer")
     if limit == 0:
@@ -230,6 +251,7 @@ def claim_next(
             now=now,
             lease=lease,
             stale_after=stale_after,
+            values=values,
         )
         if claim is not None:
             claims.append(claim)
@@ -254,7 +276,7 @@ def renew(
         update(spec.model)
         .where(
             primary_key == claim.row_id,
-            spec.status_column == spec.claimed,
+            spec.status_column.in_(spec.owned),
             spec.token_column == claim.token,
         )
         .values({spec.lease_expires_column.key: now + lease})
@@ -272,9 +294,9 @@ def finish(
     values: Mapping[str | InstrumentedAttribute, object] | None = None,
 ) -> bool:
     """Write a terminal state only while the claim token still matches."""
-    return _write_claimed_row(
-        session, spec, claim, status=status, values=values
-    )
+    if status in spec.owned:
+        raise ValueError("finish status must not be one of spec.owned")
+    return _write_claimed_row(session, spec, claim, status=status, values=values)
 
 
 def release(
@@ -284,13 +306,49 @@ def release(
     *,
     status: object,
     values: Mapping[str | InstrumentedAttribute, object] | None = None,
+    refund_attempt: bool = False,
 ) -> bool:
     """Return a claim to a claimable state while its token still matches."""
     if status not in spec.claimable:
         raise ValueError("release status must be one of spec.claimable")
+    if not isinstance(refund_attempt, bool):
+        raise ValueError("refund_attempt must be a boolean")
+    if refund_attempt and spec.attempts_column is None:
+        raise ValueError("refund_attempt requires an attempts_column")
     return _write_claimed_row(
-        session, spec, claim, status=status, values=values
+        session,
+        spec,
+        claim,
+        status=status,
+        values=values,
+        refund_attempt=refund_attempt,
     )
+
+
+def advance(
+    session,
+    spec: WorkClaimSpec,
+    claim: WorkClaim,
+    *,
+    status: object,
+    values: Mapping[str | InstrumentedAttribute, object] | None = None,
+) -> bool:
+    """Move an owned row to another owned status while its token matches."""
+    if status not in spec.owned:
+        raise ValueError("advance status must be one of spec.owned")
+    primary_key = spec.model.__mapper__.primary_key[0]
+    updates = _build_update_values(spec, status, values)
+    result = session.execute(
+        update(spec.model)
+        .where(
+            primary_key == claim.row_id,
+            spec.status_column.in_(spec.owned),
+            spec.token_column == claim.token,
+        )
+        .values(updates)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 def reclaim_expired(
@@ -302,13 +360,15 @@ def reclaim_expired(
     stale_after: timedelta | None = None,
     values: Mapping[str | InstrumentedAttribute, object] | None = None,
     exhausted_values: Mapping[str | InstrumentedAttribute, object] | None = None,
-) -> list[Any]:
+) -> ReclaimResult:
     """Move expired claims back to the retry state or their exhausted state."""
     _validate_now(now)
+    _normalize_values(spec, values)
+    _normalize_values(spec, exhausted_values)
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
         raise ValueError("limit must be a non-negative integer")
     if limit == 0:
-        return []
+        return ReclaimResult(reclaimed=(), exhausted=())
 
     primary_key = spec.model.__mapper__.primary_key[0]
     columns = [primary_key, spec.token_column]
@@ -317,7 +377,7 @@ def reclaim_expired(
     statement = (
         select(*columns)
         .where(
-            spec.status_column == spec.claimed,
+            spec.status_column.in_(spec.owned),
             spec.token_column.is_not(None),
             _expired_condition(spec, now=now, stale_after=stale_after),
         )
@@ -328,6 +388,7 @@ def reclaim_expired(
 
     expired_rows = session.execute(statement).all()
     reclaimed_ids = []
+    exhausted_ids = []
     for row in expired_rows:
         row_id, token = row[0], row[1]
         attempts = row[2] if spec.attempts_column is not None else None
@@ -347,7 +408,7 @@ def reclaim_expired(
             update(spec.model)
             .where(
                 primary_key == row_id,
-                spec.status_column == spec.claimed,
+                spec.status_column.in_(spec.owned),
                 spec.token_column == token,
                 _expired_condition(spec, now=now, stale_after=stale_after),
             )
@@ -355,8 +416,11 @@ def reclaim_expired(
             .execution_options(synchronize_session=False)
         )
         if result.rowcount == 1:
-            reclaimed_ids.append(row_id)
-    return reclaimed_ids
+            if is_exhausted:
+                exhausted_ids.append(row_id)
+            else:
+                reclaimed_ids.append(row_id)
+    return ReclaimResult(reclaimed=tuple(reclaimed_ids), exhausted=tuple(exhausted_ids))
 
 
 def _write_claimed_row(
@@ -366,17 +430,20 @@ def _write_claimed_row(
     *,
     status: object,
     values: Mapping[str | InstrumentedAttribute, object] | None,
+    refund_attempt: bool = False,
 ) -> bool:
     primary_key = spec.model.__mapper__.primary_key[0]
     updates = _build_update_values(spec, status, values)
     updates[spec.token_column.key] = None
     if spec.lease_expires_column is not None:
         updates[spec.lease_expires_column.key] = None
+    if refund_attempt:
+        updates[spec.attempts_column.key] = spec.attempts_column - 1
     result = session.execute(
         update(spec.model)
         .where(
             primary_key == claim.row_id,
-            spec.status_column == spec.claimed,
+            spec.status_column.in_(spec.owned),
             spec.token_column == claim.token,
         )
         .values(updates)
@@ -390,11 +457,37 @@ def _build_update_values(
     status: object,
     values: Mapping[str | InstrumentedAttribute, object] | None,
 ) -> dict[str, object]:
-    updates = {
-        key.key if isinstance(key, InstrumentedAttribute) else key: value
-        for key, value in (values or {}).items()
-    }
+    updates = _normalize_values(spec, values)
     updates[spec.status_column.key] = status
+    return updates
+
+
+def _normalize_values(
+    spec: WorkClaimSpec,
+    values: Mapping[str | InstrumentedAttribute, object] | None,
+) -> dict[str, object]:
+    managed_columns = {
+        column.key
+        for column in (
+            spec.status_column,
+            spec.token_column,
+            spec.claimed_at_column,
+            spec.lease_expires_column,
+            spec.attempts_column,
+        )
+        if column is not None
+    }
+    updates = {}
+    for key, value in (values or {}).items():
+        if isinstance(key, InstrumentedAttribute):
+            name = key.key
+        elif isinstance(key, str):
+            name = key
+        else:
+            raise ValueError("values keys must be column names or mapped attributes")
+        if name in managed_columns:
+            raise ValueError(f"{name} is managed by WorkClaimSpec")
+        updates[name] = value
     return updates
 
 
@@ -404,17 +497,17 @@ def _eligible_condition(
     now: datetime,
     stale_after: timedelta | None,
 ) -> ColumnElement[bool]:
+    if spec.on_expired not in spec.claimable:
+        return spec.status_column.in_(spec.claimable)
     expired_claim = and_(
-        spec.status_column == spec.claimed,
+        spec.status_column.in_(spec.owned),
         _expired_condition(spec, now=now, stale_after=stale_after),
     )
     # max_attempts caps only the takeover of an expired claim. A row the
     # consumer has put back into a claimable status is always claimable, so
     # resetting an exhausted row (for example error -> pending) revives it.
     if spec.max_attempts is not None:
-        expired_claim = and_(
-            expired_claim, spec.attempts_column < spec.max_attempts
-        )
+        expired_claim = and_(expired_claim, spec.attempts_column < spec.max_attempts)
     return or_(spec.status_column.in_(spec.claimable), expired_claim)
 
 
@@ -456,9 +549,7 @@ def _validate_duration(value: timedelta, name: str) -> None:
 
 
 def _as_expressions(
-    expressions: ColumnElement[Any]
-    | Sequence[ColumnElement[Any]]
-    | None,
+    expressions: ColumnElement[Any] | Sequence[ColumnElement[Any]] | None,
 ) -> list[ColumnElement[Any]]:
     if expressions is None:
         return []
@@ -469,9 +560,11 @@ def _as_expressions(
 
 __all__ = [
     "NO_COLUMN",
+    "ReclaimResult",
     "WorkClaim",
     "WorkClaimMixin",
     "WorkClaimSpec",
+    "advance",
     "claim_next",
     "finish",
     "reclaim_expired",

@@ -10,8 +10,10 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from fast_domain.repom import BaseModelAuto
 from fast_domain.work_claims import (
     NO_COLUMN,
+    ReclaimResult,
     WorkClaimMixin,
     WorkClaimSpec,
+    advance,
     claim_next,
     finish,
     reclaim_expired,
@@ -96,12 +98,11 @@ def agent_spec():
         on_expired="pending",
         lease_expires_column=NO_COLUMN,
         attempts_column=NO_COLUMN,
+        owned=("processing", "running"),
     )
 
 
-def test_try_claim_sets_mixin_fields_and_does_not_commit(
-    db_session, mixin_spec
-):
+def test_try_claim_sets_mixin_fields_and_does_not_commit(db_session, mixin_spec):
     row = MixinWorkRow(status="pending")
     db_session.add(row)
     db_session.flush()
@@ -187,7 +188,7 @@ def test_claim_next_applies_routing_order_and_limit(db_session, agent_spec):
     assert claims[0].attempts is None
 
 
-def test_try_claim_supports_pv_columns_without_mixin(db_session, pv_spec):
+def test_pv_expired_claim_is_reclaimed_without_takeover(db_session, pv_spec):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
     row = PVWorkRow(
         status="processing",
@@ -197,15 +198,27 @@ def test_try_claim_supports_pv_columns_without_mixin(db_session, pv_spec):
     db_session.add(row)
     db_session.flush()
 
-    claim = try_claim(
-        db_session, pv_spec, row.id, now=now, lease=timedelta(seconds=20)
+    assert (
+        try_claim(db_session, pv_spec, row.id, now=now, lease=timedelta(seconds=20))
+        is None
     )
+    assert (
+        claim_next(
+            db_session,
+            pv_spec,
+            now=now,
+            lease=timedelta(seconds=20),
+            limit=1,
+        )
+        == []
+    )
+    result = reclaim_expired(db_session, pv_spec, now=now, limit=1)
 
-    assert claim is not None
-    assert claim.claimed_at is None
-    assert claim.attempts is None
-    assert claim.lease_expires_at == now + timedelta(seconds=20)
-    assert claim.token != "old-owner"
+    assert result == ReclaimResult(reclaimed=(row.id,), exhausted=())
+    assert (
+        db_session.scalar(select(PVWorkRow.status).where(PVWorkRow.id == row.id))
+        == "failed"
+    )
 
 
 def test_pv_style_claim_renews_finishes_and_releases(db_session, pv_spec):
@@ -249,16 +262,21 @@ def test_pv_style_claim_renews_finishes_and_releases(db_session, pv_spec):
     assert finish(db_session, pv_spec, first, status="done")
     assert release(db_session, pv_spec, second, status="pending")
     assert release(db_session, pv_spec, next_claims[0], status="pending")
-    assert reclaim_expired(db_session, pv_spec, now=now, limit=5) == [rows[3].id]
-    assert db_session.scalar(
-        select(PVWorkRow.status).where(PVWorkRow.id == rows[0].id)
-    ) == "done"
-    assert db_session.scalar(
-        select(PVWorkRow.status).where(PVWorkRow.id == rows[1].id)
-    ) == "pending"
-    assert db_session.scalar(
-        select(PVWorkRow.status).where(PVWorkRow.id == rows[3].id)
-    ) == "failed"
+    assert reclaim_expired(db_session, pv_spec, now=now, limit=5) == ReclaimResult(
+        reclaimed=(rows[3].id,), exhausted=()
+    )
+    assert (
+        db_session.scalar(select(PVWorkRow.status).where(PVWorkRow.id == rows[0].id))
+        == "done"
+    )
+    assert (
+        db_session.scalar(select(PVWorkRow.status).where(PVWorkRow.id == rows[1].id))
+        == "pending"
+    )
+    assert (
+        db_session.scalar(select(PVWorkRow.status).where(PVWorkRow.id == rows[3].id))
+        == "failed"
+    )
 
 
 def test_renew_and_finish_are_fenced_and_write_values(db_session, mixin_spec):
@@ -325,12 +343,142 @@ def test_release_returns_claim_to_claimable_state(db_session, mixin_spec):
         values={MixinWorkRow.detail: "released"},
     )
     assert not release(db_session, mixin_spec, claim, status="pending")
-    assert db_session.scalar(
-        select(MixinWorkRow.status).where(MixinWorkRow.id == row.id)
-    ) == "pending"
-    assert db_session.scalar(
-        select(MixinWorkRow.detail).where(MixinWorkRow.id == row.id)
-    ) == "released"
+    assert (
+        db_session.scalar(select(MixinWorkRow.status).where(MixinWorkRow.id == row.id))
+        == "pending"
+    )
+    assert (
+        db_session.scalar(select(MixinWorkRow.detail).where(MixinWorkRow.id == row.id))
+        == "released"
+    )
+
+
+def test_release_can_refund_a_claim_attempt(db_session, mixin_spec, agent_spec):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    row = MixinWorkRow(status="pending")
+    db_session.add(row)
+    db_session.flush()
+    claim = try_claim(
+        db_session, mixin_spec, row.id, now=now, lease=timedelta(seconds=10)
+    )
+    assert claim is not None and claim.attempts == 1
+
+    assert release(
+        db_session,
+        mixin_spec,
+        claim,
+        status="pending",
+        refund_attempt=True,
+    )
+    assert (
+        db_session.scalar(
+            select(MixinWorkRow.claim_attempts).where(MixinWorkRow.id == row.id)
+        )
+        == 0
+    )
+
+    agent_row = AgentWorkRow(status="pending", target_worker="worker-a")
+    db_session.add(agent_row)
+    db_session.flush()
+    agent_claim = try_claim(
+        db_session,
+        agent_spec,
+        agent_row.id,
+        now=now,
+        lease=None,
+        stale_after=timedelta(minutes=5),
+    )
+    assert agent_claim is not None
+    with pytest.raises(ValueError, match="requires an attempts_column"):
+        release(
+            db_session,
+            agent_spec,
+            agent_claim,
+            status="pending",
+            refund_attempt=True,
+        )
+
+
+def test_claim_helpers_write_consumer_values(db_session, mixin_spec):
+    rows = [MixinWorkRow(status="pending"), MixinWorkRow(status="pending")]
+    db_session.add_all(rows)
+    db_session.flush()
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    first_claim = try_claim(
+        db_session,
+        mixin_spec,
+        rows[0].id,
+        now=now,
+        lease=timedelta(seconds=10),
+        values={"detail": "starting"},
+    )
+    next_claims = claim_next(
+        db_session,
+        mixin_spec,
+        now=now,
+        lease=timedelta(seconds=10),
+        where=MixinWorkRow.id == rows[1].id,
+        values={MixinWorkRow.detail: "batch"},
+    )
+
+    assert first_claim is not None
+    assert [claim.row_id for claim in next_claims] == [rows[1].id]
+    assert db_session.execute(
+        select(MixinWorkRow.status, MixinWorkRow.detail).order_by(MixinWorkRow.id)
+    ).all() == [("processing", "starting"), ("processing", "batch")]
+
+
+def test_claim_value_mappings_reject_managed_columns(db_session, mixin_spec):
+    row = MixinWorkRow(status="pending")
+    db_session.add(row)
+    db_session.flush()
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    claim = try_claim(
+        db_session, mixin_spec, row.id, now=now, lease=timedelta(seconds=10)
+    )
+    assert claim is not None
+
+    operations = (
+        lambda values: try_claim(
+            db_session,
+            mixin_spec,
+            row.id,
+            now=now,
+            lease=timedelta(seconds=10),
+            values=values,
+        ),
+        lambda values: claim_next(
+            db_session, mixin_spec, now=now, lease=timedelta(seconds=10), values=values
+        ),
+        lambda values: finish(
+            db_session, mixin_spec, claim, status="done", values=values
+        ),
+        lambda values: release(
+            db_session, mixin_spec, claim, status="pending", values=values
+        ),
+        lambda values: advance(
+            db_session, mixin_spec, claim, status="processing", values=values
+        ),
+        lambda values: reclaim_expired(
+            db_session, mixin_spec, now=now, limit=1, values=values
+        ),
+        lambda values: reclaim_expired(
+            db_session, mixin_spec, now=now, limit=1, exhausted_values=values
+        ),
+    )
+    managed_columns = (
+        ("status", MixinWorkRow.status),
+        ("claim_token", MixinWorkRow.claim_token),
+        ("claimed_at", MixinWorkRow.claimed_at),
+        ("lease_expires_at", MixinWorkRow.lease_expires_at),
+        ("claim_attempts", MixinWorkRow.claim_attempts),
+    )
+    for name, attribute in managed_columns:
+        for key in (name, attribute):
+            for operation in operations:
+                with pytest.raises(ValueError, match="managed by WorkClaimSpec"):
+                    operation({key: "not allowed"})
 
 
 def test_reclaim_expired_returns_retryable_rows_and_values(db_session, mixin_spec):
@@ -353,7 +501,7 @@ def test_reclaim_expired_returns_retryable_rows_and_values(db_session, mixin_spe
         values={"detail": "retrying"},
     )
 
-    assert reclaimed == [row.id]
+    assert reclaimed == ReclaimResult(reclaimed=(row.id,), exhausted=())
     persisted = db_session.execute(
         select(
             MixinWorkRow.status,
@@ -369,6 +517,13 @@ def test_reclaim_expired_exhausts_rows_and_prevents_another_claim(
     db_session, mixin_spec
 ):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    retryable_row = MixinWorkRow(
+        status="processing",
+        claim_token="retryable-token",
+        claimed_at=now - timedelta(minutes=1),
+        lease_expires_at=now - timedelta(seconds=1),
+        claim_attempts=1,
+    )
     row = MixinWorkRow(
         status="processing",
         claim_token="expired-token",
@@ -376,7 +531,7 @@ def test_reclaim_expired_exhausts_rows_and_prevents_another_claim(
         lease_expires_at=now - timedelta(seconds=1),
         claim_attempts=3,
     )
-    db_session.add(row)
+    db_session.add_all([retryable_row, row])
     db_session.flush()
 
     reclaimed = reclaim_expired(
@@ -388,20 +543,27 @@ def test_reclaim_expired_exhausts_rows_and_prevents_another_claim(
         exhausted_values={"detail": "attempts exhausted"},
     )
 
-    assert reclaimed == [row.id]
-    assert db_session.scalar(
-        select(MixinWorkRow.status).where(MixinWorkRow.id == row.id)
-    ) == "error"
-    assert db_session.scalar(
-        select(MixinWorkRow.detail).where(MixinWorkRow.id == row.id)
-    ) == "attempts exhausted"
-    assert try_claim(
-        db_session,
-        mixin_spec,
-        row.id,
-        now=now,
-        lease=timedelta(seconds=10),
-    ) is None
+    assert reclaimed == ReclaimResult(
+        reclaimed=(retryable_row.id,), exhausted=(row.id,)
+    )
+    assert (
+        db_session.scalar(select(MixinWorkRow.status).where(MixinWorkRow.id == row.id))
+        == "error"
+    )
+    assert (
+        db_session.scalar(select(MixinWorkRow.detail).where(MixinWorkRow.id == row.id))
+        == "attempts exhausted"
+    )
+    assert (
+        try_claim(
+            db_session,
+            mixin_spec,
+            row.id,
+            now=now,
+            lease=timedelta(seconds=10),
+        )
+        is None
+    )
 
 
 def test_max_attempts_blocks_takeover_of_an_expired_claim(db_session, mixin_spec):
@@ -416,17 +578,19 @@ def test_max_attempts_blocks_takeover_of_an_expired_claim(db_session, mixin_spec
     db_session.add(row)
     db_session.flush()
 
-    assert try_claim(
-        db_session, mixin_spec, row.id, now=now, lease=timedelta(seconds=10)
-    ) is None
-    assert db_session.scalar(
-        select(MixinWorkRow.claim_token).where(MixinWorkRow.id == row.id)
-    ) == "expired-token"
+    assert (
+        try_claim(db_session, mixin_spec, row.id, now=now, lease=timedelta(seconds=10))
+        is None
+    )
+    assert (
+        db_session.scalar(
+            select(MixinWorkRow.claim_token).where(MixinWorkRow.id == row.id)
+        )
+        == "expired-token"
+    )
 
 
-def test_max_attempts_does_not_block_a_row_reset_to_claimable(
-    db_session, mixin_spec
-):
+def test_max_attempts_does_not_block_a_row_reset_to_claimable(db_session, mixin_spec):
     # A consumer that re-queues an exhausted row (zoo: error -> pending on a
     # re-POST) must be able to claim it again even if attempts is at the cap.
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -473,7 +637,7 @@ def test_agent_style_claim_uses_stale_after_for_expiry(db_session, agent_spec):
         now=now + timedelta(minutes=10),
         limit=5,
         stale_after=timedelta(minutes=5),
-    ) == [row.id]
+    ) == ReclaimResult(reclaimed=(row.id,), exhausted=())
 
 
 def test_agent_style_claim_finishes_and_releases_without_a_lease(
@@ -501,12 +665,71 @@ def test_agent_style_claim_finishes_and_releases_without_a_lease(
 
     assert finish(db_session, agent_spec, claims[0], status="done")
     assert release(db_session, agent_spec, claims[1], status="pending")
-    assert db_session.scalar(
-        select(AgentWorkRow.status).where(AgentWorkRow.id == rows[0].id)
-    ) == "done"
-    assert db_session.scalar(
-        select(AgentWorkRow.status).where(AgentWorkRow.id == rows[1].id)
-    ) == "pending"
+    assert (
+        db_session.scalar(
+            select(AgentWorkRow.status).where(AgentWorkRow.id == rows[0].id)
+        )
+        == "done"
+    )
+    assert (
+        db_session.scalar(
+            select(AgentWorkRow.status).where(AgentWorkRow.id == rows[1].id)
+        )
+        == "pending"
+    )
+
+
+def test_advance_moves_between_owned_statuses_before_finish(db_session, agent_spec):
+    row = AgentWorkRow(status="pending", target_worker="worker-a")
+    db_session.add(row)
+    db_session.flush()
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    claim = try_claim(
+        db_session,
+        agent_spec,
+        row.id,
+        now=now,
+        lease=None,
+        stale_after=timedelta(minutes=5),
+    )
+    assert claim is not None
+
+    with pytest.raises(ValueError, match="finish status must not"):
+        finish(db_session, agent_spec, claim, status="running")
+    with pytest.raises(ValueError, match="advance status must be one of spec.owned"):
+        advance(db_session, agent_spec, claim, status="done")
+    assert advance(db_session, agent_spec, claim, status="running")
+    assert (
+        db_session.scalar(select(AgentWorkRow.status).where(AgentWorkRow.id == row.id))
+        == "running"
+    )
+    assert finish(db_session, agent_spec, claim, status="done")
+
+
+def test_reclaim_expired_reclaims_an_owned_running_status(db_session, agent_spec):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    row = AgentWorkRow(
+        status="running",
+        claim_token="expired-token",
+        claimed_at=now - timedelta(minutes=10),
+        target_worker="worker-a",
+    )
+    db_session.add(row)
+    db_session.flush()
+
+    result = reclaim_expired(
+        db_session,
+        agent_spec,
+        now=now,
+        limit=1,
+        stale_after=timedelta(minutes=5),
+    )
+
+    assert result == ReclaimResult(reclaimed=(row.id,), exhausted=())
+    assert (
+        db_session.scalar(select(AgentWorkRow.status).where(AgentWorkRow.id == row.id))
+        == "pending"
+    )
 
 
 def test_claim_without_commit_rolls_back_on_session_close(db_session, mixin_spec):
@@ -524,9 +747,12 @@ def test_claim_without_commit_rolls_back_on_session_close(db_session, mixin_spec
     )
     db_session.close()
     with Session(db_session.get_bind()) as check_session:
-        assert check_session.scalar(
-            select(MixinWorkRow.status).where(MixinWorkRow.id == row_id)
-        ) == "pending"
+        assert (
+            check_session.scalar(
+                select(MixinWorkRow.status).where(MixinWorkRow.id == row_id)
+            )
+            == "pending"
+        )
 
 
 def test_spec_validation_reports_missing_columns():
@@ -583,6 +809,31 @@ def test_spec_validation_reports_missing_columns():
             on_expired="pending",
             max_attempts=3,
         )
+
+
+def test_spec_validation_enforces_owned_status_sets():
+    base = {
+        "model": MixinWorkRow,
+        "status_column": MixinWorkRow.status,
+        "claimable": ("pending",),
+        "claimed": "processing",
+        "on_expired": "pending",
+    }
+
+    def make_spec(**overrides):
+        options = {**base, **overrides}
+        return WorkClaimSpec(**options)
+
+    with pytest.raises(ValueError, match="claimed must be one of spec.owned"):
+        make_spec(owned=("running",))
+    with pytest.raises(ValueError, match="claimable and owned statuses"):
+        make_spec(claimable=("pending", "processing"), owned=("processing",))
+    with pytest.raises(ValueError, match="on_expired must not"):
+        make_spec(owned=("processing", "failed"), on_expired="failed")
+    with pytest.raises(ValueError, match="exhausted must be outside"):
+        make_spec(owned=("processing",), exhausted="processing")
+    with pytest.raises(ValueError, match="exhausted must be outside"):
+        make_spec(exhausted="pending")
 
 
 def test_operation_argument_validation(db_session, agent_spec, pv_spec):

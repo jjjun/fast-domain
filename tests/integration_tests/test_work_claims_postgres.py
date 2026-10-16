@@ -12,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, sessionmaker
 
 from fast_domain.repom import BaseModelAuto
 from fast_domain.work_claims import (
+    ReclaimResult,
     WorkClaim,
     WorkClaimMixin,
     WorkClaimSpec,
@@ -93,8 +94,10 @@ def test_concurrent_claim_next_hands_out_disjoint_rows(postgres_schema):
             return row_ids
 
     with ThreadPoolExecutor(max_workers=2) as executor:
-        first, second = [future.result(timeout=20) for future in
-                         (executor.submit(claim_batch), executor.submit(claim_batch))]
+        first, second = [
+            future.result(timeout=20)
+            for future in (executor.submit(claim_batch), executor.submit(claim_batch))
+        ]
 
     assert len(first) == 2
     assert len(second) == 2
@@ -141,14 +144,23 @@ def test_finish_racing_reclaim_expired_has_exactly_one_winner(postgres_schema):
                 limit=1,
             )
             session.commit()
-            return bool(reclaimed)
+            return reclaimed
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         finish_future = executor.submit(finish_claim)
         reclaim_future = executor.submit(reclaim_claim)
         outcomes = (finish_future.result(timeout=20), reclaim_future.result(timeout=20))
 
-    assert sum(outcomes) == 1
+    finish_won, reclaim_result = outcomes
+    assert isinstance(reclaim_result, ReclaimResult)
+    assert (
+        sum((finish_won, bool(reclaim_result.reclaimed or reclaim_result.exhausted)))
+        == 1
+    )
+    assert reclaim_result in {
+        ReclaimResult(reclaimed=(claim.row_id,), exhausted=()),
+        ReclaimResult(reclaimed=(), exhausted=()),
+    }
     with factory() as session:
         row_status = session.scalar(
             select(PostgresWorkRow.status).where(PostgresWorkRow.id == claim.row_id)
