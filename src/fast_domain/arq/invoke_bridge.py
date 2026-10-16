@@ -234,6 +234,11 @@ def create_invoke_cron_task(
     )
 
 
+def get_invoke_cron_job_name(task_name: str, arq_cron: dict[str, Any]) -> str:
+    """Return the registered arq cron name for an invoke task."""
+    return arq_cron.get("name") or task_name
+
+
 def register_invoke_task_crons(
     registry,
     *,
@@ -288,7 +293,7 @@ def register_invoke_task_crons(
                 parameters=parameters,
                 timeout_seconds=timeout,
             ),
-            name=arq_cron.get("name") or task_name,
+            name=get_invoke_cron_job_name(task_name, arq_cron),
             hour=arq_cron.get("hour"),
             minute=arq_cron.get("minute"),
             timeout=timeout,

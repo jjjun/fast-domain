@@ -27,9 +27,27 @@ Note:
 
 from fast_domain.arq.dependencies import close_redis_pool, get_redis_pool
 from fast_domain.arq.lifespan import arq_lifespan
+from fast_domain.arq.worker_log import (
+    InvokeJobKind,
+    InvokeJobRef,
+    InvokeJobRefResolver,
+    WorkerLifecycle,
+    WorkerLogEvent,
+    WorkerTaskCounts,
+    parse_worker_log_line,
+    summarize_worker_lifecycle,
+)
 
 __all__ = [
     "get_redis_pool",
     "close_redis_pool",
     "arq_lifespan",
+    "InvokeJobKind",
+    "InvokeJobRef",
+    "InvokeJobRefResolver",
+    "WorkerLifecycle",
+    "WorkerLogEvent",
+    "WorkerTaskCounts",
+    "parse_worker_log_line",
+    "summarize_worker_lifecycle",
 ]

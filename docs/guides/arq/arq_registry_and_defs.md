@@ -393,6 +393,27 @@ invoke task cron を載せたいなら task package 側が解決対象に入る�
 明示的に `config.tasks.task_packages` に設定した project package は引き続き解決されるため、
 `tasks.enable` が `false` でも、その package の invoke cron は登録されることがあります。
 
+## Worker lifecycle log parsing
+
+`fast_domain.arq` は arq worker の lifecycle log を解析する API を提供します。
+job ref の形は登録方法によって異なります。
+
+- API job: `<job_id>:invoke_task:<task>`
+- random job: `<task>:<window_key>:<index>:invoke_random_task:<task>`
+- random planner cron: `invoke_random_planner:<task>`
+- cron: `arq_cron["name"]`。未指定なら task name
+
+`parse_worker_log_line(line)` は start、completion、failure、retry、abort の
+`WorkerLogEvent` を返し、worker lifecycle line でない場合は `None` を返します。
+`InvokeJobRefResolver.from_tasks(tasks)` は登録済み task から ref を解決し、
+`summarize_worker_lifecycle(lines, resolver)` は task ごとの lifecycle 数を集計します。
+resolver には、たとえば
+`build_task_registry().tasks_by_name.items()` を渡せます。
+
+line format と lifecycle marker は arq 0.28 に基づいています。arq の pin を
+更新するときは、実 worker 出力を使う `tests/unit_tests/arq/test_worker_log.py`
+の golden test も確認してください。
+
 ## 関連ガイド
 
 - [Arq Guide](./README.md)

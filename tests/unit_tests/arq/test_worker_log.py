@@ -1,0 +1,328 @@
+import io
+import logging
+import re
+
+import fakeredis.aioredis
+import pytest
+from arq.connections import ArqRedis
+from arq.constants import abort_jobs_ss, retry_key_prefix
+from arq.logs import default_log_config
+from arq.worker import Function, Retry, Worker
+
+from fast_domain.arq import (
+    InvokeJobRef,
+    InvokeJobRefResolver,
+    WorkerLogEvent,
+    WorkerTaskCounts,
+    parse_worker_log_line,
+    summarize_worker_lifecycle,
+)
+from fast_domain.arq.invoke_bridge import (
+    get_invoke_cron_job_name,
+    register_invoke_task_crons,
+)
+from fast_domain.arq.worker_registry import WorkerRegistry
+from fast_domain.invoke import task
+from fast_domain.invoke.duplicate_guard import TaskResourceBusyError
+from fast_domain.invoke.subprocess_runner import InvokeSubprocessError
+
+
+@pytest.mark.asyncio
+async def test_arq_028_worker_lifecycle_golden_lines(monkeypatch):
+    """Capture golden lines from arq 0.28 Worker burst mode with fakeredis.
+
+    fakeredis does not implement the INFO command arq runs during worker
+    startup, so the test skips only that informational probe. The worker loop,
+    queue operations, lifecycle logging, and default arq formatter are real.
+    """
+
+    server = fakeredis.aioredis.FakeServer()
+    log_stream = io.StringIO()
+    arq_logger = logging.getLogger("arq")
+    log_config = default_log_config(False)
+    formatter_config = log_config["formatters"]["arq.standard"]
+    formatter = logging.Formatter(
+        fmt=formatter_config["format"],
+        datefmt=formatter_config["datefmt"],
+    )
+    handler = logging.StreamHandler(log_stream)
+    handler.setFormatter(formatter)
+    previous_level = arq_logger.level
+    previous_propagate = arq_logger.propagate
+    arq_logger.setLevel(logging.INFO)
+    arq_logger.propagate = False
+    arq_logger.addHandler(handler)
+
+    async def skip_unsupported_info(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("arq.worker.log_redis_info", skip_unsupported_info)
+
+    async def succeeds(ctx):
+        return "ok"
+
+    async def fails(ctx):
+        raise ValueError("boom")
+
+    async def retries(ctx):
+        raise Retry(defer=0.1)
+
+    async def should_not_run(ctx):
+        raise AssertionError("an aborted job must not run")
+
+    async def run_case(
+        *,
+        job_id,
+        function_name,
+        coroutine,
+        max_tries=None,
+        retry_count=0,
+        abort=False,
+    ):
+        fake_redis = fakeredis.aioredis.FakeRedis(server=server)
+        redis_pool = ArqRedis(fake_redis.connection_pool)
+        await redis_pool.enqueue_job(function_name, _job_id=job_id)
+        if retry_count:
+            await redis_pool.set(f"{retry_key_prefix}{job_id}", retry_count)
+        if abort:
+            await redis_pool.zadd(abort_jobs_ss, {job_id: 1})
+
+        worker = Worker(
+            functions=[Function(function_name, coroutine, None, None, None, max_tries)],
+            redis_pool=redis_pool,
+            burst=True,
+            max_burst_jobs=1,
+            poll_delay=0.001,
+            health_check_interval=3600,
+            allow_abort_jobs=abort,
+        )
+        await worker.main()
+        await worker.close()
+
+    try:
+        await run_case(
+            job_id="job-success",
+            function_name="invoke_task:ops.success-task",
+            coroutine=succeeds,
+        )
+        await run_case(
+            job_id="job-failure",
+            function_name="invoke_task:ops.failure-task",
+            coroutine=fails,
+        )
+        await run_case(
+            job_id="job-retry",
+            function_name="invoke_random_task:ops.retry-task",
+            coroutine=retries,
+        )
+        await run_case(
+            job_id="job-max-retries",
+            function_name="invoke_task:ops.max-retries-task",
+            coroutine=succeeds,
+            max_tries=1,
+            retry_count=1,
+        )
+        await run_case(
+            job_id="job-abort",
+            function_name="invoke_task:ops.aborted-task",
+            coroutine=should_not_run,
+            abort=True,
+        )
+    finally:
+        arq_logger.removeHandler(handler)
+        handler.close()
+        arq_logger.setLevel(previous_level)
+        arq_logger.propagate = previous_propagate
+
+    lifecycle_lines = [
+        line
+        for line in log_stream.getvalue().splitlines()
+        if re.match(r"\d{2}:\d{2}:\d{2}:\s+\d", line)
+    ]
+    events = [parse_worker_log_line(line) for line in lifecycle_lines]
+    events = [event for event in events if event is not None]
+
+    assert [
+        (event.lifecycle, event.job_ref, event.exception_type, event.max_retries_exceeded)
+        for event in events
+    ] == [
+        ("start", "job-success:invoke_task:ops.success-task", None, False),
+        ("completion", "job-success:invoke_task:ops.success-task", None, False),
+        ("start", "job-failure:invoke_task:ops.failure-task", None, False),
+        ("failure", "job-failure:invoke_task:ops.failure-task", "ValueError", False),
+        ("start", "job-retry:invoke_random_task:ops.retry-task", None, False),
+        ("retry", "job-retry:invoke_random_task:ops.retry-task", None, False),
+        ("failure", "job-max-retries:invoke_task:ops.max-retries-task", None, True),
+        ("abort", "job-abort:invoke_task:ops.aborted-task", None, False),
+    ]
+
+
+def test_parse_worker_log_line_skips_journald_prefix():
+    line = "2026-10-16T10:30:00Z worker[123]: 10:30:00:   0.02s ← job-1:invoke_task:ops.task ● 'done'"
+
+    assert parse_worker_log_line(line) == WorkerLogEvent(
+        lifecycle="completion",
+        job_ref="job-1:invoke_task:ops.task",
+        exception_type=None,
+        max_retries_exceeded=False,
+    )
+
+
+def test_parse_worker_log_line_handles_retry_and_abort_variants():
+    assert parse_worker_log_line(
+        "10:30:00:   0.02s ↻ job-1:invoke_task:ops.task cancelled, will be run again"
+    ) == WorkerLogEvent("retry", "job-1:invoke_task:ops.task", None, False)
+    assert parse_worker_log_line(
+        "10:30:00:   0.02s ⊘ job-1:invoke_task:ops.task aborted"
+    ) == WorkerLogEvent("abort", "job-1:invoke_task:ops.task", None, False)
+    assert parse_worker_log_line("10:30:00: task finished") is None
+
+
+@pytest.mark.parametrize(
+    ("line", "lifecycle"),
+    [
+        ("10:30:00:   0.01s → job-1:invoke_task:ops.task()\r\n", "start"),
+        ("10:30:00:   0.01s ← job-1:invoke_task:ops.task ● 'ok'\r\n", "completion"),
+        # A None result logs "● " with nothing after; log shippers often strip it.
+        ("10:30:00:   0.01s ← job-1:invoke_task:ops.task ●", "completion"),
+        ("10:30:00:   0.01s ← job-1:invoke_task:ops.task ● ", "completion"),
+        (
+            "[12:00:00:000] app: 10:30:00:   0.01s → job-1:invoke_task:ops.task()",
+            "start",
+        ),
+    ],
+)
+def test_parse_worker_log_line_tolerates_line_endings_and_prefix_clocks(
+    line, lifecycle
+):
+    assert parse_worker_log_line(line) == WorkerLogEvent(
+        lifecycle, "job-1:invoke_task:ops.task", None, False
+    )
+
+
+def test_invoke_job_ref_resolver_resolves_registered_job_kinds():
+    @task(api_enabled=True)
+    def api_task(c):
+        pass
+
+    @task(arq_cron={"name": "custom-cron-name", "minute": 0})
+    def cron_task(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def random_task(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def planner_task(c):
+        pass
+
+    resolver = InvokeJobRefResolver.from_tasks(
+        [
+            ("ops.api-task", api_task),
+            ("ops.cron-task", cron_task),
+            ("ops.random-task", random_task),
+            ("ops.planner-task", planner_task),
+        ]
+    )
+
+    assert resolver.resolve("job-1:invoke_task:ops.api-task") == InvokeJobRef(
+        "api", "ops.api-task"
+    )
+    assert resolver.resolve(
+        "ops.random-task:20261016T000000Z:2:invoke_random_task:ops.random-task"
+    ) == InvokeJobRef("random", "ops.random-task")
+    assert resolver.resolve("invoke_random_planner:ops.planner-task") == InvokeJobRef(
+        "random_planner", "ops.planner-task"
+    )
+    assert resolver.resolve("custom-cron-name") == InvokeJobRef(
+        "cron", "ops.cron-task"
+    )
+    assert resolver.resolve("job-2:invoke_task:ops.unknown-task") is None
+    assert resolver.resolve("job-3:ordinary_arq_job") is None
+
+
+def test_summarize_worker_lifecycle_classifies_skips_and_subprocess_failures():
+    @task(api_enabled=True)
+    def busy_task(c):
+        pass
+
+    @task(api_enabled=True)
+    def subprocess_task(c):
+        pass
+
+    @task(api_enabled=True)
+    def failed_task(c):
+        pass
+
+    @task(arq_random={"runs": 1, "window": "1d"})
+    def planner_task(c):
+        pass
+
+    resolver = InvokeJobRefResolver.from_tasks(
+        [
+            ("ops.busy-task", busy_task),
+            ("ops.subprocess-task", subprocess_task),
+            ("ops.failed-task", failed_task),
+            ("ops.planner-task", planner_task),
+        ]
+    )
+    lines = [
+        "10:30:00:   0.01s → busy:invoke_task:ops.busy-task()",
+        f"10:30:00:   0.01s ! busy:invoke_task:ops.busy-task failed, {TaskResourceBusyError.__name__}: resource is busy",
+        f"10:30:00:   0.01s ! subprocess:invoke_task:ops.subprocess-task failed, {InvokeSubprocessError.__name__}: subprocess failed",
+        "10:30:00:   0.01s ! failed:invoke_task:ops.failed-task failed, ValueError: invalid value",
+        "10:30:00:   0.01s ! retries:invoke_task:ops.failed-task max retries 3 exceeded",
+        "10:30:00:   0.01s ↻ retry:invoke_task:ops.failed-task retrying job in 1.00s",
+        "10:30:00:   0.01s ⊘ abort:invoke_task:ops.failed-task aborted before start",
+        "10:30:00:   0.01s → invoke_random_planner:ops.planner-task()",
+        "10:30:00:   0.01s ← invoke_random_planner:ops.planner-task ● None",
+    ]
+
+    assert summarize_worker_lifecycle(lines, resolver) == [
+        WorkerTaskCounts(
+            task_name="ops.busy-task",
+            starts=1,
+            completions=0,
+            failures=0,
+            skipped=1,
+            retries=0,
+            aborts=0,
+            invoke_subprocess_failed=False,
+        ),
+        WorkerTaskCounts(
+            task_name="ops.failed-task",
+            starts=0,
+            completions=0,
+            failures=2,
+            skipped=0,
+            retries=1,
+            aborts=1,
+            invoke_subprocess_failed=False,
+        ),
+        WorkerTaskCounts(
+            task_name="ops.subprocess-task",
+            starts=0,
+            completions=0,
+            failures=1,
+            skipped=0,
+            retries=0,
+            aborts=0,
+            invoke_subprocess_failed=True,
+        ),
+    ]
+
+
+def test_register_invoke_task_crons_uses_shared_name_helper():
+    @task(arq_cron={"name": "custom-cron-name", "minute": 0})
+    def cron_task(c):
+        pass
+
+    registry = WorkerRegistry()
+
+    register_invoke_task_crons(registry, tasks=[("ops.cron-task", cron_task)])
+
+    assert get_invoke_cron_job_name(
+        "ops.cron-task", cron_task.arq_cron
+    ) == "custom-cron-name"
+    assert [cron_job.name for cron_job in registry.cron_jobs] == ["custom-cron-name"]
