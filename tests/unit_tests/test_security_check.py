@@ -275,6 +275,81 @@ def test_auth_flags_registration_label_reflects_production_opt_in(monkeypatch, s
     assert all(result.label != "allow_user_registration is False" for result in results)
 
 
+def test_auth_flags_registration_rate_limit_passes_when_registration_is_disabled(
+    monkeypatch, set_auth_config
+):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_secure=True,
+        allow_user_registration=False,
+        registration_rate_limit_enabled=False,
+    )
+    set_auth_config(auth)
+
+    result = next(
+        result
+        for result in check_auth_flags(_context())
+        if result.label == "registration rate limit is enabled for public registration"
+    )
+
+    assert result.status == "PASS"
+    assert result.detail == "no public registration enabled"
+
+
+def test_auth_flags_registration_rate_limit_passes_when_enabled_for_registration(
+    monkeypatch, set_auth_config
+):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_secure=True,
+        allow_user_registration=True,
+        allow_user_registration_in_production=True,
+        registration_rate_limit_enabled=True,
+    )
+    set_auth_config(auth)
+
+    result = next(
+        result
+        for result in check_auth_flags(_context())
+        if result.label == "registration rate limit is enabled for public registration"
+    )
+
+    assert result.status == "PASS"
+
+
+def test_auth_flags_registration_rate_limit_fails_for_unlimited_tenant_registration(
+    monkeypatch, set_auth_config
+):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        cookie_secure=True,
+        allow_user_registration=False,
+        registration_rate_limit_enabled=False,
+        tenant_mounts=[
+            TenantMount(
+                tenant="tenant-a",
+                base_path="/tenant-a/auth",
+                allow_user_registration=True,
+                allow_user_registration_in_production=True,
+            ),
+        ],
+    )
+    set_auth_config(auth)
+
+    result = next(
+        result
+        for result in check_auth_flags(_context())
+        if result.label == "registration rate limit is enabled for public registration"
+    )
+
+    assert result.status == "FAIL"
+    assert "tenant-a" in result.detail
+    assert "config.auth.registration_rate_limit_enabled=True" in result.detail
+
+
 def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch, set_auth_config):
     """A samesite=none-only cookie issue must not fail the production-secure label (#369)."""
     auth = AuthConfig(

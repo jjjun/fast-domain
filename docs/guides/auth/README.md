@@ -561,6 +561,12 @@ first `X-Forwarded-For` value is trusted, so enable it only behind a proxy that
 replaces that header. Production startup warns when registration is enabled
 without its rate limit.
 
+The production security check reports
+`registration rate limit is enabled for public registration` and fails when
+any public registration mount lacks this limit. If no client address can be
+resolved, registration requests share the `unknown-client` bucket and
+fast-domain logs this condition once per process.
+
 Registration and named limiters share the same store as login limiting. If
 multiple projects use the same Redis database, configure a distinct Redis DB
 index for each project to keep their counters isolated.

@@ -20,6 +20,7 @@ AUTH_ENABLED_LABEL = "auth is enabled in production"
 AUTH_FLAGS_LABEL = "auth flags"
 AUTH_KEY_FILES_LABEL = "auth key files"
 AUTH_TENANT_MOUNTS_LABEL = "auth tenant mount isolation"
+REGISTRATION_RATE_LIMIT_LABEL = "registration rate limit is enabled for public registration"
 
 AUTH_VALIDATION_FAILURES = {
     "csrf_disabled_with_cookie_auth": (
@@ -123,6 +124,32 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             else "allow_user_registration is enabled"
         )
         results.append(pass_result(label))
+
+    registration_mounts = [
+        ("default" if index == 0 else mount.tenant)
+        for index, mount in enumerate(auth.resolve_all_mounts())
+        if mount.allow_user_registration
+    ]
+    if not registration_mounts:
+        results.append(
+            pass_result(REGISTRATION_RATE_LIMIT_LABEL, "no public registration enabled")
+        )
+    elif auth.registration_rate_limit_enabled:
+        results.append(
+            pass_result(
+                REGISTRATION_RATE_LIMIT_LABEL,
+                f"enabled for mounts: {', '.join(registration_mounts)}",
+            )
+        )
+    else:
+        results.append(
+            fail_result(
+                REGISTRATION_RATE_LIMIT_LABEL,
+                "Public registration is enabled for mounts: "
+                f"{', '.join(registration_mounts)}; set "
+                "config.auth.registration_rate_limit_enabled=True.",
+            )
+        )
 
     if not auth.google_signup_profiles:
         results.append(pass_result("google signup profiles", "no Google signup profiles configured"))

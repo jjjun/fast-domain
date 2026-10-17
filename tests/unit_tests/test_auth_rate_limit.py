@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+import fast_domain.auth.api.routes.register as register_route
 from fast_domain.auth import rate_limit
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import issue_csrf_token
@@ -32,7 +33,7 @@ from fast_domain.auth.rate_limit import (
 
 def _request(
     *,
-    client_host: str = "127.0.0.1",
+    client_host: str | None = "127.0.0.1",
     forwarded_for: str | None = None,
 ) -> Request:
     headers = []
@@ -45,7 +46,7 @@ def _request(
             "method": "POST",
             "path": "/auth/login",
             "headers": headers,
-            "client": (client_host, 12345),
+            "client": None if client_host is None else (client_host, 12345),
         }
     )
 
@@ -62,6 +63,25 @@ def _config(**overrides) -> AuthConfig:
     for key, value in overrides.items():
         setattr(config, key, value)
     return config
+
+
+def test_registration_without_client_uses_shared_unknown_bucket_and_warns_once(
+    monkeypatch, caplog
+):
+    monkeypatch.setattr(register_route, "_unknown_client_warning_emitted", False)
+    request = _request(client_host=None)
+    config = _config()
+
+    with caplog.at_level("WARNING", logger=register_route.logger.name):
+        keys = [
+            register_route._registration_rate_limit_key(request, config)
+            for _ in range(2)
+        ]
+
+    assert keys == [register_route.REGISTRATION_UNKNOWN_CLIENT_KEY] * 2
+    assert caplog.text.count(
+        "Registration requests without a resolvable client address share a single rate-limit bucket."
+    ) == 1
 
 
 async def test_failed_attempts_block_after_threshold():

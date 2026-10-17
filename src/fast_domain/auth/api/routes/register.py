@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+from threading import Lock
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from sqlalchemy.exc import IntegrityError
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
-from fast_domain.auth.config import AuthProductionConfigError
+from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
 from fast_domain.auth.manager import requires_admin_password_guard
 from fast_domain.auth.rate_limit import get_client_ip, rate_limit_dependency
 from fast_domain.auth.schemas import (
@@ -20,6 +23,29 @@ from fast_domain.auth.schemas import (
 )
 
 from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
+
+logger = logging.getLogger(__name__)
+
+REGISTRATION_UNKNOWN_CLIENT_KEY = "unknown-client"
+_unknown_client_warning_emitted = False
+_unknown_client_warning_lock = Lock()
+
+
+def _registration_rate_limit_key(request: Request, auth_config: AuthConfig) -> str:
+    client_ip = get_client_ip(request, auth_config)
+    if client_ip is not None:
+        return client_ip
+
+    global _unknown_client_warning_emitted
+    if not _unknown_client_warning_emitted:
+        with _unknown_client_warning_lock:
+            if not _unknown_client_warning_emitted:
+                logger.warning(
+                    "Registration requests without a resolvable client address share a "
+                    "single rate-limit bucket."
+                )
+                _unknown_client_warning_emitted = True
+    return REGISTRATION_UNKNOWN_CLIENT_KEY
 
 
 def create_register_router(mount: AuthMount) -> APIRouter:
@@ -42,7 +68,7 @@ def create_register_router(mount: AuthMount) -> APIRouter:
                     "registration",
                     limit=auth_config.registration_rate_limit_limit,
                     window_seconds=auth_config.registration_rate_limit_window_seconds,
-                    key_fn=lambda request: get_client_ip(request, auth_config) or "unknown",
+                    key_fn=lambda request: _registration_rate_limit_key(request, auth_config),
                 )
             )
         )
@@ -97,4 +123,4 @@ def create_register_router(mount: AuthMount) -> APIRouter:
     return router
 
 
-__all__ = ["create_register_router"]
+__all__ = ["REGISTRATION_UNKNOWN_CLIENT_KEY", "create_register_router"]
