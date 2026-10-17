@@ -20,10 +20,6 @@ assettype_enum = sa.Enum("audio", "video", "image", "youtube", "link", name="ass
 
 
 def upgrade() -> None:
-    # Drop legacy tables from a previous schema (may not exist on a fresh DB)
-    op.execute("DROP TABLE IF EXISTS users")
-    op.execute("DROP TABLE IF EXISTS products")
-
     # Create assettype enum idempotently via DO block
     op.execute("""
         DO $$ BEGIN

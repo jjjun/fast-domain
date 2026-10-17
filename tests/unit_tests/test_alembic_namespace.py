@@ -75,6 +75,14 @@ def test_namespace_points_to_packaged_revisions():
     ) == 30
 
 
+def test_init_revision_does_not_drop_tables():
+    init_revision = (
+        NAMESPACE.version_locations / "da567bc9c62c_init.py"
+    ).read_text(encoding="utf-8")
+
+    assert "DROP TABLE" not in init_revision
+
+
 def test_alembic_config_uses_namespace_settings(capsys):
     config = alembic_config("sqlite:///:memory:")
 

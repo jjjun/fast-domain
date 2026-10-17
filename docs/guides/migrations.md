@@ -6,6 +6,8 @@ migration or before writing a cross-project proposal about one.
 
 ## fast-domain Side
 
+The init revision creates only fast-domain tables and never drops tables it does not own, so a shared database is safe to upgrade from base.
+
 - Revisions ship in `src/fast_domain/alembic/versions/`. The revision graph
   currently has one head (`ac4e6f8a0b2d`); preserve parent relationships when
   adding revisions and confirm `uv run invoke alembic.migrate` reports one head.
