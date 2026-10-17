@@ -58,6 +58,47 @@ issuekit 参照、再確認条件を必ず付けます。
 4. 変更対象のテストに加えて、その route/worker/CLI の到達経路と consumer 側の
    effective configuration を確認する。
 
+### claude-security plugin を使う場合
+
+Anthropic 公式の `claude-security` plugin を `.claude/settings.json` の
+`enabledPlugins` で有効にしています。plugin は上の 2 つのワークフローの中で使う補助で、
+ワークフローそのものを置き換えません。scan の結果は証拠の一つであり、各 ID の結果を
+代わりに決めるものではありません。
+
+- 起動: `/claude-security` を実行したときだけ動作する。push や PR 作成の後に scan を
+  勧める表示が出ることがあるが、レビューを行う契機は「Review triggers and maintenance」
+  に従う。表示を止める場合は環境変数 `CLAUDE_SECURITY_SCAN_TIP=off` を設定する。
+- ワークフローとの対応:
+  - 「Scan codebase」は全体レビューの補助に使う。特に手順 6 の data flow の追跡を補う。
+  - 「Scan changes」は変更範囲に絞ったレビューの補助に使う。branch の差分、PR の差分、
+    単一 commit を対象にできる。main に直接 commit する運用なので、通常は対象 commit を
+    指定する。機能単位の変更では effort `high` を選ぶ。
+  - 「Suggest patches」の patch は修正 issue を実装するときの参考にとどめる。テスト
+    ファーストと issuekit の通常の implement / review を通して取り込む。
+- 出力先: scan 結果は repository 内の `CLAUDE-SECURITY-<timestamp>/` に書き出される。
+  中身は未修正 finding の詳細そのものなので commit しない。plugin がディレクトリ内に
+  置く `.gitignore` に加え、root の `.gitignore` でも除外している。どちらも外さない。
+- issuekit への転記: 「記録テンプレート」に沿って評価記録の issue に書き、finding ごとに
+  修正 issue を分ける。
+  - `Agent / model / tools` には plugin 名、version、effort、scan の対象範囲を書く。
+  - `Exact revision` には `CLAUDE-SECURITY-REVISION-<sha12>.json` の revision を書く。
+    ファイル名に `-dirty` が付く場合は未 commit の変更を含む scan なので、そのことも書く。
+  - issuekit の本文は英語 ASCII のみを受け付けるため、plugin の出力は貼り付けずに
+    要約して書き直す。
+  - plugin は report 内の credential を `[REDACTED]` に置き換えるが、best effort なので
+    転記前に秘密値が残っていないか確認する。
+  - 転記が終わったら出力ディレクトリを削除する。
+- severity: plugin は CRITICAL / HIGH / MEDIUM / LOW を独自に付ける。これは fast-domain の
+  severity scale ではない (`UNRES-01`)。転記するときは plugin が付けた値だと明記し、
+  影響要素は記録テンプレートの欄に別に記録する。
+- 検証の扱い: plugin は報告前に finding を検証するが、`Observation classification` の
+  `validated vulnerability` は fast-domain 側で再確認してから付ける。scan は非決定的なので、
+  finding がないことを `確認済み` の根拠にしない。report の Coverage に書かれた対象範囲と
+  除外理由を `Omitted coverage or uncertainty` に記録する。
+- 送信先: scan は Claude Code セッションの中で動き、読んだ code は通常のセッションと
+  同じく model endpoint に送られる。plugin は利用回数を Claude Code の telemetry で送る。
+  止める場合は `DISABLE_TELEMETRY=1` を設定する。
+
 ## 入口と実行環境
 
 この repository をレビューした revision `c292366442dd4274107d8d3fe145cf315b0765dd`
@@ -398,3 +439,8 @@ not state that those dependencies were security-audited.
 
 - pilot の準備で不足が分かった agent/model/tools と入力主体の前提欄を追加しました。
 - 観察事項の分類、固定 severity label を使わない影響要素、checklist feedback、follow-up 候補の記録欄を追加しました。
+
+### 2026-10-17 — claude-security plugin
+
+- `.claude/settings.json` で `claude-security` plugin を有効にし、使い方をレビューワークフローに追加しました。
+- scan 結果の出力ディレクトリ `CLAUDE-SECURITY-*/` を root の `.gitignore` で除外しました。

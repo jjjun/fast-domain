@@ -90,3 +90,6 @@ alembic/*
 !.gitkeep
 issuekit.local.toml
 .agent-runs/
+
+# claude-security plugin scan reports; findings are recorded only in issuekit
+CLAUDE-SECURITY-*/
