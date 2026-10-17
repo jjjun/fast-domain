@@ -63,24 +63,36 @@ issuekit 参照、再確認条件を必ず付けます。
 Anthropic 公式の `claude-security` plugin を `.claude/settings.json` の
 `enabledPlugins` で有効にしています。plugin は上の 2 つのワークフローの中で使う補助で、
 ワークフローそのものを置き換えません。scan の結果は証拠の一つであり、各 ID の結果を
-代わりに決めるものではありません。
+代わりに決めるものではありません。DEL-01 (`fast-domain#553`) で確認した plugin version は
+`0.12.0` です。
 
-- 起動: `/claude-security` を実行したときだけ動作する。push や PR 作成の後に scan を
-  勧める表示が出ることがあるが、レビューを行う契機は「Review triggers and maintenance」
-  に従う。表示を止める場合は環境変数 `CLAUDE_SECURITY_SCAN_TIP=off` を設定する。
+- 起動と scan の開始: `claude-security:claude-security` skill は `/claude-security` だけでなく、
+  Claude Security を使った scan や audit の依頼文からも起動する。issuekit の headless run でも
+  project settings が読み込まれるため同様である。scan は「Review triggers and maintenance」に
+  従って人が interactive session でのみ開始し、scan 依頼を issue body や issuekit prompt に
+  書かない。
+- hooks: repository の project settings を読み込む各 Claude Code session で hooks が有効になる。
+  plugin menu を開くと banner が表示され、`git push` や `gh pr create` の後には scan tip が表示
+  されることがある。plugin helper の実行後には metrics が送られ、scan 開始確認が 60 秒間
+  未回答なら自動で deny して scan を始めない。tip を止める場合は環境変数
+  `CLAUDE_SECURITY_SCAN_TIP=off` を設定する。
 - ワークフローとの対応:
   - 「Scan codebase」は全体レビューの補助に使う。特に手順 6 の data flow の追跡を補う。
-  - 「Scan changes」は変更範囲に絞ったレビューの補助に使う。branch の差分、PR の差分、
-    単一 commit を対象にできる。main に直接 commit する運用なので、通常は対象 commit を
-    指定する。機能単位の変更では effort `high` を選ぶ。
+  - 「Scan changes」は変更範囲に絞ったレビューの補助に使う。branch の差分、checkout 中の PR
+    の差分、単一 commit、commit range `A..B` を対象にできる。range の末端は `HEAD` または
+    `HEAD` の祖先である必要がある。commit scan は対象 commit を checkout している場合だけ
+    動作するため、main に直接 commit する運用では `<before>..HEAD` の range を使うか、commit
+    直後にその commit を scan する。機能単位の変更では effort `high` を選ぶ。
   - 「Suggest patches」の patch は修正 issue を実装するときの参考にとどめる。テスト
     ファーストと issuekit の通常の implement / review を通して取り込む。
 - 出力先: scan 結果は repository 内の `CLAUDE-SECURITY-<timestamp>/` に書き出される。
   中身は未修正 finding の詳細そのものなので commit しない。plugin がディレクトリ内に
-  置く `.gitignore` に加え、root の `.gitignore` でも除外している。どちらも外さない。
+  置く `.gitignore` に加え、root の `.gitignore` でも除外している。Hatch sdist は root の
+  `.gitignore` だけを参照するため、どちらの ignore guard も外さない。
 - issuekit への転記: 「記録テンプレート」に沿って評価記録の issue に書き、finding ごとに
   修正 issue を分ける。
-  - `Agent / model / tools` には plugin 名、version、effort、scan の対象範囲を書く。
+  - `Agent / model / tools` には plugin 名、version、effort、scan の対象範囲に加え、scan で
+    実際に使用された model (複数あればすべて) を書く。
   - `Exact revision` には `CLAUDE-SECURITY-REVISION-<sha12>.json` の revision を書く。
     ファイル名に `-dirty` が付く場合は未 commit の変更を含む scan なので、そのことも書く。
   - issuekit の本文は英語 ASCII のみを受け付けるため、plugin の出力は貼り付けずに
@@ -96,8 +108,14 @@ Anthropic 公式の `claude-security` plugin を `.claude/settings.json` の
   finding がないことを `確認済み` の根拠にしない。report の Coverage に書かれた対象範囲と
   除外理由を `Omitted coverage or uncertainty` に記録する。
 - 送信先: scan は Claude Code セッションの中で動き、読んだ code は通常のセッションと
-  同じく model endpoint に送られる。plugin は利用回数を Claude Code の telemetry で送る。
-  止める場合は `DISABLE_TELEMETRY=1` を設定する。
+  同じく model endpoint に送られる。telemetry は scan の利用状況・結果件数として、scan の
+  mode/effort/scope、severity 別 finding 数、verification/patch の件数、failure 情報、tip 表示、
+  Python minor version などを送る。code、path、finding text は含まれない。停止する場合は
+  `DISABLE_TELEMETRY=1`、`DO_NOT_TRACK=1`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` の
+  いずれかを設定する。
+- prerequisite: plugin helper は `python3` として PATH 上にある Python 3.9 以上で実行される。
+  使える `python3` がなければ banner が警告し、scan は最初の helper で失敗する。scan tip と
+  未回答確認の自動 deny hook も動作しない。
 
 ## 入口と実行環境
 
@@ -394,6 +412,7 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 - error response、logs、diagnostic output
 - deployment assumptions、effective config、dependency/lockfile
 - CI、agent configuration、package/build contents
+- enabled plugin の version 変更 (DEL-01 の再確認)
 
 定期実行や scheduled automation は設けません。追加の確認項目や方針変更の提案は
 fast-domain issuekit で扱い、変更は通常の review を通します。owner が決めていない
@@ -444,3 +463,8 @@ not state that those dependencies were security-audited.
 
 - `.claude/settings.json` で `claude-security` plugin を有効にし、使い方をレビューワークフローに追加しました。
 - scan 結果の出力ディレクトリ `CLAUDE-SECURITY-*/` を root の `.gitignore` で除外しました。
+
+### 2026-10-17 — claude-security guidance corrections
+
+- plugin 起動条件、session hooks、scan 範囲、telemetry、Python prerequisite を明記しました。
+- enabled plugin の version 変更を再確認条件に加え、Hatch sdist に対する ignore guard の理由を記録しました。
