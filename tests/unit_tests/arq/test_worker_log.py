@@ -1,6 +1,7 @@
 import io
 import logging
 import re
+import time
 
 import fakeredis.aioredis
 import pytest
@@ -158,6 +159,67 @@ async def test_arq_028_worker_lifecycle_golden_lines(monkeypatch):
         ("failure", "job-max-retries:invoke_task:ops.max-retries-task", None, True),
         ("abort", "job-abort:invoke_task:ops.aborted-task", None, False),
     ]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (
+            "10:30:00:   0.01s → busy:invoke_task:ops.busy-task()",
+            WorkerLogEvent("start", "busy:invoke_task:ops.busy-task", None, False),
+        ),
+        (
+            "10:30:00:   0.02s ← job-1:invoke_task:ops.task ● 'done'",
+            WorkerLogEvent("completion", "job-1:invoke_task:ops.task", None, False),
+        ),
+        (
+            "10:30:00:   0.01s ! failed:invoke_task:ops.failed-task failed, ValueError: invalid value",
+            WorkerLogEvent(
+                "failure", "failed:invoke_task:ops.failed-task", "ValueError", False
+            ),
+        ),
+        (
+            "10:30:00:   0.01s ! retries:invoke_task:ops.failed-task max retries 3 exceeded",
+            WorkerLogEvent("failure", "retries:invoke_task:ops.failed-task", None, True),
+        ),
+        (
+            "10:30:00:   0.01s ↻ retry:invoke_task:ops.failed-task retrying job in 1.00s",
+            WorkerLogEvent("retry", "retry:invoke_task:ops.failed-task", None, False),
+        ),
+    ],
+)
+def test_parse_worker_log_line_preserves_golden_events(line, expected):
+    assert parse_worker_log_line(line) == expected
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "10:30:00:   0.01s → " + "x" + "(" * 20000,
+        "10:30:00:   0.01s ! " + " failed, " * 5000 + "ValueError: x",
+        "10:30:00:   0.01s ! job-1" + " failed, " * 5000 + "ValueError",
+    ],
+    ids=("start-open-parens", "failure-plan-input", "failure-repeated-without-colon"),
+)
+def test_parse_worker_log_line_handles_adversarial_bodies_quickly(line):
+    started = time.perf_counter()
+
+    event = parse_worker_log_line(line)
+
+    elapsed = time.perf_counter() - started
+    assert event is None
+    assert elapsed < 1
+
+
+def test_parse_worker_log_line_accepts_nested_parentheses_in_start_kwargs():
+    line = (
+        "10:30:00:   0.01s → "
+        "job-1:invoke_task:ops.task(kwargs={'a': (1, 2)}) try=2"
+    )
+
+    assert parse_worker_log_line(line) == WorkerLogEvent(
+        "start", "job-1:invoke_task:ops.task", None, False
+    )
 
 
 def test_parse_worker_log_line_skips_journald_prefix():

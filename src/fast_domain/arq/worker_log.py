@@ -26,15 +26,16 @@ _CLOCK_RE = re.compile(r"\d{2}:\d{2}:\d{2}:\s*")
 _LIFECYCLE_RE = re.compile(
     r"\s*\d+(?:\.\d+)?s\s+(?P<marker>[→←!↻⊘])\s+(?P<body>.*)$"
 )
-_COMPLETION_RE = re.compile(r"(?P<job_ref>.+?) ●(?: .*)?")
-_MAX_RETRIES_RE = re.compile(r"^(?P<job_ref>.+?) max retries \d+ exceeded$")
+# Restrict job refs so matching stays linear on untrusted lines.
+_COMPLETION_RE = re.compile(r"(?P<job_ref>[^\s()]+) ●(?: .*)?")
+_MAX_RETRIES_RE = re.compile(r"^(?P<job_ref>[^\s()]+) max retries \d+ exceeded$")
 _FAILURE_RE = re.compile(
-    r"^(?P<job_ref>.+?) failed, (?P<exception_type>[^:]+):(?: ?.*)?$"
+    r"^(?P<job_ref>[^\s()]+) failed, (?P<exception_type>[^:]+):(?: ?.*)?$"
 )
 _RETRY_RE = re.compile(
-    r"^(?P<job_ref>.+?) retrying job in \d+(?:\.\d+)?s$"
+    r"^(?P<job_ref>[^\s()]+) retrying job in \d+(?:\.\d+)?s$"
 )
-_START_RE = re.compile(r"^(?P<job_ref>.+?)\(.*\)(?: try=\d+)?(?: delayed=.*)?$")
+_START_RE = re.compile(r"^(?P<job_ref>[^\s()]+)\(.*\)(?: try=\d+)?(?: delayed=.*)?$")
 
 
 @dataclass(frozen=True)
