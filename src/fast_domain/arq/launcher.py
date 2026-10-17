@@ -28,6 +28,7 @@ from fast_domain.invoke.subprocess_runner import (
     request_task_cancellation,
     send_process_group_signal,
 )
+from fast_domain.redaction import redact_sensitive_text
 
 _WORKER_MODULE_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$"
 
@@ -145,7 +146,18 @@ def run_worker(
                 if line is None:
                     reader_finished = True
                 elif line:
-                    sys.stdout.write(line)
+                    try:
+                        output_line = redact_sensitive_text(line)
+                    except Exception:
+                        line_ending = (
+                            "\r\n"
+                            if line.endswith("\r\n")
+                            else "\n"
+                            if line.endswith("\n")
+                            else ""
+                        )
+                        output_line = f"[REDACTION ERROR]{line_ending}"
+                    sys.stdout.write(output_line)
                     sys.stdout.flush()
                     log_handler.emit(
                         logging.LogRecord(
@@ -153,7 +165,7 @@ def run_worker(
                             logging.INFO,
                             "",
                             0,
-                            line,
+                            output_line,
                             (),
                             None,
                         )

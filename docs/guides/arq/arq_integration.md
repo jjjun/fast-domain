@@ -92,6 +92,9 @@ forwards stop signals before killing the process group after the drain timeout.
 Override the worker module, disable cron, choose a log directory, or set log
 retention with `--module`, `--no-cron`, `--log-dir`, and
 `--log-retention-days`. The default drain timeout is 30 seconds.
+Mirrored and persisted worker output is passed through the shared redaction
+rules. Secrets must still not be passed as task parameters because the worker
+process receives those parameters unredacted.
 
 Example systemd unit:
 

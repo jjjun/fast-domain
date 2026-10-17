@@ -73,6 +73,92 @@ def test_run_worker_mirrors_output_and_appends_to_daily_log(
     assert "start_new_session" in captured or "creationflags" in captured
 
 
+def test_run_worker_redacts_sensitive_output_before_mirroring_and_logging(
+    monkeypatch,
+    tmp_path: Path,
+    capfd,
+):
+    line = "job: api_key=api-secret-value redis://worker:redis-secret-value@redis.example.test/1\n"
+
+    monkeypatch.setattr(
+        launcher.subprocess,
+        "Popen",
+        lambda command, **kwargs: CompletedProcess(0, io.StringIO(line)),
+    )
+    monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
+
+    result = launcher.run_worker("valid.worker.Settings", log_dir=tmp_path)
+
+    assert result == 0
+    stdout = capfd.readouterr().out
+    log_path = tmp_path / f"arq-worker_{date.today():%Y-%m-%d}.log"
+    daily_log = log_path.read_text(encoding="utf-8")
+    for text in (stdout, daily_log):
+        for secret in ("api-secret-value", "redis-secret-value"):
+            leaked = secret in text
+            assert not leaked
+        assert "api_key=[REDACTED]" in text
+        assert "worker:[REDACTED]@redis.example.test" in text
+
+
+def test_run_worker_replaces_line_when_redaction_raises_and_continues(
+    monkeypatch,
+    tmp_path: Path,
+    capfd,
+):
+    lines = "credential=must-not-be-logged\nsafe output\n"
+
+    def fake_popen(command, **kwargs):
+        return CompletedProcess(0, io.StringIO(lines))
+
+    def redact_sensitive_text(line: str) -> str:
+        if "credential=" in line:
+            raise ValueError("redaction failed")
+        return line
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
+    monkeypatch.setattr(launcher, "redact_sensitive_text", redact_sensitive_text)
+
+    result = launcher.run_worker("valid.worker.Settings", log_dir=tmp_path)
+
+    assert result == 0
+    stdout = capfd.readouterr().out
+    log_path = tmp_path / f"arq-worker_{date.today():%Y-%m-%d}.log"
+    daily_log = log_path.read_text(encoding="utf-8")
+    assert stdout == "[REDACTION ERROR]\nsafe output\n"
+    assert daily_log == "[REDACTION ERROR]\nsafe output\n"
+    for text in (stdout, daily_log):
+        leaked = "must-not-be-logged" in text
+        assert not leaked
+
+
+def test_run_worker_preserves_crlf_after_redaction_in_daily_log(
+    monkeypatch,
+    tmp_path: Path,
+    capfd,
+):
+    line = "job: api_key=crlf-secret\r\n"
+
+    monkeypatch.setattr(
+        launcher.subprocess,
+        "Popen",
+        lambda command, **kwargs: CompletedProcess(0, io.StringIO(line)),
+    )
+    monkeypatch.setattr(launcher, "ensure_redis_running", Mock())
+
+    result = launcher.run_worker("valid.worker.Settings", log_dir=tmp_path)
+
+    assert result == 0
+    stdout = capfd.readouterr().out
+    log_path = tmp_path / f"arq-worker_{date.today():%Y-%m-%d}.log"
+    daily_log = log_path.read_bytes()
+    assert "api_key=[REDACTED]" in stdout
+    assert daily_log.endswith(b"\r\n")
+    leaked = b"crlf-secret" in daily_log
+    assert not leaked
+
+
 def test_run_worker_override_sets_worker_environment(monkeypatch, tmp_path: Path):
     captured = {}
 
