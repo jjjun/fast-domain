@@ -63,7 +63,7 @@ For each deployed application, trace attacker-controlled values through parsing,
 ### Configuration, delivery, and dependencies
 
 - Determine effective configuration after dotenv, `CONFIG_HOOK`, environment overrides, and initialization. Startup validation, docs/OpenAPI exposure, CORS, trusted proxy assumptions, public routes, and extension packages are deployment-specific.
-- `fast_domain.security_check` supplies 14 built-in configuration checks. It has no built-in release or deployment gate; the consumer chooses whether WARN or FAIL blocks its process. Configuration checks do not assess source-code security.
+- `fast_domain.security_check` supplies the built-in configuration checks listed in `docs/guides/security_check.md`. It has no built-in release or deployment gate; the consumer chooses whether WARN or FAIL blocks its process. Configuration checks do not assess source-code security.
 - Installed-environment and full-lock dependency audits identify known advisories in their audited distributions. They do not audit source code, establish that a dependency is safe, or prove the final deployment image matches the lock. Local/Git packages may be skipped; review those source paths separately and audit the final image.
 - CI workflows, `.mcp.json`, `.claude/settings.json`, `.codex/config.toml`, and `.pre-commit-config.yaml` are repository/developer configuration outside the wheel package. `src/fast_domain/scripts/` is inside the packaged Python module, and `pyproject.toml` exposes the `e2e` entry point; do not assume these scripts are absent from consumer distributions. They perform network and subprocess work when explicitly run and should be reviewed as tooling.
 

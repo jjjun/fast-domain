@@ -337,7 +337,7 @@ route/task/model の inventory を作らないでください。
 
 ### SEC-01 — production configuration checks
 
-- 性質: `fast_domain.security_check` の 16 built-in checks が何を確認し、何を見ないかを正確に扱う。consumer が WARN/FAIL をどう扱うか明示する。
+- 性質: `docs/guides/security_check.md` に記載された `fast_domain.security_check` の built-in checks が何を確認し、何を見ないかを正確に扱う。consumer が WARN/FAIL をどう扱うか明示する。
 - 対象面: auth/CORS/docs/Redis/DB/docker/screenshot config checks。
 - 根拠: `docs/guides/security_check.md`、`docs/guides/production.md`、`src/fast_domain/security_check/runner.py`、`tests/unit_tests/test_security_check.py`。
 - 確認方法: runner が結果を返すだけで自動的に CI/deploy を止めない点を確認し、consumer の実際の caller exit policy を別に調べる。
@@ -413,6 +413,7 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 - deployment assumptions、effective config、dependency/lockfile
 - CI、agent configuration、package/build contents
 - enabled plugin の version 変更 (DEL-01 の再確認)
+- built-in security check list の追加・削除・改名時は SEC-01 と SECURITY.md の該当記述を再確認する
 
 定期実行や scheduled automation は設けません。追加の確認項目や方針変更の提案は
 fast-domain issuekit で扱い、変更は通常の review を通します。owner が決めていない
