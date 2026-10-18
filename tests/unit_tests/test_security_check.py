@@ -167,6 +167,17 @@ def test_auth_flags_fail_for_new_validation_codes(auth, label, set_auth_config):
     assert next(result for result in results if result.label == label).status == "FAIL"
 
 
+def _set_network_config(monkeypatch, *, auth=None, uvicorn_forwarded_allow_ips=None):
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.infrastructure.fast_domain_config",
+        SimpleNamespace(
+            auth=auth or AuthConfig(),
+            assets=AssetConfig(),
+            uvicorn_forwarded_allow_ips=uvicorn_forwarded_allow_ips,
+        ),
+    )
+
+
 def test_sensitive_network_flags_warn_for_risky_production_settings(monkeypatch):
     config = SimpleNamespace(
         auth=AuthConfig(
@@ -176,6 +187,7 @@ def test_sensitive_network_flags_warn_for_risky_production_settings(monkeypatch)
             login_rate_limit_trust_forwarded_for=True,
         ),
         assets=AssetConfig(external_fetch_allow_private_networks=True),
+        uvicorn_forwarded_allow_ips="*",
     )
     monkeypatch.setattr(
         "fast_domain.security_check.checks.infrastructure.fast_domain_config",
@@ -184,12 +196,78 @@ def test_sensitive_network_flags_warn_for_risky_production_settings(monkeypatch)
 
     results = check_sensitive_network_flags(_context())
 
-    assert len(results) == 3
+    assert len(results) == 4
     assert all(result.status == "WARN" for result in results)
     assert "replace, not append" in results[0].detail
     assert "replace, not append" in results[1].detail
-    assert "private network addresses" in results[2].detail
+    assert "every peer" in results[2].detail
+    assert "private network addresses" in results[3].detail
     assert check_sensitive_network_flags(_context(is_prod=False)) == []
+
+
+def test_forwarded_for_flag_warning_names_the_uvicorn_peer_check_bypass(monkeypatch):
+    _set_network_config(
+        monkeypatch, auth=AuthConfig(login_rate_limit_trust_forwarded_for=True)
+    )
+
+    result = next(
+        result
+        for result in check_sensitive_network_flags(_context())
+        if result.label == "login_rate_limit_trust_forwarded_for is disabled"
+    )
+
+    assert result.status == "WARN"
+    assert "trusted from every peer that reaches the listener" in result.detail
+    assert "bypasses uvicorn's forwarded_allow_ips peer check" in result.detail
+    assert "FORWARDED_ALLOW_IPS" in result.detail
+    assert "replace, not append" in result.detail
+
+
+@pytest.mark.parametrize(
+    ("configured", "env_value", "expected_status", "expected_detail"),
+    [
+        pytest.param(None, None, "PASS", "'127.0.0.1' (uvicorn default)", id="default"),
+        pytest.param(
+            None,
+            "127.0.0.1,::1",
+            "PASS",
+            "'127.0.0.1,::1' (FORWARDED_ALLOW_IPS)",
+            id="env-list",
+        ),
+        pytest.param(None, "*", "WARN", "'*' (FORWARDED_ALLOW_IPS)", id="env-wildcard"),
+        pytest.param(
+            "*",
+            "127.0.0.1",
+            "WARN",
+            "'*' (config.uvicorn_forwarded_allow_ips)",
+            id="config-wildcard-overrides-env",
+        ),
+        pytest.param(
+            "10.0.0.5",
+            "*",
+            "PASS",
+            "'10.0.0.5' (config.uvicorn_forwarded_allow_ips)",
+            id="config-list-overrides-env-wildcard",
+        ),
+    ],
+)
+def test_forwarded_allow_ips_check_warns_only_for_effective_wildcard(
+    monkeypatch, configured, env_value, expected_status, expected_detail
+):
+    if env_value is None:
+        monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    else:
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", env_value)
+    _set_network_config(monkeypatch, uvicorn_forwarded_allow_ips=configured)
+
+    result = next(
+        result
+        for result in check_sensitive_network_flags(_context())
+        if result.label == "uvicorn forwarded_allow_ips is not '*'"
+    )
+
+    assert result.status == expected_status
+    assert expected_detail in result.detail
 
 
 def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch, set_auth_config):

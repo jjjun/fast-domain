@@ -15,6 +15,8 @@ deploying a package that uses fast-domain.
 - The server binds to `0.0.0.0` and uses `config.server_port`.
 - Uvicorn resource knobs are passed from `config.uvicorn_timeout_keep_alive`,
   `config.uvicorn_limit_concurrency`, and `config.uvicorn_backlog`.
+- `config.uvicorn_forwarded_allow_ips` is passed as uvicorn's
+  `forwarded_allow_ips`. See [Client IP And Trusted Proxies](#client-ip-and-trusted-proxies).
 
 For production, set `EXEC_ENV=prod` or set `config.exec_env = "production"` in
 the consumer project's `CONFIG_HOOK`.
@@ -170,10 +172,52 @@ behind a trusted proxy which strips inbound forwarding headers and sets
 `Forwarded` or `X-Forwarded-Proto` plus `X-Forwarded-Host` itself. Always use
 HTTPS and keep `config.auth.cookie_secure=True` for production cookie auth.
 The proxy must replace these headers, not append client-supplied values. The
-same rule applies to `X-Forwarded-For` when
-`config.auth.login_rate_limit_trust_forwarded_for=True`; nginx
-`$proxy_add_x_forwarded_for` appends client input. The production security
-check warns when either forwarded-header trust option is enabled.
+production security check warns when this option is enabled. uvicorn's
+trusted-proxy handling (next section) rewrites only the request scheme from
+`X-Forwarded-Proto` for trusted peers; it does not rewrite the host.
+
+## Client IP And Trusted Proxies
+
+`fast_domain.run` (and therefore `uv run invoke server`) leaves uvicorn's
+`proxy_headers` enabled, so uvicorn resolves `request.client.host` before the
+application runs. Login and registration rate limits key on that value.
+
+- uvicorn reads `X-Forwarded-For` only when the connecting peer is in its
+  trusted-proxy list, then picks the right-most address that is not itself
+  trusted. A proxy that appends to the header is handled correctly, and a peer
+  outside the list is keyed by its own address whatever header it sends.
+- The list is `config.uvicorn_forwarded_allow_ips` when set, else the
+  `FORWARDED_ALLOW_IPS` environment variable, else `127.0.0.1`. It is a
+  comma-separated list of IP addresses and CIDR ranges.
+- `*` trusts every peer, so any client that reaches the listener chooses its own
+  client address. The production security check warns when the effective value
+  is `*`.
+
+Recommended setup for a BFF or reverse proxy on loopback, with other clients
+calling the API directly:
+
+- Keep `config.auth.login_rate_limit_trust_forwarded_for=False`.
+- Set `FORWARDED_ALLOW_IPS=127.0.0.1,::1` when the proxy may connect over IPv6;
+  the default list is IPv4 loopback only, and a `::1` peer outside the list is
+  keyed as `::1`.
+- Direct clients, such as LAN services, are keyed by their own peer address.
+
+A config hook can set the same list:
+
+```python
+def hook_config(config):
+    config.uvicorn_forwarded_allow_ips = "127.0.0.1,::1"
+    return config
+```
+
+`config.auth.login_rate_limit_trust_forwarded_for=True` is only for servers that
+do not resolve proxy headers themselves, such as a non-uvicorn ASGI server or
+uvicorn with `proxy_headers=False`. It makes fast-domain use the first
+`X-Forwarded-For` value from every peer that reaches the listener, bypassing
+uvicorn's peer check. When it is required, the listener must be reachable only
+through the proxy, and the proxy must replace `X-Forwarded-For`, not append
+client input; nginx `$proxy_add_x_forwarded_for` appends client input. The
+production security check warns when this option is enabled.
 
 ## Related Security Settings
 
@@ -185,6 +229,7 @@ For authenticated deployments, also review:
 - `config.auth.csrf_enabled`
 - `config.auth.csrf_trust_forwarded_origin`
 - `config.auth.login_rate_limit_trust_forwarded_for`
+- `config.uvicorn_forwarded_allow_ips` / `FORWARDED_ALLOW_IPS`
 - `config.auth.allow_user_registration`
 - `config.auth.allow_user_registration_in_production`
 - `config.assets.external_fetch_allow_private_networks`

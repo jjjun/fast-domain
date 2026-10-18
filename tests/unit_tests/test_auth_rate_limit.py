@@ -5,9 +5,11 @@ import hashlib
 import hmac
 import json
 
+import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from starlette.requests import Request
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import fast_domain.auth.api.routes.register as register_route
 from fast_domain.auth import rate_limit
@@ -20,6 +22,7 @@ from fast_domain.auth.rate_limit import (
     build_ip_login_rate_limit_subject,
     build_login_rate_limit_subject,
     check_login_rate_limit,
+    get_client_ip,
     get_rate_limiter,
     issue_login_device_token,
     rate_limit_dependency,
@@ -344,6 +347,107 @@ def test_forwarded_for_header_can_be_trusted_explicitly():
     )
 
     assert subject.client_ip == "203.0.113.10"
+
+
+async def _client_ip_behind_uvicorn_proxy_headers(
+    *,
+    peer: str,
+    forwarded_for: str,
+    trusted_hosts: str,
+    trust_forwarded_for: bool = False,
+) -> str | None:
+    """Resolve get_client_ip() inside uvicorn's ProxyHeadersMiddleware.
+
+    fast_domain.run leaves uvicorn's proxy_headers on, so this middleware
+    rewrites scope["client"] before the app reads request.client.host.
+    """
+    config = _config(login_rate_limit_trust_forwarded_for=trust_forwarded_for)
+    resolved: list[str | None] = []
+
+    async def app(scope, receive, send):
+        resolved.append(get_client_ip(Request(scope), config))
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        pass
+
+    middleware = ProxyHeadersMiddleware(app, trusted_hosts=trusted_hosts)
+    await middleware(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/auth/login",
+            "headers": [(b"x-forwarded-for", forwarded_for.encode("ascii"))],
+            "client": (peer, 12345),
+        },
+        receive,
+        send,
+    )
+    return resolved[0]
+
+
+@pytest.mark.parametrize(
+    ("peer", "forwarded_for", "trusted_hosts", "expected"),
+    [
+        pytest.param(
+            "127.0.0.1", "203.0.113.7", "127.0.0.1", "203.0.113.7",
+            id="loopback-proxy-replaces-header",
+        ),
+        pytest.param(
+            "127.0.0.1", "6.6.6.6, 203.0.113.7", "127.0.0.1", "203.0.113.7",
+            id="loopback-proxy-appends-to-forged-header",
+        ),
+        pytest.param(
+            "127.0.0.1",
+            "6.6.6.6, 203.0.113.7, 10.1.2.3",
+            "127.0.0.1,10.0.0.0/8",
+            "203.0.113.7",
+            id="two-trusted-hops-with-cidr",
+        ),
+        pytest.param(
+            "192.168.10.50", "198.51.100.99", "127.0.0.1", "192.168.10.50",
+            id="untrusted-lan-peer-forges-header",
+        ),
+        pytest.param(
+            "::1", "203.0.113.7", "127.0.0.1", "::1",
+            id="ipv6-loopback-proxy-not-in-default-list",
+        ),
+        pytest.param(
+            "::1", "203.0.113.7", "127.0.0.1,::1", "203.0.113.7",
+            id="ipv6-loopback-proxy-in-list",
+        ),
+    ],
+)
+async def test_uvicorn_proxy_headers_resolve_client_ip_with_forwarded_flag_off(
+    peer, forwarded_for, trusted_hosts, expected
+):
+    client_ip = await _client_ip_behind_uvicorn_proxy_headers(
+        peer=peer,
+        forwarded_for=forwarded_for,
+        trusted_hosts=trusted_hosts,
+    )
+
+    assert client_ip == expected
+
+
+async def test_trust_forwarded_for_flag_bypasses_uvicorn_peer_check():
+    lan_peer_ip = await _client_ip_behind_uvicorn_proxy_headers(
+        peer="192.168.10.50",
+        forwarded_for="198.51.100.99",
+        trusted_hosts="127.0.0.1",
+        trust_forwarded_for=True,
+    )
+    appended_ip = await _client_ip_behind_uvicorn_proxy_headers(
+        peer="127.0.0.1",
+        forwarded_for="6.6.6.6, 203.0.113.7",
+        trusted_hosts="127.0.0.1",
+        trust_forwarded_for=True,
+    )
+
+    assert lan_peer_ip == "198.51.100.99"
+    assert appended_ip == "6.6.6.6"
 
 
 async def test_memory_store_sweeps_expired_entries_on_increment():

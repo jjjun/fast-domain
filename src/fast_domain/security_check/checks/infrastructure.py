@@ -1,3 +1,5 @@
+import os
+
 from fast_domain.config import config as fast_domain_config
 from fast_domain.security_check.context import (
     SecurityCheckContext,
@@ -83,6 +85,17 @@ def check_screenshot_flag(ctx: SecurityCheckContext) -> list[SecurityCheckResult
     ]
 
 
+def _effective_uvicorn_forwarded_allow_ips() -> tuple[str, str]:
+    """Return the trusted-proxy list fast_domain.run hands to uvicorn, and its source."""
+    configured = fast_domain_config.uvicorn_forwarded_allow_ips
+    if configured is not None:
+        return configured, "config.uvicorn_forwarded_allow_ips"
+    env_value = os.environ.get("FORWARDED_ALLOW_IPS")
+    if env_value is not None:
+        return env_value, "FORWARDED_ALLOW_IPS"
+    return "127.0.0.1", "uvicorn default"
+
+
 def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     if not ctx.is_prod:
         return []
@@ -98,9 +111,13 @@ def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityChe
         (
             "login_rate_limit_trust_forwarded_for is disabled",
             config.auth.login_rate_limit_trust_forwarded_for,
-            "A trusted proxy must replace, not append, X-Forwarded-For before forwarding "
-            "login and registration rate-limit requests; nginx $proxy_add_x_forwarded_for "
-            "appends client input.",
+            "X-Forwarded-For is then trusted from every peer that reaches the "
+            "listener for login and registration rate limits, which bypasses "
+            "uvicorn's forwarded_allow_ips peer check. Recommended: disable this "
+            "flag and list the proxy addresses in FORWARDED_ALLOW_IPS or "
+            "config.uvicorn_forwarded_allow_ips. If the flag is required, a trusted "
+            "proxy must replace, not append, X-Forwarded-For; nginx "
+            "$proxy_add_x_forwarded_for appends client input.",
         ),
     )
     results: list[SecurityCheckResult] = []
@@ -109,6 +126,21 @@ def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityChe
             results.append(warn_result(label, detail))
         else:
             results.append(pass_result(label))
+
+    forwarded_allow_ips, source = _effective_uvicorn_forwarded_allow_ips()
+    forwarded_allow_ips_label = "uvicorn forwarded_allow_ips is not '*'"
+    forwarded_allow_ips_value = f"effective value: {forwarded_allow_ips!r} ({source})"
+    if forwarded_allow_ips == "*":
+        results.append(
+            warn_result(
+                forwarded_allow_ips_label,
+                f"{forwarded_allow_ips_value}. uvicorn then trusts X-Forwarded-For "
+                "from every peer, so any client that reaches the listener chooses "
+                "its own client address. List only the proxy addresses.",
+            )
+        )
+    else:
+        results.append(pass_result(forwarded_allow_ips_label, forwarded_allow_ips_value))
 
     asset_label = "assets.external_fetch_allow_private_networks is disabled"
     if config.assets.external_fetch_allow_private_networks:

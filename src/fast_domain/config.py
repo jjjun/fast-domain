@@ -71,6 +71,7 @@ class FastDomainConfig(Config):
     uvicorn_timeout_keep_alive: int = field(default=5)
     uvicorn_limit_concurrency: int | None = field(default=None)
     uvicorn_backlog: int = field(default=2048)
+    uvicorn_forwarded_allow_ips: str | None = field(default=None)
 
     def init(self) -> None:
         super().init()

@@ -196,7 +196,7 @@ These endpoints are protected by `Depends(require_admin)` and therefore follow r
 - `auth.login_rate_limit_max_failed_by_email_ip`
 - `auth.rate_limit_store`
 - `auth.rate_limit_redis_url`
-- `auth.login_rate_limit_trust_forwarded_for`
+- `auth.login_rate_limit_trust_forwarded_for` — only for servers that do not resolve proxy headers themselves; see [Login Rate Limit Contract Notes](#login-rate-limit-contract-notes)
 - `auth.login_rate_limit_detail`
 - `auth.default_admin_email`
 - `auth.default_admin_password`
@@ -386,7 +386,9 @@ Main verified behaviors:
 - Response `detail` is generic and must not reveal whether an email exists.
 - Malformed login requests remain validation errors and are not counted as credential failures.
 - Client IP comes from `request.client.host` unless `auth.login_rate_limit_trust_forwarded_for=True`.
-- `X-Forwarded-For` should be trusted only behind a proxy that sanitizes it.
+- With `fast_domain.run` / `invoke server`, uvicorn resolves `request.client.host` from `X-Forwarded-For` only for peers in `FORWARDED_ALLOW_IPS` (or `config.uvicorn_forwarded_allow_ips`; default `127.0.0.1`), using the right-most untrusted address; CIDR ranges are accepted.
+- Behind a loopback BFF or reverse proxy, keep `auth.login_rate_limit_trust_forwarded_for=False` and add `::1` to `FORWARDED_ALLOW_IPS` when the proxy may connect over IPv6.
+- `auth.login_rate_limit_trust_forwarded_for=True` trusts the first `X-Forwarded-For` value from every peer and bypasses uvicorn's peer check; use it only on servers that do not resolve proxy headers themselves, behind a proxy that replaces the header.
 - Successful password login issues a tenant-scoped, signed device cookie by default; it is independent of Cookie auth and can be disabled with `auth.login_device_cookie_enabled=False`.
 - The cookie exempts only its matching tenant and normalized email from the email bucket while `auth.login_rate_limit_max_failed_by_device` is below its limit; IP, email+IP, and device counters still apply.
 - The cookie never authenticates users and survives logout-all and password reset; Bearer-only clients that do not retain it receive no exemption.

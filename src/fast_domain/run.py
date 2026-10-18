@@ -48,6 +48,7 @@ def main() -> None:
         timeout_keep_alive=default_config.uvicorn_timeout_keep_alive,
         limit_concurrency=default_config.uvicorn_limit_concurrency,
         backlog=default_config.uvicorn_backlog,
+        forwarded_allow_ips=default_config.uvicorn_forwarded_allow_ips,
     )
 
 

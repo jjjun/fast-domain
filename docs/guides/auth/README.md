@@ -498,12 +498,32 @@ expired counters on writes and caps retained counters to prevent unbounded
 process growth, but it remains a local-development option rather than a
 production coordination mechanism.
 
-By default, rate limiting uses `request.client.host`. Set
-`config.auth.login_rate_limit_trust_forwarded_for=True` only when the app is
-behind a trusted proxy that sanitizes `X-Forwarded-For`.
-The production security check warns when this option is enabled. The proxy must
-replace `X-Forwarded-For`, not append the client-supplied value; for example,
-nginx `$proxy_add_x_forwarded_for` appends it.
+By default, rate limiting uses `request.client.host`. With `fast_domain.run` or
+`uv run invoke server`, uvicorn has already resolved that value from its
+trusted-proxy list `FORWARDED_ALLOW_IPS` (default `127.0.0.1`). It reads
+`X-Forwarded-For` only when the connecting peer is in that list, picks the
+right-most address that is not itself trusted, and accepts CIDR ranges. The
+proxy may therefore append to the header, and a peer outside the list is keyed by
+its own address whatever header it sends. See
+[Production Guide](../production.md#client-ip-and-trusted-proxies) for the list
+and the `config.uvicorn_forwarded_allow_ips` override.
+
+Recommended setup for a BFF or reverse proxy on loopback: keep
+`config.auth.login_rate_limit_trust_forwarded_for=False` and add `::1` to
+`FORWARDED_ALLOW_IPS` (for example `127.0.0.1,::1`) when the proxy may connect
+over IPv6, because the default list is IPv4 loopback only. Clients that call the
+API directly, such as LAN services, are then keyed by their own peer address.
+
+`config.auth.login_rate_limit_trust_forwarded_for=True` is only for servers that
+do not resolve proxy headers themselves, such as a non-uvicorn ASGI server or
+uvicorn with `proxy_headers=False`. It makes fast-domain use the first
+`X-Forwarded-For` value from every peer that reaches the listener, which bypasses
+uvicorn's peer check; any caller that reaches the listener without going through
+the proxy can then choose its rate-limit address. The production security check
+warns when this option is enabled. When the flag is required, the listener must
+be reachable only through the proxy, and the proxy must replace
+`X-Forwarded-For`, not append the client-supplied value; for example, nginx
+`$proxy_add_x_forwarded_for` appends it.
 If no client host is available, only the email counter is used for that request;
 IP and email+IP counters are skipped instead of sharing a global unknown bucket.
 
@@ -556,10 +576,12 @@ with `FastAPI` should call `register_rate_limit_exception_handler(app)`.
 Public registration is unlimited by default. Set
 `config.auth.registration_rate_limit_enabled=True` to limit every mounted
 `POST {base_path}/register` by client IP. The default is 5 registrations per
-3600 seconds. `login_rate_limit_trust_forwarded_for` controls whether the
-first `X-Forwarded-For` value is trusted, so enable it only behind a proxy that
-replaces that header. Production startup warns when registration is enabled
-without its rate limit.
+3600 seconds. The client IP is resolved as for login: `request.client.host`
+as resolved by uvicorn's `FORWARDED_ALLOW_IPS`, unless
+`login_rate_limit_trust_forwarded_for` makes fast-domain trust the first
+`X-Forwarded-For` value from every peer; leave that flag off unless the server
+does not resolve proxy headers itself. Production startup warns when
+registration is enabled without its rate limit.
 
 The production security check reports
 `registration rate limit is enabled for public registration` and fails when

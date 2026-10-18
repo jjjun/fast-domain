@@ -53,6 +53,7 @@ def test_config_initialization():
     assert config.uvicorn_timeout_keep_alive == 5
     assert config.uvicorn_limit_concurrency is None
     assert config.uvicorn_backlog == 2048
+    assert config.uvicorn_forwarded_allow_ips is None
 
 
 def test_discovery_strict_is_configurable_through_config_hook():
