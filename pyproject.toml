@@ -141,7 +141,7 @@ markers = [
 ]
 
 [tool.issuekit]
-disabled_agents = ["kimi"]
+disabled_agents = ["kimi", "codex"]
 worker_accept_directed = true
 project = "fast-domain"
 issues_dir = "docs/issues"
