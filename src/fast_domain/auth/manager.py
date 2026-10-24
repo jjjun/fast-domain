@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import weakref
 from functools import lru_cache
 from typing import Any, AsyncGenerator, Optional
 
 from fastapi import Depends, Request
-from fastapi_users import BaseUserManager, IntegerIDMixin
+from fastapi_users import BaseUserManager, IntegerIDMixin, exceptions
 from fastapi_users.password import PasswordHelper
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
 from pwdlib import PasswordHash
@@ -53,6 +55,46 @@ def _get_password_helper_cached() -> PasswordHelper:
 def get_password_helper() -> PasswordHelper:
     """Return the cached Argon2id password helper."""
     return _get_password_helper_cached()
+
+
+# Argon2id uses 64 MiB per call, so the hashes in flight are capped per event
+# loop. Requests beyond the cap wait on the semaphore without blocking the loop.
+PASSWORD_HASH_CONCURRENCY = 4
+
+_password_hash_semaphores: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Semaphore
+] = weakref.WeakKeyDictionary()
+
+
+def _get_password_hash_semaphore() -> asyncio.Semaphore:
+    """Return the hashing semaphore of the running event loop, creating it lazily."""
+    loop = asyncio.get_running_loop()
+    semaphore = _password_hash_semaphores.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY)
+        _password_hash_semaphores[loop] = semaphore
+    return semaphore
+
+
+async def hash_password_async(
+    password: str,
+    password_helper: PasswordHelper | None = None,
+) -> str:
+    """Hash ``password`` in a worker thread so the event loop keeps serving requests."""
+    helper = password_helper or get_password_helper()
+    async with _get_password_hash_semaphore():
+        return await asyncio.to_thread(helper.hash, password)
+
+
+async def verify_and_update_password_async(
+    password: str,
+    hashed_password: str,
+    password_helper: PasswordHelper | None = None,
+) -> tuple[bool, str | None]:
+    """Run ``PasswordHelper.verify_and_update`` in a worker thread."""
+    helper = password_helper or get_password_helper()
+    async with _get_password_hash_semaphore():
+        return await asyncio.to_thread(helper.verify_and_update, password, hashed_password)
 
 
 def requires_admin_password_guard(role: str, default_admin_role: str | None) -> bool:
@@ -130,9 +172,28 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         self.verification_token_secret = verification_token_secret
 
     async def authenticate(self, credentials):
-        """Authenticate credentials without accepting unsupported hash formats."""
+        """Authenticate credentials without accepting unsupported hash formats.
+
+        Mirrors ``BaseUserManager.authenticate`` but runs the Argon2id work off
+        the event loop through ``hash_password_async`` and
+        ``verify_and_update_password_async``.
+        """
         try:
-            return await super().authenticate(credentials)
+            try:
+                user = await self.get_by_email(credentials.username)
+            except exceptions.UserNotExists:
+                # Hash anyway to mitigate timing attacks, as fastapi-users does.
+                await hash_password_async(credentials.password, self.password_helper)
+                return None
+
+            verified, updated_password_hash = await verify_and_update_password_async(
+                credentials.password, user.hashed_password, self.password_helper
+            )
+            if not verified:
+                return None
+            if updated_password_hash is not None:
+                await self.user_db.update(user, {"hashed_password": updated_password_hash})
+            return user
         except UnknownHashError:
             return None
 

@@ -287,6 +287,36 @@ ISSUE_CASES = [
         AuthConfig(
             enable=True,
             secret_key="test-secret",
+            allow_password_login=False,
+            allow_user_registration=True,
+        ),
+        "development",
+        "registration",
+        ("allow_password_login=False", "tenant='default'"),
+        id="default-mount-rejects-registration-without-password-login",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
+            tenant_mounts=[
+                TenantMount(
+                    tenant="a",
+                    base_path="/a/auth",
+                    allow_password_login=False,
+                    allow_user_registration=True,
+                ),
+            ],
+        ),
+        "development",
+        "registration",
+        ("allow_password_login=False", "tenant='a'"),
+        id="tenant-mount-rejects-registration-without-password-login",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
             default_user_role="admin",
             allow_user_registration=True,
             tenant_mounts=[TenantMount(tenant="   ", base_path="/a/auth")],
@@ -637,6 +667,24 @@ NO_ISSUE_CASES = [
         ),
         "production",
         id="tenant-registration-opted-in",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret-that-is-at-least-32-bytes",
+            allow_password_login=False,
+            tenant_mounts=[
+                TenantMount(tenant="a", base_path="/a/auth", allow_password_login=False),
+                TenantMount(
+                    tenant="b",
+                    base_path="/b/auth",
+                    allow_user_registration=True,
+                    allow_user_registration_in_production=True,
+                ),
+            ],
+        ),
+        "production",
+        id="password-login-disabled-without-registration",
     ),
     pytest.param(
         AuthConfig(

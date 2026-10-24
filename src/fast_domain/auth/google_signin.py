@@ -36,7 +36,7 @@ from fast_domain.auth.google import (
     GoogleIdentityError,
 )
 from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
-from fast_domain.auth.manager import get_password_helper
+from fast_domain.auth.manager import hash_password_async
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.normalization import (
     derive_display_name,
@@ -48,7 +48,7 @@ from fast_domain.auth.rate_limit import (
     record_login_failure,
     record_login_success,
 )
-from fast_domain.auth.reclaim import reclaim_unverified_user
+from fast_domain.auth.reclaim import reclaim_unverified_user_async
 from fast_domain.auth.schemas import TokenResponse
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_async_httpx_client
@@ -140,7 +140,7 @@ async def complete_google_login(
                     )
                 user = User(
                     email=normalized_email,
-                    hashed_password=get_password_helper().hash(secrets.token_urlsafe(48)),
+                    hashed_password=await hash_password_async(secrets.token_urlsafe(48)),
                     is_active=True,
                     is_superuser=False,
                     is_verified=True,
@@ -167,7 +167,7 @@ async def complete_google_login(
                     detail=GOOGLE_ACCOUNT_INACTIVE,
                 )
             branch = "existing_link" if link is not None else "email_match"
-            reclaimed = reclaim_unverified_user(user)
+            reclaimed = await reclaim_unverified_user_async(user)
             if reclaimed:
                 session.add(user)
             if link is None:

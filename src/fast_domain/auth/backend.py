@@ -66,6 +66,10 @@ class AuthMount:
         return self.settings.allow_self_deletion
 
     @property
+    def allow_password_login(self) -> bool:
+        return self.settings.allow_password_login
+
+    @property
     def default_user_role(self) -> str:
         return self.settings.default_user_role
 

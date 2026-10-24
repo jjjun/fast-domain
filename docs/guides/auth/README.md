@@ -30,7 +30,7 @@ Default base path:
 
 Main endpoints:
 
-- `POST /auth/login`
+- `POST /auth/login` (mounted unless `config.auth.allow_password_login=False`)
 - `POST /auth/logout`
 - `POST /auth/logout-all` (authenticated; revokes all access tokens for the user)
 - `GET /auth/csrf` (cookie authentication only; see
@@ -247,6 +247,21 @@ Admin-managed user creation is separate:
 - admin only
 - accepts explicit role selection for managed users
 
+## Password Login Opt-Out
+
+`config.auth.allow_password_login` (default `True`) and
+`TenantMount.allow_password_login` decide per mount whether `POST {base_path}/login`
+is mounted. Set it to `False` on a Google-only mount, whose accounts hold random
+passwords nobody knows: the route then returns `404` before any rate-limit check
+or password hashing, so it cannot be used to make the server hash passwords.
+`/logout`, `/logout-all`, `GET /csrf`, the profile routes, and the Google routes
+stay mounted, because Google-issued tokens still need them. The bearer
+`tokenUrl` in OpenAPI still names `{base_path}/login`; it is documentation only.
+
+Startup validation rejects a mount that sets `allow_password_login=False`
+together with `allow_user_registration=True`, in every environment, since
+registered accounts could not log in.
+
 ## Password Hashing
 
 fast-domain uses Argon2id for all new passwords, including public registration,
@@ -255,6 +270,18 @@ of memory, 4 parallel threads, a 32-byte hash, and a 16-byte random salt.
 
 `config.auth.password_hash_scheme` was removed. Bcrypt hashes are not accepted;
 reset affected passwords before upgrading to this version.
+
+Argon2id is CPU and memory heavy, so request paths hash off the event loop.
+`UserManager.authenticate` (password login) and the Google sign-in provisioning
+and reclaim paths call `hash_password_async` and
+`verify_and_update_password_async` from `fast_domain.auth.manager`, which run the
+work through `asyncio.to_thread`. At most `PASSWORD_HASH_CONCURRENCY` (4) hashes
+run at once per event loop, because each uses 64 MiB; further requests wait on a
+semaphore without blocking other routes. There is no config key for this limit.
+`UserManager.create` (public registration and admin user creation) still hashes
+inside fastapi-users on the event loop: registration is off by default and has its
+own opt-in rate limit. Scripts, invoke tasks, and `fast_domain.testing` hash
+synchronously.
 
 ## Bearer And Cookie
 
@@ -1134,6 +1161,8 @@ Required production settings:
   not admin-equivalent
 - Google signup requires explicit opt-in per profile: each signup-enabled
   `GoogleSignupProfile` needs its own `allow_signup_in_production=True`
+- regardless of environment, no mount may set `allow_password_login=False`
+  together with `allow_user_registration=True`
 
 Recommended production baseline:
 

@@ -53,7 +53,8 @@ def create_test_user_with_role(
             is given explicitly). When no mount serves this tenant, the
             account is created through the direct-insert path and
             ``access_token=None`` is returned, since there is no mount to log
-            in through.
+            in through. The same applies to a mount with
+            ``allow_password_login=False``, which has no login route.
         base_path: Base path of the auth mount to register/login through.
             Defaults to the mount named by ``tenant`` (or ``config.auth.tenant``
             when ``tenant`` is None).
@@ -124,8 +125,9 @@ def create_test_user_with_role(
         else:
             user_data = _insert_user_directly(client, **user_values)
 
-    if resolved_base_path is None:
-        # No mount serves this tenant, so there is no login endpoint to call.
+    if resolved_base_path is None or not _mount_allows_password_login(resolved_base_path):
+        # No mount serves this tenant, or the mount has no password login
+        # route, so there is no login endpoint to call.
         return {
             "user": user_data,
             "access_token": None,
@@ -151,6 +153,16 @@ def _mount_allows_registration(base_path: str) -> bool:
     if mount is not None:
         return mount.allow_user_registration
     return config.auth.allow_user_registration
+
+
+def _mount_allows_password_login(base_path: str) -> bool:
+    """Return whether the auth mount at ``base_path`` mounts ``POST /login``."""
+    from fast_domain.config import config
+
+    mount = config.auth.resolve_mount_for_path(base_path)
+    if mount is not None:
+        return mount.allow_password_login
+    return config.auth.allow_password_login
 
 
 def _resolve_login_base_path(

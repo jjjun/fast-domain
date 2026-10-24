@@ -637,6 +637,33 @@ def _collect_registration_issues(auth: "AuthConfig", *, exec_env: str | None) ->
     return issues
 
 
+def _collect_password_login_issues(auth: "AuthConfig") -> list[ConfigIssue]:
+    """Reject a mount that registers password accounts it cannot log in (every environment)."""
+    issues: list[ConfigIssue] = []
+    mount_login_settings: list[tuple[str, bool, bool]] = [
+        (auth.tenant, auth.allow_password_login, auth.allow_user_registration)
+    ]
+    for mount in auth.tenant_mounts:
+        mount_login_settings.append(
+            (mount.tenant, mount.allow_password_login, mount.allow_user_registration)
+        )
+    for tenant, allow_password_login, allow_user_registration in mount_login_settings:
+        if allow_user_registration and not allow_password_login:
+            try:
+                tenant_label = normalize_tenant(tenant or "")
+            except ValueError:
+                tenant_label = tenant
+            issues.append(
+                ConfigIssue(
+                    "registration",
+                    "A mount with allow_password_login=False must not set "
+                    "allow_user_registration=True: registered accounts could not "
+                    f"log in: tenant={tenant_label!r}",
+                )
+            )
+    return issues
+
+
 def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[ConfigIssue]:
     """Return every auth configuration problem found, across all categories.
 
@@ -661,4 +688,5 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
     issues.extend(_collect_secret_and_key_issues(auth))
     issues.extend(_collect_cookie_issues(auth, exec_env=exec_env))
     issues.extend(_collect_registration_issues(auth, exec_env=exec_env))
+    issues.extend(_collect_password_login_issues(auth))
     return issues

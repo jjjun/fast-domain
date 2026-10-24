@@ -45,6 +45,7 @@ class AuthConfig:
         default_user_role: 新規ユーザーのデフォルトロール
         allow_user_registration: ユーザー登録を許可
         allow_self_deletion: ユーザーが自分のアカウントを削除することを許可
+        allow_password_login: パスワードログイン（POST {base_path}/login）をマウントする
         default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
         default_admin_role: 初期管理者のロール（create-admin コマンド用）
@@ -137,6 +138,7 @@ class AuthConfig:
     tenant: str = field(default="default")
     tenant_mounts: list[TenantMount] = field(default_factory=list)
     allow_self_deletion: bool = field(default=False)
+    allow_password_login: bool = field(default=True)
     user_deletion_hooks: list[str] = field(default_factory=list)
 
     def resolve_default_mount(self) -> ResolvedAuthMount:

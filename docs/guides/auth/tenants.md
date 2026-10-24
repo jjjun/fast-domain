@@ -37,6 +37,7 @@ mount, named by `config.auth.tenant` (default `"default"`) at
 - `config.auth.default_user_role`
 - `config.auth.allow_user_registration` / `allow_user_registration_in_production`
 - `config.auth.allow_self_deletion`
+- `config.auth.allow_password_login`
 
 Additional mounts are configured with `config.auth.tenant_mounts`:
 
@@ -75,6 +76,10 @@ def hook_config(config):
   production requires the mount's own `_in_production` opt-in.
 - `allow_self_deletion`: mounts `DELETE {base_path}/me` when `True`; defaults
   to `False`.
+- `allow_password_login`: mounts `POST {base_path}/login` when `True`; defaults
+  to `True`. Set it to `False` on a Google-only mount so the password route
+  returns `404` before any hashing. It cannot be combined with
+  `allow_user_registration=True`.
 
 Settings that stay global and shared across every mount: secret and key
 material, algorithm, expiry, issuer, `include_iat`, `include_role`, transport
@@ -108,7 +113,7 @@ profile, and (when `allow_user_registration=True`) register routes under that
 mount's `base_path`:
 
 ```text
-POST   {base_path}/login
+POST   {base_path}/login   (omitted when the mount sets allow_password_login=False)
 POST   {base_path}/logout
 POST   {base_path}/logout-all   (authenticated; revokes all user tokens)
 GET    {base_path}/csrf

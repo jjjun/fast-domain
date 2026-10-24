@@ -46,79 +46,80 @@ def create_login_router(mount: AuthMount) -> APIRouter:
     """Create login and logout routes for one auth mount."""
     router = APIRouter()
 
-    @router.post(
-        "/login",
-        dependencies=[Depends(validate_cookie_login_origin)],
-        response_model=TokenResponse,
-        status_code=status.HTTP_200_OK,
-        responses={
-            400: {"model": ErrorResponse, "description": "Invalid credentials"},
-            429: {
-                "model": RateLimitErrorResponse,
-                "description": "Too many failed login attempts",
+    if mount.allow_password_login:
+        @router.post(
+            "/login",
+            dependencies=[Depends(validate_cookie_login_origin)],
+            response_model=TokenResponse,
+            status_code=status.HTTP_200_OK,
+            responses={
+                400: {"model": ErrorResponse, "description": "Invalid credentials"},
+                429: {
+                    "model": RateLimitErrorResponse,
+                    "description": "Too many failed login attempts",
+                },
             },
-        },
-        summary="Login",
-        description="Returns a bearer token and optionally sets an auth cookie.",
-    )
-    async def login(
-        request: Request,
-        response: Response,
-        form_data: OAuth2PasswordRequestForm = Depends(),
-        user_manager=Depends(mount.get_user_manager),
-    ) -> TokenResponse | JSONResponse:
-        auth_config = load_auth_runtime().auth
-        rate_limit_subject = build_login_rate_limit_subject(
-            request,
-            form_data.username,
-            auth_config,
-            mount.tenant,
+            summary="Login",
+            description="Returns a bearer token and optionally sets an auth cookie.",
         )
-        device_nonce_hash = validate_login_device_token(
-            request.cookies.get(mount.login_device_cookie_name),
-            rate_limit_subject,
-            auth_config,
-            mount.tenant,
-        )
-        rate_limit_decision = await check_login_rate_limit(
-            rate_limit_subject,
-            auth_config,
-            device_nonce_hash=device_nonce_hash,
-        )
-        if rate_limit_decision is not None:
-            return build_rate_limit_response(rate_limit_decision, auth_config)
-
-        user = await user_manager.authenticate(form_data)
-        if user is None or not user.is_active:
-            await record_login_failure(
+        async def login(
+            request: Request,
+            response: Response,
+            form_data: OAuth2PasswordRequestForm = Depends(),
+            user_manager=Depends(mount.get_user_manager),
+        ) -> TokenResponse | JSONResponse:
+            auth_config = load_auth_runtime().auth
+            rate_limit_subject = build_login_rate_limit_subject(
+                request,
+                form_data.username,
+                auth_config,
+                mount.tenant,
+            )
+            device_nonce_hash = validate_login_device_token(
+                request.cookies.get(mount.login_device_cookie_name),
+                rate_limit_subject,
+                auth_config,
+                mount.tenant,
+            )
+            rate_limit_decision = await check_login_rate_limit(
                 rate_limit_subject,
                 auth_config,
                 device_nonce_hash=device_nonce_hash,
             )
-            raise HTTPException(status_code=400, detail="LOGIN_BAD_CREDENTIALS")
+            if rate_limit_decision is not None:
+                return build_rate_limit_response(rate_limit_decision, auth_config)
 
-        await record_login_success(rate_limit_subject, auth_config)
-        device_token = issue_login_device_token(rate_limit_subject, auth_config, mount.tenant)
-        if device_token is not None:
-            apply_login_device_cookie(response, device_token, mount)
-        strategy = get_jwt_strategy(mount.tenant)
-        if isinstance(strategy, FastDomainJWTStrategy):
-            token, expiration_metadata = await strategy.write_token_with_metadata(user)
-        else:
-            token = await strategy.write_token(user)
-            expiration_metadata = get_token_expiration_metadata(token)
-        apply_login_cookie(response, token, mount)
-        csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
-        if csrf_token:
-            response.headers[CSRF_HEADER_NAME] = csrf_token
-            apply_csrf_cookie(response, csrf_token, mount)
+            user = await user_manager.authenticate(form_data)
+            if user is None or not user.is_active:
+                await record_login_failure(
+                    rate_limit_subject,
+                    auth_config,
+                    device_nonce_hash=device_nonce_hash,
+                )
+                raise HTTPException(status_code=400, detail="LOGIN_BAD_CREDENTIALS")
 
-        return TokenResponse(
-            access_token=token,
-            token_type="bearer",
-            csrf_token=csrf_token,
-            **expiration_metadata,
-        )
+            await record_login_success(rate_limit_subject, auth_config)
+            device_token = issue_login_device_token(rate_limit_subject, auth_config, mount.tenant)
+            if device_token is not None:
+                apply_login_device_cookie(response, device_token, mount)
+            strategy = get_jwt_strategy(mount.tenant)
+            if isinstance(strategy, FastDomainJWTStrategy):
+                token, expiration_metadata = await strategy.write_token_with_metadata(user)
+            else:
+                token = await strategy.write_token(user)
+                expiration_metadata = get_token_expiration_metadata(token)
+            apply_login_cookie(response, token, mount)
+            csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
+            if csrf_token:
+                response.headers[CSRF_HEADER_NAME] = csrf_token
+                apply_csrf_cookie(response, csrf_token, mount)
+
+            return TokenResponse(
+                access_token=token,
+                token_type="bearer",
+                csrf_token=csrf_token,
+                **expiration_metadata,
+            )
 
     @router.post(
         "/logout",

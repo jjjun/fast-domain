@@ -82,6 +82,7 @@ class TenantMount:
     allow_user_registration: bool = False
     allow_user_registration_in_production: bool = False
     allow_self_deletion: bool = False
+    allow_password_login: bool = True
     google: GoogleSignupProfile | None = None
 
     def effective_audience(self) -> str | list[str]:
@@ -126,6 +127,7 @@ class ResolvedAuthMount:
     allow_user_registration_in_production: bool
     default_user_role: str
     allow_self_deletion: bool
+    allow_password_login: bool = True
 
     @property
     def login_endpoint(self) -> str:
@@ -174,6 +176,7 @@ def resolve_default_mount(auth: "AuthConfig") -> ResolvedAuthMount:
         allow_user_registration_in_production=auth.allow_user_registration_in_production,
         default_user_role=auth.default_user_role,
         allow_self_deletion=auth.allow_self_deletion,
+        allow_password_login=auth.allow_password_login,
     )
 
 
@@ -190,6 +193,7 @@ def resolve_tenant_mount(auth: "AuthConfig", mount: TenantMount) -> ResolvedAuth
         allow_user_registration_in_production=mount.allow_user_registration_in_production,
         default_user_role=mount.effective_default_user_role(auth),
         allow_self_deletion=mount.allow_self_deletion,
+        allow_password_login=mount.allow_password_login,
     )
 
 
