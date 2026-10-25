@@ -191,6 +191,9 @@ detached HEAD 上の未管理変更となりトラブルの元になる。
 - fast-domain 側の作業は、提案が対象プロジェクトで land した後に submodule ポインタを
   更新して取り込むところまで
 - `submod/repom` のポインタを更新したら `uv lock` を実行し、`uv.lock` をポインタと一緒にコミットする
+- pin commit の前に、checkout の `CONFIG_HOOK` を設定した状態で
+  `uv run python -c "import repom"` と `uv run pytest` が通ることを確認する
+  (`uv lock` だけでは repom 側の import 循環を検出できない)
 - `submod/repom` の guide/コードは参照専用。fast-domain の判断は fast-domain guide と
   basekit 実装を基準にする (セクション「設定処理・config_hook」も参照)
 

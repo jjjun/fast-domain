@@ -414,9 +414,14 @@ def _configure_postgres_secret_generation(monkeypatch, tmp_path):
         validate_credentials: bool = True,
         postgres_password: str | None = None,
         postgres_user: str | None = None,
+        pgadmin_password: str | None = None,
     ):
         compose_calls.append(
-            {"postgres_password": postgres_password, "postgres_user": postgres_user}
+            {
+                "postgres_password": postgres_password,
+                "postgres_user": postgres_user,
+                "pgadmin_password": pgadmin_password,
+            }
         )
         return SimpleNamespace(write_to_file=lambda _path: None)
 
@@ -462,12 +467,15 @@ def test_postgres_rotate_credentials_task_persists_new_env_secret(
         'PGADMIN_DEFAULT_PASSWORD="pgadmin-old-secret"\n'
     )
     # Both the pre-rotation validation and the post-rotation regeneration must
-    # build the compose model from the new secret, never the old one.
+    # build the compose model from the new secret, never the old one. The
+    # unchanged pgAdmin secret is carried over, never replaced by the new
+    # PostgreSQL secret.
     assert compose_calls
     assert {tuple(call.items()) for call in compose_calls} == {
         (
             ("postgres_password", "postgres-new-secret"),
             ("postgres_user", repom_config.postgres.user),
+            ("pgadmin_password", "pgadmin-old-secret"),
         )
     }
     backup = env_file.with_name(".env.bak")
@@ -492,6 +500,11 @@ def test_pgadmin_rotate_password_task_persists_new_env_secret(monkeypatch, tmp_p
     assert compose_calls
     assert {call["postgres_password"] for call in compose_calls} == {
         "postgres-old-secret"
+    }
+    # Both the pre-rotation validation and the post-rotation regeneration must
+    # forward the new pgAdmin secret to the compose model.
+    assert {call["pgadmin_password"] for call in compose_calls} == {
+        "pgadmin-new-secret"
     }
     backup = env_file.with_name(".env.bak")
     assert backup.read_text(encoding="utf-8") == original_env

@@ -2,7 +2,6 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from repom.alembic.constants import SCRIPT_LOCATION
 from repom.config_hooks import apply_repom_env_overrides
 from repom.exec_env import normalize_exec_env
 
@@ -17,6 +16,11 @@ from fast_domain.config_hooks.docker_autostart import (
 from fast_domain.config_hooks.egress import apply_egress_env_overrides
 from fast_domain.config_hooks.model import apply_model_settings
 from fast_domain.config_hooks.server import apply_server_env_overrides
+
+# repom.config loads this hook while it is still initialising, so this module
+# must not import repom.alembic (it imports repom.config at module level).
+# Mirrors repom.alembic.constants.SCRIPT_LOCATION; a test guards against drift.
+ALEMBIC_SCRIPT_LOCATION = "repom:alembic"
 
 
 def hook_config(config: dataclass) -> dataclass:
@@ -69,7 +73,7 @@ def hook_config(config: dataclass) -> dataclass:
         if env_worker_module:
             config.arq.worker_module = env_worker_module
     elif config.package_name == 'repom':
-        config.alembic_script_location = SCRIPT_LOCATION
+        config.alembic_script_location = ALEMBIC_SCRIPT_LOCATION
         config.alembic_version_locations = "%(here)s/src/fast_domain/alembic/versions"
         # テスト時は SQLite、それ以外は PostgreSQL
         config.db_type = (

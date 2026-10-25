@@ -160,6 +160,15 @@ fast-domain 自身の `apply_model_settings()`（`config_hooks/model.py`）は
 upload 系 service では、`upload_kind` と `group` の意味を service 側で解釈します。
 中間設定が保存先を決めるため、service 利用側で `"uploads/..."` を直接組み立てないでください。
 
+## hook module の import 制約
+
+`repom.config` は自身の import 中に `CONFIG_HOOK` の module を読み込みます。
+そのため config hook module (`fast_domain.config_hook` など) は、module level で
+`repom.config` を import する package (たとえば `repom.alembic`) を import してはいけません。
+import すると `import repom` が `ConfigHookLoadError` (循環 import) で失敗し、app、
+`invoke`、pytest がすべて起動できなくなります。必要な定数は hook 内に写して持ち、
+値の一致は test で固定してください (`tests/unit_tests/test_config_hook_import_cycle.py`)。
+
 ## hook 例
 
 ```python
