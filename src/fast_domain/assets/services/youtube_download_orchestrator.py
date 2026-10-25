@@ -31,7 +31,6 @@ from fast_domain.assets.services.youtube_download_cleanup import (
     delete_youtube_download_files,
     reset_youtube_download_state,
 )
-from fast_domain.assets.services.youtube_download_errors import sanitize_download_error
 from fast_domain.assets.services.youtube_download_request import (
     apply_youtube_download_request,
     clear_youtube_download_queue_state,
@@ -52,6 +51,7 @@ from fast_domain.invoke.service import (
     TaskNotFoundError,
     enqueue_invoke_task_allowing_duplicate_task_log,
 )
+from fast_domain.ytdlp import sanitize_download_error
 
 _YOUTUBE_ASSET_NOT_FOUND_DETAIL = "YouTube asset not found"
 # arq only confirms an abort once a worker polls the abort marker and reports the

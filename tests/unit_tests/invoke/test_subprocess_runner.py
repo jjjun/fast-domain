@@ -503,6 +503,7 @@ async def test_subprocess_runner_terminates_group_and_marks_child_log(
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.is_windows", lambda: False
     )
+    monkeypatch.setattr("fast_domain.process_control.is_windows", lambda: False)
     monkeypatch.setattr(
         "fast_domain.invoke.subprocess_runner.send_process_group_signal",
         lambda process, sig: signalled.append((process.pid, sig)),
@@ -660,11 +661,11 @@ def test_windows_process_tree_kill_falls_back_when_identity_capture_failed(
     )
     taskkill_calls = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
+        "fast_domain.process_control.is_windows",
         lambda: True,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.capture_process_identity",
+        "fast_domain.process_control.capture_process_identity",
         lambda process: kill_time_identity,
     )
     monkeypatch.setattr(
@@ -691,7 +692,7 @@ def test_windows_process_tree_kill_skips_reused_pid(monkeypatch):
     )
     taskkill_calls = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
+        "fast_domain.process_control.psutil",
         psutil_stub(lambda pid: ReusedProcess()),
     )
     monkeypatch.setattr(
@@ -717,7 +718,7 @@ def test_windows_process_tree_kill_fails_closed_for_access_denied(monkeypatch):
     )
     taskkill_calls = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
+        "fast_domain.process_control.psutil",
         psutil_stub(lambda pid: InaccessibleProcess()),
     )
     monkeypatch.setattr(
@@ -740,7 +741,7 @@ def test_posix_process_group_kill_continues_when_recorded_pid_is_gone(monkeypatc
     )
     signals = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
+        "fast_domain.process_control.is_windows",
         lambda: False,
     )
     monkeypatch.setattr(
@@ -749,11 +750,11 @@ def test_posix_process_group_kill_continues_when_recorded_pid_is_gone(monkeypatc
         raising=False,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
+        "fast_domain.process_control.psutil",
         psutil_stub(lambda pid: (_ for _ in ()).throw(psutil.NoSuchProcess(pid))),
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        "fast_domain.process_control.send_process_group_signal",
         lambda target, sig: signals.append((target.pid, sig)),
     )
 
@@ -775,15 +776,15 @@ def test_posix_process_group_kill_skips_creation_time_mismatch(monkeypatch):
     )
     signals = []
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.is_windows",
+        "fast_domain.process_control.is_windows",
         lambda: False,
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.psutil",
+        "fast_domain.process_control.psutil",
         psutil_stub(lambda pid: ReusedProcess()),
     )
     monkeypatch.setattr(
-        "fast_domain.invoke.subprocess_runner.send_process_group_signal",
+        "fast_domain.process_control.send_process_group_signal",
         lambda target, sig: signals.append((target.pid, sig)),
     )
 

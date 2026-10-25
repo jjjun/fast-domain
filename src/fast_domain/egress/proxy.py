@@ -8,7 +8,7 @@ from urllib.parse import unquote, urlparse
 import httpcore
 
 from fast_domain.egress.config import EgressProfile
-from fast_domain.redaction import redact_url_userinfo
+from fast_domain.redaction import redact_proxy_url
 
 
 class ProxyRequiredError(RuntimeError):
@@ -24,19 +24,6 @@ class ResolvedEgressProxy:
     server: str
     username: str | None = field(default=None, repr=False)
     password: str | None = field(default=None, repr=False)
-
-
-def redact_proxy_url(url: str) -> str:
-    """Strip any userinfo from a proxy URL so it is safe to log."""
-    redacted = redact_url_userinfo(url, replacement="***", preserve_username=False)
-    if redacted != url:
-        return redacted
-    _, separator, after_last_at = url.rpartition("@")
-    if not separator:
-        return url
-    scheme, scheme_separator, _ = url.partition("://")
-    prefix = f"{scheme}{scheme_separator}" if scheme_separator else ""
-    return f"{prefix}***@{after_last_at}"
 
 
 def resolve_egress_proxy(profile: EgressProfile) -> ResolvedEgressProxy | None:

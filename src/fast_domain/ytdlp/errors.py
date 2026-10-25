@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from enum import Enum
 
-from fast_domain.egress.proxy import redact_proxy_url
+from fast_domain.redaction import redact_proxy_url
 
 
-class YoutubeDownloadFailureKind(str, Enum):
+class DownloadFailureKind(str, Enum):
     """Classifications for yt-dlp failures that affect retry handling."""
 
     RATE_LIMITED = "rate_limited"
@@ -18,21 +18,21 @@ class YoutubeDownloadFailureKind(str, Enum):
     UNKNOWN = "unknown"
 
 
-class YoutubeDownloadError(RuntimeError):
+class DownloadError(RuntimeError):
     """A sanitized yt-dlp error with a retry-relevant failure kind."""
 
-    def __init__(self, message: str, *, kind: YoutubeDownloadFailureKind):
+    def __init__(self, message: str, *, kind: DownloadFailureKind):
         super().__init__(message)
         self.kind = kind
 
 
-def classify_youtube_download_failure(value: str) -> YoutubeDownloadFailureKind:
+def classify_download_failure(value: str) -> DownloadFailureKind:
     """Classify redacted, untruncated yt-dlp output for retry decisions."""
     normalized = value.casefold()
     if "http error 429" in normalized:
-        return YoutubeDownloadFailureKind.RATE_LIMITED
+        return DownloadFailureKind.RATE_LIMITED
     if "sign in to confirm you're not a bot" in normalized:
-        return YoutubeDownloadFailureKind.BOT_CHECK
+        return DownloadFailureKind.BOT_CHECK
     if any(
         signal in normalized
         for signal in (
@@ -43,17 +43,17 @@ def classify_youtube_download_failure(value: str) -> YoutubeDownloadFailureKind:
             "does not pass filter",
         )
     ):
-        return YoutubeDownloadFailureKind.PERMANENT
+        return DownloadFailureKind.PERMANENT
     if "http error 403" in normalized and (
         "fragment" in normalized or "[download]" in normalized
     ):
-        return YoutubeDownloadFailureKind.GVS_FORBIDDEN
+        return DownloadFailureKind.GVS_FORBIDDEN
     if (
         "requested format is not available" in normalized
         or "no video formats found" in normalized
     ):
-        return YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE
-    return YoutubeDownloadFailureKind.UNKNOWN
+        return DownloadFailureKind.FORMAT_UNAVAILABLE
+    return DownloadFailureKind.UNKNOWN
 
 
 def sanitize_download_error(value: object, *, max_length: int | None = 2048) -> str:

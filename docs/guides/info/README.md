@@ -11,7 +11,7 @@ incidents.
 - API: `src/fast_domain/info/api/routes.py`
 - service: `src/fast_domain/info/service.py` (収集全体の取りまとめと `RuntimeInfo` 組み立て)
 - collectors: `src/fast_domain/info/collectors.py` (assets filesystem / TaskLog 件数 / DB 情報)
-- runtime tools: `src/fast_domain/info/runtime_tools.py` (`yt-dlp` / Node / `yt-dlp-ejs` / `ffmpeg` / `ffprobe` の解決と version 判定)
+- runtime tools: `src/fast_domain/info/runtime_tools.py` (`yt-dlp` / Node / `yt-dlp-ejs` / `ffmpeg` / `ffprobe` の probe 結果を `RuntimeToolInfo` に変換し、cache と `youtube_download` の集計を行う adapter。解決と version 判定そのものは `src/fast_domain/ytdlp/probe.py`、[yt-dlp Execution Layer](../ytdlp/README.md) 参照)
 - file descriptors: `src/fast_domain/info/file_descriptors.py` (`GET /info/fds` の fd / socket 集計)
 - cache: `src/fast_domain/info/cache.py` (全体レスポンス cache と個別 cache の TTL)
 - models: `src/fast_domain/info/models.py` (内部 dataclass)
@@ -199,7 +199,7 @@ machine-readable `normalized_version` field preserves yt-dlp's canonical
 `YYYY.MM.DD` version and normalizes parsed ffmpeg and ffprobe versions, or is
 `null` when the output cannot be parsed.
 
-`ffmpeg` と `ffprobe` には supported minimum（`runtime_tools.py` の
+`ffmpeg` と `ffprobe` には supported minimum（`fast_domain.ytdlp.probe` の
 `FFMPEG_MINIMUM_VERSION`、現在は 6.1.1）があり、tool がその値未満の場合に
 status が `below_minimum_version` になり、`youtube_download.status` は `unavailable` になります。
 `unknown_version` は tool が解決・実行できたものの version string を parse できない場合の

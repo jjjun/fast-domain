@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -11,17 +12,21 @@ from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadMode,
     YoutubeDownloadStatus,
 )
-from fast_domain.assets.services.youtube_download_client import (
-    YoutubeDownloadClientResult,
-)
-from fast_domain.assets.services.youtube_download_errors import (
-    YoutubeDownloadError,
-    YoutubeDownloadFailureKind,
-)
+from fast_domain.assets.services import youtube_download_service, ytdlp_runtime
 from fast_domain.assets.services.youtube_download_service import YoutubeDownloadService
 from fast_domain.config import config
+from fast_domain.info.models import RuntimeToolInfo
+from fast_domain.ytdlp import (
+    DownloadError,
+    DownloadFailureKind,
+    DownloadMode,
+    DownloadResult,
+)
+from fast_domain.ytdlp import probe as ytdlp_probe
+from fast_domain.ytdlp.probe import ToolStatus
 from tests.fixtures.assets import persist_youtube_asset as persist_test_youtube_asset
 from tests.fixtures.filesystem import stub_locked_unlink
+from tests.support.ytdlp import FakePopen
 
 
 @pytest.fixture(autouse=True)
@@ -35,48 +40,60 @@ async def _persist_download_youtube_asset(db_test, **kwargs):
 
 
 class FakeDownloadClient:
-    """Download client fake shared by the service's happy-path and failure tests."""
+    """Download client fake shared by the service's happy-path and failure tests.
+
+    Pass `session` to also look up the claimed row at call time, for tests that
+    assert on the row's state while the download is in flight.
+    """
 
     def __init__(
         self,
         *,
+        session=None,
         fail: bool = False,
         raise_exc: Exception | None = None,
         progress_events: list[tuple[float, str]] | None = None,
         on_progress_emitted=None,
     ):
+        self.session = session
         self.fail = fail
         self.raise_exc = raise_exc
         self.progress_events = progress_events or []
         self.on_progress_emitted = on_progress_emitted
         self.calls = []
+        self.row_states = []
 
-    def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
-        self.calls.append(
-            (
-                youtube.asset_item_id,
-                mode,
-                youtube.download_status,
-                youtube.download_started_at is not None,
-            )
+    def _row(self, video_id):
+        return (
+            self.session.query(AssetItemYoutubeModel)
+            .filter_by(video_id=video_id)
+            .one()
         )
+
+    def download(self, video_id, *, mode, output_dir: Path, on_progress=None):
+        self.calls.append((video_id, mode))
+        if self.session is not None:
+            youtube = self._row(video_id)
+            self.row_states.append(
+                (youtube.download_status, youtube.download_started_at is not None)
+            )
         for index, (percent, stage) in enumerate(self.progress_events):
             if on_progress is not None:
                 on_progress(percent, stage)
             if self.on_progress_emitted is not None:
-                self.on_progress_emitted(index, youtube)
+                self.on_progress_emitted(index, self._row(video_id))
         if self.raise_exc is not None:
             raise self.raise_exc
         if self.fail:
             raise RuntimeError("download failed")
         output_dir.mkdir(parents=True, exist_ok=True)
-        if mode == YoutubeDownloadMode.AUDIO_ONLY:
+        if mode == DownloadMode.AUDIO_ONLY:
             path = output_dir / "audio.m4a"
             path.write_bytes(b"audio bytes")
-            return YoutubeDownloadClientResult(audio_path=path)
+            return DownloadResult(audio_path=path)
         path = output_dir / "download.mp4"
         path.write_bytes(b"video bytes")
-        return YoutubeDownloadClientResult(download_path=path)
+        return DownloadResult(download_path=path)
 
 
 
@@ -102,21 +119,15 @@ async def test_youtube_download_service_stores_audio_file(
     youtube = await _persist_download_youtube_asset(
         db_test, download_mode=YoutubeDownloadMode.AUDIO_ONLY
     )
-    client = FakeDownloadClient()
+    client = FakeDownloadClient(session=db_test)
 
     service = YoutubeDownloadService(session=db_test, download_client=client)
     result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
 
     db_test.refresh(youtube)
     assert result.status == "downloaded"
-    assert client.calls == [
-        (
-            youtube.asset_item_id,
-            YoutubeDownloadMode.AUDIO_ONLY,
-            YoutubeDownloadStatus.PROCESSING,
-            True,
-        )
-    ]
+    assert client.calls == [(youtube.video_id, DownloadMode.AUDIO_ONLY)]
+    assert client.row_states == [(YoutubeDownloadStatus.PROCESSING, True)]
     assert youtube.download_status == YoutubeDownloadStatus.DOWNLOADED
     assert youtube.download_started_at is not None
     assert youtube.download_finished_at is not None
@@ -133,13 +144,13 @@ class SuffixChangingDownloadClient:
     def __init__(self):
         self.calls = 0
 
-    def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+    def download(self, video_id, *, mode, output_dir: Path, on_progress=None):
         self.calls += 1
         output_dir.mkdir(parents=True, exist_ok=True)
         suffix = "mp4" if self.calls == 1 else "webm"
         path = output_dir / f"download.{suffix}"
         path.write_bytes(f"video bytes {self.calls}".encode())
-        return YoutubeDownloadClientResult(download_path=path)
+        return DownloadResult(download_path=path)
 
 
 async def test_youtube_download_service_creates_new_file_when_container_changes_on_redownload(
@@ -184,11 +195,11 @@ async def test_youtube_download_service_downloads_into_upload_root_tmp_dir_and_c
     captured_output_dirs: list[Path] = []
 
     class RecordingDownloadClient(FakeDownloadClient):
-        def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+        def download(self, video_id, *, mode, output_dir: Path, on_progress=None):
             captured_output_dirs.append(output_dir)
             assert output_dir.exists()
             return super().download(
-                youtube, mode=mode, output_dir=output_dir, on_progress=on_progress
+                video_id, mode=mode, output_dir=output_dir, on_progress=on_progress
             )
 
     service = YoutubeDownloadService(session=db_test, download_client=RecordingDownloadClient())
@@ -210,7 +221,7 @@ async def test_youtube_download_service_removes_tmp_dir_after_failure(
     captured_output_dirs: list[Path] = []
 
     class RecordingFailingDownloadClient:
-        def download(self, youtube, *, mode, output_dir: Path, on_progress=None):
+        def download(self, video_id, *, mode, output_dir: Path, on_progress=None):
             captured_output_dirs.append(output_dir)
             raise RuntimeError("download failed")
 
@@ -249,6 +260,7 @@ async def test_youtube_download_service_throttles_progress_writes_and_clears_on_
         clock_state["now"] += 0.1
 
     client = FakeDownloadClient(
+        session=db_test,
         progress_events=[(p, "audio") for p in (10.0, 12.0, 14.0, 16.0, 18.0)],
         on_progress_emitted=record_and_tick,
     )
@@ -389,14 +401,14 @@ async def test_youtube_download_service_claim_is_atomic_against_concurrent_attem
     concurrent_results = []
 
     class RacingDownloadClient(FakeDownloadClient):
-        def download(self, youtube, *, mode, output_dir, on_progress=None):
+        def download(self, video_id, *, mode, output_dir, on_progress=None):
             # Simulate a second worker claiming the same row while this
             # download is already in flight, using the same session to
             # observe the first claim's committed state.
             racer = YoutubeDownloadService(session=db_test, download_client=FakeDownloadClient())
             concurrent_results.append(racer.download_assets(asset_ids=[youtube_id])[0])
             return super().download(
-                youtube, mode=mode, output_dir=output_dir, on_progress=on_progress
+                video_id, mode=mode, output_dir=output_dir, on_progress=on_progress
             )
 
     client = RacingDownloadClient()
@@ -528,9 +540,9 @@ async def test_youtube_download_service_disables_permanent_failure(
     service = YoutubeDownloadService(
         session=db_test,
         download_client=FakeDownloadClient(
-            raise_exc=YoutubeDownloadError(
+            raise_exc=DownloadError(
                 "ERROR: Private video",
-                kind=YoutubeDownloadFailureKind.PERMANENT,
+                kind=DownloadFailureKind.PERMANENT,
             )
         ),
     )
@@ -781,7 +793,7 @@ async def test_youtube_download_service_batch_statement_count_is_bounded(
     writes_per_item = 5
 
     class ProgressEmittingDownloadClient:
-        def download(self, youtube, *, mode, output_dir, on_progress=None):
+        def download(self, video_id, *, mode, output_dir, on_progress=None):
             output_dir.mkdir(parents=True, exist_ok=True)
             # Several progress events per item, each crossing both the
             # interval floor and the percent-delta threshold, so every one
@@ -792,7 +804,7 @@ async def test_youtube_download_service_batch_statement_count_is_bounded(
                 clock_state["now"] += 5.1
             path = output_dir / "audio.m4a"
             path.write_bytes(b"audio bytes")
-            return YoutubeDownloadClientResult(audio_path=path)
+            return DownloadResult(audio_path=path)
 
     service = YoutubeDownloadService(
         session=db_test,
@@ -820,3 +832,226 @@ async def test_youtube_download_service_batch_statement_count_is_bounded(
     # per write (and, pre-fix, per later item in the batch too), which this
     # bound has no room for.
     assert counter.count <= 3 + 7 * items + writes_per_item * items
+
+
+async def test_youtube_download_service_builds_the_client_per_download_when_none_injected(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    first = await _persist_download_youtube_asset(
+        db_test, video_id="dQw4w9WgXcQ", download_mode=YoutubeDownloadMode.NORMAL
+    )
+    second = await _persist_download_youtube_asset(
+        db_test, video_id="aaaaaaaaaaa", download_mode=YoutubeDownloadMode.AUDIO_ONLY
+    )
+    built: list[FakeDownloadClient] = []
+    readiness_calls = 0
+
+    def build_client():
+        client = FakeDownloadClient()
+        built.append(client)
+        return client
+
+    def ensure_ready():
+        nonlocal readiness_calls
+        readiness_calls += 1
+
+    monkeypatch.setattr(youtube_download_service, "build_ytdlp_client", build_client)
+    monkeypatch.setattr(
+        youtube_download_service, "ensure_po_token_provider_ready", ensure_ready
+    )
+
+    service = YoutubeDownloadService(session=db_test)
+    results = service.download_assets(
+        asset_ids=[first.asset_item_id, second.asset_item_id]
+    )
+
+    assert [result.status for result in results] == ["downloaded", "downloaded"]
+    assert len(built) == 2
+    assert built[0] is not built[1]
+    assert built[0].calls == [("dQw4w9WgXcQ", DownloadMode.NORMAL)]
+    assert built[1].calls == [("aaaaaaaaaaa", DownloadMode.AUDIO_ONLY)]
+    assert readiness_calls == 0
+
+
+async def test_youtube_download_service_picks_up_config_changes_between_downloads(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    first = await _persist_download_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    second = await _persist_download_youtube_asset(db_test, video_id="aaaaaaaaaaa")
+    binaries: list[str] = []
+
+    def fake_popen(command, **kwargs):
+        binaries.append(command[0])
+        output_dir = Path(command[command.index("-o") + 1]).parent
+        (output_dir / "download.mp4").write_bytes(b"video")
+        return FakePopen()
+
+    service = YoutubeDownloadService(session=db_test)
+    with patch("fast_domain.ytdlp.client.subprocess.Popen", side_effect=fake_popen):
+        monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-one")
+        service.download_assets(asset_ids=[first.asset_item_id])
+        monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp-two")
+        service.download_assets(asset_ids=[second.asset_item_id])
+
+    assert binaries == ["yt-dlp-one", "yt-dlp-two"]
+
+
+async def test_youtube_download_service_probes_po_token_readiness_once_per_asset_download(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    youtube = await _persist_download_youtube_asset(
+        db_test, download_mode=YoutubeDownloadMode.SPLIT_AV
+    )
+    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
+    readiness_calls = 0
+
+    def ensure_ready():
+        nonlocal readiness_calls
+        readiness_calls += 1
+
+    monkeypatch.setattr(
+        youtube_download_service, "build_ytdlp_client", lambda: FakeDownloadClient()
+    )
+    monkeypatch.setattr(
+        youtube_download_service, "ensure_po_token_provider_ready", ensure_ready
+    )
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    assert result.status == "downloaded"
+    assert readiness_calls == 1
+
+
+async def test_youtube_download_service_does_not_probe_readiness_for_an_injected_client(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    youtube = await _persist_download_youtube_asset(db_test)
+    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("an injected client must not be rebuilt or probed")
+
+    monkeypatch.setattr(youtube_download_service, "build_ytdlp_client", unexpected)
+    monkeypatch.setattr(
+        youtube_download_service, "ensure_po_token_provider_ready", unexpected
+    )
+    client = FakeDownloadClient()
+
+    service = YoutubeDownloadService(session=db_test, download_client=client)
+    result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    assert result.status == "downloaded"
+    assert len(client.calls) == 1
+
+
+async def test_youtube_download_service_fails_closed_when_po_token_provider_is_unavailable(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    youtube = await _persist_download_youtube_asset(db_test, video_id="dQw4w9WgXcQ")
+    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
+    monkeypatch.setattr(
+        ytdlp_runtime,
+        "collect_po_token_provider_info",
+        lambda: [
+            RuntimeToolInfo(
+                name="bgutil-ytdlp-pot-provider",
+                configured_binary="yt-dlp provider: bgutil:http",
+                resolved_path=None,
+                available=False,
+                status="unavailable",
+            )
+        ],
+    )
+    popen = Mock()
+
+    service = YoutubeDownloadService(session=db_test)
+    with patch("fast_domain.ytdlp.client.subprocess.Popen", popen):
+        result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+
+    db_test.refresh(youtube)
+    assert result.status == "failed"
+    assert (
+        "PO Token support is enabled but unavailable: bgutil-ytdlp-pot-provider"
+        in result.message
+    )
+    assert youtube.download_status == YoutubeDownloadStatus.FAILED
+    popen.assert_not_called()
+
+
+async def test_po_token_readiness_is_not_reprobed_between_yt_dlp_stages(
+    db_test,
+    configure_upload_dirs,
+    monkeypatch,
+):
+    # The audio stage's fallback retry and the video stage each spawn yt-dlp.
+    # With the info cache disabled (TTL 0) every readiness check is a fresh
+    # probe, so a single probe proves the gate runs once per asset download
+    # rather than once per yt-dlp invocation (fast-domain#356).
+    from fast_domain.info import cache
+
+    cache.reset_info_caches()
+    youtube = await _persist_download_youtube_asset(
+        db_test, video_id="dQw4w9WgXcQ", download_mode=YoutubeDownloadMode.SPLIT_AV
+    )
+    monkeypatch.setattr(cache, "PO_TOKEN_PROVIDER_INFO_CACHE_TTL_SECONDS", 0.0)
+    monkeypatch.setattr(config.assets, "youtube_download_po_token_provider_enabled", True)
+    monkeypatch.setattr(config.assets, "youtube_download_audio_format", "bestaudio")
+    monkeypatch.setattr(config.assets, "youtube_download_fallback_format", "worst")
+    monkeypatch.setattr(config.assets, "youtube_download_video_format", "bestvideo")
+    monkeypatch.setattr(
+        ytdlp_probe,
+        "probe_bgutil_plugin",
+        lambda settings: ToolStatus(
+            "bgutil-ytdlp-pot-provider", "plugin", None, True, "ok"
+        ),
+    )
+    provider_calls = 0
+
+    def fake_provider_info(settings):
+        nonlocal provider_calls
+        provider_calls += 1
+        return ToolStatus(
+            "bgutil-ytdlp-pot-provider-server", "server", None, True, "ok"
+        )
+
+    monkeypatch.setattr(ytdlp_probe, "probe_bgutil_server", fake_provider_info)
+    audio_attempts = 0
+
+    def fake_popen(command, **kwargs):
+        nonlocal audio_attempts
+        output_template = Path(command[command.index("-o") + 1])
+        if output_template.name.startswith("audio"):
+            audio_attempts += 1
+            if audio_attempts == 1:
+                return FakePopen(
+                    stderr_lines=[
+                        "ERROR: HTTP Error 403: Forbidden while downloading fragment 1"
+                    ],
+                    returncode=1,
+                )
+            (output_template.parent / "audio.m4a").write_bytes(b"audio")
+        else:
+            (output_template.parent / "video.mp4").write_bytes(b"video")
+        return FakePopen()
+
+    try:
+        service = YoutubeDownloadService(session=db_test)
+        with patch("fast_domain.ytdlp.client.subprocess.Popen", side_effect=fake_popen):
+            result = service.download_assets(asset_ids=[youtube.asset_item_id])[0]
+    finally:
+        cache.reset_info_caches()
+
+    assert result.status == "downloaded"
+    assert audio_attempts == 2
+    assert provider_calls == 1

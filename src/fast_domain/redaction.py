@@ -92,6 +92,19 @@ def redact_url_userinfo(
     return _URL_AUTHORITY_PATTERN.sub(redact_authority, text)
 
 
+def redact_proxy_url(url: str) -> str:
+    """Strip any userinfo from a proxy URL so it is safe to log."""
+    redacted = redact_url_userinfo(url, replacement="***", preserve_username=False)
+    if redacted != url:
+        return redacted
+    _, separator, after_last_at = url.rpartition("@")
+    if not separator:
+        return url
+    scheme, scheme_separator, _ = url.partition("://")
+    prefix = f"{scheme}{scheme_separator}" if scheme_separator else ""
+    return f"{prefix}***@{after_last_at}"
+
+
 def get_secret_key_pattern(secret_key_pattern: str | None = None) -> str:
     """Return the configured sensitive-key pattern, falling back to the default."""
     if secret_key_pattern:

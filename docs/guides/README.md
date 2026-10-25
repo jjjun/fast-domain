@@ -73,6 +73,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Upload Field Resolution](./assets/upload_field_resolution.md)
 - [Balanced Fetch Guide](./assets/balanced_fetch_guide.md)
 - [YouTube Thumbnail Client Guide](./assets/youtube_thumbnail_client_guide.md)
+- [yt-dlp Execution Layer](./ytdlp/README.md)
 - [Assets Testing](./testing/assets_testing.md)
 
 ### auth を触るとき

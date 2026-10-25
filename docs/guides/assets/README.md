@@ -14,7 +14,8 @@ This guide is the entry point for the current implementation.
 - Asset visibility policy for media delivery
 - Asset-aware media delivery endpoint
 - Optional project-side cleanup hooks for delete and purge
-- Optional YouTube media download task using `yt-dlp`
+- Optional YouTube media download task and lifecycle; `yt-dlp` execution itself
+  lives in `fast_domain.ytdlp` (see [yt-dlp Execution Layer](../ytdlp/README.md))
 - Egress policy for server-side asset fetches: direct by default, optionally
   through a forward proxy via `config.egress.profiles["assets"]`. Ambient
   `HTTP_PROXY` / `HTTPS_PROXY` do not apply to guarded fetches. See
@@ -525,7 +526,7 @@ behavior.
 - Models: `src/fast_domain/assets/models/`
 - Schemas: `src/fast_domain/assets/schemas/asset_item.py`
 - Strategies: `src/fast_domain/assets/strategies/`
-- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `youtube_download_errors.py` for yt-dlp failure classification and error sanitization, `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch, `asset_job_log_service.py` for the per-asset job history writer, and `asset_verification_dispatcher.py` for `AssetVerificationDispatcher`, which enqueues the `verify_asset_job` ARQ job after audio/video creation)
+- Services: `src/fast_domain/assets/services/` (including `asset_image_subresource_service.py` for thumbnail/screenshot upload and delete transactions, `asset_media_access.py` for media visibility policy, `ytdlp_runtime.py` for the adapter that builds `fast_domain.ytdlp` clients and the PO Token readiness gate from assets config, `thumbnail_fetch_client.py` for the YouTube thumbnail HTTP fetch, `asset_job_log_service.py` for the per-asset job history writer, and `asset_verification_dispatcher.py` for `AssetVerificationDispatcher`, which enqueues the `verify_asset_job` ARQ job after audio/video creation)
 - Observability helpers: `src/fast_domain/assets/observability.py` (`is_valid_http_url`, `normalize_observed_urls`, `live_asset_source_urls`, `determine_thumbnail_status`, `refresh_thumbnail_observability`)
 - Cleanup registry: `src/fast_domain/assets/cleanup.py`
 

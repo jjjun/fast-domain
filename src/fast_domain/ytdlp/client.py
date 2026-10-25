@@ -15,37 +15,29 @@ import queue
 import subprocess
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from time import monotonic
 
 import psutil
 
-from fast_domain.assets.models.asset_item_youtube import (
-    AssetItemYoutubeModel,
-    YoutubeDownloadMode,
-)
-from fast_domain.assets.services.youtube_download_errors import (
-    YoutubeDownloadError,
-    YoutubeDownloadFailureKind,
-    classify_youtube_download_failure,
-    sanitize_download_error,
-)
-from fast_domain.assets.strategies.youtube_strategy import YoutubeStrategy
-from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
-from fast_domain.egress.policy import resolve_profile
-from fast_domain.egress.proxy import resolve_egress_proxy
-from fast_domain.egress.subprocess_env import build_subprocess_egress_env
-from fast_domain.info.runtime_tools import collect_po_token_provider_info
-from fast_domain.invoke.subprocess_runner import (
+from fast_domain.process_control import (
     ProcessIdentity,
     capture_process_identity,
     close_process_identity,
     get_subprocess_process_group_kwargs,
     kill_process_group,
 )
+from fast_domain.ytdlp.errors import (
+    DownloadError,
+    DownloadFailureKind,
+    classify_download_failure,
+    sanitize_download_error,
+)
+from fast_domain.ytdlp.settings import ProxySpec, YtdlpSettings
+from fast_domain.ytdlp.video_id import canonical_youtube_url, is_valid_video_id
 
 logger = logging.getLogger(__name__)
 _PROXY_CREDENTIAL_WARNING_LOCK = threading.Lock()
@@ -80,8 +72,17 @@ _STDERR_LINES_MAXLEN = 2000
 _OUTPUT_LINE_MAX_LENGTH = 4096
 
 
+class DownloadMode(str, Enum):
+    """Which streams a download produces."""
+
+    NORMAL = "normal"
+    AUDIO_ONLY = "audio_only"
+    VIDEO_ONLY = "video_only"
+    SPLIT_AV = "split_av"
+
+
 @dataclass
-class YoutubeDownloadClientResult:
+class DownloadResult:
     """Absolute paths produced by a download client."""
 
     download_path: Path | None = None
@@ -90,62 +91,74 @@ class YoutubeDownloadClientResult:
     format_selectors: dict[str, str] = field(default_factory=dict)
 
 
-class YoutubeDlpDownloadClient:
-    """Small wrapper around the yt-dlp executable."""
+class YtdlpClient:
+    """Small wrapper around the yt-dlp executable.
+
+    The caller supplies everything environmental: the settings, the resolved
+    proxy and the child environment. The client reads no global configuration.
+    """
+
+    def __init__(
+        self,
+        settings: YtdlpSettings,
+        *,
+        proxy: ProxySpec | None,
+        subprocess_env: Mapping[str, str],
+    ):
+        self._settings = settings
+        self._proxy = proxy
+        self._subprocess_env = dict(subprocess_env)
 
     def download(
         self,
-        youtube: AssetItemYoutubeModel,
+        video_id: str,
         *,
-        mode: YoutubeDownloadMode,
+        mode: DownloadMode,
         output_dir: Path,
         on_progress: Callable[[float, str], None] | None = None,
-    ) -> YoutubeDownloadClientResult:
-        video_id = youtube.video_id
-        if not YoutubeStrategy.is_valid_video_id(video_id):
+    ) -> DownloadResult:
+        if not is_valid_video_id(video_id):
             raise ValueError("A valid YouTube video ID is required for download")
         output_dir.mkdir(parents=True, exist_ok=True)
-        cfg = fast_domain_config.assets
-        if cfg.youtube_download_po_token_provider_enabled:
-            _require_po_token_provider_ready()
-        if mode == YoutubeDownloadMode.NORMAL:
+        settings = self._settings
+        if mode == DownloadMode.NORMAL:
             download_path, format_selector = self._run_single(
                 video_id,
                 temp_dir=output_dir,
                 prefix="download",
-                format_selector=cfg.youtube_download_normal_format,
-                fallback_format=cfg.youtube_download_fallback_format,
+                format_selector=settings.normal_format,
+                fallback_format=settings.fallback_format,
                 merge=True,
                 stage="media",
                 on_progress=on_progress,
             )
-            return YoutubeDownloadClientResult(
+            return DownloadResult(
                 download_path=download_path,
                 format_selectors={"download": format_selector},
             )
-        if mode == YoutubeDownloadMode.AUDIO_ONLY:
+        if mode == DownloadMode.AUDIO_ONLY:
             audio_path, format_selector = self._run_audio(
                 video_id, temp_dir=output_dir, on_progress=on_progress
             )
-            return YoutubeDownloadClientResult(
+            return DownloadResult(
                 audio_path=audio_path,
                 format_selectors={"audio": format_selector},
             )
-        if mode == YoutubeDownloadMode.VIDEO_ONLY:
+        if mode == DownloadMode.VIDEO_ONLY:
             video_path, format_selector = self._run_single(
                 video_id,
                 temp_dir=output_dir,
                 prefix="video",
-                format_selector=cfg.youtube_download_video_format,
+                format_selector=settings.video_format,
                 merge=False,
                 stage="video",
                 on_progress=on_progress,
             )
-            return YoutubeDownloadClientResult(
+            return DownloadResult(
                 video_path=video_path,
                 format_selectors={"video": format_selector},
             )
-        if mode == YoutubeDownloadMode.SPLIT_AV:
+        if mode == DownloadMode.SPLIT_AV:
             audio_path, audio_format_selector = self._run_audio(
                 video_id, temp_dir=output_dir, on_progress=on_progress
             )
@@ -153,12 +166,12 @@ class YoutubeDlpDownloadClient:
                 video_id,
                 temp_dir=output_dir,
                 prefix="video",
-                format_selector=cfg.youtube_download_video_format,
+                format_selector=settings.video_format,
                 merge=False,
                 stage="video",
                 on_progress=on_progress,
             )
-            return YoutubeDownloadClientResult(
+            return DownloadResult(
                 audio_path=audio_path,
                 video_path=video_path,
                 format_selectors={
@@ -175,15 +188,15 @@ class YoutubeDlpDownloadClient:
         temp_dir: Path,
         on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[Path, str]:
-        cfg = fast_domain_config.assets
+        settings = self._settings
         return self._run_with_fallback(
             video_id,
             temp_dir=temp_dir,
             prefix="audio",
-            format_selector=cfg.youtube_download_audio_format,
-            fallback_format=cfg.youtube_download_fallback_format,
+            format_selector=settings.audio_format,
+            fallback_format=settings.fallback_format,
             output_template=str(temp_dir / "audio.%(ext)s"),
-            extra_args=["-x", "--audio-format", cfg.youtube_download_audio_ext],
+            extra_args=["-x", "--audio-format", settings.audio_ext],
             stage="audio",
             on_progress=on_progress,
         )
@@ -200,10 +213,10 @@ class YoutubeDlpDownloadClient:
         stage: str = "media",
         on_progress: Callable[[float, str], None] | None = None,
     ) -> tuple[Path, str]:
-        cfg = fast_domain_config.assets
+        settings = self._settings
         extra_args: list[str] = []
-        if merge and cfg.youtube_download_container:
-            extra_args.extend(["--merge-output-format", cfg.youtube_download_container])
+        if merge and settings.container:
+            extra_args.extend(["--merge-output-format", settings.container])
         return self._run_with_fallback(
             video_id,
             temp_dir=temp_dir,
@@ -246,13 +259,13 @@ class YoutubeDlpDownloadClient:
 
         try:
             return run(format_selector), format_selector
-        except YoutubeDownloadError as exc:
+        except DownloadError as exc:
             if (
                 fallback_format is None
                 or exc.kind
                 not in {
-                    YoutubeDownloadFailureKind.GVS_FORBIDDEN,
-                    YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE,
+                    DownloadFailureKind.GVS_FORBIDDEN,
+                    DownloadFailureKind.FORMAT_UNAVAILABLE,
                 }
             ):
                 raise
@@ -265,31 +278,31 @@ class YoutubeDlpDownloadClient:
             if path.is_file():
                 path.unlink()
 
-    @staticmethod
     def _build_ytdlp_command(
+        self,
         video_id: str,
         *,
         format_selector: str,
         output_template: str,
         extra_args: list[str] | None = None,
     ) -> list[str]:
-        if not YoutubeStrategy.is_valid_video_id(video_id):
+        if not is_valid_video_id(video_id):
             raise ValueError("A valid YouTube video ID is required for download")
 
-        cfg = fast_domain_config.assets
+        settings = self._settings
         command = [
-            cfg.youtube_download_ytdlp_binary,
+            settings.ytdlp_binary,
             "--ignore-config",
             "--no-playlist",
             "--use-extractors",
             "youtube",
         ]
-        resolved_proxy = resolve_egress_proxy(resolve_profile(EGRESS_PROFILE_ASSETS))
-        if resolved_proxy is not None:
-            if resolved_proxy.username is None:
-                command.extend(["--proxy", resolved_proxy.server])
-            else:
+        proxy = self._proxy
+        if proxy is not None and proxy.server is not None:
+            if proxy.has_credentials:
                 _warn_proxy_credentials_once()
+            else:
+                command.extend(["--proxy", proxy.server])
         command.extend(
             [
                 "-f",
@@ -302,32 +315,32 @@ class YoutubeDlpDownloadClient:
                 PROGRESS_TEMPLATE_ARG,
             ]
         )
-        command.extend(["--js-runtimes", cfg.youtube_download_js_runtime])
-        if cfg.youtube_download_po_token_provider_enabled:
+        command.extend(["--js-runtimes", settings.js_runtime])
+        if settings.po_token_provider_enabled:
             command.extend(
                 [
                     "--extractor-args",
                     "youtube:player_client=mweb",
                     "--extractor-args",
                     "youtubepot-bgutilhttp:base_url="
-                    + cfg.youtube_download_po_token_provider_base_url,
+                    + settings.po_token_provider_base_url,
                 ]
             )
-        max_size = cfg.youtube_download_max_file_size_bytes
+        max_size = settings.max_file_size_bytes
         if max_size is not None:
             command.extend(["--max-filesize", str(max_size)])
-        max_duration = cfg.youtube_download_max_duration_seconds
+        max_duration = settings.max_duration_seconds
         if max_duration is not None:
             # `--break-match-filters` (rather than the non-breaking
             # `--match-filter`) is required here: a plain match-filter skip is
             # not an error, so yt-dlp would exit 0 with no output file and
-            # `classify_youtube_download_failure` would never run, leaving the
+            # `classify_download_failure` would never run, leaving the
             # row to retry forever instead of being disabled (fast-domain#349).
             command.extend(["--break-match-filters", f"duration < {max_duration}"])
-        if not cfg.youtube_download_allow_live_streams:
+        if not settings.allow_live_streams:
             command.extend(["--break-match-filters", "!is_live & !was_live"])
         command.extend(extra_args or [])
-        command.extend(["--", YoutubeStrategy.canonical_youtube_url(video_id)])
+        command.extend(["--", canonical_youtube_url(video_id)])
         return command
 
     def _run_and_find_output(
@@ -339,7 +352,7 @@ class YoutubeDlpDownloadClient:
         stage: str = "media",
         on_progress: Callable[[float, str], None] | None = None,
     ) -> Path:
-        cfg = fast_domain_config.assets
+        settings = self._settings
         try:
             process = subprocess.Popen(
                 command,
@@ -348,12 +361,12 @@ class YoutubeDlpDownloadClient:
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
-                env=build_subprocess_egress_env(EGRESS_PROFILE_ASSETS),
+                env=self._subprocess_env,
                 **get_subprocess_process_group_kwargs(),
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
-                f"yt-dlp binary not found: {cfg.youtube_download_ytdlp_binary}"
+                f"yt-dlp binary not found: {settings.ytdlp_binary}"
             ) from exc
         process_identity = capture_process_identity(process)
 
@@ -372,7 +385,7 @@ class YoutubeDlpDownloadClient:
         stdout_thread.start()
         stderr_thread.start()
 
-        deadline = monotonic() + cfg.youtube_download_timeout_seconds
+        deadline = monotonic() + settings.timeout_seconds
         timed_out = False
         on_progress_error_logged = False
         returncode: int | None = None
@@ -437,9 +450,9 @@ class YoutubeDlpDownloadClient:
                 "\n".join(part for part in (stderr_output, combined_stdout) if part),
                 max_length=None,
             )
-            raise YoutubeDownloadError(
+            raise DownloadError(
                 error_text,
-                kind=classify_youtube_download_failure(classified_output),
+                kind=classify_download_failure(classified_output),
             )
 
         candidates = [
@@ -557,16 +570,3 @@ def _parse_progress_percent(line: str) -> float | None:
 
 def _clamp_percent(value: float) -> float:
     return max(0.0, min(100.0, value))
-
-
-def _require_po_token_provider_ready() -> None:
-    tools = collect_po_token_provider_info()
-    unavailable = [
-        tool.name
-        for tool in tools
-        if tool.name.startswith("bgutil-ytdlp-pot-provider") and tool.status != "ok"
-    ]
-    if unavailable:
-        raise RuntimeError(
-            "PO Token support is enabled but unavailable: " + ", ".join(unavailable)
-        )

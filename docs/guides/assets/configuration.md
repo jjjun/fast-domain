@@ -251,6 +251,15 @@ AssetConfig(
 `youtube_download_container`
 : Container passed to `yt-dlp --merge-output-format` for normal downloads. Set to `None` to omit this option.
 
+The `youtube_download_*` keys above (except `youtube_download_enabled`) are the
+complete input of the yt-dlp execution layer. Their names, `FAST_DOMAIN_YOUTUBE_*`
+env overrides and consumer config hooks are unchanged. At call time
+`fast_domain.assets.config.build_ytdlp_settings(config.assets)` maps each key onto
+the matching field of `fast_domain.ytdlp.YtdlpSettings` (the key without its
+`youtube_download_` prefix), so a runtime change to `config.assets` applies to the
+next download and the next `/info` probe. See
+[yt-dlp Execution Layer](../ytdlp/README.md).
+
 `authenticated_media_cache_control`
 : Cache-Control value for authenticated and admin generic asset media. The default
   `private, no-store` preserves the existing privacy policy. `private, no-cache`

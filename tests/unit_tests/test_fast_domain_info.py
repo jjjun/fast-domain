@@ -26,6 +26,7 @@ from fast_domain.info.models import (
     RuntimeToolInfo,
     YoutubeDownloadInfo,
 )
+from fast_domain.ytdlp.probe import ToolStatus
 
 pytestmark = pytest.mark.usefixtures("clear_info_service_caches")
 
@@ -223,18 +224,19 @@ def test_display_info_as_json(monkeypatch, capsys):
 
 def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import runtime_tools, service
+    from fast_domain.info import service
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", False)
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "missing-yt-dlp")
     monkeypatch.setattr(config.assets, "youtube_download_ffmpeg_binary", "missing-ffmpeg")
     monkeypatch.setattr(config.assets, "youtube_download_ffprobe_binary", "missing-ffprobe")
 
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: None)
+    monkeypatch.setattr(probe.shutil, "which", lambda _binary: None)
     monkeypatch.setattr(
-        runtime_tools,
+        probe,
         "version",
-        lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        lambda _name: (_ for _ in ()).throw(probe.PackageNotFoundError),
     )
 
     info = service.collect_youtube_download_info()
@@ -254,7 +256,8 @@ def test_collect_youtube_download_info_reports_disabled_and_missing_tools(monkey
 
 def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import runtime_tools, service
+    from fast_domain.info import service
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(config.assets, "youtube_download_ytdlp_binary", "yt-dlp")
@@ -283,9 +286,9 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
             stderr="",
         )
 
-    monkeypatch.setattr(runtime_tools.shutil, "which", fake_which)
-    monkeypatch.setattr(runtime_tools.subprocess, "run", fake_run)
-    monkeypatch.setattr(runtime_tools, "version", lambda name: "2026.07.04")
+    monkeypatch.setattr(probe.shutil, "which", fake_which)
+    monkeypatch.setattr(probe.subprocess, "run", fake_run)
+    monkeypatch.setattr(probe, "version", lambda name: "2026.07.04")
 
     info = service.collect_youtube_download_info()
 
@@ -316,15 +319,16 @@ def test_collect_youtube_download_info_reports_ok_when_tools_run(monkeypatch):
 
 def test_collect_youtube_download_info_reports_missing_ejs_solver(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import runtime_tools, service
+    from fast_domain.info import service
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
 
     monkeypatch.setattr(
-        runtime_tools.shutil, "which", lambda binary: f"/usr/bin/{binary}"
+        probe.shutil, "which", lambda binary: f"/usr/bin/{binary}"
     )
     monkeypatch.setattr(
-        runtime_tools.subprocess,
+        probe.subprocess,
         "run",
         lambda command, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -339,9 +343,9 @@ def test_collect_youtube_download_info_reports_missing_ejs_solver(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        runtime_tools,
+        probe,
         "version",
-        lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        lambda _name: (_ for _ in ()).throw(probe.PackageNotFoundError),
     )
 
     info = service.collect_youtube_download_info()
@@ -354,7 +358,8 @@ def test_collect_youtube_download_info_reports_missing_ejs_solver(monkeypatch):
 
 def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import runtime_tools, service
+    from fast_domain.info import service
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(config.assets, "youtube_download_js_runtime", "node:/opt/node/bin/node")
@@ -364,9 +369,9 @@ def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
         resolved_binaries.append(binary)
         return binary
 
-    monkeypatch.setattr(runtime_tools.shutil, "which", fake_which)
+    monkeypatch.setattr(probe.shutil, "which", fake_which)
     monkeypatch.setattr(
-        runtime_tools.subprocess,
+        probe.subprocess,
         "run",
         lambda command, **_kwargs: SimpleNamespace(
             returncode=0,
@@ -380,7 +385,7 @@ def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
             stderr="",
         ),
     )
-    monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+    monkeypatch.setattr(probe, "version", lambda _name: "2026.07.04")
 
     info = service.collect_youtube_download_info()
 
@@ -392,7 +397,8 @@ def test_collect_youtube_download_info_resolves_explicit_node_path(monkeypatch):
 
 def test_collect_youtube_download_info_reuses_cached_result(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import runtime_tools, service
+    from fast_domain.info import service
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     probe_calls = 0
@@ -400,7 +406,7 @@ def test_collect_youtube_download_info_reuses_cached_result(monkeypatch):
     def fake_probe(**kwargs):
         nonlocal probe_calls
         probe_calls += 1
-        return RuntimeToolInfo(
+        return ToolStatus(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
             resolved_path="/usr/bin/tool",
@@ -408,8 +414,8 @@ def test_collect_youtube_download_info_reuses_cached_result(monkeypatch):
             status="ok",
         )
 
-    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", fake_probe)
-    monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+    monkeypatch.setattr(probe, "probe_tool", fake_probe)
+    monkeypatch.setattr(probe, "version", lambda _name: "2026.07.04")
 
     first = service.collect_youtube_download_info()
     second = service.collect_youtube_download_info()
@@ -420,7 +426,8 @@ def test_collect_youtube_download_info_reuses_cached_result(monkeypatch):
 
 def test_collect_asset_info_sync_bypasses_youtube_download_info_cache(monkeypatch):
     from fast_domain.config import config
-    from fast_domain.info import collectors, runtime_tools
+    from fast_domain.info import collectors
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     probe_calls = 0
@@ -428,7 +435,7 @@ def test_collect_asset_info_sync_bypasses_youtube_download_info_cache(monkeypatc
     def fake_probe(**kwargs):
         nonlocal probe_calls
         probe_calls += 1
-        return RuntimeToolInfo(
+        return ToolStatus(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
             resolved_path="/usr/bin/tool",
@@ -436,8 +443,8 @@ def test_collect_asset_info_sync_bypasses_youtube_download_info_cache(monkeypatc
             status="ok",
         )
 
-    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", fake_probe)
-    monkeypatch.setattr(runtime_tools, "version", lambda _name: "2026.07.04")
+    monkeypatch.setattr(probe, "probe_tool", fake_probe)
+    monkeypatch.setattr(probe, "version", lambda _name: "2026.07.04")
     monkeypatch.setattr(
         collectors, "_collect_directory_stats", lambda _path_str: (0, 0)
     )
@@ -451,12 +458,13 @@ def test_collect_asset_info_sync_bypasses_youtube_download_info_cache(monkeypatc
 async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(monkeypatch):
     from fast_domain.config import config
     from fast_domain.info import runtime_tools
+    from fast_domain.ytdlp import probe
 
     monkeypatch.setattr(config.assets, "youtube_download_enabled", True)
     monkeypatch.setattr(
-        runtime_tools,
-        "_collect_runtime_tool_info",
-        lambda **kwargs: RuntimeToolInfo(
+        probe,
+        "probe_tool",
+        lambda **kwargs: ToolStatus(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
             resolved_path="/usr/bin/tool",
@@ -465,9 +473,9 @@ async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(mo
         ),
     )
     monkeypatch.setattr(
-        runtime_tools,
+        probe,
         "version",
-        lambda _name: (_ for _ in ()).throw(runtime_tools.PackageNotFoundError),
+        lambda _name: (_ for _ in ()).throw(probe.PackageNotFoundError),
     )
 
     info = await runtime_tools.collect_youtube_download_info_async()
@@ -475,211 +483,6 @@ async def test_collect_youtube_download_info_async_reports_missing_ejs_solver(mo
     assert info.status == "unavailable"
     assert info.tools[-1].name == "yt-dlp-ejs"
     assert info.tools[-1].status == "missing"
-
-
-def test_collect_runtime_tool_info_reports_project_environment(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(
-        runtime_tools.shutil,
-        "which",
-        lambda _binary: "C:/project/.venv/Scripts/tool.exe",
-    )
-    monkeypatch.setattr(runtime_tools.sys, "prefix", "C:/project/.venv")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="1.0", stderr=""),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(name="tool", configured_binary="tool")
-
-    assert info.in_project_env is True
-
-
-def test_collect_runtime_tool_info_reports_version_below_supported_floor(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout="ffmpeg version 5.1.6",
-            stderr="",
-        ),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(
-        name="ffmpeg",
-        configured_binary="ffmpeg",
-        minimum_version=(6, 1, 1),
-    )
-
-    assert info.available is True
-    assert info.status == "below_minimum_version"
-    assert info.minimum_version == "6.1.1"
-    assert info.version == "ffmpeg version 5.1.6"
-    assert info.normalized_version == "5.1.6"
-
-
-@pytest.mark.parametrize(
-    ("output", "expected_status"),
-    [
-        ("ffmpeg version 8.1-essentials_build-www.gyan.dev", "ok"),
-        ("ffmpeg version 6.1.1-3ubuntu5", "ok"),
-        ("ffmpeg version 6.1.0-3ubuntu5", "below_minimum_version"),
-        ("ffmpeg version N-113306-g1f2e3d4", "unknown_version"),
-    ],
-)
-def test_collect_runtime_tool_info_enforces_declared_ffmpeg_floor(
-    monkeypatch, output, expected_status
-):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout=output,
-            stderr="",
-        ),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(
-        name="ffmpeg",
-        configured_binary="ffmpeg",
-        minimum_version=runtime_tools.FFMPEG_MINIMUM_VERSION,
-    )
-
-    assert runtime_tools.FFMPEG_MINIMUM_VERSION == (6, 1, 1)
-    assert info.status == expected_status
-    assert info.minimum_version == "6.1.1"
-
-
-@pytest.mark.parametrize(
-    ("output", "expected"),
-    [
-        ("ffmpeg version 8.1-essentials_build-www.gyan.dev", (8, 1)),
-        ("ffmpeg version 6.1.1-3ubuntu5", (6, 1, 1)),
-        ("ffmpeg version n4.4.2-0ubuntu0.22.04.1", (4, 4, 2)),
-        ("ffmpeg version N-113306-g1f2e3d4", None),
-    ],
-)
-def test_version_from_output_parses_ffmpeg_version_formats(output, expected):
-    from fast_domain.info import runtime_tools
-
-    assert runtime_tools._version_from_output(output, name="ffmpeg") == expected
-
-
-def test_collect_runtime_tool_info_reports_unknown_version(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/ffmpeg")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout="ffmpeg version N-113306-g1f2e3d4",
-            stderr="",
-        ),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(
-        name="ffmpeg",
-        configured_binary="ffmpeg",
-        minimum_version=(6, 1, 1),
-    )
-
-    assert info.available is True
-    assert info.status == "unknown_version"
-    assert info.minimum_version == "6.1.1"
-    assert info.version == "ffmpeg version N-113306-g1f2e3d4"
-    assert info.normalized_version is None
-    assert "cannot verify" in info.error
-
-
-@pytest.mark.parametrize(
-    ("output", "expected"),
-    [
-        (
-            "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
-            "6.1.1",
-        ),
-        ("ffmpeg version n4.4.2-0ubuntu0.22.04.1", "4.4.2"),
-        ("ffprobe version n6.1.1-3ubuntu5", "6.1.1"),
-    ],
-)
-def test_collect_runtime_tool_info_normalizes_supported_versions(
-    monkeypatch, output, expected
-):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/tool")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout=output,
-            stderr="",
-        ),
-    )
-
-    name = output.split()[0]
-    info = runtime_tools._collect_runtime_tool_info(name=name, configured_binary=name)
-
-    assert info.version == output
-    assert info.normalized_version == expected
-
-
-def test_collect_runtime_tool_info_preserves_zero_padded_ytdlp_version(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout="2026.07.04",
-            stderr="",
-        ),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(
-        name="yt-dlp", configured_binary="yt-dlp"
-    )
-
-    assert info.version == "2026.07.04"
-    assert info.normalized_version == "2026.07.04"
-
-
-def test_collect_runtime_tool_info_normalizes_anchored_ytdlp_version(monkeypatch):
-    from fast_domain.info import runtime_tools
-
-    output = "yt-dlp version 2026.07.04"
-    monkeypatch.setattr(runtime_tools.shutil, "which", lambda _binary: "/usr/bin/yt-dlp")
-    monkeypatch.setattr(
-        runtime_tools.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0,
-            stdout=output,
-            stderr="",
-        ),
-    )
-
-    info = runtime_tools._collect_runtime_tool_info(
-        name="yt-dlp", configured_binary="yt-dlp"
-    )
-
-    assert info.version == output
-    assert info.normalized_version == "2026.07.04"
 
 
 def test_collect_file_descriptor_info_counts_connections(monkeypatch):
@@ -1166,6 +969,7 @@ async def test_collect_runtime_info_refreshes_response_cache_after_ttl(monkeypat
 
 async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
     from fast_domain.info import runtime_tools
+    from fast_domain.ytdlp import probe
 
     event_loop_thread = threading.get_ident()
     probe_threads = []
@@ -1173,7 +977,7 @@ async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
     def delayed_probe(**kwargs):
         probe_threads.append(threading.get_ident())
         time.sleep(0.05)
-        return RuntimeToolInfo(
+        return ToolStatus(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
             resolved_path=None,
@@ -1181,7 +985,7 @@ async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
             status="missing",
         )
 
-    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", delayed_probe)
+    monkeypatch.setattr(probe, "probe_tool", delayed_probe)
 
     heartbeat = False
 
@@ -1199,6 +1003,7 @@ async def test_youtube_tool_probes_do_not_block_event_loop(monkeypatch):
 
 async def test_youtube_tool_probes_run_concurrently(monkeypatch):
     from fast_domain.info import runtime_tools
+    from fast_domain.ytdlp import probe
 
     probe_barrier = threading.Barrier(2)
     concurrent_probes = 0
@@ -1213,7 +1018,7 @@ async def test_youtube_tool_probes_run_concurrently(monkeypatch):
         else:
             with concurrent_probes_lock:
                 concurrent_probes += 1
-        return RuntimeToolInfo(
+        return ToolStatus(
             name=kwargs["name"],
             configured_binary=kwargs["configured_binary"],
             resolved_path=None,
@@ -1221,7 +1026,7 @@ async def test_youtube_tool_probes_run_concurrently(monkeypatch):
             status="missing",
         )
 
-    monkeypatch.setattr(runtime_tools, "_collect_runtime_tool_info", delayed_probe)
+    monkeypatch.setattr(probe, "probe_tool", delayed_probe)
 
     await runtime_tools.collect_youtube_download_info_async()
 

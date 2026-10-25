@@ -267,7 +267,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: request-derived values は shell/code injection を起こさず、child environment に不要な secret を渡さない。外部 tool は timeout、output/response size、proxy、credentials の扱いを持つ。
 - 対象面: invoke runner、yt-dlp/ffmpeg/Node、E2E CLI scripts。
-- 根拠: `docs/guides/invoke/README.md`、`docs/guides/egress.md`、`src/fast_domain/invoke/subprocess_runner.py`、`src/fast_domain/egress/subprocess_env.py`、`src/fast_domain/scripts/`、`tests/unit_tests/invoke/test_subprocess_runner.py`。
+- 根拠: `docs/guides/invoke/README.md`、`docs/guides/egress.md`、`src/fast_domain/invoke/subprocess_runner.py`、`src/fast_domain/process_control.py`、`src/fast_domain/ytdlp/client.py`、`src/fast_domain/egress/subprocess_env.py`、`src/fast_domain/scripts/`、`tests/unit_tests/invoke/test_subprocess_runner.py`。
 - 確認方法: argv boundary、option injection、shell quoting、env allowlist、timeouts/kill behavior、captured output cap、credentials in args/logs を追う。E2E scripts は network と subprocess を使う tool として別評価する。
 - 結果: `未確認` / 証拠: —
 

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from basekit.discovery import normalize_paths
 
+from fast_domain.ytdlp.settings import YtdlpSettings
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
@@ -117,3 +119,26 @@ class AssetConfig:
 
     def get_task_packages(self) -> list[str]:
         return normalize_paths(self.task_packages)
+
+
+def build_ytdlp_settings(assets_config: AssetConfig) -> YtdlpSettings:
+    """Map the `youtube_download_*` keys onto the yt-dlp layer's settings."""
+    return YtdlpSettings(
+        ytdlp_binary=assets_config.youtube_download_ytdlp_binary,
+        js_runtime=assets_config.youtube_download_js_runtime,
+        po_token_provider_enabled=assets_config.youtube_download_po_token_provider_enabled,
+        po_token_provider_base_url=assets_config.youtube_download_po_token_provider_base_url,
+        po_token_provider_version=assets_config.youtube_download_po_token_provider_version,
+        ffmpeg_binary=assets_config.youtube_download_ffmpeg_binary,
+        ffprobe_binary=assets_config.youtube_download_ffprobe_binary,
+        timeout_seconds=assets_config.youtube_download_timeout_seconds,
+        max_file_size_bytes=assets_config.youtube_download_max_file_size_bytes,
+        max_duration_seconds=assets_config.youtube_download_max_duration_seconds,
+        allow_live_streams=assets_config.youtube_download_allow_live_streams,
+        normal_format=assets_config.youtube_download_normal_format,
+        audio_format=assets_config.youtube_download_audio_format,
+        video_format=assets_config.youtube_download_video_format,
+        fallback_format=assets_config.youtube_download_fallback_format,
+        audio_ext=assets_config.youtube_download_audio_ext,
+        container=assets_config.youtube_download_container,
+    )

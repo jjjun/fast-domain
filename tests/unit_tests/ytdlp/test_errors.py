@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from fast_domain.assets.services.youtube_download_errors import (
-    YoutubeDownloadFailureKind,
-    classify_youtube_download_failure,
+from fast_domain.ytdlp.errors import (
+    DownloadFailureKind,
+    classify_download_failure,
     sanitize_download_error,
 )
 
@@ -12,46 +12,46 @@ from fast_domain.assets.services.youtube_download_errors import (
 @pytest.mark.parametrize(
     ("error", "expected_kind"),
     [
-        ("ERROR: HTTP Error 429: Too Many Requests", YoutubeDownloadFailureKind.RATE_LIMITED),
+        ("ERROR: HTTP Error 429: Too Many Requests", DownloadFailureKind.RATE_LIMITED),
         (
             "ERROR: Sign in to confirm you're not a bot",
-            YoutubeDownloadFailureKind.BOT_CHECK,
+            DownloadFailureKind.BOT_CHECK,
         ),
         (
             "[download] Got error: HTTP Error 403: Forbidden while downloading fragment 1",
-            YoutubeDownloadFailureKind.GVS_FORBIDDEN,
+            DownloadFailureKind.GVS_FORBIDDEN,
         ),
         (
             "ERROR: Requested format is not available",
-            YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE,
+            DownloadFailureKind.FORMAT_UNAVAILABLE,
         ),
-        ("ERROR: No video formats found", YoutubeDownloadFailureKind.FORMAT_UNAVAILABLE),
-        ("ERROR: Private video", YoutubeDownloadFailureKind.PERMANENT),
-        ("ERROR: Video unavailable", YoutubeDownloadFailureKind.PERMANENT),
-        ("ERROR: This video has been removed", YoutubeDownloadFailureKind.PERMANENT),
-        ("ERROR: This is a members-only video", YoutubeDownloadFailureKind.PERMANENT),
+        ("ERROR: No video formats found", DownloadFailureKind.FORMAT_UNAVAILABLE),
+        ("ERROR: Private video", DownloadFailureKind.PERMANENT),
+        ("ERROR: Video unavailable", DownloadFailureKind.PERMANENT),
+        ("ERROR: This video has been removed", DownloadFailureKind.PERMANENT),
+        ("ERROR: This is a members-only video", DownloadFailureKind.PERMANENT),
         (
             "[info] some title does not pass filter (duration < 600), skipping ..",
-            YoutubeDownloadFailureKind.PERMANENT,
+            DownloadFailureKind.PERMANENT,
         ),
         (
             "ERROR: Sign in to confirm you're not a bot\nERROR: Video unavailable",
-            YoutubeDownloadFailureKind.BOT_CHECK,
+            DownloadFailureKind.BOT_CHECK,
         ),
         (
             "ERROR: HTTP Error 429: Too Many Requests\nERROR: Video unavailable",
-            YoutubeDownloadFailureKind.RATE_LIMITED,
+            DownloadFailureKind.RATE_LIMITED,
         ),
         (
             "[download] Got error: HTTP Error 403: Forbidden while downloading fragment 1\n"
             "ERROR: Private video",
-            YoutubeDownloadFailureKind.PERMANENT,
+            DownloadFailureKind.PERMANENT,
         ),
-        ("ERROR: extractor failed", YoutubeDownloadFailureKind.UNKNOWN),
+        ("ERROR: extractor failed", DownloadFailureKind.UNKNOWN),
     ],
 )
-def test_classify_youtube_download_failure(error, expected_kind):
-    assert classify_youtube_download_failure(error) == expected_kind
+def test_classify_download_failure(error, expected_kind):
+    assert classify_download_failure(error) == expected_kind
 
 
 def test_sanitize_download_error_redacts_proxy_credentials_and_tokens():
@@ -67,7 +67,9 @@ def test_sanitize_download_error_redacts_proxy_credentials_and_tokens():
 
 
 def test_sanitize_download_error_redacts_non_http_credentialed_urls():
-    error = sanitize_download_error("redis://user:hunter2@redis.internal:6379 unreachable")
+    error = sanitize_download_error(
+        "redis://user:hunter2@redis.internal:6379 unreachable"
+    )
 
     assert "hunter2" not in error
     assert "redis://***@redis.internal:6379" in error
@@ -96,3 +98,20 @@ def test_sanitize_download_error_redacts_json_access_token_form():
 
     assert "abcSECRET123" not in error
     assert '"access_token": "***"' in error
+
+
+def test_sanitize_download_error_removes_control_characters_and_truncates():
+    message = "first line\r\nsecond\tline\x00" + ("x" * 3000)
+
+    sanitized = sanitize_download_error(message, max_length=32)
+
+    assert sanitized == "first line second line" + ("x" * 10)
+    assert "\n" not in sanitized
+    assert "\x00" not in sanitized
+
+
+def test_sanitize_download_error_redacts_credentials_when_query_splits_authority():
+    error = sanitize_download_error("failed http://u:p?x@h:80/path now")
+
+    assert "u:p" not in error
+    assert "http://***@h:80/path" in error

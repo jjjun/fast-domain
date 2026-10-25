@@ -24,6 +24,12 @@ Use `tests/unit_tests/assets/` for:
 - serializer output
 - service-layer behavior with mocked repositories and sessions
 - tag service behavior
+- the adapter around `fast_domain.ytdlp` (`test_ytdlp_runtime.py`)
+
+`yt-dlp` command construction, failure classification, video-id parsing and the
+tool probes are tested under `tests/unit_tests/ytdlp/`, not here. Those tests
+build `YtdlpSettings` and `ProxySpec` directly instead of monkeypatching
+`config.assets`; see the [yt-dlp Execution Layer](../ytdlp/README.md#testing).
 
 Unit tests should prefer:
 
@@ -338,3 +344,4 @@ real upload / ffprobe / server checks should remain manual runtime checks.
 - [Basic Testing](./basic_testing.md)
 - [Async Testing](./async_testing.md)
 - [Assets Guide](../assets/README.md)
+- [yt-dlp Execution Layer](../ytdlp/README.md)

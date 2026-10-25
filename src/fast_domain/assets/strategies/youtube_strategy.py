@@ -4,7 +4,6 @@ import asyncio
 import re
 from datetime import timedelta
 from typing import Any, Dict, Optional
-from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -29,6 +28,11 @@ from fast_domain.egress.url_guard import (
     validate_external_redirect_url,
 )
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
+from fast_domain.ytdlp.video_id import (
+    canonical_youtube_url,
+    extract_video_id,
+    is_valid_video_id,
+)
 
 
 class YoutubeStrategy(AssetTypeStrategy):
@@ -172,39 +176,15 @@ class YoutubeStrategy(AssetTypeStrategy):
 
     @staticmethod
     def extract_video_id(url: str) -> Optional[str]:
-        if not url:
-            return None
-
-        parts = urlsplit(url.strip())
-        host = parts.netloc.lower()
-        path = parts.path.rstrip("/")
-
-        if host == "youtu.be":
-            video_id = path.lstrip("/").split("/", 1)[0]
-            return video_id if YoutubeStrategy.is_valid_video_id(video_id) else None
-
-        if host == "youtube.com" or host.endswith(".youtube.com"):
-            if path == "/watch":
-                video_id = (parse_qs(parts.query).get("v") or [""])[0]
-                return video_id if YoutubeStrategy.is_valid_video_id(video_id) else None
-
-            match = re.fullmatch(r"/embed/([a-zA-Z0-9_-]{11})", path)
-            if match:
-                return match.group(1)
-
-            match = re.fullmatch(r"/v/([a-zA-Z0-9_-]{11})", path)
-            if match:
-                return match.group(1)
-
-        return None
+        return extract_video_id(url)
 
     @staticmethod
     def is_valid_video_id(video_id: str) -> bool:
-        return bool(re.fullmatch(r"[a-zA-Z0-9_-]{11}", video_id or ""))
+        return is_valid_video_id(video_id)
 
     @staticmethod
     def canonical_youtube_url(video_id: str) -> str:
-        return f"https://www.youtube.com/watch?v={video_id}"
+        return canonical_youtube_url(video_id)
 
     async def _fetch_from_api_async(self, video_id: str) -> Dict[str, Any]:
         if self.metadata_fetcher is not None:

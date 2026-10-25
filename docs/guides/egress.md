@@ -114,7 +114,8 @@ The child environment omits ambient `NO_PROXY` / `no_proxy` so matching hosts
 cannot bypass the proxy. Every yt-dlp invocation also uses `--ignore-config`, so
 system and user config files cannot set `--proxy` or `--no-proxy` or override
 fast-domain's egress route. Command arguments are not logged, and failure
-diagnostics pass through `sanitize_download_error` to mask proxy credentials.
+diagnostics pass through `fast_domain.ytdlp.errors.sanitize_download_error` to
+mask proxy credentials.
 
 Stored-media ffprobe runs use `-protocol_whitelist file`, a child environment
 without proxy settings, a 30-second timeout, a 4 MiB stdout limit, and a 4 KiB

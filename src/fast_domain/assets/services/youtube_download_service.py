@@ -38,15 +38,6 @@ from fast_domain.assets.services.youtube_download_cleanup import (
     reset_youtube_download_state,
     youtube_download_storage_paths,
 )
-from fast_domain.assets.services.youtube_download_client import (
-    YoutubeDlpDownloadClient,
-    YoutubeDownloadClientResult,
-)
-from fast_domain.assets.services.youtube_download_errors import (
-    YoutubeDownloadError,
-    YoutubeDownloadFailureKind,
-    sanitize_download_error,
-)
 from fast_domain.assets.services.youtube_download_progress import (
     YoutubeDownloadProgressThrottle,
     reset_youtube_download_progress,
@@ -55,8 +46,20 @@ from fast_domain.assets.services.youtube_download_request import (
     mark_youtube_download_failed,
     youtube_download_blocking_state,
 )
+from fast_domain.assets.services.ytdlp_runtime import (
+    build_ytdlp_client,
+    ensure_po_token_provider_ready,
+)
 from fast_domain.config import config as fast_domain_config
 from fast_domain.egress.proxy import ProxyRequiredError
+from fast_domain.ytdlp import (
+    DownloadError,
+    DownloadFailureKind,
+    DownloadMode,
+    DownloadResult,
+    YtdlpClient,
+    sanitize_download_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,13 +122,13 @@ class YoutubeDownloadService:
         self,
         session: Session,
         *,
-        download_client: YoutubeDlpDownloadClient | None = None,
+        download_client: YtdlpClient | None = None,
         upload_root: Path | None = None,
         progress_clock: Callable[[], float] | None = None,
     ):
         self.session = session
         self.asset_repo = SyncAssetItemRepository(AssetItemModel, session=session)
-        self.download_client = download_client or YoutubeDlpDownloadClient()
+        self.download_client = download_client
         self.upload_root = (
             upload_root
             if upload_root is not None
@@ -241,6 +244,14 @@ class YoutubeDownloadService:
 
         try:
             mode = self._normalize_mode(youtube.download_mode)
+            download_client = self.download_client
+            if download_client is None:
+                # Built per download so runtime config and egress changes apply.
+                download_client = build_ytdlp_client()
+                # Probed once per asset download, not once per yt-dlp invocation,
+                # so `split_av` shares one probe (fast-domain#356).
+                if fast_domain_config.assets.youtube_download_po_token_provider_enabled:
+                    ensure_po_token_provider_ready()
             # yt-dlp writes into `<upload_root>/.tmp` instead of the system
             # temp directory so `_store_one`'s `shutil.move` into
             # `<upload_root>/assets/...` is a same-filesystem rename rather
@@ -250,9 +261,9 @@ class YoutubeDownloadService:
             with tempfile.TemporaryDirectory(
                 dir=tmp_root, prefix="fast_domain_ytdlp_", ignore_cleanup_errors=True
             ) as temp_dir_name:
-                client_result = self.download_client.download(
-                    youtube,
-                    mode=mode,
+                client_result = download_client.download(
+                    youtube.video_id,
+                    mode=DownloadMode(mode.value),
                     output_dir=Path(temp_dir_name),
                     on_progress=self._make_progress_writer(youtube),
                 )
@@ -462,8 +473,8 @@ class YoutubeDownloadService:
         source: str = "manual",
     ) -> None:
         permanent = (
-            isinstance(exc, YoutubeDownloadError)
-            and exc.kind == YoutubeDownloadFailureKind.PERMANENT
+            isinstance(exc, DownloadError)
+            and exc.kind == DownloadFailureKind.PERMANENT
         )
         sanitized_error = sanitize_download_error(str(exc))
         mark_youtube_download_failed(
@@ -562,7 +573,7 @@ class YoutubeDownloadService:
     def _store_outputs(
         self,
         youtube: AssetItemYoutubeModel,
-        client_result: YoutubeDownloadClientResult,
+        client_result: DownloadResult,
     ) -> StoredYoutubeDownload:
         download_path, download_size = self._store_one(
             youtube,
