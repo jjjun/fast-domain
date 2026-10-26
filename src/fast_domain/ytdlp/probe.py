@@ -316,6 +316,17 @@ def probe_bgutil_server(settings: YtdlpSettings) -> ToolStatus:
     base_url = settings.po_token_provider_base_url
     display_base_url = redact_proxy_url(base_url)
     expected_version = settings.po_token_provider_version
+    if settings.po_token_provider_base_url_has_userinfo:
+        # The download client refuses this URL, so do not report the server
+        # ready and do not send the credentials anywhere.
+        return ToolStatus(
+            "bgutil-ytdlp-pot-provider-server",
+            display_base_url,
+            None,
+            False,
+            "unavailable",
+            error="Provider base URL must not contain credentials",
+        )
     try:
         response = httpx.get(f"{base_url.rstrip('/')}/ping", timeout=5.0, trust_env=False)
         response.raise_for_status()

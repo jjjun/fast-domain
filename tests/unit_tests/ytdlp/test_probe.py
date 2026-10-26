@@ -397,6 +397,23 @@ def test_bgutil_server_redacts_base_url_userinfo(monkeypatch):
     assert "secret" not in info.configured_binary
 
 
+def test_bgutil_server_refuses_base_url_userinfo_without_sending_a_request(monkeypatch):
+    def fail_get(*_args, **_kwargs):
+        raise AssertionError("the probe must not send the credentials")
+
+    monkeypatch.setattr(probe.httpx, "get", fail_get)
+
+    info = probe_bgutil_server(
+        YtdlpSettings(po_token_provider_base_url="http://user:secret@127.0.0.1:4416")
+    )
+
+    assert info.status == "unavailable"
+    assert not info.available
+    assert info.configured_binary == "http://***@127.0.0.1:4416"
+    assert info.error == "Provider base URL must not contain credentials"
+    assert "secret" not in info.error
+
+
 def test_probe_po_token_provider_reports_plugin_then_server(monkeypatch):
     monkeypatch.setattr(
         probe,

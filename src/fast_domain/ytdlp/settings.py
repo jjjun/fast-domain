@@ -6,7 +6,12 @@ The defaults mirror `AssetConfig.youtube_download_*`;
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+
+# An optional scheme, then authority characters up to an "@": the URL carries userinfo.
+# A scheme-less `user:secret@host` counts too, since the value reaches the argv unparsed.
+_URL_USERINFO_PATTERN = re.compile(r"(?:[A-Za-z][A-Za-z0-9+.-]*://)?[^/?#]*@")
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,15 @@ class YtdlpSettings:
     fallback_format: str | None = None
     audio_ext: str = "m4a"
     container: str | None = "mp4"
+
+    @property
+    def po_token_provider_base_url_has_userinfo(self) -> bool:
+        """Whether the provider base URL carries credentials.
+
+        yt-dlp receives the base URL only as a command-line extractor argument,
+        so a URL with userinfo is rejected rather than passed on.
+        """
+        return _URL_USERINFO_PATTERN.match(self.po_token_provider_base_url) is not None
 
 
 @dataclass(frozen=True)

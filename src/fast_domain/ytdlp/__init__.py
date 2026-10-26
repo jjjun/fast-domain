@@ -16,6 +16,7 @@ from fast_domain.ytdlp.client import (
 from fast_domain.ytdlp.errors import (
     DownloadError,
     DownloadFailureKind,
+    YtdlpConfigurationError,
     classify_download_failure,
     sanitize_download_error,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "ToolStatus",
     "YT_DLP_STALE_VERSION_DAYS",
     "YtdlpClient",
+    "YtdlpConfigurationError",
     "YtdlpSettings",
     "canonical_youtube_url",
     "classify_download_failure",

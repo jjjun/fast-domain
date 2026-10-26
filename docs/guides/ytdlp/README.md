@@ -16,7 +16,7 @@ separate distribution. Origin: fast-domain#565.
 | --- | --- |
 | `settings.py` | `YtdlpSettings` (frozen; fields mirror `AssetConfig.youtube_download_*` without the prefix) and `ProxySpec` |
 | `video_id.py` | `extract_video_id`, `is_valid_video_id`, `canonical_youtube_url` |
-| `errors.py` | `DownloadFailureKind`, `DownloadError`, `classify_download_failure`, `sanitize_download_error` |
+| `errors.py` | `DownloadFailureKind`, `DownloadError`, `YtdlpConfigurationError`, `classify_download_failure`, `sanitize_download_error` |
 | `client.py` | `DownloadMode`, `DownloadResult`, `YtdlpClient`: command construction, the bounded streaming runner, the progress template parser, process-tree kill |
 | `probe.py` | `ToolStatus` and the uncached tool probes: version parsing, the in-venv check, the 90 day yt-dlp staleness constant, the ffmpeg 6.1.1 and node 22 floors, bgutil plugin discovery and `/ping` |
 | `__init__.py` | Re-exports the names above |
@@ -54,6 +54,16 @@ result = client.download(
 - `ProxySpec.server` never carries credentials. When `has_credentials` is true
   the client omits `--proxy` (and logs a one-time warning) because the
   credentialed proxy reaches yt-dlp only through `subprocess_env`.
+- No yt-dlp argv element carries a credential from the settings. A proxy with
+  credentials is omitted from the argv as above. The PO Token provider base URL
+  (`YtdlpSettings.po_token_provider_base_url`) is passed as the
+  `youtubepot-bgutilhttp:base_url=` extractor argument, which is the plugin's only
+  option, so it must not contain userinfo: with the provider enabled, a URL such as
+  `http://user:secret@host:4416` (also a scheme-less `user:secret@host`) makes
+  `download` raise `YtdlpConfigurationError` (a `ValueError`) before any subprocess
+  starts. `probe_bgutil_server` reports such a URL as `unavailable` without sending
+  a request, and keeps the displayed URL redacted. Restrict access to the provider at
+  the network level instead of with credentials.
 - `download` validates the video id and raises `ValueError` before any
   subprocess starts. Failures that yt-dlp reports raise `DownloadError`, whose
   `kind` (`DownloadFailureKind`) drives retry handling.

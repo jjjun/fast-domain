@@ -12,7 +12,7 @@ from fast_domain.ytdlp.client import (
     PROGRESS_TEMPLATE_ARG,
     DownloadMode,
 )
-from fast_domain.ytdlp.errors import DownloadFailureKind
+from fast_domain.ytdlp.errors import DownloadFailureKind, YtdlpConfigurationError
 from fast_domain.ytdlp.settings import ProxySpec, YtdlpSettings
 from tests.support.ytdlp import (
     BoomStream,
@@ -475,6 +475,66 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments():
 
     assert "youtube:player_client=mweb" in command
     assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:5516" in command
+
+
+def test_build_ytdlp_command_passes_the_default_po_token_provider_base_url_unchanged():
+    command = _build_command(YtdlpSettings(po_token_provider_enabled=True))
+
+    start = command.index("youtube:player_client=mweb") - 1
+    assert command[start : start + 4] == [
+        "--extractor-args",
+        "youtube:player_client=mweb",
+        "--extractor-args",
+        "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416",
+    ]
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://user:secret@127.0.0.1:4416",
+        "https://secret@pot.internal:4416",
+        "http://:secret@127.0.0.1:4416/",
+        "user:secret@127.0.0.1:4416",
+    ],
+)
+def test_build_ytdlp_command_rejects_a_po_token_provider_base_url_with_userinfo(
+    base_url,
+):
+    settings = YtdlpSettings(
+        po_token_provider_enabled=True, po_token_provider_base_url=base_url
+    )
+
+    with pytest.raises(YtdlpConfigurationError) as error:
+        _build_command(settings)
+
+    assert "secret" not in str(error.value)
+    assert "@" not in str(error.value)
+
+
+def test_download_rejects_po_token_provider_userinfo_before_starting_ytdlp(tmp_path):
+    client = make_client(
+        YtdlpSettings(
+            po_token_provider_enabled=True,
+            po_token_provider_base_url="http://user:secret@127.0.0.1:4416",
+        )
+    )
+
+    with patch(POPEN) as popen:
+        with pytest.raises(YtdlpConfigurationError):
+            client.download(
+                "dQw4w9WgXcQ", mode=DownloadMode.AUDIO_ONLY, output_dir=tmp_path
+            )
+
+    popen.assert_not_called()
+
+
+def test_build_ytdlp_command_ignores_the_base_url_while_the_provider_is_disabled():
+    command = _build_command(
+        YtdlpSettings(po_token_provider_base_url="http://user:secret@127.0.0.1:4416")
+    )
+
+    assert not any("secret" in argument or "@" in argument for argument in command)
 
 
 def test_build_ytdlp_command_omits_po_token_provider_arguments_by_default():

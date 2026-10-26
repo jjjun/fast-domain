@@ -44,9 +44,11 @@ from fast_domain.security_check.checks.errorlog import (
     check_errorlog_persist_synchronously,
 )
 from fast_domain.security_check.checks.infrastructure import (
+    PO_TOKEN_PROVIDER_BASE_URL_LABEL,
     check_docker_auto_start_flags,
     check_docs_disabled,
     check_exec_env,
+    check_po_token_provider_base_url,
     check_screenshot_flag,
     check_sensitive_network_flags,
 )
@@ -966,6 +968,70 @@ def test_infrastructure_checks_preserve_outcomes(monkeypatch):
     assert statuses["screenshot_enabled is False"] == "WARN"
 
 
+def _set_assets_config(monkeypatch, **assets):
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.infrastructure.fast_domain_config",
+        FastDomainConfig(assets=AssetConfig(**assets)),
+    )
+
+
+def test_po_token_provider_base_url_check_fails_for_userinfo_without_echoing_it(
+    monkeypatch,
+):
+    _set_assets_config(
+        monkeypatch,
+        youtube_download_po_token_provider_enabled=True,
+        youtube_download_po_token_provider_base_url="http://user:secret@127.0.0.1:4416",
+    )
+
+    results = check_po_token_provider_base_url(_context())
+
+    assert _statuses(results) == {PO_TOKEN_PROVIDER_BASE_URL_LABEL: "FAIL"}
+    assert "userinfo" in results[0].detail
+    assert "secret" not in results[0].detail
+    assert "user:" not in results[0].detail
+
+
+@pytest.mark.parametrize(
+    "assets",
+    [
+        pytest.param(
+            {
+                "youtube_download_po_token_provider_enabled": True,
+                "youtube_download_po_token_provider_base_url": "http://127.0.0.1:4416",
+            },
+            id="enabled-without-userinfo",
+        ),
+        pytest.param(
+            {
+                "youtube_download_po_token_provider_enabled": False,
+                "youtube_download_po_token_provider_base_url": "http://user:secret@127.0.0.1:4416",
+            },
+            id="disabled",
+        ),
+    ],
+)
+def test_po_token_provider_base_url_check_passes_when_nothing_reaches_the_argv(
+    monkeypatch, assets
+):
+    _set_assets_config(monkeypatch, **assets)
+
+    results = check_po_token_provider_base_url(_context())
+
+    assert _statuses(results) == {PO_TOKEN_PROVIDER_BASE_URL_LABEL: "PASS"}
+    assert "secret" not in results[0].detail
+
+
+def test_po_token_provider_base_url_check_skips_outside_production(monkeypatch):
+    _set_assets_config(
+        monkeypatch,
+        youtube_download_po_token_provider_enabled=True,
+        youtube_download_po_token_provider_base_url="http://user:secret@127.0.0.1:4416",
+    )
+
+    assert check_po_token_provider_base_url(_context(is_prod=False)) == []
+
+
 @pytest.mark.parametrize(
     ("is_prod", "persist_synchronously", "expected_status"),
     [
@@ -1139,7 +1205,7 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
         for result in check(_context(is_prod=False))
     }
 
-    assert len(get_builtin_security_checks()) == 17
+    assert len(get_builtin_security_checks()) == 18
     assert labels == {
         "auth production safety",
         "auth key files",

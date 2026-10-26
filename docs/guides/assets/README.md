@@ -676,7 +676,8 @@ docker run --name bgutil-provider --restart unless-stopped --init \
 ```
 
 Set `youtube_download_po_token_provider_base_url` to its local `/ping` endpoint
-(default `http://127.0.0.1:4416`). The health control request stays local, but the
+(default `http://127.0.0.1:4416`), without credentials in the URL (see
+[Configuration](./configuration.md)). The health control request stays local, but the
 provider must be able to reach the same configured assets forward proxy as yt-dlp.
 For Docker, use host networking or an equivalent explicit route to the proxy; on
 Docker Desktop for Windows, where host networking does not reach the host loopback

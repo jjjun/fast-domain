@@ -106,7 +106,7 @@ def run_security_check_report(
 ) -> int
 ```
 
-- `get_builtin_security_checks()`: fast-domain 組み込みの check 17 個を、後述の順序で
+- `get_builtin_security_checks()`: fast-domain 組み込みの check 18 個を、後述の順序で
   返します。
 - `get_configured_security_checks(cfg)`: `cfg.security_check.get_check_packages()` の
   各 package を `importlib.import_module()` で import し、module の
@@ -214,6 +214,7 @@ Result: 5 PASS / 1 WARN / 0 FAIL
 | `check_auth_flags` (`checks.auth`) | auth 有効、CSRF、secret の presence / byte length、mount audience、cookie security、`allow_user_registration`、Google signup profile の状態 (`TenantMount.google` で宣言された profile を含め、router と同じ `resolve_google_signup_profiles()` の結果を、解決後の path で報告する) | 実行しない |
 | `check_sensitive_network_flags` (`checks.infrastructure`) | forwarded header trust flag (`login_rate_limit_trust_forwarded_for` は全 peer の header を信頼し uvicorn の `forwarded_allow_ips` を迂回する)、uvicorn `forwarded_allow_ips` の実効値 (`config.uvicorn_forwarded_allow_ips` → `FORWARDED_ALLOW_IPS` → `127.0.0.1`) が全 peer を信頼しないこと (uvicorn と同じくカンマ区切りで読み、`*` と prefix 長 0 の network (`0.0.0.0/0`、`::/0`) は `WARN`。IP address / CIDR として読めない entry も `WARN`。値は `fast_domain.run` 経由の起動にだけ当てはまる)、`assets.external_fetch_allow_private_networks` (`WARN`) | 実行しない |
 | `check_screenshot_flag` (`checks.infrastructure`) | `assets.screenshot_enabled` が `False` であること (`WARN`) | 実行しない |
+| `check_po_token_provider_base_url` (`checks.infrastructure`) | `assets.youtube_download_po_token_provider_enabled` が真のとき、`assets.youtube_download_po_token_provider_base_url` に userinfo (`user:secret@`) を含まないこと (`FAIL`)。yt-dlp は base URL を command line の extractor 引数でしか受け取れず、userinfo 付きの URL は download が拒否される。detail に URL は出さない ([Assets Configuration](./assets/configuration.md) を参照) | 実行しない |
 | `check_errorlog_persist_synchronously` (`checks.errorlog`) | `config.errorlog.persist_synchronously` が `False` であること。`True` だと本番は `FAIL`、本番以外は `WARN` (`fast_domain.testing.synchronous_errorlog_capture` とテスト設定専用の flag で、`config.errorlog.enable` が偽でも報告する。[Error Log Guide](./errorlog.md) を参照) | `WARN` |
 
 「実行しない」の check は `is_prod=False` のとき `[]` を返します。

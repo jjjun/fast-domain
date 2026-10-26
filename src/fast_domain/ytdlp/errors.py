@@ -18,6 +18,10 @@ class DownloadFailureKind(str, Enum):
     UNKNOWN = "unknown"
 
 
+class YtdlpConfigurationError(ValueError):
+    """The yt-dlp settings cannot be turned into a safe command line."""
+
+
 class DownloadError(RuntimeError):
     """A sanitized yt-dlp error with a retry-relevant failure kind."""
 

@@ -27,6 +27,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_docker_auto_start_flags,
         check_docs_disabled,
         check_exec_env,
+        check_po_token_provider_base_url,
         check_screenshot_flag,
         check_sensitive_network_flags,
     )
@@ -55,6 +56,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_auth_flags,
         check_sensitive_network_flags,
         check_screenshot_flag,
+        check_po_token_provider_base_url,
         check_errorlog_persist_synchronously,
     )
 

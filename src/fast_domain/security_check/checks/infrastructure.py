@@ -1,6 +1,7 @@
 import ipaddress
 import os
 
+from fast_domain.assets.config import build_ytdlp_settings
 from fast_domain.config import config as fast_domain_config
 from fast_domain.security_check.context import (
     SecurityCheckContext,
@@ -11,6 +12,7 @@ from fast_domain.security_check.context import (
 )
 
 _KNOWN_EXEC_ENVS = {"dev", "test", "prod", "production"}
+PO_TOKEN_PROVIDER_BASE_URL_LABEL = "PO Token provider base URL has no credentials"
 
 
 def check_exec_env(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
@@ -84,6 +86,31 @@ def check_screenshot_flag(ctx: SecurityCheckContext) -> list[SecurityCheckResult
             "Confirm production screenshot support is intentional.",
         )
     ]
+
+
+def check_po_token_provider_base_url(
+    ctx: SecurityCheckContext,
+) -> list[SecurityCheckResult]:
+    """Fail when the enabled PO Token provider base URL carries credentials."""
+    if not ctx.is_prod:
+        return []
+    assets = fast_domain_config.assets
+    if not assets.youtube_download_po_token_provider_enabled:
+        return [
+            pass_result(PO_TOKEN_PROVIDER_BASE_URL_LABEL, "PO Token provider is disabled.")
+        ]
+    if build_ytdlp_settings(assets).po_token_provider_base_url_has_userinfo:
+        # The detail never repeats the URL, which holds the credentials.
+        return [
+            fail_result(
+                PO_TOKEN_PROVIDER_BASE_URL_LABEL,
+                "assets.youtube_download_po_token_provider_base_url contains userinfo. "
+                "yt-dlp would receive it on its command line, so downloads are refused. "
+                "Use a URL without credentials and restrict access to the provider at "
+                "the network level.",
+            )
+        ]
+    return [pass_result(PO_TOKEN_PROVIDER_BASE_URL_LABEL)]
 
 
 def _effective_uvicorn_forwarded_allow_ips() -> tuple[str, str]:

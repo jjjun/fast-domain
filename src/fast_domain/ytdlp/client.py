@@ -33,6 +33,7 @@ from fast_domain.process_control import (
 from fast_domain.ytdlp.errors import (
     DownloadError,
     DownloadFailureKind,
+    YtdlpConfigurationError,
     classify_download_failure,
     sanitize_download_error,
 )
@@ -317,6 +318,13 @@ class YtdlpClient:
         )
         command.extend(["--js-runtimes", settings.js_runtime])
         if settings.po_token_provider_enabled:
+            if settings.po_token_provider_base_url_has_userinfo:
+                # The extractor argument is the only way to hand yt-dlp the base
+                # URL, and the argv is visible to other local users.
+                raise YtdlpConfigurationError(
+                    "The PO Token provider base URL must not contain credentials; "
+                    "yt-dlp would receive it on the command line."
+                )
             command.extend(
                 [
                     "--extractor-args",
