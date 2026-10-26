@@ -59,6 +59,13 @@ list を返す通常の関数です。1 つの check が複数の結果を返し
 (`exec_env` が `prod` / `production`、前後の空白と大文字小文字は無視) には
 `config.auth.is_production_env(config.exec_env)` を使えます。
 
+auth の built-in check (`check_auth_production_safety` / `check_auth_flags` /
+`check_auth_tenant_mounts`) は、本番かどうかを `ctx.is_prod` だけで決めます。
+auth validator は `exec_env` の文字列で分岐するため、`ctx.is_prod` と
+`auth.is_production_env(ctx.exec_env)` が食い違う context は、`ctx.is_prod` に対応する
+正規の値 (`True` なら `prod`、`False` なら `dev`) を validator に渡して評価します。
+`is_prod=True` かつ `exec_env="dev"` の context は、`exec_env="prod"` と同じ結果になります。
+
 ### 結果を作る helper
 
 ```python
@@ -203,8 +210,8 @@ Result: 4 PASS / 1 WARN / 0 FAIL
 | `check_sql_echo` (`checks.repom`) | SQLAlchemy echo が無効であること (`WARN`) | 実行しない |
 | `check_docker_auto_start_flags` (`checks.infrastructure`) | `arq.redis_docker_auto_start` / `db.postgres_docker_auto_start` が `False` であること | 実行しない |
 | `check_docs_disabled` (`checks.infrastructure`) | `docs_url` / `redoc_url` / `openapi_url` が `None` であること | 実行しない |
-| `check_auth_flags` (`checks.auth`) | auth 有効、CSRF、secret の presence / byte length、mount audience、cookie security、`allow_user_registration`、Google signup profile の状態 | 実行しない |
-| `check_sensitive_network_flags` (`checks.infrastructure`) | forwarded header trust flag (`login_rate_limit_trust_forwarded_for` は全 peer の header を信頼し uvicorn の `forwarded_allow_ips` を迂回する)、uvicorn `forwarded_allow_ips` の実効値 (`config.uvicorn_forwarded_allow_ips` → `FORWARDED_ALLOW_IPS` → `127.0.0.1`) が `*` でないこと、`assets.external_fetch_allow_private_networks` (`WARN`) | 実行しない |
+| `check_auth_flags` (`checks.auth`) | auth 有効、CSRF、secret の presence / byte length、mount audience、cookie security、`allow_user_registration`、Google signup profile の状態 (`TenantMount.google` で宣言された profile を含め、router と同じ `resolve_google_signup_profiles()` の結果を、解決後の path で報告する) | 実行しない |
+| `check_sensitive_network_flags` (`checks.infrastructure`) | forwarded header trust flag (`login_rate_limit_trust_forwarded_for` は全 peer の header を信頼し uvicorn の `forwarded_allow_ips` を迂回する)、uvicorn `forwarded_allow_ips` の実効値 (`config.uvicorn_forwarded_allow_ips` → `FORWARDED_ALLOW_IPS` → `127.0.0.1`) が全 peer を信頼しないこと (uvicorn と同じくカンマ区切りで読み、`*` と prefix 長 0 の network (`0.0.0.0/0`、`::/0`) は `WARN`。IP address / CIDR として読めない entry も `WARN`。値は `fast_domain.run` 経由の起動にだけ当てはまる)、`assets.external_fetch_allow_private_networks` (`WARN`) | 実行しない |
 | `check_screenshot_flag` (`checks.infrastructure`) | `assets.screenshot_enabled` が `False` であること (`WARN`) | 実行しない |
 
 「実行しない」の check は `is_prod=False` のとき `[]` を返します。

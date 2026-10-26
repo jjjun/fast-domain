@@ -46,6 +46,19 @@ AUTH_VALIDATION_FAILURES = {
 }
 
 
+def _validation_exec_env(ctx: SecurityCheckContext) -> str | None:
+    """Return the exec_env the auth validators should see for ``ctx``.
+
+    ``ctx.is_prod`` is the single production decision for the auth checks,
+    but the validators branch on the exec_env string. When the two fields
+    disagree, the context is mapped to the canonical exec_env for
+    ``ctx.is_prod`` so the validators cannot answer a different question.
+    """
+    if AuthConfig.is_production_env(ctx.exec_env) == ctx.is_prod:
+        return ctx.exec_env
+    return "prod" if ctx.is_prod else "dev"
+
+
 def _production_safety_error(
     exec_env: str | None, auth: AuthConfig | None = None
 ) -> str | None:
@@ -64,7 +77,7 @@ def check_auth_production_safety(
     if not extra_is_available("auth"):
         return [pass_result("auth production safety", "skipped: auth extra is unavailable")]
 
-    error = _production_safety_error(ctx.exec_env)
+    error = _production_safety_error(_validation_exec_env(ctx))
     if error:
         return [fail_result("auth production safety", error)]
     return [pass_result("auth production safety")]
@@ -90,13 +103,14 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
         results.append(pass_result(AUTH_FLAGS_LABEL, "skipped: auth extra is unavailable"))
         return results
 
+    exec_env = _validation_exec_env(ctx)
     safety_auth = auth if auth.enable else replace(auth, enable=True)
     codes = {
         issue.code
-        for issue in collect_auth_config_issues(safety_auth, exec_env=ctx.exec_env)
+        for issue in collect_auth_config_issues(safety_auth, exec_env=exec_env)
         if issue.code is not None
     }
-    is_production_env = auth.is_production_env(ctx.exec_env)
+    is_production_env = auth.is_production_env(exec_env)
 
     if "cookie_secure_in_production" not in codes:
         results.append(pass_result("auth.cookie_secure is True"))
@@ -151,9 +165,10 @@ def check_auth_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
             )
         )
 
-    if not auth.google_signup_profiles:
+    google_profiles = auth.resolve_google_signup_profiles()
+    if not google_profiles:
         results.append(pass_result("google signup profiles", "no Google signup profiles configured"))
-    for profile in auth.google_signup_profiles:
+    for profile in google_profiles:
         profile_role = profile.effective_signup_role(auth)
         if profile.allow_signup:
             results.append(
@@ -195,7 +210,7 @@ def check_auth_tenant_mounts(ctx: SecurityCheckContext) -> list[SecurityCheckRes
     if not auth.tenant_mounts:
         return [pass_result(AUTH_TENANT_MOUNTS_LABEL, "no tenant_mounts configured")]
 
-    issues = collect_auth_config_issues(auth, exec_env=ctx.exec_env)
+    issues = collect_auth_config_issues(auth, exec_env=_validation_exec_env(ctx))
     tenant_issues = [issue for issue in issues if issue.category in {"tenant", "tenant_mounts"}]
 
     if not tenant_issues:

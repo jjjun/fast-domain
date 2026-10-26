@@ -53,6 +53,8 @@ from fast_domain.security_check.checks.repom import (
     check_sql_echo,
 )
 
+FORWARDED_ALLOW_IPS_LABEL = "uvicorn forwarded_allow_ips does not trust every peer"
+
 
 def _context(*, is_prod: bool = True) -> SecurityCheckContext:
     return SecurityCheckContext(
@@ -251,7 +253,7 @@ def test_forwarded_for_flag_warning_names_the_uvicorn_peer_check_bypass(monkeypa
         ),
     ],
 )
-def test_forwarded_allow_ips_check_warns_only_for_effective_wildcard(
+def test_forwarded_allow_ips_check_reads_the_effective_source(
     monkeypatch, configured, env_value, expected_status, expected_detail
 ):
     if env_value is None:
@@ -263,11 +265,46 @@ def test_forwarded_allow_ips_check_warns_only_for_effective_wildcard(
     result = next(
         result
         for result in check_sensitive_network_flags(_context())
-        if result.label == "uvicorn forwarded_allow_ips is not '*'"
+        if result.label == FORWARDED_ALLOW_IPS_LABEL
     )
 
     assert result.status == expected_status
     assert expected_detail in result.detail
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_status", "expected_detail"),
+    [
+        pytest.param("*", "WARN", "from every peer", id="wildcard"),
+        pytest.param("0.0.0.0/0", "WARN", "Entry '0.0.0.0/0'", id="ipv4-zero-prefix"),
+        pytest.param("::/0", "WARN", "Entry '::/0'", id="ipv6-zero-prefix"),
+        pytest.param(
+            "10.0.0.0/8,0.0.0.0/0",
+            "WARN",
+            "Entry '0.0.0.0/0'",
+            id="zero-prefix-among-proxies",
+        ),
+        pytest.param("10.0.0.0/8,127.0.0.1", "PASS", "covers only the", id="proxy-list"),
+        pytest.param("127.0.0.1, ::1", "PASS", "covers only the", id="whitespace-list"),
+        pytest.param("not-an-ip", "WARN", "Entry 'not-an-ip' is not an IP", id="unparseable"),
+        pytest.param("10.0.0.0/33", "WARN", "Entry '10.0.0.0/33' is not an IP", id="bad-prefix"),
+    ],
+)
+def test_forwarded_allow_ips_check_flags_entries_that_trust_every_peer(
+    monkeypatch, value, expected_status, expected_detail
+):
+    monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    _set_network_config(monkeypatch, uvicorn_forwarded_allow_ips=value)
+
+    result = next(
+        result
+        for result in check_sensitive_network_flags(_context())
+        if result.label == FORWARDED_ALLOW_IPS_LABEL
+    )
+
+    assert result.status == expected_status
+    assert expected_detail in result.detail
+    assert "fast_domain.run launch path" in result.detail
 
 
 def test_auth_flags_report_disabled_auth_and_unsafe_flags(monkeypatch, set_auth_config):
@@ -428,8 +465,8 @@ def test_auth_flags_registration_rate_limit_fails_for_unlimited_tenant_registrat
     assert "config.auth.registration_rate_limit_enabled=True" in result.detail
 
 
-def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkeypatch, set_auth_config):
-    """A samesite=none-only cookie issue must not fail the production-secure label (#369)."""
+def test_auth_flags_cookie_label_follows_ctx_is_prod_not_exec_env(monkeypatch, set_auth_config):
+    """The production-secure label follows ctx.is_prod even when exec_env disagrees (#571)."""
     auth = AuthConfig(
         enable=True,
         secret_key="prod-secret",
@@ -443,7 +480,7 @@ def test_auth_flags_cookie_label_only_reflects_the_production_secure_rule(monkey
 
     statuses = _statuses(check_auth_flags(ctx))
 
-    assert statuses["auth.cookie_secure is True"] == "PASS"
+    assert statuses["auth.cookie_secure is True"] == "FAIL"
 
 
 def test_auth_flags_report_google_signup_state_and_effective_role(monkeypatch, set_auth_config):
@@ -501,6 +538,77 @@ def test_auth_flags_enumerate_google_signup_profiles(monkeypatch, set_auth_confi
     assert "Signup: True" in profile_result.detail
     assert "production opt-in: True" in profile_result.detail
     assert "product-user" in profile_result.detail
+
+
+def test_auth_flags_enumerate_tenant_mount_google_profiles(monkeypatch, set_auth_config):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="prod-secret",
+        tenant_mounts=[
+            TenantMount(
+                tenant="a",
+                base_path="/a/auth",
+                google=GoogleSignupProfile(
+                    allow_signup=True, allow_signup_in_production=True
+                ),
+            ),
+        ],
+    )
+    set_auth_config(auth)
+    path = "/a/auth/google"
+
+    results = check_auth_flags(_context())
+    statuses = _statuses(results)
+
+    assert "google signup profiles" not in statuses
+    assert statuses[f"Google signup is enabled for {path}"] == "WARN"
+    assert statuses[f"Google signup production opt-in is enabled for {path}"] == "WARN"
+    assert statuses[f"Google sign-in mount {path}"] == "WARN"
+
+
+@pytest.mark.parametrize("exec_env", ["dev", None, "staging"])
+def test_auth_flags_use_ctx_is_prod_when_exec_env_disagrees(
+    exec_env, monkeypatch, set_auth_config
+):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="a-production-test-secret-that-is-long-enough",
+        enable_cookie=True,
+        cookie_secure=False,
+        cookie_httponly=False,
+        csrf_enabled=False,
+    )
+    set_auth_config(auth)
+    prod_ctx = SecurityCheckContext(exec_env="prod", is_prod=True, root_path=Path.cwd())
+    mismatched_ctx = SecurityCheckContext(exec_env=exec_env, is_prod=True, root_path=Path.cwd())
+
+    prod_results = check_auth_flags(prod_ctx)
+    mismatched_results = check_auth_flags(mismatched_ctx)
+
+    assert mismatched_results == prod_results
+    statuses = _statuses(mismatched_results)
+    assert statuses["auth.cookie_secure is True"] == "FAIL"
+    assert statuses["auth.csrf_enabled is True for cookie authentication"] == "FAIL"
+    assert statuses["auth.cookie_httponly is True for cookie authentication"] == "FAIL"
+
+
+def test_auth_production_safety_uses_ctx_is_prod_when_exec_env_disagrees(
+    monkeypatch, set_auth_config
+):
+    auth = AuthConfig(
+        enable=True,
+        secret_key="a-production-test-secret-that-is-long-enough",
+        enable_cookie=True,
+        cookie_secure=False,
+    )
+    set_auth_config(auth)
+    prod_ctx = SecurityCheckContext(exec_env="prod", is_prod=True, root_path=Path.cwd())
+    mismatched_ctx = SecurityCheckContext(exec_env="dev", is_prod=True, root_path=Path.cwd())
+    non_prod_ctx = SecurityCheckContext(exec_env="prod", is_prod=False, root_path=Path.cwd())
+
+    assert check_auth_production_safety(prod_ctx)[0].status == "FAIL"
+    assert check_auth_production_safety(mismatched_ctx) == check_auth_production_safety(prod_ctx)
+    assert check_auth_production_safety(non_prod_ctx)[0].status == "PASS"
 
 
 def test_auth_tenant_mounts_check_passes_with_no_mounts_configured(monkeypatch, set_auth_config):

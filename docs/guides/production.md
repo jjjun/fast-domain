@@ -190,8 +190,10 @@ application runs. Login and registration rate limits key on that value.
   `FORWARDED_ALLOW_IPS` environment variable, else `127.0.0.1`. It is a
   comma-separated list of IP addresses and CIDR ranges.
 - `*` trusts every peer, so any client that reaches the listener chooses its own
-  client address. The production security check warns when the effective value
-  is `*`.
+  client address. So does a zero-length prefix such as `0.0.0.0/0` or `::/0`.
+  The production security check warns when the effective value contains either,
+  or an entry that is not an IP address or CIDR range. It reads only the value
+  `fast_domain.run` passes to uvicorn.
 
 Recommended setup for a BFF or reverse proxy on loopback, with other clients
 calling the API directly:

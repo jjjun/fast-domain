@@ -1,3 +1,4 @@
+import ipaddress
 import os
 
 from fast_domain.config import config as fast_domain_config
@@ -96,6 +97,31 @@ def _effective_uvicorn_forwarded_allow_ips() -> tuple[str, str]:
     return "127.0.0.1", "uvicorn default"
 
 
+def _classify_forwarded_allow_ips(value: str) -> tuple[list[str], list[str]]:
+    """Return the entries that trust every peer and the entries that do not parse.
+
+    Reads the value the way uvicorn does: comma-separated, ``*`` always trusts,
+    and every other entry is an IP address or CIDR network. A network with a
+    zero-length prefix (``0.0.0.0/0``, ``::/0``) trusts every peer as well.
+    """
+    trust_all: list[str] = []
+    unparseable: list[str] = []
+    for entry in (item.strip() for item in value.split(",")):
+        if not entry:
+            continue
+        if entry == "*":
+            trust_all.append(entry)
+            continue
+        try:
+            network = ipaddress.ip_network(entry, strict=False)
+        except ValueError:
+            unparseable.append(entry)
+            continue
+        if network.prefixlen == 0:
+            trust_all.append(entry)
+    return trust_all, unparseable
+
+
 def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityCheckResult]:
     if not ctx.is_prod:
         return []
@@ -128,15 +154,30 @@ def check_sensitive_network_flags(ctx: SecurityCheckContext) -> list[SecurityChe
             results.append(pass_result(label))
 
     forwarded_allow_ips, source = _effective_uvicorn_forwarded_allow_ips()
-    forwarded_allow_ips_label = "uvicorn forwarded_allow_ips is not '*'"
-    forwarded_allow_ips_value = f"effective value: {forwarded_allow_ips!r} ({source})"
-    if forwarded_allow_ips == "*":
+    trust_all, unparseable = _classify_forwarded_allow_ips(forwarded_allow_ips)
+    forwarded_allow_ips_label = "uvicorn forwarded_allow_ips does not trust every peer"
+    forwarded_allow_ips_value = (
+        f"effective value: {forwarded_allow_ips!r} ({source}); covers only the "
+        "fast_domain.run launch path"
+    )
+    warnings: list[str] = []
+    if trust_all:
+        warnings.append(
+            f"Entry {', '.join(map(repr, trust_all))} makes uvicorn trust "
+            "X-Forwarded-For from every peer, so any client that reaches the "
+            "listener chooses its own client address. List only the proxy addresses."
+        )
+    if unparseable:
+        warnings.append(
+            f"Entry {', '.join(map(repr, unparseable))} is not an IP address or "
+            "CIDR network, so uvicorn keeps it as a literal host string that never "
+            "matches a TCP peer. Fix the entry or remove it."
+        )
+    if warnings:
         results.append(
             warn_result(
                 forwarded_allow_ips_label,
-                f"{forwarded_allow_ips_value}. uvicorn then trusts X-Forwarded-For "
-                "from every peer, so any client that reaches the listener chooses "
-                "its own client address. List only the proxy addresses.",
+                f"{forwarded_allow_ips_value}. {' '.join(warnings)}",
             )
         )
     else:
