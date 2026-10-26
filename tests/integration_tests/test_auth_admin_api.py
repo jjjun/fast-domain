@@ -277,6 +277,36 @@ class TestAdminUserManagement:
         )
         assert login_response.status_code == 400
 
+    async def test_admin_create_stores_a_hash_that_verifies(
+        self, shared_auth_api_client, admin_user, admin_token, async_db_test
+    ):
+        from sqlalchemy import select
+
+        from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
+
+        response = authenticated_request(
+            shared_auth_api_client,
+            "POST",
+            "/auth/admin/users",
+            admin_token,
+            json={
+                "email": "hashed-admin-created@example.com",
+                "password": "password123",
+                "display_name": "Hashed Created",
+                "role": "editor",
+                "tenant": "default",
+            },
+        )
+        assert response.status_code == 201
+
+        stored = (
+            await async_db_test.execute(select(User).where(User.id == response.json()["id"]))
+        ).scalar_one()
+        assert stored.hashed_password.startswith("$argon2id$")
+        verified, _ = get_password_helper().verify_and_update("password123", stored.hashed_password)
+        assert verified is True
+
     async def test_admin_create_duplicate_email_race_is_reported_as_already_exists(
         self, shared_auth_api_client, admin_user, monkeypatch, admin_token
     ):

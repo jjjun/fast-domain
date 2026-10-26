@@ -248,7 +248,40 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if hasattr(user_create, "bio"):
             user_create.bio = normalize_bio(user_create.bio)
 
-        return await super().create(user_create, safe=safe, request=request)
+        return await self._create_hashing_off_loop(user_create, safe, request)
+
+    async def _create_hashing_off_loop(
+        self,
+        user_create,
+        safe: bool,
+        request: Optional[Request],
+    ) -> User:
+        """Create the user with the Argon2id hash computed off the event loop.
+
+        ``BaseUserManager.create`` hashes ``user_create.password`` synchronously and
+        has no hook for the hash, so this mirrors it and hashes through
+        ``hash_password_async`` instead. The duplicate-email check still runs
+        before the hash, as in fastapi-users.
+        """
+        await self.validate_password(user_create.password, user_create)
+
+        existing_user = await self.user_db.get_by_email(user_create.email)
+        if existing_user is not None:
+            raise exceptions.UserAlreadyExists()
+
+        user_dict = (
+            user_create.create_update_dict()
+            if safe
+            else user_create.create_update_dict_superuser()
+        )
+        password = user_dict.pop("password")
+        user_dict["hashed_password"] = await hash_password_async(password, self.password_helper)
+
+        created_user = await self.user_db.create(user_dict)
+
+        await self.on_after_register(created_user, request)
+
+        return created_user
 
 
 def build_user_manager(user_db: TenantScopedUserDatabase) -> UserManager:

@@ -39,6 +39,31 @@ class TestAuthenticationEndpoints:
         assert data["bio"] == "New user bio."
         assert "id" in data
 
+    async def test_register_stores_a_hash_that_verifies(self, shared_auth_api_client, async_db_test):
+        from sqlalchemy import select
+
+        from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
+
+        response = shared_auth_api_client.post(
+            "/auth/register",
+            json={
+                "email": "hashed-register@example.com",
+                "password": "SecurePassword123!",
+                "display_name": "Hashed Register",
+            },
+        )
+        assert response.status_code == 201
+
+        stored = (
+            await async_db_test.execute(select(User).where(User.id == response.json()["id"]))
+        ).scalar_one()
+        assert stored.hashed_password.startswith("$argon2id$")
+        verified, _ = get_password_helper().verify_and_update(
+            "SecurePassword123!", stored.hashed_password
+        )
+        assert verified is True
+
     async def test_register_requires_display_name(self, shared_auth_api_client):
         response = shared_auth_api_client.post(
             "/auth/register",

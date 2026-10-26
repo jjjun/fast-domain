@@ -272,15 +272,22 @@ of memory, 4 parallel threads, a 32-byte hash, and a 16-byte random salt.
 reset affected passwords before upgrading to this version.
 
 Argon2id is CPU and memory heavy, so request paths hash off the event loop.
-`UserManager.authenticate` (password login) and the Google sign-in provisioning
-and reclaim paths call `hash_password_async` and
+`UserManager.authenticate` (password login), `UserManager.create` (public
+registration and admin user creation), and the Google sign-in provisioning and
+reclaim paths call `hash_password_async` and
 `verify_and_update_password_async` from `fast_domain.auth.manager`, which run the
 work through `asyncio.to_thread`. At most `PASSWORD_HASH_CONCURRENCY` (4) hashes
 run at once per event loop, because each uses 64 MiB; further requests wait on a
 semaphore without blocking other routes. There is no config key for this limit.
-`UserManager.create` (public registration and admin user creation) still hashes
-inside fastapi-users on the event loop: registration is off by default and has its
-own opt-in rate limit. Scripts, invoke tasks, and `fast_domain.testing` hash
+`UserManager.create` mirrors `BaseUserManager.create` so the hash can be awaited:
+the password policy and the duplicate-email check still run before the hash, so a
+request rejected by either costs no Argon2id hash.
+
+No route changes a password through `UserManager.update` or `_update`: the profile
+and admin `PATCH` routes accept no password field, and fast-domain mounts no
+reset-password route. `_update` therefore still hashes inside fastapi-users and is
+not on a request path; a route that adds password changes must hash through
+`hash_password_async`. Scripts, invoke tasks, and `fast_domain.testing` hash
 synchronously.
 
 ## Bearer And Cookie

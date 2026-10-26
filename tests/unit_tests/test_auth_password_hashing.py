@@ -7,6 +7,7 @@ import weakref
 from types import SimpleNamespace
 
 import pytest
+from fastapi_users import exceptions
 
 from fast_domain.auth import manager
 from fast_domain.auth.manager import (
@@ -59,6 +60,31 @@ async def _manager_with_user(async_db_test):
 
 def _credentials(username=EMAIL, password=PASSWORD):
     return SimpleNamespace(username=username, password=password)
+
+
+async def test_create_hashes_once_off_the_event_loop(async_db_test, hashing_threads):
+    user_manager = await get_user_manager_for("default")(session=async_db_test)
+
+    user = await user_manager.create(
+        UserCreate(email=EMAIL, password=PASSWORD, display_name="Hashing User", role="user")
+    )
+
+    assert len(hashing_threads) == 1
+    assert hashing_threads[0] is not threading.current_thread()
+    verified, _ = get_password_helper().verify_and_update(PASSWORD, user.hashed_password)
+    assert verified is True
+
+
+async def test_create_with_existing_email_fails_before_hashing(async_db_test, hashing_threads):
+    user_manager, _ = await _manager_with_user(async_db_test)
+    hashing_threads.clear()
+
+    with pytest.raises(exceptions.UserAlreadyExists):
+        await user_manager.create(
+            UserCreate(email=EMAIL, password=PASSWORD, display_name="Duplicate", role="user")
+        )
+
+    assert hashing_threads == []
 
 
 async def test_authenticate_accepts_correct_password_off_the_event_loop(
