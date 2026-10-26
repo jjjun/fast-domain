@@ -17,9 +17,11 @@ from fast_domain.config_hooks.egress import apply_egress_env_overrides
 from fast_domain.config_hooks.model import apply_model_settings
 from fast_domain.config_hooks.server import apply_server_env_overrides
 
-# repom.config loads this hook while it is still initialising, so this module
-# must not import repom.alembic (it imports repom.config at module level).
-# Mirrors repom.alembic.constants.SCRIPT_LOCATION; a test guards against drift.
+# repom.config loads this hook while it is still initialising. From repom
+# 4370076 until repom#291 (26cef4c), repom.alembic imported repom.config at
+# module level, so importing it here broke `import repom`. The literal keeps
+# this hook independent of repom.alembic. It mirrors
+# repom.alembic.constants.SCRIPT_LOCATION; a test guards against drift.
 ALEMBIC_SCRIPT_LOCATION = "repom:alembic"
 
 
