@@ -664,6 +664,59 @@ def _collect_password_login_issues(auth: "AuthConfig") -> list[ConfigIssue]:
     return issues
 
 
+def _is_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _collect_self_deletion_issues(auth: "AuthConfig") -> list[ConfigIssue]:
+    """Reject self-deletion settings that could never succeed (every environment).
+
+    ``DELETE {base_path}/me`` needs an access token whose ``iat`` claim is no
+    older than ``self_deletion_max_token_age_seconds``.
+    """
+    issues: list[ConfigIssue] = []
+    if not _is_positive_int(auth.self_deletion_max_token_age_seconds):
+        issues.append(
+            ConfigIssue(
+                "self_deletion",
+                "config.auth.self_deletion_max_token_age_seconds must be a positive integer",
+            )
+        )
+    mount_deletion_settings: list[tuple[str, bool]] = [
+        (auth.tenant, auth.allow_self_deletion)
+    ]
+    for mount in auth.tenant_mounts:
+        max_token_age = mount.self_deletion_max_token_age_seconds
+        if max_token_age is not None and not _is_positive_int(max_token_age):
+            issues.append(
+                ConfigIssue(
+                    "self_deletion",
+                    "TenantMount.self_deletion_max_token_age_seconds must be a positive "
+                    f"integer: tenant={_tenant_label(mount.tenant)!r}",
+                )
+            )
+        mount_deletion_settings.append((mount.tenant, mount.allow_self_deletion))
+    if not auth.access_token_include_iat:
+        for tenant, allow_self_deletion in mount_deletion_settings:
+            if allow_self_deletion:
+                issues.append(
+                    ConfigIssue(
+                        "self_deletion",
+                        "A mount with allow_self_deletion=True requires "
+                        "access_token_include_iat=True: self-deletion needs the token "
+                        f"iat claim: tenant={_tenant_label(tenant)!r}",
+                    )
+                )
+    return issues
+
+
+def _tenant_label(tenant: str) -> str:
+    try:
+        return normalize_tenant(tenant or "")
+    except ValueError:
+        return tenant
+
+
 def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> list[ConfigIssue]:
     """Return every auth configuration problem found, across all categories.
 
@@ -689,4 +742,5 @@ def collect_auth_config_issues(auth: "AuthConfig", *, exec_env: str | None) -> l
     issues.extend(_collect_cookie_issues(auth, exec_env=exec_env))
     issues.extend(_collect_registration_issues(auth, exec_env=exec_env))
     issues.extend(_collect_password_login_issues(auth))
+    issues.extend(_collect_self_deletion_issues(auth))
     return issues

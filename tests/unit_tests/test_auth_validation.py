@@ -317,6 +317,60 @@ ISSUE_CASES = [
         AuthConfig(
             enable=True,
             secret_key="test-secret",
+            allow_self_deletion=True,
+            access_token_include_iat=False,
+        ),
+        "development",
+        "self_deletion",
+        ("access_token_include_iat=True", "tenant='default'"),
+        id="default-mount-self-deletion-requires-token-iat",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
+            access_token_include_iat=False,
+            tenant_mounts=[
+                TenantMount(tenant="a", base_path="/a/auth", allow_self_deletion=True),
+            ],
+        ),
+        "development",
+        "self_deletion",
+        ("access_token_include_iat=True", "tenant='a'"),
+        id="tenant-mount-self-deletion-requires-token-iat",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
+            self_deletion_max_token_age_seconds=0,
+        ),
+        "development",
+        "self_deletion",
+        ("config.auth.self_deletion_max_token_age_seconds", "positive integer"),
+        id="default-mount-rejects-non-positive-self-deletion-token-age",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
+            tenant_mounts=[
+                TenantMount(
+                    tenant="a",
+                    base_path="/a/auth",
+                    self_deletion_max_token_age_seconds=-1,
+                ),
+            ],
+        ),
+        "development",
+        "self_deletion",
+        ("TenantMount.self_deletion_max_token_age_seconds", "tenant='a'"),
+        id="tenant-mount-rejects-non-positive-self-deletion-token-age",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret",
             default_user_role="admin",
             allow_user_registration=True,
             tenant_mounts=[TenantMount(tenant="   ", base_path="/a/auth")],
@@ -685,6 +739,33 @@ NO_ISSUE_CASES = [
         ),
         "production",
         id="password-login-disabled-without-registration",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret-that-is-at-least-32-bytes",
+            allow_self_deletion=True,
+            self_deletion_max_token_age_seconds=300,
+            tenant_mounts=[
+                TenantMount(
+                    tenant="a",
+                    base_path="/a/auth",
+                    allow_self_deletion=True,
+                    self_deletion_max_token_age_seconds=60,
+                ),
+            ],
+        ),
+        "production",
+        id="self-deletion-with-token-iat-and-positive-age",
+    ),
+    pytest.param(
+        AuthConfig(
+            enable=True,
+            secret_key="test-secret-that-is-at-least-32-bytes",
+            access_token_include_iat=False,
+        ),
+        "production",
+        id="token-iat-disabled-without-self-deletion",
     ),
     pytest.param(
         AuthConfig(

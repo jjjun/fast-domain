@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from repom.database import get_async_db_session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,8 +15,11 @@ from fast_domain.auth.backend import (
     clear_auth_cookie,
     clear_csrf_cookie,
     clear_login_device_cookie,
+    get_jwt_strategy,
 )
 from fast_domain.auth.deletion import UserDeletionVetoed, delete_user
+from fast_domain.auth.jwt import is_token_recently_issued
+from fast_domain.auth.manager import TenantScopedUserDatabase, build_user_manager
 from fast_domain.auth.models import User
 from fast_domain.auth.normalization import (
     is_admin_equivalent_role,
@@ -30,6 +33,27 @@ from fast_domain.auth.schemas import (
     ProfileResponse,
     ProfileUpdateRequest,
 )
+from fast_domain.auth.streaming import extract_stream_auth_tokens
+
+
+async def _has_recent_access_token(
+    request: Request,
+    session: AsyncSession,
+    user: User,
+    mount: AuthMount,
+) -> bool:
+    """Return True when the request presents a freshly issued token of ``user`` for ``mount``."""
+    strategy = get_jwt_strategy(mount.tenant)
+    user_manager = build_user_manager(TenantScopedUserDatabase(session, User, mount.tenant))
+    for token in extract_stream_auth_tokens(request, mount.settings):
+        claims = await strategy.read_token_claims(token, user_manager)
+        if claims is None or str(claims.get("sub")) != str(user.id):
+            continue
+        if is_token_recently_issued(
+            claims, max_age_seconds=mount.settings.self_deletion_max_token_age_seconds
+        ):
+            return True
+    return False
 
 
 def create_profile_router(current_user_dependency: Callable, mount: AuthMount) -> APIRouter:
@@ -55,12 +79,21 @@ def create_profile_router(current_user_dependency: Callable, mount: AuthMount) -
             responses={
                 400: {"model": ErrorResponse, "description": "Admin self-deletion is not allowed"},
                 401: {"model": ErrorResponse, "description": "Not authenticated"},
+                403: {
+                    "model": ErrorResponse,
+                    "description": "Recent sign-in required (REAUTHENTICATION_REQUIRED)",
+                },
                 409: {"model": ErrorResponse, "description": "Deletion is blocked or vetoed"},
             },
             summary="Delete current user",
-            description="Deletes the current user's account and clears this mount's cookies.",
+            description=(
+                "Deletes the current user's account and clears this mount's cookies. "
+                "Requires an access token issued within the mount's "
+                "self_deletion_max_token_age_seconds."
+            ),
         )
         async def delete_current_user(
+            request: Request,
             response: Response,
             user: User = Depends(current_user_dependency),
             session: AsyncSession = Depends(get_async_db_session),
@@ -70,6 +103,11 @@ def create_profile_router(current_user_dependency: Callable, mount: AuthMount) -
                 raise HTTPException(
                     status_code=400,
                     detail="ADMIN_SELF_DELETE_NOT_ALLOWED",
+                )
+            if not await _has_recent_access_token(request, session, user, mount):
+                raise HTTPException(
+                    status_code=403,
+                    detail="REAUTHENTICATION_REQUIRED",
                 )
 
             try:

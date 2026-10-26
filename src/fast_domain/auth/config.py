@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from fast_domain.auth.mounts import (
+    DEFAULT_SELF_DELETION_MAX_TOKEN_AGE_SECONDS,
     GoogleSignupProfile,
     ResolvedAuthMount,
     TenantMount,
@@ -45,6 +46,10 @@ class AuthConfig:
         default_user_role: 新規ユーザーのデフォルトロール
         allow_user_registration: ユーザー登録を許可
         allow_self_deletion: ユーザーが自分のアカウントを削除することを許可
+        self_deletion_max_token_age_seconds: DELETE {base_path}/me が受け付けるアクセストークンの
+            発行 (iat) からの最大経過秒数（既定 600）。これより古い、または iat のない
+            トークンは 403 REAUTHENTICATION_REQUIRED になる。TenantMount で未指定なら
+            この値を継承する
         allow_password_login: パスワードログイン（POST {base_path}/login）をマウントする
         default_admin_email: 初期管理者のメールアドレス（create-admin コマンド用）
         default_admin_password: 初期管理者のパスワード（create-admin コマンド用）
@@ -138,6 +143,9 @@ class AuthConfig:
     tenant: str = field(default="default")
     tenant_mounts: list[TenantMount] = field(default_factory=list)
     allow_self_deletion: bool = field(default=False)
+    self_deletion_max_token_age_seconds: int = field(
+        default=DEFAULT_SELF_DELETION_MAX_TOKEN_AGE_SECONDS
+    )
     allow_password_login: bool = field(default=True)
     user_deletion_hooks: list[str] = field(default_factory=list)
 

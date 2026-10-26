@@ -108,6 +108,26 @@ id, tenant, and actor id, without email addresses.
 Self-service deletion hard-deletes the account. It does not deactivate the
 account for a retention period or schedule a later purge.
 
+The route also requires a recently issued access token. The request must
+present a bearer or cookie token for that mount that passes normal token
+validation, belongs to the authenticated user, and carries an `iat` claim no
+older than `self_deletion_max_token_age_seconds`. The setting defaults to `600`
+(10 minutes) on `config.auth` for the default mount, and
+`TenantMount.self_deletion_max_token_age_seconds` overrides it per mount
+(`None` inherits the `config.auth` value). Otherwise the route responds
+`403 REAUTHENTICATION_REQUIRED` before any deletion hook runs, without writing
+to the database or clearing cookies. A token without an `iat` claim never
+qualifies, so `config.auth.access_token_include_iat` must stay `True` on every
+mount that enables self-deletion. Startup validation rejects
+`allow_self_deletion=True` with `access_token_include_iat=False`, and rejects a
+non-positive `self_deletion_max_token_age_seconds`.
+
+The client flow on `403 REAUTHENTICATION_REQUIRED` is to have the user sign in
+again, with a password or Google, and retry `DELETE {base_path}/me` with the
+new token within the window. Both sign-in paths issue a token with a fresh
+`iat`. A long `access_token_expire_minutes` does not widen the window: the
+token's age is measured from `iat`, not from its expiry.
+
 Profile fields currently exposed by user responses:
 
 - `display_name`: required public display name

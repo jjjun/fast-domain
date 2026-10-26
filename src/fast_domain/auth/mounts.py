@@ -16,6 +16,8 @@ from fast_domain.auth.normalization import normalize_tenant
 if TYPE_CHECKING:
     from fast_domain.auth.config import AuthConfig
 
+DEFAULT_SELF_DELETION_MAX_TOKEN_AGE_SECONDS = 600
+
 
 @dataclass
 class GoogleSignupProfile:
@@ -82,6 +84,7 @@ class TenantMount:
     allow_user_registration: bool = False
     allow_user_registration_in_production: bool = False
     allow_self_deletion: bool = False
+    self_deletion_max_token_age_seconds: int | None = None
     allow_password_login: bool = True
     google: GoogleSignupProfile | None = None
 
@@ -112,6 +115,13 @@ class TenantMount:
             else auth.default_user_role
         )
 
+    def effective_self_deletion_max_token_age_seconds(self, auth: "AuthConfig") -> int:
+        return (
+            self.self_deletion_max_token_age_seconds
+            if self.self_deletion_max_token_age_seconds is not None
+            else auth.self_deletion_max_token_age_seconds
+        )
+
 
 @dataclass(frozen=True)
 class ResolvedAuthMount:
@@ -128,6 +138,7 @@ class ResolvedAuthMount:
     default_user_role: str
     allow_self_deletion: bool
     allow_password_login: bool = True
+    self_deletion_max_token_age_seconds: int = DEFAULT_SELF_DELETION_MAX_TOKEN_AGE_SECONDS
 
     @property
     def login_endpoint(self) -> str:
@@ -177,6 +188,7 @@ def resolve_default_mount(auth: "AuthConfig") -> ResolvedAuthMount:
         default_user_role=auth.default_user_role,
         allow_self_deletion=auth.allow_self_deletion,
         allow_password_login=auth.allow_password_login,
+        self_deletion_max_token_age_seconds=auth.self_deletion_max_token_age_seconds,
     )
 
 
@@ -194,6 +206,9 @@ def resolve_tenant_mount(auth: "AuthConfig", mount: TenantMount) -> ResolvedAuth
         default_user_role=mount.effective_default_user_role(auth),
         allow_self_deletion=mount.allow_self_deletion,
         allow_password_login=mount.allow_password_login,
+        self_deletion_max_token_age_seconds=(
+            mount.effective_self_deletion_max_token_age_seconds(auth)
+        ),
     )
 
 
@@ -262,6 +277,7 @@ def resolve_mount(auth: "AuthConfig", tenant: str | None = None) -> ResolvedAuth
 
 
 __all__ = [
+    "DEFAULT_SELF_DELETION_MAX_TOKEN_AGE_SECONDS",
     "GoogleSignupProfile",
     "ResolvedAuthMount",
     "TenantMount",

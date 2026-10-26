@@ -37,6 +37,7 @@ mount, named by `config.auth.tenant` (default `"default"`) at
 - `config.auth.default_user_role`
 - `config.auth.allow_user_registration` / `allow_user_registration_in_production`
 - `config.auth.allow_self_deletion`
+- `config.auth.self_deletion_max_token_age_seconds`
 - `config.auth.allow_password_login`
 
 Additional mounts are configured with `config.auth.tenant_mounts`:
@@ -76,6 +77,11 @@ def hook_config(config):
   production requires the mount's own `_in_production` opt-in.
 - `allow_self_deletion`: mounts `DELETE {base_path}/me` when `True`; defaults
   to `False`.
+- `self_deletion_max_token_age_seconds`: how old, measured from the token's
+  `iat`, the access token may be when it deletes the account through
+  `DELETE {base_path}/me`; an older token gets `403 REAUTHENTICATION_REQUIRED`.
+  `None` (the default) inherits `config.auth.self_deletion_max_token_age_seconds`
+  (default `600`). Must be positive.
 - `allow_password_login`: mounts `POST {base_path}/login` when `True`; defaults
   to `True`. Set it to `False` on a Google-only mount so the password route
   returns `404` before any hashing. It cannot be combined with
@@ -96,6 +102,8 @@ audience separation is the isolation mechanism, and keys stay shared.
 - effective `cookie_name` and `csrf_cookie_name` values share one namespace and
   must all be unique — no effective `cookie_name` may equal any effective
   `csrf_cookie_name`, including a mount's own pair
+- no mount sets `allow_self_deletion=True` while `config.auth.access_token_include_iat`
+  is `False`, and every `self_deletion_max_token_age_seconds` is a positive integer
 
 A misconfigured deployment fails startup with a clear error rather than
 silently sharing a cookie or audience between tenants.
@@ -124,9 +132,10 @@ DELETE {base_path}/me        (only when self-deletion is enabled)
 ```
 
 The default mount uses `config.auth.allow_self_deletion`; each additional
-mount opts in independently with `TenantMount.allow_self_deletion`. See the
+mount opts in independently with `TenantMount.allow_self_deletion`, and may set
+its own `self_deletion_max_token_age_seconds`. See the
 [Authentication Guide](./README.md#account-deletion) for deletion hooks,
-responses, and cookie behavior.
+responses, the recent-token requirement, and cookie behavior.
 
 `/logout` only clears cookies. `/logout-all` rotates the authenticated user's
 `token_version`, revoking all outstanding tokens across devices, including the

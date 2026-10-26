@@ -178,6 +178,29 @@ def test_resolve_mount_for_path_matches_longest_prefix():
     assert config.resolve_mount_for_path("/unrelated/path") is None
 
 
+def test_self_deletion_max_token_age_defaults_to_ten_minutes():
+    assert AuthConfig().self_deletion_max_token_age_seconds == 600
+    assert AuthConfig().resolve_mount(None).self_deletion_max_token_age_seconds == 600
+
+
+def test_tenant_mount_self_deletion_max_token_age_inherits_or_overrides():
+    config = AuthConfig(
+        self_deletion_max_token_age_seconds=900,
+        tenant_mounts=[
+            TenantMount(tenant="inherit", base_path="/inherit/auth"),
+            TenantMount(
+                tenant="override",
+                base_path="/override/auth",
+                self_deletion_max_token_age_seconds=60,
+            ),
+        ],
+    )
+
+    assert config.resolve_mount(None).self_deletion_max_token_age_seconds == 900
+    assert config.resolve_mount("inherit").self_deletion_max_token_age_seconds == 900
+    assert config.resolve_mount("override").self_deletion_max_token_age_seconds == 60
+
+
 def test_find_tenant_mount_normalizes_lookup():
     config = AuthConfig(tenant_mounts=[TenantMount(tenant="a", base_path="/a/auth")])
 

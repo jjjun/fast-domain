@@ -6,8 +6,10 @@ import jwt
 import pytest
 
 from fast_domain.auth.jwt import (
+    TOKEN_IAT_FUTURE_LEEWAY_SECONDS,
     FastDomainJWTStrategy,
     build_token_expiration_metadata,
+    is_token_recently_issued,
     public_key_to_jwk,
 )
 
@@ -246,3 +248,61 @@ async def test_jwt_strategy_rejects_token_missing_version_claim():
     result = await strategy.read_token(token, _FakeVersionedUserManager(user))
 
     assert result is None
+
+
+async def test_read_token_claims_returns_claims_after_the_read_token_checks():
+    strategy = FastDomainJWTStrategy(
+        secret=TEST_SECRET,
+        lifetime_seconds=1800,
+        token_audience="mine-dashboard",
+        algorithm="HS256",
+    )
+    user = _FakeVersionedUser(id=1, token_version="v1")
+    token = await strategy.write_token(user)
+
+    claims = await strategy.read_token_claims(token, _FakeVersionedUserManager(user))
+    stale_claims = await strategy.read_token_claims(
+        token, _FakeVersionedUserManager(_FakeVersionedUser(id=1, token_version="v2"))
+    )
+
+    assert claims is not None
+    assert claims["sub"] == "1"
+    assert isinstance(claims["iat"], int)
+    assert stale_claims is None
+    assert await strategy.read_token_claims(None, _FakeVersionedUserManager(user)) is None
+
+
+NOW = datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    ("iat_offset_seconds", "expected"),
+    [
+        pytest.param(0, True, id="issued-now"),
+        pytest.param(-600, True, id="exactly-at-max-age"),
+        pytest.param(-601, False, id="older-than-max-age"),
+        pytest.param(TOKEN_IAT_FUTURE_LEEWAY_SECONDS, True, id="future-within-leeway"),
+        pytest.param(TOKEN_IAT_FUTURE_LEEWAY_SECONDS + 1, False, id="future-beyond-leeway"),
+    ],
+)
+def test_is_token_recently_issued_applies_max_age_and_future_leeway(
+    iat_offset_seconds,
+    expected,
+):
+    claims = {"iat": int(NOW.timestamp()) + iat_offset_seconds}
+
+    assert is_token_recently_issued(claims, max_age_seconds=600, now=NOW) is expected
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        pytest.param({}, id="missing-iat"),
+        pytest.param({"iat": None}, id="null-iat"),
+        pytest.param({"iat": str(int(NOW.timestamp()))}, id="string-iat"),
+        pytest.param({"iat": True}, id="boolean-iat"),
+        pytest.param({"iat": float("nan")}, id="nan-iat"),
+    ],
+)
+def test_is_token_recently_issued_rejects_missing_or_non_numeric_iat(claims):
+    assert is_token_recently_issued(claims, max_age_seconds=600, now=NOW) is False

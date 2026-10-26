@@ -22,6 +22,9 @@ ASYMMETRIC_JWT_ALGORITHMS = {"RS256", "RS384", "RS512"}
 # fed into public_key_to_jwk() was actually a private key.
 PRIVATE_MATERIAL_FIELDS = {"d", "p", "q", "dp", "dq", "qi", "oth"}
 
+# Clock-skew leeway when comparing a token's iat with the local clock.
+TOKEN_IAT_FUTURE_LEEWAY_SECONDS = 60
+
 
 def normalize_token_audience(audience: str | list[str] | tuple[str, ...]) -> list[str]:
     if isinstance(audience, str):
@@ -81,6 +84,24 @@ def build_token_expiration_metadata(
         "expires_in": max(0, exp_epoch - int(response_now.timestamp())),
         "expires_at": _utc_isoformat_from_epoch(exp_epoch),
     }
+
+
+def is_token_recently_issued(
+    claims: dict[str, Any],
+    *,
+    max_age_seconds: int,
+    now: datetime | None = None,
+) -> bool:
+    """Return True when ``claims`` carry a numeric ``iat`` no older than ``max_age_seconds``.
+
+    A missing or non-numeric ``iat`` fails, and so does an ``iat`` more than
+    ``TOKEN_IAT_FUTURE_LEEWAY_SECONDS`` ahead of the local clock.
+    """
+    iat = claims.get("iat")
+    if isinstance(iat, bool) or not isinstance(iat, (int, float)):
+        return False
+    age = (now or datetime.now(timezone.utc)).timestamp() - iat
+    return -TOKEN_IAT_FUTURE_LEEWAY_SECONDS <= age <= max_age_seconds
 
 
 class FastDomainJWTStrategy(JWTStrategy):
@@ -170,11 +191,11 @@ class FastDomainJWTStrategy(JWTStrategy):
         )
         return token, build_token_expiration_metadata(exp_epoch, now=now)
 
-    async def read_token(
+    async def _read_verified_token(
         self,
         token: str | None,
         user_manager: BaseUserManager[models.UP, models.ID],
-    ) -> models.UP | None:
+    ) -> tuple[models.UP, dict[str, Any]] | None:
         if token is None:
             return None
 
@@ -204,7 +225,24 @@ class FastDomainJWTStrategy(JWTStrategy):
             # invalidated) since this token was issued; fail closed.
             return None
 
-        return user
+        return user, data
+
+    async def read_token(
+        self,
+        token: str | None,
+        user_manager: BaseUserManager[models.UP, models.ID],
+    ) -> models.UP | None:
+        verified = await self._read_verified_token(token, user_manager)
+        return None if verified is None else verified[0]
+
+    async def read_token_claims(
+        self,
+        token: str | None,
+        user_manager: BaseUserManager[models.UP, models.ID],
+    ) -> dict[str, Any] | None:
+        """Return the claims of ``token`` after the same checks as ``read_token``."""
+        verified = await self._read_verified_token(token, user_manager)
+        return None if verified is None else verified[1]
 
 
 def public_key_to_jwk(
