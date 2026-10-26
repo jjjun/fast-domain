@@ -30,6 +30,8 @@ from fast_domain.invoke.subprocess_runner import (
 )
 from fast_domain.redaction import redact_sensitive_text
 
+logger = logging.getLogger(__name__)
+
 _WORKER_MODULE_PATTERN = r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$"
 
 
@@ -50,6 +52,17 @@ def _default_log_dir() -> Path:
     if not fast_domain_config.data_path:
         raise ValueError("data_path must be configured when log_dir is omitted")
     return Path(fast_domain_config.data_path) / "logs" / "arq-worker"
+
+
+def _write_stdout_mirror(text: str) -> None:
+    """Write one line to stdout, replacing characters its encoding rejects."""
+    stream = sys.stdout
+    try:
+        stream.write(text)
+    except UnicodeEncodeError:
+        encoding = stream.encoding or "utf-8"
+        stream.write(text.encode(encoding, errors="replace").decode(encoding))
+    stream.flush()
 
 
 def run_worker(
@@ -117,6 +130,7 @@ def run_worker(
         stop_signal: int | None = None
         drain_deadline: float | None = None
         killed_for_timeout = False
+        mirror_enabled = True
 
         def request_stop(signum: int, frame: object) -> None:
             nonlocal stop_signal, drain_deadline
@@ -157,8 +171,17 @@ def run_worker(
                             else ""
                         )
                         output_line = f"[REDACTION ERROR]{line_ending}"
-                    sys.stdout.write(output_line)
-                    sys.stdout.flush()
+                    if mirror_enabled:
+                        try:
+                            _write_stdout_mirror(output_line)
+                        except (OSError, ValueError) as exc:
+                            # The daily log keeps running without the mirror.
+                            mirror_enabled = False
+                            logger.warning(
+                                "Stopped mirroring arq worker output to stdout: %s: %s",
+                                type(exc).__name__,
+                                exc,
+                            )
                     log_handler.emit(
                         logging.LogRecord(
                             "fast_domain.arq.launcher",
@@ -180,6 +203,17 @@ def run_worker(
                     kill_process_group(process)
                     process.wait()
                     killed_for_timeout = True
+        except BaseException:
+            # A failure that escapes the loop must not leave the worker running
+            # unsupervised: stop it, honour the drain deadline, then re-raise.
+            request_stop(signal.SIGTERM, None)
+            if drain_deadline is not None:
+                try:
+                    process.wait(timeout=max(drain_deadline - time.monotonic(), 0))
+                except subprocess.TimeoutExpired:
+                    kill_process_group(process)
+                    process.wait()
+            raise
         finally:
             for signum, previous_handler in previous_handlers.items():
                 signal.signal(signum, previous_handler)

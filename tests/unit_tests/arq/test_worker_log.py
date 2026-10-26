@@ -393,6 +393,47 @@ def test_invoke_job_ref_resolver_from_registry_resolves_asset_job():
     )
 
 
+def test_invoke_job_ref_resolver_from_registry_bounds_the_colon_walk():
+    registry = build_registry(
+        module_names=["fast_domain.assets.arq.arq_defs"],
+        task_package_names=[],
+    )
+    resolver = InvokeJobRefResolver.from_registry(registry)
+    expected = InvokeJobRef("native", "verify_asset_job")
+    adversarial = ":" * 200_000
+
+    started = time.perf_counter()
+    unresolved = resolver.resolve(adversarial)
+    resolved = resolver.resolve(adversarial + "asset-job-1:verify_asset_job")
+    elapsed = time.perf_counter() - started
+
+    assert unresolved is None
+    assert resolved == expected
+    assert elapsed < 1
+
+
+def test_invoke_job_ref_resolver_from_registry_accepts_longest_name_at_the_bound():
+    async def long_named_job(ctx):
+        pass
+
+    registry = WorkerRegistry()
+    registry.job(long_named_job, name="ops:long-named-job")
+    resolver = InvokeJobRefResolver.from_registry(registry)
+    expected = InvokeJobRef("native", "ops:long-named-job")
+
+    assert resolver.resolve(":ops:long-named-job") == expected
+    assert resolver.resolve("job-1:ops:long-named-job") == expected
+    assert resolver.resolve("job-1:ops:long-named-jobx") is None
+    assert resolver.resolve("job-1:xops:long-named-job") is None
+
+
+def test_invoke_job_ref_resolver_from_registry_without_jobs_resolves_nothing():
+    resolver = InvokeJobRefResolver.from_registry(WorkerRegistry())
+
+    assert resolver.resolve("job-1:ordinary_arq_job") is None
+    assert resolver.resolve(":") is None
+
+
 def test_summarize_worker_lifecycle_classifies_skips_and_subprocess_failures():
     @task(api_enabled=True)
     def busy_task(c):

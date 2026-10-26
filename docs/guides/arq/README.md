@@ -20,6 +20,8 @@
 
 - [Arq Integration](./arq_integration.md)
   - worker 起動
+  - production launcher (`fast-domain-arq-worker`) の stdout mirror 失敗時の挙動
+    (mirror だけを止め、日次 log と worker の監視は継続する)
   - FastAPI lifespan
   - built-in job / cron
   - `@task(..., arq_cron=...)` の全体像

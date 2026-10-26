@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import signal
 import subprocess
@@ -445,3 +446,182 @@ time.sleep(60)
 
     assert result == 143
     assert time.monotonic() - started_at < 10
+
+
+class AsciiStdout:
+    """Stdout whose strict encoding rejects non-ASCII text, like a cp932 pipe."""
+
+    encoding = "ascii"
+
+    def __init__(self) -> None:
+        self.written: list[str] = []
+
+    def write(self, text: str) -> int:
+        if not text.isascii():
+            raise UnicodeEncodeError("ascii", text, 0, 1, "ordinal not in range(128)")
+        self.written.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        pass
+
+
+class BrokenPipeStdout:
+    """Stdout whose consumer has gone away."""
+
+    encoding = "utf-8"
+
+    def __init__(self) -> None:
+        self.write_calls = 0
+
+    def write(self, text: str) -> int:
+        self.write_calls += 1
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def flush(self) -> None:
+        pass
+
+
+_STOPPABLE_CHILD = """
+import signal
+import sys
+import time
+
+def stop(*_args):
+    sys.exit(0)
+
+for name in ("SIGTERM", "SIGBREAK"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), stop)
+print("ready", flush=True)
+while True:
+    time.sleep(0.05)
+"""
+
+_STUBBORN_CHILD = """
+import signal
+import time
+
+for name in ("SIGTERM", "SIGBREAK"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), signal.SIG_IGN)
+print("ready", flush=True)
+time.sleep(60)
+"""
+
+
+def _daily_log_text(log_dir: Path) -> str:
+    log_path = log_dir / f"arq-worker_{date.today():%Y-%m-%d}.log"
+    return log_path.read_text(encoding="utf-8")
+
+
+def test_stdout_encoding_error_replaces_characters_and_keeps_mirroring(
+    monkeypatch,
+    tmp_path: Path,
+):
+    child_script = r"""
+import sys
+
+for text in ("alpha", "cafeé → ready", "omega"):
+    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
+    sys.stdout.buffer.flush()
+sys.exit(5)
+"""
+    stdout = AsciiStdout()
+    monkeypatch.setattr(sys, "stdout", stdout)
+
+    result = _launch_child(monkeypatch, tmp_path, child_script)
+
+    assert result == 5
+    assert stdout.written == ["alpha\n", "cafe? ? ready\n", "omega\n"]
+    assert _daily_log_text(tmp_path) == "alpha\ncafeé → ready\nomega\n"
+
+
+def test_stdout_oserror_disables_mirror_once_and_keeps_daily_log(
+    monkeypatch,
+    tmp_path: Path,
+    caplog,
+):
+    child_script = """
+import sys
+
+for text in ("alpha", "beta", "gamma"):
+    print(text, flush=True)
+sys.exit(5)
+"""
+    stdout = BrokenPipeStdout()
+    monkeypatch.setattr(sys, "stdout", stdout)
+    caplog.set_level(logging.WARNING, logger=launcher.logger.name)
+
+    result = _launch_child(monkeypatch, tmp_path, child_script)
+
+    assert result == 5
+    assert stdout.write_calls == 1
+    assert _daily_log_text(tmp_path) == "alpha\nbeta\ngamma\n"
+    warnings = [
+        record
+        for record in caplog.records
+        if record.name == launcher.logger.name and record.levelno == logging.WARNING
+    ]
+    assert len(warnings) == 1
+    assert "BrokenPipeError" in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize(
+    "child_script",
+    [_STOPPABLE_CHILD, _STUBBORN_CHILD],
+    ids=("worker-stops", "worker-ignores-stop"),
+)
+def test_stop_request_is_honoured_after_stdout_mirror_failure(
+    monkeypatch,
+    tmp_path: Path,
+    child_script: str,
+):
+    monkeypatch.setattr(sys, "stdout", BrokenPipeStdout())
+    timer = threading.Timer(0.5, lambda: signal.raise_signal(signal.SIGTERM))
+    timer.start()
+    started_at = time.monotonic()
+    try:
+        result = _launch_child(monkeypatch, tmp_path, child_script, drain_timeout=0.3)
+    finally:
+        timer.cancel()
+        timer.join()
+
+    assert result == 143
+    assert time.monotonic() - started_at < 10
+    assert _daily_log_text(tmp_path) == "ready\n"
+
+
+@pytest.mark.parametrize(
+    ("child_script", "expects_marker"),
+    [(_STOPPABLE_CHILD, True), (_STUBBORN_CHILD, False)],
+    ids=("worker-stops", "worker-ignores-stop"),
+)
+def test_loop_failure_stops_worker_before_reraising(
+    monkeypatch,
+    tmp_path: Path,
+    child_script: str,
+    expects_marker: bool,
+):
+    marker = tmp_path / "stopped.marker"
+    child_script = child_script.replace(
+        "    sys.exit(0)",
+        f"    open({str(marker)!r}, 'w').close()\n    sys.exit(0)",
+    )
+    emitted: list[str] = []
+
+    def failing_emit(self, record):
+        emitted.append(record.getMessage())
+        raise RuntimeError("sink exploded")
+
+    monkeypatch.setattr(launcher.DateNamedDailyFileHandler, "emit", failing_emit)
+    previous_handler = signal.getsignal(signal.SIGTERM)
+    started_at = time.monotonic()
+
+    with pytest.raises(RuntimeError, match="sink exploded"):
+        _launch_child(monkeypatch, tmp_path, child_script, drain_timeout=0.3)
+
+    assert emitted == ["ready\n"]
+    assert time.monotonic() - started_at < 10
+    assert marker.exists() is expects_marker
+    assert signal.getsignal(signal.SIGTERM) == previous_handler

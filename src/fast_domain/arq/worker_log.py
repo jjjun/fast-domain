@@ -157,6 +157,10 @@ class InvokeJobRefResolver:
         self._random_planner_name_prefix = random_planner_name_prefix
         self._registered_job_refs = registered_job_refs
         self._registered_cron_refs = registered_cron_refs
+        self._max_registered_job_name_length = max(
+            map(len, registered_job_refs or ()),
+            default=0,
+        )
 
     @classmethod
     def from_tasks(
@@ -253,7 +257,14 @@ class InvokeJobRefResolver:
             # Job refs are "<job_id>:<registered name>". Scanning the colons
             # left to right tries the longest suffix first, so the first hit
             # is the longest registered name, with one dict lookup per colon.
-            colon_index = job_ref.find(":")
+            # A suffix longer than the longest registered name cannot match,
+            # so the scan starts at the first colon that leaves a candidate
+            # suffix of at most that length. This keeps the cost independent
+            # of the reference length.
+            colon_index = job_ref.find(
+                ":",
+                max(len(job_ref) - self._max_registered_job_name_length - 1, 0),
+            )
             while colon_index != -1:
                 registered_ref = self._registered_job_refs.get(
                     job_ref[colon_index + 1 :]

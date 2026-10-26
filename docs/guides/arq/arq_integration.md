@@ -96,6 +96,19 @@ Mirrored and persisted worker output is passed through the shared redaction
 rules. Secrets must still not be passed as task parameters because the worker
 process receives those parameters unredacted.
 
+The stdout mirror is best effort and never ends worker supervision. Characters
+that the stdout encoding cannot represent (for example arq's arrow markers on
+a piped Windows stdout with a cp932 locale) are replaced with `?` in the
+mirror only; the daily log keeps the original UTF-8 text. If writing to stdout
+fails with an `OSError` or `ValueError` (for example `BrokenPipeError` after
+the consumer exits), the launcher logs one warning, stops mirroring, and keeps
+appending to the daily log, forwarding stop signals, and enforcing the drain
+timeout. Any other failure that escapes the output loop, such as an error in
+the daily log handler, is treated as a stop request: the launcher signals the
+worker, waits up to the drain timeout, kills the process group if it is still
+running, and then re-raises the error. Signal handlers stay installed until the
+worker has exited.
+
 Example systemd unit:
 
 ```ini
