@@ -235,6 +235,8 @@ For authenticated deployments, also review:
 - `config.auth.allow_user_registration`
 - `config.auth.allow_user_registration_in_production`
 - `config.assets.external_fetch_allow_private_networks`
+- `config.errorlog.persist_synchronously` (test only; production rejects it, see
+  the [Error Log Guide](./errorlog.md))
 
 See [Auth Guide](./auth/README.md) for the production auth baseline.
 

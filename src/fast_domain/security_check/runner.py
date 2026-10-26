@@ -20,6 +20,9 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_auth_tenant_mounts,
     )
     from fast_domain.security_check.checks.cors import check_cors
+    from fast_domain.security_check.checks.errorlog import (
+        check_errorlog_persist_synchronously,
+    )
     from fast_domain.security_check.checks.infrastructure import (
         check_docker_auto_start_flags,
         check_docs_disabled,
@@ -52,6 +55,7 @@ def get_builtin_security_checks() -> tuple[SecurityCheck, ...]:
         check_auth_flags,
         check_sensitive_network_flags,
         check_screenshot_flag,
+        check_errorlog_persist_synchronously,
     )
 
 

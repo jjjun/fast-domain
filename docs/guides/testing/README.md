@@ -48,7 +48,9 @@ raises `RuntimeError` instead of silently keeping the asynchronous settings:
 enter the helper before building the app, or set
 `config.errorlog.persist_synchronously = True` in the test configuration.
 Synchronous persistence makes the logging call wait for the database write;
-ordinary production capture remains asynchronous by default.
+ordinary production capture remains asynchronous by default, and production
+startup rejects `persist_synchronously` (see the
+[Error Log Guide](../errorlog.md)).
 
 ## Database Fixtures In A Downstream Project
 

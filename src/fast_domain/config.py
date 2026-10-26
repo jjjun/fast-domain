@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Set
@@ -22,6 +23,8 @@ from fast_domain.files.config import FileConfig
 from fast_domain.info.config import InfoConfig
 from fast_domain.invoke.config import TaskConfig
 from fast_domain.security_check.config import SecurityCheckConfig
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -127,6 +130,17 @@ class FastDomainConfig(Config):
                 f"Authentication must be enabled for {features}. Set config.auth.enable = True "
                 "and configure JWT secret material and an authentication transport."
             )
+        if self.errorlog.enable and self.errorlog.persist_synchronously:
+            message = (
+                "config.errorlog.persist_synchronously writes every captured error "
+                "on the request path and is only for tests "
+                "(fast_domain.testing.synchronous_errorlog_capture)."
+            )
+            if self.auth.is_production_env(self.exec_env):
+                raise RuntimeError(f"{message} Set it to False in production.")
+            # exec_env=test is where the flag belongs; warn everywhere else.
+            if (self.exec_env or "").strip().lower() != "test":
+                logger.warning("%s Do not set it in deployments.", message)
 
     @property
     def server_port(self) -> Optional[str]:

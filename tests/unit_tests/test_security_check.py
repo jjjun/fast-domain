@@ -16,6 +16,7 @@ from fast_domain.auth.config import AuthConfig, GoogleSignupProfile, TenantMount
 from fast_domain.auth.ops import generate_rs256_keypair
 from fast_domain.config import FastDomainConfig
 from fast_domain.db.config import DatabaseConfig
+from fast_domain.errorlog.config import ErrorLogConfig
 from fast_domain.security_check import (
     SecurityCheckContext,
     fail_result,
@@ -38,6 +39,10 @@ from fast_domain.security_check.checks.auth import (
     check_auth_tenant_mounts,
 )
 from fast_domain.security_check.checks.cors import check_cors
+from fast_domain.security_check.checks.errorlog import (
+    ERRORLOG_PERSIST_SYNCHRONOUSLY_LABEL,
+    check_errorlog_persist_synchronously,
+)
 from fast_domain.security_check.checks.infrastructure import (
     check_docker_auto_start_flags,
     check_docs_disabled,
@@ -961,6 +966,33 @@ def test_infrastructure_checks_preserve_outcomes(monkeypatch):
     assert statuses["screenshot_enabled is False"] == "WARN"
 
 
+@pytest.mark.parametrize(
+    ("is_prod", "persist_synchronously", "expected_status"),
+    [
+        (True, True, "FAIL"),
+        (False, True, "WARN"),
+        (True, False, "PASS"),
+        (False, False, "PASS"),
+    ],
+)
+def test_errorlog_persist_synchronously_check_reports_by_environment(
+    monkeypatch, is_prod, persist_synchronously, expected_status
+):
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.errorlog.fast_domain_config",
+        SimpleNamespace(
+            errorlog=ErrorLogConfig(persist_synchronously=persist_synchronously)
+        ),
+    )
+
+    results = check_errorlog_persist_synchronously(_context(is_prod=is_prod))
+
+    assert [result.label for result in results] == [ERRORLOG_PERSIST_SYNCHRONOUSLY_LABEL]
+    assert results[0].status == expected_status
+    if expected_status != "PASS":
+        assert "synchronous_errorlog_capture" in results[0].detail
+
+
 def test_repom_checks_preserve_credential_and_infrastructure_outcomes(monkeypatch):
     repom_config = RepomConfig(
         postgres=PostgresConfig(),
@@ -1107,13 +1139,14 @@ def test_builtin_checks_include_fast_domain_and_repom_checks():
         for result in check(_context(is_prod=False))
     }
 
-    assert len(get_builtin_security_checks()) == 16
+    assert len(get_builtin_security_checks()) == 17
     assert labels == {
         "auth production safety",
         "auth key files",
         "auth tenant mount isolation",
         "EXEC_ENV is a known value",
         "Database backend is PostgreSQL in production",
+        ERRORLOG_PERSIST_SYNCHRONOUSLY_LABEL,
     }
 
 

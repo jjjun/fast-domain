@@ -69,8 +69,21 @@ write to finish. Deduplication still runs first, and a failed write is logged
 with the same fallback as the background writer instead of raising into the
 caller. This is useful for consumer test suites that bind the database manager
 to one in-memory SQLite connection shared across test and worker threads, where
-concurrent use of that connection can fail. Production keeps the asynchronous
-default unless synchronous writes are specifically needed.
+concurrent use of that connection can fail.
+
+The flag exists for `fast_domain.testing.synchronous_errorlog_capture` and test
+configurations; do not set it in deployments. The ASGI middleware captures
+request exceptions on the request path, so synchronous persistence runs a
+database write on the event loop for every captured error. With
+`config.errorlog.enable` set, `config.validate_http_security()` (called by
+`create_app()`) raises `RuntimeError` when `config.exec_env` is a production
+value, logs a warning in other environments, and stays silent under
+`exec_env=test`, where the flag belongs. The built-in
+`check_errorlog_persist_synchronously` security check reports `FAIL` in
+production and `WARN` elsewhere whenever the flag is set, even while error-log
+capture is disabled; see the [Security Check Guide](./security_check.md). ARQ
+workers and invoke processes do not call `validate_http_security()`, so only
+that security check covers them.
 
 Error-log capture is installed once per process: the first
 `install_errorlog_logging` call decides the settings, and later callers only add
