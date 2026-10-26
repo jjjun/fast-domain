@@ -35,6 +35,10 @@ def test_repom_and_fast_domain_import_under_checkout_config_hook(code: str) -> N
         **os.environ,
         "CONFIG_HOOK": "fast_domain.config_hook:hook_config",
         "EXEC_ENV": "test",
+        # create_app() validates the auth secret. The checkout .env supplies one
+        # locally, but CI has no .env and the conftest value never reaches a
+        # child process, so pass the same test secret explicitly.
+        "FAST_DOMAIN_AUTH_SECRET_KEY": "test-auth-secret-key-with-at-least-32-bytes",
     }
 
     result = subprocess.run(
