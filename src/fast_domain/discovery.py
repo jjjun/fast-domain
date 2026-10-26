@@ -5,7 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 
-from basekit.discovery import DiscoveryError, DiscoveryFailure
+from basekit.discovery import (
+    DiscoveryError,
+    DiscoveryFailure,
+    normalize_paths,
+    validate_package_security,
+)
 
 
 class DiscoveryStrictError(RuntimeError):
@@ -28,6 +33,38 @@ def raise_discovery_failures(failures: Iterable[DiscoveryFailure]) -> None:
     failure_list = tuple(failures)
     if failure_list:
         raise DiscoveryStrictError(failure_list)
+
+
+def split_prefix_violations(
+    package_names: str | list[str] | None,
+    allowed_prefixes: set[str] | None,
+) -> tuple[list[str], list[DiscoveryFailure]]:
+    """Separate packages outside ``allowed_prefixes`` from importable ones.
+
+    basekit raises ValueError for a package outside the allowed prefixes instead
+    of recording a DiscoveryFailure, which aborts the whole discovery call. Run
+    this first so a violation becomes one more structured failure and the
+    remaining packages are still imported. Like basekit, an empty
+    ``allowed_prefixes`` disables the check.
+    """
+    importable: list[str] = []
+    failures: list[DiscoveryFailure] = []
+    for package_name in normalize_paths(package_names):
+        try:
+            if allowed_prefixes:
+                validate_package_security(package_name, allowed_prefixes, strict=True)
+        except ValueError as exc:
+            failures.append(
+                DiscoveryFailure(
+                    target=package_name,
+                    target_type="package",
+                    exception_type=type(exc).__name__,
+                    message=str(exc),
+                )
+            )
+            continue
+        importable.append(package_name)
+    return importable, failures
 
 
 def load_models_for_discovery(

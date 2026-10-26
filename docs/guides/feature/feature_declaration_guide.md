@@ -291,11 +291,12 @@ all_paths = config.get_router_paths()
 ```
 
 > **注意: `allowed_package_prefixes` の追加が必要です。**
-> `discover_routers()` は `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）を
-> `basekit.discovery.import_from_packages` に渡し、範囲外の package は security 検証で
-> 例外になります。`load_routers()` はその例外を warning ログに出して `None` を返すため、
-> 範囲外の 1 package だけでなく、組み込み feature の router を含む**全ての router が
-> 登録されません**。fast-domain 自身の hook は `apply_model_settings()`
+> `discover_routers()` は `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）の
+> 範囲外の package を discovery の失敗として扱い、import しません。
+> `discovery_strict` が `True` なら範囲外の package 名を含む `DiscoveryStrictError` で
+> 起動が失敗し、`False` なら ERROR ログに出して他の package の router だけを登録します
+> （登録できる router がなければ `No routers were registered ...` を ERROR ログに出します）。
+> fast-domain 自身の hook は `apply_model_settings()`
 > （`config_hooks/model.py`）で `src.` / `repom.` / `fast_domain.` を追加しています。
 > 下流 project の hook では、`router_paths` に使う prefix を自分で追加してください。
 
@@ -604,9 +605,11 @@ FeatureDeclaration(
 ### Q: `router_paths` を設定したのに router が 1 つも登録されない
 
 **A:** `router_paths` の package が `config.allowed_package_prefixes`（既定 `{"fast_domain."}`）の
-範囲外だと、`discover_routers()` が例外を送出し、`load_routers()` が warning ログ
-（`Failed to load routers: ...`）だけを出して `None` を返します。組み込み feature を含む
-全ての router が登録されなくなるため、hook で prefix を追加してください。
+範囲外だと、その package は discovery の失敗として扱われ、router が登録されません。
+`discovery_strict` が `True` なら `DiscoveryStrictError` で起動が失敗し、`False` なら
+範囲外の package 名を ERROR ログに出し、他の package の router だけを登録します。
+ログに `No routers were registered ...` が出ている場合は 1 つも登録されていません。
+hook で prefix を追加してください。
 
 ```python
 config.router_paths = ["myapp.routes"]

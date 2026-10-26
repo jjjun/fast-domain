@@ -1,5 +1,6 @@
 """Unit tests for the invoke task loader."""
 
+import sys
 import types
 from collections import OrderedDict
 
@@ -218,6 +219,53 @@ class TestLoadTasksFromConfig:
         assert collection.task_names == {}
         assert "Failed to import task package 'myapp.tasks.broken'" in caplog.text
 
+    def test_strict_task_package_outside_allowed_prefixes_fails_discovery(
+        self, monkeypatch
+    ):
+        from fast_domain.config import config
+
+        monkeypatch.setattr(config, "discovery_strict", True)
+        monkeypatch.setattr(config, "get_task_packages", lambda: ["outside_tasks.pkg"])
+        monkeypatch.setattr(loader, "_ensure_models_loaded_for_tasks", lambda: [])
+
+        with pytest.raises(DiscoveryStrictError, match="outside_tasks.pkg") as exc_info:
+            load_task_collection_from_config()
+
+        assert [failure.target for failure in exc_info.value.failures] == [
+            "outside_tasks.pkg"
+        ]
+
+    def test_task_package_outside_allowed_prefixes_is_logged_and_skipped_by_default(
+        self, monkeypatch, caplog
+    ):
+        from fast_domain.config import config
+
+        monkeypatch.setattr(config, "discovery_strict", False)
+        monkeypatch.setattr(config, "get_task_packages", lambda: ["outside_tasks.pkg"])
+        monkeypatch.setattr(loader, "_ensure_models_loaded_for_tasks", lambda: [])
+        # Already imported elsewhere: a disallowed package must still not be collected.
+        outside_module = types.ModuleType("outside_tasks.pkg")
+        outside_module.__file__ = "outside_tasks/pkg.py"
+
+        @task
+        def outside_task(c):
+            pass
+
+        outside_task.body.__module__ = outside_module.__name__
+        outside_module.outside_task = outside_task
+        monkeypatch.setitem(sys.modules, outside_module.__name__, outside_module)
+
+        collection = load_task_collection_from_config()
+
+        assert isinstance(collection, Collection)
+        assert collection.task_names == {}
+        assert "Failed to import task package 'outside_tasks.pkg'" in caplog.text
+        assert any(
+            record.levelname == "ERROR"
+            and record.task_discovery_failure["target"] == "outside_tasks.pkg"
+            for record in caplog.records
+        )
+
     def test_model_import_failure_is_logged_and_skipped_by_default(
         self, monkeypatch, caplog
     ):
@@ -302,6 +350,17 @@ class TestModuleGrouping:
 
 class TestLoadTasksFromPackages:
     """Coverage for collection naming behavior from grouped modules."""
+
+    @pytest.fixture(autouse=True)
+    def allow_stubbed_package_prefixes(self, monkeypatch):
+        """Stubbed imports skip basekit's prefix check, but the loader pre-validates."""
+        from fast_domain.config import config
+
+        monkeypatch.setattr(
+            config,
+            "allowed_package_prefixes",
+            config.allowed_package_prefixes | {"project.", "alpha.", "beta."},
+        )
 
     def test_load_tasks_from_packages_combines_builtin_and_configured_prefixes(
         self,

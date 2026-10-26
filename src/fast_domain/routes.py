@@ -18,7 +18,7 @@ from fastapi import APIRouter
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.config import config
-from fast_domain.discovery import DiscoveryStrictError
+from fast_domain.discovery import DiscoveryStrictError, split_prefix_violations
 
 logger = get_fast_domain_logger(__name__)
 
@@ -52,11 +52,19 @@ def discover_routers() -> RouterTuple:
 
     logger.info(f"Discovering routers from {len(router_paths)} path(s): {router_paths}")
 
+    # allowed_package_prefixes の範囲外は basekit が ValueError で中断するため、
+    # 先に失敗として切り出して他の package の発見を続ける
+    importable_paths, failures = split_prefix_violations(
+        router_paths, config.allowed_package_prefixes
+    )
+
     # repom の discovery を使用してパッケージをインポート
-    failures = import_from_packages(
-        package_names=router_paths,
-        allowed_prefixes=config.allowed_package_prefixes,  # config から動的に取得
-        fail_on_error=False  # エラーはログ出力のみ
+    failures.extend(
+        import_from_packages(
+            package_names=importable_paths,
+            allowed_prefixes=config.allowed_package_prefixes,  # config から動的に取得
+            fail_on_error=False  # エラーはログ出力のみ
+        )
     )
 
     # 失敗をログ出力
@@ -74,7 +82,8 @@ def discover_routers() -> RouterTuple:
     discovery_index = 0
 
     # sys.modules からインポート済みのモジュールを取得
-    for package_name in router_paths:
+    # (許可されていない package は、既にインポート済みでも収集しない)
+    for package_name in importable_paths:
         for module_name in list(sys.modules.keys()):
             if module_name != package_name and not module_name.startswith(package_name + "."):
                 continue
@@ -111,6 +120,12 @@ def discover_routers() -> RouterTuple:
 
     # ルーターをソート
     ordered_entries = sorted(unique_discovered, key=_router_entry_sort_key)
+
+    if failures and not ordered_entries:
+        logger.error(
+            "No routers were registered because router discovery failed for: "
+            f"{', '.join(f.target for f in failures)}"
+        )
 
     logger.info(
         f"Router discovery completed: {len(ordered_entries)} router(s) found"

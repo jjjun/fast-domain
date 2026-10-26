@@ -133,13 +133,19 @@ def hook_config(config):
 
 追加を忘れた場合の挙動:
 
-- router: `discover_routers()` が `basekit.discovery.import_from_packages` の
-  security 検証で例外を送出します。`discovery_strict` が `False` の場合、
-  `load_routers()` はこの例外を warning ログに出して `None` を返すため、範囲外の 1 package
-  だけでなく、組み込み feature の router を含む **全ての router が登録されません**。
+- router: `discover_routers()` は範囲外の package を discovery の失敗として扱い、
+  その package は import しません。`discovery_strict` が `True` の場合は、範囲外の package
+  名を含む `DiscoveryStrictError` を送出し、`load_routers()` もそのまま再送出するため、
+  app の起動が失敗します。`False` の場合は範囲外の package を ERROR ログに出して他の
+  package の発見を続け、残りの router だけが登録されます。登録できる router が 1 つも
+  なければ `No routers were registered ...` を ERROR ログに出して `load_routers()` は
+  `None` を返します。`discovery_strict` が `False` のとき、`load_routers()` がその他の例外を
+  受けた場合も ERROR ログに出して `None` を返します（`True` のときは再送出します）。
 - task: invoke loader は組み込み prefix（`fast_domain.` / `src.` / `app.` / `myapp.` /
   `tasks` / `tests.`）と `config.allowed_package_prefixes` の和集合で検証します。
-  どちらにも合わない package を指定すると例外を送出し、task が読み込まれません。
+  どちらにも合わない package は router と同じく discovery の失敗として扱い、
+  `discovery_strict` が `True` なら `DiscoveryStrictError`、`False` なら ERROR ログを出して
+  その package の task だけを読み込みません。
 
 ## Discovery strictness
 

@@ -15,6 +15,7 @@ from invoke import Collection, Program, Task
 from fast_domain.discovery import (
     load_models_for_discovery,
     raise_discovery_failures,
+    split_prefix_violations,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,12 +129,20 @@ def _load_tasks_from_packages(
     from fast_domain.config import config
 
     normalized_package_names = _normalize_task_package_names(package_names)
-    failures = import_from_packages(
-        package_names=normalized_package_names,
-        allowed_prefixes=(
-            _BUILT_IN_ALLOWED_PACKAGE_PREFIXES | config.allowed_package_prefixes
-        ),
-        fail_on_error=False,
+    allowed_prefixes = (
+        _BUILT_IN_ALLOWED_PACKAGE_PREFIXES | config.allowed_package_prefixes
+    )
+    # basekit raises ValueError for a package outside allowed_prefixes, which
+    # would bypass the strict/lenient handling below.
+    importable_package_names, failures = split_prefix_violations(
+        normalized_package_names, allowed_prefixes
+    )
+    failures.extend(
+        import_from_packages(
+            package_names=importable_package_names,
+            allowed_prefixes=allowed_prefixes,
+            fail_on_error=False,
+        )
     )
 
     if failures:
@@ -149,7 +158,7 @@ def _load_tasks_from_packages(
                 )
 
     root_collection = Collection(namespace_name) if namespace_name else Collection()
-    grouped_modules = _group_modules_by_task_package(normalized_package_names)
+    grouped_modules = _group_modules_by_task_package(importable_package_names)
 
     task_count = 0
     for package_name, modules in grouped_modules.items():

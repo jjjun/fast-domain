@@ -218,3 +218,61 @@ def test_app_loads_models_before_router_discovery(monkeypatch):
         "routers",
         "create_app",
     ]
+
+
+def _route_paths(app):
+    return {route.path for route in app.routes}
+
+
+def test_create_app_fails_when_router_package_violates_allowed_prefixes_in_strict_mode(
+    tmp_path, monkeypatch
+):
+    """A prefix violation must not yield an app that only has the built-in routes."""
+    from fast_domain import create_app, load_routers
+    from fast_domain.config import config
+    from fast_domain.discovery import DiscoveryStrictError
+
+    package_dir = tmp_path / "outside_routes"
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text(
+        "from fastapi import APIRouter\nrouter = APIRouter()\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(
+        config, "router_paths", [*(config.router_paths or []), package_dir.name]
+    )
+    monkeypatch.setattr(config, "discovery_strict", True)
+
+    with pytest.raises(DiscoveryStrictError, match=package_dir.name):
+        create_app(routers=load_routers())
+
+    assert package_dir.name not in sys.modules
+
+
+def test_create_app_keeps_other_routers_when_prefix_violation_is_lenient(
+    tmp_path, caplog, monkeypatch
+):
+    from fast_domain import create_app, load_routers
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config, "discovery_strict", False)
+    expected_paths = _route_paths(create_app(routers=load_routers()))
+
+    package_dir = tmp_path / "outside_routes"
+    package_dir.mkdir()
+    (package_dir / "__init__.py").write_text(
+        "from fastapi import APIRouter\nrouter = APIRouter()\n", encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(
+        config, "router_paths", [*(config.router_paths or []), package_dir.name]
+    )
+    caplog.set_level("ERROR", logger="fast_domain")
+
+    app = create_app(routers=load_routers())
+
+    assert _route_paths(app) == expected_paths
+    assert any(
+        record.levelname == "ERROR" and package_dir.name in record.getMessage()
+        for record in caplog.records
+    )

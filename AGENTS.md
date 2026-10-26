@@ -158,7 +158,7 @@ uv run pytest
 - router / task / model の自動登録は feature declaration ベースで解決される
 - 追加機能の判断は `config.router_paths` / `config.tasks.task_packages` / `config.model_locations` の生値だけで行わない
 - `get_router_paths()` / `get_task_packages()` / `get_arq_task_packages()` / `get_model_locations()` の解決結果を意識する
-- `config.router_paths` に `config.allowed_package_prefixes` (既定 `{"fast_domain."}`) の範囲外の package を設定しない。discover_routers が例外を送出し、`load_routers` は warning を出すだけなので、組み込みを含む**全ての router** が登録されなくなる。config_hook で package prefix を `config.allowed_package_prefixes` に追加する
+- `config.router_paths` に `config.allowed_package_prefixes` (既定 `{"fast_domain."}`) の範囲外の package を設定しない。範囲外の package は discovery の失敗として扱われ、`config.discovery_strict` が True なら `DiscoveryStrictError` で起動が失敗し、False なら ERROR ログを出してその package の router だけが登録されない。config_hook で package prefix を `config.allowed_package_prefixes` に追加する
 
 ### 4. issue 運用
 

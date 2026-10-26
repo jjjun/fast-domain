@@ -173,7 +173,9 @@ def load_routers() -> tuple[APIRouter, ...] | None:
     except DiscoveryStrictError:
         raise
     except Exception as e:
-        _get_logger().warning(f"Failed to load routers: {e}")
+        if _get_config().discovery_strict:
+            raise
+        _get_logger().error(f"Failed to load routers; no routers were registered: {e}")
         return None
 
 
