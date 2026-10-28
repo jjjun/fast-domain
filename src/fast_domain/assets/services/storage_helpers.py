@@ -65,9 +65,10 @@ def save_or_overwrite_asset_file(
         f"assets_{group}",
     )
     target = Path(group_dir) / safe_filename
+    relative_path = file_upload_service.get_relative_path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     if source_path is not None:
         shutil.move(str(source_path), target)
     else:
         target.write_bytes(content or b"")
-    return file_upload_service.get_relative_path(target), size
+    return relative_path, size

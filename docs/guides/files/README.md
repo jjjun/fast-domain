@@ -102,6 +102,15 @@ traverse outside that root are rejected. Absolute paths are accepted only when
 they still resolve inside the upload root; this keeps internal cleanup paths
 working while preventing deletes outside upload storage.
 
+The stored path returned by an upload (`relative_path`) is computed against the
+resolved upload root, so a `data_path` or `upload_path` that contains a symlink
+yields the same `files|assets/<group>/<name>` value as a plain directory. A
+`files.upload_file_path` or `files.upload_asset_path` override that places a kind
+outside the upload root is rejected at upload time with `ValueError`
+("stored path resolves outside upload root", `400` from `POST /files/upload`),
+before any bytes are written, because `resolve_storage_path()` could not serve
+such a file.
+
 ## Size Limits
 
 Generic uploads use:

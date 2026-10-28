@@ -207,11 +207,18 @@ class FileUploadService:
         return upload_dir / filename
 
     def get_relative_path(self, absolute_path: Path) -> str:
+        """Return the path relative to the upload root.
+
+        Both sides are resolved so a symlinked ``data_path`` or ``upload_path``
+        yields the same value as a plain one. A path outside the upload root
+        raises ``ValueError`` because ``resolve_storage_path()`` cannot serve it.
+        """
+        base = self.get_base_upload_dir().resolve(strict=False)
         try:
-            relative_path = absolute_path.relative_to(self.get_base_upload_dir())
-            return str(relative_path).replace("\\", "/")
-        except ValueError:
-            return str(absolute_path.name)
+            relative_path = absolute_path.resolve(strict=False).relative_to(base)
+        except ValueError as exc:
+            raise ValueError("stored path resolves outside upload root") from exc
+        return str(relative_path).replace("\\", "/")
 
     async def stage_upload(
         self,
@@ -297,6 +304,7 @@ class FileUploadService:
         await asyncio.to_thread(upload_dir.mkdir, parents=True, exist_ok=True)
         final_path = upload_dir / safe_filename
         try:
+            relative_path = self.get_relative_path(final_path)
             await asyncio.to_thread(os.replace, staged.path, final_path)
         except BaseException:
             await asyncio.to_thread(_unlink, staged.path)
@@ -304,7 +312,7 @@ class FileUploadService:
         mime_type, _ = mimetypes.guess_type(staged.filename)
         return {
             "file_path": str(final_path),
-            "relative_path": self.get_relative_path(final_path),
+            "relative_path": relative_path,
             "original_filename": staged.filename,
             "file_size": staged.size,
             "mime_type": mime_type,
@@ -315,6 +323,7 @@ class FileUploadService:
         await asyncio.to_thread(_unlink, staged.path)
 
     async def save_file(self, file: UploadFile, file_path: Path) -> Dict[str, Any]:
+        relative_path = self.get_relative_path(file_path)
         file_path.parent.mkdir(parents=True, exist_ok=True)
         total_size = 0
         content_checked = False
@@ -338,7 +347,6 @@ class FileUploadService:
             raise
 
         mime_type, _ = mimetypes.guess_type(file.filename)
-        relative_path = self.get_relative_path(file_path)
 
         return {
             "file_path": str(file_path),
@@ -403,12 +411,12 @@ class FileUploadService:
                 group=normalized_group,
                 filename=safe_filename,
             )
+            relative_path = self.get_relative_path(file_path)
             self.storage.save(file_path, file)
 
             if content_type is None:
                 content_type, _ = mimetypes.guess_type(filename)
 
-            relative_path = self.get_relative_path(file_path)
             return {
                 "file_path": str(file_path),
                 "relative_path": relative_path,

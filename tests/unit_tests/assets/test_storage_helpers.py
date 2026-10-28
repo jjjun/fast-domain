@@ -4,6 +4,7 @@ import pytest
 
 from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
 from fast_domain.config import config
+from fast_domain.files import file_upload_service
 
 
 def test_save_or_overwrite_asset_file_writes_new_file(monkeypatch, tmp_path):
@@ -87,3 +88,58 @@ def test_save_or_overwrite_asset_file_requires_one_input(tmp_path):
             group="youtube",
             filename="empty.jpg",
         )
+
+
+@pytest.mark.parametrize("use_source_path", [False, True])
+def test_save_or_overwrite_asset_file_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+    tmp_path,
+    use_source_path,
+):
+    source = tmp_path / "source.jpg"
+    inputs = {"content": b"image"}
+    if use_source_path:
+        source.write_bytes(b"image")
+        inputs = {"source_path": source}
+
+    storage_path, size = save_or_overwrite_asset_file(
+        existing_path=None,
+        upload_root=file_upload_service.get_base_upload_dir(),
+        group="youtube",
+        filename="thumb.jpg",
+        **inputs,
+    )
+
+    assert size == 5
+    assert storage_path.startswith("assets/youtube/assets_youtube_")
+    stored = config.files.resolve_storage_path(config.data_path, storage_path)
+    assert stored.read_bytes() == b"image"
+
+
+@pytest.mark.parametrize("use_source_path", [False, True])
+def test_save_or_overwrite_asset_file_rejects_group_outside_upload_root_without_writing(
+    tmp_path,
+    monkeypatch,
+    use_source_path,
+):
+    upload_root = tmp_path / "uploads"
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(config.files, "upload_path", str(upload_root))
+    monkeypatch.setattr(config.files, "upload_asset_path", str(elsewhere))
+    source = tmp_path / "source.jpg"
+    inputs = {"content": b"image"}
+    if use_source_path:
+        source.write_bytes(b"image")
+        inputs = {"source_path": source}
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        save_or_overwrite_asset_file(
+            existing_path=None,
+            upload_root=upload_root,
+            group="youtube",
+            filename="thumb.jpg",
+            **inputs,
+        )
+
+    assert not elsewhere.exists()
+    assert source.exists() is use_source_path

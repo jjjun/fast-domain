@@ -18,6 +18,7 @@ from fast_domain.exceptions import (
 )
 from fast_domain.files.config import FileConfig
 from fast_domain.files.service import FileUploadService
+from tests.fixtures.images import png_bytes
 
 
 class ChunkedUpload:
@@ -113,6 +114,7 @@ def test_save_file_streams_and_deletes_partial_file_when_size_exceeded(tmp_path,
     from fast_domain.config import config
 
     monkeypatch.setattr(config.files, "max_file_size", 4)
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
     service = FileUploadService()
     target = tmp_path / "uploads" / "large.png"
 
@@ -129,6 +131,7 @@ def test_save_file_streams_valid_upload(tmp_path, monkeypatch):
     from fast_domain.config import config
 
     monkeypatch.setattr(config.files, "max_file_size", 10)
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
     service = FileUploadService()
     target = tmp_path / "uploads" / "ok.png"
 
@@ -361,3 +364,162 @@ def test_upload_file_rejects_mismatched_binary_content(tmp_path, monkeypatch):
         import asyncio
 
         asyncio.run(service.upload_file(upload))
+
+
+def _png_upload(filename: str = "cover.png") -> UploadFile:
+    return UploadFile(
+        file=BytesIO(png_bytes()),
+        filename=filename,
+        headers={"content-type": "image/png"},
+    )
+
+
+def _assert_stored_path_is_served(relative_path: str, *, prefix: str, expected: bytes):
+    from fast_domain.config import config
+
+    assert relative_path.startswith(prefix)
+    stored = config.files.resolve_storage_path(config.data_path, relative_path)
+    assert stored.read_bytes() == expected
+
+
+def _files_under(root: Path) -> list[Path]:
+    return [path for path in root.rglob("*") if path.is_file()]
+
+
+def test_bytes_upload_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+):
+    content = png_bytes()
+
+    result = asyncio.run(
+        FileUploadService().upload_file(
+            content,
+            upload_kind="asset",
+            group="anime",
+            filename="cover.png",
+        )
+    )
+
+    _assert_stored_path_is_served(
+        result["relative_path"], prefix="assets/anime/assets_anime_", expected=content
+    )
+
+
+def test_bytes_upload_of_general_file_behind_symlinked_data_path(symlinked_data_path):
+    result = asyncio.run(
+        FileUploadService().upload_file(b"note", filename="note.txt")
+    )
+
+    _assert_stored_path_is_served(
+        result["relative_path"], prefix="files/general/files_general_", expected=b"note"
+    )
+
+
+def test_upload_file_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+):
+    result = asyncio.run(
+        FileUploadService().upload_file(
+            _png_upload(), upload_kind="asset", group="anime"
+        )
+    )
+
+    _assert_stored_path_is_served(
+        result["relative_path"], prefix="assets/anime/", expected=png_bytes()
+    )
+
+
+def test_staged_upload_commit_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+):
+    service = FileUploadService()
+
+    staged = asyncio.run(
+        service.stage_upload(_png_upload(), upload_kind="asset", group="anime")
+    )
+    result = asyncio.run(
+        service.commit_staged_upload(staged, upload_kind="asset", group="anime")
+    )
+
+    assert not staged.path.exists()
+    _assert_stored_path_is_served(
+        result["relative_path"], prefix="assets/anime/", expected=png_bytes()
+    )
+
+
+def test_save_file_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+):
+    service = FileUploadService()
+    target = service.get_upload_path(
+        upload_kind="asset", group="anime", filename="cover.png"
+    )
+
+    result = asyncio.run(service.save_file(_png_upload(), target))
+
+    assert result["relative_path"] == "assets/anime/cover.png"
+    _assert_stored_path_is_served(
+        result["relative_path"], prefix="assets/anime/", expected=png_bytes()
+    )
+
+
+def test_get_relative_path_rejects_path_outside_upload_root(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        FileUploadService().get_relative_path(tmp_path / "elsewhere" / "cover.png")
+
+
+@pytest.fixture
+def asset_kind_outside_upload_root(tmp_path, monkeypatch):
+    from fast_domain.config import config
+
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    monkeypatch.setattr(config.files, "upload_asset_path", str(elsewhere))
+    return elsewhere
+
+
+def test_bytes_upload_rejects_kind_override_outside_upload_root_without_writing(
+    asset_kind_outside_upload_root,
+):
+    with pytest.raises(ValueError, match="outside upload root"):
+        asyncio.run(
+            FileUploadService().upload_file(
+                png_bytes(),
+                upload_kind="asset",
+                group="anime",
+                filename="cover.png",
+            )
+        )
+
+    assert _files_under(asset_kind_outside_upload_root) == []
+
+
+def test_upload_file_rejects_kind_override_outside_upload_root_without_writing(
+    asset_kind_outside_upload_root,
+):
+    with pytest.raises(ValueError, match="outside upload root"):
+        asyncio.run(
+            FileUploadService().upload_file(
+                _png_upload(), upload_kind="asset", group="anime"
+            )
+        )
+
+    assert _files_under(asset_kind_outside_upload_root) == []
+
+
+def test_save_file_rejects_path_outside_upload_root_without_writing(
+    tmp_path, monkeypatch
+):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
+    target = tmp_path / "elsewhere" / "cover.png"
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        asyncio.run(FileUploadService().save_file(_png_upload(), target))
+
+    assert not target.exists()

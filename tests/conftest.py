@@ -412,6 +412,25 @@ def test_config():
         setattr(config, key, value)
 
 
+@pytest.fixture
+def symlinked_data_path(monkeypatch, tmp_path):
+    """Point ``config.data_path`` at a symlink and leave every upload path unset."""
+    from fast_domain.config import config
+
+    real_dir = tmp_path / "real_data"
+    real_dir.mkdir()
+    link = tmp_path / "data_link"
+    try:
+        link.symlink_to(real_dir, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available")
+    monkeypatch.setattr(config, "data_path", str(link))
+    monkeypatch.setattr(config.files, "upload_path", None)
+    monkeypatch.setattr(config.files, "upload_file_path", None)
+    monkeypatch.setattr(config.files, "upload_asset_path", None)
+    return link
+
+
 # --- Authentication Test Fixtures ---
 
 

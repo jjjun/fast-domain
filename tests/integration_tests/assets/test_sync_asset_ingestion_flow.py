@@ -10,6 +10,7 @@ from fast_domain.assets.models.asset_item_image import AssetItemImageModel
 from fast_domain.assets.services.sync_asset_ingestion_service import (
     SyncAssetIngestionService,
 )
+from fast_domain.config import config
 from tests.fixtures.images import png_bytes
 
 
@@ -102,3 +103,26 @@ def test_create_or_link_image_from_bytes_persists_group_and_dimensions(
         assert stored.image is not None
         assert stored.image.width == 24
         assert stored.image.height == 16
+
+
+def test_create_or_link_image_from_bytes_stores_root_relative_path_behind_symlinked_data_path(
+    symlinked_data_path,
+    clean_sync_ingestion_assets,
+):
+    image_bytes = png_bytes(size=(24, 16), color="green")
+
+    with get_reusable_sync_transaction() as session:
+        service = SyncAssetIngestionService(session=session)
+        asset = service.create_or_link_image_from_bytes(
+            content=image_bytes,
+            filename="cover.png",
+            group="anime",
+            source="ani_dani",
+        )
+        asset_id = asset.id
+        storage_path = asset.storage_path
+        clean_sync_ingestion_assets.append(asset_id)
+
+    assert storage_path.startswith("assets/anime/assets_anime_")
+    stored = config.files.resolve_storage_path(config.data_path, storage_path)
+    assert stored.read_bytes() == image_bytes
