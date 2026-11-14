@@ -2066,6 +2066,9 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.4,<3.0.0" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=7.4.0,<8.0.0" },
     { name = "sqlalchemy", specifier = ">=2.0.49,<3.0.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'async'", specifier = ">=2.0.49,<3.0.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'async-all'", specifier = ">=2.0.49,<3.0.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgres-async'", specifier = ">=2.0.49,<3.0.0" },
 ]
 provides-extras = ["postgres", "postgres-async", "redis", "async", "async-all"]
 
