@@ -46,6 +46,7 @@ class RunConfig:
     keep_server_on_failure: bool
     server_timeout_seconds: float
     script_args: list[str]
+    create_admin: bool = False
 
 
 def default_base_url() -> str:
@@ -63,12 +64,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--base-url",
         default=default_base_url(),
-        help="fast-domain API base URL. If it is already reachable, no server is started.",
+        help=(
+            "fast-domain API base URL. The command starts its own server here and fails "
+            "if something already answers; use --no-server to reuse a running server."
+        ),
     )
     parser.add_argument(
         "--no-server",
         action="store_true",
-        help="do not start a server; use the server at --base-url",
+        help=(
+            "do not start a server; send the admin credentials to the server already "
+            "running at --base-url (its identity is not verified first)"
+        ),
+    )
+    parser.add_argument(
+        "--create-admin",
+        action="store_true",
+        help=(
+            "allow creating the admin user in the configured database when login fails "
+            "on a server this command did not start (always allowed for its own server)"
+        ),
     )
     parser.add_argument(
         "--admin-email",
@@ -111,6 +126,7 @@ def config_from_args(args: argparse.Namespace) -> RunConfig:
         keep_server_on_failure=bool(args.keep_server_on_failure),
         server_timeout_seconds=float(args.server_timeout),
         script_args=list(args.script_args or []),
+        create_admin=bool(args.create_admin),
     )
 
 
@@ -192,7 +208,7 @@ def login_succeeds(
         with httpx.Client(
             base_url=base_url,
             timeout=timeout_seconds,
-            follow_redirects=True,
+            follow_redirects=False,
         ) as client:
             response = post_login(client, email=email, password=password)
     except httpx.RequestError as exc:
@@ -201,6 +217,11 @@ def login_succeeds(
         return True
     if response.status_code in {400, 401}:
         return False
+    if response.is_redirect:
+        raise OrchestrationFailure(
+            f"admin login was answered with a redirect (HTTP {response.status_code}); "
+            "redirects are not followed so the credentials are not re-sent"
+        )
     raise OrchestrationFailure(
         f"admin login returned unexpected HTTP {response.status_code}: {response.text[:1000]}"
     )
@@ -233,6 +254,7 @@ def create_admin_user_for_e2e(*, email: str, password: str) -> None:
 def ensure_admin_user(
     config: RunConfig,
     *,
+    allow_admin_creation: bool = False,
     login_check: Callable[..., bool] = login_succeeds,
     admin_creator: Callable[..., None] = create_admin_user_for_e2e,
 ) -> None:
@@ -244,6 +266,13 @@ def ensure_admin_user(
         print(f"Admin login succeeded for {config.admin_email}")
         return
 
+    if not allow_admin_creation:
+        raise OrchestrationFailure(
+            f"admin login failed for {config.admin_email} on a server this command did not "
+            "start; not creating an admin user. Pass the correct --admin-email / "
+            "--admin-password, or pass --create-admin to create the user in the "
+            "configured database."
+        )
     print(f"Admin login failed for {config.admin_email}; creating admin user")
     admin_creator(email=config.admin_email, password=config.admin_password)
     if login_check(
@@ -307,9 +336,11 @@ def run(config: RunConfig) -> None:
             print("server startup skipped by --no-server")
             wait_for_server(config.base_url, timeout_seconds=config.server_timeout_seconds)
         elif is_server_reachable(config.base_url):
-            print(
-                f"WARNING: existing server detected at {config.base_url}; startup skipped",
-                file=sys.stderr,
+            raise OrchestrationFailure(
+                f"something already answers at {config.base_url}; refusing to send the admin "
+                "credentials to a server this command did not start. Stop it or choose "
+                "another port (FAST_DOMAIN_SERVER_PORT / --base-url), or pass --no-server "
+                "to reuse it deliberately."
             )
         else:
             host, port = parse_host_port(config.base_url)
@@ -324,7 +355,7 @@ def run(config: RunConfig) -> None:
             )
             print(f"server is reachable; log={managed_server.log_path}")
 
-        ensure_admin_user(config)
+        ensure_admin_user(config, allow_admin_creation=started_server or config.create_admin)
         run_e2e_cases(cases, config=config, manage_worker=started_server)
     except Exception:
         if (

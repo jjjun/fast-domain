@@ -264,9 +264,11 @@ runtime readiness first:
 ./scripts/setup_local_runtime.sh
 ```
 
-The command starts the API server when needed, ensures the configured admin user
-can log in, runs the YouTube E2E script, and stops a server it started. The check
-covers:
+The command starts the API server, ensures the configured admin user can log in,
+runs the YouTube E2E script, and stops the server it started. If something
+already answers at the base URL it exits non-zero before sending any credentials
+(see [A Server Already Answering](#a-server-already-answering-at-the-base-url)).
+The check covers:
 
 - admin login
 - `/info` YouTube download readiness
@@ -298,10 +300,10 @@ YouTube downloads no longer go through the task API.
 
 `uv run e2e youtube` starts and stops the ARQ worker itself, but only around the
 youtube case and only when it also started the API server. `uv run e2e all`
-therefore runs no worker during the video case. With `--no-server`, or when a
-server is already reachable at `--base-url`, the command starts no worker: run
-one before the check, for example `uv run invoke tasks.worker-start-no-cron`
-(see the [ARQ guide](../arq/arq_integration.md)).
+therefore runs no worker during the video case. With `--no-server` the command
+starts no worker: run one before the check, for example
+`uv run invoke tasks.worker-start-no-cron` (see the
+[ARQ guide](../arq/arq_integration.md)).
 
 The purge step passes explicit asset IDs and targets only the assets created by
 the script. A soft-deleted explicit ID is purged immediately, regardless of the
@@ -328,9 +330,39 @@ FAST_DOMAIN_SERVER_PORT=8111
 ```
 
 Then run the command without `--base-url`; it will use the configured port from
-runtime config. If you already manage the server externally, pass `--no-server`
-or `--base-url` before the subcommand, and run the ARQ worker yourself as
-described above.
+runtime config.
+
+### A Server Already Answering At The Base URL
+
+`uv run e2e ...` sends the admin credentials only to a server it started itself.
+The setup posts the configured admin e-mail and password to `/auth/login` (and
+may create the admin user), so a process that binds the port first would
+otherwise receive working admin credentials. If anything already answers at
+`--base-url` (a leftover server, another project, or an unrelated local
+process), the command exits non-zero before any login request and asks you to
+stop that process or choose another port. Passing `--base-url` alone does not
+opt in to reusing a running server. The check runs once, just before the
+command starts its own server: a process that binds the port in the few seconds
+between that check and the server's own bind is not detected, because readiness
+is judged by the port answering, not by which process answers.
+
+To reuse a server you manage yourself, pass `--no-server` explicitly (plus
+`--base-url` when it is not on the configured port), and run the ARQ worker
+yourself as described above. Reuse has these rules:
+
+- The credentials are sent to whatever answers at `--base-url`; the harness does
+  not verify the server's identity first. No unauthenticated endpoint can prove
+  it: `/info` is admin-only, so it can only be read after logging in, and the
+  OpenAPI document describes only the API shape and the default app title,
+  which any process can copy. Point `--base-url` at the server you mean,
+  preferably on loopback.
+- The admin user is created in the configured database only for a server the
+  command started itself, or when you also pass `--create-admin`. Without the
+  flag, a rejected login (HTTP 400 or 401) fails the run with a message and
+  creates nothing. With the flag, the user is created in this checkout's
+  database, which must be the one the reused server uses.
+- Login requests never follow redirects. A 3xx answer to the login fails the run
+  instead of re-sending the credentials elsewhere.
 
 ## Runtime Video Verification E2E Check
 
@@ -340,9 +372,12 @@ For manual runtime verification of generic video metadata verification, use:
 uv run e2e video
 ```
 
-The command starts the API server when needed, ensures the configured admin user
-can log in, runs the video verification E2E script, and stops a server it
-started. The check covers:
+The command starts the API server, ensures the configured admin user can log in,
+runs the video verification E2E script, and stops the server it started. Like
+`uv run e2e youtube`, it exits non-zero when something already answers at the
+base URL unless you pass `--no-server` (see
+[A Server Already Answering](#a-server-already-answering-at-the-base-url)). The
+check covers:
 
 - admin login
 - `/info` assets readiness
@@ -391,3 +426,7 @@ owns server startup and cleanup:
 uv run python -m fast_domain.scripts.video_asset_verification_e2e --cases all
 uv run python -m fast_domain.scripts.youtube_asset_download_e2e
 ```
+
+These scripts never start a server or create an admin user: they only log in at
+`--base-url`, so running one directly is itself the explicit choice to send the
+admin credentials to that URL. Their login does not follow redirects either.

@@ -262,10 +262,16 @@ runtime readiness first:
 ./scripts/setup_local_runtime.sh
 ```
 
-The `e2e` command starts the API server when `--base-url` is not already
-reachable, sets `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process,
-ensures the configured admin user can log in, runs the selected runtime check,
-and stops a server it started. The E2E purge calls pass explicit `asset_ids`,
+The `e2e` command starts the API server itself, sets
+`FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS=0` for the E2E process, ensures the
+configured admin user can log in, runs the selected runtime check, and stops the
+server it started. It fails closed: if something already answers at `--base-url`
+it exits non-zero before sending any credentials, so a stray listener on the
+port cannot collect the admin login. Reusing a running server needs an explicit
+`--no-server`, and creating the admin user on such a server needs `--create-admin`
+as well (see
+[Assets Usage](../assets/usage.md#a-server-already-answering-at-the-base-url)).
+The E2E purge calls pass explicit `asset_ids`,
 which immediately purge selected soft-deleted assets regardless of retention;
 the environment setting applies only to selector-based purges. These runtime
 checks still require a working DB,
@@ -274,8 +280,8 @@ the video check), and the relevant external tools. The youtube check also needs
 Redis and an ARQ worker: it enqueues real ARQ jobs through
 `POST /assets/youtubes/{id}/download-request`, and YouTube downloads no longer
 use the task API. `e2e` starts that worker itself, but only around the youtube
-case and only when it also started the server; with `--no-server` or an already
-running server, start the worker before the check (see
+case and only when it also started the server; with `--no-server`, start the
+worker before the check (see
 [Assets Usage](../assets/usage.md#runtime-youtube-download-e2e-check)). If a
 runtime E2E check cannot be run in the current environment, record the reason in
 the final work summary and make clear which risk remains unverified.
@@ -329,6 +335,8 @@ Current scripts:
 Prefer `uv run e2e ...` for agent-driven checks because it orchestrates the
 server lifecycle and admin login setup. The direct `python -m ...` commands are
 kept for cases where a downstream project already manages the runtime server.
+They only log in at `--base-url` (no server start, no admin creation), and their
+login never follows redirects.
 
 `video_asset_verification_e2e` verifies the generic assets contract for real
 multipart uploads, `assets.verify`, media delivery, soft delete, and purge. It
@@ -337,6 +345,12 @@ can generate small fixture files with `ffmpeg`, or consume an explicit
 
 Keep pytest coverage focused on pure helper behavior for these scripts. The
 real upload / ffprobe / server checks should remain manual runtime checks.
+
+The orchestrator's credential safety rules are the exception: they are covered by
+unit tests in `tests/unit_tests/scripts/test_run_e2e_script.py` against a stub
+listener on `127.0.0.1` port 0. A test that needs "a server already answering"
+must bind an ephemeral port and pass that base URL; never bind the configured
+server port, because a runtime E2E run may be using it.
 
 ## Related Pages
 

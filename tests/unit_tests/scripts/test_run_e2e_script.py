@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -72,6 +74,7 @@ def test_ensure_admin_user_creates_after_failed_login() -> None:
 
     run_e2e.ensure_admin_user(
         make_run_config("video"),
+        allow_admin_creation=True,
         login_check=lambda *args, **kwargs: next(login_results),
         admin_creator=lambda **kwargs: created.append((kwargs["email"], kwargs["password"])),
     )
@@ -79,10 +82,30 @@ def test_ensure_admin_user_creates_after_failed_login() -> None:
     assert created == [("admin@localhost", "admin123")]
 
 
+def test_ensure_admin_user_refuses_creation_unless_allowed() -> None:
+    login_calls: list[str] = []
+    created: list[str] = []
+
+    def failing_login(base_url, **_kwargs):
+        login_calls.append(base_url)
+        return False
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="not creating an admin user"):
+        run_e2e.ensure_admin_user(
+            make_run_config("video"),
+            login_check=failing_login,
+            admin_creator=lambda **kwargs: created.append(kwargs["email"]),
+        )
+
+    assert created == []
+    assert len(login_calls) == 1
+
+
 def test_ensure_admin_user_fails_when_login_still_fails_after_creation() -> None:
     with pytest.raises(run_e2e.OrchestrationFailure, match="login still failed"):
         run_e2e.ensure_admin_user(
             make_run_config("video"),
+            allow_admin_creation=True,
             login_check=lambda *args, **kwargs: False,
             admin_creator=lambda **kwargs: None,
         )
@@ -172,7 +195,7 @@ def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys
     monkeypatch.setattr(run_e2e, "is_server_reachable", lambda _base_url: False)
     monkeypatch.setattr(run_e2e, "start_server", lambda _config: server)
     monkeypatch.setattr(run_e2e, "wait_for_server", lambda *args, **kwargs: None)
-    monkeypatch.setattr(run_e2e, "ensure_admin_user", lambda _config: None)
+    monkeypatch.setattr(run_e2e, "ensure_admin_user", lambda _config, **_kwargs: None)
     monkeypatch.setattr(run_e2e, "run_e2e_cases", fail_e2e_cases)
     monkeypatch.setattr(run_e2e, "wait_for_port_release", lambda _base_url: True)
     config = make_run_config("video")
@@ -182,3 +205,198 @@ def test_run_preserves_e2e_failure_when_server_does_not_stop(monkeypatch, capsys
         run_e2e.run(config)
 
     assert "WARNING: server process did not stop: pid=123" in capsys.readouterr().err
+
+
+def test_parser_create_admin_is_opt_in() -> None:
+    parser = run_e2e.build_parser()
+
+    default = run_e2e.config_from_args(parser.parse_args(["video"]))
+    opted_in = run_e2e.config_from_args(parser.parse_args(["--create-admin", "video"]))
+
+    assert default.create_admin is False
+    assert opted_in.create_admin is True
+
+
+class _LoginStubHandler(BaseHTTPRequestHandler):
+    """Answers like a foreign process that already owns the base URL."""
+
+    def do_GET(self):
+        self._answer(405)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/auth/login":
+            self._answer(self.server.login_status, self.server.login_headers)
+        else:
+            self._answer(404)
+
+    def _answer(self, status, headers=None):
+        with self.server.request_lock:
+            self.server.requests.append((self.command, self.path))
+        self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.fixture
+def answering_server():
+    """Loopback listener on an ephemeral port that records every request it gets."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LoginStubHandler)
+    server.daemon_threads = True
+    server.request_lock = threading.Lock()
+    server.requests = []
+    server.login_status = 401
+    server.login_headers = {}
+    server.base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    yield server
+
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=2)
+
+
+def _login_posts(server) -> list[str]:
+    return [path for method, path in server.requests if method == "POST"]
+
+
+@pytest.fixture
+def run_spies(monkeypatch):
+    """Record everything `run()` could do once it has decided to use a server."""
+    # run() sets this process-wide; setenv makes monkeypatch restore it afterwards.
+    monkeypatch.setenv("FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS", "0")
+    spies = SimpleNamespace(post_login=[], created_admins=[], started=[], case_runs=[])
+    real_post_login = run_e2e.post_login
+
+    def spy_post_login(client, **kwargs):
+        spies.post_login.append(kwargs["email"])
+        return real_post_login(client, **kwargs)
+
+    monkeypatch.setattr(run_e2e, "post_login", spy_post_login)
+    monkeypatch.setattr("repom.utility.load_models", lambda **kwargs: None)
+    monkeypatch.setattr(
+        "fast_domain.auth.scripts.create_admin.create_admin_user",
+        lambda **kwargs: spies.created_admins.append(kwargs["email"]),
+    )
+    monkeypatch.setattr(run_e2e, "start_server", lambda _config: spies.started.append(True))
+    monkeypatch.setattr(run_e2e, "run_e2e_cases", lambda *a, **k: spies.case_runs.append(True))
+    return spies
+
+
+def test_run_fails_closed_when_a_server_already_answers(answering_server, run_spies) -> None:
+    config = make_run_config("video")
+    config.no_server = False
+    config.base_url = answering_server.base_url
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="something already answers"):
+        run_e2e.run(config)
+
+    assert run_spies.post_login == []
+    assert run_spies.created_admins == []
+    assert run_spies.started == []
+    assert run_spies.case_runs == []
+    assert _login_posts(answering_server) == []
+
+
+def test_run_reusing_a_server_does_not_create_admin_by_default(
+    answering_server, run_spies
+) -> None:
+    config = make_run_config("video")
+    config.base_url = answering_server.base_url
+    answering_server.login_status = 401
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="not creating an admin user"):
+        run_e2e.run(config)
+
+    assert run_spies.created_admins == []
+    assert run_spies.case_runs == []
+    assert _login_posts(answering_server) == ["/auth/login"]
+
+
+def test_run_reusing_a_server_creates_admin_with_opt_in(
+    answering_server, run_spies, monkeypatch
+) -> None:
+    config = make_run_config("video")
+    config.base_url = answering_server.base_url
+    config.create_admin = True
+    answering_server.login_status = 401
+
+    def create_and_accept(**kwargs):
+        run_spies.created_admins.append(kwargs["email"])
+        answering_server.login_status = 200
+
+    monkeypatch.setattr(
+        "fast_domain.auth.scripts.create_admin.create_admin_user", create_and_accept
+    )
+
+    run_e2e.run(config)
+
+    assert run_spies.created_admins == ["admin@localhost"]
+    assert run_spies.case_runs == [True]
+    assert _login_posts(answering_server) == ["/auth/login", "/auth/login"]
+
+
+@pytest.mark.parametrize(
+    ("no_server", "create_admin", "expected"),
+    [
+        (False, False, True),
+        (False, True, True),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
+def test_run_allows_admin_creation_only_for_own_server_or_opt_in(
+    monkeypatch, no_server, create_admin, expected
+) -> None:
+    seen: list[bool] = []
+    monkeypatch.setenv("FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS", "0")
+    monkeypatch.setattr(run_e2e, "is_server_reachable", lambda _base_url: False)
+    monkeypatch.setattr(
+        run_e2e,
+        "start_server",
+        lambda _config: SimpleNamespace(process=SimpleNamespace(poll=lambda: None), log_path="s.log"),
+    )
+    monkeypatch.setattr(run_e2e, "wait_for_server", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        run_e2e,
+        "ensure_admin_user",
+        lambda _config, **kwargs: seen.append(kwargs["allow_admin_creation"]),
+    )
+    monkeypatch.setattr(run_e2e, "run_e2e_cases", lambda *args, **kwargs: None)
+    monkeypatch.setattr(run_e2e, "stop_process", lambda _managed: None)
+    monkeypatch.setattr(run_e2e, "wait_for_port_release", lambda _base_url: True)
+    config = make_run_config("video")
+    config.no_server = no_server
+    config.create_admin = create_admin
+
+    run_e2e.run(config)
+
+    assert seen == [expected]
+
+
+def test_login_succeeds_does_not_follow_a_redirect(answering_server) -> None:
+    answering_server.login_status = 307
+    answering_server.login_headers = {"Location": "/auth/elsewhere"}
+
+    with pytest.raises(run_e2e.OrchestrationFailure, match="redirect"):
+        run_e2e.login_succeeds(
+            answering_server.base_url, email="admin@localhost", password="admin123"
+        )
+
+    assert _login_posts(answering_server) == ["/auth/login"]
+
+
+def test_login_succeeds_maps_rejected_credentials_to_false(answering_server) -> None:
+    assert (
+        run_e2e.login_succeeds(
+            answering_server.base_url, email="admin@localhost", password="admin123"
+        )
+        is False
+    )

@@ -1,9 +1,49 @@
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from fast_domain.scripts import _asset_e2e_client
 from fast_domain.scripts._asset_e2e_client import CheckFailure, parse_json_stdout
+
+
+def _redirecting_login_client(requests: list[httpx.Request]) -> httpx.Client:
+    """A client that follows redirects, in front of a server that 307s the login."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/auth/login":
+            return httpx.Response(307, headers={"Location": "/auth/elsewhere"})
+        return httpx.Response(200, json={"access_token": "token"})
+
+    return httpx.Client(
+        base_url="http://testserver",
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+    )
+
+
+def test_post_login_does_not_follow_a_redirect_even_if_the_client_does() -> None:
+    requests: list[httpx.Request] = []
+
+    with _redirecting_login_client(requests) as client:
+        response = _asset_e2e_client.post_login(
+            client, email="admin@localhost", password="admin123"
+        )
+
+    assert response.status_code == 307
+    assert [request.url.path for request in requests] == ["/auth/login"]
+
+
+def test_login_rejects_a_redirect_without_authenticating() -> None:
+    requests: list[httpx.Request] = []
+
+    with _redirecting_login_client(requests) as client:
+        with pytest.raises(CheckFailure, match="got 307"):
+            _asset_e2e_client.login(client, email="admin@localhost", password="admin123")
+
+        assert "Authorization" not in client.headers
+    assert [request.url.path for request in requests] == ["/auth/login"]
 
 
 def test_parse_json_stdout_reads_last_non_empty_json_line() -> None:

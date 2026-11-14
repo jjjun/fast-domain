@@ -63,10 +63,17 @@ def item(data: dict[str, Any], *, label: str) -> dict[str, Any]:
 
 
 def post_login(client: httpx.Client, *, email: str, password: str) -> httpx.Response:
+    """POST the admin credentials to `/auth/login`, never following a redirect.
+
+    A redirect answer is returned to the caller as-is, so the password form is not
+    re-sent to wherever the server points. This overrides the client's own
+    `follow_redirects` setting for the login request only.
+    """
     return client.post(
         "/auth/login",
         data={"username": email, "password": password},
         headers={"Content-Type": "application/x-www-form-urlencoded"},
+        follow_redirects=False,
     )
 
 
