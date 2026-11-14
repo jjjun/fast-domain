@@ -74,8 +74,8 @@ def test_untrusted_origin_cannot_establish_password_cookie_before_authentication
 
     from fast_domain.auth.api.routes import login as login_routes
 
-    record_login_failure = AsyncMock()
-    monkeypatch.setattr(login_routes, "record_login_failure", record_login_failure)
+    reserve_login_attempt = AsyncMock()
+    monkeypatch.setattr(login_routes, "reserve_login_attempt", reserve_login_attempt)
     response = _login(
         client,
         "login-origin@example.com",
@@ -86,7 +86,7 @@ def test_untrusted_origin_cannot_establish_password_cookie_before_authentication
     assert response.status_code == 403
     assert response.json() == {"detail": "CSRF origin validation failed"}
     _assert_no_auth_cookies(response)
-    record_login_failure.assert_not_awaited()
+    reserve_login_attempt.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -353,8 +353,8 @@ def test_custom_auth_route_factories_reject_untrusted_origin(
     create_test_user_with_role(client, email="custom-login-origin@example.com")
     client.cookies.clear()
 
-    record_login_failure = AsyncMock()
-    monkeypatch.setattr(login_routes, "record_login_failure", record_login_failure)
+    reserve_login_attempt = AsyncMock()
+    monkeypatch.setattr(login_routes, "reserve_login_attempt", reserve_login_attempt)
     login_response = client.post(
         "/custom/password/login",
         data={"username": "custom-login-origin@example.com", "password": "wrong"},
@@ -364,10 +364,10 @@ def test_custom_auth_route_factories_reject_untrusted_origin(
     assert login_response.status_code == 403
     assert login_response.json() == {"detail": "CSRF origin validation failed"}
     assert login_response.headers.get_list("set-cookie") == []
-    record_login_failure.assert_not_awaited()
+    reserve_login_attempt.assert_not_awaited()
 
-    google_record_login_failure = AsyncMock()
-    monkeypatch.setattr(google_routes, "record_login_failure", google_record_login_failure)
+    google_reserve_login_attempt = AsyncMock()
+    monkeypatch.setattr(google_routes, "reserve_login_attempt", google_reserve_login_attempt)
     google_id_token_verifier.return_value = google_identity(
         email="custom-google-origin@example.com"
     )
@@ -403,7 +403,7 @@ def test_custom_auth_route_factories_reject_untrusted_origin(
     assert google_code_response.headers.get_list("set-cookie") == []
     assert token_requests == []
     google_id_token_verifier.assert_not_awaited()
-    google_record_login_failure.assert_not_awaited()
+    google_reserve_login_attempt.assert_not_awaited()
 
 
 def test_bearer_only_login_is_unchanged_by_cookie_origin_validation(

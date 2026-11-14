@@ -132,20 +132,17 @@ async def test_google_code_exchange_matches_id_token_response_and_drops_tokens(
     ]
 
 
-def test_google_code_invalid_grant_records_login_failure(
+def test_google_code_invalid_grant_keeps_the_reserved_attempt(
     auth_client_factory,
     test_config,
     monkeypatch,
 ):
-    record_failure = AsyncMock()
+    release_attempt = AsyncMock()
     mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(400, json={"error": "invalid_grant"}),
     )
-    monkeypatch.setattr(
-        "fast_domain.auth.api.routes.google.record_login_failure",
-        record_failure,
-    )
+    monkeypatch.setattr(google_routes, "release_login_attempt", release_attempt)
     client = configured_google_client(
         auth_client_factory,
         test_config,
@@ -162,17 +159,17 @@ def test_google_code_invalid_grant_records_login_failure(
 
     assert response.status_code == 400
     assert response.json() == {"detail": google_routes.GOOGLE_CODE_INVALID}
-    record_failure.assert_awaited_once()
+    release_attempt.assert_not_awaited()
 
 
 @pytest.mark.parametrize("failure", ["network", "server"])
-def test_google_code_endpoint_unavailable_does_not_record_login_failure(
+def test_google_code_endpoint_unavailable_releases_the_reserved_attempt(
     auth_client_factory,
     test_config,
     monkeypatch,
     failure,
 ):
-    record_failure = AsyncMock()
+    release_attempt = AsyncMock()
 
     def token_endpoint(_url, _data):
         if failure == "network":
@@ -183,10 +180,7 @@ def test_google_code_endpoint_unavailable_does_not_record_login_failure(
         return httpx.Response(500)
 
     mock_google_token_endpoint(monkeypatch, token_endpoint)
-    monkeypatch.setattr(
-        "fast_domain.auth.api.routes.google.record_login_failure",
-        record_failure,
-    )
+    monkeypatch.setattr(google_routes, "release_login_attempt", release_attempt)
     client = configured_google_client(
         auth_client_factory,
         test_config,
@@ -203,7 +197,7 @@ def test_google_code_endpoint_unavailable_does_not_record_login_failure(
 
     assert response.status_code == 503
     assert response.json() == {"detail": google_routes.GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE}
-    record_failure.assert_not_awaited()
+    release_attempt.assert_awaited_once()
 
 
 @pytest.mark.parametrize("code_verifier", [None, "pkce-verifier"])
@@ -251,8 +245,8 @@ def test_google_code_requires_valid_pkce_before_exchange(
     monkeypatch,
     code_verifier,
 ):
-    record_failure = AsyncMock()
-    monkeypatch.setattr(google_routes, "record_login_failure", record_failure)
+    release_attempt = AsyncMock()
+    monkeypatch.setattr(google_routes, "release_login_attempt", release_attempt)
     requests = mock_google_token_endpoint(
         monkeypatch,
         lambda _url, _data: httpx.Response(200, json={"id_token": "unused"}),
@@ -277,7 +271,7 @@ def test_google_code_requires_valid_pkce_before_exchange(
     assert response.status_code == 400
     assert response.json() == {"detail": GOOGLE_PKCE_REQUIRED}
     assert requests == []
-    record_failure.assert_awaited_once()
+    release_attempt.assert_not_awaited()
 
 
 def test_google_code_forwards_valid_verifier_when_pkce_is_required(

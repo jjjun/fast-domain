@@ -71,7 +71,7 @@ Last updated: 2026-09-29
     `get_user_manager_for`) so the test client's `get_user_db` override keeps
     reaching it
 - rate limit: `src/fast_domain/auth/rate_limit.py` keeps the subject/decision
-  types and the check/record functions; the in-memory and Redis stores
+  types and the reserve/release/success functions; the in-memory and Redis stores
   (`RateLimitStore`, `InMemoryRateLimitStore`, `RedisRateLimitStore`,
   `reset_rate_limit_store`) live in `src/fast_domain/auth/rate_limit_store.py`
   and are re-exported from `rate_limit.py`
@@ -275,16 +275,17 @@ Removed fields (no longer in `AuthConfig`):
 - `PATCH /auth/admin/users/{user_id}` does not accept `tenant` (`AdminUserUpdate` uses `extra="forbid"`); sending it is a 422
 - `GET /.well-known/jwks.json` is registered only when auth uses an RS* algorithm and `auth.public_key` is configured
 - Login rate limiting is enforced in `POST /auth/login` when `auth.login_rate_limit_enabled=True`.
-- Login rate limit block checks run before password verification.
-- Failed credential attempts increment email, IP, and email+IP counters when their configured limits are greater than zero.
+- Each login attempt is reserved before password verification: the email, IP, email+IP, and device counters are incremented atomically first, and a bucket blocks when its new count exceeds its limit, so at most `limit` concurrent attempts per bucket reach password verification in a window.
+- A rejected request gives its increments back, so it neither inflates the counters nor extends the lockout beyond the fixed window of the counter that blocked it.
+- An admitted attempt stays counted as a failed credential attempt unless the login succeeds or a Google provider outage (`503`) returns it with `release_login_attempt`.
 - The email and email+IP counters are per tenant (`build_login_rate_limit_subject` hashes the mount's tenant into the key). The IP counter is shared across mounts and with Google sign-in, which uses `build_ip_login_rate_limit_subject`.
 - If the request has no client host, only the email counter is updated; IP and email+IP counters are skipped.
-- Successful login clears only the email+IP counter.
+- Successful login clears the email+IP counter and releases its own reservation from the email, IP, and device counters; failures recorded earlier stay counted there.
 - `auth.rate_limit_store="memory"` is process-local and intended for tests/local development.
   It sweeps expired entries on writes and caps retained counters to avoid unbounded process memory growth.
 - Production startup logs a warning when login rate limiting is enabled with the process-local memory store.
 - `auth.rate_limit_store="redis"` requires `auth.rate_limit_redis_url` and is the shared-store option for production.
-  Redis increments set the fixed-window TTL atomically with the counter creation path.
+  Redis increments set the fixed-window TTL atomically with the counter creation path, and releases run in a script that never takes a counter below zero.
 
 ## JWT Ops Notes
 
@@ -361,7 +362,7 @@ Main verified behaviors:
 8. invalid, wrong-audience, and expired tokens are rejected before user lookup
 9. auth JWT ops tasks expose safe status, diagnostics, and explicit RS256 key generation
 10. login rate limiting returns `429` with `Retry-After` after configured failed credential attempts
-11. successful login clears the email+IP rate limit counter without clearing broader counters
+11. successful login clears the email+IP rate limit counter and releases its reservation without clearing broader counters
 12. a valid password-login device cookie skips only the email bucket while its per-device limit remains available
 
 ## Access Token Contract Notes

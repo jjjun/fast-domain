@@ -19,6 +19,17 @@ if ttl < 0 then
 end
 return {count, ttl}
 """
+REDIS_DECREMENT_SCRIPT = """
+local count = tonumber(redis.call("GET", KEYS[1]))
+if not count then
+  return 0
+end
+if count <= 1 then
+  redis.call("DEL", KEYS[1])
+  return 0
+end
+return redis.call("DECR", KEYS[1])
+"""
 
 
 @dataclass(frozen=True)
@@ -38,6 +49,13 @@ class RateLimitStore(Protocol):
 
     def increment_sync(self, key: str, window_seconds: int) -> RateLimitCounter:
         """Synchronously increment a fixed-window counter and return its new state."""
+
+    async def decrement(self, key: str) -> None:
+        """Give back one increment without extending or creating the window.
+
+        A missing or expired counter is left alone, and a counter that reaches
+        zero is removed so the next increment starts a new window.
+        """
 
     async def clear(self, key: str) -> None:
         """Clear a fixed-window counter."""
@@ -82,6 +100,17 @@ class InMemoryRateLimitStore:
                 count=count,
                 retry_after=max(1, int(expires_at - now)),
             )
+
+    async def decrement(self, key: str) -> None:
+        with self._lock:
+            if self._get_unlocked(key) is None:
+                return
+
+            count, expires_at = self._items[key]
+            if count <= 1:
+                self._items.pop(key, None)
+            else:
+                self._items[key] = (count - 1, expires_at)
 
     async def clear(self, key: str) -> None:
         with self._lock:
@@ -180,6 +209,10 @@ class RedisRateLimitStore:
             count=int(count),
             retry_after=max(1, int(retry_after)),
         )
+
+    async def decrement(self, key: str) -> None:
+        redis = self._get_redis()
+        await redis.eval(REDIS_DECREMENT_SCRIPT, 1, key)
 
     async def clear(self, key: str) -> None:
         redis = self._get_redis()

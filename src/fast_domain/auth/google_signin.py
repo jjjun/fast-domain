@@ -45,8 +45,8 @@ from fast_domain.auth.normalization import (
 )
 from fast_domain.auth.rate_limit import (
     LoginRateLimitSubject,
-    record_login_failure,
     record_login_success,
+    release_login_attempt,
 )
 from fast_domain.auth.reclaim import reclaim_unverified_user_async
 from fast_domain.auth.schemas import TokenResponse
@@ -133,7 +133,6 @@ async def complete_google_login(
             created = False
             if user is None:
                 if not allow_signup:
-                    await record_login_failure(rate_limit_subject, auth_config)
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail=GOOGLE_ACCOUNT_NOT_REGISTERED,
@@ -161,7 +160,6 @@ async def complete_google_login(
                 created = True
             if not user.is_active:
                 await session.rollback()
-                await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=GOOGLE_ACCOUNT_INACTIVE,
@@ -236,9 +234,9 @@ async def raise_google_identity_error(
     auth_config: AuthConfig,
 ) -> NoReturn:
     if error.reason == GOOGLE_JWKS_UNAVAILABLE:
+        await release_login_attempt(rate_limit_subject, auth_config)
         error_status = status.HTTP_503_SERVICE_UNAVAILABLE
     else:
-        await record_login_failure(rate_limit_subject, auth_config)
         error_status = (
             status.HTTP_403_FORBIDDEN
             if error.reason in {GOOGLE_EMAIL_NOT_VERIFIED, GOOGLE_DOMAIN_NOT_ALLOWED}

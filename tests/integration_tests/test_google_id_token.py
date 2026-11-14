@@ -639,11 +639,11 @@ async def test_inactive_google_account_is_rejected(
     test_user.is_active = False
     await async_db_test.commit()
 
-    record_failure = AsyncMock()
+    release_attempt = AsyncMock()
     google_id_token_verifier.return_value = google_identity()
     monkeypatch.setattr(
-        "fast_domain.auth.google_signin.record_login_failure",
-        record_failure,
+        "fast_domain.auth.google_signin.release_login_attempt",
+        release_attempt,
     )
     client = configured_google_client(auth_client_factory, test_config)
 
@@ -651,7 +651,7 @@ async def test_inactive_google_account_is_rejected(
 
     assert response.status_code == 403
     assert response.json() == {"detail": "GOOGLE_ACCOUNT_INACTIVE"}
-    record_failure.assert_awaited_once()
+    release_attempt.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -678,17 +678,17 @@ def test_google_identity_error_reason_maps_to_api_response(
     assert response.json() == {"detail": reason}
 
 
-def test_google_jwks_unavailable_returns_503_without_recording_failure(
+def test_google_jwks_unavailable_returns_503_and_releases_the_attempt(
     auth_client_factory,
     test_config,
     monkeypatch,
     google_id_token_verifier,
 ):
-    record_failure = AsyncMock()
+    release_attempt = AsyncMock()
     google_id_token_verifier.side_effect = GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
     monkeypatch.setattr(
-        "fast_domain.auth.google_signin.record_login_failure",
-        record_failure,
+        "fast_domain.auth.google_signin.release_login_attempt",
+        release_attempt,
     )
     client = configured_google_client(auth_client_factory, test_config)
 
@@ -696,7 +696,7 @@ def test_google_jwks_unavailable_returns_503_without_recording_failure(
 
     assert response.status_code == 503
     assert response.json() == {"detail": GOOGLE_JWKS_UNAVAILABLE}
-    record_failure.assert_not_awaited()
+    release_attempt.assert_awaited_once()
 
 
 async def test_google_sign_in_matches_login_response_and_sets_cookies(

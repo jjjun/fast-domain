@@ -23,8 +23,8 @@ from fast_domain.auth.google_signin import (
 from fast_domain.auth.rate_limit import (
     build_ip_login_rate_limit_subject,
     build_rate_limit_response,
-    check_login_rate_limit,
-    record_login_failure,
+    release_login_attempt,
+    reserve_login_attempt,
 )
 from fast_domain.auth.schemas import (
     ErrorResponse,
@@ -87,7 +87,7 @@ def create_google_router(
     ) -> TokenResponse | JSONResponse:
         auth_config = load_auth_runtime().auth
         rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
-        rate_limit_decision = await check_login_rate_limit(
+        rate_limit_decision = await reserve_login_attempt(
             rate_limit_subject,
             auth_config,
         )
@@ -152,14 +152,13 @@ def create_google_router(
         ) -> TokenResponse | JSONResponse:
             auth_config = load_auth_runtime().auth
             rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
-            rate_limit_decision = await check_login_rate_limit(
+            rate_limit_decision = await reserve_login_attempt(
                 rate_limit_subject,
                 auth_config,
             )
             if rate_limit_decision is not None:
                 return build_rate_limit_response(rate_limit_decision, auth_config)
             if payload.redirect_uri not in (allowed_redirect_uris or []):
-                await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_REDIRECT_URI_NOT_ALLOWED,
@@ -171,7 +170,6 @@ def create_google_router(
                 payload.code_verifier is None
                 or re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", payload.code_verifier) is None
             ):
-                await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_PKCE_REQUIRED,
@@ -195,6 +193,7 @@ def create_google_router(
                     "Google token endpoint unavailable",
                     extra={"error_type": type(exc).__name__},
                 )
+                await release_login_attempt(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE,
@@ -204,6 +203,7 @@ def create_google_router(
                     "Google token endpoint unavailable",
                     extra={"status_code": token_response.status_code},
                 )
+                await release_login_attempt(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE,
@@ -216,7 +216,6 @@ def create_google_router(
                     "Google authorization code rejected",
                     extra={"google_error": error_code},
                 )
-                await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_CODE_INVALID,
@@ -224,7 +223,6 @@ def create_google_router(
             try:
                 id_token = token_payload["id_token"]
             except (KeyError, TypeError) as exc:
-                await record_login_failure(rate_limit_subject, auth_config)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_CODE_INVALID,

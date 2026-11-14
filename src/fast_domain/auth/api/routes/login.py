@@ -28,10 +28,9 @@ from fast_domain.auth.models import User, revoke_user_tokens
 from fast_domain.auth.rate_limit import (
     build_login_rate_limit_subject,
     build_rate_limit_response,
-    check_login_rate_limit,
     issue_login_device_token,
-    record_login_failure,
     record_login_success,
+    reserve_login_attempt,
     validate_login_device_token,
 )
 from fast_domain.auth.schemas import (
@@ -81,7 +80,9 @@ def create_login_router(mount: AuthMount) -> APIRouter:
                 auth_config,
                 mount.tenant,
             )
-            rate_limit_decision = await check_login_rate_limit(
+            # The attempt is reserved before verification and stays counted as
+            # a failure unless the login succeeds.
+            rate_limit_decision = await reserve_login_attempt(
                 rate_limit_subject,
                 auth_config,
                 device_nonce_hash=device_nonce_hash,
@@ -91,14 +92,13 @@ def create_login_router(mount: AuthMount) -> APIRouter:
 
             user = await user_manager.authenticate(form_data)
             if user is None or not user.is_active:
-                await record_login_failure(
-                    rate_limit_subject,
-                    auth_config,
-                    device_nonce_hash=device_nonce_hash,
-                )
                 raise HTTPException(status_code=400, detail="LOGIN_BAD_CREDENTIALS")
 
-            await record_login_success(rate_limit_subject, auth_config)
+            await record_login_success(
+                rate_limit_subject,
+                auth_config,
+                device_nonce_hash=device_nonce_hash,
+            )
             device_token = issue_login_device_token(rate_limit_subject, auth_config, mount.tenant)
             if device_token is not None:
                 apply_login_device_cookie(response, device_token, mount)

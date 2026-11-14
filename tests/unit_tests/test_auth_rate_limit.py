@@ -1,5 +1,6 @@
 """Unit tests for auth login rate limiting."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -12,7 +13,7 @@ from starlette.requests import Request
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import fast_domain.auth.api.routes.register as register_route
-from fast_domain.auth import rate_limit
+from fast_domain.auth import rate_limit, rate_limit_store
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import issue_csrf_token
 from fast_domain.auth.rate_limit import (
@@ -21,17 +22,19 @@ from fast_domain.auth.rate_limit import (
     RedisRateLimitStore,
     build_ip_login_rate_limit_subject,
     build_login_rate_limit_subject,
-    check_login_rate_limit,
     get_client_ip,
     get_rate_limiter,
     issue_login_device_token,
     rate_limit_dependency,
-    record_login_failure,
     record_login_success,
     register_rate_limit_exception_handler,
+    release_login_attempt,
+    reserve_login_attempt,
     reset_rate_limit_store,
     validate_login_device_token,
 )
+from fast_domain.auth.rate_limit_store import REDIS_DECREMENT_SCRIPT
+from tests.support.concurrency import InFlightGate
 
 
 def _request(
@@ -96,13 +99,10 @@ async def test_failed_attempts_block_after_threshold():
         "default",
     )
 
-    assert await check_login_rate_limit(subject, config) is None
+    assert await reserve_login_attempt(subject, config) is None
+    assert await reserve_login_attempt(subject, config) is None
 
-    await record_login_failure(subject, config)
-    assert await check_login_rate_limit(subject, config) is None
-
-    await record_login_failure(subject, config)
-    decision = await check_login_rate_limit(subject, config)
+    decision = await reserve_login_attempt(subject, config)
 
     assert decision is not None
     assert decision.retry_after > 0
@@ -118,14 +118,14 @@ async def test_success_clears_email_ip_counter():
         "default",
     )
 
-    await record_login_failure(subject, config)
+    assert await reserve_login_attempt(subject, config) is None
+    assert await reserve_login_attempt(subject, config) is None
     await record_login_success(subject, config)
-    await record_login_failure(subject, config)
 
-    assert await check_login_rate_limit(subject, config) is None
+    assert await reserve_login_attempt(subject, config) is None
+    assert await reserve_login_attempt(subject, config) is None
 
-    await record_login_failure(subject, config)
-    decision = await check_login_rate_limit(subject, config)
+    decision = await reserve_login_attempt(subject, config)
 
     assert decision is not None
 
@@ -230,13 +230,12 @@ async def test_valid_device_cookie_skips_only_email_bucket():
     device_subject = build_login_rate_limit_subject(
         _request(forwarded_for="203.0.113.2"), "user@example.com", config, "default"
     )
-    await record_login_failure(first_subject, config)
+    assert await reserve_login_attempt(first_subject, config) is None
 
-    assert await check_login_rate_limit(device_subject, config, device_nonce_hash="device-hash") is None
-    await record_login_failure(
+    assert await reserve_login_attempt(
         device_subject, config, device_nonce_hash="device-hash"
-    )
-    decision = await check_login_rate_limit(
+    ) is None
+    decision = await reserve_login_attempt(
         device_subject, config, device_nonce_hash="device-hash"
     )
 
@@ -257,17 +256,15 @@ async def test_device_limit_removes_email_bucket_exemption():
     device_subject = build_login_rate_limit_subject(
         _request(forwarded_for="203.0.113.2"), "user@example.com", config, "default"
     )
-    await record_login_failure(attacker_subject, config)
+    assert await reserve_login_attempt(attacker_subject, config) is None
 
-    assert await check_login_rate_limit(
+    assert await reserve_login_attempt(
         device_subject, config, device_nonce_hash="device-hash"
     ) is None
-    await record_login_failure(device_subject, config, device_nonce_hash="device-hash")
-    assert await check_login_rate_limit(
+    assert await reserve_login_attempt(
         device_subject, config, device_nonce_hash="device-hash"
     ) is None
-    await record_login_failure(device_subject, config, device_nonce_hash="device-hash")
-    decision = await check_login_rate_limit(
+    decision = await reserve_login_attempt(
         device_subject, config, device_nonce_hash="device-hash"
     )
 
@@ -287,9 +284,9 @@ async def test_disabled_device_cookie_ignores_cookie_and_preserves_email_limit()
     token = issue_login_device_token(subject, config, "default")
 
     assert token is None
-    await record_login_failure(subject, config)
+    assert await reserve_login_attempt(subject, config) is None
     assert validate_login_device_token("any-cookie-value", subject, config, "default") is None
-    decision = await check_login_rate_limit(
+    decision = await reserve_login_attempt(
         subject, config, device_nonce_hash="device-hash"
     )
 
@@ -298,7 +295,7 @@ async def test_disabled_device_cookie_ignores_cookie_and_preserves_email_limit()
 
 
 async def test_google_success_does_not_clear_password_login_ip_counter():
-    config = _config(login_rate_limit_max_failed_by_ip=1)
+    config = _config(login_rate_limit_max_failed_by_ip=2)
     request = _request()
     password_subject = build_login_rate_limit_subject(
         request,
@@ -308,10 +305,12 @@ async def test_google_success_does_not_clear_password_login_ip_counter():
     )
     google_subject = build_ip_login_rate_limit_subject(request, config)
 
-    await record_login_failure(password_subject, config)
+    assert await reserve_login_attempt(password_subject, config) is None
+    assert await reserve_login_attempt(google_subject, config) is None
     await record_login_success(google_subject, config)
 
-    decision = await check_login_rate_limit(password_subject, config)
+    assert await reserve_login_attempt(password_subject, config) is None
+    decision = await reserve_login_attempt(password_subject, config)
     assert decision is not None
     assert "ip" in decision.blocked_keys
 
@@ -484,11 +483,25 @@ class _FakeRedis:
         self.values = {}
         self.ttls = {}
 
-    async def eval(self, script, numkeys, key, window_seconds):
+    async def eval(self, script, numkeys, key, window_seconds=None):
+        if script == REDIS_DECREMENT_SCRIPT:
+            return self._decrement(key)
         return self._increment(script, numkeys, key, window_seconds)
 
     def eval_sync(self, script, numkeys, key, window_seconds):
         return self._increment(script, numkeys, key, window_seconds)
+
+    def _decrement(self, key):
+        self.calls.append((REDIS_DECREMENT_SCRIPT, 1, key, None))
+        count = self.values.get(key)
+        if count is None:
+            return 0
+        if count <= 1:
+            self.values.pop(key)
+            self.ttls.pop(key, None)
+            return 0
+        self.values[key] = count - 1
+        return count - 1
 
     def _increment(self, script, numkeys, key, window_seconds):
         self.calls.append((script, numkeys, key, window_seconds))
@@ -664,3 +677,350 @@ def test_missing_client_host_skips_ip_buckets():
     assert subject.client_ip is None
     assert subject.ip_hash is None
     assert subject.email_ip_hash is None
+
+
+async def _bucket_counts(
+    subject,
+    config,
+    *,
+    device_nonce_hash: str | None = None,
+) -> dict[str, int]:
+    store = rate_limit._get_store(config)
+    counts = {}
+    for bucket in rate_limit._buckets(
+        subject, config, device_nonce_hash=device_nonce_hash
+    ):
+        counter = await store.get(bucket.key)
+        counts[bucket.key_type] = 0 if counter is None else counter.count
+    return counts
+
+
+async def test_blocked_attempt_leaves_every_counter_unchanged():
+    config = _config(
+        login_rate_limit_max_failed_by_email=5,
+        login_rate_limit_max_failed_by_ip=1,
+        login_rate_limit_max_failed_by_email_ip=5,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+
+    assert await reserve_login_attempt(subject, config) is None
+    admitted_counts = await _bucket_counts(subject, config)
+    decision = await reserve_login_attempt(subject, config)
+
+    assert admitted_counts == {"email": 1, "ip": 1, "email_ip": 1}
+    assert decision is not None
+    assert decision.blocked_keys == ("ip",)
+    assert await _bucket_counts(subject, config) == admitted_counts
+
+
+async def test_blocked_attempts_do_not_extend_the_lockout_window(monkeypatch):
+    now = 0.0
+    monkeypatch.setattr(
+        rate_limit_store,
+        "_memory_store",
+        InMemoryRateLimitStore(clock=lambda: now),
+    )
+    config = _config(
+        login_rate_limit_window_seconds=60,
+        login_rate_limit_max_failed_by_email_ip=1,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+
+    assert await reserve_login_attempt(subject, config) is None
+    now = 30.0
+    for _ in range(3):
+        decision = await reserve_login_attempt(subject, config)
+        assert decision is not None
+        assert decision.retry_after == 30
+
+    now = 60.0
+    assert await reserve_login_attempt(subject, config) is None
+
+
+async def test_success_releases_its_reservation_and_keeps_earlier_failures():
+    config = _config(
+        login_rate_limit_max_failed_by_email=3,
+        login_rate_limit_max_failed_by_ip=3,
+        login_rate_limit_max_failed_by_email_ip=3,
+        login_rate_limit_max_failed_by_device=3,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+    device = "device-hash"
+
+    assert await reserve_login_attempt(subject, config, device_nonce_hash=device) is None
+    assert await reserve_login_attempt(subject, config, device_nonce_hash=device) is None
+    assert await _bucket_counts(subject, config, device_nonce_hash=device) == {
+        "email": 2,
+        "ip": 2,
+        "email_ip": 2,
+        "device": 2,
+    }
+
+    await record_login_success(subject, config, device_nonce_hash=device)
+
+    assert await _bucket_counts(subject, config, device_nonce_hash=device) == {
+        "email": 1,
+        "ip": 1,
+        "email_ip": 0,
+        "device": 1,
+    }
+
+
+async def test_release_returns_the_reservation_without_counting_a_failure():
+    config = _config(
+        login_rate_limit_max_failed_by_email=1,
+        login_rate_limit_max_failed_by_ip=1,
+        login_rate_limit_max_failed_by_email_ip=1,
+        login_rate_limit_max_failed_by_device=1,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+    device = "device-hash"
+
+    for _ in range(3):
+        assert await reserve_login_attempt(
+            subject, config, device_nonce_hash=device
+        ) is None
+        await release_login_attempt(subject, config, device_nonce_hash=device)
+
+    assert await _bucket_counts(subject, config, device_nonce_hash=device) == {
+        "email": 0,
+        "ip": 0,
+        "email_ip": 0,
+        "device": 0,
+    }
+
+
+async def test_disabled_login_rate_limit_reserves_nothing():
+    config = _config(
+        login_rate_limit_enabled=False,
+        login_rate_limit_max_failed_by_email=1,
+        login_rate_limit_max_failed_by_ip=1,
+        login_rate_limit_max_failed_by_email_ip=1,
+    )
+    subject = build_login_rate_limit_subject(
+        _request(), "user@example.com", config, "default"
+    )
+
+    for _ in range(3):
+        assert await reserve_login_attempt(subject, config) is None
+    await release_login_attempt(subject, config)
+    await record_login_success(subject, config)
+
+    assert await _bucket_counts(subject, config) == {
+        "email": 0,
+        "ip": 0,
+        "email_ip": 0,
+    }
+
+
+class _YieldingFakeRedis(_FakeRedis):
+    """Fake Redis whose commands yield to the event loop before they apply."""
+
+    async def eval(self, script, numkeys, key, window_seconds=None):
+        await asyncio.sleep(0)
+        return await super().eval(script, numkeys, key, window_seconds)
+
+
+def _use_fake_redis_store(monkeypatch, config: AuthConfig) -> None:
+    store = RedisRateLimitStore("redis://example")
+    store._redis = _YieldingFakeRedis()
+    config.rate_limit_store = "redis"
+    config.rate_limit_redis_url = "redis://example"
+    monkeypatch.setitem(rate_limit_store._redis_stores, "redis://example", store)
+
+
+CONCURRENT_BUCKETS = [
+    pytest.param(
+        "login_rate_limit_max_failed_by_email",
+        "email",
+        {"vary_email": False, "vary_ip": True},
+        id="email",
+    ),
+    pytest.param(
+        "login_rate_limit_max_failed_by_ip",
+        "ip",
+        {"vary_email": True, "vary_ip": False},
+        id="ip",
+    ),
+    pytest.param(
+        "login_rate_limit_max_failed_by_email_ip",
+        "email_ip",
+        {"vary_email": False, "vary_ip": False},
+        id="email-ip",
+    ),
+]
+
+
+async def _concurrent_wrong_password_attempts(
+    config: AuthConfig,
+    *,
+    total: int,
+    vary_email: bool,
+    vary_ip: bool,
+    device_nonce_hash: str | None = None,
+) -> tuple[InFlightGate, list]:
+    gate = InFlightGate(total)
+
+    async def attempt(index: int):
+        subject = build_login_rate_limit_subject(
+            _request(client_host=f"203.0.113.{index}" if vary_ip else "203.0.113.200"),
+            f"user{index}@example.com" if vary_email else "user@example.com",
+            config,
+            "default",
+        )
+        decision = await reserve_login_attempt(
+            subject, config, device_nonce_hash=device_nonce_hash
+        )
+        if decision is not None:
+            gate.settle()
+            return decision
+        await gate.verify()
+        return None
+
+    results = await asyncio.gather(*(attempt(index) for index in range(total)))
+    return gate, results
+
+
+def _only_one_bucket_enabled(option: str, limit: int, **overrides) -> AuthConfig:
+    return _config(
+        **{
+            "login_rate_limit_max_failed_by_email": 0,
+            "login_rate_limit_max_failed_by_ip": 0,
+            "login_rate_limit_max_failed_by_email_ip": 0,
+            option: limit,
+            **overrides,
+        }
+    )
+
+
+@pytest.mark.parametrize(("option", "key_type", "variation"), CONCURRENT_BUCKETS)
+@pytest.mark.parametrize("store_kind", ["memory", "redis"])
+async def test_concurrent_attempts_over_the_limit_never_reach_verification(
+    monkeypatch, option, key_type, variation, store_kind
+):
+    limit, total = 3, 8
+    config = _only_one_bucket_enabled(option, limit)
+    if store_kind == "redis":
+        _use_fake_redis_store(monkeypatch, config)
+
+    gate, results = await _concurrent_wrong_password_attempts(
+        config, total=total, **variation
+    )
+
+    blocked = [decision for decision in results if decision is not None]
+    assert gate.verifier_calls == limit
+    assert len(blocked) == total - limit
+    assert all(decision.blocked_keys == (key_type,) for decision in blocked)
+    assert all(decision.retry_after > 0 for decision in blocked)
+
+
+@pytest.mark.parametrize("store_kind", ["memory", "redis"])
+async def test_concurrent_attempts_with_one_device_cookie_stop_at_the_device_limit(
+    monkeypatch, store_kind
+):
+    limit, total = 3, 8
+    config = _only_one_bucket_enabled(
+        "login_rate_limit_max_failed_by_email", 1, login_rate_limit_max_failed_by_device=limit
+    )
+    if store_kind == "redis":
+        _use_fake_redis_store(monkeypatch, config)
+
+    gate, results = await _concurrent_wrong_password_attempts(
+        config,
+        total=total,
+        vary_email=False,
+        vary_ip=True,
+        device_nonce_hash="device-hash",
+    )
+
+    blocked = [decision for decision in results if decision is not None]
+    assert gate.verifier_calls == limit
+    assert len(blocked) == total - limit
+    assert all("device" in decision.blocked_keys for decision in blocked)
+
+
+async def test_blocked_attempts_under_concurrency_leave_only_admitted_counts():
+    limit, total = 2, 6
+    config = _config(
+        login_rate_limit_max_failed_by_email=0,
+        login_rate_limit_max_failed_by_ip=limit,
+        login_rate_limit_max_failed_by_email_ip=100,
+    )
+
+    gate, _results = await _concurrent_wrong_password_attempts(
+        config, total=total, vary_email=True, vary_ip=False
+    )
+
+    subject = build_login_rate_limit_subject(
+        _request(client_host="203.0.113.200"), "user0@example.com", config, "default"
+    )
+    ip_counter = await rate_limit._get_store(config).get(
+        f"{rate_limit.LOGIN_RATE_LIMIT_KEY_PREFIX}:ip:{subject.ip_hash}"
+    )
+    assert gate.verifier_calls == limit
+    assert ip_counter is not None
+    assert ip_counter.count == limit
+
+
+async def test_memory_store_decrement_gives_back_one_increment_without_moving_the_window():
+    now = 0.0
+    store = InMemoryRateLimitStore(clock=lambda: now)
+
+    await store.increment("key", 10)
+    await store.increment("key", 10)
+    now = 4.0
+    await store.decrement("key")
+    counter = await store.get("key")
+
+    assert counter is not None
+    assert counter.count == 1
+    assert counter.retry_after == 6
+
+    await store.decrement("key")
+    assert await store.get("key") is None
+
+    await store.decrement("key")
+    assert await store.get("key") is None
+    assert (await store.increment("key", 10)).count == 1
+
+
+async def test_memory_store_decrement_does_not_recreate_an_expired_key():
+    now = 0.0
+    store = InMemoryRateLimitStore(clock=lambda: now)
+
+    await store.increment("key", 1)
+    now = 2.0
+    await store.decrement("key")
+
+    assert await store.get("key") is None
+    assert (await store.increment("key", 60)).count == 1
+
+
+async def test_redis_store_decrement_keeps_the_window_and_never_goes_negative():
+    fake_redis = _FakeRedis()
+    store = RedisRateLimitStore("redis://example")
+    store._redis = fake_redis
+
+    await store.increment("login-key", 60)
+    await store.increment("login-key", 60)
+    await store.decrement("login-key")
+    counter = await store.get("login-key")
+
+    assert counter is not None
+    assert counter.count == 1
+    assert counter.retry_after == 60
+    assert fake_redis.calls[-1] == (REDIS_DECREMENT_SCRIPT, 1, "login-key", None)
+
+    await store.decrement("login-key")
+    await store.decrement("login-key")
+
+    assert await store.get("login-key") is None
+    assert "login-key" not in fake_redis.values

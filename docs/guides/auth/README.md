@@ -490,9 +490,27 @@ mounts does not share a counter. The client IP counter is not tenant-scoped. It
 is shared by every mount's password login and by Google sign-in (see below), so
 failures against one mount count toward the IP limit on all of them.
 
-The block check runs before password verification. Failed credential attempts
-are recorded after authentication rejects the login. Malformed login requests
-continue to use FastAPI validation and are not counted as credential failures.
+Each login attempt is reserved before password verification. Every configured
+counter is incremented first, as one atomic step per counter, and the attempt
+is blocked when any counter's new value exceeds its limit. Concurrent requests
+therefore cannot all pass a check before the first failure is recorded: at most
+`limit` attempts per counter reach password verification in a window, and the
+rest receive `429` without being verified. Counters include attempts that are
+still being verified, so a burst of more simultaneous logins than a limit from
+one address, email, or device is cut off at that limit even if some of them
+would have succeeded.
+
+An admitted attempt stays counted as a failed credential attempt when
+authentication rejects it. A request that raises before it finishes also keeps
+its reservation, so an unexpected error counts as a failure rather than as a
+free guess. Malformed login requests continue to use FastAPI validation and are
+not counted as credential failures.
+
+A blocked request gives back every increment it made, so rejected requests do
+not add to the counters and cannot extend a lockout: each counter's fixed window
+starts at its first counted attempt and ends `login_rate_limit_window_seconds`
+later, whatever arrives in between. The `Retry-After` value is the longest
+remaining window among the counters that blocked the request.
 
 After a successful password login, fast-domain issues a signed device cookie by
 default, regardless of `config.auth.enable_cookie`. The default cookie name is
@@ -509,8 +527,9 @@ email used by the email bucket, a random nonce, and its issue time. It does not
 contain the email or user ID. A valid token skips only that email bucket while
 its device counter is below `config.auth.login_rate_limit_max_failed_by_device`
 (default 5); IP, email+IP, and device limits still apply before password
-verification. Failed attempts continue incrementing the email, IP, and email+IP
-counters as well as the valid device's counter. Once the device limit is
+verification. Attempts with a valid device cookie still count toward the email,
+IP, and email+IP counters as well as the device's counter; only the email limit
+is skipped. Once the device limit is
 reached, its cookie no longer exempts the email bucket until the counter window
 expires. A new device remains subject to the email bucket.
 
@@ -535,14 +554,19 @@ Example:
 }
 ```
 
-Successful login clears only the narrow email+IP counter. Broader email and IP
-counters remain intact so one successful attempt does not erase wider attack
-signals.
+A successful login clears the narrow email+IP counter and returns its own
+reservation to the email, IP, and device counters, so it does not consume an
+attempt. Failures recorded earlier stay counted in those broader counters so one
+successful attempt does not erase wider attack signals.
 
 Stores:
 
 - `memory`: process-local store for tests and local development
 - `redis`: shared store for multi-process or production deployments
+
+Both stores make each increment and each release atomic. A release never
+creates or extends a window and never takes a counter below zero; a counter
+that reaches zero is removed so the next attempt starts a new window.
 
 Production deployments should use `redis` or another shared upstream control
 because a process-local memory counter resets on restart and does not coordinate
@@ -789,9 +813,11 @@ Stable error details are:
 
 These detail strings are stable constants that consumers may branch on.
 
-Google sign-in failures increment the shared client-IP counter. A successful
-Google sign-in does not clear that broad counter; successful password login
-continues to clear only its narrow email+IP counter. When a browser-facing BFF
+Google sign-in reserves an attempt in the shared client-IP counter before it
+verifies the credential, exactly as password login does, and a failed sign-in
+keeps it counted. A successful Google sign-in returns its own reservation but
+does not clear that broad counter; successful password login clears its narrow
+email+IP counter. When a browser-facing BFF
 calls this endpoint, it must forward a sanitized client address from a trusted
 proxy or explicitly tune `login_rate_limit_max_failed_by_ip`; otherwise all
 users behind the BFF share one IP bucket. An unregistered account is not
@@ -827,11 +853,11 @@ supply their own challenge. The default is `False` for compatibility.
 
 Only the returned ID token is used. Access and refresh tokens are never stored,
 logged, or returned, and the route never requests offline access. The same
-client-IP rate limit runs before the exchange. Invalid codes return
+client-IP rate limit reserves an attempt before the exchange. Invalid codes return
 `GOOGLE_CODE_INVALID`, unlisted redirects return
 `GOOGLE_REDIRECT_URI_NOT_ALLOWED`, and token endpoint network or 5xx failures
-return `GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE` without incrementing the failure
-counter.
+return `GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE`; the first two stay counted as
+failures, and an outage returns its reservation instead of counting.
 
 When PKCE is required, a missing or malformed verifier returns
 `GOOGLE_PKCE_REQUIRED` without contacting Google.

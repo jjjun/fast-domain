@@ -210,75 +210,61 @@ def build_ip_login_rate_limit_subject(
     )
 
 
-async def check_login_rate_limit(
+async def reserve_login_attempt(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
     *,
     device_nonce_hash: str | None = None,
 ) -> LoginRateLimitDecision | None:
-    """Return a block decision before password verification when limits are hit."""
+    """Reserve one login attempt before password verification.
+
+    Each bucket is incremented first and blocks when its new count exceeds its
+    limit, so at most ``limit`` attempts per bucket reach verification in a
+    window even when they run concurrently. A blocked request gives every
+    increment back. An admitted attempt stays counted as a failure until
+    ``record_login_success`` or ``release_login_attempt`` returns it.
+    """
 
     if not config.login_rate_limit_enabled:
         return None
 
-    if not config.login_device_cookie_enabled:
-        device_nonce_hash = None
     store = _get_store(config)
-    retry_after = 0
-    blocked_keys: list[str] = []
-    device_bucket = _device_bucket(device_nonce_hash, config)
-    device_counter = await store.get(device_bucket.key) if device_bucket else None
-    device_cookie_exempts_email = bool(
-        device_bucket is not None
-        and (device_counter is None or device_counter.count < device_bucket.limit)
-    )
+    buckets = _reserved_buckets(subject, config, device_nonce_hash)
+    window_seconds = config.login_rate_limit_window_seconds
+    counters: dict[str, RateLimitCounter] = {}
+    email_exempt = False
+    # The device bucket goes first: while it has room, the device cookie
+    # exempts this attempt from the email limit.
+    device_bucket = next((b for b in buckets if b.key_type == "device"), None)
+    if device_bucket is not None:
+        device_counter = await store.increment(device_bucket.key, window_seconds)
+        counters[device_bucket.key_type] = device_counter
+        email_exempt = device_counter.count <= device_bucket.limit
+    for bucket in buckets:
+        if bucket.key_type not in counters:
+            counters[bucket.key_type] = await store.increment(bucket.key, window_seconds)
 
-    for bucket in _buckets(
-        subject,
-        config,
-        include_email=not device_cookie_exempts_email,
-        device_nonce_hash=device_nonce_hash,
-    ):
-        counter = (
-            device_counter
-            if bucket.key_type == "device"
-            else await store.get(bucket.key)
+    blocked = [
+        bucket
+        for bucket in buckets
+        if counters[bucket.key_type].count > bucket.limit
+        and not (bucket.key_type == "email" and email_exempt)
+    ]
+    if blocked:
+        await _release_buckets(store, buckets)
+        blocked_keys = [bucket.key_type for bucket in blocked]
+        logger.info(
+            "login rate limit blocked request",
+            extra={"blocked_keys": blocked_keys, "client_ip": subject.client_ip},
         )
-        if counter is None or counter.count < bucket.limit:
-            continue
-        retry_after = max(retry_after, counter.retry_after)
-        blocked_keys.append(bucket.key_type)
+        retry_after = max(counters[key].retry_after for key in blocked_keys)
+        return LoginRateLimitDecision(
+            retry_after=max(1, retry_after),
+            blocked_keys=tuple(blocked_keys),
+        )
 
-    if not blocked_keys:
-        return None
-
-    logger.info(
-        "login rate limit blocked request",
-        extra={"blocked_keys": blocked_keys, "client_ip": subject.client_ip},
-    )
-
-    return LoginRateLimitDecision(
-        retry_after=max(1, retry_after),
-        blocked_keys=tuple(blocked_keys),
-    )
-
-
-async def record_login_failure(
-    subject: LoginRateLimitSubject,
-    config: AuthConfig,
-    *,
-    device_nonce_hash: str | None = None,
-) -> None:
-    """Record a failed credential attempt after authentication rejects it."""
-
-    if not config.login_rate_limit_enabled:
-        return
-
-    if not config.login_device_cookie_enabled:
-        device_nonce_hash = None
-    store = _get_store(config)
-    for bucket in _buckets(subject, config, device_nonce_hash=device_nonce_hash):
-        counter = await store.increment(bucket.key, config.login_rate_limit_window_seconds)
+    for bucket in buckets:
+        counter = counters[bucket.key_type]
         if counter.count >= bucket.limit:
             logger.info(
                 "login rate limit counter reached threshold",
@@ -289,36 +275,75 @@ async def record_login_failure(
                 },
             )
 
+    return None
 
-async def record_login_success(
+
+async def release_login_attempt(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
+    *,
+    device_nonce_hash: str | None = None,
 ) -> None:
-    """Clear the narrow email+IP failure counter after a successful login."""
+    """Give back a reserved attempt that did not end in a credential failure."""
 
     if not config.login_rate_limit_enabled:
         return
 
-    bucket = _email_ip_bucket(subject, config)
-    if bucket is None:
+    await _release_buckets(
+        _get_store(config),
+        _reserved_buckets(subject, config, device_nonce_hash),
+    )
+
+
+async def record_login_success(
+    subject: LoginRateLimitSubject,
+    config: AuthConfig,
+    *,
+    device_nonce_hash: str | None = None,
+) -> None:
+    """Clear the narrow email+IP counter and release the other reserved attempts.
+
+    Broader email, IP and device counters keep the failures recorded earlier;
+    only the successful attempt's own reservation is taken out of them.
+    """
+
+    if not config.login_rate_limit_enabled:
         return
 
-    await _get_store(config).clear(bucket.key)
+    store = _get_store(config)
+    for bucket in _reserved_buckets(subject, config, device_nonce_hash):
+        if bucket.key_type == "email_ip":
+            await store.clear(bucket.key)
+        else:
+            await store.decrement(bucket.key)
+
+
+async def _release_buckets(
+    store: RateLimitStore,
+    buckets: tuple[LoginRateLimitBucket, ...],
+) -> None:
+    for bucket in buckets:
+        await store.decrement(bucket.key)
+
+
+def _reserved_buckets(
+    subject: LoginRateLimitSubject,
+    config: AuthConfig,
+    device_nonce_hash: str | None,
+) -> tuple[LoginRateLimitBucket, ...]:
+    if not config.login_device_cookie_enabled:
+        device_nonce_hash = None
+    return _buckets(subject, config, device_nonce_hash=device_nonce_hash)
 
 
 def _buckets(
     subject: LoginRateLimitSubject,
     config: AuthConfig,
     *,
-    include_email: bool = True,
     device_nonce_hash: str | None = None,
 ) -> tuple[LoginRateLimitBucket, ...]:
     buckets: list[LoginRateLimitBucket] = []
-    if (
-        include_email
-        and config.login_rate_limit_max_failed_by_email > 0
-        and subject.email_hash
-    ):
+    if config.login_rate_limit_max_failed_by_email > 0 and subject.email_hash:
         buckets.append(
             LoginRateLimitBucket(
                 key_type="email",
@@ -499,15 +524,15 @@ __all__ = [
     "RedisRateLimitStore",
     "build_ip_login_rate_limit_subject",
     "build_login_rate_limit_subject",
-    "check_login_rate_limit",
     "get_client_ip",
     "get_rate_limiter",
     "handle_rate_limit_exceeded",
     "issue_login_device_token",
     "rate_limit_dependency",
     "register_rate_limit_exception_handler",
-    "record_login_failure",
     "record_login_success",
+    "release_login_attempt",
+    "reserve_login_attempt",
     "reset_rate_limit_store",
     "validate_login_device_token",
 ]
