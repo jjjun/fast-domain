@@ -524,9 +524,14 @@ present, and generates files when either is missing. If generation would
 replace different secrets in `.env`, it fails closed; use the PostgreSQL or
 Redis generate/start task with `--force-regenerate`, or use the corresponding
 credential rotation task. When `.env` content changes, repom keeps its previous
-content in `.env.bak` with mode `0600` (one prior generation). An exported
-`POSTGRES_PASSWORD` or `REDIS_PASSWORD` in the process environment still
-overrides `.env` during `docker compose up` interpolation.
+content in `.env.bak` with mode `0600` (one prior generation). When auto-start
+reuses an existing `.env`, it also refuses to start, and startup fails, if
+`POSTGRES_PASSWORD`, `PGADMIN_DEFAULT_PASSWORD` (while pgAdmin is enabled), or
+`REDIS_PASSWORD` is set in the process environment to a value other than the
+stored one (repom#294). When the variable is unset or equals the stored value,
+the stored `.env` stays authoritative. See
+[PostgreSQL / pgAdmin Docker](./postgres_docker.md) and
+[Redis Docker](./arq/redis_docker.md) for the fixes.
 
 Disable this in production or when using an externally managed PostgreSQL
 instance:

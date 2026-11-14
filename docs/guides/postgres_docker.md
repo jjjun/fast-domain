@@ -78,9 +78,30 @@ existing `.env` when its secrets differ from the current config. Add
 intentionally replace those secrets. When `.env` content changes, its previous
 content is kept in `.env.bak` with mode `0600` (one prior generation).
 
-An exported `POSTGRES_PASSWORD` in the process environment still takes
-precedence over the value in `.env` when `docker compose up` interpolates the
-compose file. Unset it when starting with the password stored in `.env`.
+When auto-start reuses an existing `.env`, it refuses to start, and application
+startup fails, if `POSTGRES_PASSWORD` (or `PGADMIN_DEFAULT_PASSWORD` while
+pgAdmin is enabled) is set in the process environment to a value other than the
+one stored in `.env`. This includes values that `load_dotenv()` read from the
+project `.env`, and an empty value counts as set, because Docker Compose
+resolves `${VAR}` from the process environment before the compose-directory
+`.env`. The error message names the variable and never its value; it also names
+repom console scripts (`postgres_rotate_credentials`,
+`pgadmin_rotate_password`, `postgres_generate`). To fix it, unset the variable,
+set it equal to the stored value, rotate with
+`repom.postgres.rotate-credentials` or `repom.pgadmin.rotate-password`, or
+replace the stored secrets with `repom.postgres.start --force-regenerate`
+(which does not change the password inside an already initialized volume). When
+the variable is unset or equals the stored value, the stored `.env` is the
+effective source of the secret. The policy is in repom (repom#294; see
+`submod/repom/SECURITY.md`, "Administrative operations and files").
+
+Explicit `repom.postgres.start` compares the configured credentials with the
+stored `.env`, not the process environment. With the default env overrides the
+configured password is the exported value, so a mismatch fails closed as
+described above. A `CONFIG_HOOK` that sets the password without reading
+`POSTGRES_PASSWORD` (or `PGADMIN_DEFAULT_PASSWORD`) can still let a stale export
+take precedence over the value in `.env` on that path. Unset it when starting
+with the password stored in `.env`.
 
 Start containers:
 
