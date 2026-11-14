@@ -590,6 +590,46 @@ class TestExecuteInvokeTask:
 
         assert call_count == 1
 
+    async def test_overlong_string_parameter_is_rejected_before_subprocess_start(
+        self,
+        monkeypatch,
+    ):
+        @invoke_task
+        def sample(c, marker=""):
+            pass
+
+        sample.api_enabled = True
+        calls = []
+
+        async def fake_execute(task, **kwargs):
+            calls.append(kwargs)
+            return TaskExecutionResult(status="success")
+
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.get_task_by_name",
+            lambda _name: sample,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.subprocess_runner.execute_task_in_subprocess",
+            fake_execute,
+        )
+        monkeypatch.setattr(
+            "fast_domain.invoke.service.config.tasks.max_parameter_string_chars",
+            64,
+        )
+
+        with pytest.raises(
+            InvalidTaskExecutionParametersError,
+            match="marker must not contain strings longer than 64 characters",
+        ):
+            await execute_invoke_task_in_subprocess("sample", marker="m" * 65)
+
+        assert calls == []
+
+        await execute_invoke_task_in_subprocess("sample", marker="m" * 64)
+
+        assert len(calls) == 1
+
 
 class TestEnqueueInvokeTask:
     async def test_duplicate_allowed_helper_disables_duplicate_check_for_task_log(

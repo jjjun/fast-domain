@@ -5,6 +5,8 @@ from typing import Any
 
 from invoke import Task
 
+from fast_domain.config import config
+from fast_domain.invoke.config import DEFAULT_MAX_PARAMETER_STRING_CHARS
 from fast_domain.invoke.metadata import TaskParameterMetadata
 from fast_domain.invoke.parameter_metadata import extract_task_parameter_metadata
 
@@ -30,7 +32,11 @@ def normalize_task_execution_parameters(
     *,
     allowed_parameter_names: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Validate and copy public API task execution parameters."""
+    """Validate and copy public API task execution parameters.
+
+    Strings, including list items, longer than
+    ``config.tasks.max_parameter_string_chars`` are rejected.
+    """
     if raw_parameters is None:
         return {}
     if not isinstance(raw_parameters, Mapping):
@@ -118,7 +124,15 @@ def _validate_parameter_values(
     parameter_metadata: Mapping[str, TaskParameterMetadata],
 ) -> list[str]:
     messages: list[str] = []
+    max_string_chars = _max_parameter_string_chars()
     for parameter_name, value in parameters.items():
+        if _contains_long_string(value, max_string_chars):
+            messages.append(
+                f"{parameter_name} must not contain strings longer than "
+                f"{max_string_chars} characters"
+            )
+            continue
+
         metadata = parameter_metadata.get(parameter_name)
         if metadata is None:
             continue
@@ -166,6 +180,21 @@ def _validate_parameter_value(
         f"{parameter_name} must be {expected_kind}, "
         f"got {_json_type_name(value)}"
     )
+
+
+def _max_parameter_string_chars() -> int:
+    limit = config.tasks.max_parameter_string_chars
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        return DEFAULT_MAX_PARAMETER_STRING_CHARS
+    return limit
+
+
+def _contains_long_string(value: Any, max_chars: int) -> bool:
+    if isinstance(value, str):
+        return len(value) > max_chars
+    if isinstance(value, list):
+        return any(_contains_long_string(item, max_chars) for item in value)
+    return False
 
 
 def _contains_mapping(value: Any) -> bool:

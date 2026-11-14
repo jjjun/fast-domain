@@ -16,6 +16,8 @@ from fast_domain.config import config
 from fast_domain.invoke.io_capture import (
     _REDACTION_STATE_CARRY_CHARS,
     BoundedCaptureWriter,
+    _DroppedPrefixRedactionTracker,
+    _find_unescaped_quote,
     _Tee,
     capture_io,
 )
@@ -744,6 +746,149 @@ def test_bounded_capture_redacts_openers_at_tail_and_carry_boundaries():
                     f"{boundary_side} boundary leaked {case_name} at "
                     f"offset {boundary_offset}"
                 )
+
+
+# (text, start, preceding parity, end of the closing quote or None, parity after the text)
+# captured from the regex-based implementation that counted trailing backslashes with
+# r"\\*$". Its "$" also matched before a final newline, so a newline between the
+# backslashes and the quote does not stop them from escaping it.
+_UNESCAPED_QUOTE_CASES = [
+    ('a"', 0, 0, 2, 0),
+    ('a\\"', 0, 0, None, 0),
+    ('a\\\\"', 0, 0, 4, 0),
+    ('a\\\\\\"', 0, 0, None, 0),
+    ('a\\\\\\\\"', 0, 0, 6, 0),
+    ('"', 0, 1, None, 0),
+    ('"', 0, 0, 1, 0),
+    ('\\"', 0, 1, 2, 0),
+    ('\\\\"', 0, 1, None, 0),
+    ('\\\\\\"', 0, 0, None, 0),
+    ('a\\"b"', 0, 0, 5, 0),
+    ('a\\\\"b"', 0, 0, 4, 0),
+    ('a\\"b\\\\"c"', 0, 0, 7, 0),
+    ('a\\\\\\', 0, 0, None, 1),
+    ('a\\\\\\\\', 0, 0, None, 0),
+    ('\\\\\\', 0, 0, None, 1),
+    ('\\\\\\', 0, 1, None, 0),
+    ('\\\\\\\\', 0, 1, None, 1),
+    ('', 0, 1, None, 1),
+    ('ab\\\\\\x', 0, 0, None, 0),
+    ('ab\\\\x', 0, 1, None, 0),
+    ('a\\\\\\\n"', 0, 0, None, 0),
+    ('a\\\\\n"', 0, 0, 5, 0),
+    ('\\\\\\\n"', 0, 0, None, 0),
+    ('\\\\\\\n"', 0, 1, 5, 0),
+    ('\n"', 0, 1, None, 0),
+    ('a\n"', 0, 1, 3, 0),
+    ('a\\\\\\\n', 0, 0, None, 1),
+    ('a\\\\\n', 0, 0, None, 0),
+    ('\\\\\\\n', 0, 0, None, 1),
+    ('\\\\\\\n', 0, 1, None, 0),
+    ('\n', 0, 1, None, 1),
+    ('\n', 0, 0, None, 0),
+    ('a\\\\\\\n\n', 0, 0, None, 0),
+    ('a\\\\\\\r\n', 0, 0, None, 0),
+    ('a\\\\\\\r"', 0, 0, 6, 0),
+    ('xx\\"', 2, 1, 4, 0),
+    ('xx\\\\"', 2, 1, None, 0),
+    ('xx\\"y"', 2, 0, 6, 0),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "parity", "closing_end", "parity_after"),
+    _UNESCAPED_QUOTE_CASES,
+)
+def test_find_unescaped_quote_keeps_backslash_parity_semantics(
+    text, start, parity, closing_end, parity_after
+):
+    closing_quote, resulting_parity = _find_unescaped_quote(text, '"', start, parity)
+
+    assert (None if closing_quote is None else closing_quote.end()) == closing_end
+    assert resulting_parity == parity_after
+
+
+@pytest.mark.parametrize("split", ["separate_feeds", "scan_chunks"])
+@pytest.mark.parametrize("backslashes", range(6))
+def test_tracker_carries_backslash_parity_across_chunk_boundaries(
+    monkeypatch, backslashes, split
+):
+    head = 'password="abc' + "\\" * backslashes
+    rest = '" tail'
+    tracker = _DroppedPrefixRedactionTracker()
+    if split == "separate_feeds":
+        tracker.feed(head)
+        tracker.feed(rest)
+    else:
+        monkeypatch.setattr(
+            "fast_domain.invoke.io_capture._REDACTION_SCAN_CHUNK_CHARS",
+            len(head),
+        )
+        tracker.feed(head + rest)
+
+    quote_is_escaped = backslashes % 2 == 1
+    assert (tracker.state.quoted_value == '"') is quote_is_escaped
+
+
+_COMPLEXITY_SMALL_UNIT_CHARS = 4 * 1024
+_COMPLEXITY_LARGE_UNIT_CHARS = 64 * 1024
+_COMPLEXITY_VOLUME_CHARS = 128 * 1024
+# The same volume is processed in small and in large units. Linear processing costs the
+# same per character either way; the quadratic scans these inputs used to trigger cost
+# about 16 times more per character at the large unit. The bound sits between the two,
+# so timer noise cannot push a linear run over it and a quadratic one cannot slip under.
+_MAX_PER_CHAR_COST_RATIO = 6
+
+
+def _repeat_to(unit: str, chars: int) -> str:
+    return (unit * (chars // len(unit) + 1))[:chars]
+
+
+def _backslash_run_after_unclosed_sensitive_quote(chars: int) -> str:
+    return 'password="' + "\\" * (chars - 11) + "x"
+
+
+def _many_short_sensitive_openings(chars: int) -> str:
+    return _repeat_to("password='a' ", chars)
+
+
+def _many_short_sensitive_openings_and_a_late_x_dash(chars: int) -> str:
+    return _repeat_to("password='a' ", chars - 4) + " x- "
+
+
+def _many_x_header_openings_before_a_plain_opening(chars: int) -> str:
+    return _repeat_to("x-k-key='a' ", chars - 13) + "password='b' "
+
+
+def _tracker_seconds_per_char(make_text, unit_chars: int) -> float:
+    text = make_text(unit_chars)
+    units = _COMPLEXITY_VOLUME_CHARS // unit_chars
+    best = float("inf")
+    for _ in range(2):
+        started = perf_counter()
+        for _ in range(units):
+            tracker = _DroppedPrefixRedactionTracker()
+            tracker.feed(text)
+            tracker.mask_tail(text)
+        best = min(best, perf_counter() - started)
+    return best / (units * unit_chars)
+
+
+@pytest.mark.parametrize(
+    "make_text",
+    [
+        _backslash_run_after_unclosed_sensitive_quote,
+        _many_short_sensitive_openings,
+        _many_short_sensitive_openings_and_a_late_x_dash,
+        _many_x_header_openings_before_a_plain_opening,
+    ],
+)
+def test_redaction_tracker_cost_per_character_does_not_grow_with_text_size(make_text):
+    small = _tracker_seconds_per_char(make_text, _COMPLEXITY_SMALL_UNIT_CHARS)
+    large = _tracker_seconds_per_char(make_text, _COMPLEXITY_LARGE_UNIT_CHARS)
+
+    print(f"{make_text.__name__}: per-character cost ratio {large / small:.2f}")
+    assert large / small < _MAX_PER_CHAR_COST_RATIO
 
 
 @pytest.mark.run_benchmark

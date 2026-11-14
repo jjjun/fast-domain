@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import pytest
 from invoke import task as invoke_task
 
+from fast_domain.config import config
+from fast_domain.invoke.config import DEFAULT_MAX_PARAMETER_STRING_CHARS
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
     normalize_scheduled_task_parameters,
@@ -126,6 +128,121 @@ class TestNormalizeTaskExecutionParameters:
         )
 
         assert normalized == {"destination": "/backups"}
+
+
+class TestParameterStringLengthLimit:
+    def test_string_longer_than_the_configured_limit_raises_typed_error(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 8)
+
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError) as exc_info:
+            normalize_task_execution_parameters(sample, {"destination": "d" * 9})
+
+        message = str(exc_info.value)
+        assert "destination must not contain strings longer than 8 characters" in message
+        assert "d" * 9 not in message
+
+    def test_string_at_the_configured_limit_is_accepted(self, monkeypatch):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 8)
+
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        normalized = normalize_task_execution_parameters(
+            sample,
+            {"destination": "d" * 8},
+        )
+
+        assert normalized == {"destination": "d" * 8}
+
+    def test_long_list_item_is_rejected(self, monkeypatch):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 8)
+
+        @invoke_task(iterable=["tags"])
+        def sample(c, tags=None):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError, match="tags must not"):
+            normalize_task_execution_parameters(sample, {"tags": ["ok", "t" * 9]})
+
+    def test_default_limit_applies_without_configuration(self):
+        @invoke_task
+        def sample(c, marker=""):
+            pass
+
+        assert config.tasks.max_parameter_string_chars == DEFAULT_MAX_PARAMETER_STRING_CHARS
+        assert normalize_task_execution_parameters(
+            sample,
+            {"marker": "m" * DEFAULT_MAX_PARAMETER_STRING_CHARS},
+        ) == {"marker": "m" * DEFAULT_MAX_PARAMETER_STRING_CHARS}
+        with pytest.raises(InvalidTaskExecutionParametersError):
+            normalize_task_execution_parameters(
+                sample,
+                {"marker": "m" * (DEFAULT_MAX_PARAMETER_STRING_CHARS + 1)},
+            )
+
+    @pytest.mark.parametrize("configured", [0, -5, True, "8", None])
+    def test_unusable_configured_limit_falls_back_to_default(
+        self, monkeypatch, configured
+    ):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", configured)
+
+        @invoke_task
+        def sample(c, marker=""):
+            pass
+
+        accepted = {"marker": "m" * 100}
+        assert normalize_task_execution_parameters(sample, accepted) == accepted
+        with pytest.raises(InvalidTaskExecutionParametersError):
+            normalize_task_execution_parameters(
+                sample,
+                {"marker": "m" * (DEFAULT_MAX_PARAMETER_STRING_CHARS + 1)},
+            )
+
+    def test_allowed_names_without_metadata_are_still_length_checked(self, monkeypatch):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 8)
+
+        @invoke_task
+        def sample(c):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError, match="extra must not"):
+            normalize_task_execution_parameters(
+                sample,
+                {"extra": "e" * 9},
+                allowed_parameter_names={"extra"},
+            )
+
+    def test_non_string_values_are_not_length_limited(self, monkeypatch):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 1)
+
+        @invoke_task
+        def sample(c, retries=0, force=False):
+            pass
+
+        parameters = {"retries": 123456789, "force": True}
+
+        assert normalize_task_execution_parameters(sample, parameters) == parameters
+
+    def test_scheduled_parameters_share_the_limit(self, monkeypatch):
+        monkeypatch.setattr(config.tasks, "max_parameter_string_chars", 8)
+
+        @invoke_task
+        def sample(c, destination="/tmp"):
+            pass
+
+        with pytest.raises(InvalidTaskExecutionParametersError, match="destination must not"):
+            normalize_scheduled_task_parameters(
+                sample,
+                {"parameters": {"destination": "d" * 9}},
+                "arq_cron",
+            )
 
 
 class TestNormalizeScheduledTaskParameters:

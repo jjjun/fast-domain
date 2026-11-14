@@ -149,8 +149,10 @@ For `POST /tasks/{task_name}/run`, `parameters` must be a JSON object keyed by
 these `api_name` values. Unknown parameter names are rejected with HTTP 422.
 A value whose JSON type does not match the parameter `kind` (`null` is always
 accepted), and a JSON object value (including one nested inside a list), are
-also rejected with HTTP 422. Accepted values are passed to the invoke task
-without type coercion.
+also rejected with HTTP 422, as is a string, or a list item, longer than
+`config.tasks.max_parameter_string_chars`
+([configuration](./configuration.md#max_parameter_string_chars)). Accepted values
+are passed to the invoke task without type coercion.
 
 This metadata is not a full validation schema. Required parameter enforcement,
 richer conversion, choices, formats, and UI-specific hints are outside this
@@ -207,7 +209,8 @@ curl -X POST "http://localhost:8110/tasks/backup/run?mode=sync" \
 
 `parameters` is optional. When present, it must be a JSON object whose keys are
 the `api_name` values returned by `GET /tasks`. Unknown keys, values of the wrong
-kind, and JSON object values return HTTP 422.
+kind, JSON object values, and strings longer than
+`config.tasks.max_parameter_string_chars` return HTTP 422.
 
 #### 非同期モードのレスポンス例
 
@@ -395,7 +398,8 @@ Python からは `fast_domain.invoke.health.get_task_health_payload(...)` で同
 - `409`
   - 同じ task が既に実行中（`check_duplicate=True` の場合）
 - `422`
-  - `parameters` が不正 (未知の key、`kind` に合わない型の値、JSON object の値)
+  - `parameters` が不正 (未知の key、`kind` に合わない型の値、JSON object の値、
+    `config.tasks.max_parameter_string_chars` を超える長さの文字列)
 - `429`
   - 同期実行の同時実行数が `config.tasks.sync_max_concurrency` を超えた
     (arq 無効時の `mode=async` fallback を含む)

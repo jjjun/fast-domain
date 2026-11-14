@@ -16,6 +16,7 @@ class TaskConfig:
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
     max_stored_message_chars: int = field(default=65536)
+    max_parameter_string_chars: int = field(default=16384)
     sync_timeout_seconds: float = field(default=300.0)
     sync_max_concurrency: int = field(default=4)
     check_duplicate: bool = field(default=True)
@@ -201,6 +202,31 @@ config.tasks.enable_message_logging = False
 config.tasks.max_stored_message_chars = 65536
 config.tasks.max_stored_message_chars = 131072
 ```
+
+## max_parameter_string_chars
+
+Longest string, in characters, accepted in a task parameter value. A string
+parameter or a string inside a list parameter that is longer is rejected with
+HTTP 422 before a subprocess or an arq job is started.
+
+**Default:** `16384`
+
+```python
+config.tasks.max_parameter_string_chars = 65536
+```
+
+A task echoes its parameters into captured output, and the parent process scans
+that output for secrets while it drains the child's pipes, so the limit also
+bounds how much attacker-chosen text one `POST /tasks/{task_name}/run` request
+can feed into that scan. Raise it for tasks that take large string parameters,
+such as a long `asset_ids` list.
+
+The value must be a positive integer; any other value falls back to the default.
+The same check runs wherever parameters are normalized, so `arq_cron` and
+`arq_random` `parameters` and arq worker re-validation use the same limit. A
+scheduled task whose declared parameters exceed it is handled like any other
+invalid schedule parameter: skipped during worker registration, or a startup
+failure when `config.discovery_strict` is set.
 
 ## sync_timeout_seconds
 

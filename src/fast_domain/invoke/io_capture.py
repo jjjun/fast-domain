@@ -51,7 +51,6 @@ _DEFAULT_CONSTRUCT_MARKERS = (
 _QUOTE_PATTERNS = {
     quote: re.compile(re.escape(quote)) for quote in ("'", '"')
 }
-_TRAILING_BACKSLASH_PATTERN = re.compile(r"\\*$")
 _PENDING_SENSITIVE_QUOTE_PATTERN = re.compile(r"(?i)^\s*(?P<quote>['\"])")
 _PENDING_SENSITIVE_ASSIGNMENT_PATTERN = re.compile(
     r"(?i)^\s*[:=]\s*(?P<quote>['\"])?",
@@ -84,6 +83,60 @@ class _OpenConstructState:
     pending_sensitive_prefix: str | None = None
     pending_sensitive_separator: bool = False
     pending_sensitive_quote: bool = False
+
+
+class _ForwardSearch:
+    """Repeat one regex search over a text for non-decreasing start offsets.
+
+    A search from ``origin`` that found a match, or none, also answers every later
+    start up to that match, so walking a text opening by opening never rescans a
+    stretch that an earlier search already covered.
+    """
+
+    def __init__(self, pattern: re.Pattern[str], text: str) -> None:
+        self._pattern = pattern
+        self._text = text
+        self._origin: int | None = None
+        self._match: re.Match[str] | None = None
+
+    def search(self, start: int) -> re.Match[str] | None:
+        if self._origin is not None and self._origin <= start:
+            match = self._match
+            if match is None or match.start() >= start:
+                return match
+        self._origin = start
+        self._match = self._pattern.search(self._text, start)
+        return self._match
+
+
+class _SensitiveOpeningFinder:
+    """Find sensitive value openings in one text for non-decreasing start offsets."""
+
+    def __init__(
+        self,
+        text: str,
+        pattern: re.Pattern[str],
+        extended_pattern: re.Pattern[str] | None,
+    ) -> None:
+        self._opening = _ForwardSearch(pattern, text)
+        self._x_dash: _ForwardSearch | None = None
+        self._extended: _ForwardSearch | None = None
+        if extended_pattern is not None:
+            self._x_dash = _ForwardSearch(_X_DASH_PATTERN, text)
+            self._extended = _ForwardSearch(extended_pattern, text)
+
+    def find(self, start: int) -> re.Match[str] | None:
+        opening = self._opening.search(start)
+        if self._extended is None or self._x_dash.search(start) is None:
+            return opening
+
+        extended_opening = self._extended.search(start)
+        if opening is None or (
+            extended_opening is not None
+            and extended_opening.start() < opening.start()
+        ):
+            return extended_opening
+        return opening
 
 
 class _DroppedPrefixRedactionTracker:
@@ -189,12 +242,13 @@ class _DroppedPrefixRedactionTracker:
                         self._has_sensitive_assignment_key_at_end(prefix)
                     )
                 cursor = 0
+                opening_finder = self._opening_finder(text)
                 while not (
                     pending_sensitive_prefix is not None
                     or pending_sensitive_separator
                     or pending_sensitive_quote
                 ):
-                    opening = self._find_sensitive_value_opening(text, cursor)
+                    opening = opening_finder.find(cursor)
                     if opening is None:
                         break
                     if opening.start() < boundary < opening.end():
@@ -330,6 +384,7 @@ class _DroppedPrefixRedactionTracker:
                     pending_sensitive_separator = False
             elif text.strip():
                 pending_sensitive_separator = False
+        opening_finder = self._opening_finder(text)
         while cursor < len(text):
             if quoted_value is not None:
                 closing_quote, quote_escape_parity = _find_unescaped_quote(
@@ -345,7 +400,7 @@ class _DroppedPrefixRedactionTracker:
                 cursor = closing_quote.end()
                 continue
 
-            opening = self._find_sensitive_value_opening(text, cursor)
+            opening = opening_finder.find(cursor)
             if opening is None:
                 break
             quoted_value = opening.group("quote")
@@ -387,23 +442,12 @@ class _DroppedPrefixRedactionTracker:
             pending_sensitive_quote=pending_sensitive_quote,
         )
 
-    def _find_sensitive_value_opening(
-        self,
-        text: str,
-        start: int,
-    ) -> re.Match[str] | None:
-        opening = self._sensitive_value_pattern.search(text, start)
-        extended_pattern = self._extended_sensitive_value_pattern
-        if extended_pattern is None or _X_DASH_PATTERN.search(text, start) is None:
-            return opening
-
-        extended_opening = extended_pattern.search(text, start)
-        if opening is None or (
-            extended_opening is not None
-            and extended_opening.start() < opening.start()
-        ):
-            return extended_opening
-        return opening
+    def _opening_finder(self, text: str) -> _SensitiveOpeningFinder:
+        return _SensitiveOpeningFinder(
+            text,
+            self._sensitive_value_pattern,
+            self._extended_sensitive_value_pattern,
+        )
 
     def _match_sensitive_value_opening(
         self,
@@ -440,31 +484,30 @@ def _find_unescaped_quote(
     cursor = start
     parity = preceding_backslash_parity
     while match := pattern.search(text, cursor):
-        trailing_backslashes = _TRAILING_BACKSLASH_PATTERN.search(
-            text,
-            cursor,
-            match.start(),
-        )
-        if trailing_backslashes is not None:
-            count = len(trailing_backslashes.group())
-            if trailing_backslashes.start() == cursor:
-                parity = (parity + count) % 2
-            else:
-                parity = count % 2
-        else:
-            parity = 0
+        parity = _trailing_backslash_parity(text, cursor, match.start(), parity)
         if parity == 0:
             return match, 0
         parity = 0
         cursor = match.end()
 
-    trailing_backslashes = _TRAILING_BACKSLASH_PATTERN.search(text, cursor)
-    if trailing_backslashes is None:
-        return None, 0
-    count = len(trailing_backslashes.group())
-    if trailing_backslashes.start() == cursor:
-        return None, (parity + count) % 2
-    return None, count % 2
+    return None, _trailing_backslash_parity(text, cursor, len(text), parity)
+
+
+def _trailing_backslash_parity(text: str, start: int, end: int, parity: int) -> int:
+    """Return the parity of the backslash run that ends ``text[start:end]``.
+
+    ``parity`` carries over when the run covers the whole region. A single final
+    newline is skipped before counting, as the ``\\*$`` pattern this replaced did.
+    """
+    if end > start and text[end - 1] == "\n":
+        end -= 1
+    count = 0
+    if end > start and text[end - 1] == "\\":
+        region = text[start:end]
+        count = len(region) - len(region.rstrip("\\"))
+    if count == end - start:
+        return (parity + count) % 2
+    return count % 2
 
 
 def _find_sql_opening(text: str, start: int, end: int) -> str | None:
@@ -547,7 +590,8 @@ def _mask_open_tail_context(
                     mask_ends.append(closing_quote.end())
                 cursor = closing_quote.end()
 
-    while opening := tracker._find_sensitive_value_opening(text, cursor):
+    opening_finder = tracker._opening_finder(text)
+    while opening := opening_finder.find(cursor):
         closing_quote, _ = _find_unescaped_quote(
             text,
             opening.group("quote"),

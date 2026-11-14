@@ -4,6 +4,8 @@ import importlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+DEFAULT_MAX_PARAMETER_STRING_CHARS = 16384
+
 
 @dataclass
 class TaskConfig:
@@ -19,6 +21,8 @@ class TaskConfig:
         enable_message_logging: 標準出力/エラーを記録するか（デフォルト: True）
         max_stored_message_chars: TaskLog.message and sync API stdout/stderr cap
                                   (default: 65536)
+        max_parameter_string_chars: Longest string accepted in an API task parameter
+                                    value (default: 16384)
         sync_timeout_seconds: 同期 API 実行の上限秒数（デフォルト: 300.0）
         sync_max_concurrency: 同期 API 実行の同時実行上限（デフォルト: 4）
         check_duplicate: 重複実行をチェックするか（デフォルト: True）
@@ -36,6 +40,7 @@ class TaskConfig:
     enable_tracking: bool = field(default=True)
     enable_message_logging: bool = field(default=True)
     max_stored_message_chars: int = field(default=65536)
+    max_parameter_string_chars: int = field(default=DEFAULT_MAX_PARAMETER_STRING_CHARS)
     sync_timeout_seconds: float = field(default=300.0)
     sync_max_concurrency: int = field(default=4)
     check_duplicate: bool = field(default=True)
