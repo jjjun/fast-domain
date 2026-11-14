@@ -257,6 +257,7 @@ These test files require `FAST_DOMAIN_TEST_POSTGRES_URL`:
 - `tests/integration_tests/invoke/test_remote_resources_postgres.py`
 - `tests/integration_tests/invoke/test_remote_resource_paths.py`
 - `tests/integration_tests/test_work_claims_postgres.py`
+- `tests/integration_tests/assets/test_asset_verification_postgres.py`
 - `tests/unit_tests/test_alembic_namespace.py`
 
 CI runs them in the `PostgreSQL integration` job. To run them locally against
@@ -271,6 +272,7 @@ uv run pytest \
   tests/integration_tests/invoke/test_remote_resources_postgres.py \
   tests/integration_tests/invoke/test_remote_resource_paths.py \
   tests/integration_tests/test_work_claims_postgres.py \
+  tests/integration_tests/assets/test_asset_verification_postgres.py \
   tests/unit_tests/test_alembic_namespace.py -rs
 ```
 

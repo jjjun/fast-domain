@@ -96,6 +96,7 @@ jobs:
             tests/integration_tests/invoke/test_remote_resources_postgres.py \
             tests/integration_tests/invoke/test_remote_resource_paths.py \
             tests/integration_tests/test_work_claims_postgres.py \
+            tests/integration_tests/assets/test_asset_verification_postgres.py \
             tests/unit_tests/test_alembic_namespace.py \
             -rs | tee postgres-gated-tests.log
 

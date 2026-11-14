@@ -35,6 +35,8 @@ _FFPROBE_TIMEOUT_SECONDS = 30
 _FFPROBE_STDOUT_MAX_BYTES = 4 * 1024 * 1024
 _FFPROBE_STDERR_MAX_BYTES = 4096
 _FFPROBE_READ_CHUNK_BYTES = 64 * 1024
+# The width, height, fps and duration_ms columns are 32-bit INTEGER.
+_INT32_MAX = 2**31 - 1
 
 _VERIFIABLE_FIELDS: dict[AssetType, list[str]] = {
     AssetType.AUDIO: ["duration_ms"],
@@ -56,6 +58,14 @@ def _read_limited_subprocess_output(
             exceeded.set()
         if remaining > 0:
             sink.extend(chunk[:remaining])
+
+
+def _require_int32_range(name: str, value: float) -> float:
+    """Reject values an INTEGER column cannot hold before they reach the ORM."""
+    # NaN fails both comparisons, so it is rejected together with inf and negatives.
+    if not 0 <= value <= _INT32_MAX:
+        raise ValidationError(f"ffprobe {name} is out of range")
+    return value
 
 
 @dataclass
@@ -102,37 +112,42 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
             verified_metadata = self._verify_metadata(asset)
             client_metadata = self._build_client_metadata(asset)
             diff_metadata = self._build_diff_metadata(client_metadata, verified_metadata)
-            updated_fields = self._apply_verified_metadata(asset, verified_metadata)
 
-            asset.verification_status = (
-                AssetVerificationStatus.MISMATCH
-                if diff_metadata
-                else AssetVerificationStatus.VERIFIED
-            )
-            asset.verified_at = datetime.now(timezone.utc)
-            mark_retry_success(
-                asset,
-                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
-                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
-            )
-            asset.verification_error = ""
+            # A SAVEPOINT keeps the session usable when the flush fails (for
+            # example an out-of-range value); only this asset's write is undone
+            # and the failure is recorded below.
+            with self.session.begin_nested():
+                updated_fields = self._apply_verified_metadata(asset, verified_metadata)
 
-            self.session.add(
-                AssetItemVerificationLogModel(
-                    asset_item_id=asset.id,
-                    status=asset.verification_status.value,
-                    source=source,
-                    message=(
-                        "Server-calculated metadata differs from client-provided metadata"
-                        if diff_metadata
-                        else "Metadata verified successfully"
-                    ),
-                    client_metadata=client_metadata,
-                    verified_metadata=verified_metadata,
-                    diff_metadata=diff_metadata,
+                asset.verification_status = (
+                    AssetVerificationStatus.MISMATCH
+                    if diff_metadata
+                    else AssetVerificationStatus.VERIFIED
                 )
-            )
-            self.session.flush()
+                asset.verified_at = datetime.now(timezone.utc)
+                mark_retry_success(
+                    asset,
+                    attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+                    retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+                )
+                asset.verification_error = ""
+
+                self.session.add(
+                    AssetItemVerificationLogModel(
+                        asset_item_id=asset.id,
+                        status=asset.verification_status.value,
+                        source=source,
+                        message=(
+                            "Server-calculated metadata differs from client-provided metadata"
+                            if diff_metadata
+                            else "Metadata verified successfully"
+                        ),
+                        client_metadata=client_metadata,
+                        verified_metadata=verified_metadata,
+                        diff_metadata=diff_metadata,
+                    )
+                )
+                self.session.flush()
 
             return AssetVerificationResult(
                 asset_id=asset.id,
@@ -284,7 +299,7 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
         payload = self._run_ffprobe(file_path)
         duration_seconds = float(payload.get("format", {}).get("duration") or 0)
         return {
-            "duration_ms": int(duration_seconds * 1000),
+            "duration_ms": int(_require_int32_range("duration_ms", duration_seconds * 1000)),
         }
 
     def _verify_video_with_ffprobe(self, file_path: Path) -> dict[str, Any]:
@@ -294,10 +309,10 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
         duration_seconds = float(payload.get("format", {}).get("duration") or 0)
         fps = self._parse_fps(video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate"))
         return {
-            "width": int(video_stream.get("width") or 0),
-            "height": int(video_stream.get("height") or 0),
-            "fps": int(round(fps)),
-            "duration_ms": int(duration_seconds * 1000),
+            "width": _require_int32_range("width", int(video_stream.get("width") or 0)),
+            "height": _require_int32_range("height", int(video_stream.get("height") or 0)),
+            "fps": int(round(_require_int32_range("fps", fps))),
+            "duration_ms": int(_require_int32_range("duration_ms", duration_seconds * 1000)),
             "codec": str(video_stream.get("codec_name") or ""),
         }
 

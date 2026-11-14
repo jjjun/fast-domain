@@ -273,6 +273,8 @@ next download and the next `/info` probe. See
 `video_metadata_verifier`
 : Optional callback override for video verification. The callback receives the resolved stored file path and should return a dict such as `{"width": 1920, "height": 1080, "fps": 30, "duration_ms": 5432, "codec": "h264"}`.
 
+The built-in ffprobe verifier fails an asset with `ValidationError` when `width`, `height`, `fps` or `duration_ms` is negative, not finite, or above `2**31 - 1` (the 32-bit `INTEGER` columns). Callback results are not range-checked: each asset's result is written inside its own savepoint, so a value the database rejects is rolled back, the asset is recorded as `verification_failed` with the exception class name, and the rest of the batch still runs.
+
 `soft_delete_relation_cleanup`
 : Optional async hook called during logical delete. Signature:
 

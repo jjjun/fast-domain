@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import io
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from sqlalchemy.exc import DataError
 
 from fast_domain.assets.models.asset_item import AssetType, AssetVerificationStatus
 from fast_domain.assets.services.asset_verification_service import (
     AssetVerificationResult,
     AssetVerificationService,
+    _require_int32_range,
 )
 from fast_domain.exceptions import ValidationError
 
@@ -218,3 +221,162 @@ def test_run_ffprobe_kills_process_on_timeout(monkeypatch, tmp_path):
             AssetVerificationService(session=MagicMock())._run_ffprobe(file_path)
 
     assert process.killed is True
+
+
+def _verifiable_asset(asset_type):
+    if asset_type == AssetType.AUDIO:
+        detail = SimpleNamespace(duration_ms=100)
+    else:
+        detail = SimpleNamespace(width=640, height=480, fps=30, duration_ms=100, codec="h264")
+    return SimpleNamespace(
+        id=1,
+        type=asset_type,
+        storage_path="assets/general/media.bin",
+        verification_status=AssetVerificationStatus.PENDING,
+        verification_attempted_at=None,
+        verification_retry_count=0,
+        verification_error="",
+        **{asset_type.value: detail},
+    )
+
+
+def _ffprobe_service(monkeypatch, asset, payload, session=None):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.assets, "audio_metadata_verifier", None)
+    monkeypatch.setattr(config.assets, "video_metadata_verifier", None)
+    asset_repo = MagicMock()
+    asset_repo.get_by_id.return_value = asset
+    service = AssetVerificationService(
+        session=session or MagicMock(), asset_repo=asset_repo
+    )
+    monkeypatch.setattr(
+        service, "_resolve_storage_path", lambda storage_path: Path(storage_path)
+    )
+    monkeypatch.setattr(service, "_run_ffprobe", lambda file_path: payload)
+    return service
+
+
+def _video_payload(*, duration="1", width=1920, height=1080, frame_rate="30/1"):
+    return {
+        "format": {"duration": duration},
+        "streams": [
+            {
+                "codec_type": "video",
+                "codec_name": "h264",
+                "width": width,
+                "height": height,
+                "avg_frame_rate": frame_rate,
+            }
+        ],
+    }
+
+
+def _assert_rejected_without_orm_write(service, asset, detail_before):
+    result = service.verify_asset(1)
+
+    assert result.status == AssetVerificationStatus.VERIFICATION_FAILED.value
+    assert result.error == "ValidationError"
+    assert result.verified_metadata == {}
+    assert asset.verification_status == AssetVerificationStatus.VERIFICATION_FAILED
+    assert asset.verification_error == "ValidationError"
+    assert asset.verification_retry_count == 1
+    detail = getattr(asset, asset.type.value)
+    assert vars(detail) == detail_before
+    service.session.begin_nested.assert_not_called()
+    log = service.session.add.call_args.args[0]
+    assert log.status == AssetVerificationStatus.VERIFICATION_FAILED.value
+    assert log.message == "ValidationError"
+    assert log.verified_metadata == {}
+
+
+@pytest.mark.parametrize("duration", ["1000000000", "2147484", "nan", "inf", "-inf", "-1"])
+def test_verify_asset_rejects_out_of_range_audio_duration(monkeypatch, duration):
+    asset = _verifiable_asset(AssetType.AUDIO)
+    service = _ffprobe_service(monkeypatch, asset, {"format": {"duration": duration}})
+
+    _assert_rejected_without_orm_write(service, asset, {"duration_ms": 100})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"duration": "1000000000"},
+        {"duration": "2147484"},
+        {"duration": "nan"},
+        {"duration": "inf"},
+        {"duration": "-inf"},
+        {"duration": "-1"},
+        {"width": 2**31},
+        {"width": -1},
+        {"height": 2**31},
+        {"height": -1},
+        {"frame_rate": "2147483648/1"},
+        {"frame_rate": "-30/1"},
+        {"frame_rate": "nan"},
+        {"frame_rate": "inf"},
+    ],
+    ids=lambda overrides: "-".join(f"{key}={value}" for key, value in overrides.items()),
+)
+def test_verify_asset_rejects_out_of_range_video_values(monkeypatch, overrides):
+    asset = _verifiable_asset(AssetType.VIDEO)
+    service = _ffprobe_service(monkeypatch, asset, _video_payload(**overrides))
+
+    _assert_rejected_without_orm_write(
+        service,
+        asset,
+        {"width": 640, "height": 480, "fps": 30, "duration_ms": 100, "codec": "h264"},
+    )
+
+
+def test_ffprobe_verifiers_accept_values_inside_the_column_range(monkeypatch):
+    service = AssetVerificationService(session=MagicMock())
+    monkeypatch.setattr(
+        service,
+        "_run_ffprobe",
+        lambda file_path: _video_payload(duration="2147483", frame_rate="30000/1001"),
+    )
+
+    assert service._verify_video_with_ffprobe(Path("media.mp4")) == {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "duration_ms": 2147483000,
+        "codec": "h264",
+    }
+    monkeypatch.setattr(
+        service, "_run_ffprobe", lambda file_path: {"format": {"duration": "1.5"}}
+    )
+    assert service._verify_audio_with_ffprobe(Path("media.mp3")) == {"duration_ms": 1500}
+
+
+@pytest.mark.parametrize("value", [0, 1, 2**31 - 1])
+def test_require_int32_range_accepts_column_bounds(value):
+    assert _require_int32_range("duration_ms", value) == value
+
+
+@pytest.mark.parametrize("value", [-1, 2**31, 1e12, float("nan"), float("inf"), float("-inf")])
+def test_require_int32_range_rejects_values_outside_the_column(value):
+    with pytest.raises(ValidationError, match="duration_ms is out of range"):
+        _require_int32_range("duration_ms", value)
+
+
+def test_verify_asset_records_failure_after_persistence_error_in_savepoint(monkeypatch):
+    asset = _verifiable_asset(AssetType.AUDIO)
+    session = MagicMock()
+    session.flush.side_effect = [DataError("INSERT", {}, Exception("integer out of range")), None]
+    service = _ffprobe_service(
+        monkeypatch, asset, {"format": {"duration": "2.5"}}, session=session
+    )
+
+    result = service.verify_asset(1)
+
+    session.begin_nested.assert_called_once_with()
+    assert session.flush.call_count == 2
+    assert result.status == AssetVerificationStatus.VERIFICATION_FAILED.value
+    assert result.error == "DataError"
+    assert asset.verification_status == AssetVerificationStatus.VERIFICATION_FAILED
+    assert asset.verification_retry_count == 1
+    log = session.add.call_args.args[0]
+    assert log.status == AssetVerificationStatus.VERIFICATION_FAILED.value
+    assert log.message == "DataError"
