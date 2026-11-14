@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 import httpx
 import requests
@@ -38,6 +39,9 @@ from fast_domain.egress.url_guard import (
 )
 from fast_domain.exceptions import DuplicateResourceError, ServiceError, ValidationError
 from fast_domain.files import file_upload_service
+from fast_domain.redaction import redact_sensitive_text
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -47,6 +51,26 @@ class _DownloadedResponse:
     content: bytes
     history: list[Any]
     raise_for_status: Any
+
+
+def _describe_download_failure(exc: Exception, url: str) -> str:
+    """Summarize a failed download without the URL userinfo or query string.
+
+    httpx and requests put the full request URL into their error text (requests connection
+    errors include the path and query), so transport errors are described by exception type,
+    status code, and host only. ValidationError messages come from this module and the URL
+    guard and carry at most a host name, so their reason is kept.
+    """
+    parts = [type(exc).__name__]
+    status_code = getattr(getattr(exc, "response", None), "status_code", None)
+    if status_code is not None:
+        parts.append(f"status={status_code}")
+    host = urlsplit(url).hostname
+    if host:
+        parts.append(f"host={host}")
+    if isinstance(exc, ValidationError):
+        parts.append(f"reason={redact_sensitive_text(str(exc))}")
+    return " ".join(parts)
 
 
 class SyncAssetIngestionService:
@@ -186,9 +210,11 @@ class SyncAssetIngestionService:
                 if isinstance(exc, httpx.TimeoutException):
                     break
         if last_error is not None:
-            raise_asset_service_error(
-                __name__, "Failed to download image from URL", last_error
+            logger.error(
+                "Failed to download image from URL: %s",
+                _describe_download_failure(last_error, current_url),
             )
+            raise ServiceError("Failed to download image from URL") from last_error
         raise ServiceError("Failed to download image from URL")
 
     def _get_with_redirect_guard(

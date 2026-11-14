@@ -232,6 +232,7 @@ External fetch behavior:
 - the URL and every redirect target are validated by the external fetch guard (`external_fetch_allowed_hosts`, `external_fetch_allow_private_networks`)
 - redirects are followed manually, at most `min(max_redirects, external_fetch_max_redirects)` times; `max_redirects` is a constructor argument that defaults to `3`, so with the default `external_fetch_max_redirects=5` at most 3 redirects are followed
 - exceeding the limit fails the download with `ServiceError` (`too many redirects while downloading image`)
+- a failed download raises `ServiceError("Failed to download image from URL")` chained from the original error, and logs one ERROR record with the exception type, HTTP status code, and host only; the URL userinfo and query string never reach the log because httpx and requests put the full request URL into their error text
 
 Width and height follow the same rule as image upload: only zero values are detected from the image bytes.
 

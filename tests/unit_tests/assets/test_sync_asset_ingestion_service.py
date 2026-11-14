@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import io
+import logging
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
+import requests
 
 from fast_domain.assets.models.asset_item import AssetType
 from fast_domain.exceptions import DuplicateResourceError, ValidationError
@@ -449,3 +453,108 @@ def test_create_or_link_image_from_bytes_does_not_overwrite_source_on_existing_a
     # 既存アセットがそのまま返り、source は上書きされない
     assert result is existing
     assert result.source == "original_domain"
+
+
+_CREDENTIAL_URL = "https://alice:s3cretpw@example.com/img/a.png?token=TOKEN123&sig=SIG456"
+_CREDENTIAL_FRAGMENTS = ("alice", "s3cretpw", "TOKEN123", "SIG456")
+
+
+def _assert_failure_log_omits_credentials(caplog: pytest.LogCaptureFixture) -> None:
+    failure_records = [
+        record
+        for record in caplog.records
+        if record.getMessage().startswith("Failed to download image from URL")
+    ]
+    assert len(failure_records) == 1
+    for record in caplog.records:
+        rendered = "\n".join(
+            str(part) for part in (record.getMessage(), record.args, record.exc_text)
+        )
+        for fragment in _CREDENTIAL_FRAGMENTS:
+            assert fragment not in rendered
+    for fragment in _CREDENTIAL_FRAGMENTS:
+        assert fragment not in caplog.text
+
+
+def test_failed_image_download_log_omits_url_credentials_for_httpx_status_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    from fast_domain.assets.services import sync_asset_ingestion_service as module
+    from fast_domain.exceptions import ServiceError
+
+    @contextmanager
+    def build_client(**kwargs):
+        transport = httpx.MockTransport(lambda request: httpx.Response(404, request=request))
+        with httpx.Client(transport=transport) as client:
+            yield client
+
+    monkeypatch.setattr(module, "validate_external_fetch_url", lambda url, **kwargs: url)
+    monkeypatch.setattr(module, "build_guarded_httpx_client", build_client)
+    # The httpx logger writes its own INFO request line with the full URL; that line is not
+    # the failed-download record this test covers, so only WARNING and above is captured.
+    caplog.set_level(logging.WARNING)
+
+    with pytest.raises(ServiceError, match="Failed to download image from URL") as exc_info:
+        module.SyncAssetIngestionService(session=Mock())._download_image_bytes(_CREDENTIAL_URL)
+
+    assert isinstance(exc_info.value.__cause__, httpx.HTTPStatusError)
+    _assert_failure_log_omits_credentials(caplog)
+    assert "HTTPStatusError status=404 host=example.com" in caplog.text
+
+
+@pytest.mark.parametrize("failure", ["status", "connection"])
+def test_failed_image_download_log_omits_url_credentials_for_requests_session(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, failure: str
+):
+    from fast_domain.assets.services import sync_asset_ingestion_service as module
+    from fast_domain.exceptions import ServiceError
+
+    request_session = Mock(spec=["get"])
+    if failure == "status":
+        response = requests.Response()
+        response.status_code = 404
+        response.reason = "Not Found"
+        response.url = _CREDENTIAL_URL
+        response.raw = io.BytesIO(b"")
+        request_session.get.return_value = response
+    else:
+        request_session.get.side_effect = requests.ConnectionError(
+            "HTTPSConnectionPool(host='example.com', port=443): Max retries exceeded with url: "
+            "/img/a.png?token=TOKEN123&sig=SIG456 (Caused by ConnectTimeoutError)"
+        )
+    monkeypatch.setattr(module, "validate_external_fetch_url", lambda url, **kwargs: url)
+    caplog.set_level(logging.WARNING)
+
+    service = module.SyncAssetIngestionService(session=Mock(), request_session=request_session)
+    with pytest.raises(ServiceError, match="Failed to download image from URL") as exc_info:
+        service._download_image_bytes(_CREDENTIAL_URL)
+
+    assert isinstance(exc_info.value.__cause__, requests.RequestException)
+    _assert_failure_log_omits_credentials(caplog)
+    assert "host=example.com" in caplog.text
+
+
+def test_failed_image_download_log_keeps_validation_reason(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    from fast_domain.assets.services import sync_asset_ingestion_service as module
+    from fast_domain.exceptions import ServiceError
+
+    @contextmanager
+    def build_client(**kwargs):
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(200, content=b"12345", request=request)
+        )
+        with httpx.Client(transport=transport) as client:
+            yield client
+
+    monkeypatch.setattr(module, "validate_external_fetch_url", lambda url, **kwargs: url)
+    monkeypatch.setattr(module, "build_guarded_httpx_client", build_client)
+    caplog.set_level(logging.WARNING)
+
+    service = module.SyncAssetIngestionService(session=Mock(), max_download_size_bytes=4)
+    with pytest.raises(ServiceError, match="Failed to download image from URL"):
+        service._download_image_bytes(_CREDENTIAL_URL)
+
+    _assert_failure_log_omits_credentials(caplog)
+    assert "reason=downloaded image exceeds max size" in caplog.text

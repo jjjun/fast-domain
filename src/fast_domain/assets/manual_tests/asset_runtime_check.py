@@ -145,6 +145,18 @@ def _format_runtime_db_error(exc: Exception) -> str:
     )
 
 
+def _mask_db_url(db_url: Any) -> str:
+    """Render a database URL for display without its password or query parameters."""
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+
+    try:
+        url = make_url(str(db_url))
+    except ArgumentError:
+        return "<unparseable database URL>"
+    return url.set(query={}).render_as_string(hide_password=True)
+
+
 def _is_runtime_db_error(exc: Exception) -> bool:
     from sqlalchemy.exc import NoSuchTableError, OperationalError, ProgrammingError
 
@@ -354,7 +366,7 @@ def run_bootstrap() -> int:
     print("[Bootstrap]")
     print("  status              : completed")
     print(f"  config_hook         : {_ensure_runtime_hook_env()}")
-    print(f"  db_url              : {bootstrap.repom_config.db_url}")
+    print(f"  db_url              : {_mask_db_url(bootstrap.repom_config.db_url)}")
     print(f"  sqlite_db_file      : {bootstrap.repom_config.sqlite.db_file_path}")
     print("  note                : runtime-check helper only; not a migration replacement")
     return 0

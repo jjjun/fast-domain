@@ -404,6 +404,55 @@ def test_run_bootstrap_creates_schema(monkeypatch, capsys) -> None:
     assert calls == ["import_models", engine, "dispose"]
     assert "[Bootstrap]" in out
     assert "status              : completed" in out
+    assert "db_url              : sqlite:///C:/tmp/data/repom/fast_domain_dev.sqlite3" in out
+
+
+@pytest.mark.parametrize(
+    ("db_url", "expected_line"),
+    [
+        pytest.param(
+            "postgresql+psycopg://app:s3cretpw@db.internal:5432/fastdb",
+            "db_url              : postgresql+psycopg://app:***@db.internal:5432/fastdb",
+            id="postgresql-password",
+        ),
+        pytest.param(
+            "postgresql://app:p%2Fss%40word@db.internal/fastdb?sslpassword=hunter2&password=qq",
+            "db_url              : postgresql://app:***@db.internal/fastdb",
+            id="postgresql-encoded-password-and-query-secrets",
+        ),
+        pytest.param(
+            "not a url :: s3cretpw",
+            "db_url              : <unparseable database URL>",
+            id="unparseable",
+        ),
+    ],
+)
+def test_run_bootstrap_masks_database_password(monkeypatch, capsys, db_url, expected_line) -> None:
+    from fast_domain.assets.manual_tests import asset_runtime_check
+
+    bootstrap = SimpleNamespace(
+        base=SimpleNamespace(metadata=SimpleNamespace(create_all=lambda bind: None)),
+        get_sync_engine=lambda: SimpleNamespace(dispose=lambda: None),
+        repom_config=SimpleNamespace(
+            db_url=db_url,
+            sqlite=SimpleNamespace(db_file_path="C:/tmp/data/repom/fast_domain_dev.sqlite3"),
+        ),
+    )
+    monkeypatch.setattr(asset_runtime_check, "_get_bootstrap_context", lambda: bootstrap)
+    monkeypatch.setattr(asset_runtime_check, "_import_bootstrap_models", lambda: None)
+    monkeypatch.setattr(
+        asset_runtime_check,
+        "_ensure_runtime_hook_env",
+        lambda: "fast_domain.config_hook:hook_config_runtime_check",
+    )
+
+    exit_code = asset_runtime_check.run_bootstrap()
+    out = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert expected_line in out
+    for secret in ("s3cretpw", "p%2Fss%40word", "p/ss@word", "hunter2", "password=qq"):
+        assert secret not in out
 
 
 def test_main_reports_db_bootstrap_hint(monkeypatch, capsys) -> None:
