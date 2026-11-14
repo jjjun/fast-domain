@@ -24,6 +24,8 @@ class YtdlpSettings:
     # May carry credentials, so it stays out of `repr()`.
     po_token_provider_base_url: str = field(default="http://127.0.0.1:4416", repr=False)
     po_token_provider_version: str = "1.3.2"
+    # Unset lets yt-dlp choose its own YouTube clients.
+    player_client: str | None = None
     ffmpeg_binary: str = "ffmpeg"
     ffprobe_binary: str = "ffprobe"
     timeout_seconds: int = 60 * 30

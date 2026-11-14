@@ -473,20 +473,73 @@ def test_build_ytdlp_command_adds_po_token_provider_arguments():
         )
     )
 
-    assert "youtube:player_client=mweb" in command
     assert "youtubepot-bgutilhttp:base_url=http://127.0.0.1:5516" in command
 
 
 def test_build_ytdlp_command_passes_the_default_po_token_provider_base_url_unchanged():
     command = _build_command(YtdlpSettings(po_token_provider_enabled=True))
 
-    start = command.index("youtube:player_client=mweb") - 1
-    assert command[start : start + 4] == [
-        "--extractor-args",
-        "youtube:player_client=mweb",
+    start = command.index("youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416") - 1
+    assert command[start : start + 2] == [
         "--extractor-args",
         "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416",
     ]
+
+
+@pytest.mark.parametrize("po_token_provider_enabled", [True, False])
+def test_build_ytdlp_command_leaves_the_player_client_to_ytdlp_by_default(
+    po_token_provider_enabled,
+):
+    command = _build_command(
+        YtdlpSettings(po_token_provider_enabled=po_token_provider_enabled)
+    )
+
+    assert not any("player_client" in argument for argument in command)
+
+
+@pytest.mark.parametrize("player_client", ["mweb", "tv,web_safari", "web-safari_1"])
+@pytest.mark.parametrize("po_token_provider_enabled", [True, False])
+def test_build_ytdlp_command_passes_a_configured_player_client(
+    player_client, po_token_provider_enabled
+):
+    command = _build_command(
+        YtdlpSettings(
+            player_client=player_client,
+            po_token_provider_enabled=po_token_provider_enabled,
+        )
+    )
+
+    index = command.index(f"youtube:player_client={player_client}")
+    assert command[index - 1] == "--extractor-args"
+    assert command.count(f"youtube:player_client={player_client}") == 1
+    provider_arguments = [
+        argument for argument in command if argument.startswith("youtubepot-")
+    ]
+    assert bool(provider_arguments) is po_token_provider_enabled
+
+
+@pytest.mark.parametrize(
+    "player_client", ["", " ", "mweb;x=y", "a b", "tv:1", "mweb,", ",mweb", "a=b", "tv\n"]
+)
+def test_build_ytdlp_command_rejects_an_invalid_player_client(player_client):
+    settings = YtdlpSettings(player_client=player_client)
+
+    with pytest.raises(YtdlpConfigurationError) as error:
+        _build_command(settings)
+
+    assert "youtube_download_player_client" in str(error.value)
+
+
+def test_download_rejects_an_invalid_player_client_before_starting_ytdlp(tmp_path):
+    client = make_client(YtdlpSettings(player_client="mweb;x=y"))
+
+    with patch(POPEN) as popen:
+        with pytest.raises(YtdlpConfigurationError):
+            client.download(
+                "dQw4w9WgXcQ", mode=DownloadMode.AUDIO_ONLY, output_dir=tmp_path
+            )
+
+    popen.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -540,7 +593,6 @@ def test_build_ytdlp_command_ignores_the_base_url_while_the_provider_is_disabled
 def test_build_ytdlp_command_omits_po_token_provider_arguments_by_default():
     command = _build_command()
 
-    assert "youtube:player_client=mweb" not in command
     assert not any(argument.startswith("youtubepot-") for argument in command)
 
 

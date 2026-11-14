@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import subprocess
 import threading
 from collections import deque
@@ -71,6 +72,9 @@ _STDOUT_QUEUE_MAXSIZE = 1000
 _STDOUT_LINES_MAXLEN = 1000
 _STDERR_LINES_MAXLEN = 2000
 _OUTPUT_LINE_MAX_LENGTH = 4096
+
+# A comma-separated list of yt-dlp YouTube client names, e.g. "mweb" or "tv,web_safari".
+_PLAYER_CLIENT_PATTERN = re.compile(r"[A-Za-z0-9_-]+(?:,[A-Za-z0-9_-]+)*")
 
 
 class DownloadMode(str, Enum):
@@ -317,6 +321,17 @@ class YtdlpClient:
             ]
         )
         command.extend(["--js-runtimes", settings.js_runtime])
+        if settings.player_client is not None:
+            if _PLAYER_CLIENT_PATTERN.fullmatch(settings.player_client) is None:
+                # yt-dlp splits extractor arguments on ";" and "=", so anything
+                # outside the client-name alphabet could smuggle in more arguments.
+                raise YtdlpConfigurationError(
+                    "assets.youtube_download_player_client must be a comma-separated "
+                    "list of yt-dlp client names (letters, digits, '_' and '-')."
+                )
+            command.extend(
+                ["--extractor-args", "youtube:player_client=" + settings.player_client]
+            )
         if settings.po_token_provider_enabled:
             if settings.po_token_provider_base_url_has_userinfo:
                 # The extractor argument is the only way to hand yt-dlp the base
@@ -327,8 +342,6 @@ class YtdlpClient:
                 )
             command.extend(
                 [
-                    "--extractor-args",
-                    "youtube:player_client=mweb",
                     "--extractor-args",
                     "youtubepot-bgutilhttp:base_url="
                     + settings.po_token_provider_base_url,

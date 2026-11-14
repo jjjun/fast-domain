@@ -657,8 +657,10 @@ Runtime readiness for `yt-dlp`, Node, `yt-dlp-ejs`, `ffmpeg`, and `ffprobe` can 
 When YouTube returns HTTP 403 for GVS media requests despite a ready EJS runtime,
 enable `youtube_download_po_token_provider_enabled` and run the matching bgutil
 HTTP provider server. fast-domain pins the Python plugin and server contract to
-version `1.3.2`; readiness fails when either version differs. The provider uses
-the `mweb` yt-dlp client and a per-video token, rather than static configured tokens.
+version `1.3.2`; readiness fails when either version differs. The provider
+supplies a per-video token, rather than static configured tokens, to whichever
+YouTube client yt-dlp uses. fast-domain does not force a client; pin one only
+through `youtube_download_player_client` (default unset).
 
 Run the provider separately, for example with a deployment-managed container:
 
